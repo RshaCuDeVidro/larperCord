@@ -51,6 +51,7 @@ const envio = @import("core/envio.zig");
 const polls_mod = @import("core/polls.zig");
 const envio_json = @import("net/envio_json.zig");
 const temporarios = @import("platform/temporarios.zig");
+const artwork = @import("core/artwork.zig");
 const autocomplete = @import("ui/autocomplete.zig");
 const ime = @import("ui/ime.zig");
 const interact = @import("ui/interact.zig");
@@ -1779,6 +1780,21 @@ pub const App = struct {
         if (app.store.askChannelInfo(app.st.guild)) app.cmd(.{ .channel_info = app.st.guild });
     }
 
+    /// Emoji or stickers as plain image attachments; the net thread downloads them from
+    /// the CDN. No pending row: like a native sticker, the message arrives through the
+    /// gateway. Slow mode and the like were already checked by the caller.
+    fn sendArtwork(app: *App, ch: types.Id, assets: []const artwork.Asset, reply_to: types.Id, opts: envio.SendOpts) void {
+        const cs = app.store.channel(ch) orelse return;
+        if (app.store.channelPermissions(&cs.info) & artwork.attach_files == 0) {
+            app.st.showToast(now(), true, "você não pode anexar arquivos neste canal", "you can't attach files in this channel", .{});
+            return;
+        }
+        const items = std.heap.c_allocator.dupe(artwork.Asset, assets) catch return;
+        app.st.nonce +%= 1;
+        app.cmd(.{ .send_artwork = .{ .channel = ch, .nonce = app.st.nonce, .reply_to = reply_to, .opts = opts, .items = items } });
+        send_limits.noteSent(&app.store, ch, now());
+    }
+
     /// Dá para mandar neste canal agora? Não dando (castigo, permissão, modo
     /// lento…), avisa o motivo e quem chamou não manda.
     fn sendAllowed(app: *App, ch: types.Id) bool {
@@ -2056,6 +2072,13 @@ pub const App = struct {
     /// Com as opções de envio (silenciosa, sem prévias, menções) da caixa de texto.
     pub fn sendWithOpts(app: *App, ch: types.Id, text: []const u8, reply_to: types.Id, with_uploads: bool, opts: envio.SendOpts) void {
         const ups = if (with_uploads) app.st.uploads.items else &.{};
+        // Emoji the account can't send natively: a draft that is nothing but artwork
+        // links goes out as image attachments (core/artwork.zig). Mixed with text, the
+        // links stay in the message.
+        if (with_uploads and ups.len == 0) {
+            var list: [artwork.max_items]artwork.Asset = undefined;
+            if (artwork.onlyLinks(text, &list)) |assets| return app.sendArtwork(ch, assets, reply_to, opts);
+        }
         // Os caminhos passam para o comando; a bandeja esvazia.
         if (app.sendFiles(ch, text, reply_to, ups, opts) and ups.len > 0) app.st.uploads.clearRetainingCapacity();
     }
@@ -2367,6 +2390,11 @@ pub const App = struct {
                 st.nonce +%= 1;
                 app.cmd(.{ .send_sticker = .{ .channel = sk.channel, .sticker = sk.sticker, .nonce = st.nonce } });
                 send_limits.noteSent(&app.store, sk.channel, now());
+            },
+            .send_artwork => |art| {
+                // Like a sticker, it is a message: timeout, locked threads and slow mode apply.
+                if (!app.sendAllowed(art.channel)) return;
+                app.sendArtwork(art.channel, &[_]artwork.Asset{art.asset}, 0, .{});
             },
             .gif_favorites => {
                 app.store.gif_favorites.req +%= 1;
