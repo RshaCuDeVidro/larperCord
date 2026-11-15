@@ -190,6 +190,7 @@ const toggle_names = [_]struct { field: []const u8, pt: []const u8, en: []const 
     .{ .field = "rich_presence", .pt = "Compartilhar minha atividade (Rich Presence)", .en = "Share my activity (Rich Presence)" },
     .{ .field = "show_game", .pt = "Mostrar o jogo aberto", .en = "Show the game you're running" },
     .{ .field = "detect_games", .pt = "Detectar jogos sozinho", .en = "Detect games automatically" },
+    .{ .field = "spotify_presence", .pt = "Detectar o Spotify local", .en = "Detect the local Spotify" },
     .{ .field = "message_log", .pt = "Registro de mensagens", .en = "Message log" },
     .{ .field = "gif_hosts", .pt = "Animar GIFs do Tenor e do Giphy", .en = "Animate Tenor and Giphy GIFs" },
     .{ .field = "streamer_mode", .pt = "Modo streamer", .en = "Streamer Mode" },

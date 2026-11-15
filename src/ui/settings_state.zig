@@ -230,6 +230,10 @@ pub const Settings = struct {
     /// aparecem, sem estar na lista da pessoa. A lista (uns MB) só é baixada com isto
     /// ligado, no máximo uma vez por dia (net/detectaveis_net.zig).
     detect_games: bool = false,
+    /// Spotify local: o que está tocando nele vira a atividade (Listening to
+    /// …), sem aplicação nenhuma (net/spotify_presenca.zig). Desligado, nada
+    /// é detectado.
+    spotify_presence: bool = false,
 
     /// Nosso status: 0 online, 1 ausente, 2 não perturbe, 3 invisível.
     /// Reaplicado ao conectar.
