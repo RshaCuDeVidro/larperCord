@@ -275,6 +275,14 @@ const Grid = struct {
     }
 };
 
+/// Lápis inclinado (editar).
+pub fn pencil(dl: *c.ImDrawList, cx: f32, cy: f32, s: f32, col: u32) void {
+    const g = Grid.init(cx, cy, s);
+    const body = [_]c.ImVec2{ g.at(16, 3.5), g.at(20.5, 8), g.at(8, 20.5), g.at(3.5, 20.5), g.at(3.5, 16) };
+    c.ImDrawList_AddPolyline(dl, &body[0], body.len, col, g.th(), c.ImDrawFlags_Closed);
+    g.seg(dl, 13, 6.5, 17.5, 11, col);
+}
+
 /// Folha com o canto dobrado e duas linhas de texto (arquivo).
 pub fn file(dl: *c.ImDrawList, cx: f32, cy: f32, s: f32, col: u32) void {
     const g = Grid.init(cx, cy, s);

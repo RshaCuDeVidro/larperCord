@@ -4,9 +4,11 @@
 //! net/discord.zig (`g` é o `Gateway` de lá). Cada comando é um clique da
 //! pessoa: um pedido só, sem repetir sozinho.
 const std = @import("std");
+const c = @import("c");
 const types = @import("../core/types.zig");
 const conta = @import("../core/conta.zig");
 const conta_json = @import("conta_json.zig");
+const image_uri = @import("../core/image_uri.zig");
 const status_proto = @import("status_proto.zig");
 const j = @import("jsonx.zig");
 const i18n = @import("../ui/i18n.zig");
@@ -277,7 +279,37 @@ pub fn execute(g: anytype, cmd: conta.Cmd) void {
             }
             emit(g, .{ .profile_saved = ok });
         },
+        .avatar => |path| avatar(g, path),
     }
+}
+
+/// PATCH /users/@me com a foto nova. A tela muda quando o USER_UPDATE chega,
+/// como em outro cliente.
+fn avatar(g: anytype, path: [:0]const u8) void {
+    const body = avatarBody(path) catch {
+        g.notice("não consegui ler a imagem", "couldn't read the image", .{});
+        return emit(g, .{ .avatar_saved = false });
+    };
+    defer alloc.free(body);
+    var resp = g.request("PATCH", "/users/@me", body) orelse return emit(g, .{ .avatar_saved = false });
+    defer resp.body.deinit(alloc);
+    if (resp.status >= 300) {
+        g.noticeHttp(i18n.tr("não deu para trocar a foto", "couldn't change the avatar"), &resp);
+        return emit(g, .{ .avatar_saved = false });
+    }
+    emit(g, .{ .avatar_saved = true });
+}
+
+/// O arquivo -> `data:` URI -> o corpo do PATCH.
+fn avatarBody(path: [:0]const u8) ![]u8 {
+    const mime = image_uri.mimeOf(path) orelse return error.BadImage;
+    var size: usize = 0;
+    const data = c.SDL_LoadFile(path.ptr, &size) orelse return error.ReadFailed;
+    defer c.SDL_free(data);
+    if (size == 0 or size > image_uri.max_bytes) return error.BadImage;
+    const uri = try image_uri.encode(alloc, mime, @as([*]const u8, @ptrCast(data))[0..size]);
+    defer alloc.free(uri);
+    return conta.avatarBody(alloc, uri);
 }
 
 /// O `code` de um erro da API (null = não veio).

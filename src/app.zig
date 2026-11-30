@@ -34,6 +34,7 @@ const settings_state = @import("ui/settings_state.zig");
 const settings_voz = @import("ui/settings_voz.zig");
 const settings_video = @import("ui/settings_video.zig");
 const settings_jogos = @import("ui/settings_jogos.zig");
+const conta_menu = @import("ui/conta_menu.zig");
 const ffmpeg = @import("platform/ffmpeg.zig");
 const proxy = @import("net/proxy.zig");
 const enderecos = @import("net/enderecos.zig");
@@ -594,6 +595,7 @@ pub const App = struct {
         @import("ui/camada.zig").dropTextures();
         @import("ui/fx.zig").dropAll();
         @import("ui/editor_imagem.zig").dropTexture();
+        @import("ui/recorte_foto.zig").dropTexture();
         // Windows: o ícone do balão é desta janela (o próximo usa a do ícone da bandeja).
         sys.toastExpire(0, true);
         c.cImGui_ImplSDLRenderer3_Shutdown();
@@ -791,6 +793,7 @@ pub const App = struct {
         @import("ui/gravar_audio.zig").shutdown();
         // O editor de imagem aberto, e o que sobrou na pasta temporária nossa (a rede já parou).
         @import("ui/editor_imagem.zig").fechar();
+        @import("ui/recorte_foto.zig").fechar();
         temporarios.limparTudo();
         // Exportação ou "Salvar" andando: cancela e espera (só fica o .part, que elas apagam).
         @import("ui/exportar.zig").shutdown();
@@ -1011,6 +1014,21 @@ pub const App = struct {
         if (app.opts.qa) return;
         const filters = [_]c.SDL_DialogFileFilter{.{ .name = "Imagens", .pattern = "png;jpg;jpeg;gif;webp" }};
         c.SDL_ShowOpenFileDialog(pickedCb, app, app.win.window, &filters, filters.len, null, false);
+    }
+
+    /// A foto da conta (ui/conta_menu.zig). Cancelar avisa, para o próximo
+    /// arquivo anexado não virar foto.
+    fn pickAvatar(app: *App) void {
+        if (app.opts.qa) return;
+        c.SDL_ShowOpenFileDialog(pickedAvatarCb, app, app.win.window, &avatar_filters, avatar_filters.len, null, false);
+    }
+
+    /// Fora da pilha: o seletor do Windows lê os filtros na thread dele, depois daqui.
+    const avatar_filters = [_]c.SDL_DialogFileFilter{.{ .name = "PNG, JPG, GIF, WEBP", .pattern = "png;jpg;jpeg;gif;webp" }};
+
+    fn pickedAvatarCb(data: ?*anyopaque, list: [*c]const [*c]const u8, filter: c_int) callconv(.c) void {
+        if (list == null or list[0] == null) conta_menu.cancelPick();
+        pickedCb(data, list, filter);
     }
 
     /// Imagem colada: vai para um arquivo temporário (na pasta só nossa) e entra na bandeja.
@@ -2324,6 +2342,7 @@ pub const App = struct {
             .pick_ffmpeg_dir => app.pickFolder(),
             .pick_wallpaper => app.pickWallpaper(),
             .pick_game_exe => app.pickGameExe(),
+            .pick_avatar => app.pickAvatar(),
             .restart => if (app.opts.qa) st.showToast(now(), false, "reiniciando", "restarting", .{}) else {
                 app.restart_wanted = true;
             },
@@ -3727,6 +3746,7 @@ pub const App = struct {
                 settings_video.pollCancel();
                 settings_jogos.pollCancel();
                 @import("ui/wallpaper.zig").pollCancel();
+                conta_menu.pollCancel();
                 app.picked.drain(&picked);
                 for (picked.items) |p| {
                     defer std.heap.c_allocator.free(p);
@@ -3744,6 +3764,15 @@ pub const App = struct {
                     }
                     // (Grava pelo `jogos.save`, no fim do quadro.)
                     if (settings_jogos.takePicked(&app.st, now(), p)) continue;
+                    switch (conta_menu.takePicked(&app.st, now(), p)) {
+                        .not_mine => {},
+                        .rejected => continue,
+                        // Recorta antes (o GIF vai inteiro, para não perder a animação).
+                        .ok => {
+                            if (!@import("ui/recorte_foto.zig").pedir(&app.st, p)) @import("app_conta.zig").setAvatar(app, p);
+                            continue;
+                        },
+                    }
                     if (@import("ui/edit_place.zig").takePicked(&app.st, now(), p)) continue;
                     if (interact.takePicked(&app.st, now(), p)) continue;
                     if (app.store.ready) app.attachFile(p);

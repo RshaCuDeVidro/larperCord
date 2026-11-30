@@ -1,7 +1,7 @@
 //! QA da conta no Discord: bloquear, ignorar pela conta (e os de antes, só
 //! locais), pedido de amizade (um por clique, captcha explicado) e pelo nome de
 //! usuário na página Amigos, silenciar e notificações nos dois sentidos,
-//! status personalizado e perfil. O
+//! status personalizado, foto e perfil. O
 //! servidor de mentira (net/fake_conta.zig) responde como o Discord.
 const std = @import("std");
 const c = @import("c");
@@ -15,6 +15,8 @@ const fc = @import("net/fake_conta.zig");
 const status_proto = @import("net/status_proto.zig");
 const jsonx = @import("net/jsonx.zig");
 const app_conta = @import("app_conta.zig");
+const recorte = @import("ui/recorte_foto.zig");
+const png_escrita = @import("core/png_escrita.zig");
 const platform = @import("platform/window.zig");
 const Id = types.Id;
 
@@ -404,6 +406,77 @@ fn expiredOnline(app: *App) bool {
         load(&fc.sent.account_statuses) == statuses0 + 4 and ss.status == .online and ss.expires_ms == 0;
 }
 
+// --- Foto -------------------------------------------------------------------------
+
+fn avatarEntry(_: *App) bool {
+    return qa.find("menu:Alterar foto…") != null;
+}
+/// Um PNG de 300×200 (um degradê) em qa-out, e o seletor "devolve" ele pelo mesmo
+/// caminho do de verdade.
+fn abrirConta(app: *App) void {
+    app.st.settings.open = true;
+    app.st.settings.page = .conta;
+}
+
+fn pickAvatar(app: *App) void {
+    const w = 300;
+    const h = 200;
+    var px: [w * h * 4]u8 = undefined;
+    for (0..h) |y| for (0..w) |x| {
+        const i = (y * w + x) * 4;
+        px[i] = @intCast(x * 255 / w);
+        px[i + 1] = @intCast(y * 255 / h);
+        px[i + 2] = 128;
+        px[i + 3] = 255;
+    };
+    const png = png_escrita.codificar(std.heap.c_allocator, &px, w, h, w * 4) catch return;
+    defer std.heap.c_allocator.free(png);
+    const path = "qa-out/qa-foto.png";
+    if (!c.SDL_SaveFile(path, png.ptr, png.len)) return;
+    const z = std.heap.c_allocator.dupeSentinel(u8, path, 0) catch return;
+    app.picked.push(z);
+    platform.Window.wake(app.win.wake_type, .media);
+}
+fn cropOpen(app: *App) bool {
+    const v = recorte.visto() orelse return false;
+    // Abre com o maior quadrado, no meio.
+    return app.st.popup == .recorte_foto and v.w == 300 and v.h == 200 and v.corte.w == 200 and v.corte.h == 200 and v.corte.x == 50 and v.corte.y == 0 and load(&fc.sent.avatars) == avatars0;
+}
+var avatars0: u64 = 0;
+fn noteAvatars(_: *App) void {
+    avatars0 = load(&fc.sent.avatars);
+}
+fn cropZoomed(_: *App) bool {
+    const v = recorte.visto() orelse return false;
+    return v.zoom > 1.5 and v.corte.w < 130 and v.corte.w == v.corte.h;
+}
+var corte_x: u32 = 0;
+fn noteCrop(_: *App) void {
+    corte_x = if (recorte.visto()) |v| v.corte.x else 0;
+}
+fn cropMoved(_: *App) bool {
+    const v = recorte.visto() orelse return false;
+    return v.corte.x > corte_x and v.corte.x + v.corte.w <= 300;
+}
+/// Foi o PNG recortado (quadrado), não o arquivo escolhido.
+fn avatarCropped(app: *App) bool {
+    if (load(&fc.sent.avatars) != avatars0 + 1 or app.st.conta.avatar_busy or app.st.popup == .recorte_foto) return false;
+    const path = body();
+    if (!std.mem.endsWith(u8, path, "larpercord-foto.png")) return false;
+    var b: [1100]u8 = undefined;
+    const z = std.fmt.bufPrintSentinel(&b, "{s}", .{path}, 0) catch return false;
+    var size: usize = 0;
+    const data = c.SDL_LoadFile(z.ptr, &size) orelse return false;
+    defer c.SDL_free(data);
+    var w: c_int = 0;
+    var h: c_int = 0;
+    var comp: c_int = 0;
+    return c.stbi_info_from_memory(@ptrCast(data), @intCast(size), &w, &h, &comp) != 0 and w == h and w > 0 and w < 200;
+}
+fn avatarSentAgain(app: *App) bool {
+    return load(&fc.sent.avatars) == avatars0 + 1 and std.mem.endsWith(u8, body(), "larpercord-foto.png") and !app.st.conta.avatar_busy;
+}
+
 // --- Perfil -----------------------------------------------------------------------
 
 fn profileFields(_: *App) bool {
@@ -577,10 +650,38 @@ pub const ops = [_]Op{
     expect("(invisível por um segundo)", invisibleUntil),
     expect("o prazo passa e volta a online, gravando na conta", expiredOnline),
 
+    s("conta: foto"),
+    click("me"),
+    expect("o menu do painel tem trocar a foto", avatarEntry),
+    click("menu:Alterar foto…"),
+    run(noteAvatars),
+    run(pickAvatar),
+    expect("a foto escolhida abre o recorte, com o maior quadrado no meio", cropOpen),
+    click("foto-zoom:mais"),
+    click("foto-zoom:mais"),
+    click("foto-zoom:mais"),
+    expect("o + dá zoom (o quadrado fica menor)", cropZoomed),
+    run(noteCrop),
+    .{ .drag_by = .{ .from = .{ .mark = "foto-quadrado" }, .dx = -40 } },
+    expect("arrastar move o recorte", cropMoved),
+    .{ .shot = "conta-foto-recorte" },
+    click("foto:Aplicar"),
+    expect("aplicar manda o quadrado recortado, não o arquivo", avatarCropped),
+
     s("conta: perfil"),
-    .{ .click = .{ .mark = "user-btn:2" } },
-    click("settings:Minha conta"),
+    // Pela página e não pelo nome na lista: a bateria também roda em outro idioma (--lang).
+    run(abrirConta),
+    .{ .wait = 300 },
     expect("a conta tem nome, pronomes e sobre mim", profileFields),
+    .{ .hover = .{ .mark = "account-avatar" } },
+    .{ .wait = 200 },
+    .{ .shot = "conta-foto" },
+    run(noteAvatars),
+    click("account-avatar"),
+    run(pickAvatar),
+    expect("a foto de Minha conta também abre o recorte", cropOpen),
+    click("foto:Aplicar"),
+    expect("clicar na foto de Minha conta também troca", avatarSentAgain),
     click("account-name"),
     .{ .key = .{ .key = c.ImGuiKey_End } },
     .{ .text = " QA" },
