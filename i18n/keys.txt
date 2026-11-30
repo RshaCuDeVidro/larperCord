@@ -217,6 +217,7 @@ Automatic
 Automatic sensitivity
 Automatically play GIFs
 AutoMod quarantined you in this server.
+avatar changed
 Avatars
 Average / p95
 Back
@@ -237,6 +238,7 @@ Ban {s}?
 Band-aid
 Bandana
 Banner
+Banner and password are changed in the official app or website.
 Bans
 Ban…
 Beanie
@@ -295,6 +297,9 @@ Caramel
 Card sheen
 Cat eyes
 Center
+CHANGE
+Change avatar
+Change Avatar…
 Change Image
 Change image…
 Change status
@@ -302,6 +307,8 @@ Changes apply right away, even in the middle of a call.
 Changes the opening animation and the app icon: window, taskbar, tray and app menu. On Windows, the app file's own icon stays the Terminal one.
 Changes what you send
 changes your status
+Changing Avatar…
+changing the avatar…
 CHANNEL
 Channel
 channel not in the list
@@ -437,6 +444,7 @@ couldn't accept the request
 couldn't add to the group
 couldn't block
 couldn't change notifications
+couldn't change the avatar
 couldn't change the name
 couldn't change the role
 Couldn't connect to Discord.
@@ -562,6 +570,7 @@ Creating the link…
 CREW
 Crop
 Crop and hide parts of the image
+Crop avatar
 Crown
 CRT effect
 Crystal
@@ -706,6 +715,7 @@ Drag over what you want to hide: it turns into a black bar.
 Drag over what you want to hide: it turns into big blocks, for good.
 Drag the edge between panels to resize the channel list, the member list and split view. Double-click an edge to go back to the theme's default.
 Drag to crop; the corners and edges adjust it.
+Drag to move; scroll to zoom.
 Drag to resize. Double-click to reset.
 Draw lists
 Drop on a voice channel
@@ -1614,7 +1624,6 @@ Pick from the fonts installed on your device; "Theme" keeps what each theme asks
 Pick more options.
 Pick one
 Pick up to 2 colors
-Picture, banner and password are changed in the official app or website.
 Piece
 Pin Message
 PINNED
@@ -2168,6 +2177,7 @@ The orbit diagram in the background.
 the pinned rule is this one: https://discord.com/channels/{d}/{d}/{d}
 The plugin {s} asked to attach a file in #{s}.
 The plugin {s} asked to delete the message below. This can't be undone.
+the previous avatar is still uploading
 The previous link stays valid.
 The proxy (HTTP, HTTPS, SOCKS5 or Tor) is on the Network page.
 The proxy address is missing.
@@ -2389,6 +2399,7 @@ Update available: {s}
 Update now
 Update to v{s}
 Updates
+UPLOADING…
 URL
 Use
 Use a proxy

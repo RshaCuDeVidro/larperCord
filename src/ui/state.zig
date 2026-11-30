@@ -58,6 +58,8 @@ pub const Popup = union(enum) {
     upload_alt: struct { index: u8, x: f32, y: f32 },
     /// Cortar e esconder pedaços de uma imagem da bandeja (ui/editor_imagem.zig).
     editar_imagem: struct { index: u8 },
+    /// Recortar a foto da conta antes de mandar (ui/recorte_foto.zig).
+    recorte_foto,
     /// Status personalizado: texto, emoji e até quando (ui/custom_status.zig).
     custom_status: struct { x: f32, y: f32 },
     /// Pessoas de um grupo de DM: tirar e pôr gente (ui/group_dm.zig).

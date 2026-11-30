@@ -36,6 +36,7 @@ pub const sent = struct {
     pub var settings_guild: A = .init(0);
     pub var statuses: A = .init(0);
     pub var profiles: A = .init(0);
+    pub var avatars: A = .init(0);
     /// O último corpo de PATCH (notificações ou perfil), para o QA ler
     /// depois que o contador mudou.
     pub var last_body: [512]u8 = undefined;
@@ -159,6 +160,11 @@ pub fn execute(g: anytype, cmd: conta.Cmd) void {
             if (p.user_body) |b| renamed(g, b);
             _ = sent.profiles.fetchAdd(1, .release);
             g.emit(.{ .conta = .{ .profile_saved = true } });
+        },
+        .avatar => |path| {
+            keep(path);
+            _ = sent.avatars.fetchAdd(1, .release);
+            g.emit(.{ .conta = .{ .avatar_saved = true } });
         },
     }
 }

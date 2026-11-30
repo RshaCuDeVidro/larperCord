@@ -395,6 +395,16 @@ pub fn profileBody(gpa: std.mem.Allocator, pronouns: []const u8, bio: []const u8
     return out.toOwnedSlice(gpa);
 }
 
+/// PATCH /users/@me: a foto nova, já como `data:` URI (core/image_uri.zig).
+pub fn avatarBody(gpa: std.mem.Allocator, data_uri: []const u8) ![]u8 {
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(gpa);
+    try out.appendSlice(gpa, "{\"avatar\":");
+    try writeString(&out, gpa, data_uri);
+    try out.append(gpa, '}');
+    return out.toOwnedSlice(gpa);
+}
+
 // --- Status personalizado ------------------------------------------------------------
 
 /// Textos alocados com o alocador de quem montou (`deinit`). Vazio = sem.
@@ -502,6 +512,8 @@ pub const Cmd = union(enum) {
     custom_status: CustomStatus,
     /// Corpos de `globalNameBody` e `profileBody` (null = não muda).
     profile: struct { user_body: ?[]const u8 = null, profile_body: ?[]const u8 = null },
+    /// A foto nova: o caminho do arquivo (a rede lê e manda como `data:` URI).
+    avatar: [:0]const u8,
 
     pub fn deinit(cmd: Cmd, gpa: std.mem.Allocator) void {
         switch (cmd) {
@@ -515,6 +527,7 @@ pub const Cmd = union(enum) {
                 if (p.user_body) |b| gpa.free(b);
                 if (p.profile_body) |b| gpa.free(b);
             },
+            .avatar => |path| gpa.free(path),
             else => {},
         }
     }
@@ -543,6 +556,8 @@ pub const Event = union(enum) {
     friend_by_name: NameStatus,
     /// Perfil salvo (`ok`) ou não.
     profile_saved: bool,
+    /// Foto trocada (`ok`) ou não; a imagem nova chega pelo USER_UPDATE.
+    avatar_saved: bool,
 
     pub fn deinit(e: Event, gpa: std.mem.Allocator) void {
         switch (e) {
@@ -570,6 +585,8 @@ pub const Action = union(enum) {
     custom_status: struct { text: []const u8, emoji: []const u8, choice: u8 },
     clear_custom_status,
     save_profile: struct { name: []const u8, pronouns: []const u8, bio: []const u8 },
+    /// A foto recortada (ui/recorte_foto.zig): o PNG na pasta temporária, com o c_allocator.
+    avatar: [:0]const u8,
 };
 
 // --- Estado do lado da interface -------------------------------------------------------
@@ -590,6 +607,8 @@ pub const State = struct {
     /// Salvando o status personalizado / o perfil.
     status_busy: bool = false,
     profile_busy: bool = false,
+    /// Mandando a foto nova.
+    avatar_busy: bool = false,
     /// Pedidos de amizade feitos nesta sessão.
     friends: std.AutoHashMapUnmanaged(Id, FriendState) = .empty,
     /// Pedido pelo nome de usuário: indo, no que deu o último e para quem.
@@ -655,6 +674,7 @@ pub const State = struct {
         s.status_expires_ms = 0;
         s.status_busy = false;
         s.profile_busy = false;
+        s.avatar_busy = false;
         s.friends.clearRetainingCapacity();
         s.name_busy = false;
         s.name_status = null;
@@ -896,4 +916,11 @@ test "prazo do status e a atividade do op 3" {
     out.clearRetainingCapacity();
     try writeActivitiesWith(&out, gpa, .{}, 0, null);
     try std.testing.expectEqualStrings("[]", out.items);
+}
+
+test "corpo da foto nova" {
+    const gpa = std.testing.allocator;
+    const b = try avatarBody(gpa, "data:image/png;base64,b2k=");
+    defer gpa.free(b);
+    try std.testing.expectEqualStrings("{\"avatar\":\"data:image/png;base64,b2k=\"}", b);
 }

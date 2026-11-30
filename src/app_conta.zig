@@ -89,6 +89,10 @@ pub fn handle(app: *App, a: conta.Action) void {
             defer st.gpa.free(p.bio);
             saveProfile(app, p.name, p.pronouns, p.bio);
         },
+        .avatar => |path| {
+            defer ca.free(path);
+            setAvatar(app, path);
+        },
     }
 }
 
@@ -148,6 +152,17 @@ fn saveProfile(app: *App, name: []const u8, pronouns: []const u8, bio: []const u
     } else null;
     st.conta.profile_busy = true;
     app.cmd(.{ .conta = .{ .profile = .{ .user_body = ub, .profile_body = pb } } });
+}
+
+/// A foto nova escolhida no menu do painel (ui/conta_menu.zig já conferiu o
+/// formato e o tamanho). Um clique, um pedido: enquanto vai, outra não sai.
+pub fn setAvatar(app: *App, path: [:0]const u8) void {
+    const st = &app.st;
+    if (st.conta.avatar_busy) return st.showToast(nowMs(), false, "a foto anterior ainda está indo", "the previous avatar is still uploading", .{});
+    const owned = ca.dupeSentinel(u8, path, 0) catch return;
+    st.conta.avatar_busy = true;
+    st.showToast(nowMs(), false, "trocando a foto…", "changing the avatar…", .{});
+    app.cmd(.{ .conta = .{ .avatar = owned } });
 }
 
 fn tooLong(app: *App, err: conta.ProfileError) void {
@@ -229,6 +244,11 @@ pub fn onEvent(app: *App, e: conta.Event) void {
             st.showToast(nowMs(), false, "perfil salvo", "profile saved", .{});
             // Pronomes e "sobre mim" novos no cartão: o perfil vem de novo.
             if (!app.store.demo) app.cmd(.{ .fetch_profile = .{ .user = app.store.me, .guild = 0 } });
+        },
+        // Deu errado, o motivo já apareceu no aviso da rede.
+        .avatar_saved => |ok| {
+            st.conta.avatar_busy = false;
+            if (ok) st.showToast(nowMs(), false, "foto trocada", "avatar changed", .{});
         },
     }
 }

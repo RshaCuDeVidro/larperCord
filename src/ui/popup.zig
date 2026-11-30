@@ -146,6 +146,7 @@ fn popupKey(p: state.Popup) u64 {
         .lembrete => |t| 27 +% t.message *% 31 +% @as(u64, t.edit) *% 17,
         .exportar => |t| 31 +% t.channel *% 31,
         .editar_imagem => |t| 28 +% @as(u64, t.index) *% 31,
+        .recorte_foto => 33,
         .folder_settings => |t| 29 +% t.folder *% 31,
         .plugin_confirm => 30 +% @as(u64, @import("plugin_confirm.zig").key()) *% 31,
     };
@@ -233,6 +234,7 @@ pub fn draw(ctx: *d.Ctx) void {
         .tab_set_name => |t| @import("conjuntos.zig").drawName(ctx, t.rename),
         .exportar => |t| exportar_ui.drawDialog(ctx, t.channel),
         .editar_imagem => |t| @import("editor_imagem.zig").draw(ctx, t.index),
+        .recorte_foto => @import("recorte_foto.zig").draw(ctx),
         .folder_settings => |t| pastas_ui.drawSettings(ctx, t.folder),
         .plugin_confirm => @import("plugin_confirm.zig").draw(ctx),
         .none => {},

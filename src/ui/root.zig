@@ -216,6 +216,7 @@ pub fn frame(ctx: *d.Ctx, placed: *std.ArrayList(layout.Placed), previews: []con
     // O editor de imagem fechou no quadro anterior: a textura e a imagem saem antes de
     // qualquer desenho deste.
     @import("editor_imagem.zig").varrer(ctx.st);
+    @import("recorte_foto.zig").varrer(ctx.st);
     sc = insp.scope("popup", ctx.win, null, 0, false);
     if (!popup.in_pip) popup.draw(ctx);
     insp.endScope(sc, 0);
@@ -276,6 +277,7 @@ fn videoFull(ctx: *d.Ctx) void {
     c.ImGui_End();
     popup.claim(ctx.st, false);
     @import("editor_imagem.zig").varrer(ctx.st);
+    @import("recorte_foto.zig").varrer(ctx.st);
     var sc = insp.scope("video", ctx.win, null, 0, false);
     video.drawFull(ctx);
     insp.endScope(sc, 0);

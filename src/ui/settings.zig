@@ -1437,6 +1437,29 @@ fn maskEmail(buf: []u8, email: []const u8) []const u8 {
     return std.fmt.bufPrint(buf, "{s}••••••@••••••{s}", .{ head, tail }) catch "••••••••";
 }
 
+/// A foto de Minha conta troca com um clique (o lápis no canto avisa): o
+/// mesmo seletor do menu do painel (ui/conta_menu.zig).
+fn avatarEdit(p: *Page, cx: f32, cy: f32) void {
+    const ctx = p.ctx;
+    const ar: d.Rect = .{ .x = cx - 40, .y = cy - 40, .w = 80, .h = 80 };
+    const hb = d.hit(ctx, p.id(), ar);
+    qa.mark(ar, "account-avatar", .{});
+    const busy = ctx.st.conta.avatar_busy;
+    if (hb.hovered or busy) {
+        d.circle(p.dl, cx, cy, 40, d.Rgba.black.alpha(0.45));
+        const t = if (busy) i18n.tr("ENVIANDO…", "UPLOADING…") else i18n.tr("TROCAR", "CHANGE");
+        d.text(p.dl, p.font(.bold), 11, cx - d.width(p.font(.bold), 11, t) / 2, cy - 6, d.Rgba.white, t);
+    }
+    // O lápis num círculo no canto de baixo, por cima da borda da foto.
+    const bx = cx + 28;
+    const by = cy + 28;
+    d.circle(p.dl, bx, by, 15, ctx.col(.rail));
+    d.circle(p.dl, bx, by, 12, if (hb.hovered) ctx.col(.accent).mix(d.Rgba.black, 0.12) else ctx.col(.accent));
+    icons.pencil(p.dl, bx, by, 0.5, ctx.col(.accent_text).u());
+    d.tip(ctx, ar, i18n.tr("Trocar foto", "Change avatar"), hb.hovered);
+    if (hb.clicked and !busy) @import("conta_menu.zig").pickAvatar(ctx);
+}
+
 fn account(p: *Page) void {
     const ctx = p.ctx;
     const s = &ctx.st.settings;
@@ -1449,6 +1472,7 @@ fn account(p: *Page) void {
     c.ImDrawList_AddRectFilledMultiColor(p.dl, d.v(banner.x, banner.y), d.v(banner.right(), banner.bottom()), col.u(), ctx.col(.accent).u(), ctx.col(.accent).mix(d.Rgba.black, 0.3).u(), col.mix(d.Rgba.black, 0.3).u());
     d.circle(p.dl, card.x + 64, banner.bottom(), 46, ctx.col(.rail));
     w.avatar(ctx, p.dl, card.x + 64, banner.bottom(), 80, me.id, .circle, ctx.col(.rail), 1);
+    avatarEdit(p, card.x + 64, banner.bottom());
     d.text(p.dl, p.font(.bold), 20, card.x + 120, banner.bottom() + 10, ctx.col(.text), me.name);
     const er: d.Rect = .{ .x = card.x + 16, .y = banner.bottom() + 56, .w = card.w - 32, .h = 80 };
     d.rect(p.dl, er, ctx.col(.sidebar), 8);
@@ -1471,7 +1495,7 @@ fn account(p: *Page) void {
         d.text(p.dl, p.font(.semibold), 13, br.x + 2, d.centerY(br, 13), if (hb.hovered) ctx.col(.text) else ctx.col(.link), lbl);
         if (hb.clicked) show_email = !show_email;
     }
-    d.text(p.dl, p.font(.regular), 12.5, er.x + 14, er.y + 54, ctx.col(.faint), i18n.tr("Foto, banner e senha se mudam pelo app oficial ou pelo site.", "Picture, banner and password are changed in the official app or website."));
+    d.text(p.dl, p.font(.regular), 12.5, er.x + 14, er.y + 54, ctx.col(.faint), i18n.tr("Banner e senha se mudam pelo app oficial ou pelo site.", "Banner and password are changed in the official app or website."));
     p.y += card.h + 24;
     @import("settings_conta.zig").profile(ctx, p.dl, p.x, &p.y, p.w);
     p.heading(i18n.tr("Sessão", "Session"));
