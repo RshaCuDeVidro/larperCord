@@ -1,6 +1,7 @@
 //! Configurações → Minha conta → Perfil: nome que aparece, pronomes e
 //! "sobre mim", gravados na conta (PATCH /users/@me e /users/@me/profile).
-//! Foto e banner continuam pelo app oficial. Mesmo visual das outras
+//! A foto troca pelo menu do painel do usuário (ui/conta_menu.zig); o banner
+//! continua pelo app oficial. Mesmo visual das outras
 //! páginas (ui/settings.zig).
 const std = @import("std");
 const c = @import("c");

@@ -1,6 +1,6 @@
 //! Entradas dos menus de contexto que mexem na conta no Discord (core/conta.zig):
 //! bloquear, ignorar, pedir amizade, silenciar e notificações, status
-//! personalizado. ui/popup.zig desenha; aqui fica o que entra e o que cada
+//! personalizado, foto da conta. ui/popup.zig desenha; aqui fica o que entra e o que cada
 //! uma faz. Toda entrada é um clique, um pedido.
 const std = @import("std");
 const d = @import("draw.zig");
@@ -8,6 +8,8 @@ const i18n = @import("i18n.zig");
 const state = @import("state.zig");
 const types = @import("../core/types.zig");
 const conta = @import("../core/conta.zig");
+const image_uri = @import("../core/image_uri.zig");
+const c = @import("c");
 const Item = @import("popup.zig").Item;
 const Id = types.Id;
 
@@ -30,6 +32,57 @@ const lv_inherit = 78;
 const channel_mute = 42;
 const status_set = 91;
 const status_clear = 92;
+const avatar_set = 96;
+
+/// O próximo arquivo do seletor é a foto da conta.
+var picking_avatar = false;
+/// O seletor fechou sem arquivo (o aviso vem da thread do diálogo).
+var pick_cancelled = std.atomic.Value(bool).init(false);
+
+/// O que o seletor devolveu: não é a foto (segue para os outros, vira anexo),
+/// é a foto mas não serve (o aviso já saiu) ou é a foto e pode ir.
+pub const Picked = enum { not_mine, rejected, ok };
+
+/// O seletor devolveu `path`: é a foto? `ok`: quem chamou manda
+/// (app_conta.zig `setAvatar`).
+pub fn takePicked(st: anytype, now_ms: i64, path: [:0]const u8) Picked {
+    if (!picking_avatar) return .not_mine;
+    picking_avatar = false;
+    if (image_uri.mimeOf(path) == null) {
+        st.showToast(now_ms, true, "use PNG, JPG, GIF ou WEBP", "use PNG, JPG, GIF or WEBP", .{});
+        return .rejected;
+    }
+    var info: c.SDL_PathInfo = undefined;
+    if (!c.SDL_GetPathInfo(path.ptr, &info)) {
+        st.showToast(now_ms, true, "não consegui ler o arquivo", "couldn't read the file", .{});
+        return .rejected;
+    }
+    if (info.size > image_uri.max_bytes) {
+        st.showToast(now_ms, true, "a imagem passa de 10 MB", "the image is over 10 MB", .{});
+        return .rejected;
+    }
+    return .ok;
+}
+
+/// Abre o seletor para a foto da conta (o menu do painel e a foto de
+/// Configurações → Minha conta). Enquanto uma vai, outra não começa.
+pub fn pickAvatar(ctx: *d.Ctx) void {
+    if (ctx.st.conta.avatar_busy) return;
+    picking_avatar = true;
+    pick_cancelled.store(false, .release);
+    ctx.act(.pick_avatar);
+}
+
+/// Da thread do seletor: fechou sem escolher.
+pub fn cancelPick() void {
+    pick_cancelled.store(true, .release);
+}
+
+/// A cada volta do laço: o seletor cancelado não deixa o próximo arquivo (um
+/// anexo) virar foto.
+pub fn pollCancel() void {
+    if (pick_cancelled.swap(false, .acq_rel)) picking_avatar = false;
+}
 
 /// Texto do botão de confirmar o bloqueio (leva o nome).
 var block_buf: [128]u8 = undefined;
@@ -112,13 +165,17 @@ pub fn channelItems(ctx: *d.Ctx, id: Id, out: []Item) usize {
     return l.n;
 }
 
-/// Menu do status: o status personalizado.
+/// Menu do status: o status personalizado e a foto.
 pub fn statusItems(ctx: *d.Ctx, out: []Item) usize {
     var l: List = .{ .items = out };
     if (ctx.st.conta.custom.active(ctx.now_ms)) {
         l.add(.{ .label = "Editar status personalizado…", .en = "Edit Custom Status…", .id = status_set, .sep = true });
         l.add(.{ .label = "Limpar status personalizado", .en = "Clear Custom Status", .id = status_clear });
     } else l.add(.{ .label = "Definir status personalizado…", .en = "Set Custom Status…", .id = status_set, .sep = true });
+    l.add(if (ctx.st.conta.avatar_busy)
+        .{ .label = "Trocando a foto…", .en = "Changing Avatar…", .id = avatar_set }
+    else
+        .{ .label = "Alterar foto…", .en = "Change Avatar…", .id = avatar_set });
     return l.n;
 }
 
@@ -202,6 +259,9 @@ pub fn choose(ctx: *d.Ctx, kind: state.MenuKind, id: Id, item: u8, r: d.Rect) bo
         },
         status_set => st.popup = .{ .custom_status = .{ .x = r.x, .y = r.y } },
         status_clear => ctx.act(.{ .conta = .clear_custom_status }),
+        avatar_set => {
+            if (kind == .status) pickAvatar(ctx);
+        },
         else => return false,
     }
     return true;

@@ -580,6 +580,8 @@ pub const Action = union(enum) {
     pick_wallpaper,
     /// Abre o seletor para o executável de um jogo (ui/settings_jogos.zig).
     pick_game_exe,
+    /// Abre o seletor para a foto da conta (ui/conta_menu.zig).
+    pick_avatar,
     restart,
     /// "Apagar todos os dados", confirmado (ui/settings.zig): apaga e fecha o app.
     wipe_data,
