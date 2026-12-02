@@ -71,7 +71,8 @@ Botões e menus de seleção falam com o bot, com um indicador de carregando e "
 
 ## Mídia
 
-- **Imagens** e **GIFs**, com cache de tamanho fixo, visualização em tela cheia e envio pelo seletor, arrastando e soltando ou com `Ctrl+V`. WebP e APNG animado também são decodificados. GIFs longos tocam todos os quadros, e a estrela num GIF põe nos seus favoritos.
+- **Imagens** e **GIFs**, com cache de tamanho fixo, visualização em tela cheia e envio pelo seletor, arrastando e soltando ou com `Ctrl+V`. WebP e APNG animado também são decodificados. GIFs longos tocam todos os quadros, e a estrela em qualquer GIF, vídeo ou imagem da conversa põe nos seus favoritos, guardados como o Discord guarda (GIF do Tenor ou do Giphy pelo link da página, anexo pelo arquivo).
+- **Seletor de GIFs**: Em alta, busca, Favoritos e Figurinhas. Os GIFs ficam num mosaico como o do Discord, cada um com a altura do formato dele, e só os que estão na tela baixam e animam (com a janela em foco; com "Reduzir movimento", só o que está sob o mouse). **−** e **+** ao lado da busca, ou Ctrl + roda do mouse, dão zoom de 2 a 6 colunas, guardado nas configurações. O botão ao lado deles abre uma vista grande que ocupa quase a janela inteira, com mais colunas e a mesma busca; o botão ou o Esc voltam.
 - **Spoilers e mídias sensíveis** ficam atrás de uma capa até você clicar, sem baixar nada antes. Imagens com o link do Discord vencido são renovadas sozinhas.
 - **Mensagens de voz** têm um player com a onda para pular. Gravar ainda não tem suporte.
 - **Embeds** como cartões: cor, autor, título, descrição em markdown, campos, imagem, miniatura e rodapé.
