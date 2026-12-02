@@ -101,10 +101,10 @@ fn folder(ctx: *d.Ctx, dl: *c.ImDrawList, f: *const types.GuildFolder, cx: f32, 
             const my = y + size / 2 + (if (i / 2 == 0) -off else off);
             glyph(ctx, dl, g, mx, my, ms, shape, false);
         }
-        if (mentions > 0) badge(ctx, dl, ir.right() + 2, ir.bottom() - 16, @intCast(@min(mentions, 999)));
+        badge(ctx, dl, ir.right() + 2, ir.bottom() - 16, @intCast(@min(mentions, 999)), anim.id("badge-f", f.id));
     }
     const pill: f32 = if (selected and !open) size * 0.83 else if (hb.hovered) size * 0.42 else if (unread and !open) 8 else 0;
-    const pk = anim.to(anim.id("f-pill", @truncate(f.id)), pill, 18);
+    const pk = anim.glide(anim.id("f-pill", @truncate(f.id)), pill, 18);
     if (pk > 0.5) d.rectFlags(dl, .{ .x = bar.x, .y = y + size / 2 - pk / 2, .w = 4, .h = pk }, ctx.col(.text), 4, c.ImDrawFlags_RoundRight);
     if (isDragged(.{ .folder = f.id })) d.rect(dl, ir, ctx.col(.rail).alpha(0.6), radius);
     var lb: [128]u8 = undefined;
@@ -311,10 +311,10 @@ fn horizontalBar(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect, shape: w.Shape) voi
                 if (labels and hb.hovered) d.rect(dl, pr, fcol.alpha(0.12), pr.h / 2);
                 folderFace(ctx, dl, f, face, shape, open, hb.hovered);
                 if (labels) d.text(dl, font, fs, x + size + 12, d.centerY(pr, fs), if (fst.selected) ctx.col(.text) else ctx.col(.muted), label);
-                if (fst.mentions > 0 and !open) badge(ctx, dl, pr.right() - 2, pr.y + 2, @intCast(@min(fst.mentions, 999)));
+                badge(ctx, dl, pr.right() - 2, pr.y + 2, if (open) 0 else @intCast(@min(fst.mentions, 999)), anim.id("badge-hf", f.id));
                 if (isDragged(.{ .folder = f.id })) d.rect(dl, pr, ctx.col(.rail).alpha(0.6), w.shapeRadius(shape, size));
                 const pill: f32 = if (fst.selected and !open) size * 0.6 else if (fst.unread and !open) 8 else 0;
-                const pk = anim.to(anim.id("hf-pill", @truncate(f.id)), pill, 18);
+                const pk = anim.glide(anim.id("hf-pill", @truncate(f.id)), pill, 18);
                 if (show_indicators and pk > 0.5) d.rectFlags(dl, .{ .x = face.x + face.w / 2 - pk / 2, .y = r.bottom() - 4, .w = pk, .h = 3 }, ctx.col(.accent), 3, c.ImDrawFlags_RoundTop);
                 if (!labels and hb.hovered and pastas_ui.dragged() == null) d.tip(ctx, pr, label, true);
             },
@@ -340,7 +340,7 @@ fn horizontalBar(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect, shape: w.Shape) voi
                 glyph(ctx, dl, g, x + 3 + size / 2, cy, size, shape, sel or hb.hovered);
                 const tc = if (sel) ctx.col(.text) else ctx.col(.muted).mix(ctx.col(.text), k);
                 d.text(dl, font, fs, x + size + 12, d.centerY(pr, fs), tc, g.name);
-                if (g.mentions > 0) badge(ctx, dl, pr.right() - 2, pr.y + 2, g.mentions);
+                badge(ctx, dl, pr.right() - 2, pr.y + 2, g.mentions, anim.id("badge-hg", g.id));
                 if (isDragged(.{ .guild = g.id })) d.rect(dl, pr, ctx.col(.rail).alpha(0.6), pr.h / 2);
             },
         }
@@ -455,11 +455,11 @@ fn icon(ctx: *d.Ctx, dl: *c.ImDrawList, ref: ?GuildRef, cx: f32, y: f32, size: f
             };
             d.text(dl, font, fs, cx - tw / 2, y + size / 2 - fs * 0.62, ink, g.acronym);
         }
-        if (g.mentions > 0) badge(ctx, dl, ir.right() + 2, ir.bottom() - 16, g.mentions);
+        badge(ctx, dl, ir.right() + 2, ir.bottom() - 16, g.mentions, anim.id("badge-g", g.id));
         if (isDragged(.{ .guild = g.id })) d.rect(dl, dr, ctx.col(.rail).alpha(0.6), radius);
 
         const target: f32 = if (selected) size * 0.83 else if (hb.hovered) size * 0.42 else if (g.unread) 8 else 0;
-        const pill = anim.to(anim.id("g-pill", n), target, 18);
+        const pill = anim.glide(anim.id("g-pill", n), target, 18);
         if (show_indicators and pill > 0.5) switch (ind) {
             .left => d.rectFlags(dl, .{ .x = bar.x, .y = y + size / 2 - pill / 2, .w = 4, .h = pill }, ctx.col(.text), 4, c.ImDrawFlags_RoundRight),
             .bottom => d.rectFlags(dl, .{ .x = cx - pill / 2, .y = bar.bottom() - 4, .w = pill, .h = 3 }, ctx.col(.accent), 3, c.ImDrawFlags_RoundTop),
@@ -485,15 +485,21 @@ fn homeMenu(ctx: *d.Ctx) void {
     ctx.popup(.{ .menu = .{ .kind = .home, .id = 0, .x = ctx.mouse.x, .y = ctx.mouse.y } });
 }
 
-fn badge(ctx: *d.Ctx, dl: *c.ImDrawList, right: f32, top: f32, count: u16) void {
+/// O número de menções no canto do ícone. Chamado também com 0 (sem desenhar nada): é
+/// assim que a menção nova se vê chegando, e o selo dá um pulinho (`key`, anim.zig `changed`).
+fn badge(ctx: *d.Ctx, dl: *c.ImDrawList, right: f32, top: f32, count: u16, key: u32) void {
+    const ch = anim.changed(key, count, 260);
+    if (count == 0) return;
     var buf: [8]u8 = undefined;
     const lbl = std.fmt.bufPrint(&buf, "{d}", .{count}) catch "!";
     const font = ctx.ui.get(.bold);
     const lw = d.width(font, 12, lbl);
     const bw = @max(16, lw + 9);
+    const start = dl.*.VtxBuffer.Size;
     d.rect(dl, .{ .x = right - bw - 3, .y = top - 3, .w = bw + 6, .h = 22 }, ctx.col(.rail), 11);
     d.rect(dl, .{ .x = right - bw, .y = top, .w = bw, .h = 16 }, ctx.col(.danger), 8);
     d.text(dl, font, 12, right - bw / 2 - lw / 2, top + 0.5, d.Rgba.white, lbl);
+    if (ch.t < 1 and @as(i64, count) > ch.prev) d.transformVerts(dl, start, d.v(right - bw / 2, top + 8), anim.pop(ch.t, 0.3), 0, 1);
 }
 
 pub fn tooltip(ctx: *d.Ctx, n: usize, x: f32, cy: f32, label: []const u8, show: bool) void {
@@ -621,7 +627,7 @@ fn dock(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect, shape: w.Shape) void {
         }
         if (g) |gg| {
             glyph(ctx, dl, gg, cx, ir.y + size / 2, size, shape, true);
-            if (gg.mentions > 0) badge(ctx, dl, ir.right() + 2, ir.y - 2, gg.mentions);
+            badge(ctx, dl, ir.right() + 2, ir.y - 2, gg.mentions, anim.id("badge-dock", gg.id));
         } else {
             d.rect(dl, ir, ctx.col(.accent), w.shapeRadius(shape, size));
             const t = "DM";

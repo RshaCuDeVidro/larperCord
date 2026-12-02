@@ -703,7 +703,9 @@ pub fn draw(ctx: *d.Ctx, previews: []const Preview) void {
     const o = c.ImGui_GetCursorScreenPos();
     ctx.dl = cdl;
     var p: Page = .{ .ctx = ctx, .dl = cdl, .x = content.x + 40, .y = o.y + 60 + (1 - z) * 200, .w = cw };
+    const page_start = cdl.*.VtxBuffer.Size;
     page(&p, previews);
+    pageEnter(ctx, cdl, page_start, content);
     c.ImGui_SetCursorScreenPos(d.v(content.x, p.y + 60));
     c.ImGui_Dummy(d.v(1, 1));
     c.ImGui_EndChild();
@@ -724,6 +726,24 @@ pub fn draw(ctx: *d.Ctx, previews: []const Preview) void {
     d.text(dl, fam.get(.bold), 12, cx - ew / 2, cr.bottom() + 8, ctx.col(.muted), "ESC");
     // Trocando um atalho, o Esc só cancela a troca (ver Page.keyRowEditable).
     if (hb.clicked or (c.ImGui_IsKeyPressed(c.ImGuiKey_Escape) and !dropdown.ownsEsc() and !teclas.busy())) ctx.act(.close_settings);
+}
+
+/// A página que está na tela e quando ela entrou: trocando de página, o conteúdo novo entra
+/// deslizando uns pixels da direita e esmaecendo (uns 160 ms, com a velocidade do tema).
+var page_shown: ?@import("settings_state.zig").Page = null;
+var page_t0: i64 = 0;
+
+fn pageEnter(ctx: *d.Ctx, dl: *c.ImDrawList, start: c_int, area: d.Rect) void {
+    const now_page = ctx.st.settings.page;
+    if (page_shown != now_page) {
+        // (A primeira vez é a abertura das Configurações, que já tem o zoom dela.)
+        if (page_shown != null) page_t0 = ctx.now_ms;
+        page_shown = now_page;
+    }
+    if (page_t0 == 0) return;
+    const k = anim.since(page_t0, 160);
+    if (k >= 1) return;
+    d.transformVertsXY(dl, start, d.v(area.x, area.y), 1, 14 * (1 - k), 0, @min(1, 0.15 + 0.85 * k));
 }
 
 var color_slot: i32 = -1;
