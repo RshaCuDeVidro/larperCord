@@ -467,6 +467,9 @@ pub fn addFrom(list: *?*c.struct_curl_slist, from: *const cookies.Jar, url: []co
 /// Um `Set-Cookie` de uma resposta a `url`, para a conta `conta`.
 pub fn takeCookie(url: []const u8, conta: u64, value: []const u8) void {
     const path = discordPath(url) orelse return;
+    // A autorização da autenticação em duas etapas (5 minutos, net/seguranca_net.zig) vale
+    // como a senha: não fica nem na memória nem no arquivo dos cookies.
+    if (std.mem.startsWith(u8, std.mem.trimStart(u8, value, " "), "__Secure-recent_mfa=")) return;
     trava.lock();
     defer trava.unlock();
     if (!jar_ativo or conta != jar_conta) return;

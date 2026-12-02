@@ -29,6 +29,16 @@ pub fn requestLine(out: *std.ArrayList(u8), line: []const u8) void {
         out.appendSlice(gpa, "X-API-Key: (oculto pelo Inspetor)\n") catch return;
         return;
     }
+    // A autorização de 5 minutos da autenticação em duas etapas (core/seguranca.zig) e a
+    // resposta do captcha: valem como a senha enquanto duram.
+    if (std.ascii.startsWithIgnoreCase(line, "x-discord-mfa-authorization:")) {
+        out.appendSlice(gpa, "X-Discord-MFA-Authorization: (oculto pelo Inspetor)\n") catch return;
+        return;
+    }
+    if (std.ascii.startsWithIgnoreCase(line, "x-captcha-key:")) {
+        out.appendSlice(gpa, "X-Captcha-Key: (oculto pelo Inspetor)\n") catch return;
+        return;
+    }
     // "Content-Type:" vazio é o jeito de pedir ao curl que não invente um.
     if (std.mem.endsWith(u8, line, ":")) return;
     out.appendSlice(gpa, line) catch return;
@@ -90,10 +100,11 @@ const t = std.testing;
 test "cabeçalhos do pedido: o Authorization nunca entra" {
     var out: std.ArrayList(u8) = .empty;
     defer out.deinit(gpa);
-    for ([_][]const u8{ "Authorization: segredo.de.verdade", "X-API-Key: outro.segredo", "Cookie: __sdcfduid=segredo", "Accept: */*", "Content-Type:" }) |l| requestLine(&out, l);
+    for ([_][]const u8{ "Authorization: segredo.de.verdade", "X-API-Key: outro.segredo", "Cookie: __sdcfduid=segredo", "X-Discord-MFA-Authorization: segredo.jwt", "X-Captcha-Key: P1_segredo", "Accept: */*", "Content-Type:" }) |l| requestLine(&out, l);
     userAgent(&out, "UA/1");
     try t.expect(std.mem.indexOf(u8, out.items, "segredo") == null);
     try t.expect(std.mem.indexOf(u8, out.items, "Cookie: (oculto pelo Inspetor)\n") != null);
+    try t.expect(std.mem.indexOf(u8, out.items, "X-Discord-MFA-Authorization: (oculto pelo Inspetor)\n") != null);
     try t.expect(std.mem.indexOf(u8, out.items, "Accept: */*\n") != null);
     try t.expect(std.mem.indexOf(u8, out.items, "Content-Type:") == null);
     try t.expect(std.mem.endsWith(u8, out.items, "User-Agent: UA/1\n"));
