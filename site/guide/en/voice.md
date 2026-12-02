@@ -57,6 +57,17 @@ Channels where you lack the permission to connect are shown with a padlock, and 
 
 ![The voice settings page](shot:f-vozcfg)
 
+## Soundboard
+
+The four-pad button on the voice bar (`[sounds]` in the terminal theme) opens the **soundboard**: a grid with your own sounds. Click one and, in a call, it goes into your microphone, mixed after the noise suppression and the filters so they don't eat it. Playing a sound counts as transmitting: it goes out even with voice activity idle or the push-to-talk key up, and your ring lights up while it plays. Muted, deafened or muted by the server, nothing goes out and the grid says so. Outside a call, only you hear it.
+
+- **Add sound…** takes a WAV, MP3 or Ogg Opus file of up to 10 MB and 60 s. It's copied into the `mesa` folder in the settings folder (`~/.config/larpercord/mesa/` on Linux, `%APPDATA%\larpercord\mesa\` on Windows) and the list goes into `settings.kdl`, so it's the same for every account.
+- In **Settings → Voice → Soundboard** each sound has a name (click to rename), a volume from 0 to 200% and an optional shortcut with Ctrl, Alt or an F key, which works while the window is focused. A combination the app already uses is refused.
+- **Hear it too** also plays the sound in your headphones during a call. **Overlap** lets a new sound play along with the one already playing (up to 8); off, it cuts the previous one. **Stop all** stops everything.
+- For a shortcut that works with another window focused, bind `larpercord ctl sound-play <name>` in your desktop (see [`larpercord ctl`](https://github.com/RshaCuDeVidro/larperCord/blob/main/docs/ctl.md)).
+- Files are decoded before they play, on the app's sound thread, never on the call's thread, which only adds the samples. With nothing playing, the soundboard costs nothing.
+- Settings → Features → Soundboard hides the button and turns the shortcuts off.
+
 ## How it works
 
 | Layer | What it uses |

@@ -57,6 +57,17 @@ Os canais em que você não tem permissão para conectar aparecem com cadeado, e
 
 ![A página de configurações de voz](shot:f-vozcfg)
 
+## Mesa de som
+
+O botão de quatro quadradinhos na faixa de voz (`[sons]` no tema de terminal) abre a **mesa de som**: uma grade com os seus próprios sons. Clique num e, numa call, ele vai para dentro do seu microfone, misturado depois da supressão de ruído e dos filtros, para eles não comerem o som. Tocar um som conta como transmitir: sai mesmo com a detecção de voz parada ou a tecla do aperte para falar solta, e o seu anel acende enquanto toca. Mudo, surdo ou mutado pelo servidor, nada sai e a grade avisa. Fora de uma call, só você ouve.
+
+- **Adicionar som…** aceita WAV, MP3 ou Ogg Opus de até 10 MB e 60 s. O arquivo é copiado para a pasta `mesa` na pasta de configurações (`~/.config/larpercord/mesa/` no Linux, `%APPDATA%\larpercord\mesa\` no Windows) e a lista vai para o `settings.kdl`, então vale para todas as contas.
+- Em **Configurações → Voz → Mesa de som** cada som tem um nome (clique para renomear), um volume de 0 a 200% e um atalho opcional com Ctrl, Alt ou uma tecla F, que funciona com a janela em foco. Uma combinação que o app já usa é recusada.
+- **Ouvir também** toca o som nos seus fones também durante a call. **Um por cima do outro** deixa um som novo tocar junto com o que já está tocando (até 8); desligado, ele corta o anterior. **Parar tudo** para tudo.
+- Para um atalho que funciona com outra janela em foco, ligue o `larpercord ctl sound-play <nome>` no seu sistema (veja o [`larpercord ctl`](https://github.com/RshaCuDeVidro/larperCord/blob/main/docs/ctl.pt-BR.md)).
+- Os arquivos são decodificados antes de tocar, na thread dos sons do app, nunca na da call, que só soma as amostras. Sem nada tocando, a mesa não custa nada.
+- Configurações → Recursos → Mesa de som esconde o botão e desliga os atalhos.
+
 ## Como funciona
 
 | Camada | O que usa |

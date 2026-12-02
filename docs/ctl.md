@@ -41,6 +41,9 @@ is handled between the app's events, without drawing anything.
 | `channels` | Servers, text and voice channels and DMs with their unread counts, as JSON, for a launcher (`open <id>` opens one) |
 | `presence <online\|idle\|dnd\|invisible>` | Changes your status |
 | `volume <id> <0-200>` | Someone's volume in the call, in percent, like the mixer |
+| `sounds` | The soundboard's sounds, as JSON: `[{"name":"Airhorn","volume":100,"shortcut":"Ctrl+1","playing":false}]` |
+| `sound-play <name>` | Plays a soundboard sound: the whole name (any case, spaces allowed) or the only one that starts that way. In a call it goes into your microphone; outside a call only you hear it. Muted, it answers with an error and plays nothing |
+| `sound-stop` | Stops every soundboard sound |
 | `inspect <command>` | Runs a command of the [Inspector](inspector.md): `inspect find <text>`, `inspect tree`, `inspect el <selector>`, `inspect net`, `inspect log`, `inspect shot file.png`… (`inspect help` lists them). Clicking and typing only work in demo mode or with "Let ctl click and type" on in the Inspector's Console |
 | `help` | The list of commands |
 
@@ -103,6 +106,25 @@ key works as a switch: press to talk, press again to stop.
 `larpercord ctl ptt-toggle`. Same as KDE: one press talks, the next one stops.
 
 Any of them can also have a mute key: `larpercord ctl toggle-mute`.
+
+## Soundboard from a shortcut
+
+The soundboard's own shortcuts (Settings → Voice → Soundboard) only work with the window
+focused. For a key that works everywhere, bind `sound-play` with the sound's name:
+
+```ini
+# Hyprland
+bind = , F14, exec, larpercord ctl sound-play airhorn
+bind = SHIFT, F14, exec, larpercord ctl sound-stop
+```
+
+```
+# Sway / i3
+bindsym F14 exec larpercord ctl sound-play airhorn
+```
+
+KDE and GNOME: a custom shortcut with the command `larpercord ctl sound-play airhorn`.
+`larpercord ctl sounds` lists the names.
 
 ## Status bars
 

@@ -11,6 +11,10 @@
  or 
  · not found
 "Playing …" from the game open on your computer.
+"{s}" is damaged or has no sound
+"{s}" is longer than 60 s
+"{s}" is over 10 MB
+"{s}": use WAV, MP3 or Ogg Opus
 #RRGGBB or #RRGGBBAA. Applies only to this theme and mode.
 (deleted)
 (edited)
@@ -84,6 +88,7 @@
 [no text]
 [poll] {s}
 [pop out]
+[sounds]
 [sticker: {s}]
 [sticker] {s}
 [video]
@@ -111,6 +116,8 @@ A MAGAZINE OF TALK
 A message with the whole word (any case) counts as a mention.
 A monitor, phone, globe or gamepad next to the name: where each person is connected from.
 A name is required.
+A new sound plays along with the one already playing (up to 8). Off, it cuts the previous one.
+A new sound plays along with the one already playing, instead of cutting it.
 A picture from your computer behind the theme. It stays here: nothing goes online.
 a plural form is a text in quotes
 A question before accepting an invite.
@@ -164,6 +171,7 @@ Add Reactions
 Add Role
 Add role
 Add running process
+Add sound…
 Add to Favorites
 Add to Folder…
 Address
@@ -425,8 +433,10 @@ Click to add a note
 Click to change
 click to change
 Click to change or turn off
+Click to choose; right-click removes it
 click to load
 click to load · {s}
+Click to rename
 click to reveal
 Click to see attachment
 Click to see message
@@ -508,6 +518,7 @@ Copy Message Link
 Copy Selection
 Copy Server ID
 Copy Text
+Copy Text from Image
 Copy the file path
 Copy the text selected in messages
 Copy User ID
@@ -530,6 +541,7 @@ couldn't change the role
 Couldn't connect to Discord.
 couldn't copy the file into larperCord's folder
 couldn't copy the image
+couldn't copy the text
 couldn't create the invite
 Couldn't create the invite.
 Couldn't create the key for the phone sign-in.
@@ -542,6 +554,7 @@ couldn't delete the thread
 Couldn't download Discord's game list; trying again in an hour. Your list below still works.
 Couldn't download FFmpeg. Check your connection and try again.
 couldn't download the audio
+couldn't download the image
 couldn't download the video
 couldn't edit
 couldn't edit the group
@@ -852,6 +865,7 @@ Downloading
 Downloading Discord's game list…
 Downloading FFmpeg: {d}%
 Downloading {s}… {d}%
+Downloads again the images of the loaded messages in the open conversation, at a size good for reading, even with the option off. Pauses during a call.
 Downloads from their site, which sees your IP (the official app does too). Off: still preview via Discord.
 Drag over what you want to hide: it turns into a black bar.
 Drag over what you want to hide: it turns into big blocks, for good.
@@ -993,6 +1007,7 @@ FILTERS
 Filters
 Final results
 Find or start a conversation
+Find text inside images
 Fit
 Fixed rules applied to the text as you send; the plugin doesn't see what you write
 Flagged by Discord as sensitive. Click to show.
@@ -1044,6 +1059,7 @@ Forward
 Forward to which channel or DM?
 Forwarded
 Found on PATH (not run): {s}
+Found {s}, but it didn't load (another architecture or a version that's too old).
 Frame (last)
 frame {d} · {d} elements · {d} layout pieces · built in {d} µs
 Frames by type
@@ -1117,6 +1133,7 @@ Hat
 Have an invite already?
 Headers
 Heap in use (malloc)
+Hear it too
 Heartbeat latency
 Heartbeats
 Hearts
@@ -1173,6 +1190,7 @@ Images and GIFs from links posted in chat.
 Images in cache
 Images in memory
 Images live in video memory, outside the count above; with the software renderer, they are part of SDL.
+Images the chat already downloaded are read by this computer's Tesseract, while the app is idle and outside calls, one at a time and slowly, and the text goes into local search: "error 500" finds the screenshot. Nothing is downloaded again for this, and the text stays in this account's cache, cleared along with it. Spoilers and sensitive content are left out.
 Images, profile pictures and attachments only download when you click. Good on bad networks.
 Important updates people can follow in their own servers (Community servers only)
 in
@@ -1181,6 +1199,8 @@ In 20 minutes
 In 3 hours
 In a call
 In a call the microphone is in use: leave the call to record audio.
+In a call, the sound also plays in your headphones.
+In a call, the sound also plays in your headphones. Outside a call it always plays only for you.
 in a channel
 In a folder next to it: profile pictures and images the app already downloaded. Nothing is downloaded now; the rest stays as links.
 In call: {s}
@@ -1326,6 +1346,7 @@ larper.pin: no permission to pin in this channel
 larper.thread: no permission to create threads in this channel
 larper.thread: that message already has a thread
 LARPER_NO_FFMPEG is set: the app doesn't load FFmpeg.
+LARPER_NO_TESSERACT is set: Tesseract isn't loaded.
 LARPERCORD
 larperCord closes right after.
 larpercord ctl may click and type on your account until you close the app
@@ -1424,6 +1445,7 @@ Login (optional)
 Look
 Look inside .zip files
 Looked for {s}.
+Looking for Tesseract…
 Looking on this computer…
 low
 Lowers the sound while the mic only picks up background noise.
@@ -1587,6 +1609,7 @@ NEW MESSAGES
 New Post
 New post in {s}
 new role
+new sound on the soundboard: {s}
 New sticker
 New Voice Channel
 new-channel
@@ -1652,6 +1675,7 @@ No messages · created {s}
 No mutual friends.
 No mutual servers.
 No name
+no new images to read in the loaded messages
 No one's around right now.
 No permission to search here
 No permission to write to the app's folder. Update with the install script.
@@ -1671,10 +1695,13 @@ No results
 No running process matches that.
 No saved messages yet.
 No server where you can manage webhooks.
+no shortcut
 No sound from the microphone.
+No sounds yet: add one with Add sound…
 No stickers here.
 No stickers yet.
 no tab sets saved
+no text found in the image
 No timings (the request didn't finish or failed before connecting).
 No transparency: solid cards (lighter). The best look on Windows, which has no blur.
 No unread DMs or mentions.
@@ -1703,6 +1730,7 @@ not enough memory to edit this image
 Not found on Discord.
 Not found: using the default until it comes back.
 not in a call
+not in a call: only you hear it
 not loaded yet: click to open the server
 Not on screen in this frame.
 not running
@@ -1752,6 +1780,7 @@ on now
 on this computer
 On until you turn it off. What arrives in channels shows as unread at the end.
 on Wayland, staying above other windows is up to the compositor
+On Windows: the UB Mannheim installer (tick the languages you want during setup). The app looks in C:\\Program Files\\Tesseract-OCR and on the PATH.
 On your phone, open Discord, tap your avatar, then "Scan QR Code", and point the camera here.
 On: shows up while it's running
 On: starts when you type a block in this language.
@@ -1805,6 +1834,7 @@ Open Network
 Open panel
 open the Elements tab to capture frames
 Open the Inspector ({s})
+Open the installer page
 Open the log folder
 Open the theme file
 Open the translations folder
@@ -1834,6 +1864,7 @@ Other files
 Others see "typing…" while you write.
 out of memory for the poll
 out of memory opening the sound
+out of memory playing "{s}"
 Out of memory.
 Outgoing Friend Request
 Output
@@ -1846,6 +1877,8 @@ Over your account's limit (2000 characters, or 4000 with Nitro): the box offers 
 over your account's limit ({d}/{d})
 Over your account's limit: instead of refusing, offers to send it as several messages, cut between paragraphs and sentences.
 Overdue reminder
+Overlap
+Overlap sounds
 Overview
 Overwrites per role or member: each permission inherits the server's (/), or is allowed (✓) or denied (✗) just here.
 owner
@@ -1900,6 +1933,7 @@ Pixel
 Pixelate
 Pixels
 Platform icons
+Play
 Play audio
 Play or pause the audio under the mouse
 Play or pause the fullscreen video
@@ -1908,7 +1942,9 @@ Play voice message
 Playing
 Playing 
 playing here needs FFmpeg
+plays a soundboard sound by name (in a call, into your microphone)
 Plays back what you say, with the filters. Use headphones to avoid feedback.
+plays into your microphone
 Plays with the interface
 Plays with the mouse
 Plugin panels
@@ -1935,6 +1971,7 @@ Press a key or a mouse button… (Esc cancels)
 Press Enter to search Discord.
 Press Enter to search the whole history on Discord.
 Press F12 and go to the Network tab.
+press the keys…
 Press the keys… (Esc cancels)
 presses or releases (for shortcuts without a key release)
 presses push to talk (until ptt-up)
@@ -1984,12 +2021,17 @@ Reacts, edits yours, pins and starts threads when you ask; deleting asks you fir
 Read and answer each item. Nothing is filled in for you.
 Read Message History
 Read the rules
+Read this conversation's images
+Read this session: {d} images.
 Read up to
 Reading
 Reading Discord's game list…
 Reading the list of files (only the end of the zip)…
+reading the text from the image…
+reading {d} images, one at a time
 Reads messages
 Reads messages, sends when you ask, shows notices and proposes programs
+Reads the text with this computer's Tesseract (nothing leaves it) and copies it
 Reads your messages and opens addresses when you click. Only turn it on if you trust who made it.
 Reads your messages and talks to the internet. Only turn it on if you trust who made it.
 Ready-made looks
@@ -2041,6 +2083,7 @@ Remove Folder
 Remove from Favorites
 Remove from Folder
 Remove from Saved
+Remove from the soundboard
 Remove location and camera details from photos and videos
 Remove Member
 Remove noise
@@ -2163,6 +2206,7 @@ SDL GPU
 Search
 Search  {s}
 Search (palette)
+Search again
 Search bar
 Search by text, component, color or mark
 Search channel or server
@@ -2265,6 +2309,7 @@ she/her, he/him…
 Ship console: graphite, mint, system numbering and servers in the bottom strip.
 Short cues when you join, leave, mute, deafen and when someone joins or leaves. The ringtone follows its own choice below.
 SHORTCUT
+Shortcuts work while the window is focused. For a system shortcut, use larpercord ctl sound-play <name>.
 show
 Show avatars
 Show images from links
@@ -2331,6 +2376,7 @@ Someone left your call
 someone's volume in the call, in percent (like the mixer)
 Sort by activity or creation
 sound changed: {s}
+Soundboard
 Sounds
 Space
 Space helmet
@@ -2367,12 +2413,14 @@ Stickers
 Still connecting: your message stays in the box and you can send it once connected.
 Still phosphor contour lines behind the panels.
 Still stars behind the panels (generated once, costs nothing).
+Stop all
 Stop test
 Stop using the file
 stopped by an error
 stopped reading its input
 Stopped: {s}
 Stopping {s}…
+stops the soundboard's sounds
 Stores data
 Strawberry
 Streamer Mode
@@ -2413,12 +2461,19 @@ talking
 Tell us what you think of larperCord.
 Temporary: they leave on disconnect unless given a role
 Terminal
+Tesseract isn't installed (or wasn't found), so this option stays off. It's free and runs only on this computer: install it and click Search again.
+Tesseract isn't installed (Settings → Privacy shows how)
+Tesseract isn't ready
+Tesseract {s} found, but no language (.traineddata). Install at least one:
+Tesseract {s} · installed languages: {s} · reading with: {s}
 Test microphone
 Text
 Text box
 Text Channel Permissions
 Text Channels
+text from the image copied ({d} characters)
 Text inside
+Text inside images
 Text is required.
 Text size
 text too long (name 32, pronouns 40, about me 190)
@@ -2493,8 +2548,10 @@ The familiar layout, in your wallpaper's colors, with a server banner.
 The ffmpeg in {s} is a static build: a single program without the libraries (libavcodec and the others) the app loads.
 The ffmpeg.exe in {s} is a static build: a single program without the libraries (DLLs) the app loads. winget, choco and gyan.dev's "essentials" and "full" builds install it this way. Use Download FFmpeg below, or choose the folder of a "shared" build, which comes with avcodec and the other DLLs.
 The file didn't open: playing the classic one
+the file for "{s}" is gone from the soundboard folder
 the file has no sound
 the file is damaged or incomplete
+the file is over 10 MB
 the file is over 2 MB
 the file is over {d} KB
 The file is too large.
@@ -2509,6 +2566,7 @@ The icon stays in the system tray while the app runs: clicking it shows or hides
 the image is over 10 MB
 the Inspector: find and click elements, the tree, the network, the log… (inspect help)
 the interaction failed
+The interface language ({s}) isn't installed; text in other languages may come out wrong.
 the language name is empty
 The LARPER_RENDERER variable is set and wins over this choice.
 The left strip disappears until the mouse gets close.
@@ -2558,7 +2616,11 @@ the settings came in a format the app doesn't understand: nothing was changed
 the settings came in a format the app doesn't understand: the status only applies to this session
 the settings changed on another device: try again
 The sign-in was declined on the phone.
+the sound is longer than 60 s
 the sound is longer than {d} s
+the soundboard already has {d} sounds
+the soundboard is off (Settings → Features)
+the soundboard's sounds, as JSON
 the sticker wasn't sent
 The three dots show up as a bubble in the chat.
 The three holes at the edge of the page.
@@ -2610,6 +2672,7 @@ This server has no onboarding questions right now.
 This server has no rules to answer right now.
 This server requires two-factor authentication for this.
 This server's active invite links. Revoking one turns it off right away.
+this sound's file isn't in the soundboard folder
 This system's notification server doesn't show buttons.
 This theme has a place for the image and picks its fit under "Theme"; "Dim" only darkens it further than the theme does.
 This thread is locked.
@@ -2668,6 +2731,7 @@ too many points (at most 4096 in the file and 256 per shape)
 too many requests right now: try again later
 Too many requests right now: try again later.
 too many shapes (at most 256)
+too many sounds queued
 Too short.
 Too small.
 Toothy grin
@@ -2705,6 +2769,7 @@ Turn on
 Turn On Data Saver
 Turn on previews
 Turn on: {s}
+turned off in Settings → Features
 Turns off hover, scrolling and transition animations.
 TV
 Two-color eyes
@@ -2791,6 +2856,7 @@ Use a secondary account: Discord can
 Use Activities
 Use another token
 Use Application Commands
+use Ctrl, Alt or an F key: {s} would fire while typing
 Use External Apps
 Use External Emoji
 Use External Sounds
@@ -2804,6 +2870,7 @@ Use the Terminal
 Use this color
 Use Voice Activity
 use WAV (PCM) or Ogg Opus
+use WAV, MP3 or Ogg Opus
 Use {s} and turn on
 User limit
 USER SETTINGS
@@ -2883,6 +2950,7 @@ Warnings
 watch takes --waybar or --format json|waybar|text
 Watching
 Watching 
+WAV, MP3 or Ogg Opus, up to 10 MB and 60 s. The file is copied into larperCord's mesa folder, in the settings; it's the same for every account.
 Wavy
 Web
 Wed
@@ -2927,6 +2995,7 @@ With **bold**, `code`, ||spoilers||…, shows above the box how it will look.
 With a hat picked, the corner mascot doesn't switch to the holiday one.
 with a link, image, file, video…
 With FFmpeg, videos play in the app. Without it, they open in the browser.
+With Tesseract installed, local search finds the text in screenshots the chat already downloaded. Read only here, while idle.
 With text selected in the box, a bar appears above it: bold, italic, underline, strikethrough, spoiler, code, code block, quote and link. The same button removes it.
 With text selected in the box: bold, italic, underline, strikethrough, spoiler, code, quote and link.
 With the pointer resting near it, it tries to grab it; resting on top of it, it sits on it (and falls when you move).
@@ -2987,6 +3056,8 @@ You pick the file, and it waits in the message box until you send it. The plugin
 you're alone in the call
 You're already friends with that user!
 You're in demo mode. Logging out takes you to the sign-in screen.
+you're muted: nothing goes out
+you're muted: the sound wouldn't go out
 You're on the latest version.
 You're timed out in this server: {s} left.
 You're viewing older messages
@@ -3001,6 +3072,8 @@ Your name
 Your name, nickname or server tag matched an AutoMod rule. Change it to talk again.
 Your own
 Your own colors
+Your own sounds played into your microphone in a call, from the button on the voice bar, shortcuts or larpercord ctl. Playing a sound transmits, even with voice activity idle or the push-to-talk key up; muted, nothing goes out.
+Your own sounds played into your microphone in a call, from the voice bar, shortcuts or larpercord ctl.
 Your status, mic and headphones, connection, theme, RAM and clock, tucked away at the bottom.
 Your token never goes in the file. It has channel and server IDs, media file names and call data, so take a look before you send it.
 your token stays on this computer and is only ever sent to Discord
@@ -3019,6 +3092,7 @@ Zoom
 {d} found
 {d} h ago
 {d} hours ago
+{d} images read, {d} with text: search finds them now
 {d} items
 {d} members
 {d} members in total
@@ -3065,6 +3139,7 @@ Zoom
 {s} added permissions to {s}
 {s} added the bot {s}
 {s} added to the list
+{s} already plays "{s}"
 {s} banned {s}
 {s} bulk deleted messages in {s}
 {s} cancelled the event {s}
@@ -3115,6 +3190,7 @@ Zoom
 {s} has part of FFmpeg {d}: {s} is missing.
 {s} in {s}{s}
 {s} installed. Restart to use it.
+{s} is already "{s}"
 {s} is there, but the system couldn't load it: {s}
 {s} is thinking
 {s} is timed out

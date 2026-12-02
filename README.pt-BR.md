@@ -117,6 +117,12 @@ O cliente oficial é um navegador inteiro disfarçado de app. No mesmo PC:
 - **Responder pela notificação.** As notificações de DM e menção ganham os botões Marcar como lida e Responder, e o clique abre a conversa na mensagem, até da bandeja. Marcar como lida e a resposta digitada na notificação não trazem a janela, e a resposta segue as mesmas regras da caixa de texto (modo lento, permissões, castigo) e avisa quando não pode sair. No Linux elas vão direto pelo D-Bus: o KDE Plasma tem a caixa de texto na própria notificação, o GNOME tem os botões e Responder abre a conversa com a resposta pronta; sem servidor de notificações, fica o notify-send. No Windows são avisos de verdade com caixa de texto, e sem eles volta o balão de antes. Configurações → Notificações → "Responder pela notificação".
 - **Atualiza sozinho.** Verifica ao abrir ou em Configurações → Atualizações. Um botão baixa, instala e reinicia. As atualizações são assinadas, e uma versão sem a assinatura certa não é instalada. Há botão de reiniciar e uma página de Novidades com o que mudou em cada versão.
 - **Volume dos vídeos.** O player do app tem um controle de volume, lembrado entre uma vez e outra.
+- **Mesa de som.** Os seus sons em WAV, MP3 ou Ogg Opus (até 60 s) numa grade na faixa de voz, cada
+  um com nome, volume e um atalho se quiser: numa call eles vão para dentro do seu microfone, depois do
+  supressor de ruído, e tocar um transmite mesmo com a detecção de voz parada ou a tecla do aperte para
+  falar solta (mudo, nada sai). "Ouvir também", "Parar tudo" e sons um por cima do outro;
+  `larpercord ctl sound-play <nome>` para atalhos do sistema. Os arquivos são copiados para a pasta de
+  configurações e valem para todas as contas.
 - **Supressão de ruído no microfone.** Configurações → Voz → Supressão de ruído (Desligada / RNNoise), ligada por padrão e trocável em plena call. Usa o [RNNoise](https://github.com/xiph/rnnoise) 0.2 (BSD), embutido no executável e rodando neste computador, sem internet. Reduz ruído constante como ventilador, chiado e ar-condicionado; teclado e pancadas podem passar, outras vozes continuam e a sua pode abafar um pouco. Atrasa o microfone em 20 ms e custa de 2% a 3,5% de um núcleo num Core i5 de 2011 com o microfone aberto, e menos em processadores mais novos; desligada, no mudo ou com a tecla do aperte para falar solta, não custa nada.
 - **Bots e apps.** Bots e webhooks levam a etiqueta BOT (com um ✓ quando verificados). As mensagens com componentes novos do Discord (Components V2) mostram texto, miniaturas, separadores, galerias, arquivos e botões de link. Botões, menus de seleção e formulários de bots (modais) funcionam, e `/` lista os comandos de barra dos bots do servidor e dos seus apps, com um painel para as opções e os arquivos. Encaminhadas aparecem como cartões.
 - **Markdown do Discord.** Títulos, texto pequeno com `-#`, citações, listas e links `[texto](url)`, que mostram o endereço real ao passar o mouse. Blocos de código têm número de linha, e o texto de embeds pode ser selecionado e copiado.
@@ -157,6 +163,12 @@ O cliente oficial é um navegador inteiro disfarçado de app. No mesmo PC:
   `has:imagem`, `has:arquivo`, `has:video`, `has:som`, `before:` e `after:`; o Enter junta o que o
   Discord achar. Clicar no resultado pula até a mensagem. Dá para desligar e apagar em
   Configurações → Privacidade.
+- **Texto dentro das imagens.** Com o [Tesseract](https://github.com/tesseract-ocr/tesseract)
+  instalado (carregado na hora, nada vem junto nem é baixado), Configurações → Privacidade → "Achar
+  texto dentro das imagens" lê as imagens que a conversa já baixou, uma de cada vez com o app parado e
+  fora de call, e a busca local acha o texto delas: "erro 500" acha o print, e o resultado diz qual
+  imagem. "Copiar texto da imagem" no visualizador copia o que está escrito nela, e "Ler as imagens
+  desta conversa" lê as carregadas de propósito. Desligado de começo; o texto fica no cache da conta.
 - **Várias contas.** O menu do próprio nome lista as contas guardadas (nome e foto) e troca na
   hora; "Adicionar conta" volta ao login sem esquecer as outras. A tela de login também lista
   as contas, e um token recusado pelo Discord é esquecido em vez de ser tentado de novo.

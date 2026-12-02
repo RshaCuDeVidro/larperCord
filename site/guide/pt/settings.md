@@ -7,13 +7,13 @@ Abra as configurações com `Ctrl+,`. As mudanças valem na hora e são salvas n
 | Página | O que tem |
 |---|---|
 | **Minha conta** | Dados da conta, o nome que aparece, os pronomes e o Sobre mim, e sair |
-| **Privacidade** | Indicador de digitação, animação do Tenor e do Giphy, modo streamer, registro de mensagens, guardar mensagens no disco, limpar o cache, Rich Presence, o Spotify local, o jogo aberto (a sua lista e a do Discord), o aviso antes de entrar num servidor e um botão para a página Rede |
+| **Privacidade** | Indicador de digitação, animação do Tenor e do Giphy, modo streamer, registro de mensagens, guardar mensagens no disco, limpar o cache, Rich Presence, o Spotify local, o jogo aberto (a sua lista e a do Discord), o aviso antes de entrar num servidor, o texto dentro das imagens (com o Tesseract instalado) e um botão para a página Rede |
 | **Alertas e filtros** | Palavras de alerta, filtro de palavras, pessoas ignoradas (na conta ou neste computador) e modo foco |
 | **Aparência** | Modo (escuro, claro, seguir o sistema), tema com miniaturas e as opções dele, tamanho do texto, tamanho da interface (75 a 200%), modo compacto, avatares, relógio de 24 horas, status em anel, cor de destaque, cantos, cores personalizadas do tema, restaurar a largura dos painéis, lista de membros, barra de status, os contadores na barra de servidores, os ícones de plataforma, e o tempo da call nos canais de voz com o formato dele |
 | **Mascote** | Terminal ou Clássico, com a prévia ao vivo, a abertura (o Terminal tem cinco, ou Sortear) e **Ver a abertura de novo**, o mascote no canto, o quanto ele se mexe, as chaves dele e a plantinha. Veja [O mascote](page:mascot) |
 | **Acessibilidade** | Reduzir movimento, cores dos cargos, sublinhar links |
 | **Chat** | Reproduzir GIFs automaticamente, imagens de links, procurar imagens na web (e o site), modo economia, vídeo, ver dentro de .zip, sempre mostrar spoilers, prévia do markdown, a barra de formatação, dividir mensagens longas, o botão de mencionar, abrir na primeira não lida, digitando na lista de canais, a última mensagem no perfil. **Escolher a pasta do FFmpeg…** aponta o app para um FFmpeg 7, 8 ou 9 "shared" que você já tem. Sem o FFmpeg, a parte de vídeo diz por que ele não foi encontrado, qual pacote instalar no Linux, e tem um botão **Baixar FFmpeg** no Windows |
-| **Voz** | Microfone e saída, volumes, detecção de voz ou aperte para falar, teste do microfone, filtros, supressão de ruído e um som para cada evento da call. Veja [Chamadas de voz](page:voice) |
+| **Voz** | Microfone e saída, volumes, detecção de voz ou aperte para falar, teste do microfone, filtros, supressão de ruído, um som para cada evento da call e a mesa de som. Veja [Chamadas de voz](page:voice) |
 | **Notificações** | Notificações na área de trabalho e piscar na barra de tarefas, e ficar ausente sozinho (desligado, ou depois de 5, 10, 15 ou 30 minutos) |
 | **Atalhos de teclado** | A navegação estilo vim e a lista de atalhos. Clique num atalho que dá para trocar e aperte as teclas novas; **Padrão** volta. Veja [Trocar um atalho](page:shortcuts#trocar-um-atalho) |
 | **Idioma** | Seguir o sistema, Português (Brasil), English (US), 日本語 (japonês), Русский (russo), ou qualquer idioma de um arquivo na pasta de traduções, cada um com quanto do app ele traduz. Botões abrem a pasta de traduções e o [editor de traduções](translate:new) |
@@ -61,7 +61,7 @@ Na pasta de configurações:
 
 | Arquivo | O que é |
 |---|---|
-| `settings.kdl` | Configurações, incluindo as opções e cores de cada tema, os atalhos que você trocou (linhas `keybind`), o renderizador, o volume, o Silenciar para mim, o Tirar ruído e o Igualar volume de cada pessoa na call (pelo ID dela), e as DMs fixadas no topo e os servidores que escondem os canais silenciados |
+| `settings.kdl` | Configurações, incluindo as opções e cores de cada tema, os atalhos que você trocou (linhas `keybind`), o renderizador, o volume, o Silenciar para mim, o Tirar ruído e o Igualar volume de cada pessoa na call (pelo ID dela), as DMs fixadas no topo e os servidores que escondem os canais silenciados, e os sons da mesa de som (linhas `soundboard-sound`) |
 | `themes/*.kdl` | Seus temas. Crie a pasta antes de abrir o app, ou reinicie ele uma vez (Configurações → Atualizações → Reiniciar o larperCord) |
 | `plugins/*.lua` | Seus plugins |
 | `plugins.kdl` | Quais plugins estão desligados, os hosts aprovados e o painel lateral |
@@ -71,6 +71,7 @@ Na pasta de configurações:
 | `accounts` | Contas guardadas: só ID, nome e foto |
 | `tokens/<ID>` | Tokens lembrados, só quando não há chaveiro (Linux) ou o Gerenciador de Credenciais falha (Windows) |
 | `sons/` | Cópias dos arquivos de som escolhidos em Configurações → Voz |
+| `mesa/` | Cópias dos arquivos de som da mesa de som |
 | `instance.lock`, `instance.port` | Impedem uma segunda cópia do app de abrir; ela traz a primeira para a frente |
 
 Na pasta de cache:

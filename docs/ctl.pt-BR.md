@@ -42,6 +42,9 @@ meio dos eventos do app, sem desenhar nada.
 | `channels` | Servidores, canais de texto e de voz e DMs com as não lidas, em JSON, para um lançador (`open <id>` abre) |
 | `presence <online\|idle\|dnd\|invisible>` | Troca o seu status |
 | `volume <id> <0-200>` | O volume de alguém na call, em porcentagem, como o mixer |
+| `sounds` | Os sons da mesa de som, em JSON: `[{"name":"Buzina","volume":100,"shortcut":"Ctrl+1","playing":false}]` |
+| `sound-play <nome>` | Toca um som da mesa: o nome inteiro (sem diferença de maiúscula, com espaços) ou o único que começa assim. Numa call vai para dentro do seu microfone; fora dela, só você ouve. Mudo, responde com erro e não toca nada |
+| `sound-stop` | Para todos os sons da mesa |
 | `inspect <comando>` | Roda um comando do [Inspetor](inspector.pt-BR.md): `inspect find <texto>`, `inspect tree`, `inspect el <seletor>`, `inspect net`, `inspect log`, `inspect shot arquivo.png`… (`inspect help` lista todos). Clicar e digitar só funcionam no modo demonstração ou com "Deixar o ctl clicar e digitar" ligado no Console do Inspetor |
 | `help` | A lista de comandos |
 
@@ -104,6 +107,25 @@ soltar, então a tecla vira um interruptor: aperta para falar, aperta de novo pa
 comando `larpercord ctl ptt-toggle`. Igual ao KDE: um toque fala, o próximo para.
 
 Qualquer um deles também pode ter uma tecla de mutar: `larpercord ctl toggle-mute`.
+
+## Mesa de som por um atalho
+
+Os atalhos da própria mesa de som (Configurações → Voz → Mesa de som) só valem com a janela
+em foco. Para uma tecla que funciona em qualquer lugar, ligue o `sound-play` com o nome do som:
+
+```ini
+# Hyprland
+bind = , F14, exec, larpercord ctl sound-play buzina
+bind = SHIFT, F14, exec, larpercord ctl sound-stop
+```
+
+```
+# Sway / i3
+bindsym F14 exec larpercord ctl sound-play buzina
+```
+
+KDE e GNOME: um atalho personalizado com o comando `larpercord ctl sound-play buzina`.
+`larpercord ctl sounds` lista os nomes.
 
 ## Barras de status
 
