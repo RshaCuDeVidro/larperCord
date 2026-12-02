@@ -24,6 +24,7 @@ const dm_requests = @import("dm_requests.zig");
 const devices = @import("device_menu.zig");
 const voice_timer = @import("voice_timer.zig");
 const parts = @import("parts.zig");
+const dm_order = @import("../core/dm_order.zig");
 const Id = types.Id;
 
 const Variant = enum { discord, tree, pills };
@@ -1007,18 +1008,38 @@ fn dmList(ctx: *d.Ctx, n: *const kdl.Node, fam: *d.Family, variant: Variant, r_i
         y = dm_requests.list(ctx, dl, fam, tree, variant == .pills, r, y, dms, reqs);
         return d.endRegion(ctx, y + 12, r.x);
     }
-    if (!tree) {
-        d.text(dl, fam.get(.semibold), 12, r.x + 18, y + 4, ctx.col(.faint).mix(ctx.col(.muted), 0.4), i18n.tr("MENSAGENS DIRETAS", "DIRECT MESSAGES"));
-        y += 28;
+    // As fixadas no topo (core/dm_order.zig `Pins`, só neste computador), na ordem em que
+    // foram fixadas; as outras na ordem do Discord embaixo delas.
+    const pins = ctx.st.locais.pinsOf(ctx.store.me);
+    var shown: dm_order.Shown = .{ .pins = pins, .list = dms };
+    // A última que não está fixada leva o └ do estilo texto.
+    var last_free: Id = 0;
+    {
+        var i = dms.len;
+        while (i > 0) {
+            i -= 1;
+            const lcs = ctx.store.channel(dms[i]) orelse continue;
+            if (lcs.info.request != .none or std.mem.indexOfScalar(Id, pins, dms[i]) != null) continue;
+            last_free = dms[i];
+            break;
+        }
     }
+    var section: enum { none, pinned, rest } = .none;
     var order: u64 = 0xcbf29ce484222325;
     defer dm_order_shown = order;
-    for (dms, 0..) |id, idx| {
+    while (shown.next(ctx, dmShown)) |item| {
+        const id = item.id;
         const cs = ctx.store.channel(id) orelse continue;
         if (cs.info.request != .none) continue;
         const group = cs.info.group;
         const u = ctx.store.user(cs.info.recipient);
         if (!group and u == null) continue;
+        // O título de cada parte: "FIXADAS" só quando há alguma.
+        const want: @TypeOf(section) = if (item.pinned) .pinned else .rest;
+        if (section != want) {
+            section = want;
+            y = dmHeading(ctx, dl, fam, tree, r, y, want == .pinned, pins.len > 0);
+        }
         order = (order ^ id) *% 0x100000001b3;
         const selected = ctx.st.activeChannel() == id and !ctx.st.friends;
         const row_h: f32 = if (tree) 24 else 44;
@@ -1031,6 +1052,7 @@ fn dmList(ctx: *d.Ctx, n: *const kdl.Node, fam: *d.Family, variant: Variant, r_i
         const rr: d.Rect = .{ .x = r.x + 8, .y = y, .w = r.w - 16, .h = row_h - 2 };
         const hb = d.hit(ctx, rowHit(id, 1), rr);
         qa.mark(rr, "channel:{d}", .{id});
+        if (item.pinned) qa.mark(rr, "dm-pinned:{d}", .{id});
         if (c.ImGui_IsItemActivated()) dm_press = .{ .id = id, .order = dm_order_shown };
         // Soltou fora da linha porque ela andou: abre a que foi apertada.
         const moved = dm_press.id == id and c.ImGui_IsItemDeactivated() and c.ImGui_IsMouseReleased(0) and
@@ -1047,7 +1069,7 @@ fn dmList(ctx: *d.Ctx, n: *const kdl.Node, fam: *d.Family, variant: Variant, r_i
         if (tree) {
             if (selected) d.rect(dl, rr, ctx.col(.accent), 0) else if (hb.hovered) d.rect(dl, rr, ctx.col(.hover), 0);
             var buf: [96]u8 = undefined;
-            const branch = if (idx >= reqs.last_normal) "└" else "├";
+            const branch = if (!item.pinned and id == last_free) "└" else "├";
             const t = if (group)
                 std.fmt.bufPrint(&buf, "{s} ⁂ {s}", .{ branch, name }) catch name
             else
@@ -1082,7 +1104,31 @@ fn dmList(ctx: *d.Ctx, n: *const kdl.Node, fam: *d.Family, variant: Variant, r_i
         }
         y += row_h;
     }
+    // Nenhuma conversa: o título fica, como antes.
+    if (section == .none) y = dmHeading(ctx, dl, fam, tree, r, y, false, false);
     d.endRegion(ctx, y + 12, r.x);
+}
+
+/// A fixada ainda vale na lista: a conversa existe, é DM ou grupo e não é pedido.
+fn dmShown(ctx: *d.Ctx, id: Id) bool {
+    const cs = ctx.store.channel(id) orelse return false;
+    return dm_order.isDm(&cs.info) and cs.info.request == .none;
+}
+
+/// "FIXADAS" e "MENSAGENS DIRETAS" (no estilo texto, uma linha com o nome da parte).
+/// Sem nenhuma fixada, só o título de sempre (e nada no estilo texto).
+fn dmHeading(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, tree: bool, r: d.Rect, y: f32, pinned: bool, any_pins: bool) f32 {
+    const ink = ctx.col(.faint).mix(ctx.col(.muted), 0.4);
+    if (tree) {
+        if (!any_pins) return y;
+        const fs = ctx.th.font_size - 2;
+        d.text(dl, fam.get(.regular), fs, r.x + 12, y + 2, ink, if (pinned) i18n.tr("│ fixadas", "│ pinned") else i18n.tr("│ conversas", "│ conversations"));
+        return y + 20;
+    }
+    const t = if (pinned) i18n.tr("FIXADAS", "PINNED") else i18n.tr("MENSAGENS DIRETAS", "DIRECT MESSAGES");
+    d.text(dl, fam.get(.semibold), 12, r.x + 18, y + 4, ink, t);
+    if (pinned) qa.mark(.{ .x = r.x + 18, .y = y + 2, .w = d.width(fam.get(.semibold), 12, t), .h = 18 }, "dm-pins-heading", .{});
+    return y + 28;
 }
 
 /// Ícone de um grupo: a imagem dele ou, sem ela, duas pessoas num círculo, na

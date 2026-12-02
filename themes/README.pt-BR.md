@@ -244,6 +244,7 @@ O [`community/studio-ink.kdl`](community/studio-ink.kdl) usa quase toda a lista 
 | `member.role-header` | | `color` `weight` | o título de um grupo da lista de membros (ONLINE — 3) |
 | `composer.box` | | `bg` `border` `border-width` `radius` | a caixa de mensagem |
 | `composer.placeholder` | | `color` `weight` | a dica na caixa de mensagem vazia |
+| `member.platform` | | `color` `opacity` | os ícones de onde a pessoa está conectada (computador, celular, navegador, console) ao lado do nome; `opacity=0` esconde |
 | `member.count` | | `color` `opacity` `weight` | quantos online e quantos membros ao todo, no topo da lista de membros de um servidor |
 | `guild-bar.counter` | `hover` | `color` `opacity` `weight` | os contadores de amigos online e de servidores embaixo do botão das mensagens diretas |
 
@@ -269,6 +270,8 @@ tree, pills; `member-list`: discord, tty; `composer`: box, pill, prompt), com es
 - `composer.box`: com `variant=prompt`, `bg` preenche a linha e `border` fica no lugar do fio de cima. O texto que você
   digita continua `text`.
 - `composer.placeholder`: box e pill (o prompt mostra o prompt, não uma dica).
+- `member.platform`: na lista de membros (discord e tty), na lista de DMs, no painel de perfil de uma DM e embaixo da
+  foto nos perfis. Sem `color`, os ícones ficam na cor do status da pessoa.
 - `member.count`: só a lista de membros de um servidor (o grupo mostra o título dele).
 - `guild-bar.counter`: o `guild-bar` na barra vertical e com `variant=list`; a bolinha verde dos amigos continua com o
   token `online`. Configurações → Aparência → "Contadores na barra de servidores" desliga para todo mundo.

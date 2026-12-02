@@ -156,6 +156,8 @@ pub const Settings = struct {
     /// Os contadores embaixo do botão das mensagens diretas: amigos online e servidores
     /// (ui/contadores.zig).
     rail_counters: bool = true,
+    /// Os ícones de onde cada pessoa está conectada (ui/plataformas.zig).
+    platform_icons: bool = true,
 
     // Chat
     show_spoilers: bool = false,

@@ -39,6 +39,7 @@ const pastas_net = @import("pastas_net.zig");
 const status_proto = @import("status_proto.zig");
 const leitura = @import("../core/leitura.zig");
 const read_json = @import("read_state_json.zig");
+const plataformas = @import("../core/plataformas.zig");
 const voice_mod = @import("voice.zig");
 const voz_movido = @import("voz_movido.zig");
 const call_json = @import("call_json.zig");
@@ -1291,7 +1292,7 @@ pub const Gateway = struct {
         const u = j.get(m, "user") orelse return .none;
         const uid = j.id(j.get(u, "id")) orelse return .none;
         g.upsert(u);
-        if (j.get(m, "presence")) |p| g.emit(.{ .presence_update = .{ .user = uid, .status = statusOf(p), .activity = presenceActivity(p), .activities = presenceActivities(p) } });
+        if (j.get(m, "presence")) |p| g.emit(.{ .presence_update = .{ .user = uid, .status = statusOf(p), .activity = presenceActivity(p), .activities = presenceActivities(p), .platforms = platformsOf(p) } });
         g.memberFace(guild, uid, m);
         // A linha da lista leva os cargos: conhecida para o op 8.
         g.members_ask.see(alloc, guild, uid);
@@ -1832,6 +1833,7 @@ pub const Gateway = struct {
                 .status = st,
                 .activity = presenceActivity(d),
                 .activities = presenceActivities(d),
+                .platforms = platformsOf(d),
             } });
             return;
         }
@@ -1929,6 +1931,14 @@ pub const Gateway = struct {
         return out.toOwnedSlice(alloc) catch null;
     }
 
+    /// De onde a pessoa está conectada: o `client_status` da presença (no MergedPresence
+    /// do READY_SUPPLEMENTAL vem dentro de `presence`). null = não veio, fica o de antes.
+    fn platformsOf(p: Value) ?u8 {
+        const src = j.get(p, "presence") orelse p;
+        const cs = j.get(src, "client_status") orelse return null;
+        return plataformas.fromStatuses(j.str(j.get(cs, "desktop")), j.str(j.get(cs, "mobile")), j.str(j.get(cs, "web")), j.str(j.get(cs, "embedded")), j.str(j.get(cs, "vr")));
+    }
+
     /// Imagem grande da atividade como URL que o cache de imagens aceita. As regras
     /// ("mp:external/…" pelo proxy de mídia, o número como asset da aplicação no CDN
     /// e a capa do Spotify "spotify:<id>" direto na CDN deles, i.scdn.co) ficam no
@@ -1952,6 +1962,7 @@ pub const Gateway = struct {
                 .status = presenceStatus(p),
                 .activity = presenceActivity(p),
                 .activities = presenceActivities(p),
+                .platforms = platformsOf(p),
             } });
         }
     }
@@ -2155,7 +2166,7 @@ pub const Gateway = struct {
     fn threadMemberUser(g: *Gateway, mv: Value) ?Id {
         const uid = j.id(j.get(mv, "user_id")) orelse return null;
         if (j.get(mv, "member")) |m| if (j.get(m, "user")) |u| g.upsert(u);
-        if (j.get(mv, "presence")) |p| g.emit(.{ .presence_update = .{ .user = uid, .status = statusOf(p), .activity = presenceActivity(p), .activities = presenceActivities(p) } });
+        if (j.get(mv, "presence")) |p| g.emit(.{ .presence_update = .{ .user = uid, .status = statusOf(p), .activity = presenceActivity(p), .activities = presenceActivities(p), .platforms = platformsOf(p) } });
         return uid;
     }
 

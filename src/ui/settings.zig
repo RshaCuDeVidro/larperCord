@@ -1043,6 +1043,7 @@ fn page(p: *Page, previews: []const Preview) void {
             p.toggle(i18n.tr("Lista de membros", "Member list"), i18n.tr("Mostra quem está no servidor (quando o tema tem uma).", "Shows who's in the server (when the theme has one)."), &s.show_member_list);
             p.toggle(i18n.tr("Barra de status", "Status bar"), i18n.tr("Conexão, ping, RAM e relógio (quando o tema tem uma).", "Connection, ping, RAM and clock (when the theme has one)."), &s.show_status_bar);
             p.toggle(i18n.tr("Contadores na barra de servidores", "Counters in the server bar"), i18n.tr("Quantos amigos estão online e em quantos servidores você está, embaixo do botão das mensagens diretas.", "How many friends are online and how many servers you're in, under the Direct Messages button."), &s.rail_counters);
+            p.toggle(i18n.tr("Ícones de plataforma", "Platform icons"), i18n.tr("Um monitor, um celular, um globo ou um controle ao lado do nome: de onde cada pessoa está conectada.", "A monitor, phone, globe or gamepad next to the name: where each person is connected from."), &s.platform_icons);
             p.note(i18n.tr("Arraste a divisa entre os painéis para mudar a largura da lista de canais, da lista de membros e da tela dividida. Duplo clique na divisa volta ao padrão do tema.", "Drag the edge between panels to resize the channel list, the member list and split view. Double-click an edge to go back to the theme's default."));
             if (!s.panelsAtDefault()) {
                 if (p.button(i18n.tr("Restaurar larguras", "Reset panel sizes"), false)) {

@@ -242,6 +242,7 @@ Theme section: it shows the name with the states it has right now, ready to past
 | `member.role-header` | | `color` `weight` | a group heading of the member list (ONLINE — 3) |
 | `composer.box` | | `bg` `border` `border-width` `radius` | the message box |
 | `composer.placeholder` | | `color` `weight` | the hint in the empty message box |
+| `member.platform` | | `color` `opacity` | the icons of where someone is connected (desktop, mobile, web, console) next to the name; `opacity=0` hides them |
 | `member.count` | | `color` `opacity` `weight` | the online and total member count at the top of a server's member list |
 | `guild-bar.counter` | `hover` | `color` `opacity` `weight` | the online friends and server counts under the Direct Messages button |
 
@@ -266,6 +267,8 @@ pills; `member-list`: discord, tty; `composer`: box, pill, prompt), with these d
 - `composer.box`: with `variant=prompt`, `bg` fills the line and `border` takes the place of the rule above it. The
   text you type keeps `text`.
 - `composer.placeholder`: box and pill (prompt shows the prompt, not a hint).
+- `member.platform`: in the member list (discord and tty), the DM list, a DM's profile panel and under the picture in
+  profiles. Without `color` the icons take the person's status color.
 - `member.count`: only the member list of a server (a group shows its own heading).
 - `guild-bar.counter`: `guild-bar` in the vertical bar and `variant=list`; the green dot of the friends count keeps
   the `online` token. Settings → Appearance → "Counters in the server bar" turns them off for everyone.

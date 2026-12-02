@@ -782,6 +782,8 @@ pub const Store = struct {
             takeAvatar(old, u.avatar);
             takeOpt(&old.decoration, u.decoration);
             if (u.status == .offline) old.status = old_status;
+            // Só a presença diz de onde a pessoa está conectada.
+            old.platforms = was.platforms;
             if (u.activity == null) {
                 old.activity = old_activity;
             } else if (old_activity) |a| {
@@ -1414,6 +1416,9 @@ pub const Store = struct {
             .presence_update => |p| {
                 if (s.users.getPtr(p.user)) |u| {
                     u.status = p.status;
+                    // De onde está conectado (core/plataformas.zig); offline não tem nenhum.
+                    if (p.platforms) |pl| u.platforms = pl;
+                    if (p.status == .offline) u.platforms = 0;
                     if (p.activity) |a| {
                         if (u.activity) |old| ev_alloc.free(old);
                         u.activity = if (a.len == 0) null else a;

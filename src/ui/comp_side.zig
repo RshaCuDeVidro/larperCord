@@ -15,6 +15,7 @@ const i18n = @import("i18n.zig");
 const moderacao = @import("moderacao.zig");
 const devices = @import("device_menu.zig");
 const parts = @import("parts.zig");
+const plataformas = @import("plataformas.zig");
 const contadores = @import("contadores.zig");
 
 pub fn memberList(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect) void {
@@ -155,10 +156,13 @@ const Rows = struct {
             d.text(dl, fam.get(.regular), fs - 1, rr.x + 6, d.centerY(rr, fs - 1), w.statusColor(ctx, if (online) u.status else .offline), w.statusGlyph(if (online) u.status else .offline));
             const castigo_t = moderacao.castigoAte(ctx, rw.guild, uid);
             const nf_t = fam.get(parts.weightOr(nl, if (online) .bold else .regular));
-            const nw_t = d.textClipped(dl, nf_t, fs - 1, rr.x + 24, d.centerY(rr, fs - 1), parts.colorOr(ctx, nl.color, if (online) name_col else ctx.col(.faint)), name, rr.w - 30 - w.botTagSpace(ctx, u, true) - (if (castigo_t != 0) moderacao.relogio_w else 0));
+            const plat_t = plataformas.width(ctx, u);
+            const nw_t = d.textClipped(dl, nf_t, fs - 1, rr.x + 24, d.centerY(rr, fs - 1), parts.colorOr(ctx, nl.color, if (online) name_col else ctx.col(.faint)), name, rr.w - 30 - w.botTagSpace(ctx, u, true) - plat_t - (if (castigo_t != 0) moderacao.relogio_w else 0));
             w.markName(rr, "member", uid, name);
             parts.mark(.{ .x = rr.x + 24, .y = rr.y, .w = nw_t, .h = rr.h }, .member_name, pst);
-            _ = w.botTag(ctx, dl, rr.x + 24 + nw_t, rr.y + rr.h / 2, u, true, if (online) 1 else 0.5);
+            const tag_t = w.botTag(ctx, dl, rr.x + 24 + nw_t, rr.y + rr.h / 2, u, true, if (online) 1 else 0.5);
+            // De onde a pessoa está conectada (ui/plataformas.zig).
+            _ = plataformas.draw(ctx, dl, rr.x + 24 + nw_t + tag_t + 2, rr.y + rr.h / 2, u, hb.hovered);
             if (castigo_t != 0) moderacao.relogio(ctx, dl, rr.right() - 12, rr.y + rr.h / 2, castigo_t, if (online) 1 else 0.6);
             fade.end();
             rw.y += 20;
@@ -182,7 +186,8 @@ const Rows = struct {
         w.markName(rr, "member", uid, name);
         // De castigo: um reloginho no fim da linha (o nome encolhe para caber).
         const castigo = moderacao.castigoAte(ctx, rw.guild, uid);
-        const name_room = rr.w - 56 - w.botTagSpace(ctx, u, false) - (if (castigo != 0) moderacao.relogio_w else 0);
+        const plat_w = plataformas.width(ctx, u);
+        const name_room = rr.w - 56 - w.botTagSpace(ctx, u, false) - plat_w - (if (castigo != 0) moderacao.relogio_w else 0);
         // Offline: só a foto fica apagada. O nome vai na cor fraca do tema, que
         // o tema já garante legível (4.5:1); a cor do cargo em 38% sumia no fundo.
         const off_col = ctx.col(.faint).mix(ctx.col(.muted), k);
@@ -190,12 +195,14 @@ const Rows = struct {
         if (u.activity != null and online) {
             const nw = d.textClipped(dl, nf, 15, rr.x + 48, rr.y + 3, parts.colorOr(ctx, nl.color, name_col), name, name_room);
             parts.mark(.{ .x = rr.x + 48, .y = rr.y + 2, .w = nw, .h = 20 }, .member_name, pst);
-            _ = w.botTag(ctx, dl, rr.x + 48 + nw, rr.y + 12, u, false, alpha);
+            const tag = w.botTag(ctx, dl, rr.x + 48 + nw, rr.y + 12, u, false, alpha);
+            _ = plataformas.draw(ctx, dl, rr.x + 48 + nw + tag + 2, rr.y + 12, u, hb.hovered);
             _ = d.textClipped(dl, fam.get(.regular), 12, rr.x + 48, rr.y + 22, ctx.col(.muted), u.activity.?, rr.w - 56);
         } else {
             const nw = d.textClipped(dl, nf, 15, rr.x + 48, d.centerY(rr, 15), parts.colorOr(ctx, nl.color, if (online) name_col else off_col), name, name_room);
             parts.mark(.{ .x = rr.x + 48, .y = rr.y + 11, .w = nw, .h = 20 }, .member_name, pst);
-            _ = w.botTag(ctx, dl, rr.x + 48 + nw, rr.y + rr.h / 2, u, false, alpha);
+            const tag = w.botTag(ctx, dl, rr.x + 48 + nw, rr.y + rr.h / 2, u, false, alpha);
+            _ = plataformas.draw(ctx, dl, rr.x + 48 + nw + tag + 2, rr.y + rr.h / 2, u, hb.hovered);
         }
         if (castigo != 0) moderacao.relogio(ctx, dl, rr.right() - 16, rr.y + rr.h / 2, castigo, @max(alpha, 0.6));
         fade.end();
@@ -279,12 +286,15 @@ fn dmProfile(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect, uid: types.Id, tty: boo
     _ = w.botTag(ctx, dl, r.x + 16 + name_w, y + 12, u, false, 1);
     y += 30;
     d.circle(dl, r.x + 21, y + 8, 5, w.statusColor(ctx, u.status));
-    d.text(dl, fam.get(.medium), 13, r.x + 32, y, ctx.col(.muted), switch (u.status) {
+    const st_text = switch (u.status) {
         .online => i18n.tr("Online", "Online"),
         .idle => i18n.tr("Ausente", "Idle"),
         .dnd => i18n.tr("Não perturbe", "Do Not Disturb"),
         .offline => i18n.tr("Offline", "Offline"),
-    });
+    };
+    d.text(dl, fam.get(.medium), 13, r.x + 32, y, ctx.col(.muted), st_text);
+    // De onde está conectada (ui/plataformas.zig), depois do status.
+    _ = plataformas.draw(ctx, dl, r.x + 32 + d.width(fam.get(.medium), 13, st_text) + 6, y + 8, u, ctx.hovering(r) and c.ImGui_IsWindowHovered(c.ImGuiHoveredFlags_RootAndChildWindows));
     y += 30;
     const card: d.Rect = .{ .x = r.x + 12, .y = y, .w = r.w - 24, .h = if (u.activity != null) 124 else 70 };
     d.rect(dl, card, ctx.col(.rail).alpha(0.7), ctx.th.radius + 2);

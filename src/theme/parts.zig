@@ -89,6 +89,7 @@ pub const Part = enum(u5) {
     member_role_header,
     composer_box,
     composer_placeholder,
+    member_platform,
     member_count,
     guild_bar_counter,
 };
@@ -113,6 +114,7 @@ pub const partes = [_]PartSpec{
     .{ .name = "member.role-header", .states = "", .props = "color weight", .desc = "a group heading of the member list (ONLINE — 3)" },
     .{ .name = "composer.box", .states = "", .props = "bg border border-width radius", .desc = "the message box" },
     .{ .name = "composer.placeholder", .states = "", .props = "color weight", .desc = "the hint in the empty message box" },
+    .{ .name = "member.platform", .states = "", .props = "color opacity", .desc = "the icons of where someone is connected (desktop, mobile, web, console) next to the name; opacity=0 hides them" },
     .{ .name = "member.count", .states = "", .props = "color opacity weight", .desc = "the online and total member count at the top of a server's member list" },
     .{ .name = "guild-bar.counter", .states = "hover", .props = "color opacity weight", .desc = "the online friends and server counts under the Direct Messages button" },
 };

@@ -15,6 +15,7 @@ const att = @import("attachments.zig");
 const icons = @import("icons.zig");
 const dropdown = @import("dropdown.zig");
 const popup = @import("popup.zig");
+const plataformas = @import("plataformas.zig");
 const Id = types.Id;
 
 const no_hit: d.Hit = .{ .hovered = false, .clicked = false, .held = false, .middle = false, .right = false, .ctrl = false };
@@ -651,6 +652,8 @@ fn header(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, uid: Id, gid: Id, pf: ?type
     const sy = acy + av * 0.36;
     d.circle(dl, sx, sy, sr + 4, bg);
     d.circle(dl, sx, sy, sr, w.statusColor(ctx, u.status));
+    // De onde está conectada (ui/plataformas.zig), ao lado da foto, embaixo do banner.
+    _ = plataformas.draw(ctx, dl, acx + av / 2 + 12, br.bottom() + 16, u, c.ImGui_IsWindowHovered(c.ImGuiHoveredFlags_RootAndChildWindows));
     const ar: d.Rect = .{ .x = acx - av / 2, .y = acy - av / 2, .w = av, .h = av };
     const hb = d.hit(ctx, ids + 2, ar);
     qa.mark(ar, "profile-avatar", .{});

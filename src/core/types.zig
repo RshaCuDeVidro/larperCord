@@ -28,6 +28,9 @@ pub const User = struct {
     /// Autor de uma mensagem de webhook: não é uma conta, então não tem perfil
     /// nem DM (ver `webhook_id_bit`).
     webhook: bool = false,
+    /// De onde está conectado agora: um bit por plataforma ativa do `client_status`
+    /// (core/plataformas.zig). 0 = nenhuma, ou a presença não disse.
+    platforms: u8 = 0,
 };
 
 /// Cada webhook escreve com o nome e a foto que quiser, então cada combinação é

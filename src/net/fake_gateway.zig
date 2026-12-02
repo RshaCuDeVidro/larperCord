@@ -2148,7 +2148,8 @@ pub const Gateway = struct {
             const r = g.rng.random();
             for (0..n) |_| {
                 const who = users[1 + r.uintLessThan(usize, users.len - 1)].id;
-                g.emit(.{ .presence_update = .{ .user = who, .status = @enumFromInt(r.uintLessThan(u8, 3)) } });
+                const st: types.Status = @enumFromInt(r.uintLessThan(u8, 3));
+                g.emit(.{ .presence_update = .{ .user = who, .status = st, .platforms = demoPlatforms(who, st) } });
             }
             g.next_flood_ms = now + 10;
         }
@@ -2187,7 +2188,7 @@ pub const Gateway = struct {
             if (r.uintLessThan(u8, 4) == 0) {
                 const who = users[1 + r.uintLessThan(usize, users.len - 1)].id;
                 const st: types.Status = @enumFromInt(r.uintLessThan(u8, 3));
-                g.emit(.{ .presence_update = .{ .user = who, .status = st } });
+                g.emit(.{ .presence_update = .{ .user = who, .status = st, .platforms = demoPlatforms(who, st) } });
             }
         }
     }
@@ -2685,6 +2686,20 @@ fn demoFolders() ![]types.GuildFolder {
     return out;
 }
 
+/// De onde cada pessoa da demonstração está conectada (os ícones ao lado do status):
+/// computador, computador e celular, só o celular, o navegador ou o console.
+fn demoPlatforms(id: Id, status: types.Status) u8 {
+    const pl = @import("../core/plataformas.zig");
+    if (status == .offline) return 0;
+    return switch (id % 5) {
+        0 => pl.bit(.desktop),
+        1 => pl.bit(.desktop) | pl.bit(.mobile),
+        2 => pl.bit(.mobile),
+        3 => pl.bit(.web),
+        else => if (id % 2 == 0) pl.bit(.embedded) else pl.bit(.desktop),
+    };
+}
+
 fn buildReady() !ev.Ready {
     const us = try alloc.alloc(types.User, users.len + 1);
     for (users, 0..) |u, i| us[i] = .{
@@ -2696,6 +2711,7 @@ fn buildReady() !ev.Ready {
         .avatar = if (u.avatar) try std.fmt.allocPrint(alloc, "demo:av:{d}", .{u.id}) else null,
         .bot = u.bot,
         .verified_bot = u.verified,
+        .platforms = demoPlatforms(u.id, u.status),
     };
     us[users.len] = .{ .id = webhook_user, .name = try alloc.dupe(u8, "Deploy"), .role = 3, .avatar = try alloc.dupe(u8, "demo:icon:5"), .bot = true, .webhook = true };
     const gs = try alloc.alloc(types.Guild, guilds.len);
