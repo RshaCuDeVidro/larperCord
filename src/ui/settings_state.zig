@@ -22,6 +22,8 @@ pub const Page = enum {
     avancado,
     desempenho,
     lsp,
+    /// O catálogo dos recursos que dá para ligar e desligar (ui/recursos.zig).
+    recursos,
     plugins,
     atualizacoes,
     novidades,
@@ -163,8 +165,22 @@ pub const Settings = struct {
     data_saver: bool = false,
     /// Prévia do markdown acima da caixa de texto, quando tem formatação.
     md_preview: bool = true,
-    /// Balança de Markdown: com texto selecionado na caixa, B e I colocam ** / * nas pontas.
+    /// Barra de formatação: com texto selecionado na caixa, os botões põem e tiram o
+    /// Markdown do Discord em volta dele (core/formatar.zig).
     md_bar: bool = true,
+    /// Mensagem maior que o limite da conta: a caixa oferece mandar em várias, cortadas
+    /// entre parágrafos e frases (core/dividir.zig, app_dividir.zig).
+    split_long: bool = true,
+    /// O @ na barra que aparece com o mouse em cima da mensagem de outra pessoa: a
+    /// menção dela vai para a caixa, onde está o cursor.
+    mention_button: bool = true,
+    /// "Procurar na web" no visualizador de imagens, e em qual site (core/busca_imagem.zig
+    /// `Engine`: 0 Google Lens, 1 Bing, 2 Yandex, 3 TinEye). Só o endereço vai, no clique.
+    image_search: bool = true,
+    image_search_engine: u8 = 0,
+    /// "Ver o que tem dentro" nos .zip da conversa: só o fim do arquivo é baixado
+    /// (core/zip.zig, net/zip_rede.zig).
+    zip_peek: bool = true,
     /// O botão do microfone na caixa de texto (e o atalho dele): grava um áudio e
     /// manda como um anexo .ogg comum (ui/gravar_audio.zig).
     record_audio: bool = true,

@@ -1,6 +1,6 @@
 # Configurações e arquivos
 
-Abra as configurações com `Ctrl+,`. As mudanças valem na hora e são salvas no `settings.kdl`, na pasta do larperCord: `~/.config/larpercord/` no Linux e `%APPDATA%\larpercord\` no Windows. São 19 páginas, em três grupos: o seu usuário, o app e o próprio larperCord.
+Abra as configurações com `Ctrl+,`. As mudanças valem na hora e são salvas no `settings.kdl`, na pasta do larperCord: `~/.config/larpercord/` no Linux e `%APPDATA%\larpercord\` no Windows. São 20 páginas, em três grupos: o seu usuário, o app e o próprio larperCord.
 
 ## As páginas
 
@@ -12,13 +12,14 @@ Abra as configurações com `Ctrl+,`. As mudanças valem na hora e são salvas n
 | **Aparência** | Modo (escuro, claro, seguir o sistema), tema com miniaturas e as opções dele, tamanho do texto, tamanho da interface (75 a 200%), modo compacto, avatares, relógio de 24 horas, status em anel, cor de destaque, cantos, cores personalizadas do tema, restaurar a largura dos painéis, lista de membros, barra de status, e o tempo da call nos canais de voz com o formato dele |
 | **Mascote** | Terminal ou Clássico, com a prévia ao vivo, a abertura (o Terminal tem cinco, ou Sortear) e **Ver a abertura de novo**, o mascote no canto, o quanto ele se mexe, as chaves dele e a plantinha. Veja [O mascote](page:mascot) |
 | **Acessibilidade** | Reduzir movimento, cores dos cargos, sublinhar links |
-| **Chat** | Reproduzir GIFs automaticamente, imagens de links, modo economia, vídeo, sempre mostrar spoilers, prévia do markdown, abrir na primeira não lida. **Escolher a pasta do FFmpeg…** aponta o app para um FFmpeg 7, 8 ou 9 "shared" que você já tem. Sem o FFmpeg, a parte de vídeo diz por que ele não foi encontrado, qual pacote instalar no Linux, e tem um botão **Baixar FFmpeg** no Windows |
+| **Chat** | Reproduzir GIFs automaticamente, imagens de links, procurar imagens na web (e o site), modo economia, vídeo, ver dentro de .zip, sempre mostrar spoilers, prévia do markdown, a barra de formatação, dividir mensagens longas, o botão de mencionar, abrir na primeira não lida. **Escolher a pasta do FFmpeg…** aponta o app para um FFmpeg 7, 8 ou 9 "shared" que você já tem. Sem o FFmpeg, a parte de vídeo diz por que ele não foi encontrado, qual pacote instalar no Linux, e tem um botão **Baixar FFmpeg** no Windows |
 | **Voz** | Microfone e saída, volumes, detecção de voz ou aperte para falar, teste do microfone, filtros, supressão de ruído e um som para cada evento da call. Veja [Chamadas de voz](page:voice) |
 | **Notificações** | Notificações na área de trabalho e piscar na barra de tarefas, e ficar ausente sozinho (desligado, ou depois de 5, 10, 15 ou 30 minutos) |
 | **Atalhos de teclado** | A navegação estilo vim e a lista de atalhos. Clique num atalho que dá para trocar e aperte as teclas novas; **Padrão** volta. Veja [Trocar um atalho](page:shortcuts#trocar-um-atalho) |
 | **Idioma** | Seguir o sistema, Português (Brasil), English (US), 日本語 (japonês), Русский (russo), ou qualquer idioma de um arquivo na pasta de traduções, cada um com quanto do app ele traduz. Botões abrem a pasta de traduções e o [editor de traduções](translate:new) |
 | **Rede** | O proxy (tipo, endereço, porta, login e senha) e **Usar o proxy em tudo**. A tela de entrada tem o mesmo formulário em **Conectar por um proxy**. Veja [Proxy](page:privacy#proxy) |
 | **Avançado** | Modo desenvolvedor (IDs das mensagens, "Copiar ID"), recarregar temas ao salvar, fechar para a bandeja, peso do texto, o registro de depuração e quantas vezes o Discord pediu captcha ou verificação |
+| **Recursos** | Todos os recursos opcionais num lugar só, com busca, em cartões por área: o interruptor de cada cartão é a mesma opção da página dele, **Ajustar…** abre essa página na opção, e os que entraram nesta versão dizem **Novo** |
 | **Desempenho** | RAM ao vivo, CPU por quadro, quadros pulados porque nada mudou, CPU parado e mensagens por canal; para onde vai a memória; limites de memória para imagens, cada GIF e mensagens; e o **Renderizador** (abaixo) |
 | **Erros no código** | Um servidor de linguagem que confere o bloco de código que você está digitando, desligado por padrão. Veja [Erros no código](page:lsp) |
 | **Plugins** | Um cartão para cada plugin (o que ele é e o que pede), ligar e desligar, erros, aprovação de hosts, o painel dele, Recarregar e Instalar os incluídos |

@@ -123,6 +123,10 @@ pub const Viewer = struct {
     /// Banner, ícone ou foto: o CDN não diz o tamanho antes. `w` e `h` são um
     /// palpite até a imagem chegar, e ela é pedida inteira.
     original: bool = false,
+    /// Aberta de um anexo da conversa: a mensagem e o anexo (as setas andam pelas outras
+    /// imagens da mesma conversa). 0 = de outro lugar (foto de perfil, banner).
+    msg: Id = 0,
+    index: u8 = 0,
     /// Ampliação em cima do tamanho que cabe na janela, e para onde a imagem foi arrastada.
     zoom: f32 = 1,
     pan_x: f32 = 0,
@@ -243,7 +247,16 @@ pub const State = struct {
     collapsed: std.AutoHashMapUnmanaged(Id, void) = .empty,
     /// Pastas de servidores abertas na barra.
     open_folders: std.AutoHashMapUnmanaged(u64, void) = .empty,
-    input: [2000]u8 = @splat(0),
+    /// A caixa de mensagem. Cabe mais que o limite do Discord (2000 caracteres, 4000 com
+    /// o Nitro, até 4 bytes cada): o que passar dele vai em várias com "Enviar em N
+    /// mensagens" (core/dividir.zig).
+    input: [16384]u8 = @splat(0),
+    /// O app recusou o Enter por passar do limite depois de as menções virarem <@id>: a
+    /// caixa oferece dividir mesmo com o texto dela abaixo do limite. Sai ao editar.
+    split_offer: bool = false,
+    /// "Enviar em N mensagens" andando (app_dividir.zig): em que conversa e quantas já
+    /// foram de quantas. A caixa daquela conversa mostra.
+    split_status: ?struct { channel: Id, sent: u16, total: u16 } = null,
     focus_input: bool = true,
     scroll: std.AutoHashMapUnmanaged(Id, Scroll) = .empty,
     palette: Palette = .{},

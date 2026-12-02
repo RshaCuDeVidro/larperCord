@@ -560,6 +560,9 @@ pub const Action = union(enum) {
     focus_tab: usize,
     next_tab: i32,
     send_message: []const u8,
+    /// "Enviar em N mensagens": o texto da caixa, passado do limite da conta, vai em
+    /// pedaços (core/dividir.zig, app_dividir.zig).
+    send_split: []const u8,
     toggle_voice: Id,
     /// A tela da call `id` (a nossa) no lugar da conversa; 0 volta para a conversa.
     /// Numa call de DM ou grupo, abre a conversa dela (a grade fica em cima).

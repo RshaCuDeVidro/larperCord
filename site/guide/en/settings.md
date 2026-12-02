@@ -1,6 +1,6 @@
 # Settings and files
 
-Open settings with `Ctrl+,`. Changes apply right away and are saved in `settings.kdl`, in the larperCord folder: `~/.config/larpercord/` on Linux and `%APPDATA%\larpercord\` on Windows. There are 19 pages, in three groups: your user, the app, and larperCord itself.
+Open settings with `Ctrl+,`. Changes apply right away and are saved in `settings.kdl`, in the larperCord folder: `~/.config/larpercord/` on Linux and `%APPDATA%\larpercord\` on Windows. There are 20 pages, in three groups: your user, the app, and larperCord itself.
 
 ## The pages
 
@@ -12,13 +12,14 @@ Open settings with `Ctrl+,`. Changes apply right away and are saved in `settings
 | **Appearance** | Mode (dark, light, follow the system), theme with thumbnails and its options, text size, interface size (75 to 200%), compact mode, avatars, 24-hour clock, status ring, accent color, corners, custom theme colors, member list, status bar, resetting panel sizes, and the call timer on voice channels with its format |
 | **Mascot** | Terminal or Classic, with a live preview, the opening (Terminal has five, or Shuffle) and **Replay the opening**, the corner mascot, how lively it is, its switches and the little plant. See [The mascot](page:mascot) |
 | **Accessibility** | Reduce motion, role colors, underline links |
-| **Chat** | Autoplay GIFs, images from links, data saver, video, always show spoilers, markdown preview, open at the first unread. **Choose FFmpeg folder…** points the app at a "shared" FFmpeg 7, 8 or 9 you already have. Without FFmpeg, the video section says why it wasn't found, which package to install on Linux, and has a **Download FFmpeg** button on Windows |
+| **Chat** | Autoplay GIFs, images from links, searching images on the web (and the site), data saver, video, looking inside .zip files, always show spoilers, markdown preview, the formatting bar, splitting long messages, the mention button, open at the first unread. **Choose FFmpeg folder…** points the app at a "shared" FFmpeg 7, 8 or 9 you already have. Without FFmpeg, the video section says why it wasn't found, which package to install on Linux, and has a **Download FFmpeg** button on Windows |
 | **Voice** | Microphone and output, volumes, voice activity or push-to-talk, microphone test, filters, noise suppression and a sound for each call event. See [Voice calls](page:voice) |
 | **Notifications** | Desktop notifications and taskbar flashing, and going idle on your own (off, or after 5, 10, 15 or 30 minutes) |
 | **Keybinds** | Vim navigation and the shortcut list. Click a changeable shortcut and press the new keys; **Default** puts it back. See [Changing a shortcut](page:shortcuts#changing-a-shortcut) |
 | **Language** | Follow the system, Português (Brasil), English (US), 日本語 (Japanese), Русский (Russian), or any language from a file in the translations folder, each with how much of the app it translates. Buttons open the translations folder and the [translation editor](translate:new) |
 | **Network** | The proxy (type, address, port, login and password) and **Use the proxy for everything**. The sign-in screen has the same form under **Connect through a proxy**. See [Proxy](page:privacy#proxy) |
 | **Advanced** | Developer mode (message IDs, "Copy ID"), reload themes on save, close to tray, text weight, the debug log, and how often Discord asked for a captcha or verification |
+| **Features** | Every optional feature in one place, with a search box, in cards grouped by area: each card's switch is the same option as on its page, **Adjust…** opens that page at the option, and the ones added in this version say **New** |
 | **Performance** | Live RAM, CPU per frame, frames skipped because nothing changed, idle CPU and messages per channel; where the memory goes; memory limits for images, each GIF and messages; and the **Renderer** (below) |
 | **Code diagnostics** | A language server that checks the code block you're typing, off by default. See [Code diagnostics](page:lsp) |
 | **Plugins** | A card for each plugin (what it is and what it asks for), on/off, errors, host approvals, its panel, Reload and Install bundled plugins |

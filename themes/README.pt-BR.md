@@ -244,6 +244,8 @@ O [`community/studio-ink.kdl`](community/studio-ink.kdl) usa quase toda a lista 
 | `member.role-header` | | `color` `weight` | o título de um grupo da lista de membros (ONLINE — 3) |
 | `composer.box` | | `bg` `border` `border-width` `radius` | a caixa de mensagem |
 | `composer.placeholder` | | `color` `weight` | a dica na caixa de mensagem vazia |
+| `composer.counter` | | `color` `weight` | a contagem de caracteres em cima da caixa perto do limite (passou dele, sempre a cor de perigo) |
+| `composer.toolbar` | `hover` | `bg` `color` `border` `border-width` `radius` | a barra de formatação em cima do texto selecionado na caixa; color é a tinta dos botões, hover o botão sob o mouse |
 
 Toda parte funciona em todas as variantes do componente dela (`messages`: cozy, irc, bubbles; `channel-list`: discord,
 tree, pills; `member-list`: discord, tty; `composer`: box, pill, prompt), com estes detalhes:
@@ -267,6 +269,10 @@ tree, pills; `member-list`: discord, tty; `composer`: box, pill, prompt), com es
 - `composer.box`: com `variant=prompt`, `bg` preenche a linha e `border` fica no lugar do fio de cima. O texto que você
   digita continua `text`.
 - `composer.placeholder`: box e pill (o prompt mostra o prompt, não uma dica).
+- `composer.counter`: aparece de 80% do limite da conta em diante (2000 caracteres, 4000 com o Nitro); de 95% fica
+  `idle` e, passou do limite, `danger`, diga a parte o que disser.
+- `composer.toolbar`: `bg`, `border` e `radius` são os da barra; `color` é a tinta dos botões. Com `:hover`, `bg` é o
+  botão sob o mouse e `color` a tinta dele.
 
 ### Estados
 

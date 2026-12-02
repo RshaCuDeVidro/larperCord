@@ -95,6 +95,12 @@ O cliente oficial é um navegador inteiro disfarçado de app. No mesmo PC:
 - **Imagens privadas**: fotos e vídeos vão sem a localização e os dados da câmera (Configurações →
   Privacidade, ligado de começo; o arquivo no seu computador não muda), e uma imagem na bandeja pode ser
   cortada ou ter partes escondidas com blocos grandes ou uma tarja preta antes de ir.
+- **Escrita e mídia**: a mensagem que passa do limite da conta vai em várias (cortadas entre parágrafos e
+  frases, blocos de código inteiros quando dá, na ordem e esperando o modo lento), com um contador de
+  caracteres perto do limite; uma barra de formatação no texto selecionado (do negrito ao spoiler, código,
+  citação e link); um **@** na barra da mensagem que menciona o autor; o visualizador de imagens passa pelas
+  imagens da conversa e procura uma na web; e **Ver conteúdo** lista um .zip e baixa um arquivo dele sem o zip
+  inteiro. Configurações → **Recursos** lista todos os recursos opcionais com o interruptor de cada um.
 - **Abas de canal**, paleta de comandos com busca aproximada (`Ctrl+K` / `Ctrl+Shift+P`: canais, DMs,
   servidores, temas, status, marcar como lido e as opções liga/desliga), atalhos de teclado e
   navegação estilo vim opcional (`j`/`k`, `gg`/`G`, `J`/`K` troca de canal, `/` busca).

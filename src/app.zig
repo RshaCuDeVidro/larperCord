@@ -59,6 +59,8 @@ const saved_ui = @import("ui/saved.zig");
 const app_conjuntos = @import("app_conjuntos.zig");
 const app_lembretes = @import("app_lembretes.zig");
 const app_pastas = @import("app_pastas.zig");
+const app_dividir = @import("app_dividir.zig");
+const dividir = @import("core/dividir.zig");
 const msg_cache = @import("net/msg_cache.zig");
 const busca_local = @import("net/busca_local.zig");
 const gif_clips = @import("ui/gif_clips.zig");
@@ -805,6 +807,9 @@ pub const App = struct {
         temporarios.limparTudo();
         // Exportação ou "Salvar" andando: cancela e espera (só fica o .part, que elas apagam).
         @import("ui/exportar.zig").shutdown();
+        // A lista de um .zip aberta: a thread dela para antes do curl sair.
+        @import("ui/zip_ver.zig").close();
+        app_dividir.reset();
         // O clipe de GIF sendo feito para e a lista dele é gravada (antes das imagens: a
         // thread dele usa o libcurl).
         gif_clips.deinit();
@@ -1090,6 +1095,8 @@ pub const App = struct {
         app.st.saved.owner = 0;
         app_lembretes.reset(app);
         app_pastas.reset();
+        app_dividir.reset();
+        app.st.split_status = null;
         app.plugins.setAccount(0);
         send_limits.reset();
         app.sub_wait.cancel();
@@ -1877,6 +1884,74 @@ pub const App = struct {
         app.cmd(.{ .ack = .{ .channel = cs.info.id, .message = prev, .manual = true, .mentions = pings } });
     }
 
+    /// O texto da caixa de mensagem (Enter, o botão de enviar, ou "Enviar em N mensagens"
+    /// com `split`). Passou do limite da conta sem `split`: fica na caixa e a caixa
+    /// oferece dividir.
+    fn sendFromBox(app: *App, text: []const u8, split: bool) void {
+        const st = &app.st;
+        // "/nome" de um plugin: roda aqui e não vai para o Discord.
+        if (app.plugins.command(text)) return;
+        const ch = st.activeChannel() orelse return;
+        // Não dá para mandar agora: o texto continua na caixa.
+        if (!app.sendAllowed(ch)) return app.keepDraft(text);
+        // O que foi escolhido na lista vira a menção exata (pelo ID).
+        const chosen = mentions.expand(app.gpa, &app.store, app.guildOfChannel(ch), text, autocomplete.tokens()) catch return;
+        defer app.gpa.free(chosen);
+        // Regras fixas dos plugins (tirar o rastreio dos links…). Sem nenhuma, nem entra.
+        const cleaned = app.plugins.rewriteOutgoing(chosen);
+        defer if (cleaned) |t| app.gpa.free(t);
+        // As opções do menu da caixa valem para esta mensagem; "@silent "
+        // no começo também a deixa silenciosa (e sai do texto), como no Discord.
+        var opts = st.send_opts;
+        opts.ping_reply = st.reply_ping or st.reply_to == 0;
+        var body: []const u8 = cleaned orelse chosen;
+        if (envio.stripSilent(body)) |rest| {
+            opts.silent = true;
+            body = rest;
+        }
+        if (body.len == 0 and st.uploads.items.len == 0) return;
+        // Longa demais para a conta (as menções viram <@id> e crescem): o Discord recusaria.
+        const limit = dividir.limitFor(app.store.premium_type);
+        const over = dividir.countChars(body) > limit;
+        if (over and !split) {
+            app.keepDraft(text);
+            st.split_offer = st.settings.split_long;
+            st.showToast(now(), true, "{d} caracteres: o limite da sua conta é {d}", "{d} characters: your account's limit is {d}", .{ dividir.countChars(body), limit });
+            return;
+        }
+        // O mascote do canto reage ao que você escreveu (só aqui no computador).
+        @import("ui/mascote_pet.zig").onSend(text, now());
+        autocomplete.clearTokens();
+        if (over) {
+            const parts = dividir.split(std.heap.c_allocator, body, limit) catch {
+                app.keepDraft(text);
+                st.showToast(now(), true, "longo demais para dividir (mais de {d} mensagens)", "too long to split (more than {d} messages)", .{dividir.max_parts});
+                return;
+            };
+            if (!app_dividir.start(app, ch, parts, st.reply_to, opts)) return app.keepDraft(text);
+        } else app.sendWithOpts(ch, body, st.reply_to, true, opts);
+        st.split_offer = false;
+        st.send_opts = .{};
+        st.reply_to = 0;
+        st.drafts.remove(app.gpa, ch);
+    }
+
+    /// Um pedaço de "Enviar em N mensagens" (app_dividir.zig). true = saiu.
+    pub fn sendPart(app: *App, ch: types.Id, text: []const u8, reply_to: types.Id, with_uploads: bool, opts: envio.SendOpts) bool {
+        const ups = if (with_uploads) app.st.uploads.items else &.{};
+        const ok = app.sendFiles(ch, text, reply_to, ups, opts);
+        if (ok and ups.len > 0) app.st.uploads.clearRetainingCapacity();
+        return ok;
+    }
+
+    /// O texto que não saiu volta: para a caixa, se ela está vazia e na mesma conversa;
+    /// senão, como rascunho daquele canal (sem apagar um que já esteja lá).
+    pub fn restoreText(app: *App, ch: types.Id, text: []const u8) void {
+        const st = &app.st;
+        if (st.activeChannel() == ch and st.editing == 0 and st.input[0] == 0) return app.keepDraft(text);
+        if (st.drafts.get(ch) == null) st.drafts.put(app.gpa, ch, text);
+    }
+
     /// Envia uma mensagem: aparece na hora como "pendente" e vai pra rede.
     /// "@fulano" vira a menção de verdade (<@id>) quando o nome existe.
     pub fn sendTo(app: *App, ch: types.Id, text: []const u8, reply_to: types.Id) void {
@@ -2414,34 +2489,12 @@ pub const App = struct {
             },
             .send_message => |text| {
                 defer app.gpa.free(text);
-                // "/nome" de um plugin: roda aqui e não vai para o Discord.
-                if (app.plugins.command(text)) return;
-                const ch = st.activeChannel() orelse return;
-                // Não dá para mandar agora: o texto continua na caixa.
-                if (!app.sendAllowed(ch)) return app.keepDraft(text);
-                // O mascote do canto reage ao que você escreveu (só aqui no computador).
-                @import("ui/mascote_pet.zig").onSend(text, now());
-                // O que foi escolhido na lista vira a menção exata (pelo ID).
-                const chosen = mentions.expand(app.gpa, &app.store, app.guildOfChannel(ch), text, autocomplete.tokens()) catch return;
-                defer app.gpa.free(chosen);
-                autocomplete.clearTokens();
-                // Regras fixas dos plugins (tirar o rastreio dos links…). Sem nenhuma, nem entra.
-                const cleaned = app.plugins.rewriteOutgoing(chosen);
-                defer if (cleaned) |t| app.gpa.free(t);
-                // As opções do menu da caixa valem para esta mensagem; "@silent "
-                // no começo também a deixa silenciosa (e sai do texto), como no Discord.
-                var opts = st.send_opts;
-                opts.ping_reply = st.reply_ping or st.reply_to == 0;
-                var body: []const u8 = cleaned orelse chosen;
-                if (envio.stripSilent(body)) |rest| {
-                    opts.silent = true;
-                    body = rest;
-                }
-                if (body.len == 0 and st.uploads.items.len == 0) return;
-                app.sendWithOpts(ch, body, st.reply_to, true, opts);
-                st.send_opts = .{};
-                st.reply_to = 0;
-                st.drafts.remove(app.gpa, ch);
+                app.sendFromBox(text, false);
+            },
+            // "Enviar em N mensagens" (core/dividir.zig): o mesmo caminho, em pedaços.
+            .send_split => |text| {
+                defer app.gpa.free(text);
+                app.sendFromBox(text, true);
             },
             .reply => |id| {
                 st.reply_to = id;
@@ -3608,7 +3661,7 @@ pub const App = struct {
                 (login_anim and !app.st.settings.reduce_motion) or app_flutuante.ocupada(app);
             // Dorme até o próximo quadro de um GIF, de uma animação lenta ou
             // do redesenho adiado da rede (o que vier primeiro).
-            var due = @min(@min(app.images.next_frame_ms, anim.next_wake_ms), @min(app.sub_wait.due(), app_pastas.due()));
+            var due = @min(@min(app.images.next_frame_ms, anim.next_wake_ms), @min(@min(app.sub_wait.due(), app_pastas.due()), app_dividir.due()));
             if (app.qa_sleep) due = @min(due, last_frame_ms + 250);
             if (bg_dirty) due = @min(due, last_frame_ms + bg_frame_ms);
             if (mouse.wanted()) due = @min(due, last_frame_ms + ritmo.MousePace.interval_ms);
@@ -3880,6 +3933,7 @@ pub const App = struct {
             if (app.notifiers.items.len > 0) app.reapNotifiers();
             app.flushSubscribe();
             app_pastas.pump(app);
+            app_dividir.pump(app);
             app.applyMascot();
             app.loginAfterReady();
             if (running) app.syncTray();
@@ -4426,12 +4480,13 @@ pub const App = struct {
         }
         app.flushSubscribe();
         app_pastas.pump(app);
+        app_dividir.pump(app);
         app.applyMascot();
         app.loginAfterReady();
         app.images.now_ms = now_ms;
         if (app.images.pump()) wl.bg_dirty = true;
         if (gif_clips.pump(&app.images, &app.store)) wl.bg_dirty = true;
-        const due = @min(@min(@min(app.images.next_frame_ms, anim.next_wake_ms), @min(app.sub_wait.due(), app_pastas.due())), anim.clock_wake_ms);
+        const due = @min(@min(@min(app.images.next_frame_ms, anim.next_wake_ms), @min(@min(app.sub_wait.due(), app_pastas.due()), app_dividir.due())), anim.clock_wake_ms);
         if (wl.pending == 0 and !wl.bg_dirty and !wl.was_active and !app.login.visible() and now_ms < due and wl.shot == null) return true;
         wl.bg_dirty = false;
         anim.now_ms = now_ms;

@@ -32,6 +32,7 @@ const reply_preview = @import("../core/reply_preview.zig");
 const quadros = @import("../core/gif_quadros.zig");
 const version = @import("../core/version.zig");
 const job_mod = @import("../net/exportar.zig");
+const zip_rede = @import("../net/zip_rede.zig");
 const msg_cache = @import("../net/msg_cache.zig");
 const pastas = @import("../platform/pastas.zig");
 const platform = @import("../platform/window.zig");
@@ -53,7 +54,7 @@ pub fn init(wt: u32) void {
     job_mod.local_hook = &localBytes;
 }
 
-fn wakeUi() void {
+pub fn wakeUi() void {
     platform.Window.wake(wake_type, .media);
 }
 
@@ -364,7 +365,7 @@ fn copyInto(buf: []u8, s: []const u8) []const u8 {
 const ExportReq = struct { channel: Id, format: exportar.Format, media: bool, from_day: i64, to_day: i64 };
 
 /// Para que é o arquivo que o seletor está escolhendo.
-var pending: union(enum) { none, export_: ExportReq, save: void } = .none;
+var pending: union(enum) { none, export_: ExportReq, save: void, zip: zip_rede.Peca } = .none;
 var pending_save: SaveReq = .{ .pick = .{ .url = "", .name = "" } };
 
 /// O nome sugerido e o filtro do próximo seletor (o app abre: ver `showDialog`).
@@ -459,7 +460,7 @@ fn takeAnswer(ctx: *d.Ctx) void {
     var eb: [1100]u8 = undefined;
     const ext = switch (what) {
         .export_ => |e| e.format.ext(),
-        .save => salvar.extOf(pending_save.pick.name),
+        .save, .zip => salvar.extOf(pending_save.pick.name),
         .none => "",
     };
     const base = path_in[if (std.mem.lastIndexOfAny(u8, path_in, "/\\")) |k| k + 1 else 0..];
@@ -467,6 +468,7 @@ fn takeAnswer(ctx: *d.Ctx) void {
     switch (what) {
         .export_ => |e| startExport(ctx, e, path),
         .save => startSave(ctx, &pending_save.pick, path, false),
+        .zip => |z| startZip(ctx, &pending_save.pick, path, z),
         .none => {},
     }
 }
@@ -858,6 +860,32 @@ pub fn saveAs(ctx: *d.Ctx, p: salvar.Pick) void {
     requestPath(ctx, name, salvar.extOf(name));
 }
 
+/// "Baixar" de um arquivo de dentro de um .zip (ui/zip_ver.zig): o seletor do sistema
+/// com o nome dele; só o pedaço daquele arquivo vem do CDN (net/zip_rede.zig).
+pub fn saveZipEntry(ctx: *d.Ctx, zip_url: []const u8, peca: zip_rede.Peca, name: []const u8) void {
+    if (!available()) return;
+    pending_save.set(.{ .url = zip_url, .name = name });
+    pending = .{ .zip = peca };
+    var sb: [256]u8 = undefined;
+    const n = salvar.sanitizeName(&sb, name, i18n.tr("arquivo", "file"));
+    requestPath(ctx, n, salvar.extOf(n));
+}
+
+fn startZip(ctx: *d.Ctx, p: *const salvar.Pick, path: []const u8, peca: zip_rede.Peca) void {
+    if (save_job != null) {
+        save_card.until_ms = 0;
+        return ctx.st.showToast(ctx.now_ms, false, "espere o arquivo anterior terminar de salvar", "wait for the previous file to finish saving", .{});
+    }
+    save_job = job_mod.startSaveZip(p.*, path, peca, &wakeUi) orelse {
+        save_card = .{ .is_error = true, .until_ms = ctx.now_ms + 8000, .shown = true };
+        save_card.set("não deu para salvar", "couldn't save", .{});
+        return;
+    };
+    save_to_downloads = false;
+    save_card = .{ .shown = true };
+    save_card.path_len = copyInto(&save_card.path, path).len;
+}
+
 pub fn saveToDownloads(ctx: *d.Ctx, p: *const salvar.Pick) void {
     if (!available()) return;
     var db: [600]u8 = undefined;
@@ -937,6 +965,8 @@ fn pollJobs(ctx: *d.Ctx) void {
         const phase = j.phase.load(.acquire);
         const fallback = j.used_fallback;
         const too_big = j.too_big;
+        const from_zip = j.zip != null;
+        const zip_falha = j.zip_falha;
         j.destroy();
         save_job = null;
         const k = &save_card;
@@ -955,7 +985,13 @@ fn pollJobs(ctx: *d.Ctx) void {
                 k.until_ms = ctx.now_ms + 4000;
                 k.set("Cancelado", "Cancelled", .{});
             },
-            else => if (too_big)
+            else => if (from_zip) switch (zip_falha) {
+                .too_big => k.set("Grande demais para tirar sozinho do zip (mais de 200 MB): baixe o zip inteiro", "Too big to take out of the zip alone (over 200 MB): download the whole zip", .{}),
+                .no_range => k.set("O servidor não manda pedaços do arquivo: baixe o zip inteiro", "The server doesn't send parts of the file: download the whole zip", .{}),
+                .unsupported => k.set("Esse arquivo do zip usa algo que o app não abre (criptografia, zip64 ou outro método)", "That file in the zip uses something the app can't open (encryption, zip64 or another method)", .{}),
+                .corrupt => k.set("Os dados de {s} no zip não batem (zip estragado?)", "The data of {s} in the zip doesn't check out (damaged zip?)", .{name}),
+                else => k.set("Não deu para salvar {s}", "Couldn't save {s}", .{name}),
+            } else if (too_big)
                 k.set("Arquivo grande demais para salvar daqui (mais de 500 MB)", "File too big to save from here (over 500 MB)", .{})
             else
                 k.set("Não deu para salvar {s}", "Couldn't save {s}", .{name}),

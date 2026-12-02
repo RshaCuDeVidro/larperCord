@@ -242,6 +242,8 @@ Theme section: it shows the name with the states it has right now, ready to past
 | `member.role-header` | | `color` `weight` | a group heading of the member list (ONLINE — 3) |
 | `composer.box` | | `bg` `border` `border-width` `radius` | the message box |
 | `composer.placeholder` | | `color` `weight` | the hint in the empty message box |
+| `composer.counter` | | `color` `weight` | the character count above the message box near the limit (over it, always the danger color) |
+| `composer.toolbar` | `hover` | `bg` `color` `border` `border-width` `radius` | the formatting bar over selected text in the message box; color is the buttons' ink, hover the button under the mouse |
 
 Every part works in every variant of its component (`messages`: cozy, irc, bubbles; `channel-list`: discord, tree,
 pills; `member-list`: discord, tty; `composer`: box, pill, prompt), with these details:
@@ -264,6 +266,10 @@ pills; `member-list`: discord, tty; `composer`: box, pill, prompt), with these d
 - `composer.box`: with `variant=prompt`, `bg` fills the line and `border` takes the place of the rule above it. The
   text you type keeps `text`.
 - `composer.placeholder`: box and pill (prompt shows the prompt, not a hint).
+- `composer.counter`: shows from 80% of the account's limit (2000 characters, 4000 with Nitro); from 95% it turns
+  `idle` and over the limit `danger`, whatever the part says.
+- `composer.toolbar`: `bg`, `border` and `radius` are the bar's; `color` is the ink of the buttons. With `:hover`,
+  `bg` is the button under the mouse and `color` its ink.
 
 ### States
 

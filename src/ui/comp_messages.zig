@@ -34,6 +34,8 @@ const sigil = @import("comp_chat.zig").sigil;
 const threads = @import("comp_threads.zig");
 const forum = @import("forum.zig");
 const send_limits = @import("composer_limits.zig");
+const dividir = @import("../core/dividir.zig");
+const formatar = @import("../core/formatar.zig");
 const store_mod = @import("../core/store.zig");
 const types = @import("../core/types.zig");
 const reply_preview = @import("../core/reply_preview.zig");
@@ -1256,13 +1258,19 @@ fn reactions(ctx: *d.Ctx, dl: *c.ImDrawList, m: *StoredMessage, x: f32, y: f32, 
 /// A barra de ações sobre a mensagem: termina em `x` ou, com `from_left`, começa nele.
 fn toolbar(ctx: *d.Ctx, dl: *c.ImDrawList, m: *const StoredMessage, x_at: f32, top: f32, from_left: bool) void {
     const own = m.msg.author == ctx.store.me and m.msg.id != 0;
-    const items = [_]struct { glyph: []const u8, emoji: bool, show: bool }{
-        .{ .glyph = "👍", .emoji = true, .show = true },
-        .{ .glyph = "😂", .emoji = true, .show = true },
-        .{ .glyph = "🔥", .emoji = true, .show = true },
-        .{ .glyph = "↩", .emoji = false, .show = true },
-        .{ .glyph = "✎", .emoji = false, .show = own },
-        .{ .glyph = "⋯", .emoji = false, .show = true },
+    // Mencionar (Configurações → Chat): a mensagem de outra pessoa, numa conversa em que
+    // dá para escrever agora.
+    const mention = ctx.st.settings.mention_button and !own and m.msg.author != 0 and m.msg.author != ctx.store.me and m.msg.system == .none and mentionable(ctx, m);
+    // `key` é a marca do QA (tb:<id>:<key>) e o id do clique: o @ veio depois e ficou
+    // com o 6, sem mudar o número dos de antes.
+    const items = [_]struct { glyph: []const u8, emoji: bool, show: bool, key: u8, pt: []const u8 = "", en: []const u8 = "" }{
+        .{ .glyph = "👍", .emoji = true, .show = true, .key = 0 },
+        .{ .glyph = "😂", .emoji = true, .show = true, .key = 1 },
+        .{ .glyph = "🔥", .emoji = true, .show = true, .key = 2 },
+        .{ .glyph = "↩", .emoji = false, .show = true, .key = 3 },
+        .{ .glyph = "@", .emoji = false, .show = mention, .key = 6, .pt = "Mencionar", .en = "Mention" },
+        .{ .glyph = "✎", .emoji = false, .show = own, .key = 4 },
+        .{ .glyph = "⋯", .emoji = false, .show = true, .key = 5 },
     };
     var count: f32 = 0;
     for (items) |it| {
@@ -1283,21 +1291,50 @@ fn toolbar(ctx: *d.Ctx, dl: *c.ImDrawList, m: *const StoredMessage, x_at: f32, t
         // Os dos plugins ficam antes do "mais".
         if (i == items.len - 1 and n_plugin > 0) x = toolbarPlugins(ctx, dl, m, x, tr.y + 2, bw);
         const br: d.Rect = .{ .x = x, .y = tr.y + 2, .w = bw, .h = 32 };
-        const hb = d.hit(ctx, @truncate((m.msg.id *% 7) +% i + 900), br);
-        qa.mark(br, "tb:{d}:{d}", .{ m.msg.id, i });
+        const hb = d.hit(ctx, @truncate((m.msg.id *% 7) +% it.key + 900), br);
+        qa.mark(br, "tb:{d}:{d}", .{ m.msg.id, it.key });
         if (hb.hovered) d.rect(dl, br, ctx.col(.hover).mix(ctx.col(.text), 0.05), 5);
         const fs: f32 = if (it.emoji) 18 else 17;
         const font = ctx.ui.get(if (it.emoji) .regular else .bold);
         const gw = d.width(font, fs, it.glyph);
         d.text(dl, font, fs, br.x + bw / 2 - gw / 2, d.centerY(br, fs), if (it.emoji) d.Rgba.white else (if (hb.hovered) ctx.col(.text) else ctx.col(.muted)), it.glyph);
-        if (hb.clicked) switch (i) {
+        if (it.pt.len > 0) d.tip(ctx, br, i18n.tr(it.pt, it.en), hb.hovered);
+        if (hb.clicked) switch (it.key) {
             0, 1, 2 => ctx.act(.{ .react = .{ .id = m.msg.id, .emoji = types.Reaction.init(it.glyph) } }),
             3 => ctx.act(.{ .reply = m.msg.id }),
             4 => ctx.act(.{ .edit_message = m.msg.id }),
+            6 => mentionAuthor(ctx, m),
             else => ctx.popup(.{ .menu = .{ .kind = .message, .id = m.msg.id, .x = br.x, .y = br.bottom() } }),
         };
         x += bw;
     }
+}
+
+/// A conversa da mensagem é a da caixa e dá para escrever nela agora (a caixa existe).
+fn mentionable(ctx: *const d.Ctx, m: *const StoredMessage) bool {
+    const ch = ctx.st.activeChannel() orelse return false;
+    if (ch != m.msg.channel) return false;
+    const cs = ctx.store.channel(ch) orelse return false;
+    return !send_limits.blockFor(ctx.store, &cs.info, ctx.now_ms).reason.blocksInput() and cs.info.kind != .forum;
+}
+
+/// O @ da barra: `@nome ` na caixa, onde o cursor estava, guardando o ID para virar a
+/// menção de verdade (<@id>) ao enviar, como uma escolha da lista do `@`.
+fn mentionAuthor(ctx: *d.Ctx, m: *const StoredMessage) void {
+    const st = ctx.st;
+    const cs = ctx.store.channel(m.msg.channel) orelse return;
+    const name = ctx.store.nameIn(cs.info.guild, m.msg.author) orelse return;
+    var sb: [136]u8 = undefined;
+    var rb: [32]u8 = undefined;
+    const shown = std.fmt.bufPrint(&sb, "@{s}", .{name}) catch return;
+    // Um espaço antes, se o cursor está colado numa palavra.
+    const len = std.mem.indexOfScalar(u8, &st.input, 0) orelse st.input.len;
+    const at = @min(autocomplete.cursor, len);
+    var ib: [140]u8 = undefined;
+    const lead: []const u8 = if (at > 0 and st.input[at - 1] != ' ' and st.input[at - 1] != '\n') " " else "";
+    const ins = std.fmt.bufPrint(&ib, "{s}{s} ", .{ lead, shown }) catch return;
+    autocomplete.insertAtCursor(st, ins);
+    autocomplete.addToken(shown, std.fmt.bufPrint(&rb, "<@{d}>", .{m.msg.author}) catch return);
 }
 
 /// Botões de plugin que cabem na barra, somando todos os plugins.
@@ -1808,6 +1845,17 @@ fn inputCallback(data: [*c]c.ImGuiInputTextCallbackData) callconv(.c) c_int {
             data.*.SelectionEnd = at;
         }
     }
+    // A barra de formatação pediu a seleção em volta do trecho formatado (o clique nela
+    // soltou a caixa; ela volta com o foco).
+    if (pending_sel) |ps| {
+        pending_sel = null;
+        if (!c.ImGui_IsMouseClicked(0)) {
+            const n: usize = @intCast(data.*.BufTextLen);
+            data.*.SelectionStart = @intCast(@min(ps[0], n));
+            data.*.SelectionEnd = @intCast(@min(ps[1], n));
+            data.*.CursorPos = data.*.SelectionEnd;
+        }
+    }
     autocomplete.cursor = @intCast(@max(data.*.CursorPos, 0));
     // A seleção vem do stb_textedit: start é a âncora (onde apertou) e end o cursor (a ponta que
     // se move). Dragando para a esquerda, start fica maior que end: guarda normalizado.
@@ -1816,26 +1864,161 @@ fn inputCallback(data: [*c]c.ImGuiInputTextCallbackData) callconv(.c) c_int {
     return 0;
 }
 
-/// Coloca `marker` nas duas pontas do trecho [sel_a, sel_b) da caixa (Markdown:
-/// ** para negrito, * para itálico). Recarrega a caixa por `input_sync`.
-fn mdWrap(st: *@import("state.zig").State, sel_a: usize, sel_b: usize, marker: []const u8) void {
+/// A seleção que a barra de formatação deixa depois de mexer (aplicada no callback,
+/// quando a caixa volta a ter o foco).
+var pending_sel: ?[2]usize = null;
+/// O texto novo da caixa, montado fora da pilha (a caixa tem 16 KB).
+var fmt_buf: [@typeInfo(@FieldType(@import("state.zig").State, "input")).array.len]u8 = undefined;
+
+/// Um botão da barra de formatação no trecho [sel_a, sel_b) da caixa (core/formatar.zig):
+/// põe ou tira o Markdown e deixa o trecho selecionado. Recarrega a caixa por `input_sync`.
+fn applyFormat(ctx: *d.Ctx, sel_a: usize, sel_b: usize, op: formatar.Op) void {
+    const st = ctx.st;
     const len = std.mem.indexOfScalar(u8, &st.input, 0) orelse st.input.len;
-    if (sel_a > sel_b or sel_b > len or len + marker.len * 2 >= st.input.len) return;
-    var out: @TypeOf(st.input) = undefined;
-    @memcpy(out[0..sel_a], st.input[0..sel_a]);
-    @memcpy(out[sel_a..][0..marker.len], marker);
-    @memcpy(out[sel_a + marker.len ..][0 .. sel_b - sel_a], st.input[sel_a..sel_b]);
-    @memcpy(out[sel_b + marker.len ..][0..marker.len], marker);
-    @memcpy(out[sel_b + marker.len * 2 .. len + marker.len * 2], st.input[sel_b..len]);
-    out[len + marker.len * 2] = 0;
-    st.input = out;
+    const r = formatar.apply(fmt_buf[0 .. st.input.len - 1], st.input[0..len], sel_a, sel_b, op) orelse
+        return st.showToast(ctx.now_ms, true, "não cabe na caixa", "it doesn't fit in the box", .{});
+    @memcpy(st.input[0..r.len], fmt_buf[0..r.len]);
+    @memset(st.input[r.len..], 0);
     st.input_sync = true;
+    st.focus_input = true;
+    pending_sel = .{ r.sel_a, r.sel_b };
+    autocomplete.pending_cursor = null;
+}
+
+/// Os botões da barra, na ordem. As marcas do QA de negrito e itálico são as de antes.
+const fmt_buttons = [_]struct { op: formatar.Op, mark: []const u8, pt: []const u8, en: []const u8 }{
+    .{ .op = .bold, .mark = "composer-bold", .pt = "Negrito", .en = "Bold" },
+    .{ .op = .italic, .mark = "composer-italic", .pt = "Itálico", .en = "Italic" },
+    .{ .op = .underline, .mark = "composer-underline", .pt = "Sublinhado", .en = "Underline" },
+    .{ .op = .strike, .mark = "composer-strike", .pt = "Riscado", .en = "Strikethrough" },
+    .{ .op = .spoiler, .mark = "composer-spoiler", .pt = "Spoiler", .en = "Spoiler" },
+    .{ .op = .code, .mark = "composer-code", .pt = "Código", .en = "Code" },
+    .{ .op = .block, .mark = "composer-block", .pt = "Bloco de código", .en = "Code block" },
+    .{ .op = .quote, .mark = "composer-quote", .pt = "Citação", .en = "Quote" },
+    .{ .op = .link, .mark = "composer-link", .pt = "Link", .en = "Link" },
+};
+
+/// O desenho de cada botão (letras e traços, sem emoji: segue a cor do tema).
+fn fmtGlyph(dl: *c.ImDrawList, fam: *d.Family, fs: f32, br: d.Rect, op: formatar.Op, col: d.Rgba) void {
+    const cx = br.x + br.w / 2;
+    const cy = br.y + br.h / 2;
+    const glyph: ?struct { t: []const u8, w: d.Weight } = switch (op) {
+        .bold => .{ .t = "B", .w = .bold },
+        .italic => .{ .t = "I", .w = .italic },
+        .underline => .{ .t = "U", .w = .medium },
+        .strike => .{ .t = "S", .w = .medium },
+        .spoiler => .{ .t = "||", .w = .bold },
+        .code => .{ .t = "<>", .w = .medium },
+        .block => .{ .t = "{}", .w = .medium },
+        .quote, .link => null,
+    };
+    if (glyph) |g| {
+        const f = fam.get(g.w);
+        const tw = d.width(f, fs, g.t);
+        d.text(dl, f, fs, cx - tw / 2, d.centerY(br, fs), col, g.t);
+        const half = tw / 2 + 1;
+        if (op == .underline) d.line(dl, cx - half, cy + fs * 0.55, cx + half, cy + fs * 0.55, col, 1.3);
+        if (op == .strike) d.line(dl, cx - half, cy + 0.5, cx + half, cy + 0.5, col, 1.3);
+        return;
+    }
+    if (op == .quote) {
+        // A barra da citação e duas linhas de texto.
+        d.line(dl, cx - 6, cy - 6, cx - 6, cy + 6, col, 2.2);
+        d.line(dl, cx - 2, cy - 3, cx + 7, cy - 3, col, 1.4);
+        d.line(dl, cx - 2, cy + 3, cx + 5, cy + 3, col, 1.4);
+        return;
+    }
+    // Link: dois elos.
+    d.border(dl, .{ .x = cx - 8, .y = cy - 3.5, .w = 9, .h = 7 }, col, 3.5, 1.5);
+    d.border(dl, .{ .x = cx - 1, .y = cy - 3.5, .w = 9, .h = 7 }, col, 3.5, 1.5);
 }
 
 /// Altura a mais da caixa de texto (as linhas além da primeira). Ela cresce
 /// para cima e a conversa encolhe junto (`messages`).
 pub var composer_extra: f32 = 0;
 const composer_max_lines = 10;
+
+/// A caixa perto do limite da conta (core/dividir.zig): quanto tem, o limite, se o
+/// contador aparece (de 80% em diante) e se passou.
+const Counter = struct { chars: usize = 0, limit: usize = 2000, shown: bool = false, over: bool = false };
+
+fn counterState(ctx: *const d.Ctx) Counter {
+    const st = ctx.st;
+    const limit = dividir.limitFor(ctx.store.premium_type);
+    const len = std.mem.indexOfScalar(u8, &st.input, 0) orelse st.input.len;
+    // Cada caractere tem pelo menos um byte: com menos bytes que 80% do limite, nem conta.
+    if (len * 5 < limit * 4 and !st.split_offer) return .{ .limit = limit };
+    const chars = dividir.countChars(st.input[0..len]);
+    return .{ .chars = chars, .limit = limit, .shown = chars * 5 >= limit * 4 or st.split_offer, .over = chars > limit };
+}
+
+/// Na linha do "digitando", à direita (até `right`): "Enviando em partes: 2 de 4",
+/// "Enviar em N mensagens" quando passou do limite e o contador.
+fn counterRow(ctx: *d.Ctx, fam: *d.Family, ch: Id, cnt: Counter, right: f32, y: f32) void {
+    const st = ctx.st;
+    var x = right;
+    var buf: [96]u8 = undefined;
+    if (cnt.shown) {
+        const t = std.fmt.bufPrint(&buf, "{d}/{d}", .{ cnt.chars, cnt.limit }) catch "";
+        // A parte `composer.counter` do tema; passou do limite, sempre a cor de perigo.
+        const cl = parts.look(ctx, .composer_counter, .{});
+        const font = fam.get(parts.weightOr(cl, if (cnt.over) .bold else .semibold));
+        const col = if (cnt.over) ctx.col(.danger) else if (cnt.chars * 20 >= cnt.limit * 19) ctx.col(.idle) else parts.colorOr(ctx, cl.color, ctx.col(.faint));
+        const tw = d.width(font, 12.5, t);
+        x -= tw;
+        d.text(ctx.dl, font, 12.5, x, y + 1, col, t);
+        const cr: d.Rect = .{ .x = x, .y = y, .w = tw, .h = 18 };
+        parts.mark(cr, .composer_counter, .{});
+        qa.mark(cr, "composer-counter", .{});
+        var tb: [160]u8 = undefined;
+        d.tip(ctx, cr, i18n.fmt(&tb, "Limite da sua conta: {d} caracteres", "Your account's limit: {d} characters", .{cnt.limit}), ctx.hovering(cr));
+        x -= 12;
+        if ((cnt.over or st.split_offer) and st.editing == 0 and st.settings.split_long) {
+            const len = std.mem.indexOfScalar(u8, &st.input, 0) orelse st.input.len;
+            const parts_n = @max(dividir.count(st.input[0..len], cnt.limit), 2);
+            if (parts_n <= dividir.max_parts) {
+                var lb: [96]u8 = undefined;
+                const label = i18n.plural(&lb, parts_n, "Enviar em {d} mensagem", "Enviar em {d} mensagens", "Send as {d} message", "Send as {d} messages", .{parts_n});
+                const bw = d.width(fam.get(.semibold), 12, label) + 18;
+                const br: d.Rect = .{ .x = x - bw, .y = y - 1, .w = bw, .h = 20 };
+                // Id só deste botão (0x0B10): fora da faixa da barra de formatação.
+                const hb = d.hit(ctx, 0x0B10, br);
+                qa.mark(br, "composer-split", .{});
+                d.rect(ctx.dl, br, ctx.col(.accent).mix(d.Rgba.black, if (hb.hovered) @as(f32, 0.12) else 0), 10);
+                d.text(ctx.dl, fam.get(.semibold), 12, br.x + 9, d.centerY(br, 12), ctx.col(.accent_text), label);
+                d.tip(ctx, br, i18n.tr("Corta entre parágrafos, frases ou palavras e manda na ordem, esperando o modo lento", "Cuts between paragraphs, sentences or words and sends them in order, waiting out slowmode"), hb.hovered);
+                if (hb.clicked) submitSplit(ctx);
+                x = br.x - 12;
+            } else {
+                const t2 = i18n.tr("longo demais até para dividir", "too long even to split");
+                const w2 = d.width(fam.get(.medium), 12, t2);
+                x -= w2;
+                d.text(ctx.dl, fam.get(.medium), 12, x, y + 1, ctx.col(.danger), t2);
+                x -= 12;
+            }
+        }
+    }
+    if (st.split_status) |ss| if (ss.channel == ch) {
+        const t = i18n.fmt(&buf, "Enviando em partes: {d} de {d}", "Sending in parts: {d} of {d}", .{ ss.sent, ss.total });
+        const tw = d.width(fam.get(.medium), 12.5, t);
+        x -= tw;
+        d.text(ctx.dl, fam.get(.medium), 12.5, x, y + 1, ctx.col(.muted), t);
+        qa.mark(.{ .x = x, .y = y, .w = tw, .h = 18 }, "composer-split-sending", .{});
+    };
+}
+
+/// "Enviar em N mensagens": o texto da caixa vai em pedaços (app_dividir.zig).
+fn submitSplit(ctx: *d.Ctx) void {
+    const st = ctx.st;
+    const len = std.mem.indexOfScalar(u8, &st.input, 0) orelse st.input.len;
+    const s = std.mem.trim(u8, st.input[0..len], " \t\r\n");
+    if (s.len == 0) return;
+    const owned = st.gpa.dupe(u8, s) catch return;
+    ctx.act(.{ .send_split = owned });
+    @memset(&st.input, 0);
+    st.input_sync = true;
+    st.focus_input = true;
+}
 
 /// O "+" da caixa: onde dá para criar enquete, um menu com "Enviar arquivo" e "Criar
 /// enquete" (aberto para cima, a caixa fica embaixo); senão, o seletor de arquivos direto.
@@ -1933,9 +2116,13 @@ pub fn composer(ctx: *d.Ctx, n: *const kdl.Node, r_in: d.Rect) void {
         top = bar.y;
     }
 
+    // O contador de caracteres perto do limite e "Enviando em partes" ocupam a linha do
+    // "digitando" (core/dividir.zig).
+    const cnt = counterState(ctx);
+    const sending = if (st.split_status) |ss| ss.channel == ch_id else false;
     // Prévia do markdown, acima de tudo que fica preso na caixa.
     {
-        const typing_gap: f32 = if ((d.pflag(n, "typing", true) and cs.typing.items.len > 0) or limit.slowmode_s > 0 or limit.reason.cooling()) 22 else 6;
+        const typing_gap: f32 = if ((d.pflag(n, "typing", true) and cs.typing.items.len > 0) or limit.slowmode_s > 0 or limit.reason.cooling() or cnt.shown or sending) 22 else 6;
         const inset: f32 = if (pill) 18 else 0;
         md_preview.draw(ctx, dl, fam, r.x + inset, top - tray_h - typing_gap, r.w - inset * 2, typing_gap);
         const preview_h = md_preview.height(st);
@@ -1943,8 +2130,9 @@ pub fn composer(ctx: *d.Ctx, n: *const kdl.Node, r_in: d.Rect) void {
     }
 
     if (d.pflag(n, "typing", true)) typingLine(ctx, dl, fam, cs, r.x + (if (prompt) @as(f32, 10) else 6), top - 19);
-    // Modo lento: na mesma linha, à direita.
-    send_limits.slowmodeLabel(ctx, fam, limit, r.right() - (if (pill) @as(f32, 24) else 6), top - 19);
+    // Modo lento: na mesma linha, à direita. O contador, à esquerda dele.
+    const counter_right = send_limits.slowmodeLabel(ctx, fam, limit, r.right() - (if (pill) @as(f32, 24) else 6), top - 19);
+    if (cnt.shown or sending) counterRow(ctx, fam, ch_id, cnt, counter_right - (if (counter_right < r.right() - 30) @as(f32, 14) else 0), top - 19);
 
     // Gravando áudio: a barra da gravação no lugar da caixa e dos botões. O texto
     // escrito fica guardado e volta quando ela acaba.
@@ -2136,6 +2324,7 @@ pub fn composer(ctx: *d.Ctx, n: *const kdl.Node, r_in: d.Rect) void {
     }
     // Avisa o Discord quando o texto muda (o app limita a um a cada 8 s).
     if (c.ImGui_IsItemEdited() and st.input[0] != 0 and !ime.isComposing()) ctx.act(.{ .typing = ch_id });
+    if (c.ImGui_IsItemEdited()) st.split_offer = false;
     const active = c.ImGui_IsItemActive();
     // O sublinhado do texto em conversão, por cima do que o ImGui desenhou.
     if (active) ime.underline(ctx.col(.text).u(), 1);
@@ -2145,8 +2334,8 @@ pub fn composer(ctx: *d.Ctx, n: *const kdl.Node, r_in: d.Rect) void {
         sel_y = larper_input_caret[1];
     }
     lsp_ui.afterInput(ctx, dl, fam.get(.regular), .{ .x = input_x, .y = input_y, .w = input_w, .h = frame_h }, font_px, active, grown == composer_extra);
-    // Balança de Markdown: com trecho selecionado na caixa, B e I aparecem em cima dele
-    // (no lado do caret, a ponta que se move) e colocam ** / * nas duas pontas do trecho.
+    // Barra de formatação: com trecho selecionado na caixa, aparece em cima dele (no lado
+    // do caret, a ponta que se move) e cada botão põe ou tira o Markdown (core/formatar.zig).
     // O clique em cima dela solta a caixa no MESMO quadro (o ImGui desativa o campo no
     // apertar): ela fica viva por `tb_press` até o botão soltar, senão o clique se perde.
     const sel_len = sel_end - sel_start;
@@ -2156,32 +2345,42 @@ pub fn composer(ctx: *d.Ctx, n: *const kdl.Node, r_in: d.Rect) void {
     if (c.ImGui_IsMouseClicked(0) and tb_shown and tb_rect.contains(ctx.mouse.x, ctx.mouse.y)) tb_press = true;
     if (tb_press and !mouse_down and !mouse_released) tb_press = false;
     if (want_bal or (tb_press and (mouse_down or mouse_released))) {
-        const tb_h: f32 = 26;
-        const bw: f32 = 28;
-        const tb_w = bw * 2 + 6;
+        const tb_h: f32 = 28;
+        const bw: f32 = 26;
+        const tb_w = bw * @as(f32, @floatFromInt(fmt_buttons.len)) + 6;
         const tb: d.Rect = .{
-            .x = std.math.clamp(sel_x - tb_w / 2, input_x + 2, @max(input_x + 2, input_r - tb_w - 2)),
+            .x = std.math.clamp(sel_x - tb_w / 2, @min(input_x + 2, ctx.win.right() - tb_w - 4), @max(input_x + 2, @min(input_r, ctx.win.right()) - tb_w - 2)),
             .y = @max(sel_y - font_px - tb_h - 6, ctx.win.y + 4),
             .w = tb_w,
             .h = tb_h,
         };
-        d.rectFlags(dl, tb, ctx.col(.elevated), tb_h / 2, 0);
-        d.border(dl, tb, ctx.col(.border), tb_h / 2, 1);
-        const bb: d.Rect = .{ .x = tb.x + 2, .y = tb.y + 2, .w = bw, .h = tb_h - 4 };
-        const ib: d.Rect = .{ .x = bb.right() + 2, .y = bb.y, .w = bw, .h = bb.h };
-        qa.mark(bb, "composer-bold", .{});
-        qa.mark(ib, "composer-italic", .{});
-        // Ids só da barra: o 41 é o do microfone (ui/gravar_audio.zig), desenhado antes nesta
-        // mesma caixa; com o mesmo id, soltar o mouse no B soltava o botão do microfone.
-        const bh = d.hit(ctx, 0x0B01, bb);
-        const ih = d.hit(ctx, 0x0B02, ib);
-        d.text(dl, fam.get(.bold), fs, bb.x + (bb.w - d.width(fam.get(.bold), fs, "B")) / 2, d.centerY(bb, fs), if (bh.hovered) ctx.col(.text) else ctx.col(.muted), "B");
-        d.text(dl, fam.get(.regular), fs, ib.x + (ib.w - d.width(fam.get(.regular), fs, "I")) / 2, d.centerY(ib, fs), if (ih.hovered) ctx.col(.text) else ctx.col(.muted), "I");
-        if (bh.clicked) mdWrap(st, @intCast(sel_start), @intCast(sel_end), "**");
-        if (ih.clicked) mdWrap(st, @intCast(sel_start), @intCast(sel_end), "*");
+        // A parte `composer.toolbar` do tema (theme/parts.zig): fundo, borda e a tinta.
+        const tl = parts.look(ctx, .composer_toolbar, .{});
+        const tl_hover = parts.look(ctx, .composer_toolbar, .{ .hover = true });
+        const tb_radius = tl.radius orelse tb_h / 2;
+        d.shadow(dl, tb, tb_radius, 8, ctx.col(.shadow).alpha(0.5));
+        d.rect(dl, tb, parts.colorOr(ctx, tl.bg, ctx.col(.elevated)), tb_radius);
+        if (tl.border != null) parts.border(ctx, dl, tl, tb, tb_radius) else d.border(dl, tb, ctx.col(.border), tb_radius, 1);
+        parts.mark(tb, .composer_toolbar, .{});
+        qa.mark(tb, "composer-format-bar", .{});
+        var held = false;
+        for (fmt_buttons, 0..) |fb, k| {
+            const br: d.Rect = .{ .x = tb.x + 3 + @as(f32, @floatFromInt(k)) * bw, .y = tb.y + 2, .w = bw, .h = tb_h - 4 };
+            qa.mark(br, "{s}", .{fb.mark});
+            // Ids só da barra (0x0B01…0x0B09): o 41 é o do microfone (ui/gravar_audio.zig),
+            // desenhado antes nesta mesma caixa; com o mesmo id, soltar o mouse num botão
+            // daqui soltava o do microfone.
+            const hb = d.hit(ctx, 0x0B01 + k, br);
+            if (hb.hovered) d.rect(dl, br.inset(1, 1), parts.colorOr(ctx, tl_hover.bg, ctx.col(.hover)), @min(tb_radius, 8));
+            const ink = if (hb.hovered) parts.colorOr(ctx, tl_hover.color, ctx.col(.text)) else parts.colorOr(ctx, tl.color, ctx.col(.muted));
+            fmtGlyph(dl, fam, fs, br, fb.op, ink);
+            d.tip(ctx, br, i18n.tr(fb.pt, fb.en), hb.hovered);
+            if (hb.clicked) applyFormat(ctx, @intCast(sel_start), @intCast(sel_end), fb.op);
+            held = held or hb.held;
+        }
         tb_rect = tb;
         tb_shown = true;
-        tb_press = (bh.held or ih.held) or (tb_press and (mouse_down or mouse_released));
+        tb_press = held or (tb_press and (mouse_down or mouse_released));
     } else {
         tb_shown = false;
         tb_press = false;
@@ -2245,6 +2444,23 @@ fn submit(ctx: *d.Ctx) void {
     const st = ctx.st;
     const len = std.mem.indexOfScalar(u8, &st.input, 0) orelse st.input.len;
     const s = std.mem.trim(u8, st.input[0..len], " \t\r\n");
+    // Passou do limite da conta: o Discord recusaria. O texto fica, e a caixa oferece
+    // dividir (o botão em cima dela, `counterRow`).
+    const limit = dividir.limitFor(ctx.store.premium_type);
+    if (s.len > limit) {
+        const chars = dividir.countChars(s);
+        if (chars > limit) {
+            if (st.editing != 0) {
+                st.showToast(ctx.now_ms, true, "a mensagem editada passou do limite ({d}/{d})", "the edited message is over the limit ({d}/{d})", .{ chars, limit });
+            } else if (st.settings.split_long) {
+                st.showToast(ctx.now_ms, false, "{d}/{d} caracteres: use \"Enviar em {d} mensagens\", em cima da caixa", "{d}/{d} characters: use \"Send as {d} messages\", above the box", .{ chars, limit, @max(dividir.count(s, limit), 2) });
+            } else {
+                st.showToast(ctx.now_ms, true, "passou do limite da sua conta ({d}/{d})", "over your account's limit ({d}/{d})", .{ chars, limit });
+            }
+            st.focus_input = true;
+            return;
+        }
+    }
     if (s.len > 0 or (st.uploads.items.len > 0 and st.editing == 0)) {
         const owned = st.gpa.dupe(u8, s) catch return;
         ctx.act(if (st.editing != 0) .{ .save_edit = owned } else .{ .send_message = owned });

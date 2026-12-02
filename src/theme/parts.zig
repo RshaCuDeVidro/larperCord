@@ -73,7 +73,7 @@ pub const props = [_]PropSpec{
     .{ .name = "weight", .kind = .weight, .desc = "font weight: regular, medium, semibold, bold or italic" },
 };
 
-pub const Part = enum(u4) {
+pub const Part = enum(u5) {
     message,
     message_author,
     message_time,
@@ -89,6 +89,8 @@ pub const Part = enum(u4) {
     member_role_header,
     composer_box,
     composer_placeholder,
+    composer_counter,
+    composer_toolbar,
 };
 
 /// `states` e `props`: nomes separados por espaço (uma entrada por linha: o
@@ -111,6 +113,8 @@ pub const partes = [_]PartSpec{
     .{ .name = "member.role-header", .states = "", .props = "color weight", .desc = "a group heading of the member list (ONLINE — 3)" },
     .{ .name = "composer.box", .states = "", .props = "bg border border-width radius", .desc = "the message box" },
     .{ .name = "composer.placeholder", .states = "", .props = "color weight", .desc = "the hint in the empty message box" },
+    .{ .name = "composer.counter", .states = "", .props = "color weight", .desc = "the character count above the message box near the limit (over it, always the danger color)" },
+    .{ .name = "composer.toolbar", .states = "hover", .props = "bg color border border-width radius", .desc = "the formatting bar over selected text in the message box; color is the buttons' ink, hover the button under the mouse" },
 };
 
 pub const n_parts = partes.len;

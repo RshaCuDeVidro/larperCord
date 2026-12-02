@@ -94,6 +94,12 @@ The official client is a whole browser dressed up as an app. On the same PC:
 - **Private pictures**: photos and videos go without their location and camera details (Settings → Privacy,
   on by default; the file on your computer isn't touched), and an image in the tray can be cropped or have
   parts hidden with big pixel blocks or a black bar before it's sent.
+- **Writing and media**: a message over your account's limit goes as several (cut between paragraphs and
+  sentences, code blocks kept whole when possible, in order and waiting out slowmode), with a character
+  counter near the limit; a formatting bar on selected text (bold to spoiler, code, quote and link); an **@**
+  on the hover bar that mentions the author; the image viewer pages through the conversation's images and
+  searches one on the web; and **See contents** lists a .zip and downloads one file from it without the
+  whole zip. Settings → **Features** lists every optional feature with its switch.
 - **Channel tabs**, a command palette with fuzzy search (`Ctrl+K` / `Ctrl+Shift+P`: channels, DMs,
   servers, themes, status, mark as read and the toggles), keyboard shortcuts and optional
   vim-style navigation (`j`/`k`, `gg`/`G`, `J`/`K` switches channel, `/` searches).
