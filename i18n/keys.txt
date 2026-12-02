@@ -91,6 +91,7 @@
 [pop out]
 [sticker: {s}]
 [sticker] {s}
+[talk]
 [video]
 [view]
 [voice message]
@@ -207,6 +208,7 @@ an argument can't have a line break
 An export is already running.
 an extra '}'
 an image
+and {d} more
 Angry
 Animate Tenor and Giphy GIFs
 animation (not shown)
@@ -341,6 +343,8 @@ Call someone
 Call sounds
 Call timer
 Call timer on voice channels
+Call {s}
+Call {s} so far
 Calm
 Came from cache
 Can't reach Discord — try a proxy?
@@ -660,6 +664,7 @@ couldn't update the friendship
 couldn't vote
 Couldn't write FFmpeg to disk.
 Couldn't write the update files.
+Counts how long each person talked, you included, from the green speaking ring. When you leave the call, a summary with bars; during it, from the button on the call bar. Stays in memory only and never leaves your computer.
 Covers its ears at ALL CAPS, covers its eyes at a ||spoiler||, puts on glasses to review a code block, holds a scroll for a long message (and pulls back worried near the limit), points at the lists for @ and #, opens a tiny terminal for / at the start and offers tea when you delete a lot. And it has a few secrets. All worked out from the text on your computer.
 Cowboy
 CPU time per frame
@@ -1149,6 +1154,7 @@ hours of the day (0 to 23)
 Hours only
 Hover to see the name
 How letters fit the pixel grid. Natural keeps the font's design. The others make strokes harder, and text may get wider.
+How long each person talked, with bars, when you leave a call and from its bar. In memory only.
 How long the call in each voice channel has been going.
 How to update
 How to write a mascot
@@ -1187,6 +1193,7 @@ In a call the microphone is in use: leave the call to record audio.
 in a channel
 In a folder next to it: profile pictures and images the app already downloaded. Nothing is downloaded now; the rest stays as links.
 In call: {s}
+In calls
 in Credential Manager
 In the demo, only with LARPER_CTL=1 (for testing).
 IN THE GROUP — {d}
@@ -1680,6 +1687,7 @@ No transparency: solid cards (lighter). The best look on Windows, which has no b
 No unread DMs or mentions.
 No. 08
 Nobody gets a notification (like @silent)
+Nobody has talked yet.
 Nobody here.
 Nobody ignored.
 Nobody is banned from this server.
@@ -2409,6 +2417,9 @@ Tab set: {s}
 tab set: {s}
 Tabs
 Tags ({d}/{d})
+Talk time
+Talk time in calls
+Talk time per person · on this computer only
 talking
 Tell us what you think of larperCord.
 Temporary: they leave on disconnect unless given a role
@@ -2956,6 +2967,7 @@ yes
 yesterday
 Yesterday at {s}
 yesterday {s}
+you
 You called?
 You can add friends with their Discord username.
 You can change this channel's permissions, but not the rest.
@@ -3021,6 +3033,7 @@ Zoom
 {d} found
 {d} h
 {d} h ago
+{d} h {d:0>2} min
 {d} hours ago
 {d} items
 {d} members
@@ -3047,6 +3060,7 @@ Zoom
 {d} reminders
 {d} requests · {d} to the API · {s} received · {d} ms waiting on the rate limit
 {d} results
+{d} s
 {d} seconds ago
 {d} stickers
 {d} tabs

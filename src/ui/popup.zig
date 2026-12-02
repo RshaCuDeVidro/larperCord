@@ -154,6 +154,7 @@ fn popupKey(p: state.Popup) u64 {
         .follow_channel => |t| 42 +% t.channel *% 31,
         .servidor => |t| 61 +% t.id *% 31 +% @as(u64, @intFromEnum(t.kind)) *% 7,
         .edicoes => |t| 73 +% t.message *% 31,
+        .tempo_fala => 79,
     };
 }
 
@@ -247,6 +248,7 @@ pub fn draw(ctx: *d.Ctx) void {
         .follow_channel => |t| @import("seguir_canal.zig").draw(ctx, t.channel),
         .servidor => |t| @import("servidor_dialogos.zig").draw(ctx, t.kind, t.id),
         .edicoes => |t| @import("edicoes.zig").drawPopup(ctx, t.message, t.x, t.y),
+        .tempo_fala => |t| @import("tempo_fala.zig").drawPopup(ctx, t.x, t.y),
         .none => {},
     }
     animateOpen(ctx);

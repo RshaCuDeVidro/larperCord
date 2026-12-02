@@ -107,6 +107,8 @@ O cliente oficial é um navegador inteiro disfarçado de app. No mesmo PC:
 - **O que mudou na edição**: numa mensagem que o app viu antes de ser editada, o "(editado)" mostra as
   mudanças palavra por palavra (o que saiu em vermelho, o que entrou em verde), com as 3 últimas versões na
   memória.
+- **Tempo de fala nas calls**: quanto cada um falou, com barras, ao sair da call e pela barra da call
+  enquanto você está nela. Só na memória, nunca vai para lugar nenhum.
 - **Abas de canal**, paleta de comandos com busca aproximada (`Ctrl+K` / `Ctrl+Shift+P`: canais, DMs,
   servidores, temas, status, marcar como lido e as opções liga/desliga), atalhos de teclado e
   navegação estilo vim opcional (`j`/`k`, `gg`/`G`, `J`/`K` troca de canal, `/` busca).

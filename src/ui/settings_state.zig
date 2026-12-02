@@ -155,6 +155,9 @@ pub const Settings = struct {
     voice_timer: bool = true,
     voice_timer_format: u8 = 0,
     voice_timer_pattern: Text = .{},
+    /// Quanto cada um falou na call (core/tempo_fala.zig): o resumo ao sair e o botão na
+    /// barra da call. Só na memória.
+    talk_time: bool = true,
 
     // Chat
     show_spoilers: bool = false,

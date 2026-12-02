@@ -98,6 +98,8 @@ pub const Popup = union(enum) {
     servidor: struct { kind: ServidorDialogo, id: Id },
     /// As versões guardadas de uma mensagem editada, com o que mudou (ui/edicoes.zig).
     edicoes: struct { message: Id, x: f32, y: f32 },
+    /// Quanto cada um falou na call em que estamos (ui/tempo_fala.zig).
+    tempo_fala: struct { x: f32, y: f32 },
 };
 
 /// Seleção de texto entre mensagens: âncora e cabeça (mensagem + byte).
@@ -313,6 +315,11 @@ pub const State = struct {
     lembretes: @import("../core/lembretes.zig").List = .{},
     /// Mensagens nossas marcadas para se apagar (ui/autodestruir.zig lê e grava o arquivo).
     autodestruir: @import("../core/autodestruir.zig").Lista = .{},
+    /// Tempo de fala da call em que estamos (app_tempo_fala.zig), e o da última que
+    /// acabou, para o resumo (`tempo_fala_resumo`: o cartão está na tela).
+    tempo_fala: @import("../core/tempo_fala.zig").Contagem = .{},
+    tempo_fala_ultimo: @import("../core/tempo_fala.zig").Contagem = .{},
+    tempo_fala_resumo: bool = false,
     /// Buffers reaproveitados a cada quadro pela lista de mensagens.
     offsets: std.ArrayList(f32) = .empty,
     groups: std.ArrayList(u8) = .empty,

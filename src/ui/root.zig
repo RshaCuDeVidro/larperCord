@@ -262,6 +262,10 @@ pub fn frame(ctx: *d.Ctx, placed: *std.ArrayList(layout.Placed), previews: []con
     sc = insp.scope("reminder", ctx.win, null, 0, false);
     @import("lembretes.zig").notice(ctx);
     insp.endScope(sc, 0);
+    // Saiu da call: o resumo do tempo de fala fica até o X (ui/tempo_fala.zig).
+    sc = insp.scope("talk-summary", ctx.win, null, 0, false);
+    @import("tempo_fala.zig").card(ctx);
+    insp.endScope(sc, 0);
     sc = insp.scope("mascot", ctx.win, null, 0, false);
     @import("mascote_pet.zig").draw(ctx);
     insp.endScope(sc, 0);

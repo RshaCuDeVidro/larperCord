@@ -61,6 +61,7 @@ const app_lembretes = @import("app_lembretes.zig");
 const app_pastas = @import("app_pastas.zig");
 const app_dividir = @import("app_dividir.zig");
 const app_autodestruir = @import("app_autodestruir.zig");
+const app_tempo_fala = @import("app_tempo_fala.zig");
 const dividir = @import("core/dividir.zig");
 const msg_cache = @import("net/msg_cache.zig");
 const busca_local = @import("net/busca_local.zig");
@@ -1097,6 +1098,9 @@ pub const App = struct {
         app.st.saved.owner = 0;
         app_lembretes.reset(app);
         app_autodestruir.reset(app);
+        // A call da conta anterior não vira resumo na próxima.
+        app.st.tempo_fala = .{};
+        app.st.tempo_fala_resumo = false;
         app_pastas.reset();
         app_dividir.reset();
         app.st.split_status = null;
@@ -2998,6 +3002,7 @@ pub const App = struct {
             app.afterEvent(e);
             app_chamada.onEvent(app, e);
             app_autodestruir.onEvent(app, e);
+            app_tempo_fala.onEvent(app, e);
             if (e == .thread_open) app.openChannel(e.thread_open, false);
         }
         if (!was_ready and app.store.ready) {
@@ -3947,6 +3952,8 @@ pub const App = struct {
             app_dividir.pump(app);
             // Venceu uma que se apaga sozinha: sai o DELETE (na bandeja também).
             app_autodestruir.pump(app);
+            // Saiu da call (por qualquer caminho): o resumo do tempo de fala.
+            app_tempo_fala.sync(app);
             app.applyMascot();
             app.loginAfterReady();
             if (running) app.syncTray();
@@ -4496,6 +4503,7 @@ pub const App = struct {
         app_pastas.pump(app);
         app_dividir.pump(app);
         app_autodestruir.pump(app);
+        app_tempo_fala.sync(app);
         app.applyMascot();
         app.loginAfterReady();
         app.images.now_ms = now_ms;

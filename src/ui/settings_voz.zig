@@ -70,6 +70,10 @@ pub fn draw(p: anytype) void {
     p.toggle(i18n.tr("Porta de ruído", "Noise gate"), i18n.tr("Abaixa o som quando o microfone só capta o ruído de fundo.", "Lowers the sound while the mic only picks up background noise."), &s.voice_gate);
 
     p.divider();
+    p.heading(i18n.tr("Na call", "In calls"));
+    p.toggle(i18n.tr("Tempo de fala", "Talk time"), i18n.tr("Conta quanto cada um falou, você também, pelo anel verde de quem fala. Ao sair da call, um resumo com barras; durante, no botão da barra da call. Fica só na memória e nunca sai do computador.", "Counts how long each person talked, you included, from the green speaking ring. When you leave the call, a summary with bars; during it, from the button on the call bar. Stays in memory only and never leaves your computer."), &s.talk_time);
+
+    p.divider();
     p.heading(i18n.tr("Sons", "Sounds"));
     p.toggle(i18n.tr("Sons da call", "Call sounds"), i18n.tr("Avisos curtos ao entrar, sair, mutar, ensurdecer e quando alguém entra ou sai. O toque de chamada segue a escolha dele, abaixo.", "Short cues when you join, leave, mute, deafen and when someone joins or leaves. The ringtone follows its own choice below."), &s.voice_sounds);
     soundList(p, s);

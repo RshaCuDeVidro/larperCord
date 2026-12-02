@@ -105,6 +105,8 @@ The official client is a whole browser dressed up as an app. On the same PC:
   from the tray, or as soon as it connects again if it was closed. The list stays on your computer.
 - **What changed in an edit**: on a message the app saw before it was edited, "(edited)" shows the changes
   word by word (removed in red, added in green), with the last 3 versions kept in memory.
+- **Talk time in calls**: how long each person talked, with bars, when you leave a call and from the call
+  bar while you're in it. In memory only, never sent anywhere.
 - **Channel tabs**, a command palette with fuzzy search (`Ctrl+K` / `Ctrl+Shift+P`: channels, DMs,
   servers, themes, status, mark as read and the toggles), keyboard shortcuts and optional
   vim-style navigation (`j`/`k`, `gg`/`G`, `J`/`K` switches channel, `/` searches).
