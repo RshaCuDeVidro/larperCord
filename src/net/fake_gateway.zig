@@ -315,6 +315,9 @@ pub const Gateway = struct {
     /// Enquetes da demonstração: as mensagens e em que opções votamos (bits).
     poll_ids: [poll_backs.len]Id = @splat(0),
     poll_mine: [poll_backs.len]u16 = @splat(0),
+    /// As enquetes criadas nesta sessão (as últimas), para "Encerrar enquete agora".
+    made_polls: [8]MadePoll = @splat(.{}),
+    made_next: usize = 0,
     party_msg: Id = 0,
     /// Modo lento do lado do "servidor": quando mandamos por último em cada canal.
     slow_sent: std.AutoHashMapUnmanaged(Id, i64) = .empty,
@@ -742,6 +745,45 @@ pub const Gateway = struct {
                         .reply_to = m.reply_to,
                     } });
                 },
+                .send_voice => |v| {
+                    defer alloc.free(v.path);
+                    defer alloc.free(v.wave);
+                    // O corpo do terceiro passo, como iria para o Discord, e o arquivo
+                    // como subiria (o QA confere; nada sai daqui).
+                    {
+                        var b: std.ArrayList(u8) = .empty;
+                        defer b.deinit(alloc);
+                        envio_json.voiceBody(&b, alloc, .{ .nonce = v.nonce, .uploaded = "demo-upload/0/" ++ envio_json.voice_filename, .ms = v.ms, .wave = v.wave, .reply_to = v.reply_to, .opts = v.opts }) catch {};
+                        sent.keep(&sent.send_body, &sent.send_body_len, b.items);
+                        sent.keep(&sent.send_types, &sent.send_types_len, "audio/ogg");
+                        sent.keep(&sent.send_file, &sent.send_file_len, v.path);
+                        var size: usize = 0;
+                        if (c.SDL_LoadFile(v.path.ptr, &size)) |data| {
+                            defer c.SDL_free(data);
+                            sent.keep(&sent.send_data, &sent.send_data_len, @as([*]const u8, @ptrCast(data))[0..size]);
+                        } else sent.keep(&sent.send_data, &sent.send_data_len, "");
+                        sent.send_data_size.store(size, .release);
+                    }
+                    _ = sent.sends.fetchAdd(1, .monotonic);
+                    if (try g.slowmodeRefuses(v.channel)) |left| {
+                        _ = sent.slowmode_refusals.fetchAdd(1, .monotonic);
+                        g.emit(.{ .send_failed = .{ .channel = v.channel, .nonce = v.nonce } });
+                        g.emit(.{ .send_cooldown = .{ .channel = v.channel, .ms = left } });
+                        continue;
+                    }
+                    _ = sent.messages.fetchAdd(1, .monotonic);
+                    // Confirma sem anexos: a cópia pendente fica com o player do arquivo local.
+                    try g.nonce_replies.append(alloc, .{ .at_ms = nowMs() + 90, .msg = .{
+                        .id = types.makeSnowflake(nowMs(), g.rng.random().int(u22)),
+                        .channel = v.channel,
+                        .author = me_id,
+                        .timestamp = @divTrunc(nowMs(), 1000),
+                        .content = try alloc.dupe(u8, ""),
+                        .nonce = v.nonce,
+                        .reply_to = v.reply_to,
+                        .flags = envio_json.voice_flag,
+                    } });
+                },
                 .gif_search => |q| {
                     defer alloc.free(q.query);
                     var items: std.ArrayList(types.Gif) = .empty;
@@ -1114,6 +1156,14 @@ pub const Gateway = struct {
                     try g.pinsPage(mp.channel, std.fmt.parseInt(usize, mp.before.slice(), 10) catch 0);
                 },
                 .poll_vote => |pv| g.demoVote(pv),
+                .send_poll => |sp| try g.demoSendPoll(sp.channel, sp.nonce, sp.draft),
+                // Como o Discord: a mensagem ganha a flag de publicada, e seguir avisa.
+                .crosspost => |cp| {
+                    g.emit(.{ .message_update = .{ .channel = cp.channel, .id = cp.id, .content = null, .flags = types.msg_flag_crossposted } });
+                    g.emit(.{ .notice = try i18n.allocPrint(alloc, "publicada nos servidores que seguem o canal", "published to the servers following the channel", .{}) });
+                },
+                .follow_channel => g.emit(.{ .notice = try i18n.allocPrint(alloc, "canal seguido: as próximas publicações chegam no canal escolhido", "channel followed: new posts will arrive in the channel you picked", .{}) }),
+                .end_poll => |ep| try g.demoEndPoll(ep.channel, ep.id),
                 .fetch_people => |fp| try g.demoPeople(fp.req, fp.q, fp.after),
                 .pin => |p| {
                     _ = sent.pin_ops.fetchAdd(1, .monotonic);
@@ -1890,6 +1940,38 @@ pub const Gateway = struct {
     }
 
     /// Voto: como o Discord, um evento por opção que entrou ou saiu.
+    /// Enquete criada: volta como a do Discord, uma mensagem nossa com o cartão parado
+    /// e a enquete à parte (sem votos). A enquete que veio da interface é liberada aqui.
+    fn demoSendPoll(g: *Gateway, channel: Id, nonce: u64, dr: *polls.Draft) !void {
+        defer polls.freeDraft(alloc, dr);
+        const now_s = @divTrunc(nowMs(), 1000);
+        const p = try polls.fromDraft(dr, now_s);
+        errdefer polls.destroy(p);
+        const id = types.makeSnowflake(nowMs(), g.rng.random().int(u22));
+        const e = try alloc.alloc(types.Embed, 1);
+        e[0] = try envio_json.pollEmbed(p);
+        g.emit(.{ .message_create = .{ .id = id, .channel = channel, .author = me_id, .timestamp = now_s, .content = try alloc.dupe(u8, ""), .nonce = nonce, .embeds = e } });
+        // Uma cópia fica aqui para "Encerrar enquete agora"; a mais antiga sai.
+        const slot = &g.made_polls[g.made_next % g.made_polls.len];
+        g.made_next += 1;
+        if (slot.poll) |old| polls.destroy(old);
+        slot.* = .{ .id = id, .channel = channel, .poll = try polls.clone(p) };
+        g.emit(.{ .poll = .{ .channel = channel, .id = id, .poll = p } });
+    }
+
+    /// "Encerrar enquete agora": como o expire do Discord, a enquete volta encerrada.
+    fn demoEndPoll(g: *Gateway, channel: Id, id: Id) !void {
+        for (&g.made_polls) |*mp| {
+            if (mp.id != id or mp.channel != channel) continue;
+            const kept = mp.poll orelse return;
+            kept.expiry = @divTrunc(nowMs(), 1000);
+            kept.finalized = true;
+            g.emit(.{ .poll = .{ .channel = channel, .id = id, .poll = try polls.clone(kept) } });
+            return;
+        }
+        g.emit(.{ .notice = try i18n.allocPrint(alloc, "a demonstração só encerra as enquetes criadas nesta sessão", "the demo only ends polls created in this session", .{}) });
+    }
+
     fn demoVote(g: *Gateway, pv: ev.PollVote) void {
         var vb: [160]u8 = undefined;
         sent.keep(&sent.vote_body, &sent.vote_len, envio_json.pollVoteBody(&vb, pv.answers[0..@min(pv.n, pv.answers.len)]));
@@ -3387,6 +3469,8 @@ const demo_voter_base: Id = 40_000;
 fn demoVoter(k: usize) Id {
     return demo_voter_base + k;
 }
+
+const MadePoll = struct { id: Id = 0, channel: Id = 0, poll: ?*polls.Poll = null };
 
 /// As duas enquetes do canal delas. `mine`: em que opções votamos (bits).
 fn demoPoll(which: usize, mine: u16, epoch_ms: i64) !*polls.Poll {

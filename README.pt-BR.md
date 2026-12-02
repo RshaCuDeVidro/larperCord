@@ -88,8 +88,10 @@ O cliente oficial é um navegador inteiro disfarçado de app. No mesmo PC:
   "Mensagem @fulano"; **mensagens diretas**; menções em destaque pela regra do Discord (você, os seus
   cargos, @everyone e @here, como o servidor permitir).
 - **Opções de envio**: escolha se a resposta menciona o autor, mande em silêncio (`@silent`), sem prévia
-  de links ou sem mencionar ninguém, e marque cada arquivo como spoiler ou dê um texto alternativo. Vote
-  em enquetes e veja quem votou, veja quem reagiu e passe por mais de 50 fixadas.
+  de links ou sem mencionar ninguém, e marque cada arquivo como spoiler ou dê um texto alternativo. Crie
+  enquetes pelo `+` da caixa de texto (a pergunta, de 1 a 10 respostas, quanto tempo fica aberta, uma
+  ou várias respostas; só onde você pode mandar enquetes) e encerre as suas antes da hora, vote em
+  enquetes e veja quem votou, veja quem reagiu e passe por mais de 50 fixadas.
 - **Imagens privadas**: fotos e vídeos vão sem a localização e os dados da câmera (Configurações →
   Privacidade, ligado de começo; o arquivo no seu computador não muda), e uma imagem na bandeja pode ser
   cortada ou ter partes escondidas com blocos grandes ou uma tarja preta antes de ir.
@@ -120,8 +122,10 @@ O cliente oficial é um navegador inteiro disfarçado de app. No mesmo PC:
 - **Erros no código (opcional).** Veja erros enquanto digita um bloco de código, com o servidor de linguagem que você escolher. Desligado por padrão, nada embutido nem baixado. [Guia →](docs/lsp.pt-BR.md)
 - **Inspetor (F12).** Ferramentas de desenvolvedor do próprio app: escolha qualquer coisa na tela para ver que linha do tema a desenha, as cores pelo nome no tema e o contraste; veja cada pedido ao Discord e cada quadro do gateway (nunca o token), o log, os eventos internos e o custo de cada quadro; e comande tudo por uma linha de comandos. [Guia →](docs/inspector.pt-BR.md)
 - **Threads e fóruns.** Threads ativas aninhadas abaixo do canal pai (recolhíveis, com não lidas), abrindo como conversa normal, com abas, tela dividida, rascunho, cache e busca; cartão "N mensagens · última há X" na mensagem que abriu; criar thread, entrar, sair, renomear, pôr tags, arquivar e trancar pelo menu, e ver as arquivadas, inclusive as privadas. Fóruns e canais de mídia mostram a lista de posts no lugar da conversa, com busca local, ordem por atividade, páginas sob demanda e "Novo post" com título, tags e texto. Permissões herdadas do canal pai; a lista de membros mostra quem está na thread.
+- **Chat dos canais de voz.** Canais de voz e de palco têm o próprio chat de texto, e ele abre sem entrar na call: o balão que aparece na linha do canal com o mouse em cima, ou "Abrir chat" no menu dele. Funciona como qualquer conversa, com histórico, envio, não lidas e menções (também na caixa de entrada e no "Marcar tudo como lido"), abas, rascunho e busca, e segue as regras do Discord: sem Conectar no canal, o chat dele também não abre.
+- **Canais de anúncios.** "Publicar" no menu de uma mensagem manda ela para todos os servidores que seguem o canal (as suas com Enviar mensagens, as dos outros também com Gerenciar mensagens, uma vez por mensagem), e "Seguir canal…" no menu do canal escolhe um canal de texto seu, com busca pelo nome, para receber as publicações. Só entram os canais em que você pode gerenciar webhooks, e o item só aparece quando há algum.
 - **Emoji e autocompletar.** Emoji personalizado aparece como imagem (animado inclusive), grande quando a mensagem é só emoji, e nas reações. Figurinhas PNG, APNG e GIF viram imagem, e a aba Figurinhas do seletor de GIFs envia. O seletor tem a lista Unicode inteira, busca em português e inglês, recentes e os emojis dos seus servidores, e avisa quando um emoji precisa de Nitro. Na caixa de texto, `@`, `#`, `:ab` e `/` (comandos de barra) abrem uma lista (setas, Tab/Enter, Esc ou clique); nomes com espaço viram menção de verdade ao enviar. Num servidor grande, o `@` também pede ao Discord os membros cujo nome começa com o que foi digitado, então dá para mencionar quem está offline (depois de uma pausa, dentro do limite do Discord de um pedido de membros por servidor a cada 30 s). No modo economia, emoji personalizado vira `:nome:`, sem baixar nada. Para regenerar a tabela: `tools/gen_emoji.py`.
-- **Leitura sincronizada com o Discord**: não lidos e menções corretos ao abrir, `MESSAGE_ACK` de outro aparelho limpa aqui, confirmação como o cliente oficial (no máximo uma por canal a cada 3 s; nada sozinho com a janela sem foco), "marcar como lido" por canal e por servidor, "marcar como não lida" a partir de uma mensagem.
+- **Leitura sincronizada com o Discord**: não lidos e menções corretos ao abrir, `MESSAGE_ACK` de outro aparelho limpa aqui, confirmação como o cliente oficial (no máximo uma por canal a cada 3 s; nada sozinho com a janela sem foco), "marcar como lido" por canal, por servidor e tudo de uma vez (botão direito no botão das mensagens diretas, a caixa de entrada ou a paleta de comandos: todos os servidores e DMs num pedido só), "marcar como não lida" a partir de uma mensagem.
 - **Linha NOVAS MENSAGENS** com botão "N novas mensagens · ir para a primeira" e "marcar como lida"; o canal abre na primeira não lida (dá para desligar em Configurações → Chat).
 - **Mensagens fixadas**: alfinete no cabeçalho, fixar e desafixar pelo menu; ir para qualquer mensagem antiga busca em volta dela, com "Voltar ao presente".
 - **Links do Discord abrem no app** (também ptb. e canary.); convites viram cartão com o servidor e os membros, um botão Entrar (Ir para o servidor quando você já está nele) e Abrir no navegador.
@@ -170,7 +174,9 @@ O cliente oficial é um navegador inteiro disfarçado de app. No mesmo PC:
   FFmpeg a página diz o porquê (um `ffmpeg` estático no PATH, sem as bibliotecas, uma versão que o app
   não usa, uma biblioteca que não carregou). Também anima os GIFs antigos do Tenor que só existem em MP4.
 - **Mídia**: spoilers e mídias sensíveis ficam cobertos até você clicar, sem baixar nada antes; links de
-  imagem do Discord vencidos são renovados sozinhos; mensagens de voz têm um player com a onda;
+  imagem do Discord vencidos são renovados sozinhos; mensagens de voz têm um player com a onda, e o
+  botão do microfone na caixa de texto (`Ctrl+Shift+R`) grava uma e manda como mensagem de voz de verdade
+  do Discord, com a duração e a onda (como arquivo .ogg onde mensagem de voz não é permitida);
   arquivos de áudio (.mp3, .ogg, .wav, .flac, .m4a…) tocam na conversa, com a onda do arquivo inteiro
   como barra, velocidade 1×/1,5×/2× e barrinhas que dançam enquanto toca (Opus, MP3 e WAV sem instalar
   nada, o resto pelo FFmpeg); GIFs longos tocam todos os quadros, e uma estrela em qualquer GIF põe nos

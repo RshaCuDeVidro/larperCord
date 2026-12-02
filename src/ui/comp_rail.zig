@@ -419,7 +419,9 @@ fn icon(ctx: *d.Ctx, dl: *c.ImDrawList, ref: ?GuildRef, cx: f32, y: f32, size: f
     const selected = if (ref) |gr| ctx.st.guild == gr.g.id else ctx.st.guild == 0;
     const active = selected or hb.hovered;
     if (pastas_ui.clicked(hb)) ctx.act(.{ .select_guild = if (ref) |gr| gr.g.id else 0 });
-    if (hb.right) if (ref) |gr| ctx.popup(.{ .menu = .{ .kind = .guild, .id = gr.g.id, .x = ctx.mouse.x, .y = ctx.mouse.y } });
+    if (hb.right) {
+        if (ref) |gr| ctx.popup(.{ .menu = .{ .kind = .guild, .id = gr.g.id, .x = ctx.mouse.x, .y = ctx.mouse.y } }) else homeMenu(ctx);
+    }
 
     const base_r = w.shapeRadius(shape, size);
     const radius = anim.to(anim.id("g-rad", n), if (active and shape == .circle) size * 0.31 else base_r, 20);
@@ -475,6 +477,11 @@ fn icon(ctx: *d.Ctx, dl: *c.ImDrawList, ref: ?GuildRef, cx: f32, y: f32, size: f
         if (selected and ind == .left) d.rectFlags(dl, .{ .x = bar.x, .y = y + size / 2 - size * 0.42, .w = 4, .h = size * 0.83 }, ctx.col(.text), 4, c.ImDrawFlags_RoundRight);
         if (ind == .left) tooltip(ctx, n, ir.right() + 14, y + size / 2, i18n.tr("Mensagens diretas", "Direct Messages"), hb.hovered);
     }
+}
+
+/// Botão direito nas mensagens diretas (o ícone do começo da barra): "Marcar tudo como lido".
+fn homeMenu(ctx: *d.Ctx) void {
+    ctx.popup(.{ .menu = .{ .kind = .home, .id = 0, .x = ctx.mouse.x, .y = ctx.mouse.y } });
 }
 
 fn badge(ctx: *d.Ctx, dl: *c.ImDrawList, right: f32, top: f32, count: u16) void {
@@ -539,6 +546,7 @@ fn textTabs(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect) void {
         qa.mark(tr, "guild:0", .{});
         mascote_pet.anchorIn(.dm_icon, tr, r, ctx.now_ms);
         if (hb.clicked) ctx.act(.{ .select_guild = 0 });
+        if (hb.right) homeMenu(ctx);
         if (sel) d.rect(dl, tr, ctx.col(.accent), 0) else if (hb.hovered) d.rect(dl, tr, ctx.col(.hover), 0);
         d.text(dl, if (sel) bold else font, fs, x, d.centerY(tr, fs), if (sel) ctx.col(.accent_text) else ctx.col(.text), lbl);
         d.tip(ctx, tr, i18n.tr("Mensagens diretas", "Direct Messages"), hb.hovered);
@@ -607,7 +615,9 @@ fn dock(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect, shape: w.Shape) void {
         const gid: types.Id = if (g) |x_| x_.id else 0;
         if (g) |gg| pastas_ui.slot(.{ .item = .{ .guild = gg.id }, .parent = parentOf(ctx, gg), .rect = ir }, hb);
         if (pastas_ui.clicked(hb)) ctx.act(.{ .select_guild = gid });
-        if (hb.right) if (g) |gg| ctx.popup(.{ .menu = .{ .kind = .guild, .id = gg.id, .x = ctx.mouse.x, .y = ctx.mouse.y } });
+        if (hb.right) {
+            if (g) |gg| ctx.popup(.{ .menu = .{ .kind = .guild, .id = gg.id, .x = ctx.mouse.x, .y = ctx.mouse.y } }) else homeMenu(ctx);
+        }
         if (g) |gg| {
             glyph(ctx, dl, gg, cx, ir.y + size / 2, size, shape, true);
             if (gg.mentions > 0) badge(ctx, dl, ir.right() + 2, ir.y - 2, gg.mentions);
@@ -688,7 +698,9 @@ fn list(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect, shape: w.Shape) void {
         if (gid == 0) mascote_pet.anchorIn(.dm_icon, .{ .x = rr.x, .y = rr.y, .w = rr.h, .h = rr.h }, r, ctx.now_ms);
         if (g) |gg| pastas_ui.slot(.{ .item = .{ .guild = gg.id }, .parent = parent, .rect = rr }, hb);
         if (pastas_ui.clicked(hb)) ctx.act(.{ .select_guild = gid });
-        if (hb.right) if (g) |gg| ctx.popup(.{ .menu = .{ .kind = .guild, .id = gg.id, .x = ctx.mouse.x, .y = ctx.mouse.y } });
+        if (hb.right) {
+            if (g) |gg| ctx.popup(.{ .menu = .{ .kind = .guild, .id = gg.id, .x = ctx.mouse.x, .y = ctx.mouse.y } }) else homeMenu(ctx);
+        }
         const sel = ctx.st.guild == gid;
         const k = anim.to(anim.id("glist", if (g) |gg| indexOf(ctx, gg) + 1 else 0), if (sel) 1 else if (hb.hovered) 0.5 else 0, 22);
         if (k > 0.01) d.rect(dl, rr, ctx.col(.selected).alpha(k), ctx.th.radius);

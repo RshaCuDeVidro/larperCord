@@ -337,7 +337,7 @@ pub fn countUnread(app: *App) Unread {
         if (cs.info.unread and cs.info.request == .none and !st.muted_channels.contains(id)) u.dms += 1;
     };
     for (store.guilds.items) |g| for (store.channelsOf(g.id)) |id| if (store.channel(id)) |cs| {
-        if (cs.info.kind == .text and cs.info.unread and !st.muted_channels.contains(id)) u.channels += 1;
+        if (cs.info.hasChat() and cs.info.unread and !st.muted_channels.contains(id)) u.channels += 1;
     };
     return u;
 }

@@ -150,6 +150,8 @@ fn popupKey(p: state.Popup) u64 {
         .perfil_servidor => |t| 47 +% t.guild *% 31,
         .folder_settings => |t| 29 +% t.folder *% 31,
         .plugin_confirm => 30 +% @as(u64, @import("plugin_confirm.zig").key()) *% 31,
+        .poll_create => |t| 41 +% t.channel *% 31,
+        .follow_channel => |t| 42 +% t.channel *% 31,
     };
 }
 
@@ -239,6 +241,8 @@ pub fn draw(ctx: *d.Ctx) void {
         .perfil_servidor => |t| @import("perfil_servidor.zig").draw(ctx, t.guild),
         .folder_settings => |t| pastas_ui.drawSettings(ctx, t.folder),
         .plugin_confirm => @import("plugin_confirm.zig").draw(ctx),
+        .poll_create => |t| @import("poll_form.zig").draw(ctx, t.channel),
+        .follow_channel => |t| @import("seguir_canal.zig").draw(ctx, t.channel),
         .none => {},
     }
     animateOpen(ctx);
@@ -279,6 +283,17 @@ pub fn floats(ctx: *const d.Ctx, ch: Id) bool {
 }
 
 const id_volume: u8 = 38;
+/// "Marcar tudo como lido", no menu do botão das mensagens diretas.
+const id_read_all: u8 = 180;
+/// "Abrir chat" de um canal de voz.
+const id_open_chat: u8 = 181;
+/// Enquetes: "Encerrar enquete agora" (só quem criou) e o "+" da caixa de texto.
+const id_end_poll: u8 = 182;
+const id_upload: u8 = 183;
+const id_new_poll: u8 = 184;
+/// Canal de anúncios: "Seguir canal…" (no menu do canal) e "Publicar" (no da mensagem).
+const id_follow: u8 = 185;
+const id_publish: u8 = 186;
 /// Salvar a mídia clicada e exportar a conversa (ui/exportar.zig).
 const id_save_as: u8 = 18;
 const id_save_downloads: u8 = 19;
@@ -403,7 +418,12 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
             // Quem reagiu: buscado só ao abrir (ui/reactors.zig).
             if (found.m.n_reactions > 0 and found.m.msg.id != 0) add(&items, &n, .{ .label = "Ver reações", .en = "View Reactions", .id = 15 });
             if (found.m.msg.id != 0 and found.m.msg.system == .none) add(&items, &n, .{ .label = "Encaminhar", .en = "Forward", .id = 14 });
-            add(&items, &n, .{ .label = if (ctx.st.selection.empty()) "Copiar texto" else "Copiar seleção", .en = if (ctx.st.selection.empty()) "Copy Text" else "Copy Selection", .id = 4 });
+            // "Copiar texto" é só o texto da mensagem (o dos cartões dos links não vai junto):
+            // sem texto (só anexos ou cartões), não aparece. A seleção copia o que pegou.
+            if (!ctx.st.selection.empty())
+                add(&items, &n, .{ .label = "Copiar seleção", .en = "Copy Selection", .id = 4 })
+            else if (found.m.msg.content.len > 0)
+                add(&items, &n, .{ .label = "Copiar texto", .en = "Copy Text", .id = 4 });
             add(&items, &n, .{ .label = "Copiar link da mensagem", .en = "Copy Message Link", .id = 5 });
             // Salvas: só neste computador (ui/saved.zig).
             if (found.m.msg.id != 0) {
@@ -428,6 +448,11 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
             // Fixar pede "gerenciar mensagens" no canal (numa DM, qualquer um).
             if (found.m.msg.id != 0 and found.m.msg.system == .none and ctx.store.channelPermissions(&found.cs.info) & types.perm.manage_messages != 0)
                 add(&items, &n, if (found.m.msg.pinned) .{ .label = "Desafixar mensagem", .en = "Unpin Message", .id = 13 } else .{ .label = "Fixar mensagem", .en = "Pin Message", .id = 13 });
+            // Canal de anúncios: publicar nos servidores que seguem (uma vez por mensagem).
+            if (ctx.store.canCrosspost(&found.cs.info, &found.m.msg)) add(&items, &n, .{ .label = "Publicar", .en = "Publish", .id = id_publish });
+            // A enquete que criamos, ainda aberta: acabar agora (o Discord só deixa quem criou).
+            if (own) if (ctx.store.polls.get(id)) |p| if (!p.ended(@divTrunc(ctx.now_ms, 1000)))
+                add(&items, &n, .{ .label = "Encerrar enquete agora", .en = "End Poll Now", .id = id_end_poll });
             if (dev) add(&items, &n, .{ .label = "Copiar ID da mensagem", .en = "Copy Message ID", .id = 8 });
             // Dos outros também, para quem pode gerenciar mensagens no servidor.
             const mod = found.m.msg.id != 0 and ctx.store.can(found.cs.info.guild, types.perm.manage_messages);
@@ -465,6 +490,8 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
         },
         .channel => {
             add(&items, &n, .{ .label = "Marcar como lido", .en = "Mark As Read", .id = 40 });
+            // Canal de voz (ou de palco): o chat dele, sem entrar na call.
+            if (ctx.store.channel(id)) |vcs| if (vcs.info.kind == .voice and ctx.store.canAccess(&vcs.info)) add(&items, &n, .{ .label = "Abrir chat", .en = "Open Chat", .id = id_open_chat });
             add(&items, &n, .{ .label = "Abrir em nova aba", .en = "Open in New Tab", .id = 41 });
             // Tela dividida: o canal ao lado do que está aberto (até 3).
             if (mosaic.canOpenBeside(ctx, id)) add(&items, &n, .{ .label = "Abrir ao lado", .en = "Open to the Side", .id = 45 });
@@ -488,9 +515,11 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
                 add(&items, &n, .{ .label = "Ver threads", .en = "View Threads", .id = 49, .sep = true });
                 add(&items, &n, .{ .label = "Threads arquivadas", .en = "Archived Threads", .id = 48 });
             };
+            // Canal de anúncios: seguir num canal nosso, se algum servidor deixa.
+            if (ctx.store.channel(id)) |ncs| if (ncs.info.news and ncs.info.thread == null and ctx.store.hasFollowTarget(id)) add(&items, &n, .{ .label = "Seguir canal…", .en = "Follow Channel…", .id = id_follow, .sep = true });
             if (ctx.store.channel(id)) |ics| if (@import("invites.zig").canInvite(ctx, &ics.info)) add(&items, &n, .{ .label = "Convidar pessoas…", .en = "Invite People…", .id = 56, .sep = true });
             // Exportar: só conversa de texto (o que já está no computador; nada é pedido ao Discord).
-            if (ctx.store.channel(id)) |ecs| if (ecs.info.kind == .text and exportar_ui.available()) add(&items, &n, .{ .label = "Exportar conversa…", .en = "Export Conversation…", .id = id_export, .sep = true });
+            if (ctx.store.channel(id)) |ecs| if (ecs.info.hasChat() and exportar_ui.available()) add(&items, &n, .{ .label = "Exportar conversa…", .en = "Export Conversation…", .id = id_export, .sep = true });
             if (ctx.store.channel(id)) |gcs| if (gcs.info.group) {
                 add(&items, &n, .{ .label = "Editar grupo…", .en = "Edit Group…", .id = 53, .sep = true });
                 add(&items, &n, .{ .label = "Pessoas do grupo…", .en = "Group Members…", .id = 57 });
@@ -569,6 +598,11 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
                 add(&items, &n, .{ .label = lbl, .en = lbl, .id = @intCast(100 + i), .raw = true });
             }
             if (n == 0) return close(ctx);
+        },
+        .home => add(&items, &n, .{ .label = "Marcar tudo como lido", .en = "Mark All as Read", .id = id_read_all }),
+        .attach => {
+            add(&items, &n, .{ .label = "Enviar arquivo", .en = "Upload a File", .id = id_upload });
+            if (ctx.store.channel(id)) |pcs| if (ctx.store.canSendPoll(&pcs.info)) add(&items, &n, .{ .label = "Criar enquete", .en = "Create Poll", .id = id_new_poll });
         },
         .guild => {
             add(&items, &n, .{ .label = "Marcar como lido", .en = "Mark As Read", .id = 60 });
@@ -804,10 +838,9 @@ fn choose(ctx: *d.Ctx, kind: state.MenuKind, id: Id, item: u8, r: d.Rect) void {
         4 => if (!st.selection.empty()) {
             if (selectionText(ctx)) |s| ctx.act(.{ .copy = s });
         } else if (ctx.store.findAny(id)) |f| {
-            // A mensagem inteira, com o texto dos cartões.
-            var out: std.ArrayList(u8) = .empty;
-            emb.appendText(ctx, &out, f.m, 0, emb.textLen(f.m));
-            if (out.toOwnedSlice(ctx.st.gpa)) |s| ctx.act(.{ .copy = s }) else |_| {}
+            // Só o texto da própria mensagem, como no Discord: o cartão de um link
+            // (título, descrição) não entra.
+            if (f.m.msg.content.len > 0) if (ctx.st.gpa.dupe(u8, f.m.msg.content)) |s| ctx.act(.{ .copy = s }) else |_| {};
         },
         5 => if (ctx.store.findAny(id)) |f| {
             var gb: [24]u8 = undefined;
@@ -895,6 +928,13 @@ fn choose(ctx: *d.Ctx, kind: state.MenuKind, id: Id, item: u8, r: d.Rect) void {
         28 => st.popup = .{ .menu = .{ .kind = .voice_move, .id = id, .x = r.x + r.w - 8, .y = r.y + r.h - 70 } },
         29 => if (movable(ctx, id)) |cs| ctx.act(.{ .move_member = .{ .guild = cs.info.guild, .user = id, .channel = null } }),
         40, 60 => ctx.act(.{ .mark_read = id }),
+        id_read_all => ctx.act(.mark_all_read),
+        id_open_chat => ctx.act(.{ .select_channel = id }),
+        id_end_poll => ctx.act(.{ .end_poll = id }),
+        id_upload => ctx.act(.pick_files),
+        id_new_poll => @import("poll_form.zig").open(ctx, id),
+        id_follow => @import("seguir_canal.zig").open(ctx, id),
+        id_publish => ctx.act(.{ .crosspost = id }),
         41 => {
             st.tabs.append(st.gpa, id) catch {};
             ctx.act(.{ .focus_tab = st.tabs.items.len - 1 });

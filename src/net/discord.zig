@@ -415,6 +415,7 @@ pub const Gateway = struct {
     fn dropCommand(g: *Gateway, cmd: ev.Command) void {
         switch (cmd) {
             .send_message => |m| g.emit(.{ .send_failed = .{ .channel = m.channel, .nonce = m.nonce } }),
+            .send_voice => |v| g.emit(.{ .send_failed = .{ .channel = v.channel, .nonce = v.nonce } }),
             .fetch_history => |fh| g.emit(.{ .history = .{ .channel = fh.channel, .messages = &.{} } }),
             .search_messages => |s| g.emit(.{ .search_results = .{ .req = s.req, .status = .failed } }),
             .fetch_older => |o| g.emit(.{ .history = .{ .channel = o.channel, .messages = &.{}, .older = true } }),
@@ -1463,6 +1464,8 @@ pub const Gateway = struct {
                 .embeds = if (has_embeds) try embedsOf(d) else null,
                 .attachments = atts,
                 .pinned = if (j.get(d, "pinned")) |p| p == .bool and p.bool else null,
+                // Publicada no canal de anúncios: o "Publicar" do menu some.
+                .flags = envio_json.flagsOf(d),
                 .mentions = if (full) .{ .me = g.mentionedMe(d), .everyone = mentionEveryone(d), .roles = try mentionRolesOf(d) } else null,
             } });
             // A enquete acabou (a contagem final chega assim).
@@ -2073,6 +2076,7 @@ pub const Gateway = struct {
             .thread = thread_json.threadInfo(cv, kind_i),
             .tags = thread_json.forumTags(cv),
             .media = kind_i == 16,
+            .news = kind_i == 5,
             .require_tag = thread_json.requiresTag(cv),
             .rate_limit_per_user = limits_json.slowmodeOf(cv),
             .request = if (kind_i == 1 or kind_i == 3) social.requestOf(cv) else .none,
@@ -3181,7 +3185,7 @@ pub const Gateway = struct {
         var pos: u16 = 0;
         const push = struct {
             fn f(o: *std.ArrayList(types.Channel), g: Id, ch: Ch, p: *u16) !void {
-                try o.append(alloc, .{ .id = ch.id, .guild = g, .parent = if (ch.parent == 0) null else ch.parent, .kind = ch.kind, .name = dupe(ch.name), .topic = dupe(ch.topic), .position = p.*, .overwrites = overwritesOf(ch.source), .last_message = j.id(j.get(ch.source, "last_message_id")) orelse 0, .tags = thread_json.forumTags(ch.source), .media = (j.int(j.get(ch.source, "type")) orelse 0) == 16, .require_tag = thread_json.requiresTag(ch.source), .rate_limit_per_user = limits_json.slowmodeOf(ch.source) });
+                try o.append(alloc, .{ .id = ch.id, .guild = g, .parent = if (ch.parent == 0) null else ch.parent, .kind = ch.kind, .name = dupe(ch.name), .topic = dupe(ch.topic), .position = p.*, .overwrites = overwritesOf(ch.source), .last_message = j.id(j.get(ch.source, "last_message_id")) orelse 0, .tags = thread_json.forumTags(ch.source), .media = (j.int(j.get(ch.source, "type")) orelse 0) == 16, .news = (j.int(j.get(ch.source, "type")) orelse 0) == 5, .require_tag = thread_json.requiresTag(ch.source), .rate_limit_per_user = limits_json.slowmodeOf(ch.source) });
                 p.* +%= 1;
             }
         }.f;
@@ -3220,6 +3224,101 @@ pub const Gateway = struct {
         const p = proxy.forDiscord(&pb) orelse return false;
         _ = c.curl_easy_setopt(h, c.CURLOPT_PROXY, p.ptr);
         return true;
+    }
+
+    /// Mensagem de voz, como o cliente oficial (net/envio_json.zig): o lugar do arquivo,
+    /// o Ogg subindo direto para o armazenamento do Discord e a mensagem com a flag de
+    /// voz, a duração e a forma de onda. Qualquer passo que falha deixa a cópia pendente
+    /// como "não enviada" (dá para tentar de novo), e nada sai pela metade: sem o
+    /// arquivo no lugar, a mensagem não é pedida.
+    fn sendVoice(g: *Gateway, v: @FieldType(ev.Command, "send_voice")) void {
+        var path_buf: [96]u8 = undefined;
+        const failed: ev.Event = .{ .send_failed = .{ .channel = v.channel, .nonce = v.nonce } };
+        const size = sys.fileSize(v.path.ptr) orelse {
+            g.emit(failed);
+            return g.notice("o áudio gravado sumiu antes de subir", "the recorded audio disappeared before uploading", .{});
+        };
+        var sb: [256]u8 = undefined;
+        const slot_path = std.fmt.bufPrint(&path_buf, "/channels/{d}/attachments", .{v.channel}) catch return g.emit(failed);
+        var slot_resp = g.request("POST", slot_path, envio_json.voiceSlotBody(&sb, size)) orelse return g.emit(failed);
+        defer slot_resp.body.deinit(alloc);
+        if (slot_resp.status >= 300) {
+            g.emit(failed);
+            return g.noticeHttp(i18n.tr("não deu para enviar a mensagem de voz", "couldn't send the voice message"), &slot_resp);
+        }
+        const parsed = std.json.parseFromSlice(Value, alloc, slot_resp.body.items, .{}) catch return g.emit(failed);
+        defer parsed.deinit();
+        const slot = envio_json.uploadSlot(parsed.value) orelse {
+            g.emit(failed);
+            return g.notice("o Discord não deu um lugar para o áudio", "Discord didn't give the audio a place to upload", .{});
+        };
+        if (!envio_json.uploadUrlOk(slot.url, enderecos.local())) {
+            g.emit(failed);
+            return g.notice("endereço de upload recusado: o áudio não subiu", "upload address refused: the audio wasn't uploaded", .{});
+        }
+        if (!g.putUpload(slot.url, v.path)) {
+            g.emit(failed);
+            return g.notice("o áudio não subiu: a mensagem de voz não foi enviada", "the audio didn't upload: the voice message wasn't sent", .{});
+        }
+        var b: std.ArrayList(u8) = .empty;
+        defer b.deinit(alloc);
+        envio_json.voiceBody(&b, alloc, .{ .nonce = v.nonce, .uploaded = slot.name, .ms = v.ms, .wave = v.wave, .reply_to = v.reply_to, .opts = v.opts }) catch return g.emit(failed);
+        const msg_path = std.fmt.bufPrint(&path_buf, "/channels/{d}/messages", .{v.channel}) catch return g.emit(failed);
+        g.pass_429 = true;
+        const got = g.request("POST", msg_path, b.items);
+        g.pass_429 = false;
+        var resp = got orelse return g.emit(failed);
+        defer resp.body.deinit(alloc);
+        if (resp.status == 429) {
+            g.emit(failed);
+            return g.emit(.{ .send_cooldown = .{ .channel = v.channel, .ms = resp.retry_ms } });
+        }
+        if (resp.status >= 300) {
+            g.emit(failed);
+            return g.noticeHttp(i18n.tr("não deu para enviar a mensagem de voz", "couldn't send the voice message"), &resp);
+        }
+        // A cópia que chega pelo gateway tem o arquivo do Discord: o nosso já foi.
+        if (types.isPastedFile(v.path)) temporarios.apagar(v.path);
+    }
+
+    /// O PUT do arquivo no endereço de upload (já conferido): sem o token nem os
+    /// cabeçalhos da API, como o navegador manda para o armazenamento. true = 2xx.
+    fn putUpload(g: *Gateway, url: []const u8, file: [:0]const u8) bool {
+        const h = g.rest orelse return false;
+        var size: usize = 0;
+        const data = c.SDL_LoadFile(file.ptr, &size) orelse return false;
+        defer c.SDL_free(data);
+        var ub: [4200]u8 = undefined;
+        const z = std.fmt.bufPrintSentinel(&ub, "{s}", .{url}, 0) catch return false;
+        var headers: ?*c.struct_curl_slist = null;
+        headers = c.curl_slist_append(headers, "Content-Type: application/octet-stream");
+        headers = c.curl_slist_append(headers, "Origin: https://discord.com");
+        headers = c.curl_slist_append(headers, "Referer: https://discord.com/");
+        // Sem o "Expect: 100-continue" do curl para corpos grandes.
+        headers = c.curl_slist_append(headers, "Expect:");
+        defer c.curl_slist_free_all(headers);
+        var body: std.ArrayList(u8) = .empty;
+        defer body.deinit(alloc);
+        c.curl_easy_reset(h);
+        sys.curlTls(h);
+        _ = c.curl_easy_setopt(h, c.CURLOPT_PROTOCOLS_STR, enderecos.protocolosRest());
+        _ = c.curl_easy_setopt(h, c.CURLOPT_REDIR_PROTOCOLS_STR, enderecos.protocolosRest());
+        _ = c.curl_easy_setopt(h, c.CURLOPT_FOLLOWLOCATION, @as(c_long, 0));
+        _ = c.curl_easy_setopt(h, c.CURLOPT_URL, z.ptr);
+        _ = c.curl_easy_setopt(h, c.CURLOPT_HTTPHEADER, headers);
+        _ = c.curl_easy_setopt(h, c.CURLOPT_USERAGENT, web_user_agent.ptr);
+        _ = c.curl_easy_setopt(h, c.CURLOPT_CUSTOMREQUEST, "PUT");
+        _ = c.curl_easy_setopt(h, c.CURLOPT_POSTFIELDS, data);
+        _ = c.curl_easy_setopt(h, c.CURLOPT_POSTFIELDSIZE_LARGE, @as(c.curl_off_t, @intCast(size)));
+        _ = c.curl_easy_setopt(h, c.CURLOPT_TIMEOUT, @as(c_long, 180));
+        _ = c.curl_easy_setopt(h, c.CURLOPT_WRITEFUNCTION, writeCb);
+        _ = c.curl_easy_setopt(h, c.CURLOPT_WRITEDATA, &body);
+        _ = useProxy(h);
+        g.abortable(h);
+        if (c.curl_easy_perform(h) != c.CURLE_OK) return false;
+        var status: c_long = 0;
+        _ = c.curl_easy_getinfo(h, c.CURLINFO_RESPONSE_CODE, &status);
+        return status >= 200 and status < 300;
     }
 
     /// Transferência que para assim que o app pede para encerrar.
@@ -3649,6 +3748,11 @@ pub const Gateway = struct {
             .forward_message => |f| alloc.free(f.text),
             .folders => |f| pastas_net.free(f),
             .ack_bulk => |list| if (list.len > 0) alloc.free(list),
+            .send_poll => |sp| @import("../core/polls.zig").freeDraft(alloc, sp.draft),
+            .send_voice => |v| {
+                alloc.free(v.path);
+                alloc.free(v.wave);
+            },
             .refresh_urls => |list| {
                 for (list) |u| alloc.free(u);
                 if (list.len > 0) alloc.free(list);
@@ -4125,21 +4229,15 @@ pub const Gateway = struct {
             },
             .ack_bulk => |list| {
                 for (list) |e| g.acks.cancel(alloc, e[0], nowMs());
-                // O cliente oficial manda de 100 em 100.
-                var i: usize = 0;
-                while (i < list.len) : (i += 100) {
+                // O cliente oficial manda de 100 em 100 (net/read_state_json.zig).
+                for (0..read_json.ackBulkRequests(list.len)) |k| {
                     var b: std.ArrayList(u8) = .empty;
                     defer b.deinit(alloc);
-                    b.appendSlice(alloc, "{\"read_states\":[") catch return;
-                    for (list[i..@min(i + 100, list.len)], 0..) |e, k| {
-                        if (k > 0) b.append(alloc, ',') catch return;
-                        b.print(alloc, "{{\"channel_id\":\"{d}\",\"message_id\":\"{d}\",\"read_state_type\":0}}", .{ e[0], e[1] }) catch return;
-                    }
-                    b.appendSlice(alloc, "]}") catch return;
+                    read_json.ackBulkBody(&b, alloc, list, k) catch return;
                     var resp = g.request("POST", "/read-states/ack-bulk", b.items) orelse return;
                     defer resp.body.deinit(alloc);
-                    if (@import("../core/store.zig").read_debug) std.log.info("leitura: ack-bulk de {d} canais respondeu HTTP {d}", .{ @min(100, list.len - i), resp.status });
-                    if (resp.status >= 300) g.noticeHttp(i18n.tr("não deu para marcar como lido", "couldn't mark as read"), &resp);
+                    if (@import("../core/store.zig").read_debug) std.log.info("leitura: ack-bulk de {d} canais respondeu HTTP {d}", .{ @min(read_json.ack_bulk_chunk, list.len - k * read_json.ack_bulk_chunk), resp.status });
+                    if (resp.status >= 300) return g.noticeHttp(i18n.tr("não deu para marcar como lido", "couldn't mark as read"), &resp);
                     if (g.stopping) return;
                 }
             },
@@ -4171,6 +4269,58 @@ pub const Gateway = struct {
                 defer resp.body.deinit(alloc);
                 // Os votos mudam quando o gateway confirma (MESSAGE_POLL_VOTE_*).
                 if (resp.status >= 300) g.noticeHttp(if (pv.n == 0) i18n.tr("não deu para tirar o voto", "couldn't remove the vote") else i18n.tr("não deu para votar", "couldn't vote"), &resp);
+            },
+            .send_poll => |sp| {
+                var b: std.ArrayList(u8) = .empty;
+                defer b.deinit(alloc);
+                envio_json.pollBody(&b, alloc, sp.draft, sp.nonce) catch return;
+                const path = std.fmt.bufPrint(&path_buf, "/channels/{d}/messages", .{sp.channel}) catch return;
+                // A enquete chega pelo gateway (MESSAGE_CREATE), como as outras mensagens; o
+                // modo lento volta para cá, como no envio de texto.
+                g.pass_429 = true;
+                const got = g.request("POST", path, b.items);
+                g.pass_429 = false;
+                var resp = got orelse return g.notice("sem conexão: a enquete não foi", "no connection: the poll wasn't sent", .{});
+                defer resp.body.deinit(alloc);
+                if (resp.status == 429) {
+                    g.notice("a enquete não foi enviada", "the poll wasn't sent", .{});
+                    return g.emit(.{ .send_cooldown = .{ .channel = sp.channel, .ms = resp.retry_ms } });
+                }
+                if (resp.status >= 300) g.noticeHttp(i18n.tr("não deu para criar a enquete", "couldn't create the poll"), &resp);
+            },
+            .end_poll => |ep| {
+                var pb: [96]u8 = undefined;
+                const path = envio_json.pollExpirePath(&pb, ep.channel, ep.id);
+                var resp = g.request("POST", path, null) orelse return g.notice("sem conexão: a enquete não foi encerrada", "no connection: the poll wasn't ended", .{});
+                defer resp.body.deinit(alloc);
+                if (resp.status >= 300) return g.noticeHttp(i18n.tr("não deu para encerrar a enquete", "couldn't end the poll"), &resp);
+                // A resposta é a mensagem com a enquete já encerrada; o MESSAGE_UPDATE
+                // traz o mesmo, mas assim o cartão muda na hora.
+                const parsed = std.json.parseFromSlice(Value, alloc, resp.body.items, .{}) catch return;
+                defer parsed.deinit();
+                g.emitPoll(parsed.value);
+            },
+            .crosspost => |cp| {
+                var pb: [96]u8 = undefined;
+                const path = envio_json.crosspostPath(&pb, cp.channel, cp.id);
+                var resp = g.request("POST", path, null) orelse return g.notice("sem conexão: a mensagem não foi publicada", "no connection: the message wasn't published", .{});
+                defer resp.body.deinit(alloc);
+                if (resp.status >= 300) return g.noticeHttp(i18n.tr("não deu para publicar a mensagem", "couldn't publish the message"), &resp);
+                // A resposta já traz a flag de publicada: o menu muda sem esperar o MESSAGE_UPDATE.
+                const parsed = std.json.parseFromSlice(Value, alloc, resp.body.items, .{}) catch return;
+                defer parsed.deinit();
+                const fl = envio_json.flagsOf(parsed.value) orelse types.msg_flag_crossposted;
+                g.emit(.{ .message_update = .{ .channel = cp.channel, .id = cp.id, .content = null, .flags = fl } });
+                g.notice("publicada nos servidores que seguem o canal", "published to the servers following the channel", .{});
+            },
+            .follow_channel => |fc| {
+                var pb: [64]u8 = undefined;
+                var bb: [64]u8 = undefined;
+                const path = envio_json.followPath(&pb, fc.channel);
+                var resp = g.request("POST", path, envio_json.followBody(&bb, fc.target)) orelse return g.notice("sem conexão: o canal não foi seguido", "no connection: the channel wasn't followed", .{});
+                defer resp.body.deinit(alloc);
+                if (resp.status >= 300) return g.noticeHttp(i18n.tr("não deu para seguir o canal", "couldn't follow the channel"), &resp);
+                g.notice("canal seguido: as próximas publicações chegam no canal escolhido", "channel followed: new posts will arrive in the channel you picked", .{});
             },
             .fetch_people => |fp| {
                 const failed: ev.Event = .{ .people_page = .{ .req = fp.req, .ok = false } };
@@ -4417,6 +4567,7 @@ pub const Gateway = struct {
                 // A imagem colada (ou editada) era um arquivo temporário nosso: já foi.
                 for (m.files) |f| if (types.isPastedFile(f)) temporarios.apagar(f);
             },
+            .send_voice => |v| g.sendVoice(v),
             .edit_message => |m| {
                 var b: std.ArrayList(u8) = .empty;
                 defer b.deinit(alloc);

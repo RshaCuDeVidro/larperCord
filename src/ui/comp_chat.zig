@@ -112,7 +112,7 @@ pub fn header(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect) void {
         return;
     }
 
-    d.text(dl, fam.get(.medium), 22, r.x + 17, d.centerY(r, 22), ctx.col(.faint), sigil(ch));
+    if (ch.kind == .voice) icons.speaker(dl, r.x + 26, r.y + r.h / 2, ctx.col(.faint).u()) else d.text(dl, fam.get(.medium), 22, r.x + 17, d.centerY(r, 22), ctx.col(.faint), sigil(ch));
     // Conversa estreita (painéis alargados, tela dividida): a caixa de busca sai
     // primeiro; os botões ficam, e Ctrl+K continua abrindo a paleta.
     const search_w: f32 = if (r.w < 560) 0 else 180;
@@ -372,5 +372,7 @@ pub fn tabs(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect) void {
 pub fn sigil(ch: *const types.Channel) []const u8 {
     if (ch.thread != null) return "↳";
     if (ch.kind == .forum) return "≡";
+    // O chat de um canal de voz: o mesmo sinal da lista de canais em árvore.
+    if (ch.kind == .voice) return "♪";
     return if (ch.guild == 0) "@" else "#";
 }

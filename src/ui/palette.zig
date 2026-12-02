@@ -28,6 +28,13 @@ fn inTabSet(ctx: *d.Ctx) bool {
     return ctx.st.conjuntos.active != null;
 }
 
+/// A conversa aberta aceita enquete (Store.canSendPoll).
+fn pollHere(ctx: *d.Ctx) bool {
+    const ch = ctx.st.activeChannel() orelse return false;
+    const cs = ctx.store.channel(ch) orelse return false;
+    return ctx.store.canSendPoll(&cs.info);
+}
+
 fn status(comptime s: types.Status) *const fn (*d.Ctx) void {
     return struct {
         fn f(ctx: *d.Ctx) void {
@@ -71,12 +78,7 @@ const commands = [_]Command{
             if (ctx.st.guild != 0) ctx.act(.{ .mark_read = ctx.st.guild });
         }
     }.f },
-    .{ .pt = "Marcar tudo como lido", .en = "Mark everything as read", .run = struct {
-        fn f(ctx: *d.Ctx) void {
-            for (ctx.store.guilds.items) |g| ctx.act(.{ .mark_read = g.id });
-            for (ctx.store.channelsOf(0)) |id| ctx.act(.{ .mark_read = id });
-        }
-    }.f },
+    .{ .pt = "Marcar tudo como lido", .en = "Mark everything as read", .run = simple(.mark_all_read) },
     .{ .pt = "Inspetor (ferramentas de desenvolvedor)", .en = "Inspector (developer tools)", .run = struct {
         fn f(_: *d.Ctx) void {
             @import("../inspect/ui.zig").open();
@@ -148,6 +150,11 @@ const commands = [_]Command{
         }
     }.f, .run = simple(.{ .flutuante = .fechar }) },
     .{ .pt = "Anexar arquivo", .en = "Attach file", .run = simple(.pick_files) },
+    .{ .pt = "Criar enquete…", .en = "Create poll…", .when = pollHere, .run = struct {
+        fn f(ctx: *d.Ctx) void {
+            if (ctx.st.activeChannel()) |ch| @import("poll_form.zig").open(ctx, ch);
+        }
+    }.f },
     .{ .pt = "Mutar / desmutar microfone", .en = "Mute / unmute microphone", .run = simple(.toggle_mute) },
     .{ .pt = "Ensurdecer / ouvir", .en = "Deafen / undeafen", .run = simple(.toggle_deafen) },
     .{ .pt = "Sair da call", .en = "Leave call", .run = simple(.leave_voice) },
@@ -301,7 +308,7 @@ fn rebuild(ctx: *d.Ctx) void {
         for (p.items.items) |it| {
             if (it.kind != .channel) continue;
             const cs = ctx.store.channel(it.id) orelse continue;
-            if (cs.info.kind != .text or !ctx.store.canSend(&cs.info)) continue;
+            if (!cs.info.hasChat() or !ctx.store.canSend(&cs.info)) continue;
             p.items.items[kept] = it;
             kept += 1;
         }

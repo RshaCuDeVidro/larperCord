@@ -87,8 +87,10 @@ The official client is a whole browser dressed up as an app. On the same PC:
   "Message @someone"; **direct messages**; mentions highlighted by Discord's rule (you, your roles,
   @everyone and @here, as the server allows).
 - **Sending options**: choose whether a reply pings its author, send silently (`@silent`), without link
-  previews or without pinging anyone, and mark each file as a spoiler or give it alt text. Vote in
-  polls and see who voted, see who reacted, and page through more than 50 pins.
+  previews or without pinging anyone, and mark each file as a spoiler or give it alt text. Create
+  polls from the `+` in the message box (a question, 1 to 10 answers, how long it stays open, multiple
+  answers or not; only where you may send polls) and end your own early, vote in polls and see who
+  voted, see who reacted, and page through more than 50 pins.
 - **Private pictures**: photos and videos go without their location and camera details (Settings → Privacy,
   on by default; the file on your computer isn't touched), and an image in the tray can be cropped or have
   parts hidden with big pixel blocks or a black bar before it's sent.
@@ -119,8 +121,10 @@ The official client is a whole browser dressed up as an app. On the same PC:
 - **Code diagnostics (optional).** See errors while typing a code block, from a language server you choose. Off by default, nothing bundled or downloaded. [Guide →](docs/lsp.md)
 - **Inspector (F12).** Developer tools for the app itself: pick anything on screen to see which theme line draws it, its colors by theme name and its contrast; see every request to Discord and every gateway frame (never your token), the log, internal events and the cost of each frame; and drive it from a command line. [Guide →](docs/inspector.md)
 - **Threads and forums.** Active threads nested under the parent channel (collapsible, with unreads), opening as a normal conversation, with tabs, split view, drafts, cache and search; a card with the message count and last activity on the message that started it; create, join, leave, rename, tag, archive and lock threads from the menu, and see archived ones, private ones included. Forums and media channels show the list of posts instead of a conversation, with local search, sorting by activity, pages on demand and "New Post" with title, tags and text. Permissions come from the parent channel, and the member list shows who's in the thread.
+- **Voice channel chat.** Voice and stage channels have their own text chat, and it opens without joining the call: the speech bubble that appears on the channel row under the mouse, or "Open Chat" in its menu. It works like any conversation, with history, sending, unreads and mentions (also in the inbox and in "Mark All as Read"), tabs, drafts and search, and follows Discord's rules: without Connect in the channel, its chat doesn't open either.
+- **Announcement channels.** "Publish" in a message's menu sends it to every server following the channel (your own messages with Send Messages, other people's with Manage Messages too, once per message), and "Follow Channel…" in the channel's menu picks one of your text channels, searchable by name, to receive its posts. Only channels where you can manage webhooks are listed, and the item only shows when there's one.
 - **Emoji and autocomplete.** Custom emoji show as images (animated too), large when the message is only emoji, and in reactions. PNG, APNG and GIF stickers show as images, and the Stickers tab in the GIF picker sends them. The picker has the full Unicode list, search in Portuguese and English, recents and your servers' emoji, and warns when an emoji needs Nitro. In the text box, `@`, `#`, `:ab` and `/` (slash commands) open a list (arrows, Tab/Enter, Esc or click); names with spaces become real mentions when sent. In a big server, `@` also asks Discord for members whose name starts with what you typed, so people who are offline can be mentioned too (after a short pause, within Discord's limit of one member request per server every 30 s). In data saver mode, custom emoji become `:name:`, with nothing downloaded. To regenerate the table: `tools/gen_emoji.py`.
-- **Read state synced with Discord**: unreads and mentions correct on open, `MESSAGE_ACK` from another device clears them here, confirmations like the official client's (at most one per channel every 3 s; none on its own with the window unfocused), "mark as read" per channel and per server, "mark as unread" from a message.
+- **Read state synced with Discord**: unreads and mentions correct on open, `MESSAGE_ACK` from another device clears them here, confirmations like the official client's (at most one per channel every 3 s; none on its own with the window unfocused), "mark as read" per channel, per server and for everything at once (right-click the Direct Messages button, the inbox or the command palette: every server and DM in one request), "mark as unread" from a message.
 - **NEW MESSAGES line** with a button that jumps to the first one and "mark as read"; the channel opens at the first unread (you can turn it off in Settings → Chat).
 - **Pinned messages**: a pin in the header, pin and unpin from the menu; jumping to any old message loads around it, with "Jump to present".
 - **Discord links open in the app** (`ptb.` and `canary.` too); invites become a card with the server and its members, a Join button (Go to server when you're already in it) and Open in browser.
@@ -168,7 +172,9 @@ The official client is a whole browser dressed up as an app. On the same PC:
   says why (a static `ffmpeg` on PATH without the libraries, a version the app doesn't use, a library
   that didn't load). It also animates old Tenor GIFs that only exist as MP4.
 - **Media**: spoilers and sensitive media stay covered until you click, with nothing downloaded before;
-  expired Discord image links are refreshed on their own; voice messages have a player with a waveform;
+  expired Discord image links are refreshed on their own; voice messages have a player with a waveform,
+  and the microphone button in the message box (`Ctrl+Shift+R`) records one and sends it as a real Discord
+  voice message, with its length and waveform (as an .ogg file where voice messages aren't allowed);
   audio files (.mp3, .ogg, .wav, .flac, .m4a…) play in the conversation, with the whole file's waveform
   as the seek bar, 1×/1.5×/2× speed and small bars that dance while it plays (Opus, MP3 and WAV with
   nothing installed, the rest through FFmpeg); long GIFs play every frame, and a star on any GIF adds it

@@ -9,7 +9,7 @@
 //!     u64 dono, u64 entrada, str banner, str descrição, u8 flags, u16 menções
 //!   u32 canais; cada um: u64 id, u64 servidor, u64 pai (0 = sem), u8 tipo,
 //!     str nome, str tópico, u16 posição, u64 destinatário, ids participantes,
-//!     str ícone, u8 flags, u32 exceções (u64 id, u8 pessoa, u64 permite, u64 nega),
+//!     str ícone, u8 flags (grupo, mídia, tag, não lido, thread, anúncios), u32 exceções (u64 id, u8 pessoa, u64 permite, u64 nega),
 //!     u64 última mensagem, u8 pedido, u64 dono, u32 modo lento,
 //!     u32 tags (u64 id, str nome, str emoji, u8 moderada),
 //!     e, se é thread: u64 dono, u8 flags, u32 mensagens, u32 membros,
@@ -135,7 +135,7 @@ pub fn encode(out: *std.ArrayList(u8), gpa: std.mem.Allocator, s: *const Snapsho
         try w.int(u64, ch.recipient);
         try w.ids(ch.recipients);
         try w.opt(ch.icon);
-        try w.byte(bits(&.{ ch.group, ch.media, ch.require_tag, ch.unread, ch.thread != null }));
+        try w.byte(bits(&.{ ch.group, ch.media, ch.require_tag, ch.unread, ch.thread != null, ch.news }));
         try w.int(u32, @intCast(ch.overwrites.len));
         for (ch.overwrites) |o| {
             try w.int(u64, o.id);
@@ -320,6 +320,8 @@ pub fn decode(a: std.mem.Allocator, bytes: []const u8) !Snapshot {
         ch.media = R.bit(f, 1);
         ch.require_tag = R.bit(f, 2);
         ch.unread = R.bit(f, 3);
+        // Retrato de antes do canal de anúncios: o bit vem 0, e o READY corrige.
+        ch.news = R.bit(f, 5);
         const ows = try a.alloc(types.Overwrite, try r.items(25));
         for (ows) |*o| {
             o.* = .{ .id = try r.int(u64) };
@@ -412,7 +414,7 @@ test "retrato da conta: ida e volta com tudo, e estragado vira erro" {
         .users = &.{ .{ .id = 11, .name = "ana", .avatar = "abc" }, .{ .id = 12, .name = "bot", .bot = true, .verified_bot = true, .decoration = "deco" } },
         .guilds = &.{.{ .id = 5, .name = "Zig Brasil", .acronym = "ZB", .color = 3, .icon = "ic", .owner = 11, .joined_id = 99, .unread = true, .mentions = 2, .onboarding = true }},
         .channels = &.{
-            .{ .id = 50, .guild = 5, .name = "geral", .topic = "papo", .position = 1, .overwrites = &ow, .last_message = 900, .rate_limit_per_user = 30 },
+            .{ .id = 50, .guild = 5, .name = "geral", .topic = "papo", .position = 1, .overwrites = &ow, .last_message = 900, .rate_limit_per_user = 30, .news = true },
             .{ .id = 51, .guild = 5, .kind = .forum, .name = "ajuda", .tags = &tags, .require_tag = true },
             .{ .id = 52, .guild = 5, .parent = 51, .name = "post", .thread = .{ .owner = 11, .joined = true, .joined_known = true, .message_count = 4, .archive_ts = -3, .auto_archive = 1440, .tags = &ttags } },
             .{ .id = 60, .guild = 0, .name = "ana, bot", .group = true, .recipients = &parts, .icon = "g", .owner = 11, .request = .pending },
@@ -441,6 +443,7 @@ test "retrato da conta: ida e volta com tudo, e estragado vira erro" {
     try std.testing.expectEqual(types.perm.view_channel, d.channels[0].overwrites[0].deny);
     try std.testing.expectEqual(@as(u32, 30), d.channels[0].rate_limit_per_user);
     try std.testing.expect(d.channels[0].parent == null and d.channels[0].thread == null);
+    try std.testing.expect(d.channels[0].news and !d.channels[1].news);
     try std.testing.expectEqual(types.ChannelKind.forum, d.channels[1].kind);
     try std.testing.expectEqualStrings("🐛", d.channels[1].tags[0].emoji);
     try std.testing.expect(d.channels[1].require_tag and d.channels[1].tags[0].moderated);

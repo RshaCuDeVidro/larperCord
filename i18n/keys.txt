@@ -27,6 +27,7 @@
 **{s}** started a call.
 **{s}** started a thread: **{s}**
 + Add a note
++ Add answer
 +{d}
 +{d} in Settings → Voice
 +{d} in this block
@@ -39,21 +40,25 @@
 1 new message · jump to the first
 1 week
 1.5×
+10 answers at most.
 10 min
 10 min limit
 12 hours
 15 min
+2 weeks
 24 hours
 24-hour clock
 3 days
 30 days
 30 min
 4 h
+4 hours
 5 min
 6 hours
 60 sec
 7 days
 8 accounts saved already; remove one to save this one
+8 hours
 @ OFF
 @ ON
 @mentions stay in the text, without pinging
@@ -157,14 +162,15 @@ All
 All caught up!
 All files
 ALL FRIENDS — {d}
-all marked as read ✓
 All Messages
 All your friends are already here.
 Allocated / free not returned
+Allow multiple answers
 Also records with the Inspector closed (click to record only while open)
 Also works while another window is focused, and that app still gets the key.
 Alt text
 Always show spoilers
+An answer is over 55 characters.
 an argument can't have a line break
 An export is already running.
 an extra '}'
@@ -174,6 +180,8 @@ Animate Tenor and Giphy GIFs
 animation (not shown)
 Answer the items marked *.
 Answer the questions marked *.
+Answer {d}
+ANSWERS
 Answers sent. The server's moderators still need to approve you.
 Answers sent: the server's moderators still need to approve them.
 Antennae
@@ -318,6 +326,7 @@ changing the avatar…
 changing the banner…
 CHANNEL
 Channel
+channel followed: new posts will arrive in the channel you picked
 channel not in the list
 Channel Notifications…
 Channel tabs
@@ -437,7 +446,9 @@ Copy Link
 Copy link
 Copy Message ID
 Copy Message Link
+Copy Selection
 Copy Server ID
+Copy Text
 Copy the file path
 Copy the text selected in messages
 Copy User ID
@@ -463,6 +474,7 @@ couldn't copy the image
 couldn't create the invite
 Couldn't create the invite.
 Couldn't create the key for the phone sign-in.
+couldn't create the poll
 couldn't create the thread
 couldn't decline the request
 couldn't decompress the gateway (zlib {d})
@@ -475,12 +487,14 @@ couldn't edit
 couldn't edit the group
 couldn't edit the server
 couldn't edit the thread
+couldn't end the poll
 Couldn't export (no space or no permission in that folder?)
 Couldn't find "{s}" among the people the app has loaded.
 Couldn't find channel "{s}" in this server.
 couldn't find that account's token in the keyring
 Couldn't find that account's token in the keyring.
 couldn't find the Downloads folder
+couldn't follow the channel
 couldn't forward the message
 couldn't ignore
 couldn't join the thread
@@ -526,6 +540,7 @@ couldn't play the audio
 couldn't play the voice message
 couldn't play this video
 couldn't prepare the export
+couldn't publish the message
 couldn't publish the post
 Couldn't reach GitHub. Try again later.
 couldn't react
@@ -562,6 +577,7 @@ Couldn't send it right now.
 couldn't send the answers to the rules
 Couldn't send the friend request.
 couldn't send the sticker
+couldn't send the voice message
 Couldn't sign in with that token.
 couldn't start recording
 Couldn't start the connection.
@@ -577,6 +593,8 @@ Covers its ears at ALL CAPS, covers its eyes at a ||spoiler||, puts on glasses t
 Cowboy
 CPU time per frame
 Create
+Create Poll
+Create poll…
 Create Thread
 Creating the link…
 CREW
@@ -674,6 +692,7 @@ Discord asked us to slow down: waiting {d} ms
 Discord blocked requests for {d} min; will try again after that
 Discord blocked this friend request.
 Discord challenges
+Discord didn't give the audio a place to upload
 Discord didn't let this account join. It may be banned from the server or need verification.
 Discord didn't let this account search this server or conversation.
 Discord didn't show this server's rules to this account.
@@ -783,6 +802,7 @@ Empty response.
 en-US
 Encryption (OpenSSL)
 End Focus Mode
+End Poll Now
 Entries on the right-click menu of messages and people
 error
 error('file larger than 256 KB')
@@ -797,6 +817,7 @@ every connection
 Every update is signed; a version without the right signature isn't installed.
 Everyone can send one message every {s} in this channel.
 Everything else (images, avatars) only comes from Discord's servers.
+everything marked as read
 Exit fullscreen (Esc)
 exited by itself (code {d})
 expected "English" "translation"
@@ -879,6 +900,9 @@ folder saved: applies the next time the app starts
 Folder Settings
 Folder Settings…
 Folder: {s}
+Follow
+Follow #{s}
+Follow Channel…
 Follow system
 Font
 Font scaling
@@ -1044,6 +1068,7 @@ in {d} seconds
 in {d} years
 in {s}
 In {s}, they can't send messages, react or speak in voice until it ends.
+In {s}{s}
 In-app notices and desktop notifications
 Inbox
 Inbox  {s}
@@ -1254,6 +1279,7 @@ Mac-style desktop: wallpaper, floating window with traffic lights, translucent s
 Make a selection
 Make the interface bigger or smaller
 Makes everything bigger, not just the text. Applies when you let go of the mouse.
+Mark All as Read
 Mark all as read
 Mark As Read
 Mark as read
@@ -1400,6 +1426,7 @@ No archived threads.
 No body (the request is just the URL).
 no captured frame to answer with
 no channel from “{s}” is available
+No channel with that name.
 No color
 No component cost more than 1 µs.
 No connection to Discord
@@ -1408,7 +1435,11 @@ no connection to the Discord API
 No connection. Trying again…
 no connection: not saved
 no connection: nothing changed
+no connection: the channel wasn't followed
 no connection: the message wasn't forwarded
+no connection: the message wasn't published
+no connection: the poll wasn't ended
+no connection: the poll wasn't sent
 no connection: the vote didn't go through
 no connection: you didn't leave the server
 No conversation open.
@@ -1449,6 +1480,7 @@ No requests yet. They show up here while the Inspector is open.
 No results
 No running process matches that.
 No saved messages yet.
+No server where you can manage webhooks.
 No sound from the microphone.
 No stickers here.
 no tab sets saved
@@ -1500,6 +1532,7 @@ Nothing in this frame matches.
 Nothing matches the filter.
 Nothing on this computer
 Nothing pinned in this channel.
+nothing to mark: everything was already read
 Nothing to undo
 Nothing yet: use the app (open a channel, send a message) and the events show up here.
 Notifications
@@ -1565,6 +1598,7 @@ Open at the first unread
 Open channel in a new tab
 Open channels as a table of contents above the conversation.
 Open channels as tabs above the conversation.
+Open Chat
 Open conversation
 Open conversation in floating window
 Open discord.com/app in your browser and log in.
@@ -1605,6 +1639,7 @@ Origin
 Original message could not be loaded
 Other files
 Others see "typing…" while you write.
+out of memory for the poll
 out of memory opening the sound
 Out of memory.
 Outgoing Friend Request
@@ -1685,6 +1720,7 @@ Port
 Portal
 Possible spam
 Post
+Posts from this channel will arrive in the channel you pick.
 Pout
 Press a key or a mouse button… (Esc cancels)
 Press Enter to search Discord.
@@ -1713,11 +1749,14 @@ Proposes a program
 Proxy
 Proxy on · change
 proxy saved
+Publish
+published to the servers following the channel
 Purple
 Push to talk
 Push to talk: choose a shortcut
 Puts text in the message box when you ask; never sends it
 QA mark
+QUESTION
 Quit
 Radar backdrop
 Raises a quiet voice and lowers a loud one, close to everyone else's level.
@@ -1747,9 +1786,10 @@ Received / sent
 RECENT
 RECENT SEARCHES
 Reconnecting to Discord…
-Record audio  ({s})
+Record a voice message  ({s})
 Record audio (again: send)
 Record audio button
+Record audio: it goes as a file, no voice message permission here  ({s})
 recording discarded: you joined a call
 recording discarded: you left the conversation
 Recording is off.
@@ -1774,6 +1814,7 @@ reminder set for {s} ✓
 Reminders
 Remove
 Remove Account
+Remove answer
 Remove approval
 Remove Avatar
 Remove Banner
@@ -1895,6 +1936,7 @@ Search  {s}
 Search (palette)
 Search bar
 Search by text, component, color or mark
+Search channel or server
 Search Direct Messages
 Search Discord
 Search emoji
@@ -2158,6 +2200,7 @@ the app isn't connected yet
 The app name drawn above the channel list.
 The app name drawn in characters above the channels.
 The application did not respond
+the audio didn't upload: the voice message wasn't sent
 the audio output didn't open: you won't hear the call
 The author will be pinged
 The author won't be pinged
@@ -2178,6 +2221,7 @@ The connection to Discord was refused.
 The conversation in bubbles, like a messaging app.
 The custom look is for the Terminal mascot. Pick the Terminal above to see and use it.
 The demo has no real gateway: frames show up with an account connected.
+the demo only ends polls created in this session
 The double margin line, like a school notebook.
 The downloaded file doesn't match what was expected, so nothing was installed.
 the edited image is over 10 MB; crop a smaller part
@@ -2215,10 +2259,13 @@ The password is changed in the official app or website.
 the pinned rule is this one: https://discord.com/channels/{d}/{d}/{d}
 The plugin {s} asked to attach a file in #{s}.
 The plugin {s} asked to delete the message below. This can't be undone.
+the poll wasn't sent
 The previous link stays valid.
 The proxy (HTTP, HTTPS, SOCKS5 or Tor) is on the Network page.
 The proxy address is missing.
 The proxy didn't answer or refused the connection. Check the address, port and login.
+The question is over 300 characters.
+the recorded audio disappeared before uploading
 The rest (the app, the video driver and the system)
 The rest of the app and libraries
 The saved login and password didn't fit in the fields and are hidden. To change the proxy, type both again.
@@ -2273,6 +2320,7 @@ this is **really** good 😍
 This is taking longer than usual. Check your connection.
 This is the beginning of your conversation with {s}.
 This is the start of #{s}.
+This is the start of the chat of ♪{s}.
 This is the start of the thread {s}
 This item can only be answered in the official Discord app.
 This key only works while the larperCord window is focused. To use it while another window is focused, pick another one, like a letter, F13 to F24 or a side mouse button.
@@ -2438,6 +2486,9 @@ Update available: {s}
 Update now
 Update to v{s}
 Updates
+Upload a File
+Upload a file or create a poll
+upload address refused: the audio wasn't uploaded
 UPLOADING…
 URL
 Use
@@ -2525,6 +2576,7 @@ Welcome to {s}
 Went to the screen
 What a plugin never does
 What came from the network
+What do you want to ask?
 What people call you
 What the app asked the network
 What the interface asked the app
@@ -2571,6 +2623,8 @@ Work tool: top bar with search, servers in a list.
 Works with every theme; "T" goes back to the theme's color.
 write
 Write a note… (Enter saves, Esc cancels)
+Write at least one answer.
+Write the question.
 Write your post…
 Writes in the box
 wrong arguments (see larpercord ctl help)
@@ -2587,17 +2641,20 @@ You can reply by DM
 You can wear several. Glasses and neckwear: one at a time.
 you can't create invites here
 You can't create invites in this channel.
+you can't create polls here
 You can't create posts in this channel.
+you can't follow into that channel
 You can't join this channel
 you can't join {s}
+you can't publish this message
 you don't have access to #{s}
 You don't have access to that conversation.
 You don't have access to this channel
 You don't have access to this thread
-You don't have permission to attach files in this channel.
 you don't have permission to read this channel
 You don't have permission to reply in this thread.
 You don't have permission to send messages in this channel.
+You don't have permission to send voice messages or files in this channel.
 You found me!
 You have no favorite GIFs yet.
 You haven't blocked anyone.

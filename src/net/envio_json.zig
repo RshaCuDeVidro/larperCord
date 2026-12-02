@@ -80,6 +80,125 @@ pub fn messageBody(b: *std.ArrayList(u8), a: std.mem.Allocator, p: MessageParams
     try b.append(a, '}');
 }
 
+/// Corpo de POST /channels/{id}/messages com uma enquete, como o cliente oficial: sem
+/// texto, a pergunta e as opções só com texto, o prazo em horas e o layout padrão (1).
+pub fn pollBody(b: *std.ArrayList(u8), a: std.mem.Allocator, dr: *const polls.Draft, nonce: u64) !void {
+    try b.print(a, "{{\"content\":\"\",\"nonce\":\"{d}\",\"tts\":false,\"flags\":0,\"poll\":{{\"question\":{{\"text\":", .{nonce});
+    try j.writeString(b, a, dr.question);
+    try b.appendSlice(a, "},\"answers\":[");
+    for (dr.slice(), 0..) |t, i| {
+        if (i > 0) try b.append(a, ',');
+        try b.appendSlice(a, "{\"poll_media\":{\"text\":");
+        try j.writeString(b, a, t);
+        try b.appendSlice(a, "}}");
+    }
+    try b.print(a, "],\"allow_multiselect\":{s},\"duration\":{d},\"layout_type\":1}}}}", .{ if (dr.multi) "true" else "false", dr.hours });
+}
+
+/// POST /channels/{c}/polls/{m}/expire: acaba a enquete agora (só a de quem criou).
+pub fn pollExpirePath(buf: []u8, ch: Id, msg: Id) []const u8 {
+    return std.fmt.bufPrint(buf, "/channels/{d}/polls/{d}/expire", .{ ch, msg }) catch "";
+}
+
+/// POST /channels/{c}/messages/{m}/crosspost: publica a mensagem de um canal de
+/// anúncios nos canais que o seguem.
+pub fn crosspostPath(buf: []u8, ch: Id, msg: Id) []const u8 {
+    return std.fmt.bufPrint(buf, "/channels/{d}/messages/{d}/crosspost", .{ ch, msg }) catch "";
+}
+
+/// POST /channels/{c}/followers: segue o canal de anúncios `c`, mandando para `target`.
+pub fn followPath(buf: []u8, ch: Id) []const u8 {
+    return std.fmt.bufPrint(buf, "/channels/{d}/followers", .{ch}) catch "";
+}
+
+pub fn followBody(buf: []u8, target: Id) []const u8 {
+    return std.fmt.bufPrint(buf, "{{\"webhook_channel_id\":\"{d}\"}}", .{target}) catch "";
+}
+
+/// As flags de uma mensagem (MESSAGE_UPDATE, a resposta do crosspost); null = não vieram.
+pub fn flagsOf(m: Value) ?u32 {
+    const f = j.int(j.get(m, "flags")) orelse return null;
+    return @intCast(std.math.clamp(f, 0, std.math.maxInt(u32)));
+}
+
+// --- Mensagem de voz ----------------------------------------------------------------
+//
+// Como o cliente oficial: (1) POST /channels/{c}/attachments pede um lugar para o
+// arquivo, (2) o Ogg sobe com um PUT direto no endereço que voltou (o armazenamento do
+// Discord no Google Cloud, sem o token) e (3) a mensagem sai sem texto, com a flag de
+// mensagem de voz (1 << 13) e o anexo apontando para o arquivo que subiu, com a
+// duração e a forma de onda.
+
+/// O nome que o cliente oficial dá ao arquivo de uma mensagem de voz.
+pub const voice_filename = "voice-message.ogg";
+/// IS_VOICE_MESSAGE.
+pub const voice_flag: u32 = 1 << 13;
+/// Onde o endereço de upload pode apontar (e só por HTTPS).
+pub const upload_host = "discord-attachments-uploads-prd.storage.googleapis.com";
+
+/// Corpo do passo 1: um arquivo, o 0.
+pub fn voiceSlotBody(buf: []u8, size: u64) []const u8 {
+    return std.fmt.bufPrint(buf, "{{\"files\":[{{\"filename\":\"" ++ voice_filename ++ "\",\"file_size\":{d},\"id\":\"0\",\"is_clip\":false,\"original_content_type\":\"audio/ogg\"}}]}}", .{size}) catch "";
+}
+
+/// O que volta do passo 1 (fatias do JSON lido).
+pub const UploadSlot = struct { url: []const u8, name: []const u8 };
+
+pub fn uploadSlot(root: Value) ?UploadSlot {
+    const list = j.array(j.get(root, "attachments"));
+    if (list.len != 1) return null;
+    const url = j.str(j.get(list[0], "upload_url")) orelse return null;
+    const name = j.str(j.get(list[0], "upload_filename")) orelse return null;
+    if (name.len == 0 or name.len > 1024) return null;
+    for (name) |ch| if (ch < 0x20 or ch == 0x7f) return null;
+    return .{ .url = url, .name = name };
+}
+
+/// O endereço de upload é mesmo o armazenamento do Discord: HTTPS, o host certo, sem
+/// usuário nem porta. `local`: o Discord de mentira do QA, em 127.0.0.1.
+pub fn uploadUrlOk(url: []const u8, local: bool) bool {
+    if (url.len == 0 or url.len > 4096) return false;
+    for (url) |ch| if (ch <= 0x20 or ch == 0x7f or ch == '#') return false;
+    if (local and std.mem.startsWith(u8, url, "http://127.0.0.1:")) return true;
+    const pre = "https://" ++ upload_host;
+    if (!std.mem.startsWith(u8, url, pre)) return false;
+    const rest = url[pre.len..];
+    return rest.len > 0 and rest[0] == '/';
+}
+
+pub const VoiceParams = struct {
+    nonce: u64,
+    /// `upload_filename` do passo 1.
+    uploaded: []const u8,
+    ms: u32,
+    /// Bytes de 0 a 255 (até 256), viram base64.
+    wave: []const u8,
+    reply_to: Id = 0,
+    opts: envio.SendOpts = .{},
+};
+
+/// Corpo do passo 3. Silenciosa continua valendo (é das flags aceitas junto); sem
+/// prévia de link não faz sentido sem texto. Respondendo, as menções como num texto.
+pub fn voiceBody(b: *std.ArrayList(u8), a: std.mem.Allocator, p: VoiceParams) !void {
+    var fl: u32 = voice_flag;
+    if (p.opts.silent) fl |= envio.flag_suppress_notifications;
+    try b.print(a, "{{\"content\":\"\",\"nonce\":\"{d}\",\"tts\":false,\"flags\":{d}", .{ p.nonce, fl });
+    if (p.reply_to != 0) try b.print(a, ",\"message_reference\":{{\"message_id\":\"{d}\"}}", .{p.reply_to});
+    if (p.opts.no_pings) {
+        try b.appendSlice(a, ",\"allowed_mentions\":{\"parse\":[],\"replied_user\":false}");
+    } else if (p.reply_to != 0) {
+        try b.print(a, ",\"allowed_mentions\":{{\"parse\":[\"users\",\"roles\",\"everyone\"],\"replied_user\":{s}}}", .{if (p.opts.ping_reply) "true" else "false"});
+    }
+    try b.appendSlice(a, ",\"attachments\":[{\"id\":\"0\",\"filename\":\"" ++ voice_filename ++ "\",\"uploaded_filename\":");
+    try j.writeString(b, a, p.uploaded);
+    // A duração com duas casas, em segundos.
+    try b.print(a, ",\"duration_secs\":{d}.{d:0>2},\"waveform\":\"", .{ p.ms / 1000, (p.ms % 1000) / 10 });
+    const wave = p.wave[0..@min(p.wave.len, 256)];
+    var enc: [std.base64.standard.Encoder.calcSize(256)]u8 = undefined;
+    try b.appendSlice(a, std.base64.standard.Encoder.encode(&enc, wave));
+    try b.appendSlice(a, "\"}]}");
+}
+
 /// Corpo de PUT /channels/{c}/polls/{m}/answers/@me (lista vazia tira o voto).
 pub fn pollVoteBody(buf: []u8, answers: []const u32) []const u8 {
     var w = std.Io.Writer.fixed(buf);
@@ -252,7 +371,47 @@ test "corpo: anexos com spoiler e texto alternativo" {
     try std.testing.expectEqualStrings("x.png", uploadName(&nb, "x.png", false));
 }
 
-test "corpo: o áudio gravado vai como um anexo comum, sem marca de mensagem de voz" {
+test "mensagem de voz: o lugar do arquivo, o endereço e o corpo" {
+    var sb: [256]u8 = undefined;
+    try std.testing.expectEqualStrings("{\"files\":[{\"filename\":\"voice-message.ogg\",\"file_size\":48213,\"id\":\"0\",\"is_clip\":false,\"original_content_type\":\"audio/ogg\"}]}", voiceSlotBody(&sb, 48213));
+    const gpa = std.testing.allocator;
+    const resp = try std.json.parseFromSlice(Value, gpa, "{\"attachments\":[{\"id\":0,\"upload_url\":\"https://discord-attachments-uploads-prd.storage.googleapis.com/abc/voice-message.ogg?upload_id=x\",\"upload_filename\":\"abc/voice-message.ogg\"}]}", .{});
+    defer resp.deinit();
+    const slot = uploadSlot(resp.value).?;
+    try std.testing.expectEqualStrings("abc/voice-message.ogg", slot.name);
+    try std.testing.expect(uploadUrlOk(slot.url, false));
+    // Outro host, HTTP, usuário no endereço ou porta: não sobe.
+    try std.testing.expect(!uploadUrlOk("http://discord-attachments-uploads-prd.storage.googleapis.com/a", false));
+    try std.testing.expect(!uploadUrlOk("https://discord-attachments-uploads-prd.storage.googleapis.com.evil.example/a", false));
+    try std.testing.expect(!uploadUrlOk("https://discord-attachments-uploads-prd.storage.googleapis.com:8443/a", false));
+    try std.testing.expect(!uploadUrlOk("https://evil.example/discord-attachments-uploads-prd.storage.googleapis.com/a", false));
+    try std.testing.expect(!uploadUrlOk("http://127.0.0.1:9000/up", false));
+    try std.testing.expect(uploadUrlOk("http://127.0.0.1:9000/up", true));
+    const two = try std.json.parseFromSlice(Value, gpa, "{\"attachments\":[{\"upload_url\":\"x\",\"upload_filename\":\"a\"},{\"upload_url\":\"y\",\"upload_filename\":\"b\"}]}", .{});
+    defer two.deinit();
+    try std.testing.expect(uploadSlot(two.value) == null);
+
+    var b: std.ArrayList(u8) = .empty;
+    defer b.deinit(gpa);
+    try voiceBody(&b, gpa, .{ .nonce = 7, .uploaded = "abc/voice-message.ogg", .ms = 2345, .wave = &.{ 0, 128, 255 } });
+    try std.testing.expectEqualStrings("{\"content\":\"\",\"nonce\":\"7\",\"tts\":false,\"flags\":8192,\"attachments\":[{\"id\":\"0\",\"filename\":\"voice-message.ogg\",\"uploaded_filename\":\"abc/voice-message.ogg\",\"duration_secs\":2.34,\"waveform\":\"AID/\"}]}", b.items);
+    // Silenciosa e respondendo: as flags somam e a referência vai junto; JSON válido.
+    b.clearRetainingCapacity();
+    const big: [300]u8 = @splat(9);
+    try voiceBody(&b, gpa, .{ .nonce = 8, .uploaded = "x", .ms = 61_005, .wave = &big, .reply_to = 99, .opts = .{ .silent = true } });
+    const parsed = try std.json.parseFromSlice(Value, gpa, b.items, .{});
+    defer parsed.deinit();
+    try std.testing.expectEqual(@as(i64, 8192 | 4096), j.int(j.get(parsed.value, "flags")).?);
+    try std.testing.expectEqual(@as(?Id, 99), j.id(j.get(j.get(parsed.value, "message_reference").?, "message_id")));
+    const att = j.array(j.get(parsed.value, "attachments"))[0];
+    try std.testing.expectEqual(@as(f64, 61.0), j.get(att, "duration_secs").?.float);
+    // A forma de onda volta pelo leitor do app: no máximo 256 bytes.
+    var bars: [types.wave_bars]u8 = undefined;
+    try std.testing.expect(@import("../core/media_flags.zig").waveBars(j.str(j.get(att, "waveform")).?, &bars));
+    try std.testing.expectEqual(@as(usize, std.base64.standard.Encoder.calcSize(256)), j.str(j.get(att, "waveform")).?.len);
+}
+
+test "corpo: o áudio gravado sem permissão de mensagem de voz vai como um anexo comum" {
     // Sozinho, sem texto: só o arquivo, sem `flags`, `duration_secs` nem `waveform`.
     try expectBody("{\"content\":\"\",\"nonce\":\"3\",\"tts\":false,\"attachments\":[{\"id\":0,\"filename\":\"audio-2026-11-17-1432.ogg\"}]}", .{
         .content = "",
@@ -282,6 +441,43 @@ test "corpo: texto alternativo longo é cortado em 1024 caracteres" {
     defer parsed.deinit();
     const d = j.str(j.get(j.array(j.get(parsed.value, "attachments"))[0], "description")).?;
     try std.testing.expectEqual(@as(usize, 1024), d.len);
+}
+
+test "criar enquete: o corpo da mensagem" {
+    const gpa = std.testing.allocator;
+    const dr = try polls.dupeDraft(gpa, "Qual \"sabor\"?", &.{ "calabresa", "", "4 queijos\n" }, 72, false);
+    defer polls.freeDraft(gpa, dr);
+    var b: std.ArrayList(u8) = .empty;
+    defer b.deinit(gpa);
+    try pollBody(&b, gpa, dr, 77);
+    try std.testing.expectEqualStrings("{\"content\":\"\",\"nonce\":\"77\",\"tts\":false,\"flags\":0,\"poll\":{\"question\":{\"text\":\"Qual \\\"sabor\\\"?\"},\"answers\":[{\"poll_media\":{\"text\":\"calabresa\"}},{\"poll_media\":{\"text\":\"4 queijos\"}}],\"allow_multiselect\":false,\"duration\":72,\"layout_type\":1}}", b.items);
+    // JSON válido, com as dez opções e várias escolhas.
+    const ten: [10][]const u8 = @splat("ok");
+    const multi = try polls.dupeDraft(gpa, "q", &ten, 1, true);
+    defer polls.freeDraft(gpa, multi);
+    b.clearRetainingCapacity();
+    try pollBody(&b, gpa, multi, 1);
+    const parsed = try std.json.parseFromSlice(Value, gpa, b.items, .{});
+    defer parsed.deinit();
+    const poll = j.get(parsed.value, "poll").?;
+    try std.testing.expectEqual(@as(usize, 10), j.array(j.get(poll, "answers")).len);
+    try std.testing.expect(j.get(poll, "allow_multiselect").?.bool);
+    try std.testing.expectEqual(@as(i64, 1), j.int(j.get(poll, "duration")).?);
+    var pb: [96]u8 = undefined;
+    try std.testing.expectEqualStrings("/channels/5/polls/9/expire", pollExpirePath(&pb, 5, 9));
+}
+
+test "canal de anúncios: publicar e seguir" {
+    var b: [96]u8 = undefined;
+    try std.testing.expectEqualStrings("/channels/5/messages/9/crosspost", crosspostPath(&b, 5, 9));
+    try std.testing.expectEqualStrings("/channels/5/followers", followPath(&b, 5));
+    try std.testing.expectEqualStrings("{\"webhook_channel_id\":\"1234567890123456789\"}", followBody(&b, 1234567890123456789));
+    const parsed = try std.json.parseFromSlice(Value, std.testing.allocator, "{\"id\":\"9\",\"flags\":1}", .{});
+    defer parsed.deinit();
+    try std.testing.expectEqual(@as(?u32, types.msg_flag_crossposted), flagsOf(parsed.value));
+    const none = try std.json.parseFromSlice(Value, std.testing.allocator, "{\"id\":\"9\"}", .{});
+    defer none.deinit();
+    try std.testing.expectEqual(@as(?u32, null), flagsOf(none.value));
 }
 
 test "voto na enquete" {

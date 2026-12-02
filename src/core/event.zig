@@ -99,7 +99,7 @@ pub const Event = union(enum) {
     /// `pinned`: mudou o estado de fixada (null = não mudou).
     /// `mentions`: quem a mensagem chama, quando a atualização traz a mensagem
     /// inteira (uma edição); os cargos alocados com o c_allocator.
-    message_update: struct { channel: Id, id: Id, content: ?[]const u8, raw: ?[]const u8 = null, embeds: ?[]types.Embed = null, attachments: ?[]types.Attachment = null, local: bool = false, pinned: ?bool = null, mentions: ?struct { me: bool = false, everyone: bool = false, roles: []const Id = &.{} } = null },
+    message_update: struct { channel: Id, id: Id, content: ?[]const u8, raw: ?[]const u8 = null, embeds: ?[]types.Embed = null, attachments: ?[]types.Attachment = null, local: bool = false, pinned: ?bool = null, flags: ?u32 = null, mentions: ?struct { me: bool = false, everyone: bool = false, roles: []const Id = &.{} } = null },
     /// O Discord não aceitou (ou não recebeu) uma mensagem nossa.
     send_failed: struct { channel: Id, nonce: u64 },
     /// `local`: apagada por nós (some de vez, mesmo com o registro ligado).
@@ -362,6 +362,10 @@ pub const GifFavorite = struct {
     video: bool = false,
 };
 
+/// Uma gravação da caixa de texto: o caminho do Ogg, a duração e a forma de onda (até
+/// 256 bytes de 0 a 255), os dois alocados com o c_allocator.
+pub const Recording = struct { path: [:0]u8, ms: u32, wave: []u8 };
+
 pub const Command = union(enum) {
     /// `files`: caminhos dos arquivos a enviar (alocados, terminados em 0).
     /// `opts`: silenciosa, sem prévias, menções. `file_opts`: spoiler e texto
@@ -469,6 +473,18 @@ pub const Command = union(enum) {
     /// A próxima página de fixadas (as de antes de `before`).
     fetch_more_pins: struct { channel: Id, before: envio.PinCursor },
     poll_vote: PollVote,
+    /// Mensagem de voz (net/envio_json.zig): pede o lugar, sobe o Ogg e manda a mensagem.
+    /// `path` e `wave` alocados com o c_allocator; o arquivo é nosso e sai depois de enviado.
+    send_voice: struct { channel: Id, nonce: u64, path: [:0]const u8, ms: u32, wave: []const u8, reply_to: Id = 0, opts: envio.SendOpts = .{} },
+    /// Manda uma enquete nova (POST .../messages com `poll`). A enquete é do
+    /// c_allocator e a rede libera (polls.freeDraft).
+    send_poll: struct { channel: Id, nonce: u64, draft: *polls.Draft },
+    /// Acaba agora a enquete que criamos (POST .../polls/{m}/expire).
+    end_poll: struct { channel: Id, id: Id },
+    /// Publica a mensagem de um canal de anúncios nos que o seguem (POST .../crosspost).
+    crosspost: struct { channel: Id, id: Id },
+    /// Segue o canal de anúncios `channel` mandando para `target` (POST .../followers).
+    follow_channel: struct { channel: Id, target: Id },
     /// Uma página de quem reagiu ou votou (depois de `after`), para o pedido `req`.
     fetch_people: struct { req: u32, q: PeopleQuery, after: Id = 0 },
     /// GET /gifs/search (`query` vazio = em alta).
@@ -601,6 +617,8 @@ pub const Action = union(enum) {
     mark_read: Id,
     /// "Marcar pasta como lida": os servidores da pasta `id` (core/pastas.zig).
     mark_folder_read: u64,
+    /// "Marcar tudo como lido": todos os servidores e DMs num ack-bulk só.
+    mark_all_read,
     /// A conversa está no fim e a janela em foco: lida de verdade.
     channel_seen: Id,
     /// O "×" numa nota de plugin embaixo da mensagem.
@@ -631,6 +649,15 @@ pub const Action = union(enum) {
     pin_message: struct { channel: Id, id: Id, add: bool },
     /// Votar (ou tirar o voto) numa enquete.
     poll_vote: PollVote,
+    /// O formulário de criar enquete (ui/poll_form.zig): a enquete vai alocada com o
+    /// c_allocator e passa para a rede.
+    send_poll: struct { channel: Id, draft: *polls.Draft },
+    /// "Encerrar enquete agora" na mensagem `id` (nossa).
+    end_poll: Id,
+    /// "Publicar" a mensagem `id` de um canal de anúncios.
+    crosspost: Id,
+    /// "Seguir canal": o canal de anúncios e o nosso canal que vai receber.
+    follow_channel: struct { channel: Id, target: Id },
     /// Abriu a lista de quem reagiu ou votou (`more`: a próxima página).
     want_people: struct { q: PeopleQuery, more: bool = false },
     leave_guild: Id,
@@ -667,8 +694,8 @@ pub const Action = union(enum) {
     /// Ctrl+V com uma imagem na área de transferência.
     paste_image,
     /// O áudio gravado na caixa (ui/gravar_audio.zig), já salvo no arquivo
-    /// temporário (caminho no c_allocator): vai como um anexo comum.
-    send_recording: [:0]u8,
+    /// temporário: vai como mensagem de voz onde dá, senão como um anexo comum.
+    send_recording: Recording,
     /// Tela de amigos (no lugar da conversa, dentro das mensagens diretas).
     open_friends,
     /// Chegou perto do topo da conversa: busca as mais antigas.

@@ -263,7 +263,8 @@ fn rowHeight(ctx: *d.Ctx, variant: Variant, cs: anytype) f32 {
 fn row(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, variant: Variant, cs: anytype, idx: usize, r: d.Rect, y: f32, last: bool) f32 {
     const ch = &cs.info;
     // Na tela da call, o canal de voz dela fica marcado (e não o de texto da aba).
-    const selected = if (ctx.st.call_view and ctx.st.voice != null) ch.kind == .voice and ctx.st.voice == ch.id else (ch.kind == .text or ch.kind == .forum) and ctx.st.activeChannel() == ch.id;
+    // Fora dela, o chat aberto de um canal de voz marca o canal, como o de texto.
+    const selected = if (ctx.st.call_view and ctx.st.voice != null) ch.kind == .voice and ctx.st.voice == ch.id else (ch.hasChat() or ch.kind == .forum) and ctx.st.activeChannel() == ch.id;
     const in_voice = ch.kind == .voice and ctx.st.voice == ch.id;
     const row_h: f32 = switch (variant) {
         .tree => 24,
@@ -272,10 +273,19 @@ fn row(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, variant: Variant, cs: any
     };
     const inset: f32 = if (variant == .pills) 10 else 8;
     const rr: d.Rect = .{ .x = r.x + inset, .y = y, .w = r.w - inset * 2, .h = row_h - 2 };
-    const hb = d.hit(ctx, 200 + idx, rr);
+    // Canal de voz com o mouse em cima: o balão do chat dele à direita, que abre a
+    // conversa sem entrar na call. O botão vem antes da linha, para ganhar o clique.
+    const chat_r = chatButtonRect(rr, variant);
+    const chat_on = ch.kind == .voice and ctx.store.canAccess(ch) and rr.contains(ctx.mouse.x, ctx.mouse.y);
+    const chat_h: d.Hit = if (chat_on) d.hit(ctx, chat_hit_base + idx, chat_r) else no_hit;
+    if (chat_on) qa.mark(chat_r, "voice-chat:{d}", .{ch.id});
+    if (chat_h.clicked) ctx.act(.{ .select_channel = ch.id });
+    var hb = d.hit(ctx, 200 + idx, rr);
+    // Em cima do balão a linha continua acesa (o botão ganhou o mouse).
+    if (chat_h.hovered) hb.hovered = true;
     qa.mark(rr, "channel:{d}", .{ch.id});
-    if (hb.right) ctx.popup(.{ .menu = .{ .kind = .channel, .id = ch.id, .x = ctx.mouse.x, .y = ctx.mouse.y } });
-    if (hb.clicked or hb.middle) switch (ch.kind) {
+    if (hb.right or chat_h.right) ctx.popup(.{ .menu = .{ .kind = .channel, .id = ch.id, .x = ctx.mouse.x, .y = ctx.mouse.y } });
+    if ((hb.clicked or hb.middle) and !chat_h.clicked) switch (ch.kind) {
         .text, .forum => ctx.act(.{ .select_channel = ch.id }),
         // Entra (se ainda não está) e abre a tela da call, como no Discord.
         .voice => {
@@ -400,6 +410,7 @@ fn row(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, variant: Variant, cs: any
         },
     }
     fade.end();
+    if (chat_on and (hb.hovered or chat_h.hovered)) chatButton(ctx, dl, chat_r, chat_h, variant);
 
     var y2 = y + row_h;
     if (ch.kind == .voice) {
@@ -454,6 +465,34 @@ fn row(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, variant: Variant, cs: any
         arrastar.channelTarget(ctx, dl, ch, .{ .x = rr.x, .y = rr.y, .w = rr.w, .h = @max(rr.h, y2 - rr.y - 2) });
     }
     return y2;
+}
+
+/// Os ids do botão do chat dos canais de voz (um por linha, longe dos 100+ das
+/// categorias e dos 200+ das linhas).
+const chat_hit_base: usize = 0x5C4A_0000;
+const no_hit: d.Hit = .{ .hovered = false, .clicked = false, .held = false, .middle = false, .right = false, .ctrl = false };
+
+/// O balão do chat de um canal de voz, no fim da linha.
+fn chatButtonRect(rr: d.Rect, variant: Variant) d.Rect {
+    const s: f32 = if (variant == .tree) 18 else 24;
+    return .{ .x = rr.right() - s - 4, .y = rr.y + (rr.h - s) / 2, .w = s, .h = s };
+}
+
+/// Cobre o que estiver embaixo (o tempo da call, o selo das menções) com um fundo
+/// do tamanho do botão, como o Discord faz com os botões da linha.
+fn chatButton(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, h: d.Hit, variant: Variant) void {
+    const ink = if (h.hovered) ctx.col(.text) else ctx.col(.muted);
+    if (variant == .tree) {
+        d.rect(dl, r, ctx.col(.sidebar), 0);
+        const fs = ctx.th.font_size - 1;
+        const t = "[#]";
+        const fam = ctx.ui;
+        d.text(dl, fam.get(.bold), fs, r.right() - d.width(fam.get(.bold), fs, t), d.centerY(r, fs), ink, t);
+    } else {
+        d.rect(dl, r, if (h.hovered) ctx.col(.hover).mix(ctx.col(.text), 0.08) else ctx.col(.hover), @max(ctx.th.radius - 2, 3));
+        icons.message(dl, r.x + r.w / 2, r.y + r.h / 2 - 1, ink.u());
+    }
+    d.tip(ctx, r, i18n.tr("Abrir chat", "Open Chat"), h.hovered);
 }
 
 /// O tempo da call encostado em `right`, se sobrar para o nome pelo menos

@@ -1,10 +1,11 @@
 //! QA da gravação de áudio na caixa (QA_SUITE=gravar-audio): o botão do
 //! microfone (e a chave dele em Configurações → Chat), Cancelar e Esc jogando
-//! fora, Ctrl+Shift+R, enviar ~2 s como um anexo comum (.ogg, audio/ogg, sem
-//! nada de mensagem de voz), o arquivo lido de volta pelo leitor do app e
-//! decodificado pela libopus, a cópia pendente na conversa, um tom de 440 Hz
-//! codificado e decodificado de novo, o canal sem permissão de arquivos, a call
-//! e trocar de conversa no meio. Nenhum microfone abre: no QA, um sinal
+//! fora, Ctrl+Shift+R, enviar ~2 s como mensagem de voz do Discord (o corpo com a
+//! flag de voz, o arquivo que subiu, a duração e a forma de onda; o .ogg como
+//! audio/ogg), o arquivo lido de volta pelo leitor do app e decodificado pela
+//! libopus, o player de voz na conversa, um tom de 440 Hz codificado e
+//! decodificado de novo, o canal sem permissão de voz nem de arquivos, a call e
+//! trocar de conversa no meio. Nenhum microfone abre: no QA, um sinal
 //! sintético faz o papel dele (ui/gravar_audio.zig).
 const std = @import("std");
 const c = @import("c");
@@ -145,7 +146,7 @@ fn twoSeconds(_: *App) bool {
     return i.recording and i.ms >= 2000 and i.bars >= 20;
 }
 
-fn sentOgg(app: *App) bool {
+fn sentVoice(app: *App) bool {
     if (gw.sent.sends.load(.monotonic) != sends0 + 1) return false;
     const b = body();
     var rb: [64]u8 = undefined;
@@ -153,9 +154,9 @@ fn sentOgg(app: *App) bool {
     const types_ = gw.sent.view(&gw.sent.send_types, &gw.sent.send_types_len);
     const file = gw.sent.view(&gw.sent.send_file, &gw.sent.send_file_len);
     const name = std.fs.path.basename(file);
-    return has(b, "\"content\":\"\"") and has(b, "\"attachments\":[{\"id\":0,\"filename\":\"audio-") and has(b, ".ogg\"}]") and has(b, ref) and
-        // Um anexo comum: nada da mensagem de voz do Discord.
-        !has(b, "\"flags\"") and !has(b, "duration_secs") and !has(b, "waveform") and !has(b, "uploaded_filename") and
+    // Mensagem de voz do Discord: a flag, o arquivo que subiu, ~2 s e a forma de onda.
+    return has(b, "\"content\":\"\"") and has(b, "\"flags\":8192") and has(b, "\"filename\":\"voice-message.ogg\",\"uploaded_filename\":") and
+        (has(b, "\"duration_secs\":2.") or has(b, "\"duration_secs\":3.")) and has(b, "\"waveform\":\"") and has(b, ref) and
         std.mem.eql(u8, types_, "audio/ogg") and std.mem.startsWith(u8, name, "audio-") and std.mem.endsWith(u8, name, ".ogg") and
         types.isPastedFile(file) and app.st.reply_to == 0;
 }
@@ -231,14 +232,12 @@ fn echoShown(app: *App) bool {
     const m = &cs.messages.items[cs.messages.items.len - 1];
     if (m.msg.author != app.store.me or m.msg.id == 0 or m.msg.attachments.len != 1) return false;
     const a = m.msg.attachments[0];
-    var mb: [64]u8 = undefined;
-    const att = std.fmt.bufPrint(&mb, "att:{d}:0", .{m.msg.id}) catch return false;
     var vb: [64]u8 = undefined;
     const voice = std.fmt.bufPrint(&vb, "voice-play:{d}", .{m.msg.id}) catch return false;
-    // Um arquivo comum na conversa (o cartão de arquivo, não o player de voz), a
-    // resposta marcada e o rascunho de volta na caixa.
-    return std.mem.startsWith(u8, a.filename, "audio-") and std.mem.endsWith(u8, a.filename, ".ogg") and !a.voice and a.size > 1000 and
-        m.msg.content.len == 0 and m.msg.reply_to == reply_id and qa.find(att) != null and qa.find(voice) == null and
+    // O player de voz na conversa (com a duração e as barras), a resposta marcada e o
+    // rascunho de volta na caixa.
+    return std.mem.eql(u8, a.filename, "voice-message.ogg") and a.voice and a.voice_ms >= 2000 and std.mem.max(u8, &a.wave) > 0 and a.size > 1000 and
+        m.msg.content.len == 0 and m.msg.reply_to == reply_id and qa.find(voice) != null and
         std.mem.eql(u8, input(app), draft) and qa.find("composer") != null;
 }
 
@@ -274,7 +273,7 @@ fn noFilesLoaded(app: *App) bool {
     return loaded(app, no_files) and qa.find("composer") != null;
 }
 fn deniedReason(app: *App) bool {
-    return toastIs(app, i18n.tr("Você não tem permissão para enviar arquivos neste canal.", "You don't have permission to attach files in this channel.")) and
+    return toastIs(app, i18n.tr("Você não tem permissão para enviar mensagens de voz nem arquivos neste canal.", "You don't have permission to send voice messages or files in this channel.")) and
         gravar.qa_stats.starts.load(.monotonic) == starts0 and !gravar.info().active;
 }
 fn openReadOnly(app: *App) void {
@@ -346,9 +345,9 @@ pub const ops = [_]Op{
     .{ .expect = .{ .name = "grava uns 2 s (o sinal do QA no lugar do microfone)", .check = twoSeconds, .timeout_ms = 6000 } },
     .{ .shot = "gravar-2s" },
     click("record-send"),
-    expect("Enviar manda um anexo comum: audio-….ogg como audio/ogg, respondendo, sem nada de mensagem de voz", sentOgg),
+    expect("Enviar manda uma mensagem de voz: a flag, o arquivo que subiu (audio/ogg), a duração e a forma de onda, respondendo", sentVoice),
     expect("o .ogg abre no leitor do app e a libopus decodifica uns 2 s de som", fileDecodes),
-    expect("na conversa: o .ogg como arquivo (sem o player de voz), e o rascunho volta para a caixa", echoShown),
+    expect("na conversa: o player de voz com a duração e as barras, e o rascunho volta para a caixa", echoShown),
     .{ .wait = 200 },
     .{ .shot = "gravar-enviado" },
     run(clearDraft),
@@ -359,7 +358,7 @@ pub const ops = [_]Op{
     s("gravar áudio: onde não dá"),
     run(mark),
     run(openNoFiles),
-    expect("abre o #geral do servidor em que o @everyone não anexa arquivos", noFilesLoaded),
+    expect("abre o #geral do servidor em que o @everyone não anexa arquivos nem manda mensagem de voz", noFilesLoaded),
     click("composer-record"),
     expect("o botão diz o motivo e não grava", deniedReason),
     .{ .shot = "gravar-sem-permissao" },

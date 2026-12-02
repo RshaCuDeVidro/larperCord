@@ -41,10 +41,11 @@ fn persist(app: *App) void {
     ui.persist(&app.st.conjuntos, app.gpa);
 }
 
-/// Dá para abrir numa aba: o canal existe, é de texto (ou fórum) e temos acesso.
+/// Dá para abrir numa aba: o canal existe, tem conversa (texto, o chat de um canal de
+/// voz) ou é um fórum, e temos acesso.
 fn usable(app: *App, id: Id) bool {
     const cs = app.store.channel(id) orelse return false;
-    if (cs.info.kind != .text and cs.info.kind != .forum) return false;
+    if (!cs.info.hasChat() and cs.info.kind != .forum) return false;
     return app.store.canAccess(&cs.info);
 }
 

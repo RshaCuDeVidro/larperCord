@@ -517,7 +517,7 @@ fn findChannel(ctx: *d.Ctx, guild: Id, needle: []const u8) ?Id {
     var best_score: u8 = 0;
     for (ctx.store.channelsOf(guild)) |id| {
         const cs = ctx.store.channel(id) orelse continue;
-        if (cs.info.kind != .text) continue;
+        if (!cs.info.hasChat()) continue;
         var b: [64]u8 = undefined;
         const name = sq.foldInto(&b, cs.info.name);
         const score: u8 = if (std.mem.eql(u8, name, needle)) 3 else if (std.mem.startsWith(u8, name, needle)) 2 else if (std.mem.indexOf(u8, name, needle) != null) 1 else 0;

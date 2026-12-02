@@ -46,6 +46,8 @@ const theme_mod = @import("theme/theme.zig");
 const plugin_host = @import("plugins/host.zig");
 const mentions = @import("core/mentions.zig");
 const envio = @import("core/envio.zig");
+const polls_mod = @import("core/polls.zig");
+const envio_json = @import("net/envio_json.zig");
 const temporarios = @import("platform/temporarios.zig");
 const autocomplete = @import("ui/autocomplete.zig");
 const ime = @import("ui/ime.zig");
@@ -1639,7 +1641,8 @@ pub const App = struct {
 
     pub fn openChannel(app: *App, id: types.Id, new_tab: bool) void {
         const cs = app.store.channel(id) orelse return;
-        if (cs.info.kind != .text and cs.info.kind != .forum) return;
+        // O chat de um canal de voz abre como uma conversa, sem entrar na call.
+        if (!cs.info.hasChat() and cs.info.kind != .forum) return;
         app.st.guild = cs.info.guild;
         app.st.friends = false;
         // Um canal de texto aberto sai da tela da call.
@@ -1786,6 +1789,31 @@ pub const App = struct {
         app.sendBulk(&bulk);
     }
 
+    /// "Marcar tudo como lido": todos os servidores e todas as DMs e grupos, num ack-bulk
+    /// só (a thread de rede divide de 100 em 100). Pedido de mensagem fica de fora: ele
+    /// não conta como não lido.
+    fn markAllRead(app: *App) void {
+        const st = &app.st;
+        const ca = std.heap.c_allocator;
+        var bulk: std.ArrayList([2]types.Id) = .empty;
+        for (app.store.guilds.items) |g| app.markGuildRead(g.id, &bulk);
+        for (app.store.channelsOf(0)) |ch| {
+            const cs = app.store.channel(ch) orelse continue;
+            if (cs.info.request != .none) continue;
+            if (cs.info.last_message != 0 and (cs.info.unread or st.filtros.count(ch) > 0)) bulk.append(ca, .{ ch, cs.info.last_message }) catch {};
+            cs.divider_after = 0;
+            app.store.markRead(ch);
+            st.filtros.clear(&app.store, ch);
+            app_notificacao.lida(ch);
+        }
+        const n = bulk.items.len;
+        app.sendBulk(&bulk);
+        if (n == 0)
+            st.showToast(now(), false, "nada para marcar: tudo já estava lido", "nothing to mark: everything was already read", .{})
+        else
+            st.showToast(now(), false, "tudo marcado como lido", "everything marked as read", .{});
+    }
+
     fn sendBulk(app: *App, bulk: *std.ArrayList([2]types.Id)) void {
         const ca = std.heap.c_allocator;
         if (bulk.items.len == 0) return bulk.deinit(ca);
@@ -1807,7 +1835,7 @@ pub const App = struct {
             while (ti <= threads.len) : (ti += 1) {
                 const ch = if (ti == 0) parent_ch else threads[ti - 1];
                 const cs = app.store.channel(ch) orelse continue;
-                if (cs.info.kind == .text and cs.info.last_message != 0 and (cs.info.unread or st.filtros.count(ch) > 0)) bulk.append(ca, .{ ch, cs.info.last_message }) catch {};
+                if (cs.info.hasChat() and cs.info.last_message != 0 and (cs.info.unread or st.filtros.count(ch) > 0)) bulk.append(ca, .{ ch, cs.info.last_message }) catch {};
                 cs.divider_after = 0;
                 app.store.markRead(ch);
                 st.filtros.clear(&app.store, ch);
@@ -1906,23 +1934,70 @@ pub const App = struct {
         return true;
     }
 
-    /// O áudio gravado na caixa (ui/gravar_audio.zig): vai sozinho, como um anexo
-    /// comum, respondendo se a caixa está respondendo e com as opções do menu dela.
-    /// O texto escrito e a bandeja ficam onde estão. Não dando para mandar agora
-    /// (modo lento, conectando), ele espera na bandeja, como um arquivo anexado.
-    fn sendRecording(app: *App, path: [:0]u8) void {
+    /// O áudio gravado na caixa (ui/gravar_audio.zig): vai sozinho, respondendo se a
+    /// caixa está respondendo e com as opções do menu dela. Com "Enviar mensagens de
+    /// voz" (numa DM, sempre), como mensagem de voz do Discord, com o player e a forma
+    /// de onda; sem, como um anexo comum (.ogg). O texto escrito e a bandeja ficam onde
+    /// estão. Não dando para mandar agora (modo lento, conectando), ele espera na
+    /// bandeja, como um arquivo anexado.
+    fn sendRecording(app: *App, rec: ev.Recording) void {
         const st = &app.st;
-        const up: @import("ui/state.zig").Upload = .{ .path = path, .size = sys.fileSize(path.ptr) orelse 0 };
+        const ca = std.heap.c_allocator;
+        defer ca.free(rec.wave);
+        const up: @import("ui/state.zig").Upload = .{ .path = rec.path, .size = sys.fileSize(rec.path.ptr) orelse 0 };
         const ch = st.activeChannel() orelse return dropUpload(up);
         var opts = st.send_opts;
         opts.ping_reply = st.reply_ping or st.reply_to == 0;
-        if (app.sendFiles(ch, "", st.reply_to, &.{up}, opts)) {
+        const voice = if (app.store.channel(ch)) |cs| app.store.canSendVoice(&cs.info) else false;
+        const sent = if (voice) app.sendVoice(ch, up, rec.ms, rec.wave, st.reply_to, opts) else app.sendFiles(ch, "", st.reply_to, &.{up}, opts);
+        if (sent) {
             st.send_opts = .{};
             st.reply_to = 0;
             return;
         }
         if (st.uploads.items.len >= 10) return dropUpload(up);
         st.uploads.append(app.gpa, up) catch dropUpload(up);
+    }
+
+    /// Mensagem de voz: a cópia pendente já com o player (o arquivo local, a duração e
+    /// as barras) e o pedido para a rede, que sobe o arquivo e manda (net/discord.zig).
+    /// false = não saiu (quem chama fica com o arquivo).
+    fn sendVoice(app: *App, ch: types.Id, up: @import("ui/state.zig").Upload, ms: u32, wave: []const u8, reply_to: types.Id, opts: envio.SendOpts) bool {
+        if (!app.sendAllowed(ch)) return false;
+        const ca = std.heap.c_allocator;
+        const path = ca.dupeSentinel(u8, up.path, 0) catch return false;
+        const wave_copy = ca.dupe(u8, wave) catch {
+            ca.free(path);
+            return false;
+        };
+        const atts = ca.alloc(types.Attachment, 1) catch {
+            ca.free(path);
+            ca.free(wave_copy);
+            return false;
+        };
+        var att: types.Attachment = .{
+            .url = std.fmt.allocPrint(ca, "file://{s}", .{up.path}) catch "",
+            .filename = ca.dupe(u8, envio_json.voice_filename) catch "",
+            .size = @intCast(@min(up.size, std.math.maxInt(u32))),
+            .voice = true,
+            .voice_ms = ms,
+        };
+        @import("core/audio_onda.zig").reduzir(wave, &att.wave);
+        atts[0] = att;
+        app.st.nonce += 1;
+        if (app.store.channel(ch)) |cs| if (cs.detached) app.handle(.{ .jump_present = ch });
+        app.store.addPending(ch, "", app.st.nonce, reply_to, now(), atts) catch {
+            ca.free(path);
+            ca.free(wave_copy);
+            return false;
+        };
+        app.st.scrollOf(ch).stick_bottom = true;
+        app.store.outbox.put(app.gpa, app.st.nonce, opts, &.{}) catch {};
+        app.cmd(.{ .send_voice = .{ .channel = ch, .nonce = app.st.nonce, .path = path, .ms = ms, .wave = wave_copy, .reply_to = reply_to, .opts = opts } });
+        send_limits.noteSent(&app.store, ch, now());
+        // O caminho da bandeja era só deste envio: o pedido levou uma cópia.
+        ca.free(up.path);
+        return true;
     }
 
     fn guildOfChannel(app: *const App, ch: types.Id) types.Id {
@@ -2162,6 +2237,35 @@ pub const App = struct {
                 app.cmd(.{ .fetch_more_pins = .{ .channel = id, .before = pl.cursor } });
             },
             .poll_vote => |pv| app.cmd(.{ .poll_vote = pv }),
+            .send_poll => |sp| {
+                const ca = std.heap.c_allocator;
+                // Enquete também é mensagem: castigo, permissão e modo lento valem.
+                const cs = app.store.channel(sp.channel) orelse return polls_mod.freeDraft(ca, sp.draft);
+                if (!app.store.canSendPoll(&cs.info)) {
+                    polls_mod.freeDraft(ca, sp.draft);
+                    return st.showToast(now(), true, "você não pode criar enquetes aqui", "you can't create polls here", .{});
+                }
+                if (!app.sendAllowed(sp.channel)) return polls_mod.freeDraft(ca, sp.draft);
+                st.nonce +%= 1;
+                app.cmd(.{ .send_poll = .{ .channel = sp.channel, .nonce = st.nonce, .draft = sp.draft } });
+                send_limits.noteSent(&app.store, sp.channel, now());
+            },
+            .end_poll => |id| {
+                const f = app.store.findAny(id) orelse return;
+                if (f.m.msg.author != app.store.me) return;
+                app.cmd(.{ .end_poll = .{ .channel = f.cs.info.id, .id = id } });
+            },
+            .crosspost => |id| {
+                const f = app.store.findAny(id) orelse return;
+                if (!app.store.canCrosspost(&f.cs.info, &f.m.msg)) return st.showToast(now(), true, "você não pode publicar esta mensagem", "you can't publish this message", .{});
+                app.cmd(.{ .crosspost = .{ .channel = f.cs.info.id, .id = id } });
+            },
+            .follow_channel => |fc| {
+                const src = app.store.channel(fc.channel) orelse return;
+                const dst = app.store.channel(fc.target) orelse return;
+                if (!src.info.news or !app.store.canFollowInto(&dst.info)) return st.showToast(now(), true, "não dá para seguir para esse canal", "you can't follow into that channel", .{});
+                app.cmd(.{ .follow_channel = .{ .channel = fc.channel, .target = fc.target } });
+            },
             .want_people => |wp| {
                 const pl = &app.store.people;
                 if (wp.more and (pl.state != .loaded or !pl.more)) return;
@@ -2199,6 +2303,18 @@ pub const App = struct {
                 const m = app.store.pendingByNonce(r.channel, r.nonce) orelse return;
                 if (!m.failed or !app.sendAllowed(r.channel)) return;
                 const ca = std.heap.c_allocator;
+                // Mensagem de voz: de novo como mensagem de voz, com as barras da cópia.
+                if (m.msg.attachments.len == 1 and m.msg.attachments[0].voice and std.mem.startsWith(u8, m.msg.attachments[0].url, "file://")) {
+                    const va = m.msg.attachments[0];
+                    const path = ca.dupeSentinel(u8, va.url[7..], 0) catch return;
+                    const wave = ca.dupe(u8, &va.wave) catch return ca.free(path);
+                    m.failed = false;
+                    m.layout_w = -1;
+                    const sent_as = app.store.outbox.get(r.nonce);
+                    app.cmd(.{ .send_voice = .{ .channel = r.channel, .nonce = r.nonce, .path = path, .ms = va.voice_ms, .wave = wave, .reply_to = m.msg.reply_to, .opts = if (sent_as) |e| e.opts else .{} } });
+                    send_limits.noteSent(&app.store, r.channel, now());
+                    return;
+                }
                 const copy = ca.dupe(u8, m.msg.content) catch return;
                 // Os anexos locais continuam na cópia pendente (file://caminho).
                 var files: [][:0]const u8 = &.{};
@@ -2448,6 +2564,7 @@ pub const App = struct {
             },
             .mark_read => |id| app.markReadAction(id),
             .mark_folder_read => |id| app.markFolderRead(id),
+            .mark_all_read => app.markAllRead(),
             .channel_seen => |id| app.readChannel(id, false),
             .deco_dismiss => |dd| app.plugins.dismissDeco(dd.run, dd.id),
             .mark_unread => |id| app.markUnreadAction(id),
@@ -2664,7 +2781,7 @@ pub const App = struct {
                 u.editavel = true;
             },
             .paste_image => app.pasteImage(),
-            .send_recording => |path| app.sendRecording(path),
+            .send_recording => |rec| app.sendRecording(rec),
             .toggle_inbox => {
                 st.palette.open = false;
                 if (st.popup == .inbox) {

@@ -1,8 +1,9 @@
 //! O que é puro na gravação de áudio da caixa de texto (ui/gravar_audio.zig):
 //! os parâmetros do Opus, o teto e o aviso de tempo, o estéreo do microfone
-//! virando mono, o nível de cada quadro para as barras ao vivo, o relógio e o
-//! nome do arquivo. O arquivo vai como um anexo comum (.ogg), igual a qualquer
-//! outro da bandeja: nada de mensagem de voz do Discord.
+//! virando mono, o nível de cada quadro para as barras ao vivo e para a forma de
+//! onda da mensagem de voz, o relógio e o nome do arquivo. Onde dá, a gravação vai
+//! como mensagem de voz do Discord (net/envio_json.zig `voiceBody`); senão, como um
+//! anexo comum (.ogg), igual a qualquer outro da bandeja.
 const std = @import("std");
 const voz = @import("voz.zig");
 
@@ -54,6 +55,30 @@ pub fn clock(buf: []u8, ms: u32) []const u8 {
 pub fn warnLeft(ms: u32) ?u32 {
     if (ms + warn_ms < max_ms) return null;
     return max_ms -| ms;
+}
+
+/// A forma de onda da mensagem de voz: o Discord quer no máximo uma amostra a cada
+/// 100 ms (cinco quadros) e no máximo 256, cada uma de 0 a 255.
+pub const wave_window_frames: u32 = 5;
+pub const max_wave = 256;
+/// Janelas de 100 ms que cabem no teto da gravação.
+pub const max_windows: u32 = max_frames / wave_window_frames;
+
+/// Os níveis de cada janela de 100 ms (o pico dos quadros dela) viram a forma de
+/// onda: até 256 amostras, cada uma o pico do seu trecho. Gravação curta fica com
+/// uma amostra por janela (o Discord estica no desenho). Devolve a parte usada de `out`.
+pub fn waveform(windows: []const u8, out: *[max_wave]u8) []const u8 {
+    if (windows.len == 0) {
+        out[0] = 0;
+        return out[0..1];
+    }
+    const n = @min(windows.len, max_wave);
+    for (out[0..n], 0..) |*o, i| {
+        const lo = i * windows.len / n;
+        const hi = @max(lo + 1, (i + 1) * windows.len / n);
+        o.* = std.mem.max(u8, windows[lo..@min(hi, windows.len)]);
+    }
+    return out[0..n];
 }
 
 /// A data e a hora locais do nome do arquivo.
@@ -129,4 +154,22 @@ test "fim do arquivo: o atraso do codificador sai e o resto é cortado" {
     // silêncio) passa disso, então o leitor corta o resto.
     try std.testing.expectEqual(@as(u64, 312 + 96_000), endGranule(312, 96_000));
     try std.testing.expect(endGranule(312, 96_000) <= 96_000 + frame * tailFrames(312));
+}
+
+test "forma de onda da mensagem de voz: até 256 amostras, o pico de cada trecho" {
+    var out: [max_wave]u8 = undefined;
+    // Nada gravado: uma amostra no chão (o Discord não aceita vazia).
+    try std.testing.expectEqualSlices(u8, &.{0}, waveform(&.{}, &out));
+    // 2 s = 20 janelas: uma amostra para cada.
+    var short: [20]u8 = undefined;
+    for (&short, 0..) |*w, i| w.* = @intCast(i * 10);
+    try std.testing.expectEqualSlices(u8, &short, waveform(&short, &out));
+    // No teto (10 min = 6000 janelas): 256 amostras, e um pico isolado não some.
+    var long: [max_windows]u8 = @splat(3);
+    long[4000] = 250;
+    const w = waveform(&long, &out);
+    try std.testing.expectEqual(@as(usize, max_wave), w.len);
+    try std.testing.expectEqual(@as(u8, 250), std.mem.max(u8, w));
+    try std.testing.expectEqual(@as(u8, 3), std.mem.min(u8, w));
+    try std.testing.expectEqual(@as(u32, 6000), max_windows);
 }

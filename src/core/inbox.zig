@@ -98,7 +98,7 @@ pub fn build(store: *const Store, muted: *const std.AutoHashMapUnmanaged(Id, voi
     var it = store.channels.valueIterator();
     while (it.next()) |p| {
         const cs = p.*;
-        if (cs.info.kind != .text or !cs.info.unread or muted.contains(cs.info.id)) continue;
+        if (!cs.info.hasChat() or !cs.info.unread or muted.contains(cs.info.id)) continue;
         if (out.n == max_groups) break;
         var g: Group = .{ .channel = cs.info.id, .guild = cs.info.guild };
         const dm = cs.info.guild == 0;
@@ -144,7 +144,7 @@ pub fn prefetch(store: *Store, muted: *const std.AutoHashMapUnmanaged(Id, void),
     while (it.next()) |p| {
         const cs = p.*;
         if (n == out.len) break;
-        if (cs.info.kind != .text or !cs.info.unread or cs.history != .none or muted.contains(cs.info.id)) continue;
+        if (!cs.info.hasChat() or !cs.info.unread or cs.history != .none or muted.contains(cs.info.id)) continue;
         if (cs.info.guild != 0) {
             const g = store.guild(cs.info.guild) orelse continue;
             const here: u16 = if (counts) |f| f.count(cs.info.id) else 0;
