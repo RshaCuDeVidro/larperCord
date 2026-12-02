@@ -8,8 +8,12 @@
  [deaf]
  [mute:srv]
  [mute]
+ and {d} more
  or 
  · not found
+"(edited)" shows what was removed and what was added, word by word. In memory only.
+"Delete after…" in your message's menu and in the box's send options: 5 min, 1 h, 8 h, 24 h or 7 days. The app deletes it on time, open or in the tray; if it was closed, it deletes as soon as it connects again. The list stays on this computer only.
+"Delete after…" on your message, from 5 min to 7 days. Deletes on time, even with the app in the tray.
 "Playing …" from the game open on your computer.
 #RRGGBB or #RRGGBBAA. Applies only to this theme and mode.
 (deleted)
@@ -50,6 +54,7 @@
 2 to 100 characters
 2 to 30 characters
 2 weeks
+24 h
 24 hours
 24-hour clock
 3 days
@@ -62,10 +67,13 @@
 60 sec
 7 days
 8 accounts saved already; remove one to save this one
+8 h
 8 hours
 @ OFF
 @ ON
+@everyone (the server's base)
 @everyone is everyone in the server: what it can do, everyone can.
+@everyone overwrite in this channel
 @mentions stay in the text, without pinging
 [a]
 [attachment]
@@ -86,6 +94,7 @@
 [pop out]
 [sticker: {s}]
 [sticker] {s}
+[talk]
 [video]
 [view]
 [voice message]
@@ -170,6 +179,7 @@ Address
 Adjust…
 Administrator
 Administrator grants every permission and bypasses channel overwrites.
+Administrator: has every permission, and nothing after changes that
 Advanced
 Advanced Permissions
 after
@@ -203,6 +213,7 @@ an argument can't have a line break
 An export is already running.
 an extra '}'
 an image
+and {d} more
 Angry
 Animate Tenor and Giphy GIFs
 animation (not shown)
@@ -338,12 +349,15 @@ Call someone
 Call sounds
 Call timer
 Call timer on voice channels
+Call {s}
+Call {s} so far
 Calm
 Came from cache
 Can't reach Discord — try a proxy?
 Cancel
 Cancel a reply or edit
 Cancel Request
+Cancel Self-Destruct
 Cancelled
 Cap
 Captcha requests
@@ -355,6 +369,8 @@ Cat eyes
 CATEGORY NAME
 Category name
 Category Overview
+Category “{s}”: not synced (the channel has its own overwrites)
+Category “{s}”: synced (the channel's overwrites are the category's)
 Center
 CHANGE
 Change avatar
@@ -363,8 +379,10 @@ Change Banner…
 Change Image
 Change image…
 Change Nickname
+Change Self-Destruct Time…
 Change status
 Changes apply right away, even in the middle of a call.
+Changes nothing here.
 Changes the opening animation and the app icon: window, taskbar, tray and app menu. On Windows, the app file's own icon stays the Terminal one.
 Changes what you send
 changes your status
@@ -427,9 +445,11 @@ click to change
 Click to change or turn off
 click to load
 click to load · {s}
+Click to open
 click to reveal
 Click to see attachment
 Click to see message
+Click to see the other versions
 Click to show the spoiler
 Climbs onto the member list, sits on the last message, hangs from the header, peeks out from behind the channel list. When you switch channels, it jumps along.
 Close
@@ -654,6 +674,7 @@ couldn't vote
 Couldn't write FFmpeg to disk.
 Couldn't write the update files.
 Counters in the server bar
+Counts how long each person talked, you included, from the green speaking ring. When you leave the call, a summary with bars; during it, from the button on the call bar. Stays in memory only and never leaves your computer.
 Covers its ears at ALL CAPS, covers its eyes at a ||spoiler||, puts on glasses to review a code block, holds a scroll for a long message (and pulls back worried near the limit), points at the lists for @ and #, opens a tiny terminal for / at the start and offers tea when you delete a lot. And it has a few secrets. All worked out from the text on your computer.
 Cowboy
 CPU time per frame
@@ -723,11 +744,14 @@ deafened
 deafens (no sound in or out)
 deafens or undeafens (like Ctrl+Shift+D)
 Debugging
+decided at step {d}
 Decline
 Decorates messages
 Default
 Default color
 Delete
+Delete after
+Delete After…
 Delete all data…
 Delete Category
 Delete Category…
@@ -748,6 +772,7 @@ Delete {s}? Its messages go with it, and this can't be undone.
 Delete “{s}” for good
 Deleted messages stay visible (marked) and edits keep the original. Local only.
 Deleted messages stay visible, marked, and edits keep the original. Only on this computer.
+deletes in {s}
 Deletes messages without asking. Only leave this on if you trust who made it.
 Deleting…
 Delivered ✓✓
@@ -943,6 +968,8 @@ expected language "Name" code="xx"
 expected plurals "ru"
 EXPIRES AFTER
 expires {s}
+Explain permissions
+Explain Permissions…
 Explore the demo
 Export cancelled
 Export conversation
@@ -1035,6 +1062,7 @@ For 3 Days
 For 8 Hours
 For a while, only direct messages and mentions notify and mark unread.
 For direct messages and mentions, when you're not looking at the conversation.
+For other members the app keeps only their first 6 roles: if this person has more, some may be missing.
 Forest
 Forget the folder
 FORMAT
@@ -1145,6 +1173,7 @@ hours of the day (0 to 23)
 Hours only
 Hover to see the name
 How letters fit the pixel grid. Natural keeps the font's design. The others make strokes harder, and text may get wider.
+How long each person talked, with bars, when you leave a call and from its bar. In memory only.
 How long the call in each voice channel has been going.
 How many friends are online and how many servers you're in, under the Direct Messages button.
 How to update
@@ -1184,9 +1213,11 @@ In a call the microphone is in use: leave the call to record audio.
 in a channel
 In a folder next to it: profile pictures and images the app already downloaded. Nothing is downloaded now; the rest stays as links.
 In call: {s}
+In calls
 in Credential Manager
 In someone's profile in a server, when they last wrote there, with a click that jumps to it. Asks Discord's search when the profile opens.
 In the demo, only with LARPER_CTL=1 (for testing).
+IN THE END
 IN THE GROUP — {d}
 In the image viewer, a button opens a reverse image search in your browser. Only the image's address goes to the site you pick, and only when you click.
 In the image viewer: opens a reverse image search in your browser. Only the address goes, and only when you click.
@@ -1343,6 +1374,7 @@ larpercord-pasted-{d}-{d}.{s}
 Lashes
 Last 24 hours
 Last 7 days
+Last edit: −{d} +{d}
 Last hour
 Last message
 Last message in profiles
@@ -1383,6 +1415,7 @@ Light/dark: follow system
 lightweight client · zig
 Like the Discord desktop app: games Discord knows show up with their name and picture, without adding them here. Discord's list (a few MB) is only downloaded while this is on, at most once a day, and it's compared with what you have open on this computer.
 Lime
+limit of {d} messages set to self-destruct
 limit of {d} reminders
 limit of {d} saved messages
 Line: 16.7 ms (60 per second). Light bar: the frame came out the same and wasn't drawn.
@@ -1465,6 +1498,7 @@ me
 Measuring…
 Media
 Media: the content isn't recorded (see the size and type in the headers).
+Member
 Member list
 MEMBER SINCE
 Members can only send one message per this interval, unless they can manage the channel or messages.
@@ -1668,8 +1702,10 @@ No reminders.
 No requests yet.
 No requests yet. They show up here while the Inspector is open.
 No results
+no role grants it, no overwrite allows it
 No running process matches that.
 No saved messages yet.
+No Send Messages: no attachments, links, @everyone or text-to-speech either
 No server where you can manage webhooks.
 No sound from the microphone.
 No stickers here.
@@ -1678,8 +1714,10 @@ no tab sets saved
 No timings (the request didn't finish or failed before connecting).
 No transparency: solid cards (lighter). The best look on Windows, which has no blur.
 No unread DMs or mentions.
+No View Channel: no other permission counts
 No. 08
 Nobody gets a notification (like @silent)
+Nobody has talked yet.
 Nobody here.
 Nobody ignored.
 Nobody is banned from this server.
@@ -1748,6 +1786,7 @@ Old API
 Oldest
 on
 on a day
+On a message the app saw before it was edited, "(edited)" shows the changes word by word: removed words struck through in red, added words underlined in green. Keeps the last 3 versions, in memory only.
 on now
 on this computer
 On until you turn it off. What arrives in channels shows as unread at the end.
@@ -1878,6 +1917,7 @@ People and servers
 People who can manage messages pin from the message menu.
 Performance
 Permissions
+Pick a channel.
 Pick a date and time
 Pick an element in the tree or on screen (Ctrl+Shift+E).
 Pick as many as you like
@@ -2111,7 +2151,9 @@ role
 Role color
 Role colors
 Role name
+Role overwrites in this channel (combined: allow beats deny)
 role saved
+Role “{s}”
 ROLES
 Roles
 Roll call
@@ -2198,6 +2240,8 @@ Select an element on screen ({s})
 Select an element to inspect
 Select one answer
 Select one or more answers
+self-destruct canceled
+Self-destructing messages
 Send
 Send  (Enter)
 Send as an .ogg file  (Enter)
@@ -2239,6 +2283,7 @@ Server name
 Server names
 Server Onboarding…
 Server Overview
+Server owner: has every permission
 server profile saved
 Server rules
 Server Rules…
@@ -2274,6 +2319,7 @@ Show results
 Show the game you're running
 Show the password
 Show threads
+Show what changed in edits
 Showing what's on this computer.
 Shows "Delivered ✓✓" under your last message.
 Shows above the box how formatted text will look.
@@ -2361,6 +2407,7 @@ Status: Do Not Disturb
 Status: Idle
 Status: Invisible
 Status: Online
+STEP BY STEP
 Sticker
 sticker
 Stickers
@@ -2409,6 +2456,9 @@ Tab set: {s}
 tab set: {s}
 Tabs
 Tags ({d}/{d})
+Talk time
+Talk time in calls
+Talk time per person · on this computer only
 talking
 Tell us what you think of larperCord.
 Temporary: they leave on disconnect unless given a role
@@ -2457,6 +2507,7 @@ That's already the shortcut for "{s}".
 That's your own username.
 That's {d} sets already: delete one to save another.
 The "Index" title at the top of the right margin.
+The app hasn't seen this person's roles yet (they come from the member list or one of their messages): the math uses @everyone only.
 the app isn't connected yet
 The app name drawn above the channel list.
 The app name drawn in characters above the channels.
@@ -2512,6 +2563,7 @@ the interaction failed
 the language name is empty
 The LARPER_RENDERER variable is set and wins over this choice.
 The left strip disappears until the mouse gets close.
+the message will delete itself in {s}
 the microphone didn't open (see Settings → Voice)
 The microphone didn't open. Check the device above and the system permission.
 the microphone didn't open: nobody can hear you
@@ -2553,6 +2605,7 @@ the server muted you in this call
 The server rejected the join request.
 The server shows up here before you join.
 the server unmuted you
+The server's roles haven't arrived yet: the app allows everything
 The servers at the top of the sidebar.
 the settings came in a format the app doesn't understand: nothing was changed
 the settings came in a format the app doesn't understand: the status only applies to this session
@@ -2603,6 +2656,8 @@ This item can only be answered in the official Discord app.
 This key only works while the larperCord window is focused. To use it while another window is focused, pick another one, like a letter, F13 to F24 or a side mouse button.
 this list
 This list wins over Discord's: a game here shows up with the name you gave it, and one switched off here doesn't show up. Nothing else you have open leaves your computer.
+This member's own overwrite in this channel
+This message deletes itself in {s}
 This role is at or above your highest role: you can only look.
 This search got too long.
 This server didn't show onboarding questions to this account.
@@ -2628,6 +2683,7 @@ Time of each frame (the last 300)
 Time Out
 Time out {s}
 Timed out · {s}
+Timed out: only view the channel and read history
 Timeout Members
 Timeout…
 Timers
@@ -2743,6 +2799,7 @@ unknown layer (front or back)
 unknown node
 unknown part
 unknown plural form (zero, one, two, few, many or other)
+unknown role
 unknown-role
 unknown-user
 Unlock Thread
@@ -2821,6 +2878,8 @@ Verbose
 Verification requests
 Verified bot
 Version
+Version {d} → now  ·  −{d} +{d}
+Version {d} → {d}  ·  −{d} +{d}
 Version {s}
 Version {s} is available. Open the app to update.
 Version {s} · voice with E2EE (DAVE), per-person mixer and Opus 48 kHz.
@@ -2854,6 +2913,7 @@ Voice
 Voice activity
 Voice and system
 Voice Channel Permissions
+Voice channel without Connect: only View Channel stays
 Voice Channels
 Voice channels
 Voice Connected
@@ -2890,6 +2950,7 @@ Welcome to {s}
 Went to the screen
 What a plugin never does
 What came from the network
+What changed
 What do you want to ask?
 What people call you
 What the app asked the network
@@ -2915,6 +2976,8 @@ Whistle
 Whole
 whole number
 Why remember?
+Why someone can (or can't) see a channel: Discord's math step by step, from the member's menu.
+Why {s} can (or can't) see #{s} in {s}, step by step, the way Discord works it out.
 Will be saved as: #{s}
 Window
 Window and textures (SDL)
@@ -2954,6 +3017,7 @@ yes
 yesterday
 Yesterday at {s}
 yesterday {s}
+you
 You called?
 You can add friends with their Discord username.
 You can change this channel's permissions, but not the rest.
@@ -3012,12 +3076,16 @@ Zoom
 {1s} {0d}, {2d}
 {d} boosts
 {d} characters: your account's limit is {d}
+{d} d
 {d} d ago
 {d} days ago
+{d} edits kept, on this computer only
 {d} emoji
 {d} files · {s} unpacked · the zip is {s}
 {d} found
+{d} h
 {d} h ago
+{d} h {d:0>2} min
 {d} hours ago
 {d} items
 {d} members
@@ -3028,6 +3096,7 @@ Zoom
 {d} messages on this computer, since {s}.
 {d} messages ready so far. The search retries on its own.
 {d} messages · last {s}
+{d} min
 {d} min ago
 {d} min left
 {d} minutes ago
@@ -3044,6 +3113,7 @@ Zoom
 {d} reminders
 {d} requests · {d} to the API · {s} received · {d} ms waiting on the rate limit
 {d} results
+{d} s
 {d} seconds ago
 {d} stickers
 {d} tabs

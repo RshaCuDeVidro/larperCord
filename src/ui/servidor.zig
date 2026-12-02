@@ -614,7 +614,8 @@ pub fn draw(ctx: *d.Ctx) void {
     d.line(dl, cx + 6, cr.y + 12, cx - 6, cr.y + 24, xc, 2);
     const ew = d.width(fam.get(.bold), 12, "ESC");
     d.text(dl, fam.get(.bold), 12, cx - ew / 2, cr.bottom() + 8, ctx.col(.muted), "ESC");
-    const esc = c.ImGui_IsKeyPressed(c.ImGuiKey_Escape) and !dropdown.ownsEsc() and ctx.st.popup == .none and !popup_antes;
+    // (Com "Explicar permissões…" aberta por cima, o Esc é dela.)
+    const esc = c.ImGui_IsKeyPressed(c.ImGuiKey_Escape) and !dropdown.ownsEsc() and ctx.st.popup == .none and !popup_antes and !@import("permissoes_ver.zig").aberto;
     if (hb.clicked or esc) fechar();
 }
 

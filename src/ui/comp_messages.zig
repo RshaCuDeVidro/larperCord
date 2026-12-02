@@ -47,6 +47,8 @@ const reactors = @import("reactors.zig");
 const destaque = @import("destaque.zig");
 const filtros = @import("../core/filtros.zig");
 const call_grid = @import("call_grid.zig");
+const edicoes = @import("edicoes.zig");
+const autodestruir_ui = @import("autodestruir.zig");
 const parts = @import("parts.zig");
 const movimento = @import("movimento.zig");
 const bidi = @import("bidi.zig");
@@ -1637,6 +1639,8 @@ fn drawMessage(ctx: *d.Ctx, dl: *c.ImDrawList, g: Geo, m: *StoredMessage, flags:
                 const sr: d.Rect = .{ .x = tx + nw + tag_w + 8, .y = y, .w = d.width(fam.get(.medium), 12, stp), .h = g.line_h };
                 parts.mark(sr, .message_time, pst);
                 stampTip(ctx, under, m, sr);
+                // Se apaga sozinha: a ampulheta depois do horário (ui/autodestruir.zig).
+                _ = autodestruir_ui.badge(ctx, dl, m.msg.id, sr.right() + 10, y + g.line_h / 2, .left, false);
                 y += g.line_h;
             } else {
                 y += 1;
@@ -1652,6 +1656,8 @@ fn drawMessage(ctx: *d.Ctx, dl: *c.ImDrawList, g: Geo, m: *StoredMessage, flags:
             }
             const t = rich.layout(dl, ctx.store, ctx.th, m.spans, tx, y, g.wrap, o, ctx.mouse);
             noteRtlText(y, t);
+            // A que continua o grupo não tem horário: a ampulheta vai na margem da direita.
+            if (!group and !under) _ = autodestruir_ui.badge(ctx, dl, m.msg.id, r.right() - 8, y + g.line_h / 2, .right, false);
             const er = editedMark(ctx, dl, g, m, tx, y, t);
             textMarks(m, tx, y, g.wrap, t, pst);
             const th = textH(g, m, t);
@@ -1740,6 +1746,14 @@ fn drawMessage(ctx: *d.Ctx, dl: *c.ImDrawList, g: Geo, m: *StoredMessage, flags:
             d.text(dl, fam.get(.regular), g.size, x, ty, ctx.col(.border).mix(ctx.col(.faint), 0.6), " │ ");
             const t = rich.layout(dl, ctx.store, ctx.th, m.spans, r.x + g.content_x, y, g.wrap, o, ctx.mouse);
             noteRtlText(y, t);
+            // A ampulheta na ponta da primeira linha, se o texto não chega lá; senão, só
+            // ela na margem da esquerda (o tempo vai no balão do mouse).
+            if (!under) {
+                const bw = autodestruir_ui.badgeWidth(ctx, m.msg.id);
+                if (bw > 0 and t.w + bw + 12 <= r.right() - (r.x + g.content_x)) {
+                    _ = autodestruir_ui.badge(ctx, dl, m.msg.id, r.right() - 6, y + g.line_h / 2, .right, false);
+                } else if (bw > 0) _ = autodestruir_ui.badge(ctx, dl, m.msg.id, r.x + 5, y + g.line_h / 2, .center, true);
+            }
             _ = editedMark(ctx, dl, g, m, r.x + g.content_x, y, t);
             textMarks(m, r.x + g.content_x, y, g.wrap, t, pst);
             const th = textH(g, m, t);
@@ -1816,6 +1830,9 @@ fn drawMessage(ctx: *d.Ctx, dl: *c.ImDrawList, g: Geo, m: *StoredMessage, flags:
             eh += decoBlock(ctx, dl, g, m, br.x + 14, ty + below + eh);
             if (m.failed) failedRow(ctx, dl, g, m, br.x + 14, ty + below + eh);
             if (m.n_reactions > 0) reactions(ctx, dl, m, br.x, br.bottom(), under, self, br.right());
+            // Se apaga sozinha: a ampulheta do lado de fora do balão, embaixo (com o mouse
+            // em cima, o horário fica no lugar dela).
+            if (!ctx.hovering(br)) _ = autodestruir_ui.badge(ctx, dl, m.msg.id, if (self) br.x - 8 else br.right() + 8, br.bottom() - 11, if (self) .right else .left, false);
             if (ctx.hovering(br)) {
                 const ck = w.clock(&buf, m.msg.timestamp);
                 const sw = d.width(fam.get(.medium), 11, ck);
@@ -1871,10 +1888,16 @@ fn editedMark(ctx: *d.Ctx, dl: *c.ImDrawList, g: Geo, m: *const StoredMessage, x
         @max(x, if (wraps) x + t.hi - lw else x + t.last_lo - 6 - lw)
     else if (wraps) x else x + t.last_x + 6;
     const ey = y + t.h - g.line_h + (if (wraps) g.line_h else 0);
-    const col = if (m.deleted) ctx.col(.danger) else if (m.original != null) ctx.col(.muted) else ctx.col(.faint);
+    // Com as versões de antes guardadas (ui/edicoes.zig), o rótulo mostra o que mudou.
+    const versoes = edicoes.of(ctx, m);
+    const col = if (m.deleted) ctx.col(.danger) else if (m.original != null or versoes != null) ctx.col(.muted) else ctx.col(.faint);
     const lr: d.Rect = .{ .x = ex, .y = ey, .w = lw, .h = g.line_h };
     qa.mark(lr, "edited:{d}", .{m.msg.id});
     d.text(dl, g.fam.get(.regular), 11, ex, ey + (g.line_h - 13) / 2, col, lbl);
+    if (versoes) |e| {
+        edicoes.mark(ctx, dl, m, e, lr);
+        return lr;
+    }
     if (m.original) |o| if (ctx.hovering(lr)) {
         var buf: [200]u8 = undefined;
         const n = d.utf8Prefix(o, 120).len;

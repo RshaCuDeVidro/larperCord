@@ -12,7 +12,7 @@ pub const Settings = @import("settings_state.zig").Settings;
 /// pastas de "Adicionar à pasta…" (id = o servidor; ui/pastas.zig).
 /// `home`: o botão das mensagens diretas, no começo da barra de servidores.
 /// `attach`: o "+" da caixa de texto (arquivo ou enquete; `id` é a conversa).
-pub const MenuKind = enum { message, user, channel, guild, status, voice_move, thread_delete, guild_leave, plugin_choices, notif, block_confirm, group_leave, pet, tabs, folder, folder_pick, home, attach, category };
+pub const MenuKind = enum { message, user, channel, guild, status, voice_move, thread_delete, guild_leave, plugin_choices, notif, block_confirm, group_leave, pet, tabs, folder, folder_pick, home, attach, category, autodestruir };
 
 /// Os diálogos das configurações do servidor (ui/servidor_dialogos.zig).
 pub const ServidorDialogo = enum(u8) { criar_canal, criar_categoria, apagar_canal, apagar_cargo, criar_servidor };
@@ -96,6 +96,10 @@ pub const Popup = union(enum) {
     /// Criar canal ou categoria (`id`: o servidor, ou a categoria onde o canal entra),
     /// excluir canal ou cargo, criar servidor (ui/servidor_dialogos.zig).
     servidor: struct { kind: ServidorDialogo, id: Id },
+    /// As versões guardadas de uma mensagem editada, com o que mudou (ui/edicoes.zig).
+    edicoes: struct { message: Id, x: f32, y: f32 },
+    /// Quanto cada um falou na call em que estamos (ui/tempo_fala.zig).
+    tempo_fala: struct { x: f32, y: f32 },
 };
 
 /// Seleção de texto entre mensagens: âncora e cabeça (mensagem + byte).
@@ -312,6 +316,13 @@ pub const State = struct {
     saved: @import("../core/saved.zig").List = .{},
     /// Lembretes da conta (ui/lembretes.zig lê e grava o arquivo).
     lembretes: @import("../core/lembretes.zig").List = .{},
+    /// Mensagens nossas marcadas para se apagar (ui/autodestruir.zig lê e grava o arquivo).
+    autodestruir: @import("../core/autodestruir.zig").Lista = .{},
+    /// Tempo de fala da call em que estamos (app_tempo_fala.zig), e o da última que
+    /// acabou, para o resumo (`tempo_fala_resumo`: o cartão está na tela).
+    tempo_fala: @import("../core/tempo_fala.zig").Contagem = .{},
+    tempo_fala_ultimo: @import("../core/tempo_fala.zig").Contagem = .{},
+    tempo_fala_resumo: bool = false,
     /// Buffers reaproveitados a cada quadro pela lista de mensagens.
     offsets: std.ArrayList(f32) = .empty,
     groups: std.ArrayList(u8) = .empty,

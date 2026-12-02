@@ -18,6 +18,8 @@ Everything here works in demo mode, except where it needs the real network. For 
 - **History** loads as you scroll up, without jumping the screen, on a virtualized list.
 - **System messages**: joins, calls, pins, boosts.
 - **Message log** (optional): deleted messages stay on screen, marked, and edits keep the original. Local only.
+- **Messages that delete themselves**: **Delete After…** in your own message's menu (5 min, 1 h, 8 h, 24 h or 7 days), or **Delete after** in the send options for the next message. An hourglass with the time left shows on the message, and **Cancel Self-Destruct** is in the same menu. The app deletes it on time with the window open, minimized or in the tray; if it was closed at that moment, it deletes as soon as it's connected again. One that's already gone is dropped quietly (the debug log says so). The list is kept per account, on this computer only.
+- **What changed in an edit**: when someone edits a message the app had already seen, hover "(edited)" to see the last edit word by word, removed words struck through in red and added ones underlined in green, and click it for every version kept (the last 3, in memory only). A message the app never saw before the edit just says "(edited)", as before.
 
 ## Threads and forums
 
@@ -155,6 +157,8 @@ With the Manage Server permission, right-click the server to edit its name, desc
 
 **Create Channel…** and **Create Category…** are in the server menu, and **Create Channel…** in a category's right-click menu. Right-click a channel → **Edit Channel…** for its name, topic, slowmode, age restriction, bitrate and user limit, and the Permissions tab for allow, inherit or deny per role or member. **Delete Channel…** asks first. The "+" at the end of the server bar creates a server of your own or joins one with an invite. Any member can rename a group DM and change its icon. Deleting a thread asks for confirmation and needs Manage Threads. A server's banner appears at the top of the channel list and on invite cards.
 
+**Explain Permissions…**, in a member's right-click menu inside a server and in a channel's Permissions tab, answers "why can't they see #channel?": pick the member and the channel and it shows Discord's math step by step, from @everyone and each role, the owner and Administrator, whether the channel follows its category, the @everyone overwrite, the role overwrites together and the member's own, to the implicit rules (no View Channel, no Send Messages, a voice channel without Connect, a timeout). It ends with yes or no for the permissions that matter in that kind of channel and the step that decided each one. It only reads what the app already has.
+
 **Moderation**: kick, ban, time out, and server mute or deafen from a person's menu, or the ⋯ on their profile card, only when your role allows it. Kick, ban and timeout ask first and take a reason for the audit log, and timed-out members show a small clock. **Bans** in the server menu lists and unbans people.
 
 Hovering a server in the bar shows a card with its owner, when it was created, how many members and how many online (when the app knows), the day you joined and its boost level. **Hide Muted Channels** in the server menu takes muted channels and categories out of the list, like the official client, except a channel with unread mentions, the open one and your call; it's saved per server on this computer. The member list starts with how many are online and how many members there are.
@@ -164,6 +168,8 @@ If a server asks you to accept its rules, the message box says so and opens them
 ## Calls
 
 Real voice with end-to-end encryption, in server voice channels and in DM and group calls. Clicking a voice channel opens the **call screen**, one tile per person in the theme's style. The **mixer** has a volume for each person, plus **Remove noise** and **Even out volume** per person, off by default. Voice channels show how long their call has been going. There's also a device picker, push-to-talk and filters. See [Voice calls](page:voice).
+
+**Talk time**: while you're in a call, the app counts how long each person talks, you included, from the green speaking ring. When you leave, a card shows "Call 47 min" and everyone sorted with bars; during the call, the bars button on the call bar shows the same, live. It stays in memory and is never sent anywhere (Settings → Voice → Talk time).
 
 ![The call screen](shot:f-call)
 

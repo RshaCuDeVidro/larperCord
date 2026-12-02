@@ -382,7 +382,9 @@ pub const Command = union(enum) {
     leave_guild: Id,
     /// `text`: cópia do conteúdo, só para a demonstração (o Discord já tem a original).
     forward_message: struct { from: Id, id: Id, to: Id, nonce: u64, text: []const u8 },
-    delete_message: struct { channel: Id, id: Id },
+    /// `quiet`: a exclusão da mensagem que se apaga sozinha (app_autodestruir.zig): se
+    /// falhar (já apagada, sem permissão), só uma linha no registro de depuração.
+    delete_message: struct { channel: Id, id: Id, quiet: bool = false },
     delete_thread: Id,
     /// Editar servidor ou grupo: só o que mudou (null/keep = deixa como está).
     edit_place: EditPlace,
@@ -759,6 +761,8 @@ pub const Action = union(enum) {
     saved_note: struct { id: Id, text: []const u8 },
     /// Lembretes de mensagens: também só locais (app_lembretes.zig).
     lembrete: @import("lembretes.zig").Action,
+    /// Mensagens que se apagam sozinhas: marcar e cancelar (app_autodestruir.zig).
+    autodestruir: @import("autodestruir.zig").Action,
     /// "Cor do servidor": destaque enquanto o servidor está aberto; null limpa.
     set_guild_color: struct { guild: Id, rgb: ?u32 },
     /// Várias contas: troca (desconecta e entra na outra), volta à tela de

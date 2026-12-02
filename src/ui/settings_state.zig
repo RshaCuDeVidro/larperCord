@@ -165,6 +165,9 @@ pub const Settings = struct {
     /// A última mensagem de alguém no servidor, no perfil (ui/ultima_msg.zig, que pergunta
     /// à busca do Discord quando o perfil abre).
     profile_last_message: bool = true,
+    /// Quanto cada um falou na call (core/tempo_fala.zig): o resumo ao sair e o botão na
+    /// barra da call. Só na memória.
+    talk_time: bool = true,
 
     // Chat
     show_spoilers: bool = false,
@@ -191,6 +194,12 @@ pub const Settings = struct {
     /// "Ver o que tem dentro" nos .zip da conversa: só o fim do arquivo é baixado
     /// (core/zip.zig, net/zip_rede.zig).
     zip_peek: bool = true,
+    /// "Apagar depois de…" no menu da nossa mensagem e na caixa (core/autodestruir.zig).
+    /// Desligado, nada novo é marcado; as já marcadas continuam até a hora.
+    self_destruct: bool = true,
+    /// O "(editado)" mostra o que mudou, palavra por palavra, nas edições que o app viu
+    /// (core/diff_palavras.zig). Desligado, nada é guardado.
+    edit_diff: bool = true,
     /// O botão do microfone na caixa de texto (e o atalho dele): grava um áudio e
     /// manda como um anexo .ogg comum (ui/gravar_audio.zig).
     record_audio: bool = true,

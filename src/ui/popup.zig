@@ -184,6 +184,8 @@ fn popupKey(p: state.Popup) u64 {
         .poll_create => |t| 41 +% t.channel *% 31,
         .follow_channel => |t| 42 +% t.channel *% 31,
         .servidor => |t| 61 +% t.id *% 31 +% @as(u64, @intFromEnum(t.kind)) *% 7,
+        .edicoes => |t| 73 +% t.message *% 31,
+        .tempo_fala => 79,
     };
 }
 
@@ -288,6 +290,8 @@ pub fn draw(ctx: *d.Ctx) void {
         .poll_create => |t| @import("poll_form.zig").draw(ctx, t.channel),
         .follow_channel => |t| @import("seguir_canal.zig").draw(ctx, t.channel),
         .servidor => |t| @import("servidor_dialogos.zig").draw(ctx, t.kind, t.id),
+        .edicoes => |t| @import("edicoes.zig").drawPopup(ctx, t.message, t.x, t.y),
+        .tempo_fala => |t| @import("tempo_fala.zig").drawPopup(ctx, t.x, t.y),
         .none => {},
     }
     defer n_tracked = 0;
@@ -505,6 +509,8 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
             if (dev) add(&items, &n, .{ .label = "Copiar ID da mensagem", .en = "Copy Message ID", .id = 8 });
             // Dos outros também, para quem pode gerenciar mensagens no servidor.
             const mod = found.m.msg.id != 0 and ctx.store.can(found.cs.info.guild, types.perm.manage_messages);
+            // Apagar sozinha depois de um tempo (ui/autodestruir.zig).
+            n += @import("autodestruir.zig").messageItems(ctx, id, own, items[n..]);
             if (own or mod) add(&items, &n, .{ .label = "Excluir mensagem", .en = "Delete Message", .id = 9, .danger = true, .sep = true });
         },
         .user => {
@@ -535,6 +541,8 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
                 if (voiceTargets(ctx, id, &tb).len > 0) add(&items, &n, .{ .label = "Mover para…", .en = "Move To…", .id = 28, .sep = true });
                 add(&items, &n, .{ .label = "Desconectar da call", .en = "Disconnect", .id = 29, .danger = true, .sep = voiceTargets(ctx, id, &tb).len == 0 });
             }
+            // Num servidor: por que ela vê (ou não) um canal (ui/permissoes_ver.zig).
+            if (@import("permissoes_ver.zig").disponivel(ctx, ctx.st.guild, id)) add(&items, &n, .{ .label = "Explicar permissões…", .en = "Explain Permissions…", .id = @import("permissoes_ver.zig").id_menu, .sep = true });
             // Moderação: só o que dá para fazer com essa pessoa (ui/moderacao.zig).
             var mb: [5]@import("moderacao.zig").Entrada = undefined;
             for (@import("moderacao.zig").entradas(ctx, id, &mb), 0..) |e, i| add(&items, &n, .{ .label = e.label, .en = e.en, .id = e.id, .danger = e.danger, .sep = i == 0 });
@@ -632,6 +640,11 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
             add(&items, &n, .{ .label = "Ver perfil", .en = "View Profile", .id = 84, .sep = true });
         },
         .pet => for (@import("mascote_pet.zig").menu_items, 1..) |it, i| add(&items, &n, .{ .label = it.pt, .en = it.en, .id = @intCast(i) }),
+        // "Apagar depois de…": os prazos.
+        .autodestruir => {
+            n += @import("autodestruir.zig").subItems(items[n..]);
+            if (n == 0) return close(ctx);
+        },
         .folder => {
             n += pastas_ui.folderItems(ctx, id, items[n..]);
             if (n == 0) return close(ctx);
@@ -877,6 +890,14 @@ fn choose(ctx: *d.Ctx, kind: state.MenuKind, id: Id, item: u8, r: d.Rect) void {
     close(ctx);
     if (kind == .pet) return @import("mascote_pet.zig").menuChoose(ctx, item);
     if (kind == .tabs) return @import("conjuntos.zig").menuChoose(ctx, item, id);
+    if (kind == .autodestruir) {
+        _ = @import("autodestruir.zig").choose(ctx, id, item, true, r);
+        return;
+    }
+    // 232 e 233, depois dos 200…231 dos plugins: a mensagem que se apaga sozinha.
+    if (kind == .message and @import("autodestruir.zig").choose(ctx, id, item, false, r)) return;
+    // 234: por que alguém vê (ou não) um canal.
+    if (kind == .user and item == @import("permissoes_ver.zig").id_menu) return @import("permissoes_ver.zig").abrirMembro(ctx, ctx.st.guild, id);
     if (kind == .plugin_choices) {
         const host = @import("../plugins/host.zig");
         const hit = host.menuEntry(host.appOf(), choice_kind, choice_index) orelse return;

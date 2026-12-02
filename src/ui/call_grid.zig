@@ -27,6 +27,7 @@ const forum = @import("forum.zig");
 const invites = @import("invites.zig");
 const mascote = @import("mascote.zig");
 const voice_timer = @import("voice_timer.zig");
+const tempo_fala = @import("tempo_fala.zig");
 const theme_mod = @import("../theme/theme.zig");
 const voz = @import("../core/voz.zig");
 const vt = @import("../core/voice_timer.zig");
@@ -494,6 +495,12 @@ fn buttons(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, r: d.Rect, tty: bool,
         const mix = textButton(ctx, dl, font, fs, x, y, h, i18n.tr("[mixer]", "[mixer]"), "grid-mixer", ctx.col(.muted), 8960);
         if (mix.clicked) openMixer(ctx, r);
         x += mix.w + 8;
+        // Quanto cada um falou (ui/tempo_fala.zig).
+        if (tempo_fala.available(ctx)) {
+            const tf = textButton(ctx, dl, font, fs, x, y, h, i18n.tr("[falas]", "[talk]"), "grid-talk", ctx.col(.muted), 8964);
+            if (tf.clicked) tempo_fala.open(ctx, .{ .x = x, .y = y, .w = tf.w, .h = h });
+            x += tf.w + 8;
+        }
         // A call numa janela flutuante (na própria janela flutuante, não).
         if (!ctx.pip) if (ctx.st.voice) |vch| {
             const fl = textButton(ctx, dl, font, fs, x, y, h, i18n.tr("[flutuar]", "[pop out]"), "pip-call", ctx.col(.muted), 8962);
@@ -517,7 +524,10 @@ fn buttons(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, r: d.Rect, tty: bool,
     // "Call em janela flutuante": na janela principal, com a gente numa call.
     const pip_ch: ?Id = if (ctx.pip) null else ctx.st.voice;
     const pip_w: f32 = if (pip_ch != null) b + gap else 0;
-    const total = timer_w + dev_w * 2 + b + leave_w + gap * 3 + pip_w;
+    // Tempo de fala (ui/tempo_fala.zig): o botão das barrinhas, ao lado do mixer.
+    const talk = tempo_fala.available(ctx);
+    const talk_w: f32 = if (talk) b + gap else 0;
+    const total = timer_w + dev_w * 2 + b + leave_w + gap * 3 + pip_w + talk_w;
     const bar: d.Rect = .{ .x = @round(r.x + (r.w - total) / 2 - inset), .y = @round(r.y + (r.h - b) / 2 - inset), .w = total + inset * 2, .h = b + inset * 2 };
     const bar_r = std.math.clamp(ctx.th.radius * 2, 4, bar.h / 2);
     d.rect(dl, bar, ctx.col(.bg).mix(ctx.col(.elevated), 0.45), bar_r);
@@ -558,6 +568,17 @@ fn buttons(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, r: d.Rect, tty: bool,
         }
         d.tip(ctx, mr, i18n.tr("Mixer da call", "Call mixer"), mh.hovered);
         if (mh.clicked) openMixer(ctx, r);
+        x += b + gap;
+    }
+    if (talk) {
+        const tr: d.Rect = .{ .x = x, .y = y, .w = b, .h = b };
+        const th = d.hit(ctx, 8963, tr);
+        qa.mark(tr, "grid-talk", .{});
+        const k = anim.to(anim.id("grid-talk", 0), if (th.hovered) 1 else 0, 24);
+        d.rect(dl, tr, ctx.col(.elevated).mix(ctx.col(.hover), k), btn_r);
+        tempo_fala.icon(dl, tr.x + b / 2, tr.y + b / 2, ctx.col(.muted).mix(ctx.col(.text), k));
+        d.tip(ctx, tr, i18n.tr("Tempo de fala", "Talk time"), th.hovered);
+        if (th.clicked) tempo_fala.open(ctx, tr);
         x += b + gap;
     }
     if (pip_ch) |vch| {

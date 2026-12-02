@@ -18,6 +18,8 @@ Tudo aqui funciona no modo demonstração, exceto onde precisa da rede de verdad
 - **Histórico** carregado conforme você rola para cima, sem a tela pular, numa lista virtualizada.
 - **Mensagens de sistema**: entradas, calls, fixadas, boosts.
 - **Registro de mensagens** (opcional): as mensagens apagadas continuam na tela, marcadas, e as edições guardam o original. Só local.
+- **Mensagens que se apagam sozinhas**: **Apagar depois de…** no menu da sua mensagem (5 min, 1 h, 8 h, 24 h ou 7 dias), ou **Apagar depois de** nas opções de envio, para a próxima mensagem. Uma ampulheta com o tempo que falta aparece na mensagem, e **Cancelar autodestruição** fica no mesmo menu. O app apaga na hora com a janela aberta, minimizada ou na bandeja; se estava fechado nessa hora, apaga assim que conectar de novo. A que já sumiu sai calada (o registro de depuração diz). A lista fica por conta, só neste computador.
+- **O que mudou na edição**: quando alguém edita uma mensagem que o app já tinha visto, o mouse em cima do "(editado)" mostra a última edição palavra por palavra, o que saiu riscado em vermelho e o que entrou sublinhado em verde, e um clique mostra todas as versões guardadas (as 3 últimas, só na memória). Mensagem que o app não viu antes da edição só diz "(editado)", como antes.
 
 ## Threads e fóruns
 
@@ -155,6 +157,8 @@ Com a permissão de gerenciar o servidor, clique com o botão direito nele para 
 
 **Criar canal…** e **Criar categoria…** ficam no menu do servidor, e **Criar canal…** no botão direito de uma categoria. Botão direito num canal → **Editar canal…** para nome, tópico, modo lento, restrição de idade, taxa de bits e limite de pessoas, e a aba Permissões para permitir, herdar ou negar por cargo ou pessoa. **Excluir canal…** pergunta antes. O "+" no fim da barra de servidores cria um servidor seu ou entra num com convite. Qualquer membro pode renomear um grupo de DM e trocar o ícone. Excluir uma thread pede confirmação e exige a permissão de gerenciar threads. O banner do servidor aparece no topo da lista de canais e nos cartões de convite.
 
+**Explicar permissões…**, no menu de um membro (botão direito, dentro de um servidor) e na aba Permissões de um canal, responde "por que fulano não vê o #canal?": escolha a pessoa e o canal e ele mostra a conta do Discord passo a passo, do @everyone e de cada cargo, do dono e do Administrador, de o canal seguir a categoria ou não, da exceção do @everyone, das dos cargos juntas e da própria pessoa, até as regras implícitas (sem Ver canal, sem Enviar mensagens, canal de voz sem Conectar, castigo). No fim, sim ou não para as permissões que importam naquele tipo de canal e o passo que decidiu cada uma. Só lê o que o app já tem.
+
 **Moderação**: expulsar, banir, castigar, e silenciar ou ensurdecer no servidor pelo menu da pessoa, ou pelo ⋯ do cartão de perfil, só quando o seu cargo permite. Expulsar, banir e castigar pedem confirmação e aceitam um motivo para o registro de auditoria, e quem está de castigo aparece com um reloginho. **Banimentos**, no menu do servidor, lista quem está banido e revoga.
 
 O mouse em cima de um servidor na barra mostra um cartão com o dono, quando ele foi criado, quantos membros e quantos online (quando o app sabe), o dia em que você entrou e o nível de impulso. **Esconder canais silenciados**, no menu do servidor, tira da lista os canais e categorias silenciados, como no app oficial, menos um canal com menção não lida, o aberto e a sua call; fica guardado por servidor neste computador. A lista de membros começa com quantos estão online e quantos membros são.
@@ -164,6 +168,8 @@ Se um servidor pede para aceitar as regras, a caixa de mensagem avisa e abre as 
 ## Calls
 
 Voz de verdade com criptografia de ponta a ponta, nos canais de voz dos servidores e nas calls em DM e grupo. Clicar num canal de voz abre a **tela da call**, com um quadro por pessoa no estilo do tema. O **mixer** tem um volume para cada pessoa, e mais **Tirar ruído** e **Igualar volume** por pessoa, desligados de começo. Os canais de voz mostram há quanto tempo a call está rolando. Também tem seletor de dispositivo, aperte para falar e filtros. Veja [Chamadas de voz](page:voice).
+
+**Tempo de fala**: numa call, o app conta quanto cada um fala, você também, pelo anel verde de quem fala. Ao sair, um cartão mostra "Call de 47 min" e todo mundo em ordem, com barras; durante a call, o botão das barrinhas na barra da call mostra o mesmo, ao vivo. Fica só na memória e não vai para lugar nenhum (Configurações → Voz → Tempo de fala).
 
 ![A tela da call](shot:f-call)
 

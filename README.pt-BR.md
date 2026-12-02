@@ -101,6 +101,17 @@ O cliente oficial é um navegador inteiro disfarçado de app. No mesmo PC:
   citação e link); um **@** na barra da mensagem que menciona o autor; o visualizador de imagens passa pelas
   imagens da conversa e procura uma na web; e **Ver conteúdo** lista um .zip e baixa um arquivo dele sem o zip
   inteiro. Configurações → **Recursos** lista todos os recursos opcionais com o interruptor de cada um.
+- **Mensagens que se apagam sozinhas**: **Apagar depois de…** na sua mensagem (de 5 minutos a 7 dias), ou
+  nas opções de envio para a próxima. Uma ampulheta mostra o tempo que falta, e o app apaga na hora, mesmo da
+  bandeja, ou assim que conectar de novo se estava fechado. A lista fica no seu computador.
+- **O que mudou na edição**: numa mensagem que o app viu antes de ser editada, o "(editado)" mostra as
+  mudanças palavra por palavra (o que saiu em vermelho, o que entrou em verde), com as 3 últimas versões na
+  memória.
+- **Tempo de fala nas calls**: quanto cada um falou, com barras, ao sair da call e pela barra da call
+  enquanto você está nela. Só na memória, nunca vai para lugar nenhum.
+- **Explicar permissões…**: pelo menu de um membro ou pela aba Permissões de um canal, a conta de
+  permissões do Discord passo a passo para aquela pessoa e aquele canal, terminando com sim ou não e o
+  passo que decidiu cada uma.
 - **Abas de canal**, paleta de comandos com busca aproximada (`Ctrl+K` / `Ctrl+Shift+P`: canais, DMs,
   servidores, temas, status, marcar como lido e as opções liga/desliga), atalhos de teclado e
   navegação estilo vim opcional (`j`/`k`, `gg`/`G`, `J`/`K` troca de canal, `/` busca).
