@@ -700,6 +700,8 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
                 if (vg.banner != null) add(&items, &n, .{ .label = "Ver banner", .en = "View Banner", .id = 66 });
             }
             n += conta_menu.guildItems(ctx, id, items[n..]);
+            // "Permitir mensagens diretas" dos membros deste servidor (a privacidade da conta).
+            n += @import("settings_privacidade_discord.zig").guildItems(ctx, id, items[n..]);
             // Só neste computador, como no app oficial (core/locais.zig).
             add(&items, &n, locais_menu.guildItem(ctx, id));
             n += pastas_ui.guildItems(ctx, id, items[n..]);
@@ -899,6 +901,8 @@ fn choose(ctx: *d.Ctx, kind: state.MenuKind, id: Id, item: u8, r: d.Rect) void {
     close(ctx);
     // 235…247 no menu de canal e de servidor: configurações do servidor (mover canal,
     // explorar canais), antes dos plugins (200 + i).
+    // 237 no menu do servidor: as DMs dos membros (ui/settings_privacidade_discord.zig).
+    if (kind == .guild and item == @import("settings_privacidade_discord.zig").id_dms) return @import("settings_privacidade_discord.zig").escolheu(ctx, id);
     if ((kind == .channel or kind == .guild) and item >= 235 and item <= 247) return @import("servidor.zig").escolheuMais(ctx, id, item);
     if (kind == .pet) return @import("mascote_pet.zig").menuChoose(ctx, item);
     if (kind == .tabs) return @import("conjuntos.zig").menuChoose(ctx, item, id);

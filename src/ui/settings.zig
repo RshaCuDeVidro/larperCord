@@ -46,6 +46,10 @@ pub const sections = [_]Section{
     .{ .title = "CONFIGURAÇÕES DE USUÁRIO", .title_en = "USER SETTINGS", .items = &.{
         .{ .page = .conta, .label = "Minha conta", .label_en = "My Account" },
         .{ .page = .privacidade, .label = "Privacidade", .label_en = "Privacy" },
+        .{ .page = .privacidade_discord, .label = "Privacidade e segurança", .label_en = "Privacy & Safety" },
+        .{ .page = .apps, .label = "Apps autorizados", .label_en = "Authorized Apps" },
+        .{ .page = .dispositivos, .label = "Dispositivos", .label_en = "Devices" },
+        .{ .page = .conexoes, .label = "Conexões", .label_en = "Connections" },
         .{ .page = .filtros, .label = "Alertas e filtros", .label_en = "Alerts & Filters" },
     } },
     .{ .title = "CONFIGURAÇÕES DO APLICATIVO", .title_en = "APP SETTINGS", .items = &.{
@@ -1362,6 +1366,10 @@ fn page(p: *Page, previews: []const Preview) void {
         .filtros => @import("settings_filtros.zig").page(ctx, p.dl, p.x, &p.y, p.w),
         .voz => @import("settings_voz.zig").draw(p),
         .conta => account(p),
+        .privacidade_discord => @import("settings_privacidade_discord.zig").page(p),
+        .apps => @import("settings_apps.zig").page(p),
+        .dispositivos => @import("settings_dispositivos.zig").page(p),
+        .conexoes => @import("settings_conexoes.zig").page(p),
         .desempenho => performance(p),
         .lsp => @import("settings_lsp.zig").draw(p),
         .plugins => @import("plugins_page.zig").draw(p),
