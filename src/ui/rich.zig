@@ -5,6 +5,8 @@ const std = @import("std");
 const c = @import("c");
 const md = @import("../core/markdown.zig");
 const Store = @import("../core/store.zig").Store;
+const Role = @import("../core/types.zig").Role;
+const cargo_icone = @import("cargo_icone.zig");
 const d = @import("draw.zig");
 const i18n = @import("i18n.zig");
 const horario = @import("horario.zig");
@@ -201,6 +203,13 @@ fn fontFor(o: Opts, sp: *const md.Span) *c.ImFont {
     return o.family.get(.regular);
 }
 
+/// O cargo de uma menção, se ele tem ícone (imagem ou emoji).
+fn roleIcon(store: *const Store, sp: *const md.Span) ?Role {
+    if (sp.mention != .role) return null;
+    const r = store.roles.get(sp.mention.role) orelse return null;
+    return if (r.icon != null or r.emoji != null) r else null;
+}
+
 pub fn label(store: *const Store, guild: u64, sp: *const md.Span, buf: []u8) []const u8 {
     if (sp.flags.bullet) return "•";
     if (sp.emoji != 0) return std.fmt.bufPrint(buf, ":{s}:", .{sp.emojiName()}) catch sp.text;
@@ -372,6 +381,8 @@ pub fn layout(dl: ?*c.ImDrawList, store: *const Store, th_col: anytype, spans: [
             // Linha do bloco de código ocupa a largura toda (cortada se passar). O número da
             // lista numerada ocupa o lugar do "•": o texto dos dois tipos de item começa junto.
             var w = if (sp.flags.block) wrap else if (as_image) o.emoji_box + 2 else if (sp.flags.number) d.width(font, size, "•") else wordWidth(font, size, s, wrap) + pad * 2;
+            // Menção de cargo com ícone: o lugar dele entre o "@" e o nome.
+            if (roleIcon(store, sp) != null) w += size + 3;
             if (word.breaks > 0 and !(x == 0 and y == 0 and line_start)) {
                 // Uma linha nova por \n (linhas em branco contam, até 3).
                 x = 0;
@@ -693,7 +704,17 @@ fn drawWord(dl: *c.ImDrawList, th: anytype, sp: *const md.Span, font: *c.ImFont,
     }
     if (sp.mention != .none) {
         d.rect(dl, r, if (o.on_accent) d.Rgba.white.alpha(0.22) else th.c(.mention).alpha(0.22), 4);
-        d.text(dl, font, size, x + pad, ty, if (o.on_accent) o.color else th.c(.mention).mix(th.c(.text), 0.45), s);
+        const ink = if (o.on_accent) o.color else th.c(.mention).mix(th.c(.text), 0.45);
+        // O ícone do cargo depois do "@" (ui/cargo_icone.zig), no lugar que o layout guardou.
+        if (frame_ctx) |fc| if (roleIcon(fc.store, sp)) |ro| if (s.len > 1) {
+            const at_w = d.width(font, size, "@");
+            d.text(dl, font, size, x + pad, ty, ink, "@");
+            _ = cargo_icone.desenhar(fc, dl, ro, x + pad + at_w - 3, y + lh / 2, size, ink.a);
+            d.text(dl, font, size, x + pad + at_w + size + 3, ty, ink, s[1..]);
+            if (o.ctx) |ctx| mentionClick(ctx, sp, r, mouse, o.guild);
+            return;
+        };
+        d.text(dl, font, size, x + pad, ty, ink, s);
         if (sp.mention == .user and s.len > 1) qa.mark(r, "nome:mention:{d}:{s}", .{ sp.mention.user, d.utf8Prefix(s[1..], 20) });
         if (o.ctx) |ctx| mentionClick(ctx, sp, r, mouse, o.guild);
         return;

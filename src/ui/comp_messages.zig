@@ -44,6 +44,7 @@ const inbox_ui = @import("inbox.zig");
 const plugins = @import("../plugins/engine.zig");
 const compose_opts = @import("compose_opts.zig");
 const reactors = @import("reactors.zig");
+const cargo_icone = @import("cargo_icone.zig");
 const destaque = @import("destaque.zig");
 const filtros = @import("../core/filtros.zig");
 const call_grid = @import("call_grid.zig");
@@ -1631,7 +1632,9 @@ fn drawMessage(ctx: *d.Ctx, dl: *c.ImDrawList, g: Geo, m: *StoredMessage, flags:
                 w.markName(nr, "msg", m.msg.author, name);
                 parts.mark(nr, .message_author, pst);
                 if (ctx.hovering(nr)) d.line(dl, tx, nr.bottom() - 2, tx + nw, nr.bottom() - 2, ncol, 1);
-                const tag_w = w.botTag(ctx, dl, tx + nw, y + g.line_h / 2, u, false, alpha);
+                // O ícone do cargo (ui/cargo_icone.zig) e a etiqueta de bot depois do nome.
+                const ic_w = cargo_icone.deMembroDesenhar(ctx, dl, gid, m.msg.author, tx + nw, y + g.line_h / 2, @round(g.size * 1.1), alpha);
+                const tag_w = ic_w + w.botTag(ctx, dl, tx + nw + ic_w, y + g.line_h / 2, u, false, alpha);
                 const stp = w.stamp(&buf, m.msg.timestamp, @divTrunc(ctx.now_ms, 1000));
                 d.text(dl, fam.get(.medium), 12, tx + nw + tag_w + 8, y + (g.line_h - 12 * 1.2) / 2 + 1, faint, stp);
                 const sr: d.Rect = .{ .x = tx + nw + tag_w + 8, .y = y, .w = d.width(fam.get(.medium), 12, stp), .h = g.line_h };
@@ -1776,7 +1779,8 @@ fn drawMessage(ctx: *d.Ctx, dl: *c.ImDrawList, g: Geo, m: *StoredMessage, flags:
                     d.text(dl, nf, 13, r.x + left_pad + 6, y, parts.colorOr(ctx, al.color, role_col), name);
                     w.markName(.{ .x = r.x + left_pad + 6, .y = y, .w = nw, .h = 16 }, "msg", m.msg.author, name);
                     parts.mark(.{ .x = r.x + left_pad + 6, .y = y, .w = nw, .h = 16 }, .message_author, pst);
-                    _ = w.botTag(ctx, dl, r.x + left_pad + 6 + nw, y + 8, u, false, 1);
+                    const ic_w = cargo_icone.deMembroDesenhar(ctx, dl, gid, m.msg.author, r.x + left_pad + 6 + nw, y + 8, 14, 1);
+                    _ = w.botTag(ctx, dl, r.x + left_pad + 6 + nw + ic_w, y + 8, u, false, 1);
                     y += 18;
                 }
             } else y += 3;

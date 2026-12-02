@@ -420,6 +420,29 @@ pub const CanalInfo = struct {
 pub const max_nome_cargo = 100;
 pub const max_cargos = 250;
 
+/// O ícone de um cargo (recurso ROLE_ICONS): tirar, um emoji ou uma imagem (o caminho
+/// do arquivo; a rede lê e manda como `data:` URI). Textos com o c_allocator.
+pub const Icone = union(enum) {
+    tirar,
+    emoji: []const u8,
+    imagem: [:0]const u8,
+};
+
+/// A imagem de um ícone de cargo: até 256 KB, como a de um emoji.
+pub const max_icone_bytes: u64 = 256 * 1024;
+
+/// Um emoji (não um texto): sem letras, números nem espaços do ASCII, até 32 bytes. O
+/// Discord confere o resto ("Invalid emoji").
+pub fn emojiValido(s_in: []const u8) bool {
+    const s = std.mem.trim(u8, s_in, " \t\r\n");
+    if (s.len == 0 or s.len > 32) return false;
+    // Um dígito ou # só vale como tecla (1️⃣, #️⃣): com o seletor de variação depois.
+    if (s[0] < 0x80 and !((std.ascii.isDigit(s[0]) or s[0] == '#' or s[0] == '*') and s.len > 1 and s[1] >= 0x80)) return false;
+    for (s[1..]) |ch| if (std.ascii.isAlphanumeric(ch) or ch == ' ') return false;
+    _ = std.unicode.utf8CountCodepoints(s) catch return false;
+    return true;
+}
+
 /// O que muda num cargo (null = fica). O nome alocado com o c_allocator.
 pub const CargoEdicao = struct {
     nome: ?[]const u8 = null,
@@ -427,19 +450,31 @@ pub const CargoEdicao = struct {
     separado: ?bool = null,
     mencionavel: ?bool = null,
     permissoes: ?u64 = null,
+    icone: ?Icone = null,
 
     pub fn vazia(e: CargoEdicao) bool {
-        return e.nome == null and e.cor == null and e.separado == null and e.mencionavel == null and e.permissoes == null;
+        return e.nome == null and e.cor == null and e.separado == null and e.mencionavel == null and e.permissoes == null and e.icone == null;
     }
 
     pub fn deinit(e: CargoEdicao, gpa: std.mem.Allocator) void {
         if (e.nome) |t| gpa.free(t);
+        if (e.icone) |ic| switch (ic) {
+            .tirar => {},
+            .emoji => |t| gpa.free(t),
+            .imagem => |t| gpa.free(t),
+        };
     }
 };
 
 /// Corpo do POST (cargo novo) e do PATCH /guilds/{id}/roles/{cargo}: só o que veio.
-/// As permissões vão como texto (64 bits não cabem num número do JavaScript).
+/// As permissões vão como texto (64 bits não cabem num número do JavaScript). Com uma
+/// imagem de ícone, quem monta é `corpoCargoCom` (a rede lê o arquivo).
 pub fn corpoCargo(gpa: std.mem.Allocator, e: CargoEdicao) ![]u8 {
+    return corpoCargoCom(gpa, e, null);
+}
+
+/// `imagem`: o `data:` URI do ícone novo (quando `e.icone` é `.imagem`).
+pub fn corpoCargoCom(gpa: std.mem.Allocator, e: CargoEdicao, imagem: ?[]const u8) ![]u8 {
     var out: std.ArrayList(u8) = .empty;
     errdefer out.deinit(gpa);
     try out.append(gpa, '{');
@@ -461,7 +496,25 @@ pub fn corpoCargo(gpa: std.mem.Allocator, e: CargoEdicao) ![]u8 {
         try out.print(gpa, "{s}\"mentionable\":{}", .{ if (first) "" else ",", v });
         first = false;
     }
-    if (e.permissoes) |v| try out.print(gpa, "{s}\"permissions\":\"{d}\"", .{ if (first) "" else ",", v });
+    if (e.permissoes) |v| {
+        try out.print(gpa, "{s}\"permissions\":\"{d}\"", .{ if (first) "" else ",", v });
+        first = false;
+    }
+    // Um ícone tira o outro: imagem e emoji não convivem.
+    if (e.icone) |ic| {
+        try out.appendSlice(gpa, if (first) "" else ",");
+        switch (ic) {
+            .tirar => try out.appendSlice(gpa, "\"icon\":null,\"unicode_emoji\":null"),
+            .emoji => |t| {
+                try out.appendSlice(gpa, "\"icon\":null,\"unicode_emoji\":");
+                try conta.writeString(&out, gpa, std.mem.trim(u8, t, " \t\r\n"));
+            },
+            .imagem => {
+                try out.appendSlice(gpa, "\"unicode_emoji\":null,\"icon\":");
+                if (imagem) |u| try conta.writeString(&out, gpa, u) else try out.appendSlice(gpa, "null");
+            },
+        }
+    }
     try out.append(gpa, '}');
     return out.toOwnedSlice(gpa);
 }
@@ -893,7 +946,8 @@ pub fn pedido(gpa: std.mem.Allocator, cmd: Cmd) !?Pedido {
         },
         .tirar_permissao => |x| .{ .metodo = "DELETE", .caminho = try P(gpa, "/channels/{d}/permissions/{d}", .{ x.channel, x.alvo }) },
         .criar_cargo => |x| .{ .metodo = "POST", .caminho = try P(gpa, "/guilds/{d}/roles", .{x.guild}), .corpo = try corpoCargo(gpa, x.e) },
-        .editar_cargo => |x| .{ .metodo = "PATCH", .caminho = try P(gpa, "/guilds/{d}/roles/{d}", .{ x.guild, x.role }), .corpo = try corpoCargo(gpa, x.e) },
+        // Com imagem de ícone, a rede lê o arquivo e monta à parte.
+        .editar_cargo => |x| if (x.e.icone != null and x.e.icone.? == .imagem) null else .{ .metodo = "PATCH", .caminho = try P(gpa, "/guilds/{d}/roles/{d}", .{ x.guild, x.role }), .corpo = try corpoCargo(gpa, x.e) },
         .apagar_cargo => |x| .{ .metodo = "DELETE", .caminho = try P(gpa, "/guilds/{d}/roles/{d}", .{ x.guild, x.role }) },
         .posicoes => |x| .{ .metodo = "PATCH", .caminho = try P(gpa, "/guilds/{d}/roles", .{x.guild}), .corpo = try corpoPosicoes(gpa, x.lista) },
         .revogar_convite => |x| .{ .metodo = "DELETE", .caminho = try P(gpa, "/invites/{s}", .{x.code.slice()}) },
@@ -1083,6 +1137,24 @@ test "servidor: corpos de canal" {
     defer a.free(e2);
     try testing.expectEqualStrings("{\"topic\":\"a\\nb\",\"bitrate\":8000,\"user_limit\":99}", e2);
     try testing.expect((CanalEdicao{}).vazia() and !(CanalEdicao{ .nsfw = false }).vazia());
+}
+
+test "servidor: ícone do cargo" {
+    const a = testing.allocator;
+    const e1 = try corpoCargo(a, .{ .icone = .{ .emoji = " 🔥 " } });
+    defer a.free(e1);
+    try testing.expectEqualStrings("{\"icon\":null,\"unicode_emoji\":\"🔥\"}", e1);
+    const e2 = try corpoCargo(a, .{ .nome = "vip", .icone = .tirar });
+    defer a.free(e2);
+    try testing.expectEqualStrings("{\"name\":\"vip\",\"icon\":null,\"unicode_emoji\":null}", e2);
+    const e3 = try corpoCargoCom(a, .{ .icone = .{ .imagem = "a.png" } }, "data:image/png;base64,AA==");
+    defer a.free(e3);
+    try testing.expectEqualStrings("{\"unicode_emoji\":null,\"icon\":\"data:image/png;base64,AA==\"}", e3);
+    // A imagem é da rede: o pedido comum não sai sem ela.
+    try testing.expect(try pedido(a, .{ .editar_cargo = .{ .req = 1, .guild = 5, .role = 9, .e = .{ .icone = .{ .imagem = "a.png" } } } }) == null);
+    try testing.expect(!(CargoEdicao{ .icone = .tirar }).vazia());
+    try testing.expect(emojiValido("🔥") and emojiValido("👍🏽") and emojiValido("1️⃣") and emojiValido(" 🇧🇷 "));
+    try testing.expect(!emojiValido("") and !emojiValido("abc") and !emojiValido("🔥 fogo") and !emojiValido("1") and !emojiValido(":fire:"));
 }
 
 test "servidor: corpos de cargo e de ordem" {

@@ -16,6 +16,7 @@ const moderacao = @import("moderacao.zig");
 const devices = @import("device_menu.zig");
 const parts = @import("parts.zig");
 const plataformas = @import("plataformas.zig");
+const cargo_icone = @import("cargo_icone.zig");
 const contadores = @import("contadores.zig");
 
 pub fn memberList(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect) void {
@@ -187,7 +188,9 @@ const Rows = struct {
         // De castigo: um reloginho no fim da linha (o nome encolhe para caber).
         const castigo = moderacao.castigoAte(ctx, rw.guild, uid);
         const plat_w = plataformas.width(ctx, u);
-        const name_room = rr.w - 56 - w.botTagSpace(ctx, u, false) - plat_w - (if (castigo != 0) moderacao.relogio_w else 0);
+        // O ícone do cargo mais alto que tem um (ui/cargo_icone.zig).
+        const ric = cargo_icone.deMembro(ctx, rw.guild, uid);
+        const name_room = rr.w - 56 - w.botTagSpace(ctx, u, false) - plat_w - cargo_icone.largura(ric, 16) - (if (castigo != 0) moderacao.relogio_w else 0);
         // Offline: só a foto fica apagada. O nome vai na cor fraca do tema, que
         // o tema já garante legível (4.5:1); a cor do cargo em 38% sumia no fundo.
         const off_col = ctx.col(.faint).mix(ctx.col(.muted), k);
@@ -195,13 +198,15 @@ const Rows = struct {
         if (u.activity != null and online) {
             const nw = d.textClipped(dl, nf, 15, rr.x + 48, rr.y + 3, parts.colorOr(ctx, nl.color, name_col), name, name_room);
             parts.mark(.{ .x = rr.x + 48, .y = rr.y + 2, .w = nw, .h = 20 }, .member_name, pst);
-            const tag = w.botTag(ctx, dl, rr.x + 48 + nw, rr.y + 12, u, false, alpha);
+            const icw = if (ric) |ro| cargo_icone.desenhar(ctx, dl, ro, rr.x + 48 + nw, rr.y + 12, 16, alpha) else 0;
+            const tag = icw + w.botTag(ctx, dl, rr.x + 48 + nw + icw, rr.y + 12, u, false, alpha);
             _ = plataformas.draw(ctx, dl, rr.x + 48 + nw + tag + 2, rr.y + 12, u, hb.hovered);
             _ = d.textClipped(dl, fam.get(.regular), 12, rr.x + 48, rr.y + 22, ctx.col(.muted), u.activity.?, rr.w - 56);
         } else {
             const nw = d.textClipped(dl, nf, 15, rr.x + 48, d.centerY(rr, 15), parts.colorOr(ctx, nl.color, if (online) name_col else off_col), name, name_room);
             parts.mark(.{ .x = rr.x + 48, .y = rr.y + 11, .w = nw, .h = 20 }, .member_name, pst);
-            const tag = w.botTag(ctx, dl, rr.x + 48 + nw, rr.y + rr.h / 2, u, false, alpha);
+            const icw = if (ric) |ro| cargo_icone.desenhar(ctx, dl, ro, rr.x + 48 + nw, rr.y + rr.h / 2, 16, alpha) else 0;
+            const tag = icw + w.botTag(ctx, dl, rr.x + 48 + nw + icw, rr.y + rr.h / 2, u, false, alpha);
             _ = plataformas.draw(ctx, dl, rr.x + 48 + nw + tag + 2, rr.y + rr.h / 2, u, hb.hovered);
         }
         if (castigo != 0) moderacao.relogio(ctx, dl, rr.right() - 16, rr.y + rr.h / 2, castigo, @max(alpha, 0.6));

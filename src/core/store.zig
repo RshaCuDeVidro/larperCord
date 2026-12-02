@@ -480,7 +480,7 @@ pub const Store = struct {
         while (tmi.next()) |tm| tm.deinit(s.gpa);
         s.thread_members.deinit(s.gpa);
         var ri = s.roles.valueIterator();
-        while (ri.next()) |r| ev_alloc.free(r.name);
+        while (ri.next()) |r| freeRole(r.*);
         s.roles.deinit(s.gpa);
         var mi = s.member_lists.valueIterator();
         while (mi.next()) |ml| ml.items.deinit(s.gpa);
@@ -635,6 +635,13 @@ pub const Store = struct {
         if (g.icon) |i| ev_alloc.free(i);
         if (g.banner) |b| ev_alloc.free(b);
         if (g.description.len > 0) ev_alloc.free(g.description);
+    }
+
+    /// O nome e o ícone de um cargo (alocados com o c_allocator).
+    pub fn freeRole(r: types.Role) void {
+        ev_alloc.free(r.name);
+        if (r.icon) |x| ev_alloc.free(x);
+        if (r.emoji) |x| ev_alloc.free(x);
     }
 
     fn freeChannelInfo(ch: *const types.Channel) void {
@@ -825,6 +832,7 @@ pub const Store = struct {
             if (g.member_count != 0) old.member_count = g.member_count;
             old.boost_tier = g.boost_tier;
             old.boosts = g.boosts;
+            old.role_icons = g.role_icons;
             return;
         }
         try s.guilds.append(s.gpa, g);
@@ -1072,7 +1080,7 @@ pub const Store = struct {
             defer gone.deinit(s.gpa);
             var ri = s.roles.iterator();
             while (ri.next()) |e| if (e.value_ptr.guild == id) gone.append(s.gpa, e.key_ptr.*) catch {};
-            for (gone.items) |rid| if (s.roles.fetchRemove(rid)) |kv| ev_alloc.free(kv.value.name);
+            for (gone.items) |rid| if (s.roles.fetchRemove(rid)) |kv| freeRole(kv.value);
             var keys: std.ArrayList([2]Id) = .empty;
             defer keys.deinit(s.gpa);
             var mi = s.members.keyIterator();
@@ -1813,7 +1821,7 @@ pub const Store = struct {
                 defer ev_alloc.free(rs.roles);
                 for (rs.roles) |r| {
                     const gop = try s.roles.getOrPut(s.gpa, r.id);
-                    if (gop.found_existing) ev_alloc.free(gop.value_ptr.name);
+                    if (gop.found_existing) freeRole(gop.value_ptr.*);
                     gop.value_ptr.* = r;
                 }
             },
@@ -1841,7 +1849,7 @@ pub const Store = struct {
                 s.me_rev +%= 1;
                 s.rev +%= 1;
             },
-            .role_delete => |rid| if (s.roles.fetchRemove(rid)) |kv| ev_alloc.free(kv.value.name),
+            .role_delete => |rid| if (s.roles.fetchRemove(rid)) |kv| freeRole(kv.value),
             .member_remove => |mr| {
                 if (mr.user == s.me) s.me_rev +%= 1;
                 _ = s.members.remove(.{ mr.guild, mr.user });

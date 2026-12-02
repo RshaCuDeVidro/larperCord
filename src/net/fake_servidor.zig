@@ -82,6 +82,13 @@ pub fn execute(g: anytype, cmd: servidor.Cmd) void {
             guarda("POST", "/guilds", x.nome);
             emit(g, .{ .feito = .{ .req = x.req, .ok = true, .status = 201, .id = servidor.idDemo(x.req) } });
         },
+        // O ícone em imagem (a conta de verdade lê o arquivo): como o Discord, aceita.
+        .editar_cargo => |x| if (x.e.icone != null and x.e.icone.? == .imagem) {
+            var pb: [96]u8 = undefined;
+            guarda("PATCH", std.fmt.bufPrint(&pb, "/guilds/{d}/roles/{d}", .{ x.guild, x.role }) catch "", x.e.icone.?.imagem);
+            anota(x.guild, 31, x.role, "");
+            emit(g, .{ .feito = .{ .req = x.req, .ok = true, .status = 200 } });
+        } else comum(g, cmd),
         else => comum(g, cmd),
     }
 }

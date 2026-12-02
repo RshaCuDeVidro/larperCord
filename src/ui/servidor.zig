@@ -306,6 +306,7 @@ pub fn delivered(st: *State, store: *Store, e: sv.Event, now_ms: i64) ?Id {
 pub fn takePicked(st: *State, now_ms: i64, path: [:0]const u8) bool {
     if (dialogos.takePicked(st, now_ms, path)) return true;
     if (listas.takePicked(st, now_ms, path)) return true;
+    if (cargos.takePicked(st, now_ms, path)) return true;
     return false;
 }
 

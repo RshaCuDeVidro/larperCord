@@ -82,6 +82,8 @@ fn apply(app: *App, e: @import("core/event.zig").Event) void {
 fn copiaCargo(r: types.Role) !types.Role {
     var n = r;
     n.name = try ca.dupe(u8, r.name);
+    n.icon = if (r.icon) |x| try ca.dupe(u8, x) else null;
+    n.emoji = if (r.emoji) |x| try ca.dupe(u8, x) else null;
     return n;
 }
 
@@ -185,8 +187,23 @@ fn demo(app: *App, cmd: servidor.Cmd) !void {
             apply(app, .{ .roles = .{ .guild = x.guild, .roles = try list.toOwnedSlice(ca) } });
         },
         .editar_cargo => |x| if (s.roles.get(x.role)) |r| {
-            var n = r;
-            n.name = try ca.dupe(u8, x.e.nome orelse r.name);
+            var n = try copiaCargo(r);
+            if (x.e.nome) |v| {
+                ca.free(n.name);
+                n.name = try ca.dupe(u8, v);
+            }
+            // O ícone: na demonstração, a imagem é o próprio arquivo (o cache lê `file://`).
+            if (x.e.icone) |ic| {
+                if (n.icon) |t| ca.free(t);
+                if (n.emoji) |t| ca.free(t);
+                n.icon = null;
+                n.emoji = null;
+                switch (ic) {
+                    .tirar => {},
+                    .emoji => |t| n.emoji = try ca.dupe(u8, std.mem.trim(u8, t, " \t\r\n")),
+                    .imagem => |path| n.icon = try std.fmt.allocPrint(ca, "file://{s}", .{path}),
+                }
+            }
             if (x.e.cor) |v| n.color = v;
             if (x.e.separado) |v| n.hoist = v;
             if (x.e.mencionavel) |v| n.mentionable = v;

@@ -122,6 +122,9 @@ pub fn events(snap: *const format.Snapshot, out: *std.ArrayList(Event), gpa: std
         for (snap.roles, roles) |r, *d| {
             d.* = r;
             d.name = try dupe(r.name);
+            // O ícone não vai para o disco (core/state_format.zig); da memória, é uma cópia.
+            d.icon = try dupeOpt(r.icon);
+            d.emoji = try dupeOpt(r.emoji);
         }
         try out.append(gpa, .{ .roles = .{ .guild = 0, .roles = roles } });
     }

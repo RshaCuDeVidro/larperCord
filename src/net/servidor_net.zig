@@ -157,12 +157,28 @@ pub fn execute(g: anytype, cmd: servidor.Cmd) void {
             defer resp.body.deinit(alloc);
             feito(g, x.req, &resp);
         },
-        else => {
-            const p = (servidor.pedido(alloc, cmd) catch return falhou(g, cmd.reqDe())) orelse return falhou(g, cmd.reqDe());
-            defer p.deinit(alloc);
-            var resp = g.request(p.metodo, p.caminho, p.corpo) orelse return falhou(g, cmd.reqDe());
+        .editar_cargo => |x| {
+            const ic = x.e.icone orelse return comum(g, cmd);
+            if (ic != .imagem) return comum(g, cmd);
+            // O ícone em imagem: lido aqui, como o de um emoji.
+            const uri = dataUri(ic.imagem, servidor.max_icone_bytes) catch |err| return emit(g, .{ .feito = .{ .req = x.req, .ok = false, .code = if (err == error.TooBig) 50045 else 50035 } });
+            defer alloc.free(uri);
+            const body = servidor.corpoCargoCom(alloc, x.e, uri) catch return falhou(g, x.req);
+            defer alloc.free(body);
+            const path = std.fmt.bufPrint(&pb, "/guilds/{d}/roles/{d}", .{ x.guild, x.role }) catch return falhou(g, x.req);
+            var resp = g.request("PATCH", path, body) orelse return falhou(g, x.req);
             defer resp.body.deinit(alloc);
-            feito(g, cmd.reqDe(), &resp);
+            feito(g, x.req, &resp);
         },
+        else => comum(g, cmd),
     }
+}
+
+/// Os pedidos que saem prontos de core/servidor.zig (`pedido`).
+fn comum(g: anytype, cmd: servidor.Cmd) void {
+    const p = (servidor.pedido(alloc, cmd) catch return falhou(g, cmd.reqDe())) orelse return falhou(g, cmd.reqDe());
+    defer p.deinit(alloc);
+    var resp = g.request(p.metodo, p.caminho, p.corpo) orelse return falhou(g, cmd.reqDe());
+    defer resp.body.deinit(alloc);
+    feito(g, cmd.reqDe(), &resp);
 }
