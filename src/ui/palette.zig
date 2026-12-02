@@ -194,6 +194,7 @@ const toggle_names = [_]struct { field: []const u8, pt: []const u8, en: []const 
     .{ .field = "split_long", .pt = "Dividir mensagens longas", .en = "Split long messages" },
     .{ .field = "mention_button", .pt = "Botão de mencionar", .en = "Mention button" },
     .{ .field = "image_search", .pt = "Procurar imagens na web", .en = "Search images on the web" },
+    .{ .field = "zip_peek", .pt = "Ver dentro de .zip", .en = "Look inside .zip files" },
     .{ .field = "open_at_unread", .pt = "Abrir na primeira não lida", .en = "Open at the first unread" },
     .{ .field = "send_typing", .pt = "Enviar indicador de digitação", .en = "Send typing indicator" },
     .{ .field = "strip_metadata", .pt = "Tirar a localização e os dados da câmera de fotos e vídeos", .en = "Remove location and camera details from photos and videos" },

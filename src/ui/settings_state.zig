@@ -176,6 +176,9 @@ pub const Settings = struct {
     /// `Engine`: 0 Google Lens, 1 Bing, 2 Yandex, 3 TinEye). Só o endereço vai, no clique.
     image_search: bool = true,
     image_search_engine: u8 = 0,
+    /// "Ver o que tem dentro" nos .zip da conversa: só o fim do arquivo é baixado
+    /// (core/zip.zig, net/zip_rede.zig).
+    zip_peek: bool = true,
     /// O botão do microfone na caixa de texto (e o atalho dele): grava um áudio e
     /// manda como um anexo .ogg comum (ui/gravar_audio.zig).
     record_audio: bool = true,

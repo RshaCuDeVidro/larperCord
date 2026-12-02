@@ -77,6 +77,7 @@ Botões e menus de seleção falam com o bot, com um indicador de carregando e "
 - **Modo economia**: imagens, fotos de perfil e anexos só baixam quando você clica.
 - **Salvar no disco**: botão direito numa imagem, GIF, vídeo ou arquivo (ou os botões da tela cheia) → **Salvar…** ou **Salvar em Downloads**. Fica o arquivo original, não a prévia reduzida, com outro nome se já existe um igual.
 - **A tela cheia** passa pelas outras imagens da conversa com as setas na tela ou as teclas `←` `→`, com "3 / 12" em cima, e tem **Copiar link** e **Procurar na web**: a busca reversa da imagem no navegador (Google Lens, Bing, Yandex ou TinEye, escolhido em Configurações → Recursos). Só o endereço da imagem vai para esse site, e só no clique.
+- **Dentro de um .zip**: **Ver conteúdo** num .zip da conversa baixa só o fim do arquivo, onde o zip guarda a lista, e mostra as pastas e os arquivos com os tamanhos. **Baixar** num arquivo salva só ele, buscando só o pedaço dele. Arquivos guardados e com deflate funcionam; zip64, arquivos criptografados e outros métodos de compressão aparecem com o nome do problema.
 
 ## Achando as coisas
 

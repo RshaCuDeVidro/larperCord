@@ -1131,7 +1131,8 @@ pub const Sink = struct {
     write: *const fn (*anyopaque, []const u8, i64) bool,
 };
 
-const Transfer = struct { sink: Sink, h: *c.CURL, stopped: bool = false };
+/// `ok_status`: o código da resposta que leva o corpo para o `sink` (206 num pedaço).
+const Transfer = struct { sink: Sink, h: *c.CURL, stopped: bool = false, ok_status: c_long = 200 };
 
 fn writeCb(ptr: [*]const u8, size: usize, n: usize, ud: *anyopaque) callconv(.c) usize {
     const t: *Transfer = @ptrCast(@alignCast(ud));
@@ -1139,7 +1140,7 @@ fn writeCb(ptr: [*]const u8, size: usize, n: usize, ud: *anyopaque) callconv(.c)
     var status: c_long = 0;
     _ = c.curl_easy_getinfo(t.h, c.CURLINFO_RESPONSE_CODE, &status);
     // O corpo de um redirecionamento (ou de um erro) não é a mídia.
-    if (status != 200) return len;
+    if (status != t.ok_status) return len;
     var total: c.curl_off_t = -1;
     _ = c.curl_easy_getinfo(t.h, c.CURLINFO_CONTENT_LENGTH_DOWNLOAD_T, &total);
     if (!t.sink.write(t.sink.ctx, ptr[0..len], total)) {
@@ -1244,6 +1245,18 @@ pub fn fetch(curl: *?*c.CURL, url: [:0]const u8, sink: Sink, stop: *std.atomic.V
 }
 
 pub fn fetchEx(curl: *?*c.CURL, url: [:0]const u8, sink: Sink, stop: *std.atomic.Value(bool), timeout_s: c_long, info: *FetchInfo) bool {
+    return fetchCore(curl, url, sink, stop, timeout_s, info, null);
+}
+
+/// Só um pedaço do arquivo (`range`: "início-fim", em bytes, os dois inclusos), pelo
+/// mesmo caminho do `fetch`: domínios permitidos, redirecionamentos conferidos, o proxy
+/// das configurações. Vale só a resposta 206: um servidor que mandaria o arquivo
+/// inteiro (200) não manda nada.
+pub fn fetchRange(curl: *?*c.CURL, url: [:0]const u8, sink: Sink, stop: *std.atomic.Value(bool), timeout_s: c_long, range: [:0]const u8, info: *FetchInfo) bool {
+    return fetchCore(curl, url, sink, stop, timeout_s, info, range);
+}
+
+fn fetchCore(curl: *?*c.CURL, url: [:0]const u8, sink: Sink, stop: *std.atomic.Value(bool), timeout_s: c_long, info: *FetchInfo, range: ?[:0]const u8) bool {
     if (!allowedHost(url)) {
         logFail(url, "domínio não permitido", .{});
         return false;
@@ -1261,7 +1274,7 @@ pub fn fetchEx(curl: *?*c.CURL, url: [:0]const u8, sink: Sink, stop: *std.atomic
     var cur_url: [:0]const u8 = url;
     var hops: u8 = 0;
     while (true) : (hops += 1) {
-        var t: Transfer = .{ .sink = sink, .h = h };
+        var t: Transfer = .{ .sink = sink, .h = h, .ok_status = if (range != null) 206 else 200 };
         c.curl_easy_reset(h);
         @import("../platform/sys.zig").curlTls(h);
         // No QA da conta grande o CDN é o Discord de mentira local (net/enderecos.zig).
@@ -1284,7 +1297,10 @@ pub fn fetchEx(curl: *?*c.CURL, url: [:0]const u8, sink: Sink, stop: *std.atomic
         }
         _ = c.curl_easy_setopt(h, c.CURLOPT_FOLLOWLOCATION, @as(c_long, 0));
         _ = c.curl_easy_setopt(h, c.CURLOPT_PROTOCOLS_STR, enderecos.protocolosMidia());
-        _ = c.curl_easy_setopt(h, c.CURLOPT_ACCEPT_ENCODING, @import("../platform/sys.zig").acceptEncoding());
+        // Um pedaço é de bytes do arquivo como está: sem compressão no caminho.
+        if (range) |rg| {
+            _ = c.curl_easy_setopt(h, c.CURLOPT_RANGE, rg.ptr);
+        } else _ = c.curl_easy_setopt(h, c.CURLOPT_ACCEPT_ENCODING, @import("../platform/sys.zig").acceptEncoding());
         // Proxy das configurações (mídia de fora, ou tudo).
         var pbuf: proxy.Buf = undefined;
         if (proxy.forUrl(&pbuf, cur_url)) |p| _ = c.curl_easy_setopt(h, c.CURLOPT_PROXY, p.ptr);
@@ -1341,7 +1357,7 @@ pub fn fetchEx(curl: *?*c.CURL, url: [:0]const u8, sink: Sink, stop: *std.atomic
             cur_url = std.fmt.bufPrintSentinel(&cur, "{s}", .{next}, 0) catch return false;
             continue;
         }
-        if (status != 200) {
+        if (status != t.ok_status) {
             logFail(url, "HTTP {d}", .{status});
             return false;
         }

@@ -235,6 +235,10 @@ pub fn frame(ctx: *d.Ctx, placed: *std.ArrayList(layout.Placed), previews: []con
     sc = insp.scope("viewer", ctx.win, null, 0, false);
     @import("attachments.zig").viewer(ctx);
     insp.endScope(sc, 0);
+    // O que tem dentro de um .zip (ui/zip_ver.zig): só existe aberto.
+    sc = insp.scope("zip", ctx.win, null, 0, false);
+    @import("zip_ver.zig").draw(ctx);
+    insp.endScope(sc, 0);
     sc = insp.scope("palette", ctx.win, null, 0, false);
     palette.draw(ctx);
     insp.endScope(sc, 0);

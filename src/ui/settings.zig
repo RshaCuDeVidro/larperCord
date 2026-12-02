@@ -1116,6 +1116,8 @@ fn page(p: *Page, previews: []const Preview) void {
             if (s.image_search) p.segmented(&@import("../core/busca_imagem.zig").names, &s.image_search_engine);
             p.toggle(i18n.tr("Modo economia", "Data saver"), i18n.tr("Imagens, fotos de perfil e anexos só baixam quando você clica. Bom em rede ruim.", "Images, profile pictures and attachments only download when you click. Good on bad networks."), &s.data_saver);
             @import("settings_video.zig").section(p);
+            p.heading(i18n.tr("Arquivos", "Files"));
+            p.toggle(i18n.tr("Ver dentro de .zip", "Look inside .zip files"), i18n.tr("Um botão nos .zip da conversa lista o que tem dentro, baixando só o fim do arquivo, e baixa um arquivo só lá de dentro, sem o zip inteiro.", "A button on .zip files in the chat lists what's inside, downloading only the end of the file, and downloads a single file from it without the whole zip."), &s.zip_peek);
             p.heading(i18n.tr("Áudio", "Audio"));
             p.toggle(i18n.tr("Visualizador de áudio", "Audio visualizer"), i18n.tr("Barrinhas que dançam com o som enquanto um áudio ou uma mensagem de voz toca, com a janela em foco. Desligado, só a barra de progresso anda, com bem menos quadros por segundo.", "Little bars that dance to the sound while audio or a voice message plays, with the window focused. When off, only the progress bar moves, with far fewer frames per second."), &s.audio_visualizer);
             p.heading(i18n.tr("Conteúdo", "Content"));

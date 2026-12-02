@@ -805,6 +805,8 @@ pub const App = struct {
         temporarios.limparTudo();
         // Exportação ou "Salvar" andando: cancela e espera (só fica o .part, que elas apagam).
         @import("ui/exportar.zig").shutdown();
+        // A lista de um .zip aberta: a thread dela para antes do curl sair.
+        @import("ui/zip_ver.zig").close();
         app_dividir.reset();
         // O clipe de GIF sendo feito para e a lista dele é gravada (antes das imagens: a
         // thread dele usa o libcurl).

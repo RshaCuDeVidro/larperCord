@@ -92,6 +92,7 @@ _files
 a '}' is missing
 a /* comment that isn't closed
 A bot or integration role: it can't be assigned by hand or deleted.
+A button on .zip files in the chat lists what's inside, downloading only the end of the file, and downloads a single file from it without the whole zip.
 A channel with new messages opens at them, like Discord. When off, it opens at the bottom.
 A colored strip with the server name above the channels.
 A copy goes without the GPS, the camera model and the rest hidden in the file (JPEG, PNG, WebP, MP4 and MOV). The file on your computer stays as it is.
@@ -582,6 +583,7 @@ couldn't open the conversation
 couldn't open the floating window
 couldn't open the image
 couldn't open the voice connection
+couldn't open the zip
 couldn't paste the image
 couldn't pin
 couldn't play the audio
@@ -597,6 +599,8 @@ couldn't read the account's folders
 couldn't read the file
 couldn't read the image
 couldn't read the settings
+Couldn't read the zip (no connection, or the link expired: try again in a moment).
+Couldn't read the zip.
 couldn't read this audio
 couldn't record the audio
 couldn't remove from the group
@@ -821,6 +825,7 @@ Done: the rules are answered. You can talk in the server now.
 Done: your choices are saved.
 Dots
 Doubling the letter always gives two digits: 07 instead of 7. Everything else shows as you typed it.
+Download
 Download (opens in the browser)
 Download and install
 Download FFmpeg
@@ -889,6 +894,7 @@ emoji_name
 empty = your username
 Empty response.
 en-US
+encrypted
 Encryption (OpenSSL)
 End Focus Mode
 End Poll Now
@@ -957,6 +963,7 @@ file too large for Discord (10 MB limit without Nitro)
 File upload in modals: use the official app.
 File without a manifest: it works with the old API (messages, commands, sending and notices). To use panels, menus and the rest, see docs/plugins.md.
 File: {s}
+Files
 Fill
 Filter
 Filter by name or path
@@ -1353,6 +1360,7 @@ Links are sent without the preview card
 list is full ({d} at most)
 Listening to
 Listening to 
+Lists the files by downloading only the end of the zip
 Little angel
 Little bars that dance to the sound while audio or a voice message plays, with the window focused. When off, only the progress bar moves, with far fewer frames per second.
 Little devil
@@ -1382,6 +1390,7 @@ Log Out
 Logging out disconnects and deletes this account's token from this computer (other saved accounts stay).
 Login (optional)
 Look
+Look inside .zip files
 Looked for {s}.
 Looking on this computer…
 low
@@ -1935,6 +1944,7 @@ Read the rules
 Read up to
 Reading
 Reading Discord's game list…
+Reading the list of files (only the end of the zip)…
 Reads messages
 Reads messages, sends when you ask, shows notices and proposes programs
 Reads your messages and opens addresses when you click. Only turn it on if you trust who made it.
@@ -2132,6 +2142,7 @@ Searching Discord…
 searching the server…
 seconds of the minute (0 to 59)
 SECTIONS
+See contents
 See releases on GitHub
 See who voted
 See why
@@ -2375,6 +2386,7 @@ That combination already belongs to something else in the app (copy, paste, new 
 That conversation isn't available on this account.
 That doesn't look like a Discord token.
 That emoji no longer exists.
+That file in the zip uses something the app can't open (encryption, zip64 or another method)
 That folder
 that folder's path is too long
 that image's path is too long
@@ -2419,6 +2431,7 @@ The connection to Discord took too long and didn't complete.
 The connection to Discord was refused.
 The conversation in bubbles, like a messaging app.
 The custom look is for the Terminal mascot. Pick the Terminal above to see and use it.
+The data of {s} in the zip doesn't check out (damaged zip?)
 The demo has no real gateway: frames show up with an account connected.
 the demo only ends polls created in this session
 The double margin line, like a school notebook.
@@ -2478,6 +2491,8 @@ The saved renderer, "{s}", doesn't exist on this computer: the automatic one is 
 The search retries on its own in a moment.
 The secure (TLS) connection to Discord failed: something along the way is interfering.
 the server deafened you in this call
+The server doesn't send parts of the file: download the whole zip
+The server doesn't send parts of the file: only by downloading the whole zip.
 The server has reached the maximum number of channels.
 The server has reached the maximum number of emoji.
 The server has reached the maximum number of roles.
@@ -2518,6 +2533,7 @@ They'll leave {s} but can come back with an invite.
 This account is already in the maximum number of servers.
 this computer
 This deletes from this computer your settings, your themes, mascots, sounds and plugins, drafts and saved messages, the conversation cache, the downloaded FFmpeg, the debug logs and the saved accounts, along with the tokens kept in the keyring. It can't be undone. Your Discord account doesn't change, and the program stays installed.
+This doesn't look like a zip (or its end is damaged).
 This downloads {d} MB from {s}, a third-party project unrelated to larperCord. The app checks the file's SHA-256 and keeps only what it needs, about {d} MB on disk. Once installed, FFmpeg runs inside the app whenever a video plays.
 this emoji is unavailable in its server
 this emoji requires Nitro: it's animated or from another server
@@ -2545,6 +2561,7 @@ This server's active invite links. Revoking one turns it off right away.
 This system's notification server doesn't show buttons.
 This theme has a place for the image and picks its fit under "Theme"; "Dim" only darkens it further than the theme does.
 This thread is locked.
+This zip's list is too big to show here.
 Thread name
 Thread options
 Thread stacks
@@ -2583,6 +2600,7 @@ tomorrow
 Tomorrow at 9:00
 tomorrow {s}
 Tongue out
+Too big to take out of the zip alone (over 200 MB): download the whole zip
 too large to play here
 Too large.
 too long even to split
@@ -2926,6 +2944,7 @@ Your own colors
 Your status, mic and headphones, connection, theme, RAM and clock, tucked away at the bottom.
 Your token never goes in the file. It has channel and server IDs, media file names and call data, so take a look before you send it.
 your token stays on this computer and is only ever sent to Discord
+Zip64 (over 4 GB or 65535 files): the app doesn't read that format.
 Zoom
 {0s} {2d:0>2}/{1d:0>2}
 {1d:0>2}/{0d:0>2} {2s}
@@ -2935,6 +2954,7 @@ Zoom
 {d} d ago
 {d} days ago
 {d} emoji
+{d} files · {s} unpacked · the zip is {s}
 {d} found
 {d} h ago
 {d} hours ago
@@ -3039,6 +3059,7 @@ Zoom
 {s} kicked {s}
 {s} left
 {s} member since
+{s} method
 {s} moved members between voice channels
 {s} only has ffmpeg.exe: it's a static build, a single program without the libraries (DLLs) the app loads.
 {s} only has ffmpeg: it's a static build, without the libraries (libavcodec and the others) the app loads.

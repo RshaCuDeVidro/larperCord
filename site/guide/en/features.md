@@ -77,6 +77,7 @@ Buttons and select menus talk to the bot, with a loading indicator and "This int
 - **Data saver**: images, avatars and attachments only download when you click.
 - **Save to disk**: right-click an image, GIF, video or file (or use the buttons in the full-screen view) → **Save…** or **Save to Downloads**. It keeps the original file, not the reduced preview, with a new name if one already exists.
 - **The full-screen view** goes through the other images of the conversation with the arrows on screen or the `←` `→` keys, with "3 / 12" at the top, and has **Copy Link** and **Search the web**: a reverse image search in your browser (Google Lens, Bing, Yandex or TinEye, chosen in Settings → Features). Only the image's address goes to that site, and only when you click.
+- **Inside a .zip**: **See contents** on a .zip in the chat downloads only the end of the file, where the zip keeps its list, and shows the folders and files with their sizes. **Download** on one file saves just that file, fetching only its piece. Stored and deflate files work; zip64, encrypted files and other compression methods are named instead.
 
 ## Finding things
 

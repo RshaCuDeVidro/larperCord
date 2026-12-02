@@ -31,6 +31,7 @@ const exportar = @import("../core/exportar.zig");
 const salvar = @import("../core/salvar.zig");
 const images = @import("../ui/images.zig");
 const media_url = @import("media_url.zig");
+const zip_rede = @import("zip_rede.zig");
 
 const alloc = std.heap.c_allocator;
 
@@ -378,6 +379,10 @@ pub const SaveJob = struct {
     /// Saiu a prévia do proxy (o GIF do Tenor/Giphy está desligado nas Configurações).
     used_fallback: bool = false,
     too_big: bool = false,
+    /// Um arquivo de dentro de um .zip (net/zip_rede.zig): `pick.url` é o zip, e só o
+    /// pedaço daquele arquivo é baixado. `zip_falha` diz o que deu errado.
+    zip: ?zip_rede.Peca = null,
+    zip_falha: zip_rede.Falha = .none,
     thread: ?*c.SDL_Thread = null,
     wake: *const fn () void,
 
@@ -407,8 +412,12 @@ pub const SaveJob = struct {
 /// Salva o original em `path`. `local`: os bytes, se já estavam no computador
 /// (o trabalho fica com eles).
 pub fn startSave(pick: salvar.Pick, path: []const u8, local: []u8, wake: *const fn () void) ?*SaveJob {
+    return startSaveWith(pick, path, local, null, wake);
+}
+
+fn startSaveWith(pick: salvar.Pick, path: []const u8, local: []u8, peca: ?zip_rede.Peca, wake: *const fn () void) ?*SaveJob {
     const j = alloc.create(SaveJob) catch return null;
-    j.* = .{ .pick = pick, .local = local, .wake = wake };
+    j.* = .{ .pick = pick, .local = local, .wake = wake, .zip = peca };
     if (pick.url.len > j.url_buf.len or pick.fallback.len > j.fallback_buf.len or path.len >= j.path.len) {
         alloc.destroy(j);
         return null;
@@ -428,6 +437,15 @@ pub fn startSave(pick: salvar.Pick, path: []const u8, local: []u8, wake: *const 
     return j;
 }
 
+/// Salva em `path` um arquivo de dentro do .zip de `pick.url` (só o pedaço dele vem).
+pub fn startSaveZip(pick: salvar.Pick, path: []const u8, peca: zip_rede.Peca, wake: *const fn () void) ?*SaveJob {
+    var p = pick;
+    p.fallback = "";
+    p.gif_host = false;
+    p.page = false;
+    return startSaveWith(p, path, &.{}, peca, wake);
+}
+
 fn saveRun(ud: ?*anyopaque) callconv(.c) c_int {
     const j: *SaveJob = @ptrCast(@alignCast(ud.?));
     _ = c.SDL_SetCurrentThreadPriority(c.SDL_THREAD_PRIORITY_LOW);
@@ -442,6 +460,11 @@ fn saveWork(j: *SaveJob) bool {
     if (j.local.len > 0) return writeFile(path, j.local);
     var curl: ?*c.CURL = null;
     defer if (curl) |h| c.curl_easy_cleanup(h);
+    if (j.zip) |z| {
+        j.zip_falha = zip_rede.extrair(&curl, j.pick.url, z, path, max_save_bytes, &j.stop);
+        j.too_big = j.zip_falha == .too_big;
+        return j.zip_falha == .none;
+    }
     const use = usable(j.pick) orelse return false;
     j.used_fallback = use.fallback;
     var vb: [1024]u8 = undefined;

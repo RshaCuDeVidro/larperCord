@@ -256,20 +256,36 @@ pub fn savedPlaceholder(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, size: u64, al
 
 /// `aviso`: um áudio que não toca aqui diz por quê, ao lado do tamanho.
 fn fileCard(ctx: *d.Ctx, dl: *c.ImDrawList, a: *const Attachment, r: d.Rect, alpha: f32, hid: usize, aviso: ?[]const u8, msg_id: types.Id) void {
+    const fam = ctx.ui;
+    // "Ver conteúdo" num .zip (Configurações → Recursos): a área do botão vem antes da do
+    // cartão, que fica embaixo dele.
+    const zip_ver = @import("zip_ver.zig");
+    const peek = ctx.st.settings.zip_peek and a.size > 0 and zip_ver.isZip(a.filename) and !ctx.pip;
+    const peek_label = i18n.tr("Ver conteúdo", "See contents");
+    const peek_w = if (peek) d.width(fam.get(.semibold), 12.5, peek_label) + 22 else 0;
+    const peek_r: d.Rect = .{ .x = r.right() - peek_w - 12, .y = r.y + (r.h - 28) / 2, .w = peek_w, .h = 28 };
+    const peek_hb: ?d.Hit = if (peek) d.hit(ctx, hid ^ 0x21F0_0000, peek_r) else null;
     const hb = d.hit(ctx, hid, r);
     const radius = @max(ctx.th.radius, 6);
     d.rect(dl, r, ctx.col(.elevated).mix(ctx.col(.text), if (hb.hovered) 0.04 else 0).alpha(alpha), radius);
     d.border(dl, r, ctx.col(.border).alpha(alpha), radius, 1);
     docIcon(dl, r.x + 26, r.y + r.h / 2, ctx.col(.accent).alpha(alpha));
-    const fam = ctx.ui;
-    _ = d.textClipped(dl, fam.get(.semibold), 14, r.x + 50, r.y + 11, ctx.col(.link).alpha(alpha), a.filename, r.w - 64);
+    const text_room = r.w - 64 - (if (peek) peek_w + 12 else 0);
+    _ = d.textClipped(dl, fam.get(.semibold), 14, r.x + 50, r.y + 11, ctx.col(.link).alpha(alpha), a.filename, text_room);
+    if (peek_hb) |ph| {
+        qa.mark(peek_r, "zip-peek:{d}", .{msg_id});
+        d.rect(dl, peek_r, ctx.col(.accent).alpha((if (ph.hovered) @as(f32, 0.3) else 0.18) * alpha), 14);
+        d.text(dl, fam.get(.semibold), 12.5, peek_r.x + 11, d.centerY(peek_r, 12.5), ctx.col(.text).alpha(alpha), peek_label);
+        d.tip(ctx, peek_r, i18n.tr("Lista os arquivos baixando só o fim do zip", "Lists the files by downloading only the end of the zip"), ph.hovered);
+        if (ph.clicked) zip_ver.open(ctx, media_refresh.global.resolve(a.url), a.size, a.filename);
+    }
     var buf: [32]u8 = undefined;
     var lb: [128]u8 = undefined;
     const size_txt = if (a.size > 0) formatSize(&buf, a.size) else i18n.tr("arquivo", "file");
     const line = if (aviso) |why| std.fmt.bufPrint(&lb, "{s} · {s}", .{ size_txt, why }) catch size_txt else size_txt;
-    _ = d.textClipped(dl, fam.get(.regular), 12, r.x + 50, r.y + 31, ctx.col(.faint).alpha(alpha), line, r.w - 64);
+    _ = d.textClipped(dl, fam.get(.regular), 12, r.x + 50, r.y + 31, ctx.col(.faint).alpha(alpha), line, text_room);
     if (aviso != null) qa.mark(r, "audio-fallback:{d}", .{msg_id});
-    if (hb.hovered) d.tip(ctx, r, i18n.tr("Abrir no navegador", "Open in Browser"), true);
+    if (hb.hovered and !(if (peek_hb) |ph| ph.hovered else false)) d.tip(ctx, r, i18n.tr("Abrir no navegador", "Open in Browser"), true);
     const res = &media_refresh.global;
     if (hb.clicked) {
         const link = res.resolve(a.url);
