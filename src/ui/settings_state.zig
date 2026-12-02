@@ -187,6 +187,16 @@ pub const Settings = struct {
     /// O @ na barra que aparece com o mouse em cima da mensagem de outra pessoa: a
     /// menção dela vai para a caixa, onde está o cursor.
     mention_button: bool = true,
+    /// Texto em voz alta (core/fala.zig, platform/fala.zig): `tts` é o "Permitir a
+    /// reprodução e o uso do /tts" do Discord; `tts_receive`, quando ler as mensagens que
+    /// vêm com TTS (0 nunca, 1 no canal aberto, 2 em todos); `tts_own`, ler também as
+    /// nossas; a voz (vazia = a do idioma da interface), a velocidade e o volume (0 a 100).
+    tts: bool = true,
+    tts_receive: u8 = 1,
+    tts_own: bool = false,
+    tts_voice: Text = .{},
+    tts_rate: u8 = 50,
+    tts_volume: u8 = 100,
     /// Correção ortográfica na caixa de mensagem, com o dicionário do sistema
     /// (ui/corretor.zig, platform/corretor.zig). Desligada, nada é carregado.
     spellcheck: bool = true,

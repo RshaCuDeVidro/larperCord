@@ -16,6 +16,9 @@ pub const SendOpts = struct {
     /// "Apagar depois de" (core/autodestruir.zig `presets`, 1…; 0 = não): fica no
     /// computador, nada disso vai para o Discord (por isso não entra em `isDefault`).
     autodestruir: u8 = 0,
+    /// O `/tts` da caixa: vai com `tts: true` e quem permite ouve em voz alta. Só vale
+    /// para esta mensagem (não é uma opção do menu da caixa).
+    tts: bool = false,
 
     pub fn isDefault(o: SendOpts) bool {
         return !o.silent and !o.no_embeds and !o.no_pings and o.ping_reply;

@@ -2527,6 +2527,7 @@ pub const Gateway = struct {
             .thread = thread,
             .flags = @truncate(@as(u64, @bitCast(j.int(j.get(m, "flags")) orelse 0))),
             .app = j.id(j.get(m, "application_id")) orelse 0,
+            .tts = if (j.get(m, "tts")) |t| t == .bool and t.bool else false,
         };
     }
 

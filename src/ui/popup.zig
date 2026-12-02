@@ -356,6 +356,7 @@ const id_publish: u8 = 186;
 /// No menu da mensagem: "Adicionar super reação", "Ler em voz alta" e "Denunciar
 /// mensagem" (141 a 143, longe dos outros e dos 200+ dos plugins).
 const id_super_react: u8 = 141;
+const id_read_aloud: u8 = 142;
 /// Salvar a mídia clicada e exportar a conversa (ui/exportar.zig).
 const id_save_as: u8 = 18;
 const id_save_downloads: u8 = 19;
@@ -517,6 +518,11 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
             // A enquete que criamos, ainda aberta: acabar agora (o Discord só deixa quem criou).
             if (own) if (ctx.store.polls.get(id)) |p| if (!p.ended(@divTrunc(ctx.now_ms, 1000)))
                 add(&items, &n, .{ .label = "Encerrar enquete agora", .en = "End Poll Now", .id = id_end_poll });
+            // Texto em voz alta (Configurações → Acessibilidade): parar, se já está lendo.
+            if (ctx.st.settings.tts and found.m.msg.content.len > 0) add(&items, &n, if (@import("../platform/fala.zig").ocupado())
+                .{ .label = "Parar de ler", .en = "Stop Reading", .id = id_read_aloud }
+            else
+                .{ .label = "Ler em voz alta", .en = "Read Aloud", .id = id_read_aloud });
             if (dev) add(&items, &n, .{ .label = "Copiar ID da mensagem", .en = "Copy Message ID", .id = 8 });
             // Dos outros também, para quem pode gerenciar mensagens no servidor.
             const mod = found.m.msg.id != 0 and ctx.store.can(found.cs.info.guild, types.perm.manage_messages);
@@ -935,6 +941,7 @@ fn choose(ctx: *d.Ctx, kind: state.MenuKind, id: Id, item: u8, r: d.Rect) void {
         2 => ctx.act(.{ .edit_message = id }),
         3 => st.popup = .{ .emoji = .{ .target = id, .x = r.x, .y = r.y } },
         id_super_react => st.popup = .{ .emoji = .{ .target = id, .x = r.x, .y = r.y, .burst = true } },
+        id_read_aloud => ctx.act(.{ .speak_message = if (@import("../platform/fala.zig").ocupado()) 0 else id }),
         15 => @import("reactors.zig").openReactions(ctx, id, 0, r.x, r.y),
         4 => if (!st.selection.empty()) {
             if (selectionText(ctx)) |s| ctx.act(.{ .copy = s });

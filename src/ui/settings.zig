@@ -1184,6 +1184,7 @@ fn page(p: *Page, previews: []const Preview) void {
             p.heading(i18n.tr("Texto", "Text"));
             p.toggle(i18n.tr("Cores dos cargos", "Role colors"), i18n.tr("Pinta os nomes com a cor do cargo no servidor.", "Shows names in their server role color."), &s.role_colors);
             p.toggle(i18n.tr("Sublinhar links", "Underline links"), i18n.tr("Desligado, o sublinhado só aparece com o mouse em cima.", "When off, links are only underlined on hover."), &s.underline_links);
+            @import("settings_fala.zig").section(p);
         },
         .chat => {
             p.title(i18n.tr("Chat", "Chat"));

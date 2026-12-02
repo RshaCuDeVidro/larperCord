@@ -750,6 +750,7 @@ pub const Gateway = struct {
                         .raw = raw,
                         .nonce = m.nonce,
                         .reply_to = m.reply_to,
+                        .tts = m.opts.tts,
                     } });
                 },
                 .send_voice => |v| {

@@ -15,6 +15,7 @@ Everything here works in demo mode, except where it needs the real network. For 
 - **Formatting bar**: select text in the box and a bar appears above it with bold, italic, underline, strikethrough, spoiler, inline code, code block, quote and link. The same button takes the formatting off.
 - **Spellcheck**: misspelled words in the box get a red squiggle once you stop typing; right-click one for the dictionary's suggestions or **Add to dictionary**. Code, links, mentions and emoji are skipped. Linux uses Hunspell with your installed dictionaries (Settings → Chat says which package to install when there's none); Windows uses its own spell checker.
 - **Mention button**: the **@** on the hover bar of someone else's message puts a real mention of them in the box, at the cursor.
+- **Text-to-speech**: `/tts text` sends a message to be read aloud, and messages that arrive that way are read in the system voice (Settings → Accessibility → Text-to-speech: never, the current channel or all channels, your own too, voice, speed and volume). **Read Aloud** in a message's menu reads any message. Linux uses espeak-ng (or speech-dispatcher); Windows, its SAPI voices.
 - **Drafts** per channel: unsent text comes back when you return to the channel, even after closing the app.
 - **History** loads as you scroll up, without jumping the screen, on a virtualized list.
 - **System messages**: joins, calls, pins, boosts.

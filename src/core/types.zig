@@ -562,6 +562,8 @@ pub const Message = struct {
     flags: u32 = 0,
     /// Aplicação dona da mensagem (resposta de interação); 0 = o autor.
     app: Id = 0,
+    /// Mandada com `tts: true` (o /tts): quem permite ouve em voz alta (core/fala.zig).
+    tts: bool = false,
 
     /// O texto que vai para a caixa ao editar (e volta ao Discord).
     pub fn editable(m: *const Message) []const u8 {

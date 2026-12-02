@@ -50,7 +50,7 @@ pub fn partType(name: []const u8) ?[:0]const u8 {
 pub fn messageBody(b: *std.ArrayList(u8), a: std.mem.Allocator, p: MessageParams) !void {
     try b.appendSlice(a, "{\"content\":");
     try j.writeString(b, a, p.content);
-    try b.print(a, ",\"nonce\":\"{d}\",\"tts\":false", .{p.nonce});
+    try b.print(a, ",\"nonce\":\"{d}\",\"tts\":{s}", .{ p.nonce, if (p.opts.tts) "true" else "false" });
     const fl = envio.flags(p.opts);
     if (fl != 0) try b.print(a, ",\"flags\":{d}", .{fl});
     if (p.reply_to != 0) try b.print(a, ",\"message_reference\":{{\"message_id\":\"{d}\"}}", .{p.reply_to});
@@ -402,6 +402,10 @@ fn expectBody(want: []const u8, p: MessageParams) !void {
 
 test "corpo: mensagem simples continua igual" {
     try expectBody("{\"content\":\"oi\",\"nonce\":\"5\",\"tts\":false}", .{ .content = "oi", .nonce = 5 });
+}
+
+test "corpo: o /tts vai com tts true" {
+    try expectBody("{\"content\":\"oi\",\"nonce\":\"5\",\"tts\":true}", .{ .content = "oi", .nonce = 5, .opts = .{ .tts = true } });
 }
 
 test "corpo: resposta com e sem mencionar o autor" {
