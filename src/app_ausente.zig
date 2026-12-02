@@ -57,6 +57,11 @@ pub fn update(app: *App) void {
     app.cmd(.{ .set_away = a });
 }
 
+/// O último toque numa janela do app (o mesmo relógio de `nowMs`). 0: nenhum ainda.
+pub fn lastInputMs() i64 {
+    return machine.last_input_ms;
+}
+
 /// No relógio do minuto (o único que acorda o app parado): pergunta ao sistema se
 /// alguém mexeu em outra janela, quando o app já está perto do tempo ou passou dele,
 /// e confere.

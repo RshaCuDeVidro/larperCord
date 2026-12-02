@@ -245,6 +245,10 @@ pub const Settings = struct {
     emoji_recent: Text = .{},
     /// Últimas mensagens de cada canal em disco (abrir na hora, busca offline).
     message_cache: bool = true,
+    /// Texto dentro das imagens (app_ocr.zig): com o Tesseract instalado, as imagens que a
+    /// conversa já baixou são lidas com o app parado e o texto entra na busca local. Só
+    /// neste computador; desligado de começo.
+    ocr_images: bool = false,
     /// Rich Presence: jogos e apps mostram a atividade pelo discord-ipc
     /// (net/rpc_ipc.zig). Desligado, nada escuta.
     rich_presence: bool = false,

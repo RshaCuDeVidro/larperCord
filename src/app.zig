@@ -768,6 +768,7 @@ pub const App = struct {
         // Primeiro: mesmo com um servidor travado, o filho morre antes do vigia de main.zig.
         lsp_net.shutdown();
         voz_audio.shutdown();
+        @import("net/ocr_imagens.zig").shutdown();
         _ = c.SDL_RemoveTimer(app.timer);
         // O painel aberto agora volta aberto na próxima vez.
         if (keep) plugin_host.savePrefs();
@@ -1097,6 +1098,8 @@ pub const App = struct {
         msg_cache.flushDirty(&app.store);
         _ = state_cache.save(&app.store);
         busca_local.reset();
+        // O texto das imagens na fila era desta conta.
+        @import("app_ocr.zig").reset();
         app.cache_opened = false;
         app.state_saved = false;
         app_conjuntos.reset(app);
@@ -2910,6 +2913,8 @@ pub const App = struct {
             .clear_cache => {
                 msg_cache.clearAll(&app.store);
                 busca_local.clear(&app.store);
+                // O texto das imagens estava no índice: some junto, e o que estava na fila também.
+                @import("app_ocr.zig").reset();
                 gif_clips.clearAll(&app.images);
                 st.showToast(now(), false, "cache apagado", "cache cleared", .{});
             },
@@ -3971,6 +3976,8 @@ pub const App = struct {
                 app_flutuante.marcar(app);
             }
             if (gif_clips.pump(&app.images, &app.store)) bg_dirty = true;
+            // Texto dentro das imagens: o que foi lido e o que as threads de mídia guardaram.
+            @import("app_ocr.zig").pump(app);
             if (app.images.takeCopied()) |ok| {
                 if (ok) app.st.showToast(now(), false, "imagem copiada", "image copied", .{}) else app.st.showToast(now(), true, "não deu para copiar a imagem", "couldn't copy the image", .{});
             }

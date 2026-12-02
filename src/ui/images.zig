@@ -858,6 +858,10 @@ pub const Cache = struct {
     }
 };
 
+/// Quem guarda as imagens para o texto dentro delas (net/ocr_imagens.zig `offer`); null
+/// enquanto a opção nunca foi ligada. Chamado nas threads de mídia.
+pub var ocr_tap: ?*const fn (url: []const u8, bytes: []const u8) void = null;
+
 /// Os últimos arquivos pequenos baixados: a mesma foto em dois tamanhos (conversa e lista de
 /// membros) não baixa duas vezes. 48 arquivos de até 96 KB; solta junto com as imagens.
 const Recent = struct { url_hash: u64 = 0, data: []u8 = &.{} };
@@ -1022,6 +1026,9 @@ fn load(curl: *?*c.CURL, jb: Job, stop: *std.atomic.Value(bool)) Pixels {
     }
     // Só o que abriu fica guardado para o próximo tamanho.
     if (from_net and px.frames.len > 0) recentPut(jb.url, bytes.items);
+    // Texto dentro das imagens (net/ocr_imagens.zig): com a opção ligada, uma cópia do
+    // anexo parado que acabou de abrir, para ler com o app parado sem baixar de novo.
+    if (ocr_tap) |tap| if (px.frames.len == 1 and px.seed == null and bytes.items.len > 0) tap(jb.url, bytes.items);
     // A animação também, por pouco tempo: a estrela faz o clipe dela sem baixar de novo.
     if (from_net and (px.frames.len > 1 or px.seed != null)) animPut(jb.url, bytes.items);
     return px;
