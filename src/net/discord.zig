@@ -80,6 +80,7 @@ const alloc = std.heap.c_allocator;
 const links = @import("../core/links.zig");
 const entrada = @import("../core/entrada.zig");
 const emoji_fav = @import("../core/emoji_favoritos.zig");
+const denuncia = @import("../core/denuncia.zig");
 /// A API e o gateway (fixos; no executável do QA, o Discord de mentira local).
 const enderecos = @import("enderecos.zig");
 /// Query do gateway: JSON + compressão zlib-stream (a mesma do cliente oficial).
@@ -564,6 +565,7 @@ pub const Gateway = struct {
             .fetch_threads => |ft| g.emit(.{ .threads_page = .{ .channel = ft.channel, .archived = ft.archived, .private = ft.private, .failed = true } }),
             .entrada => |e| g.emit(.{ .entrada = entrada.dropped(e) }),
             .emoji_fav => |e| g.emit(.{ .emoji_favs = .{ .req = emoji_fav.reqOf(e), .ok = false } }),
+            .denuncia => |e| g.emit(.{ .denuncia = denuncia.dropped(e) }),
             .servidor => |sc| g.emit(.{ .servidor = servidor_net.dropped(sc) }),
             .search_members => |q| if (q.len > 0) g.emit(.{ .member_search = .{ .q = q, .result = .dropped } }),
             .interaction => |ic| switch (ic) {
@@ -3951,6 +3953,7 @@ pub const Gateway = struct {
             },
             .entrada => |e| entrada.freeCmd(alloc, e),
             .emoji_fav => |e| emoji_fav.freeCmd(alloc, e),
+            .denuncia => |e| denuncia.freeCmd(alloc, e),
             else => {},
         }
     }
@@ -4120,6 +4123,38 @@ pub const Gateway = struct {
             // A resposta traz o arquivo como ficou; sem ele, vale o que foi mandado.
             const saved = if (v) |x| if (j.str(j.get(x, "settings"))) |st| decodeSettings(a, st) else null else null;
             return g.emitFavorites(req, saved orelse out);
+        }
+    }
+
+    /// Denunciar uma mensagem (core/denuncia.zig): o menu de denúncia de mensagens do
+    /// Discord e o envio do caminho escolhido. Só de um clique na janela da denúncia.
+    fn denunciar(g: *Gateway, cmd: denuncia.Cmd) void {
+        switch (cmd) {
+            .menu => |req| {
+                var resp = g.request("GET", "/reporting/menu/message", null) orelse return g.emit(.{ .denuncia = denuncia.dropped(cmd) });
+                if (resp.status != 200 or resp.body.items.len == 0) {
+                    resp.body.deinit(alloc);
+                    return g.emit(.{ .denuncia = denuncia.dropped(cmd) });
+                }
+                const body = resp.body.toOwnedSlice(alloc) catch {
+                    resp.body.deinit(alloc);
+                    return g.emit(.{ .denuncia = denuncia.dropped(cmd) });
+                };
+                g.emit(.{ .denuncia = .{ .menu = .{ .req = req, .status = .ok, .body = body } } });
+            },
+            .enviar => |e| {
+                var resp = g.request("POST", "/reporting/message", e.body) orelse return g.emit(.{ .denuncia = denuncia.dropped(cmd) });
+                defer resp.body.deinit(alloc);
+                if (resp.status < 300) return g.emit(.{ .denuncia = .{ .enviado = .{ .req = e.req, .status = .ok, .http = @intCast(resp.status) } } });
+                // O porquê do Discord (e-mail não verificado, denúncia repetida…).
+                var arena = std.heap.ArenaAllocator.init(alloc);
+                defer arena.deinit();
+                var motivo: []const u8 = "";
+                if (std.json.parseFromSliceLeaky(Value, arena.allocator(), resp.body.items, .{})) |root| {
+                    if (j.str(j.get(root, "message"))) |msg| motivo = alloc.dupe(u8, msg[0..@min(msg.len, 300)]) catch "";
+                } else |_| {}
+                g.emit(.{ .denuncia = .{ .enviado = .{ .req = e.req, .status = .failed, .http = @intCast(@min(resp.status, 999)), .motivo = motivo } } });
+            },
         }
     }
 
@@ -4688,8 +4723,9 @@ pub const Gateway = struct {
             .join_invite => |code| g.joinInvite(code, null),
             .captcha_retry => |r| g.captchaRetry(r),
             .entrada => |e| g.entradaCmd(e),
-            // (O nome sai no `freeCommand` do fim.)
+            // (O nome e o corpo saem no `freeCommand` do fim.)
             .emoji_fav => |e| g.emojiFavorites(e),
+            .denuncia => |e| g.denunciar(e),
             .create_invite => |ci| {
                 const failed: ev.Event = .{ .invite_created = .{ .req = ci.req, .status = .failed } };
                 var body_buf: [128]u8 = undefined;

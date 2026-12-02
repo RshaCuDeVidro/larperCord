@@ -2381,6 +2381,7 @@ pub const App = struct {
             .join_invite => |code| app.cmd(.{ .join_invite = code }),
             .entrada => |e| if (app.net == .none) @import("core/entrada.zig").freeCmd(std.heap.c_allocator, e) else app.cmd(.{ .entrada = e }),
             .emoji_fav => |e| if (app.net == .none) @import("core/emoji_favoritos.zig").freeCmd(std.heap.c_allocator, e) else app.cmd(.{ .emoji_fav = e }),
+            .denuncia => |e| if (app.net == .none) @import("core/denuncia.zig").freeCmd(std.heap.c_allocator, e) else app.cmd(.{ .denuncia = e }),
             .create_invite => |ci| app.cmd(.{ .create_invite = ci }),
             .open_pins => |id| {
                 st.popup = .{ .pins = .{ .channel = id } };
@@ -3027,6 +3028,11 @@ pub const App = struct {
             // Os emojis favoritos são do seletor (ui/emoji_fav.zig), que libera a lista.
             if (e == .emoji_favs) {
                 @import("ui/emoji_fav.zig").deliver(e.emoji_favs);
+                continue;
+            }
+            // A denúncia é da janela dela (ui/denuncia.zig), que libera o corpo.
+            if (e == .denuncia) {
+                @import("ui/denuncia.zig").deliver(e.denuncia);
                 continue;
             }
             if (e == .status and e.status == .ready) reconnected = true;

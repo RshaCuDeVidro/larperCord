@@ -1233,6 +1233,18 @@ pub const Gateway = struct {
                     try @import("fake_pastas.zig").execute(g, f, demo);
                 },
                 .entrada => |e| try g.demoEntrada(e),
+                .denuncia => |e| {
+                    const dn = @import("../core/denuncia.zig");
+                    defer dn.freeCmd(alloc, e);
+                    // Um menu pequeno no formato do Discord; o envio sempre dá certo.
+                    switch (e) {
+                        .menu => |req| g.emit(.{ .denuncia = .{ .menu = .{ .req = req, .status = .ok, .body = try alloc.dupe(u8, pick(demo_report_pt, demo_report_en)) } } }),
+                        .enviar => |x| {
+                            sent.keep(&sent.send_body, &sent.send_body_len, x.body);
+                            g.emit(.{ .denuncia = .{ .enviado = .{ .req = x.req, .status = .ok, .http = 200 } } });
+                        },
+                    }
+                },
                 .emoji_fav => |e| {
                     const ef = @import("../core/emoji_favoritos.zig");
                     defer ef.freeCmd(alloc, e);
@@ -2621,6 +2633,24 @@ fn keepEntrada(body: []const u8) void {
     @memcpy(sent.entrada_body[0..n], body[0..n]);
     sent.entrada_len.store(n, .release);
 }
+
+/// O menu de denúncia da demonstração (o formato do GET /reporting/menu/message).
+const demo_report_pt =
+    \\{"name":"message","variant":"demo","version":"1.0","language":"pt-BR","root_node_id":1,"success_node_id":9,"fail_node_id":8,"nodes":{
+    \\"1":{"id":1,"key":"START","header":"Por que você está denunciando esta mensagem?","subheader":"Escolha o que mais se parece.","info":null,"button":null,"elements":[{"name":"message_preview","type":"message_preview","data":null,"should_submit_data":false}],"report_type":null,"children":[["Spam",2],["Assédio ou ameaça",3]],"is_multi_select_required":false,"is_auto_submit":false},
+    \\"2":{"id":2,"key":"SPAM","header":"Spam","subheader":"Propaganda não pedida, golpes e links falsos.","info":null,"button":{"type":"submit","target":null},"elements":[{"name":"breadcrumbs","type":"breadcrumbs","data":null,"should_submit_data":false}],"report_type":"spam","children":[],"is_multi_select_required":false,"is_auto_submit":false},
+    \\"3":{"id":3,"key":"HARASS","header":"O que aconteceu?","subheader":null,"info":"Se alguém corre perigo agora, procure a emergência local.","button":{"type":"submit","target":null},"elements":[{"name":"breadcrumbs","type":"breadcrumbs","data":null,"should_submit_data":false},{"name":"harass","type":"checkbox","data":[["insult","Insultos",null],["threat","Ameaças","Contra mim ou outra pessoa"]],"should_submit_data":true},{"name":"details","type":"free_text","data":{"title":"Mais detalhes (opcional)","rows":3,"character_limit":200,"placeholder":""},"should_submit_data":true}],"report_type":"harassment","children":[],"is_multi_select_required":true,"is_auto_submit":false},
+    \\"8":{"id":8,"key":"FAIL","header":"Não deu para enviar","button":{"type":"done","target":null},"elements":[],"children":[]},
+    \\"9":{"id":9,"key":"SUCCESS","header":"Obrigado por denunciar","subheader":"A equipe de segurança vai analisar.","button":{"type":"done","target":null},"elements":[{"name":"success","type":"success","data":null,"should_submit_data":false},{"name":"more","type":"external_link","data":{"url":"https://discord.com/safety","link_text":"Central de segurança"},"should_submit_data":false}],"children":[]}}}
+;
+const demo_report_en =
+    \\{"name":"message","variant":"demo","version":"1.0","language":"en","root_node_id":1,"success_node_id":9,"fail_node_id":8,"nodes":{
+    \\"1":{"id":1,"key":"START","header":"Why are you reporting this message?","subheader":"Pick the closest one.","info":null,"button":null,"elements":[{"name":"message_preview","type":"message_preview","data":null,"should_submit_data":false}],"report_type":null,"children":[["Spam",2],["Harassment or threats",3]],"is_multi_select_required":false,"is_auto_submit":false},
+    \\"2":{"id":2,"key":"SPAM","header":"Spam","subheader":"Unsolicited ads, scams and fake links.","info":null,"button":{"type":"submit","target":null},"elements":[{"name":"breadcrumbs","type":"breadcrumbs","data":null,"should_submit_data":false}],"report_type":"spam","children":[],"is_multi_select_required":false,"is_auto_submit":false},
+    \\"3":{"id":3,"key":"HARASS","header":"What happened?","subheader":null,"info":"If someone is in danger right now, contact local emergency services.","button":{"type":"submit","target":null},"elements":[{"name":"breadcrumbs","type":"breadcrumbs","data":null,"should_submit_data":false},{"name":"harass","type":"checkbox","data":[["insult","Insults",null],["threat","Threats","Against me or someone else"]],"should_submit_data":true},{"name":"details","type":"free_text","data":{"title":"More details (optional)","rows":3,"character_limit":200,"placeholder":""},"should_submit_data":true}],"report_type":"harassment","children":[],"is_multi_select_required":true,"is_auto_submit":false},
+    \\"8":{"id":8,"key":"FAIL","header":"Couldn't send it","button":{"type":"done","target":null},"elements":[],"children":[]},
+    \\"9":{"id":9,"key":"SUCCESS","header":"Thanks for reporting","subheader":"The safety team will review it.","button":{"type":"done","target":null},"elements":[{"name":"success","type":"success","data":null,"should_submit_data":false},{"name":"more","type":"external_link","data":{"url":"https://discord.com/safety","link_text":"Safety Center"},"should_submit_data":false}],"children":[]}}}
+;
 
 const demo_form_pt =
     \\{"version":"2026-10-01T12:00:00.000000+00:00","description":"Comunidade de Arch Linux. Leia com calma antes de falar.",

@@ -35,6 +35,8 @@ pub const Popup = union(enum) {
     profile: struct { user: Id, x: f32, y: f32, guild: ?Id = null },
     /// Perfil grande, no meio da tela (aba em `profile_tab`).
     profile_full: struct { user: Id, guild: ?Id = null },
+    /// Denunciar uma mensagem pelo menu de denúncia do Discord (ui/denuncia.zig).
+    denuncia: struct { message: Id },
     /// As sugestões da correção ortográfica para a palavra sob o botão direito, na caixa
     /// de mensagem (ui/corretor.zig guarda qual).
     corretor: struct { x: f32, y: f32 },

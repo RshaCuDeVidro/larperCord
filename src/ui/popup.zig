@@ -189,6 +189,7 @@ fn popupKey(p: state.Popup) u64 {
         .tempo_fala => 79,
         .verificacao => 89,
         .corretor => 113,
+        .denuncia => |t| 127 +% t.message *% 31,
     };
 }
 
@@ -298,6 +299,7 @@ pub fn draw(ctx: *d.Ctx) void {
         .tempo_fala => |t| @import("tempo_fala.zig").drawPopup(ctx, t.x, t.y),
         .verificacao => @import("verificacao.zig").draw(ctx),
         .corretor => |t| @import("corretor.zig").drawPopup(ctx, t.x, t.y),
+        .denuncia => |t| @import("denuncia.zig").draw(ctx, t.message),
         .none => {},
     }
     defer n_tracked = 0;
@@ -357,6 +359,7 @@ const id_publish: u8 = 186;
 /// mensagem" (141 a 143, longe dos outros e dos 200+ dos plugins).
 const id_super_react: u8 = 141;
 const id_read_aloud: u8 = 142;
+const id_report: u8 = 143;
 /// Salvar a mídia clicada e exportar a conversa (ui/exportar.zig).
 const id_save_as: u8 = 18;
 const id_save_downloads: u8 = 19;
@@ -528,6 +531,9 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
             const mod = found.m.msg.id != 0 and ctx.store.can(found.cs.info.guild, types.perm.manage_messages);
             // Apagar sozinha depois de um tempo (ui/autodestruir.zig).
             n += @import("autodestruir.zig").messageItems(ctx, id, own, items[n..]);
+            // Denunciar ao Discord: só a dos outros (o Discord não aceita a nossa).
+            if (!own and found.m.msg.id != 0 and found.m.msg.author != 0 and found.m.msg.author != ctx.store.me and found.m.msg.system == .none)
+                add(&items, &n, .{ .label = "Denunciar mensagem…", .en = "Report Message…", .id = id_report, .danger = true, .sep = true });
             if (own or mod) add(&items, &n, .{ .label = "Excluir mensagem", .en = "Delete Message", .id = 9, .danger = true, .sep = true });
         },
         .user => {
@@ -941,6 +947,7 @@ fn choose(ctx: *d.Ctx, kind: state.MenuKind, id: Id, item: u8, r: d.Rect) void {
         2 => ctx.act(.{ .edit_message = id }),
         3 => st.popup = .{ .emoji = .{ .target = id, .x = r.x, .y = r.y } },
         id_super_react => st.popup = .{ .emoji = .{ .target = id, .x = r.x, .y = r.y, .burst = true } },
+        id_report => @import("denuncia.zig").open(ctx, id),
         id_read_aloud => ctx.act(.{ .speak_message = if (@import("../platform/fala.zig").ocupado()) 0 else id }),
         15 => @import("reactors.zig").openReactions(ctx, id, 0, r.x, r.y),
         4 => if (!st.selection.empty()) {

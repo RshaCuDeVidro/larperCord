@@ -16,6 +16,7 @@ Tudo aqui funciona no modo demonstração, exceto onde precisa da rede de verdad
 - **Correção ortográfica**: as palavras erradas na caixa ganham um zigue-zague vermelho quando você para de digitar; o botão direito numa delas mostra as sugestões do dicionário ou **Adicionar ao dicionário**. Código, links, menções e emoji ficam de fora. No Linux usa o Hunspell com os dicionários instalados (Configurações → Chat diz qual pacote instalar quando não há nenhum); no Windows, o corretor do próprio Windows.
 - **Botão de mencionar**: o **@** na barra que aparece com o mouse em cima da mensagem de outra pessoa põe a menção de verdade dela na caixa, onde está o cursor.
 - **Texto em voz alta**: `/tts texto` manda uma mensagem para ser lida em voz alta, e as que chegam assim são lidas pela voz do sistema (Configurações → Acessibilidade → Texto em voz alta: nunca, no canal aberto ou em todos os canais, as suas também, voz, velocidade e volume). **Ler em voz alta** no menu de uma mensagem lê qualquer uma. No Linux usa o espeak-ng (ou o speech-dispatcher); no Windows, as vozes do SAPI.
+- **Denunciar mensagem…**: no menu da mensagem de outra pessoa, o fluxo de denúncia do próprio Discord (as telas, escolhas e caixas dele, depois **Enviar denúncia**). Nada sai antes desse clique.
 - **Rascunhos** por canal: o texto não enviado volta quando você retorna ao canal, mesmo depois de fechar o app.
 - **Histórico** carregado conforme você rola para cima, sem a tela pular, numa lista virtualizada.
 - **Mensagens de sistema**: entradas, calls, fixadas, boosts.

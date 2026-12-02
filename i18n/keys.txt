@@ -640,6 +640,7 @@ Couldn't join. Try again in a moment.
 couldn't leave the group
 couldn't leave the server
 couldn't leave the thread
+Couldn't load Discord's report menu.
 couldn't load more pinned messages
 couldn't load that message
 Couldn't load the bans.
@@ -890,6 +891,7 @@ Discord blocked requests for {d} min; will try again after that
 Discord blocked this friend request.
 Discord challenges
 Discord decides what is spam: there's nothing to set here.
+Discord didn't accept the report (or the connection dropped).
 Discord didn't give the audio a place to upload
 Discord didn't let this account join. It may be banned from the server or need verification.
 Discord didn't let this account search this server or conversation.
@@ -1416,6 +1418,7 @@ it didn't work
 it doesn't fit in the box
 It doesn't see your token or email, and can't open files, programs or connections on its own.
 It doesn't write to your account in the background: sending a message only works directly from its command, keybind, button or menu, or from a click on a message.
+It goes to Discord's Trust & Safety team. The author isn't told who reported it.
 It has grown for {d} of 30 days.
 It sits behind the panels, which turn translucent only as far as text stays easy to read. The theme's animated background steps aside while there's an image.
 It's archived: saving also unarchives it.
@@ -1560,6 +1563,7 @@ Load More
 Load more
 Load picture
 loading
+loading Discord's report menu…
 LOADING MEMBERS…
 Loading mentions…
 Loading servers and direct messages
@@ -1763,6 +1767,7 @@ New Voice Channel
 New Webhook
 new-channel
 Newest
+Next
 Next  ›
 Next / previous channel
 Next image (→)
@@ -2087,6 +2092,7 @@ Pick a channel.
 Pick a channel…
 Pick a date and time
 Pick an element in the tree or on screen (Ctrl+Shift+E).
+Pick an option
 Pick as many as you like
 Pick at least one action.
 Pick at least one tag.
@@ -2306,6 +2312,9 @@ Reply not sent
 Reply to {s}…
 Replying to a message
 Replying to {s}
+Report Message
+Report Message…
+Report sent to Discord.
 Request headers
 Request Sent
 Request to Speak
@@ -2656,6 +2665,7 @@ Streaming
 Strikethrough
 Structured data (IDs, times, attachments, replies), for programs.
 Submit
+Submit Report
 Subtle scanlines over everything.
 Subtle scanlines over the glass.
 Subtle texture
