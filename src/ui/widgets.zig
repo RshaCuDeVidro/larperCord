@@ -133,7 +133,19 @@ pub fn avatarIn(ctx: *d.Ctx, dl: *c.ImDrawList, guild: types.Id, cx: f32, cy: f3
 /// `animate` false deixa a decoração parada mesmo grande (a tela da call não acorda
 /// o app a cada quadro da moldura); `request` pede a foto num tamanho fixo (ver
 /// `pictureAt`).
-pub const AvatarOpts = struct { animate: bool = true, request: f32 = 0 };
+pub const AvatarOpts = struct {
+    animate: bool = true,
+    request: f32 = 0,
+    /// A decoração no lugar da de verdade (a prévia de Minha conta): "" = sem.
+    deco: ?[]const u8 = null,
+};
+
+/// A decoração no CDN (`size` 160 animada nos avatares grandes, 96 parada nos outros). A
+/// da demonstração já é o endereço.
+pub fn decoUrl(buf: []u8, asset: []const u8, big: bool) []const u8 {
+    if (std.mem.startsWith(u8, asset, "demo:")) return asset;
+    return std.fmt.bufPrint(buf, "https://cdn.discordapp.com/avatar-decoration-presets/{s}.png?size={d}&passthrough={s}", .{ asset, @as(u32, if (big) 160 else 96), if (big) "true" else "false" }) catch "";
+}
 
 /// A URL da foto de alguém num servidor ("" = sem foto: vai a inicial).
 pub fn avatarUrl(ctx: *const d.Ctx, buf: []u8, guild: types.Id, user_id: types.Id) []const u8 {
@@ -165,17 +177,18 @@ pub fn avatarAt(ctx: *d.Ctx, dl: *c.ImDrawList, guild: types.Id, cx: f32, cy: f3
     }
 
     // Decoração (moldura da loja do Discord): anima só nos avatares grandes.
-    if (size >= 30) if (u) |x| if (x.decoration) |asset| {
+    const deco_asset: ?[]const u8 = opt.deco orelse if (u) |x| x.decoration else null;
+    if (size >= 30) if (deco_asset) |asset| if (asset.len > 0) {
         var db: [192]u8 = undefined;
         const big = size >= 64;
-        const deco_url = std.fmt.bufPrint(&db, "https://cdn.discordapp.com/avatar-decoration-presets/{s}.png?size={d}&passthrough={s}", .{ asset, @as(u32, if (big) 160 else 96), if (big) "true" else "false" }) catch "";
+        const deco_url = decoUrl(&db, asset, big);
         const ds = size * 1.2;
         const dr: d.Rect = .{ .x = cx - ds / 2, .y = cy - ds / 2, .w = ds, .h = ds };
         const scale = ctx.io.*.DisplayFramebufferScale.x;
         // Com a foto num tamanho fixo (a tela da call), a moldura também: sem pedido novo
         // a cada tamanho.
         const dreq = if (opt.request > 0) opt.request * 1.2 else ds;
-        if (!no_pics) switch (ctx.images.getEx(deco_url, dreq * scale, dreq * scale, big and opt.animate and ctx.st.window_focused)) {
+        if (!no_pics) switch (ctx.images.getEx(deco_url, dreq * scale, dreq * scale, big and opt.animate and ctx.st.window_focused and !anim.instant)) {
             .ready => |t| c.ImDrawList_AddImageEx(dl, t.ref, d.v(dr.x, dr.y), d.v(dr.right(), dr.bottom()), d.v(0, 0), d.v(1, 1), d.Rgba.white.col(alpha)),
             else => {},
         };

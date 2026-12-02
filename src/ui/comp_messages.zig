@@ -45,6 +45,7 @@ const plugins = @import("../plugins/engine.zig");
 const compose_opts = @import("compose_opts.zig");
 const reactors = @import("reactors.zig");
 const cargo_icone = @import("cargo_icone.zig");
+const enfeites = @import("enfeites.zig");
 const destaque = @import("destaque.zig");
 const filtros = @import("../core/filtros.zig");
 const call_grid = @import("call_grid.zig");
@@ -1627,16 +1628,21 @@ fn drawMessage(ctx: *d.Ctx, dl: *c.ImDrawList, g: Geo, m: *StoredMessage, flags:
                 }
                 const nf = fam.get(parts.weightOr(al, .semibold));
                 const ncol = parts.colorOr(ctx, al.color, role_col);
-                const nw = d.width(nf, g.size, name);
+                // O estilo do nome do Nitro (ui/enfeites.zig): a fonte sempre, as cores e o
+                // efeito com o mouse na mensagem, como no Discord.
+                const nw = enfeites.largura(ctx, u, nf, g.size, name);
                 const nr: d.Rect = .{ .x = tx, .y = y, .w = nw, .h = g.line_h };
                 nameHit(ctx, gid, m.msg.author, m.msg.id, nr, 2);
-                d.text(dl, nf, g.size, tx, y + (g.line_h - g.size * 1.2) / 2, ncol.alpha(alpha), name);
+                _ = enfeites.nome(ctx, dl, tx, y + (g.line_h - g.size * 1.2) / 2, g.size, name, u, nf, ncol, .{ .vivo = under, .fundo = ctx.col(.surface), .alpha = alpha, .pst = .{ .hover = under } });
+                if (enfeites.estilo(u) != null) qa.mark(nr, "name-style:{d}", .{m.msg.author});
                 w.markName(nr, "msg", m.msg.author, name);
                 parts.mark(nr, .message_author, pst);
                 if (ctx.hovering(nr)) d.line(dl, tx, nr.bottom() - 2, tx + nw, nr.bottom() - 2, ncol, 1);
-                // O ícone do cargo (ui/cargo_icone.zig) e a etiqueta de bot depois do nome.
+                // O ícone do cargo (ui/cargo_icone.zig), a tag do servidor (ui/enfeites.zig) e
+                // a etiqueta de bot depois do nome.
                 const ic_w = cargo_icone.deMembroDesenhar(ctx, dl, gid, m.msg.author, tx + nw, y + g.line_h / 2, @round(g.size * 1.1), alpha);
-                const tag_w = ic_w + w.botTag(ctx, dl, tx + nw + ic_w, y + g.line_h / 2, u, false, alpha);
+                const tg_w = enfeites.desenharTag(ctx, dl, tx + nw + ic_w, y + g.line_h / 2, @round(g.size * 0.95), u, alpha, null);
+                const tag_w = ic_w + tg_w + w.botTag(ctx, dl, tx + nw + ic_w + tg_w, y + g.line_h / 2, u, false, alpha);
                 const stp = w.stamp(&buf, m.msg.timestamp, @divTrunc(ctx.now_ms, 1000));
                 d.text(dl, fam.get(.medium), 12, tx + nw + tag_w + 8, y + (g.line_h - 12 * 1.2) / 2 + 1, faint, stp);
                 const sr: d.Rect = .{ .x = tx + nw + tag_w + 8, .y = y, .w = d.width(fam.get(.medium), 12, stp), .h = g.line_h };
@@ -1788,13 +1794,14 @@ fn drawMessage(ctx: *d.Ctx, dl: *c.ImDrawList, g: Geo, m: *StoredMessage, flags:
                 y += g.spacing;
                 if (!self) {
                     const nf = fam.get(parts.weightOr(al, .semibold));
-                    const nw = d.width(nf, 13, name);
+                    const nw = enfeites.largura(ctx, u, nf, 13, name);
                     nameHit(ctx, gid, m.msg.author, m.msg.id, .{ .x = r.x + left_pad + 6, .y = y, .w = nw, .h = 16 }, 4);
-                    d.text(dl, nf, 13, r.x + left_pad + 6, y, parts.colorOr(ctx, al.color, role_col), name);
+                    _ = enfeites.nome(ctx, dl, r.x + left_pad + 6, y, 13, name, u, nf, parts.colorOr(ctx, al.color, role_col), .{ .vivo = under, .fundo = ctx.col(.surface), .pst = .{ .hover = under } });
                     w.markName(.{ .x = r.x + left_pad + 6, .y = y, .w = nw, .h = 16 }, "msg", m.msg.author, name);
                     parts.mark(.{ .x = r.x + left_pad + 6, .y = y, .w = nw, .h = 16 }, .message_author, pst);
                     const ic_w = cargo_icone.deMembroDesenhar(ctx, dl, gid, m.msg.author, r.x + left_pad + 6 + nw, y + 8, 14, 1);
-                    _ = w.botTag(ctx, dl, r.x + left_pad + 6 + nw + ic_w, y + 8, u, false, 1);
+                    const tg_w = enfeites.desenharTag(ctx, dl, r.x + left_pad + 6 + nw + ic_w, y + 8, 12, u, 1, null);
+                    _ = w.botTag(ctx, dl, r.x + left_pad + 6 + nw + ic_w + tg_w, y + 8, u, false, 1);
                     y += 18;
                 }
             } else y += 3;

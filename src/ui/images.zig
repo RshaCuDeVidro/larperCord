@@ -347,6 +347,43 @@ pub const Cache = struct {
         return cache.lookup(url, max_w, max_h, play, false);
     }
 
+    /// O quadro de quando a animação está em `t_ms` desde o começo, em vez do relógio de
+    /// todos (o efeito do perfil toca uma vez a partir de quando o cartão abriu). Passado
+    /// do fim, o último quadro. Não marca o próximo quadro: quem chama decide o ritmo
+    /// (`anim.at`). A animação que toca aos poucos segue o relógio de todos.
+    pub fn getAt(cache: *Cache, url: []const u8, max_w: f32, max_h: f32, t_ms: u32) Lookup {
+        const l = cache.lookup(url, max_w, max_h, false, false);
+        const t = switch (l) {
+            .ready => |x| x,
+            else => return l,
+        };
+        if (!t.animated) return l;
+        const bw = media_url.sizeBucket(max_w);
+        const bh = media_url.sizeBucket(max_h);
+        var kbuf: [2200]u8 = undefined;
+        const key = std.fmt.bufPrint(&kbuf, "{d}x{d} {s}", .{ bw, bh, url }) catch return l;
+        const e = cache.map.getPtr(key) orelse return l;
+        if (e.stream != null or e.frames.len < 2) return .{ .ready = .{ .ref = .{ ._TexData = null, ._TexID = @intFromPtr(cache.frameOf(e, true)) }, .w = t.w, .h = t.h, .animated = true, .ready_ms = t.ready_ms } };
+        var tex = e.frames[e.frames.len - 1].tex;
+        for (e.frames) |f| if (t_ms < f.end_ms) {
+            tex = f.tex;
+            break;
+        };
+        return .{ .ready = .{ .ref = .{ ._TexData = null, ._TexID = @intFromPtr(tex) }, .w = t.w, .h = t.h, .animated = true, .ready_ms = t.ready_ms } };
+    }
+
+    /// Quanto dura uma volta da animação já pronta (0 = parada, ainda não veio ou toca aos
+    /// poucos).
+    pub fn duration(cache: *Cache, url: []const u8, max_w: f32, max_h: f32) u32 {
+        const bw = media_url.sizeBucket(max_w);
+        const bh = media_url.sizeBucket(max_h);
+        var kbuf: [2200]u8 = undefined;
+        const key = std.fmt.bufPrint(&kbuf, "{d}x{d} {s}", .{ bw, bh, url }) catch return 0;
+        const e = cache.map.getPtr(key) orelse return 0;
+        if (e.state != .ready or e.stream != null or e.frames.len < 2) return 0;
+        return e.total();
+    }
+
     /// O clipe de um GIF favorito (um arquivo local, ui/gif_clips.zig): anima sempre e toca
     /// decodificando aos poucos, então cada um ocupa só o anel, por mais clipes que a aba
     /// Favoritos mostre ao mesmo tempo.
@@ -1829,6 +1866,21 @@ fn demo(jb: Job, stop: *std.atomic.Value(bool)) Pixels {
     }
     // "emoji:<id>:<0|1>" e "sticker:<id>:<0|1>": a carinha da demonstração.
     if (std.mem.startsWith(u8, spec, "emoji:") or std.mem.startsWith(u8, spec, "sticker:")) return demoEmoji(spec);
+    // Os enfeites do perfil (ui/demo_enfeites.zig): plaquinha, decoração, emblema da tag
+    // e o efeito do perfil, animado ("fx:") ou parado ("fxs:").
+    {
+        const de = @import("demo_enfeites.zig");
+        const num = struct {
+            fn f(t: []const u8) u64 {
+                return std.fmt.parseInt(u64, t, 10) catch 1;
+            }
+        }.f;
+        if (std.mem.startsWith(u8, spec, "np:")) return de.plaquinha(num(spec[3..]), jb.max_w, jb.max_h);
+        if (std.mem.startsWith(u8, spec, "deco:")) return de.decoracao(num(spec[5..]), jb.max_w, jb.max_h);
+        if (std.mem.startsWith(u8, spec, "tag:")) return de.emblema(num(spec[4..]), jb.max_w, jb.max_h);
+        if (std.mem.startsWith(u8, spec, "fxs:")) return de.efeito(num(spec[4..]), jb.max_w, jb.max_h, stop, true);
+        if (std.mem.startsWith(u8, spec, "fx:")) return de.efeito(num(spec[3..]), jb.max_w, jb.max_h, stop, false);
+    }
     // "GIF em MP4" da demonstração: o vídeo embutido, pelo FFmpeg.
     if (std.mem.eql(u8, spec, "mp4")) {
         c.SDL_WaitSemaphore(decode_slots);
