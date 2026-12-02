@@ -354,6 +354,12 @@ pub const Cache = struct {
         return cache.lookup(url, max_w, max_h, true, true);
     }
 
+    /// Como `getClip`; `play` = false fica no primeiro quadro, sem decodificar os outros
+    /// (o app sem foco, "Reduzir movimento").
+    pub fn getClipEx(cache: *Cache, url: []const u8, max_w: f32, max_h: f32, play: bool) Lookup {
+        return cache.lookup(url, max_w, max_h, play, true);
+    }
+
     /// Esquece `url` em todos os tamanhos (o arquivo do clipe mudou ou saiu). O que ainda
     /// está carregando chega e sai na próxima vez que ninguém pedir.
     pub fn forget(cache: *Cache, url: []const u8) void {
@@ -924,6 +930,39 @@ pub fn recentClear() void {
     }
 }
 
+/// O vídeo que a página de cada GIF antigo do Tenor (só a página) disse, para a estrela
+/// dele guardar a mídia (core/gif_favorites.zig `target`): só depois de a página abrir, e
+/// só os últimos 64. Pequeno e sem dono: fica até o app fechar.
+const TenorSeen = struct { page_hash: u64 = 0, len: u16 = 0, video: [256]u8 = undefined };
+var tenor_seen: [64]TenorSeen = @splat(.{});
+var tenor_next: usize = 0;
+
+fn tenorNote(page: []const u8, video: []const u8) void {
+    if (video.len == 0 or video.len > 256) return;
+    const h = std.hash.Wyhash.hash(0, page);
+    c.SDL_LockMutex(recent_mutex);
+    defer c.SDL_UnlockMutex(recent_mutex);
+    for (&tenor_seen) |*e| if (e.page_hash == h and e.len > 0) return;
+    const slot = &tenor_seen[tenor_next];
+    slot.page_hash = h;
+    slot.len = @intCast(video.len);
+    @memcpy(slot.video[0..video.len], video);
+    tenor_next = (tenor_next + 1) % tenor_seen.len;
+}
+
+/// O vídeo da página `page` (tenor.com/view/…) de um GIF antigo do Tenor, se as imagens já
+/// abriram a página (copiado em `buf`). null = ainda não.
+pub fn tenorVideoOf(buf: []u8, page: []const u8) ?[]const u8 {
+    const h = std.hash.Wyhash.hash(0, page);
+    c.SDL_LockMutex(recent_mutex);
+    defer c.SDL_UnlockMutex(recent_mutex);
+    for (&tenor_seen) |*e| if (e.page_hash == h and e.len > 0 and e.len <= buf.len) {
+        @memcpy(buf[0..e.len], e.video[0..e.len]);
+        return buf[0..e.len];
+    };
+    return null;
+}
+
 /// As duas últimas animações baixadas que não cabem em `recent` (até 4 MB cada): a estrela
 /// num GIF que acabou de tocar faz o clipe dele (ui/gif_clips.zig) com o arquivo que já
 /// está aqui, sem baixar de novo. Soltas junto com as imagens.
@@ -1067,6 +1106,7 @@ fn tenorPage(curl: *?*c.CURL, jb: Job, bytes: *std.ArrayList(u8), stop: *std.ato
         logFail(pj.url, "página do Tenor sem og:video", .{});
         return false;
     };
+    tenorNote(pj.url, video);
     if (media_url.gifFromVideo(&ub, video)) |webp| {
         pj.url = @constCast(webp);
         if (download(curl, pj, bytes, stop)) return true;

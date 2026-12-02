@@ -39,6 +39,9 @@ pub var off = false;
 pub var cap_bytes: u64 = clipe.default_cap;
 /// Pixels por ponto da última vez que o seletor desenhou: o tamanho dos clipes novos.
 pub var scale: f32 = 1;
+/// Muda a cada mudança da lista ou dos clipes (o seletor confere de novo o que depende
+/// deles só quando muda).
+pub var changes: u32 = 0;
 
 // Para o QA: clipes feitos e tirados pelo teto nesta sessão, e quantos já foram feitos ao
 // mesmo tempo (nunca mais de um).
@@ -266,9 +269,10 @@ fn clearAndFree(set: *std.StringHashMapUnmanaged(void)) void {
 }
 
 fn rebuildListed() void {
+    changes +%= 1;
     listed.clearRetainingCapacity();
     listed.ensureTotalCapacity(alloc, index.items.items.len) catch return;
-    for (index.items.items) |e| listed.appendAssumeCapacity(.{ .url = e.url, .src = e.src });
+    for (index.items.items) |e| listed.appendAssumeCapacity(.{ .url = e.url, .src = e.src, .width = e.width, .height = e.height });
 }
 
 /// Grava a lista se mudou. Num .tmp e depois troca de nome, como o resto do cache.
@@ -363,6 +367,7 @@ pub fn bad(url: []const u8, cache: *images.Cache) void {
     const i = index.find(url) orelse return;
     deleteFile(index.dropClip(i, false), cache);
     mark(&failed, url);
+    changes +%= 1;
     dirty = true;
     save();
 }
@@ -560,6 +565,7 @@ fn enforceCap(cache: ?*images.Cache, keep: ?usize) void {
     while (index.victim(cap_bytes, keep)) |i| {
         deleteFile(index.dropClip(i, true), cache);
         evictions += 1;
+        changes +%= 1;
         dirty = true;
     }
 }
@@ -602,6 +608,7 @@ pub fn clearAll(cache: *images.Cache) void {
         e.evicted = false;
     };
     gen +%= 1;
+    changes +%= 1;
     clearQueue();
     clearSet(&failed);
     clearSet(&remade);
@@ -801,7 +808,9 @@ fn makeClip(j: *const Job) Result {
         defer if (curl) |h| c.curl_easy_cleanup(h);
         var bytes: std.ArrayList(u8) = .empty;
         defer bytes.deinit(alloc);
-        var allow_video = clipe.tenorVideo(j.src);
+        var allow_video = clipe.clipVideo(j.src);
+        // Vídeo sem o FFmpeg: nem baixa (a célula mostra um quadro parado dele).
+        if (allow_video and @import("../platform/ffmpeg.zig").get() == null) return .{};
         if (!images.cachedSource(j.src, &bytes)) {
             bytes.clearRetainingCapacity();
             if (!images.downloadSource(&curl, j.src, j.side, &bytes, &stopping, &allow_video)) return .{};

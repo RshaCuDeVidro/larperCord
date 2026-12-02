@@ -67,7 +67,8 @@ fn wipe(app: *App) void {
 
 fn trending(app: *App) bool {
     const l = app.store.gif_results;
-    return app.st.popup == .gif and l.state == .ready and l.items.len == 8 and qa.find("gif:7") != null;
+    // No mosaico só o que está na tela é desenhado: o primeiro, de cima.
+    return app.st.popup == .gif and l.state == .ready and l.items.len == 8 and qa.find("gif:0") != null;
 }
 
 fn favsReady(app: *App) bool {

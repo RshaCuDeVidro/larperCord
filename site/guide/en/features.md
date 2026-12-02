@@ -71,7 +71,8 @@ Buttons and select menus talk to the bot, with a loading indicator and "This int
 
 ## Media
 
-- **Images** and **GIFs**, with a fixed-size cache, full-screen view, and upload by picker, drag and drop or `Ctrl+V`. WebP and animated PNG are decoded too. Long GIFs play every frame, and the star on a GIF adds it to your favorites.
+- **Images** and **GIFs**, with a fixed-size cache, full-screen view, and upload by picker, drag and drop or `Ctrl+V`. WebP and animated PNG are decoded too. Long GIFs play every frame, and the star on any GIF, video or picture in the chat adds it to your favorites, saved the way Discord saves them (a Tenor or Giphy GIF under its page link, an attachment under its file).
+- **GIF picker**: Trending, search, Favorites and Stickers. GIFs sit in a mosaic like Discord's, each one as tall as its real shape, and only the ones on screen load and play (with the window focused; with Reduce motion, only the one under the mouse). **−** and **+** next to the search box, or Ctrl + mouse wheel, zoom from 2 to 6 columns, kept in the settings. The button next to them opens a bigger view over most of the window, with more columns and the same search; the button or Esc go back.
 - **Spoilers and sensitive media** stay behind a cover until you click, with nothing downloaded before. Images whose Discord link expired are refreshed on their own.
 - **Voice messages** have a player with a waveform to seek. Recording them isn't supported yet.
 - **Embeds** as cards: color, author, title, description in markdown, fields, image, thumbnail and footer.

@@ -2347,7 +2347,7 @@ pub const App = struct {
                 }
                 // A lista muda na hora; a resposta (com este `req`) confirma.
                 const list = &app.store.gif_favorites;
-                list.toggleLocal(f.url, f.shown, f.add);
+                list.toggleLocal(f.url, f.shown, f.width, f.height, f.add);
                 // O clipe sai do que a tela acabou de mostrar (numa thread, sem rede).
                 gif_clips.starred(f.url, f.shown, f.add);
                 const ca = std.heap.c_allocator;

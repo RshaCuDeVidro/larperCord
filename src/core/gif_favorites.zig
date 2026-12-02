@@ -6,8 +6,19 @@
 //! escreve nada.
 const std = @import("std");
 const types = @import("types.zig");
+const media_url = @import("../net/media_url.zig");
+const salvar = @import("salvar.zig");
 
-pub const Favorite = struct { url: []const u8, src: []const u8, order: u32 };
+/// Um favorito lido: `url` é a chave (o link que vai na mensagem), `src` a mídia, e o
+/// tamanho original (0 = não veio), que o seletor usa para a altura de cada GIF.
+pub const Favorite = struct {
+    url: []const u8,
+    src: []const u8,
+    order: u32,
+    width: u32 = 0,
+    height: u32 = 0,
+    format: Format = .none,
+};
 
 const favorite_gifs = 2; // FrecencyUserSettings.favorite_gifs
 const gifs_map = 1; // FavoriteGIFs.gifs (map<string, FavoriteGIF>)
@@ -97,10 +108,18 @@ pub fn parse(gpa: std.mem.Allocator, data: []const u8) ![]Favorite {
                 if (ef.num == 1) it.url = ef.bytes;
                 if (ef.num != 2) continue;
                 var gif: Reader = .{ .data = ef.bytes };
-                while (try gif.next()) |gf| {
-                    if (gf.num == gif_src) it.src = gf.bytes;
-                    if (gf.num == gif_order) it.order = @truncate(gf.int);
-                }
+                while (try gif.next()) |gf| switch (gf.num) {
+                    gif_src => it.src = gf.bytes,
+                    gif_order => it.order = @truncate(gf.int),
+                    gif_width => it.width = @truncate(gf.int),
+                    gif_height => it.height = @truncate(gf.int),
+                    gif_format => it.format = switch (gf.int) {
+                        1 => .image,
+                        2 => .video,
+                        else => .none,
+                    },
+                    else => {},
+                };
             }
             if (it.url.len > 0 and it.src.len > 0) try out.append(gpa, it);
         }
@@ -110,7 +129,9 @@ pub fn parse(gpa: std.mem.Allocator, data: []const u8) ![]Favorite {
     return items;
 }
 
-pub const Format = enum(u8) { image = 1, video = 2 };
+/// FavoriteGIF.format: o Discord aceita imagem (GIF, WebP, PNG…) e vídeo (MP4), de
+/// qualquer endereço. 0 é o "não disse" do proto3.
+pub const Format = enum(u8) { none = 0, image = 1, video = 2 };
 
 /// Um GIF para guardar: `url` é a chave (o link que vai na mensagem), `src` a mídia.
 pub const NewGif = struct {
@@ -340,14 +361,47 @@ pub fn patchBody(gpa: std.mem.Allocator, edited: []const u8, version: ?u32) erro
     return out.toOwnedSlice(gpa);
 }
 
-/// A chave de um GIF da conversa nos favoritos: a página do Tenor/Giphy (o link que
-/// vai na mensagem) ou o próprio arquivo, num GIF anexado. Vazio = não é GIF.
-pub fn attachmentKey(content: []const u8, a: *const types.Attachment) []const u8 {
-    if (!a.animated or a.video or !a.isImage()) return "";
-    if (a.link.len > 0) return a.link;
-    // Mensagem guardada antes de o app anotar a página: o link do texto.
-    if (a.embed) if (pageIn(content)) |p| return p;
-    return a.url;
+/// O que a estrela guarda de uma mídia da conversa: `url` é a chave no mapa (o link que
+/// vai na mensagem quando a pessoa escolhe o favorito), `src` a mídia e `format` se ela é
+/// imagem ou vídeo.
+pub const Target = struct { url: []const u8, src: []const u8, format: Format };
+
+/// A estrela de um anexo ou de uma imagem de link, como o app oficial: GIF, gifv (o MP4
+/// do Tenor e do Giphy), vídeo e imagem parada. null = sem estrela (figurinha, áudio,
+/// arquivo, o que ainda vai ser enviado, ou o GIF antigo do Tenor cuja página ainda não
+/// disse o vídeo). `buf` guarda o endereço montado (o original no CDN, o MP4 do GIF);
+/// `tenor_video` é o vídeo que a página do GIF antigo do Tenor já disse (ui/images.zig).
+///  - GIF do Tenor/Giphy/Klipy (embed gifv): a página é a chave (tenor.com/view/…) e o
+///    MP4 a mídia, em vídeo; sem MP4 conhecido (Klipy), a miniatura animada, em imagem;
+///  - GIF antigo do Tenor (só a página): a página e o vídeo dela;
+///  - vídeo anexado: o arquivo no CDN, chave e mídia;
+///  - imagem de link: o link (a página que a mensagem tem) e a imagem pelo proxy;
+///  - GIF ou imagem anexada: o original no CDN é a chave; a mídia é o que a conversa
+///    desenha (a imagem parada vem reduzida pelo proxy).
+pub fn target(buf: []u8, content: []const u8, a: *const types.Attachment, tenor_video: ?[]const u8) ?Target {
+    if (!a.isImage() or a.voice or a.audio) return null;
+    if (std.mem.startsWith(u8, a.url, "file://") or sticker(a.url)) return null;
+    if (std.mem.startsWith(u8, a.url, media_url.tenor_page)) {
+        const video = tenor_video orelse return null;
+        const page = if (a.link.len > 0) a.link else a.url[media_url.tenor_page.len..];
+        return .{ .url = page, .src = video, .format = .video };
+    }
+    if (a.video) {
+        const file = if (a.link.len > 0) a.link else a.url;
+        return .{ .url = file, .src = file, .format = .video };
+    }
+    if (a.embed) {
+        // Mensagem guardada antes de o app anotar a página: o link do texto.
+        const key = if (a.link.len > 0) a.link else if (a.animated) (pageIn(content) orelse a.url) else a.url;
+        if (a.animated) if (media_url.videoFromGif(buf, a.url)) |mp4| return .{ .url = key, .src = mp4, .format = .video };
+        return .{ .url = key, .src = a.url, .format = .image };
+    }
+    return .{ .url = salvar.cdnFromProxy(buf, a.url) orelse a.url, .src = a.url, .format = .image };
+}
+
+/// Figurinha (anexo de `sticker_items`): não vira favorito de GIF.
+fn sticker(url: []const u8) bool {
+    return media_url.discordHost(url) and std.mem.indexOf(u8, url, "/stickers/") != null;
 }
 
 fn pageIn(text: []const u8) ?[]const u8 {
@@ -359,23 +413,56 @@ fn pageIn(text: []const u8) ?[]const u8 {
     return null;
 }
 
-test "chave do GIF da conversa" {
-    var a: types.Attachment = .{ .url = "https://media.tenor.com/xAAAAx/a.webp", .filename = "a", .width = 10, .height = 10, .animated = true, .embed = true };
-    // A página anotada vence; sem ela, o link do texto; sem link, o arquivo.
-    a.link = "https://tenor.com/view/a-1";
-    try std.testing.expectEqualStrings("https://tenor.com/view/a-1", attachmentKey("olha https://tenor.com/view/b-2", &a));
+test "estrela: chave, mídia e formato de cada tipo de mídia da conversa" {
+    var b: [600]u8 = undefined;
+    const T = struct {
+        fn check(t: ?Target, url: []const u8, src: []const u8, format: Format) !void {
+            const got = t orelse return error.TestExpectedTarget;
+            try std.testing.expectEqualStrings(url, got.url);
+            try std.testing.expectEqualStrings(src, got.src);
+            try std.testing.expectEqual(format, got.format);
+        }
+    };
+    // GIF do Tenor (gifv): a página é a chave, o MP4 a mídia, em vídeo.
+    var a: types.Attachment = .{ .url = "https://media.tenor.com/H5y5Fk9VdKcAAAAx/cat.webp", .filename = "a", .width = 498, .height = 280, .animated = true, .embed = true, .link = "https://tenor.com/view/cat-1" };
+    try T.check(target(&b, "olha https://tenor.com/view/b-2", &a, null), "https://tenor.com/view/cat-1", "https://media.tenor.com/H5y5Fk9VdKcAAAPo/cat.mp4", .video);
+    // Sem a página anotada (mensagem de antes): o link do texto; sem link, o arquivo.
     a.link = "";
-    try std.testing.expectEqualStrings("https://tenor.com/view/b-2", attachmentKey("olha https://tenor.com/view/b-2 kk", &a));
-    try std.testing.expectEqualStrings(a.url, attachmentKey("sem link", &a));
+    try T.check(target(&b, "olha https://tenor.com/view/b-2 kk", &a, null), "https://tenor.com/view/b-2", "https://media.tenor.com/H5y5Fk9VdKcAAAPo/cat.mp4", .video);
+    try T.check(target(&b, "sem link", &a, null), a.url, "https://media.tenor.com/H5y5Fk9VdKcAAAPo/cat.mp4", .video);
+    // Giphy: o MP4 ao lado do GIF.
+    a = .{ .url = "https://media.giphy.com/media/abc/giphy.gif", .filename = "g", .width = 480, .height = 270, .animated = true, .embed = true, .link = "https://giphy.com/gifs/abc" };
+    try T.check(target(&b, "", &a, null), "https://giphy.com/gifs/abc", "https://media.giphy.com/media/abc/giphy.mp4", .video);
+    // Klipy e outros gifv: sem MP4 conhecido, a miniatura animada que o Discord manda.
+    a = .{ .url = "https://images-ext-1.discordapp.net/external/x/https/static.klipy.com/a.webp", .filename = "k", .width = 232, .height = 240, .animated = true, .embed = true, .link = "https://klipy.com/gifs/a" };
+    try T.check(target(&b, "", &a, null), "https://klipy.com/gifs/a", a.url, .image);
+    // GIF antigo do Tenor (só a página): só com o vídeo que a página disse.
+    a = .{ .url = "tenor-page:https://tenor.com/view/velho-9", .filename = "t", .width = 220, .height = 160, .animated = true, .embed = true, .still = "https://media.discordapp.net/external/t.png", .link = "https://tenor.com/view/velho-9" };
+    try std.testing.expectEqual(null, target(&b, "", &a, null));
+    try T.check(target(&b, "", &a, "https://media.tenor.co/videos/ab12/mp4"), "https://tenor.com/view/velho-9", "https://media.tenor.co/videos/ab12/mp4", .video);
+    a.link = "";
+    try T.check(target(&b, "", &a, "https://media.tenor.co/videos/ab12/mp4"), "https://tenor.com/view/velho-9", "https://media.tenor.co/videos/ab12/mp4", .video);
+    // Vídeo anexado: o arquivo no CDN, chave e mídia (a prévia do proxy fica de fora).
+    a = .{ .url = "https://media.discordapp.net/attachments/1/2/v.mp4?ex=1", .filename = "v.mp4", .width = 1280, .height = 720, .video = true, .link = "https://cdn.discordapp.com/attachments/1/2/v.mp4?ex=1" };
+    try T.check(target(&b, "", &a, null), a.link, a.link, .video);
     // GIF anexado: o próprio arquivo, mesmo com um link do Tenor no texto.
-    a.embed = false;
-    try std.testing.expectEqualStrings(a.url, attachmentKey("https://tenor.com/view/b-2", &a));
-    // Imagem parada ou vídeo: sem estrela.
-    a.animated = false;
-    try std.testing.expectEqualStrings("", attachmentKey("", &a));
-    a.animated = true;
-    a.video = true;
-    try std.testing.expectEqualStrings("", attachmentKey("", &a));
+    a = .{ .url = "https://cdn.discordapp.com/attachments/1/2/a.gif?ex=1", .filename = "a.gif", .width = 10, .height = 10, .animated = true };
+    try T.check(target(&b, "https://tenor.com/view/b-2", &a, null), a.url, a.url, .image);
+    // Imagem parada anexada: o original no CDN é a chave, a mídia vem reduzida pelo proxy.
+    a = .{ .url = "https://media.discordapp.net/attachments/1/2/p.png?ex=1", .filename = "p.png", .width = 800, .height = 600 };
+    try T.check(target(&b, "", &a, null), "https://cdn.discordapp.com/attachments/1/2/p.png?ex=1", a.url, .image);
+    // Imagem de link: o link da mensagem é a chave.
+    a = .{ .url = "https://images-ext-1.discordapp.net/external/y/https/i.imgur.com/x.png", .filename = "x", .width = 640, .height = 480, .embed = true, .link = "https://i.imgur.com/x.png" };
+    try T.check(target(&b, "https://i.imgur.com/x.png", &a, null), "https://i.imgur.com/x.png", a.url, .image);
+    // Sem estrela: figurinha, áudio, arquivo e o que ainda vai ser enviado.
+    a = .{ .url = "https://media.discordapp.net/stickers/7.gif?size=160", .filename = "s", .width = 160, .height = 160 };
+    try std.testing.expectEqual(null, target(&b, "", &a, null));
+    a = .{ .url = "https://cdn.discordapp.com/attachments/1/2/f.zip", .filename = "f.zip" };
+    try std.testing.expectEqual(null, target(&b, "", &a, null));
+    a = .{ .url = "https://cdn.discordapp.com/attachments/1/2/voz.ogg", .filename = "voz.ogg", .voice = true };
+    try std.testing.expectEqual(null, target(&b, "", &a, null));
+    a = .{ .url = "file:///tmp/a.png", .filename = "a.png", .width = 10, .height = 10 };
+    try std.testing.expectEqual(null, target(&b, "", &a, null));
 }
 
 /// Está entre os favoritos? Erro se a mensagem não der para ler.
@@ -402,6 +489,10 @@ test "lê os favoritos, do mais novo para o mais velho, pulando o resto" {
     try std.testing.expectEqualStrings("https://tenor.com/view/b", got[0].url);
     try std.testing.expectEqualStrings("https://media.tenor.com/bAAPo/b.mp4", got[0].src);
     try std.testing.expectEqual(7, got[0].order);
+    // O tamanho e o formato que o Discord guardou (vídeo, 384 de largura, sem altura).
+    try std.testing.expectEqual(384, got[0].width);
+    try std.testing.expectEqual(0, got[0].height);
+    try std.testing.expectEqual(Format.video, got[0].format);
     try std.testing.expectEqualStrings("https://tenor.com/view/a", got[1].url);
 }
 
