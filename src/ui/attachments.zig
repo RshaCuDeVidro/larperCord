@@ -587,6 +587,31 @@ pub fn viewer(ctx: *d.Ctx) void {
             if (target) |t| openUrl(t) else ctx.st.showToast(ctx.now_ms, false, "imagem sem endereço na web", "this image has no web address", .{});
         }
     }
+    // O texto da imagem (o Tesseract deste computador, app_ocr.zig): baixa a imagem num
+    // tamanho bom para ler, lê fora da interface e copia; de um anexo, entra também na busca.
+    {
+        const app_ocr = @import("../app_ocr.zig");
+        const label = i18n.tr("Copiar texto da imagem", "Copy Text from Image");
+        const tw = d.width(fam.get(.medium), 13, label);
+        const br: d.Rect = .{ .x = bx - tw - 24, .y = by + 2, .w = tw + 24, .h = 32 };
+        bx = br.x - 8;
+        const web_image = std.mem.startsWith(u8, url, "https://");
+        const hb = d.hit(ctx, 0x7106, br);
+        qa.mark(br, "viewer:Copiar texto da imagem", .{});
+        d.rect(dl, br, d.Rgba.white.alpha((if (hb.hovered and web_image) @as(f32, 0.16) else 0.08) * k), 6);
+        d.text(dl, fam.get(.medium), 13, br.x + 12, d.centerY(br, 13), d.Rgba.white.alpha((if (web_image) @as(f32, 0.95) else 0.4) * k), label);
+        d.tip(ctx, br, i18n.tr("Lê o texto com o Tesseract deste computador (nada sai daqui) e copia", "Reads the text with this computer's Tesseract (nothing leaves it) and copies it"), hb.hovered);
+        if (hb.clicked) {
+            clicked_action = true;
+            if (!web_image) {
+                ctx.st.showToast(ctx.now_ms, false, "imagem de demonstração", "demo image", .{});
+            } else if (@import("../platform/tesseract.zig").probed() and !app_ocr.usable()) {
+                ctx.st.showToast(ctx.now_ms, true, "o Tesseract não está instalado (Configurações → Privacidade mostra como)", "Tesseract isn't installed (Settings → Privacy shows how)", .{});
+            } else if (app_ocr.copyText(url, v.msg, v.index, v.name[0..v.name_len])) {
+                ctx.st.showToast(ctx.now_ms, false, "lendo o texto da imagem…", "reading the text from the image…", .{});
+            } else ctx.st.showToast(ctx.now_ms, true, "não deu para ler a imagem", "couldn't read the image", .{});
+        }
+    }
     // As outras imagens da conversa: setas na tela e no teclado, e "n / total" em cima.
     const g = gallery(ctx, v);
     if (g.total > 1) if (g.at) |pos| {

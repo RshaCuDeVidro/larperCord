@@ -254,6 +254,10 @@ pub const Settings = struct {
     emoji_recent: Text = .{},
     /// Últimas mensagens de cada canal em disco (abrir na hora, busca offline).
     message_cache: bool = true,
+    /// Texto dentro das imagens (app_ocr.zig): com o Tesseract instalado, as imagens que a
+    /// conversa já baixou são lidas com o app parado e o texto entra na busca local. Só
+    /// neste computador; desligado de começo.
+    ocr_images: bool = false,
     /// Rich Presence: jogos e apps mostram a atividade pelo discord-ipc
     /// (net/rpc_ipc.zig). Desligado, nada escuta.
     rich_presence: bool = false,
@@ -310,6 +314,12 @@ pub const Settings = struct {
     voice_denoise: u8 = 1,
     /// Liga os avisos da call (o toque de chamada tem a escolha dele, abaixo).
     voice_sounds: bool = true,
+    /// A mesa de som (ui/mesa_som.zig): os sons da pessoa para dentro do microfone. A
+    /// lista em si vai em `soundboard-sound` (core/mesa_som.zig). "Ouvir também": numa
+    /// call, o som toca também nos fones; "um por cima do outro": sons juntos.
+    voice_soundboard: bool = true,
+    soundboard_monitor: bool = true,
+    soundboard_overlap: bool = false,
     /// Mudo da última vez: entrar numa call começa como estava ao sair da anterior
     /// (o atalho, o botão e o menu do dispositivo gravam aqui ao trocar).
     mute_me: bool = false,

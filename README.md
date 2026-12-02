@@ -125,6 +125,11 @@ The official client is a whole browser dressed up as an app. On the same PC:
 - **Reply from the notification.** DM and mention notifications get Mark as read and Reply buttons, and clicking one opens that conversation at the message, even from the tray. Mark as read and an inline reply don't bring the window up, and a reply follows the same rules as the text box (slowmode, permissions, timeouts) and says so when it can't go out. On Linux they go straight over D-Bus: KDE Plasma has the text box in the notification, GNOME has the buttons and Reply opens the conversation ready to reply; without a notification server it falls back to notify-send. On Windows they're real toasts with a text box, falling back to the old balloon. Settings → Notifications → "Reply from the notification".
 - **Updates itself.** Checks when opening or from Settings → Updates. One button downloads, installs and restarts. Updates are signed, and a version without the right signature isn't installed. There's a restart button and a What's new page with the changes in each version.
 - **Video volume.** The in-app player has a volume slider, remembered between runs.
+- **Soundboard.** Your own WAV, MP3 or Ogg Opus sounds (up to 60 s) in a grid on the voice bar, each
+  with a name, a volume and an optional shortcut: in a call they go into your microphone, after the noise
+  suppression, and playing one transmits even with voice activity idle or the push-to-talk key up (muted,
+  nothing goes out). "Hear it too", "Stop all" and overlapping sounds; `larpercord ctl sound-play <name>`
+  for global shortcuts. Files are copied to the settings folder and shared by every account.
 - **Microphone noise suppression.** Settings → Voice → Noise suppression (Off / RNNoise), on by default and switchable mid-call. It uses [RNNoise](https://github.com/xiph/rnnoise) 0.2 (BSD), built into the executable and running on your computer, with no internet. It reduces steady noise such as fans, hiss and air conditioning; typing and bangs may get through, other voices stay and yours may get a bit muffled. It delays your mic by 20 ms and costs about 2% to 3.5% of a core on a 2011 Core i5 while the mic is open, and less on newer processors; off, muted or with the push-to-talk key released, it costs nothing.
 - **Bots and apps.** Bots and webhooks carry a BOT tag (with a check mark when verified). Discord's newer component messages (Components V2) show text, thumbnails, separators, galleries, files and link buttons. Buttons, select menus and bot forms (modals) work, and `/` lists the slash commands of the server's bots and of your apps, with a panel for their options and files. Forwarded messages appear as cards.
 - **Discord markdown.** Headings, `-#` small text, quotes, lists and `[text](url)` links, which show the real address on hover. Code blocks have line numbers, and text in embeds can be selected and copied.
@@ -164,6 +169,12 @@ The official client is a whole browser dressed up as an app. On the same PC:
   ("hypr" already finds "hyprland"), with `from:name`, `in:channel`, `mentions:name`, `has:link`,
   `has:image`, `has:file`, `has:video`, `has:sound`, `before:` and `after:`; Enter adds what Discord
   finds. Clicking a result jumps to the message. You can turn it off and erase it in Settings → Privacy.
+- **Text inside images.** With [Tesseract](https://github.com/tesseract-ocr/tesseract) installed (it's
+  loaded at runtime, nothing is bundled or downloaded), Settings → Privacy → "Find text inside images"
+  reads the images the chat already downloaded, one at a time while the app is idle and outside calls,
+  and local search finds their text: "error 500" finds the screenshot, and the result says which image.
+  "Copy Text from Image" in the image viewer copies what's written in it, and "Read this conversation's
+  images" reads the loaded ones on purpose. Off by default; the text stays in the account's cache.
 - **Multiple accounts.** Your own name's menu lists the saved accounts (name and picture) and switches
   right away; "Add account" goes back to sign-in without forgetting the others. The sign-in screen
   lists them too, and a token Discord refuses is forgotten instead of being tried again.

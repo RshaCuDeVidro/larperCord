@@ -290,7 +290,12 @@ pub fn writeWav16(gpa: std.mem.Allocator, channels: u16, rate: u32, samples: []c
 
 /// O índice do Ogg Opus, com a duração já conferida (antes de decodificar).
 pub fn openOgg(gpa: std.mem.Allocator, b: []const u8, max_ms: u32) Error!ogg.Stream {
-    if (b.len > max_bytes) return error.TooBig;
+    return openOggMax(gpa, b, max_ms, max_bytes);
+}
+
+/// O mesmo, com outro teto de arquivo (a mesa de som aceita arquivos maiores que os avisos).
+pub fn openOggMax(gpa: std.mem.Allocator, b: []const u8, max_ms: u32, limit: usize) Error!ogg.Stream {
+    if (b.len > limit) return error.TooBig;
     var s = ogg.index(gpa, b) catch |e| return switch (e) {
         error.NotOgg, error.Corrupt => error.Corrupt,
         // Ogg de outra coisa (Vorbis, FLAC, vídeo) ou Opus com mais de 2 canais.

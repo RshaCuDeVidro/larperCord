@@ -33,6 +33,8 @@ pub const Popup = union(enum) {
     gif: struct { x: f32, y: f32 },
     /// Mixer da call: volume individual de cada pessoa.
     mixer: struct { x: f32, y: f32 },
+    /// A mesa de som da faixa de voz (ui/mesa_som.zig).
+    mesa_som: struct { x: f32, y: f32 },
     /// Caixa de entrada (aba 0 = não lidas, 1 = menções) e mensagens salvas.
     inbox: struct { tab: u8 = 0 },
     saved,

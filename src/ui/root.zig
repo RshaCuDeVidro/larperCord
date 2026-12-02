@@ -395,6 +395,8 @@ fn shortcuts(ctx: *d.Ctx) void {
     // (Fora da página de atalhos, não há troca nenhuma esperando.)
     if (!ctx.st.settings.open or ctx.st.settings.page != .atalhos) teclas.capturing = null;
     if (teclas.busy()) return;
+    // Os atalhos dos sons da mesa (e a troca de um deles, que fica com a tecla).
+    if (@import("mesa_som.zig").keys(ctx)) return;
     if (ctrl) zoomKeys(ctx);
     // Os que dá para trocar (Configurações → Atalhos de teclado): a combinação de cada
     // ação vem de ui/atalhos.zig, a trocada ou a do padrão.

@@ -1259,6 +1259,8 @@ fn page(p: *Page, previews: []const Preview) void {
                 qa.mark(.{ .x = p.x, .y = y1, .w = p.w, .h = p.y - y1 }, "gif-clips-stats", .{});
             }
             p.note(i18n.tr("Fora isso, imagens e avatares só vêm dos servidores do Discord.", "Everything else (images, avatars) only comes from Discord's servers."));
+            // O texto das imagens também fica no cache (ui/settings_ocr.zig).
+            @import("settings_ocr.zig").section(p);
             p.divider();
             p.heading(i18n.tr("Rede", "Network"));
             p.note(i18n.tr("O proxy (HTTP, HTTPS, SOCKS5 ou Tor) fica na página Rede.", "The proxy (HTTP, HTTPS, SOCKS5 or Tor) is on the Network page."));

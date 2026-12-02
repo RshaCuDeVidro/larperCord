@@ -23,6 +23,8 @@ const ruido = @import("../core/ruido.zig");
 const S = @import("../ui/settings_state.zig");
 const fsutil = @import("../platform/fsutil.zig");
 const ptt_global = @import("../platform/ptt_global.zig");
+const mesa = @import("../core/mesa_som.zig");
+const mesa_audio = @import("mesa_audio.zig");
 
 const alloc = std.heap.c_allocator;
 
@@ -745,6 +747,10 @@ const Helper = struct {
     ring_pcm: ?[]i16 = null,
     /// Até quando os bipes já postos ainda estão tocando.
     sfx_until_ms: i64 = 0,
+    /// A mesa de som fora da call (core/mesa_som.zig): só para você ouvir.
+    board: ?*c.SDL_AudioStream = null,
+    board_mix: mesa.Mixer = .{ .gpa = alloc },
+    board_gen: u32 = 0,
     next_scan_ms: i64 = 0,
     mic_open: bool = false,
     shown_db: f32 = voz.db_silence,
@@ -766,6 +772,10 @@ const Helper = struct {
         if (h.ring) |s| c.SDL_DestroyAudioStream(s);
         h.ring = null;
         h.freeRing();
+        if (h.board) |s| c.SDL_DestroyAudioStream(s);
+        h.board = null;
+        h.board_mix.stopAll();
+        mesa_audio.local_playing.store(0, .monotonic);
         h.out.close();
     }
 
@@ -902,9 +912,55 @@ const Helper = struct {
         }
     }
 
+    /// A mesa de som: decodifica o que foi pedido (aqui, nunca na thread da call) e manda
+    /// para a call ou, fora dela, toca só para você, uns 60 ms à frente.
+    fn stepBoard(h: *Helper, now: i64) void {
+        var list: [mesa_audio.max_reqs]mesa_audio.Req = undefined;
+        const n = mesa_audio.takeRequests(&list);
+        const calling = in_call.load(.acquire);
+        if (!calling) mesa_audio.dropCall();
+        for (list[0..n]) |*r| {
+            const pcm = decodeBoard(r) orelse continue;
+            if (calling) {
+                if (!mesa_audio.toCall(.{ .pcm = pcm, .gain = r.gain, .slot = r.slot, .overlap = r.overlap, .at_ms = now })) alloc.free(pcm);
+            } else {
+                h.board_mix.start(pcm, r.gain, r.slot, r.overlap);
+                _ = mesa_audio.played_local.fetchAdd(1, .monotonic);
+            }
+        }
+        const gen = mesa_audio.stop_gen.load(.acquire);
+        if (gen != h.board_gen) {
+            h.board_gen = gen;
+            h.board_mix.stopAll();
+            if (h.board) |s| _ = c.SDL_ClearAudioStream(s);
+        }
+        if (!h.board_mix.active()) {
+            mesa_audio.local_playing.store(0, .monotonic);
+            // O fim que já estava na fila toca até acabar.
+            if (h.board) |s| if (c.SDL_GetAudioStreamQueued(s) <= 0) {
+                c.SDL_DestroyAudioStream(s);
+                h.board = null;
+            };
+            return;
+        }
+        if (h.board == null) h.board = h.newStream(now);
+        const s = h.board orelse {
+            h.board_mix.stopAll();
+            return;
+        };
+        while (c.SDL_GetAudioStreamQueued(s) < 60 * bytes_per_ms) {
+            var snd: [mesa.frame_len]f32 = undefined;
+            var pcm: [mesa.frame_len]i16 = undefined;
+            if (!h.board_mix.render(&snd)) break;
+            mesa.toI16(&pcm, &snd);
+            if (!c.SDL_PutAudioStreamData(s, &pcm, @intCast(pcm.len * @sizeOf(i16)))) break;
+        }
+        mesa_audio.local_playing.store(h.board_mix.playingMask(), .monotonic);
+    }
+
     fn stepOutput(h: *Helper, now: i64) void {
         if (h.out.dev == 0) return;
-        if (h.loop == null and h.sfx == null and h.ring == null) {
+        if (h.loop == null and h.sfx == null and h.ring == null and h.board == null) {
             h.out.close();
             return;
         }
@@ -913,12 +969,14 @@ const Helper = struct {
             if (h.loop) |s| Output.rebind(dev, s);
             if (h.sfx) |s| Output.rebind(dev, s);
             if (h.ring) |s| Output.rebind(dev, s);
+            if (h.board) |s| Output.rebind(dev, s);
             h.out.adopt(dev);
         }
     }
 
     fn hasWork(h: *const Helper) bool {
-        return sh.page_open.load(.acquire) or h.sfx != null or n_pending > 0 or ring_on.load(.acquire) or h.ring != null or sh.list_req.load(.acquire);
+        return sh.page_open.load(.acquire) or h.sfx != null or n_pending > 0 or ring_on.load(.acquire) or h.ring != null or sh.list_req.load(.acquire) or
+            mesa_audio.pending() or h.board_mix.active() or h.board != null;
     }
 };
 
@@ -987,18 +1045,19 @@ pub fn soundPath(buf: []u8, name: []const u8) ?[:0]const u8 {
     return fsutil.configPath(buf, rel);
 }
 
-/// O Opus de cada pacote, pela libopus (core/som_arquivo.zig não a conhece).
-const OpusDec = struct {
+/// O Opus de cada pacote, pela libopus (core/som_arquivo.zig e core/mesa_som.zig não a
+/// conhecem).
+pub const OpusDec = struct {
     h: *c.OpusDecoder,
     channels: usize,
 
-    fn init(channels: u8) ?OpusDec {
+    pub fn init(channels: u8) ?OpusDec {
         var err: c_int = 0;
         const h = c.opus_decoder_create(@intCast(arq.out_rate), channels, &err) orelse return null;
         return .{ .h = h, .channels = channels };
     }
 
-    fn deinit(d: *OpusDec) void {
+    pub fn deinit(d: *OpusDec) void {
         c.opus_decoder_destroy(d.h);
     }
 
@@ -1007,6 +1066,24 @@ const OpusDec = struct {
         return if (got > 0) @intCast(got) else null;
     }
 };
+
+/// Um som da mesa, lido e decodificado. null: não abriu (o aviso fica em `mesa_audio.failed`).
+fn decodeBoard(r: *const mesa_audio.Req) ?[]i16 {
+    const bytes = mesa_audio.readFile(r.path()) catch |e| {
+        mesa_audio.noteFailure(r.slot, e);
+        return null;
+    };
+    defer c.SDL_free(@constCast(bytes.ptr));
+    return mesa.decodeBytes(alloc, bytes, mesa.max_ms, OpusDec) catch |e| {
+        mesa_audio.noteFailure(r.slot, e);
+        return null;
+    };
+}
+
+/// A mesa de som pediu um som: sobe a thread, se não está de pé (só a thread da interface).
+pub fn wakeBoard() void {
+    ensureThread();
+}
 
 /// WAV ou Ogg Opus (pelo começo do arquivo) inteiro, a 48 kHz estéreo.
 pub fn decodeFile(gpa: std.mem.Allocator, bytes: []const u8, max_ms: u32) arq.Error![]i16 {
@@ -1104,6 +1181,7 @@ fn helperMain(_: ?*anyopaque) callconv(.c) c_int {
                 h.stepPage(now);
                 h.stepSounds(now);
                 h.stepRing(now);
+                h.stepBoard(now);
                 h.stepOutput(now);
             }
             c.SDL_LockSpinlock(&state_lock);
@@ -1121,6 +1199,9 @@ fn helperMain(_: ?*anyopaque) callconv(.c) c_int {
         // pedido (abrir a página, um bipe) tenta de novo.
         if (!again or no_audio) {
             n_pending = 0;
+            // Sem áudio: os pedidos da mesa de som não ficam esperando para sempre.
+            var drop: [mesa_audio.max_reqs]mesa_audio.Req = undefined;
+            _ = mesa_audio.takeRequests(&drop);
             running = false;
             c.SDL_UnlockSpinlock(&state_lock);
             return 0;

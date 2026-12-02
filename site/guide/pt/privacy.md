@@ -23,6 +23,8 @@ Como o cliente oficial, o app avisa o Discord do que você leu, no máximo uma v
 |---|---|---|
 | Cache de mensagens | `messages/` na pasta de cache: `~/.cache/larpercord/` no Linux (pastas 700, arquivos 600), `%LOCALAPPDATA%\larpercord\` no Windows | 200 mensagens por canal, teto de 50 MB. Dá para desligar e apagar em Configurações → Privacidade |
 | Índice da busca | `busca.lci` ao lado do cache de mensagens de cada conta | As mensagens que a busca acha neste computador, até 100.000. Segue a opção do cache de mensagens e vai embora com Apagar cache; Configurações → Privacidade mostra o tamanho |
+| Texto lido nas imagens | Dentro do `busca.lci`, junto da mensagem de onde a imagem veio | Só com Configurações → Privacidade → "Achar texto dentro das imagens" ligado (desligado de começo) e o Tesseract instalado. Lido no seu computador, nunca mandado para lugar nenhum, e apagado com Apagar cache |
+| Sons da mesa de som | `mesa/` na pasta de configurações, listados no `settings.kdl` | Cópias dos arquivos que você pôs; tirar um som apaga a cópia dele |
 | Rascunhos | `drafts.kdl` na pasta de configurações: `~/.config/larpercord/` no Linux (`chmod 600`), `%APPDATA%\larpercord\` no Windows | Enviar uma mensagem apaga o rascunho dela |
 | Mensagens salvas e anotações | `saved-<conta>.json` | Até 500. Nada vai para o Discord |
 | Palavras de alerta, filtros, pessoas ignoradas | `settings.kdl` | Ninguém é avisado |

@@ -37,6 +37,19 @@ const max_files: usize = 256;
 pub const files_sep: u8 = 0x1f;
 /// Começo das palavras de menção (`<@123>` vira "\x01123"): ninguém digita isso.
 const mention_mark: u8 = 1;
+/// O texto achado nas imagens (core/ocr.zig), depois dos anexos: cada imagem é
+/// `ocr_sep`, o número do anexo (`ocr_idx0` + i), o nome do arquivo, `ocr_name_end` e o
+/// texto. Todos são separadores para as palavras, então o texto da imagem é achado como o
+/// da mensagem. Uma imagem lida sem texto nenhum também fica (vazia): não é lida de novo.
+pub const ocr_sep: u8 = 0x1e;
+pub const ocr_name_end: u8 = 0x1d;
+pub const ocr_idx0: u8 = 0x02;
+/// Até quantos anexos por mensagem guardam texto (o número cabe num byte de controle).
+pub const ocr_max_idx: u8 = 0x1c - ocr_idx0;
+/// Texto das imagens por mensagem, além do `max_text`.
+pub const max_ocr: usize = 2000;
+/// O maior texto guardado de uma mensagem.
+pub const max_stored: usize = max_text + max_ocr;
 
 pub const f_link: u8 = 1;
 pub const f_image: u8 = 2;
@@ -77,6 +90,9 @@ pub const Input = struct {
     content: []const u8,
     /// Nomes dos anexos, separados por espaço.
     files: []const u8 = "",
+    /// O texto das imagens, já no formato guardado (ver `ocr_sep`). Vazio: fica o que o
+    /// índice já tinha para essa mensagem (a mensagem chega de novo sem ele).
+    ocr: []const u8 = "",
     flags: u8 = 0,
 };
 
@@ -462,20 +478,82 @@ pub const Index = struct {
         return &ix.docs.items[i];
     }
 
-    /// O texto guardado: a mensagem e, depois de `files_sep`, os nomes dos anexos.
+    /// O texto guardado: a mensagem, depois de `files_sep` os nomes dos anexos e, depois
+    /// do primeiro `ocr_sep`, o texto das imagens.
     pub fn stored(ix: *const Index, d: *const Doc) []const u8 {
         return ix.text.items[d.text_off..][0..d.text_len];
     }
 
-    pub fn content(ix: *const Index, d: *const Doc) []const u8 {
+    /// A mensagem e os anexos (sem o texto das imagens).
+    fn head(ix: *const Index, d: *const Doc) []const u8 {
         const s = ix.stored(d);
+        return s[0 .. std.mem.indexOfScalar(u8, s, ocr_sep) orelse s.len];
+    }
+
+    pub fn content(ix: *const Index, d: *const Doc) []const u8 {
+        const s = ix.head(d);
         return s[0 .. std.mem.indexOfScalar(u8, s, files_sep) orelse s.len];
     }
 
     pub fn files(ix: *const Index, d: *const Doc) []const u8 {
-        const s = ix.stored(d);
+        const s = ix.head(d);
         const at = std.mem.indexOfScalar(u8, s, files_sep) orelse return "";
         return s[at + 1 ..];
+    }
+
+    /// O texto das imagens, no formato guardado (vazio: nenhuma lida).
+    pub fn ocrSection(ix: *const Index, d: *const Doc) []const u8 {
+        const s = ix.stored(d);
+        const at = std.mem.indexOfScalar(u8, s, ocr_sep) orelse return "";
+        return s[at..];
+    }
+
+    /// O anexo `idx` dessa mensagem já foi lido (com texto ou sem).
+    pub fn hasOcr(ix: *const Index, id: Id, idx: u8) bool {
+        const d = ix.docOf(id) orelse return false;
+        var it: OcrIter = .{ .s = ix.ocrSection(d) };
+        while (it.next()) |e| if (e.idx == idx) return true;
+        return false;
+    }
+
+    /// Guarda o texto lido no anexo `idx` (no lugar do que havia dele). false: a mensagem
+    /// não está no índice.
+    pub fn setOcr(ix: *Index, id: Id, idx: u8, name: []const u8, text_in: []const u8) !bool {
+        const d = ix.docOf(id) orelse return false;
+        const old = ix.inputOfDoc(d);
+        // Cópias: guardar a versão nova pode mover o texto do índice.
+        var cb: [max_text]u8 = undefined;
+        var fb: [max_files]u8 = undefined;
+        var nb: [64]u8 = undefined;
+        var ob: [max_ocr]u8 = undefined;
+        const content_n = @min(old.content.len, cb.len);
+        @memcpy(cb[0..content_n], old.content[0..content_n]);
+        const files_n = @min(old.files.len, fb.len);
+        @memcpy(fb[0..files_n], old.files[0..files_n]);
+        const name_n = @min(old.author_name.len, nb.len);
+        @memcpy(nb[0..name_n], old.author_name[0..name_n]);
+        const section = withOcr(&ob, ix.ocrSection(d), idx, name, text_in);
+        var in = old;
+        in.content = cb[0..content_n];
+        in.files = fb[0..files_n];
+        in.author_name = nb[0..name_n];
+        in.ocr = section;
+        try ix.put(in);
+        return true;
+    }
+
+    /// A primeira imagem da mensagem cujo texto tem `term` (sem diferença de maiúscula
+    /// nem de acento), para o resultado da busca dizer de onde veio.
+    pub fn ocrMatch(ix: *const Index, d: *const Doc, term: []const u8) ?OcrEntry {
+        var tb: [256]u8 = undefined;
+        const needle = trimSeps(foldText(&tb, term[0..utf8Cut(term, tb.len)]));
+        if (needle.len == 0) return null;
+        var it: OcrIter = .{ .s = ix.ocrSection(d) };
+        var fb: [max_ocr]u8 = undefined;
+        while (it.next()) |e| {
+            if (std.mem.indexOf(u8, foldText(&fb, e.text), needle) != null) return e;
+        }
+        return null;
     }
 
     pub fn channelOf(ix: *const Index, d: *const Doc) Id {
@@ -500,6 +578,7 @@ pub const Index = struct {
             .author_name = ix.authorName(d),
             .content = ix.content(d),
             .files = ix.files(d),
+            .ocr = ix.ocrSection(d),
             .flags = d.flags & ~f_gone,
         };
     }
@@ -509,6 +588,7 @@ pub const Index = struct {
         h.update(in.content);
         h.update(&.{files_sep});
         h.update(in.files);
+        h.update(in.ocr);
         return @truncate(h.final());
     }
 
@@ -605,6 +685,16 @@ pub const Index = struct {
         const room = max_text - @as(usize, if (files_n > 0) files_n + 1 else 0);
         in.content = in.content[0..utf8Cut(in.content, room)];
         in.files = in.files[0..files_n];
+        in.ocr = in.ocr[0..utf8Cut(in.ocr, max_ocr)];
+        // A mensagem chegou de novo (o histórico, o cache, uma edição) sem o texto das
+        // imagens: o que já foi lido delas continua.
+        var keep: [max_ocr]u8 = undefined;
+        if (in.ocr.len == 0) if (ix.by_id.get(in.id)) |old| {
+            const sec = ix.ocrSection(&ix.docs.items[old]);
+            const k = @min(sec.len, keep.len);
+            @memcpy(keep[0..k], sec[0..k]);
+            in.ocr = keep[0..k];
+        };
         const hash = hashOf(in);
         if (ix.by_id.get(in.id)) |old| {
             const d = &ix.docs.items[old];
@@ -619,7 +709,7 @@ pub const Index = struct {
         const chan = try ix.channelIndex(in.channel);
         const author = try ix.authorIndex(in.author, in.author_name);
         const off = ix.text.items.len;
-        const len = in.content.len + @as(usize, if (in.files.len > 0) in.files.len + 1 else 0);
+        const len = in.content.len + @as(usize, if (in.files.len > 0) in.files.len + 1 else 0) + in.ocr.len;
         try ix.text.ensureUnusedCapacity(g, len);
         try ix.docs.ensureUnusedCapacity(g, 1);
         try ix.by_id.ensureUnusedCapacity(g, 1);
@@ -628,6 +718,7 @@ pub const Index = struct {
             ix.text.appendAssumeCapacity(files_sep);
             ix.text.appendSliceAssumeCapacity(in.files);
         }
+        ix.text.appendSliceAssumeCapacity(in.ocr);
         const doc: u32 = @intCast(ix.docs.items.len);
         ix.docs.appendAssumeCapacity(.{ .id = in.id, .hash = hash, .chan = chan, .author = author, .text_off = @intCast(off), .text_len = @intCast(len), .flags = in.flags });
         ix.by_id.putAssumeCapacity(in.id, doc);
@@ -858,7 +949,7 @@ pub const Index = struct {
         }
 
         var total: usize = 0;
-        var fold_buf: [max_text]u8 = undefined;
+        var fold_buf: [max_stored]u8 = undefined;
         var i: usize = 0;
         while (i < n) : (i += 1) {
             if (cand) |cb| {
@@ -975,9 +1066,12 @@ pub const Index = struct {
             const flags = body[i];
             i += 1;
             const len = try getVarint(body, &i);
-            if (len > max_text or i + len > body.len) return error.Corrupt;
-            const t = body[i..][0..len];
+            if (len > max_stored or i + len > body.len) return error.Corrupt;
+            const all = body[i..][0..len];
             i += len;
+            // O texto das imagens vem no fim (um arquivo de antes dele simplesmente não tem).
+            const ocr_at = std.mem.indexOfScalar(u8, all, ocr_sep) orelse all.len;
+            const t = all[0..ocr_at];
             const sep = std.mem.indexOfScalar(u8, t, files_sep);
             try ix.put(.{
                 .id = id,
@@ -986,12 +1080,85 @@ pub const Index = struct {
                 .author_name = auths[au].name,
                 .content = t[0 .. sep orelse t.len],
                 .files = if (sep) |s| t[s + 1 ..] else "",
+                .ocr = all[ocr_at..],
                 .flags = flags,
             });
         }
         if (i != body.len) return error.Corrupt;
     }
 };
+
+// --- O texto das imagens ------------------------------------------------------------------
+
+pub const OcrEntry = struct {
+    idx: u8,
+    name: []const u8,
+    text: []const u8,
+};
+
+/// As imagens de um trecho guardado (`Index.ocrSection`).
+pub const OcrIter = struct {
+    s: []const u8,
+    i: usize = 0,
+
+    pub fn next(it: *OcrIter) ?OcrEntry {
+        while (it.i < it.s.len) {
+            if (it.s[it.i] != ocr_sep) {
+                it.i += 1;
+                continue;
+            }
+            const start = it.i + 1;
+            const end = std.mem.indexOfScalarPos(u8, it.s, start, ocr_sep) orelse it.s.len;
+            it.i = end;
+            const e = it.s[start..end];
+            if (e.len < 2 or e[0] < ocr_idx0 or e[0] > ocr_idx0 + ocr_max_idx) continue;
+            const body = e[1..];
+            const ne = std.mem.indexOfScalar(u8, body, ocr_name_end) orelse continue;
+            return .{ .idx = e[0] - ocr_idx0, .name = body[0..ne], .text = body[ne + 1 ..] };
+        }
+        return null;
+    }
+};
+
+/// `section` com a imagem `idx` trocada (ou posta) por este nome e texto, em `buf`. O que
+/// não cabe em `buf` (o teto de `max_ocr`) fica de fora; o nome e o texto não levam os
+/// bytes de controle do formato.
+pub fn withOcr(buf: []u8, section: []const u8, idx: u8, name: []const u8, text: []const u8) []const u8 {
+    if (idx > ocr_max_idx) {
+        const k = @min(section.len, buf.len);
+        @memcpy(buf[0..k], section[0..k]);
+        return buf[0..k];
+    }
+    var n: usize = 0;
+    var it: OcrIter = .{ .s = section };
+    while (it.next()) |e| {
+        if (e.idx == idx) continue;
+        const need = 3 + e.name.len + e.text.len;
+        if (n + need > buf.len) break;
+        n += putEntry(buf[n..], e.idx, e.name, e.text);
+    }
+    const nm = name[0..utf8Cut(name, 64)];
+    const room = buf.len -| (n + 3 + nm.len);
+    if (n + 3 + nm.len <= buf.len) n += putEntry(buf[n..], idx, nm, text[0..utf8Cut(text, room)]);
+    return buf[0..n];
+}
+
+fn putEntry(out: []u8, idx: u8, name: []const u8, text: []const u8) usize {
+    out[0] = ocr_sep;
+    out[1] = ocr_idx0 + idx;
+    var n: usize = 2;
+    for (name) |ch| {
+        out[n] = if (ch == ocr_sep or ch == ocr_name_end or ch == files_sep) ' ' else ch;
+        n += 1;
+    }
+    out[n] = ocr_name_end;
+    n += 1;
+    for (text) |ch| {
+        out[n] = if (ch == ocr_sep or ch == ocr_name_end or ch == files_sep) ' ' else ch;
+        n += 1;
+    }
+    return n;
+}
 
 fn putU32(gpa: Allocator, out: *std.ArrayList(u8), v: u32) !void {
     var b: [4]u8 = undefined;
@@ -1333,4 +1500,91 @@ test "medida: dezenas de milhares de mensagens, memória e tempo de consulta" {
     // Apertado, continua aceitando mensagens novas.
     try ix.put(.{ .id = 1, .channel = 100, .author = 1, .content = "palavranova depois de apertar" });
     try testing.expectEqual(@as(usize, 1), try ix.search(gpa, .{ .terms = &.{"palavranova"} }, &out));
+}
+
+test "texto das imagens: entra na busca, fica quando a mensagem chega de novo, vai ao disco e volta" {
+    const gpa = testing.allocator;
+    var ix = Index.init(gpa);
+    defer ix.deinit();
+    try ix.put(.{ .id = 10, .channel = 1, .author = 2, .author_name = "ana", .content = "olha isso", .files = "print.png", .flags = f_image });
+    try ix.put(.{ .id = 11, .channel = 1, .author = 2, .content = "nada a ver", .files = "foto.jpg", .flags = f_image });
+    try testing.expect(!ix.hasOcr(10, 0));
+    // O que um OCR de mentira "leu" na imagem.
+    try testing.expect(try ix.setOcr(10, 0, "print.png", "Erro 500\nInternal Server Error"));
+    try testing.expect(!try ix.setOcr(99, 0, "x.png", "nada"));
+    try testing.expect(ix.hasOcr(10, 0) and !ix.hasOcr(10, 1));
+    try expectIds(&ix, .{ .terms = &.{"500"} }, &.{10});
+    try expectIds(&ix, .{ .terms = &.{"internal server"} }, &.{10});
+    try expectIds(&ix, .{ .terms = &.{"serv"}, .prefix_last = true }, &.{10});
+    try expectIds(&ix, .{ .terms = &.{"erro"}, .flags = f_image }, &.{10});
+    // O texto e os anexos da mensagem continuam como eram.
+    const d = ix.docOf(10).?;
+    try testing.expectEqualStrings("olha isso", ix.content(d));
+    try testing.expectEqualStrings("print.png", ix.files(d));
+    const m = ix.ocrMatch(d, "SERVER").?;
+    try testing.expectEqual(@as(u8, 0), m.idx);
+    try testing.expectEqualStrings("print.png", m.name);
+    try testing.expectEqualStrings("Erro 500\nInternal Server Error", m.text);
+    try testing.expect(ix.ocrMatch(d, "olha") == null);
+    // Uma imagem sem texto também fica marcada (não é lida de novo).
+    try testing.expect(try ix.setOcr(11, 1, "foto.jpg", ""));
+    try testing.expect(ix.hasOcr(11, 1) and !ix.hasOcr(11, 0));
+    // A mesma mensagem chegando de novo (histórico, cache): nada muda.
+    const g0 = ix.gen;
+    try ix.put(.{ .id = 10, .channel = 1, .author = 2, .content = "olha isso", .files = "print.png", .flags = f_image });
+    try testing.expectEqual(g0, ix.gen);
+    // Editada: o texto novo entra e o da imagem continua.
+    try ix.put(.{ .id = 10, .channel = 1, .author = 2, .content = "olha isso editado", .files = "print.png", .flags = f_image });
+    try expectIds(&ix, .{ .terms = &.{"500"} }, &.{10});
+    try expectIds(&ix, .{ .terms = &.{"editado"} }, &.{10});
+    // A segunda imagem, e a primeira lida de novo (uma cópia maior): fica a nova.
+    try testing.expect(try ix.setOcr(10, 1, "outro.png", "segunda imagem"));
+    try testing.expect(try ix.setOcr(10, 0, "print.png", "Erro 404"));
+    try expectIds(&ix, .{ .terms = &.{"500"} }, &.{});
+    try expectIds(&ix, .{ .terms = &.{"404"} }, &.{10});
+    try expectIds(&ix, .{ .terms = &.{"segunda"} }, &.{10});
+    try testing.expectEqual(@as(u8, 1), ix.ocrMatch(ix.docOf(10).?, "segunda").?.idx);
+    // Bytes do formato no nome ou no texto não quebram nada.
+    try testing.expect(try ix.setOcr(11, 0, "a\x1eb.png", "x\x1dy\x1ez fim"));
+    try expectIds(&ix, .{ .terms = &.{"fim"} }, &.{11});
+    try testing.expect(ix.hasOcr(11, 0) and ix.hasOcr(11, 1));
+    // Disco e compactação.
+    var bytes: std.ArrayList(u8) = .empty;
+    defer bytes.deinit(gpa);
+    try ix.encode(gpa, &bytes);
+    var back = Index.init(gpa);
+    defer back.deinit();
+    try back.decodeInto(bytes.items);
+    try expectIds(&back, .{ .terms = &.{"404"} }, &.{10});
+    try testing.expectEqualStrings("olha isso editado", back.content(back.docOf(10).?));
+    try testing.expect(back.hasOcr(11, 1));
+    try ix.compact();
+    try expectIds(&ix, .{ .terms = &.{"segunda"} }, &.{10});
+    // Apagada: some junto.
+    _ = ix.remove(10);
+    try expectIds(&ix, .{ .terms = &.{"404"} }, &.{});
+}
+
+test "texto das imagens: o teto por mensagem e o número do anexo" {
+    var buf: [max_ocr]u8 = undefined;
+    var long: [3200]u8 = undefined;
+    for (0..400) |k| @memcpy(long[k * 8 ..][0..8], "palavra ");
+    const a = withOcr(&buf, "", 0, "a.png", &long);
+    try testing.expect(a.len <= max_ocr);
+    var it: OcrIter = .{ .s = a };
+    const e = it.next().?;
+    try testing.expectEqual(@as(u8, 0), e.idx);
+    try testing.expect(e.text.len > 1000);
+    // Anexo fora da faixa: nada muda.
+    var b2: [64]u8 = undefined;
+    try testing.expectEqual(@as(usize, 0), withOcr(&b2, "", ocr_max_idx + 1, "x", "y").len);
+    // Sem espaço para mais uma: as que já estavam ficam.
+    var small: [24]u8 = undefined;
+    const one = withOcr(&small, "", 3, "n", "abc");
+    try testing.expectEqual(@as(usize, 2 + 1 + 1 + 3), one.len);
+    var copy: [24]u8 = undefined;
+    @memcpy(copy[0..one.len], one);
+    const two = withOcr(&small, copy[0..one.len], 4, "nome-comprido-demais.png", "texto");
+    var it2: OcrIter = .{ .s = two };
+    try testing.expectEqual(@as(u8, 3), it2.next().?.idx);
 }

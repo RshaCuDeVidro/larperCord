@@ -420,6 +420,7 @@ pub const App = struct {
         // No QA e nos prints ninguém abre o microfone de verdade.
         voz_audio.force_dummy = opts.qa or opts.shot != null;
         voz_audio.qa_sounds_dir = opts.qa or opts.shot != null;
+        @import("net/mesa_audio.zig").qa_dir = opts.qa or opts.shot != null;
         app.themes.mode = app.wantedMode();
         // As traduções da pasta de configurações (um idioma novo, ou por cima de um
         // embutido), fora dos prints da documentação e do QA, que saem sempre iguais.
@@ -769,6 +770,7 @@ pub const App = struct {
         // Primeiro: mesmo com um servidor travado, o filho morre antes do vigia de main.zig.
         lsp_net.shutdown();
         voz_audio.shutdown();
+        @import("net/ocr_imagens.zig").shutdown();
         _ = c.SDL_RemoveTimer(app.timer);
         // O painel aberto agora volta aberto na próxima vez.
         if (keep) plugin_host.savePrefs();
@@ -983,6 +985,20 @@ pub const App = struct {
         pickedCb(data, list, filter);
     }
 
+    /// Um som para a mesa de som (ui/mesa_som.zig). Cancelar avisa, como o de cima.
+    fn pickBoardSound(app: *App) void {
+        if (app.opts.qa) return;
+        c.SDL_ShowOpenFileDialog(pickedBoardCb, app, app.win.window, &board_filters, board_filters.len, null, false);
+    }
+
+    /// Fora da pilha: o seletor do Windows lê os filtros na thread dele, depois daqui.
+    const board_filters = [_]c.SDL_DialogFileFilter{.{ .name = "WAV, MP3, Ogg Opus", .pattern = "wav;mp3;ogg;opus" }};
+
+    fn pickedBoardCb(data: ?*anyopaque, list: [*c]const [*c]const u8, filter: c_int) callconv(.c) void {
+        if (list == null or list[0] == null) @import("ui/mesa_som.zig").cancelPick();
+        pickedCb(data, list, filter);
+    }
+
     /// A pasta com as bibliotecas do FFmpeg (ui/settings_video.zig confere).
     fn pickFolder(app: *App) void {
         if (app.opts.qa) return;
@@ -1085,6 +1101,8 @@ pub const App = struct {
         msg_cache.flushDirty(&app.store);
         _ = state_cache.save(&app.store);
         busca_local.reset();
+        // O texto das imagens na fila era desta conta.
+        @import("app_ocr.zig").reset();
         app.cache_opened = false;
         app.state_saved = false;
         app_conjuntos.reset(app);
@@ -1511,6 +1529,8 @@ pub const App = struct {
                 // `game "Dota 2" exe="dota2" …`: o "Jogando …" pelo processo (core/jogos.zig).
             } else if (app.st.locais.applyNode(app.gpa, n)) {
                 // Escolhas que ficam só neste computador (core/locais.zig).
+            } else if (@import("ui/mesa_som.zig").cfg.applyNode(n)) {
+                // `soundboard-sound "buzina" file="buzina.mp3" …` (core/mesa_som.zig).
             } else if (std.mem.eql(u8, n.name, "guild-color")) {
                 guild_color.load(&guild_color.colors, std.heap.c_allocator, n);
             } else if (std.mem.eql(u8, n.name, "theme-colors")) {
@@ -1610,6 +1630,7 @@ pub const App = struct {
         }
         guild_color.write(&guild_color.colors, &out, app.gpa) catch return;
         app.st.locais.write(&out, app.gpa) catch return;
+        @import("ui/mesa_som.zig").cfg.write(&out, app.gpa) catch return;
         // Só para o dono: tem o proxy (que pode levar usuário:senha), quem
         // está ignorado e as palavras de alerta.
         _ = fsutil.writePrivate(path, out.items);
@@ -2562,6 +2583,7 @@ pub const App = struct {
             .delete_thread => |id| app.cmd(.{ .delete_thread = id }),
             .pick_image => app.pickImage(),
             .pick_sound => app.pickSound(),
+            .pick_board_sound => app.pickBoardSound(),
             .pick_ffmpeg_dir => app.pickFolder(),
             .pick_wallpaper => app.pickWallpaper(),
             .pick_game_exe => app.pickGameExe(),
@@ -2914,6 +2936,8 @@ pub const App = struct {
             .clear_cache => {
                 msg_cache.clearAll(&app.store);
                 busca_local.clear(&app.store);
+                // O texto das imagens estava no índice: some junto, e o que estava na fila também.
+                @import("app_ocr.zig").reset();
                 gif_clips.clearAll(&app.images);
                 st.showToast(now(), false, "cache apagado", "cache cleared", .{});
             },
@@ -3984,6 +4008,8 @@ pub const App = struct {
                 app_flutuante.marcar(app);
             }
             if (gif_clips.pump(&app.images, &app.store)) bg_dirty = true;
+            // Texto dentro das imagens: o que foi lido e o que as threads de mídia guardaram.
+            @import("app_ocr.zig").pump(app);
             if (app.images.takeCopied()) |ok| {
                 if (ok) app.st.showToast(now(), false, "imagem copiada", "image copied", .{}) else app.st.showToast(now(), true, "não deu para copiar a imagem", "couldn't copy the image", .{});
             }
@@ -3996,6 +4022,7 @@ pub const App = struct {
                 var picked: std.ArrayList([:0]u8) = .empty;
                 defer picked.deinit(std.heap.c_allocator);
                 settings_voz.pollCancel();
+                @import("ui/mesa_som.zig").pollCancel();
                 settings_video.pollCancel();
                 settings_jogos.pollCancel();
                 @import("ui/wallpaper.zig").pollCancel();
@@ -4007,6 +4034,8 @@ pub const App = struct {
                         app.saveSettings();
                         continue;
                     }
+                    // (Grava pela lista suja, no próximo quadro: ui/mesa_som.zig `keys`.)
+                    if (@import("ui/mesa_som.zig").takePicked(&app.st, now(), p)) continue;
                     if (settings_video.takePicked(&app.st, now(), p)) {
                         app.saveSettings();
                         continue;

@@ -213,8 +213,34 @@ fn localResult(ctx: *d.Ctx, ra: std.mem.Allocator, ix: *const bi.Index, doc: u32
         .snippet = "",
         .local = true,
     };
-    snippet(ctx, ra, &r, ix.content(dd), ix.files(dd), firstTerm(q));
+    // Achou no texto de uma imagem (app_ocr.zig) e não no da mensagem: o trecho diz qual.
+    const term = firstTerm(q);
+    if (term.len > 0 and sq.findFold(ix.content(dd), term) == null) if (ix.ocrMatch(dd, term)) |m| {
+        imageSnippet(ra, &r, m, term);
+        return r;
+    };
+    snippet(ctx, ra, &r, ix.content(dd), ix.files(dd), term);
     return r;
+}
+
+/// "🖼 print.png · …Internal Server Error…": o nome da imagem fica sempre, e o texto dela
+/// em volta do que casou.
+fn imageSnippet(a: std.mem.Allocator, r: *Result, m: bi.OcrEntry, term: []const u8) void {
+    var buf: [400]u8 = undefined;
+    var n: usize = 0;
+    for (m.text) |ch| {
+        if (n == buf.len) break;
+        buf[n] = if (ch == '\n' or ch == '\r' or ch == '\t') ' ' else ch;
+        n += 1;
+    }
+    while (n > 0 and n < m.text.len and (buf[n] & 0xC0) == 0x80) n -= 1;
+    const body = buf[0..n];
+    const at: usize = if (sq.findFold(body, term)) |f| f[0] else 0;
+    var from: usize = if (at > 40) at - 40 else 0;
+    while (from > 0 and (body[from] & 0xC0) == 0x80) from -= 1;
+    const lead: []const u8 = if (from > 0) "…" else "";
+    const name = if (m.name.len > 0) m.name else i18n.tr("imagem", "image");
+    r.snippet = std.fmt.allocPrint(a, "🖼 {s} · {s}{s}", .{ name, lead, body[from..] }) catch return;
 }
 
 fn whereLabel(ctx: *d.Ctx, a: std.mem.Allocator, cs: *const store_mod.ChannelState) ![]const u8 {

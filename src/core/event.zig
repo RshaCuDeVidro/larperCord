@@ -611,6 +611,8 @@ pub const Action = union(enum) {
     pick_image,
     /// Abre o seletor para o som de um evento (ui/settings_voz.zig sabe qual).
     pick_sound,
+    /// Abre o seletor para um som novo da mesa de som (ui/mesa_som.zig).
+    pick_board_sound,
     /// Abre o seletor de pasta para o FFmpeg (ui/settings_video.zig).
     pick_ffmpeg_dir,
     /// Abre o seletor de imagem para o papel de parede (ui/wallpaper.zig).

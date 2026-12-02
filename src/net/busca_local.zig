@@ -434,6 +434,21 @@ fn updateAway(id: Id, content: ?[]const u8, attachments: ?[]types.Attachment) vo
     if (ix.gen != g0) dirty = true;
 }
 
+/// O texto lido numa imagem da mensagem (app_ocr.zig). false: ela não está no índice.
+pub fn setOcr(id: Id, idx: u8, name: []const u8, text: []const u8) bool {
+    const ix = target() orelse return false;
+    const g0 = ix.gen;
+    const ok = ix.setOcr(id, idx, name, text) catch return false;
+    if (ix.gen != g0) dirty = true;
+    return ok;
+}
+
+/// O anexo `idx` da mensagem já foi lido (com texto ou sem).
+pub fn hasOcr(id: Id, idx: u8) bool {
+    const ix = index orelse return false;
+    return ix.hasOcr(id, idx);
+}
+
 /// Apagada (por evento ou por nós).
 pub fn remove(id: Id) void {
     const ix = target() orelse return;
