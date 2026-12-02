@@ -46,6 +46,7 @@ fn falhou(g: anytype, req: u32) void {
 pub fn dropped(cmd: servidor.Cmd) servidor.Event {
     return switch (cmd) {
         .canal => |x| .{ .canal = .{ .req = x.req, .channel = x.channel, .ok = false } },
+        .convites => |x| .{ .convites = .{ .req = x.req, .guild = x.guild, .ok = false } },
         else => .{ .feito = .{ .req = cmd.reqDe(), .ok = false } },
     };
 }
@@ -63,6 +64,19 @@ pub fn execute(g: anytype, cmd: servidor.Cmd) void {
             defer arena.deinit();
             const v = std.json.parseFromSliceLeaky(Value, arena.allocator(), resp.body.items, .{}) catch return emit(g, dropped(cmd));
             emit(g, .{ .canal = .{ .req = x.req, .channel = x.channel, .ok = true, .info = sj.canalInfo(v) } });
+        },
+        .convites => |x| {
+            const path = std.fmt.bufPrint(&pb, "/guilds/{d}/invites", .{x.guild}) catch return emit(g, dropped(cmd));
+            var resp = g.request("GET", path, null) orelse return emit(g, dropped(cmd));
+            defer resp.body.deinit(alloc);
+            if (resp.status != 200) return emit(g, dropped(cmd));
+            var arena = std.heap.ArenaAllocator.init(alloc);
+            defer arena.deinit();
+            const v = std.json.parseFromSliceLeaky(Value, arena.allocator(), resp.body.items, .{}) catch return emit(g, dropped(cmd));
+            // Quem convidou vai para o Store (nome e foto na lista).
+            for (j.array(v)) |iv| if (j.get(iv, "inviter")) |u| g.upsert(u);
+            const list = sj.convites(alloc, v) catch return emit(g, dropped(cmd));
+            emit(g, .{ .convites = .{ .req = x.req, .guild = x.guild, .ok = true, .list = list } });
         },
         else => {
             const p = (servidor.pedido(alloc, cmd) catch return falhou(g, cmd.reqDe())) orelse return falhou(g, cmd.reqDe());

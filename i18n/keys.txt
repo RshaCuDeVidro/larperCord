@@ -2,6 +2,7 @@
   (same, not drawn)
   [LIVE]
   ·  partly clipped
+  ·  temporary
  (muted)
  [deaf:srv]
  [deaf]
@@ -841,6 +842,7 @@ expected font-script "ja"
 expected language "Name" code="xx"
 expected plurals "ru"
 EXPIRES AFTER
+expires {s}
 Explore the demo
 Export cancelled
 Export conversation
@@ -1135,6 +1137,7 @@ Invite people
 Invite people to this server
 Invite people to {s}
 Invite People…
+invite revoked
 Invites
 Invites are disabled in this server.
 is calling you…
@@ -1431,6 +1434,7 @@ Nerd
 Network
 Network log: recent requests ({d})
 Never
+never expires
 New Category
 New Folder
 New larperCord version: {s}
@@ -1453,6 +1457,7 @@ Next tab set
 Next theme
 Next week
 no
+No active invites.
 No active threads.
 No activity right now.
 No answer from Discord
@@ -1904,6 +1909,8 @@ Retro
 Reused connection: no DNS, connect or TLS this time.
 Reveal
 Reveals ||hidden|| text without clicking.
+Revoke
+Revoking…
 Rich Presence: couldn't open discord-ipc (is the official Discord using all of them?)
 right button
 Right eye
@@ -2369,6 +2376,7 @@ This server didn't show onboarding questions to this account.
 This server has no onboarding questions right now.
 This server has no rules to answer right now.
 This server requires two-factor authentication for this.
+This server's active invite links. Revoking one turns it off right away.
 This system's notification server doesn't show buttons.
 This theme has a place for the image and picks its fit under "Theme"; "Dim" only darkens it further than the theme does.
 This thread is locked.
@@ -2771,6 +2779,7 @@ Zoom
 {d}{s} new messages · jump to the first
 {s}
 {s}  ·  right-click: who reacted
+{s}  ·  uses: {s}  ·  {s}{s}
 {s}  ·  {s}  ·  {d} KB  ·  slow: skipped {d} messages
 {s} (HTTP {d})
 {s} [sticker: {s}]

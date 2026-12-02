@@ -24,6 +24,7 @@ const sv = @import("../core/servidor.zig");
 const Store = @import("../core/store.zig").Store;
 const State = @import("state.zig").State;
 const cargos = @import("servidor_cargos.zig");
+const listas = @import("servidor_listas.zig");
 const dialogos = @import("servidor_dialogos.zig");
 const Id = types.Id;
 
@@ -92,6 +93,7 @@ pub fn pode(store: *const Store, a: Aba) bool {
     const e = euEm(store, guild);
     return switch (a) {
         .visao => e.tem(bit.manage_guild),
+        .convites => e.tem(bit.manage_guild),
         .cargos => e.tem(bit.manage_roles),
         .banimentos => e.tem(bit.ban_members),
         else => false,
@@ -101,6 +103,7 @@ pub fn pode(store: *const Store, a: Aba) bool {
 const abas_servidor = [_]Aba{
     .visao,
     .cargos,
+    .convites,
     .banimentos,
 };
 const abas_canal = [_]Aba{ .canal_visao, .canal_permissoes, .canal_apagar };
@@ -145,6 +148,7 @@ pub fn abrirCanal(ctx: *d.Ctx, ch: Id) void {
 /// Outro servidor ou canal: o que era da tela anterior sai da memória.
 fn trocar(gid: Id, ch: Id) void {
     if (gid != guild or ch != canal) {
+        listas.limpar();
         cargos.limpar();
     }
     guild = gid;
@@ -153,6 +157,7 @@ fn trocar(gid: Id, ch: Id) void {
 
 pub fn fechar() void {
     aberto = false;
+    listas.limpar();
     cargos.limpar();
     dropdown.close();
 }
@@ -171,8 +176,8 @@ fn irPara(ctx: *d.Ctx, a: Aba) void {
 
 /// A aba abriu: o que ela mostra e o Store não tem é pedido agora (uma vez).
 fn abriuAba(ctx: *d.Ctx) void {
-    _ = ctx;
     switch (aba) {
+        .convites => listas.carregarConvites(ctx),
         else => {},
     }
 }
@@ -254,6 +259,7 @@ pub fn delivered(st: *State, store: *Store, e: sv.Event, now_ms: i64) ?Id {
                 return null;
             }
             if (cargos.feito(st, store, f, now_ms)) return null;
+            if (listas.feito(st, f, now_ms)) return null;
         },
         .canal => |x| if (x.req == canal_info_req) {
             canal_info_req = 0;
@@ -269,6 +275,7 @@ pub fn delivered(st: *State, store: *Store, e: sv.Event, now_ms: i64) ?Id {
                 canal_edit.tipo = x.info.tipo;
             }
         },
+        else => listas.deliver(e),
     }
     return null;
 }
@@ -580,7 +587,7 @@ pub fn draw(ctx: *d.Ctx) void {
         .canal_permissoes => cargos.paginaCanal(ctx, dl, area),
         .visao => rolante(ctx, dl, content, area, visaoGeral),
         .canal_visao => canalPagina(ctx, dl, content, area),
-        .convites => {},
+        .convites => rolante(ctx, dl, content, area, listas.convites),
         .auditoria => {},
         .emojis => {},
         .figurinhas => {},

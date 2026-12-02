@@ -153,5 +153,6 @@ fn demo(app: *App, cmd: servidor.Cmd) !void {
             apply(app, .{ .roles = .{ .guild = x.guild, .roles = try list.toOwnedSlice(ca) } });
         },
         .canal => {},
+        .convites, .revogar_convite => {},
     }
 }

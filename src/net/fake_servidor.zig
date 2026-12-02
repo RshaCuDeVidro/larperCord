@@ -34,6 +34,8 @@ fn guarda(metodo: []const u8, caminho: []const u8, corpo: []const u8) void {
 
 /// O que o editor de canal mostra e o Store não guarda.
 var infos: std.AutoHashMapUnmanaged(Id, servidor.CanalInfo) = .empty;
+/// Convites revogados nesta sessão.
+var revogados: std.ArrayList(InviteCode) = .empty;
 /// O que foi feito nesta sessão, para o registro de auditoria (o mais novo no fim).
 const Feito = struct { id: Id, guild: Id, tipo: u16, alvo: Id, nome: [48]u8 = undefined, nome_len: u8 = 0 };
 var feitos: std.ArrayList(Feito) = .empty;
@@ -62,6 +64,7 @@ pub fn execute(g: anytype, cmd: servidor.Cmd) void {
     defer servidor.freeCmd(alloc, cmd);
     switch (cmd) {
         .canal => |x| emit(g, .{ .canal = .{ .req = x.req, .channel = x.channel, .ok = true, .info = infos.get(x.channel) orelse .{} } }),
+        .convites => |x| convites(g, x.req, x.guild),
         else => {
             const p = (servidor.pedido(alloc, cmd) catch null) orelse return emit(g, .{ .feito = .{ .req = cmd.reqDe(), .ok = false } });
             defer p.deinit(alloc);
@@ -90,9 +93,32 @@ pub fn execute(g: anytype, cmd: servidor.Cmd) void {
                 .editar_cargo => |x| anota(x.guild, 31, x.role, x.e.nome orelse ""),
                 .apagar_cargo => |x| anota(x.guild, 32, x.role, ""),
                 .posicoes => |x| anota(x.guild, 31, if (x.lista.len > 0) x.lista[0].id else 0, ""),
+                .revogar_convite => |x| {
+                    revogados.append(alloc, x.code) catch {};
+                    anota(0, 42, 0, x.code.slice());
+                },
                 else => {},
             }
             emit(g, .{ .feito = .{ .req = cmd.reqDe(), .ok = true, .status = if (p.corpo != null) 200 else 204, .id = id } });
         },
     }
+}
+
+fn revogado(code: []const u8) bool {
+    for (revogados.items) |r| if (std.mem.eql(u8, r.slice(), code)) return true;
+    return false;
+}
+
+/// Dois convites por servidor: um sem prazo do ana.exe e um nosso que vence amanhã.
+fn convites(g: anytype, req: u32, guild: Id) void {
+    if (guild < gw.guildId(0)) return emit(g, .{ .convites = .{ .req = req, .guild = guild, .ok = false } });
+    const gi: usize = @intCast((guild - gw.guildId(0)) / 1000);
+    var codes: [2][16]u8 = undefined;
+    const seeds = [_]servidor.Convite{
+        .{ .code = InviteCode.init(std.fmt.bufPrint(&codes[0], "larper{d}", .{gi}) catch "larper"), .canal = gw.channelId(gi, 0), .autor = 1001, .usos = 12 },
+        .{ .code = InviteCode.init(std.fmt.bufPrint(&codes[1], "q7Xk{d}", .{gi}) catch "q7Xk"), .canal = gw.channelId(gi, 0), .autor = me, .usos = 1, .max_usos = 5, .vence_s = @divTrunc(gw.nowMs(), 1000) + 86_400 },
+    };
+    var list: std.ArrayList(servidor.Convite) = .empty;
+    for (seeds) |s| if (!revogado(s.code.slice())) list.append(alloc, s) catch {};
+    emit(g, .{ .convites = .{ .req = req, .guild = guild, .ok = true, .list = list.toOwnedSlice(alloc) catch &.{} } });
 }

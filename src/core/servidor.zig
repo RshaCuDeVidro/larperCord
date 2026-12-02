@@ -494,6 +494,21 @@ pub fn corDeTexto(s_in: []const u8) ?u32 {
     return std.fmt.parseInt(u32, s, 16) catch null;
 }
 
+// --- Convites ----------------------------------------------------------------------------
+
+/// Um convite do servidor (GET /guilds/{id}/invites).
+pub const Convite = struct {
+    code: InviteCode,
+    canal: Id = 0,
+    autor: Id = 0,
+    usos: u32 = 0,
+    /// 0 = sem limite.
+    max_usos: u32 = 0,
+    /// Quando vence (s Unix; 0 = nunca).
+    vence_s: i64 = 0,
+    temporario: bool = false,
+};
+
 // --- Entre a interface e a rede ----------------------------------------------------------------
 
 /// Pedidos (interface -> rede). Textos e caminhos alocados com o c_allocator; a rede
@@ -501,6 +516,7 @@ pub fn corDeTexto(s_in: []const u8) ?u32 {
 pub const Cmd = union(enum) {
     /// GET /channels/{id}: o que o editor precisa e o Store não guarda.
     canal: struct { req: u32, channel: Id },
+    convites: struct { req: u32, guild: Id },
     criar_canal: struct { req: u32, guild: Id, parent: Id = 0, tipo: TipoCanal, nome: []const u8 },
     editar_canal: struct { req: u32, channel: Id, e: CanalEdicao },
     apagar_canal: struct { req: u32, channel: Id },
@@ -510,6 +526,7 @@ pub const Cmd = union(enum) {
     editar_cargo: struct { req: u32, guild: Id, role: Id, e: CargoEdicao },
     apagar_cargo: struct { req: u32, guild: Id, role: Id },
     posicoes: struct { req: u32, guild: Id, lista: []const Pos },
+    revogar_convite: struct { req: u32, code: InviteCode },
 
     pub fn reqDe(c: Cmd) u32 {
         return switch (c) {
@@ -537,12 +554,13 @@ pub const Feito = struct { req: u32, ok: bool, status: u16 = 0, code: u32 = 0, i
 pub const Event = union(enum) {
     feito: Feito,
     canal: struct { req: u32, channel: Id, ok: bool, info: CanalInfo = .{} },
+    convites: struct { req: u32, guild: Id, ok: bool, list: []Convite = &.{} },
 };
 
 /// Libera as listas de uma resposta que ninguém quis.
 pub fn freeEvent(gpa: std.mem.Allocator, e: Event) void {
-    _ = gpa;
     switch (e) {
+        .convites => |x| if (x.list.len > 0) gpa.free(x.list),
         else => {},
     }
 }
@@ -576,7 +594,9 @@ pub fn pedido(gpa: std.mem.Allocator, cmd: Cmd) !?Pedido {
         .editar_cargo => |x| .{ .metodo = "PATCH", .caminho = try P(gpa, "/guilds/{d}/roles/{d}", .{ x.guild, x.role }), .corpo = try corpoCargo(gpa, x.e) },
         .apagar_cargo => |x| .{ .metodo = "DELETE", .caminho = try P(gpa, "/guilds/{d}/roles/{d}", .{ x.guild, x.role }) },
         .posicoes => |x| .{ .metodo = "PATCH", .caminho = try P(gpa, "/guilds/{d}/roles", .{x.guild}), .corpo = try corpoPosicoes(gpa, x.lista) },
+        .revogar_convite => |x| .{ .metodo = "DELETE", .caminho = try P(gpa, "/invites/{s}", .{x.code.slice()}) },
         .canal => null,
+        .convites => null,
     };
 }
 
@@ -789,4 +809,13 @@ test "servidor: pedidos de cargo" {
     try testing.expectEqualStrings("DELETE", p1.metodo);
     try testing.expectEqualStrings("/guilds/5/roles/9", p1.caminho);
     try testing.expect(p1.corpo == null);
+}
+
+test "servidor: pedidos de convite" {
+    const a = testing.allocator;
+    const p3 = (try pedido(a, .{ .revogar_convite = .{ .req = 1, .code = InviteCode.init("abc") } })).?;
+    defer p3.deinit(a);
+    try testing.expectEqualStrings("DELETE", p3.metodo);
+    try testing.expectEqualStrings("/invites/abc", p3.caminho);
+    try testing.expect(try pedido(a, .{ .convites = .{ .req = 1, .guild = 5 } }) == null);
 }
