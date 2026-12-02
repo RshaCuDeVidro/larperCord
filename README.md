@@ -255,7 +255,9 @@ To remove it: `curl -fsSL https://raw.githubusercontent.com/RshaCuDeVidro/larper
 
 The token is **never** in the code, in a log or in an error message, and it's wiped from memory on
 exit. On Linux and Windows, the simplest way is the sign-in screen: paste the token and keep "Remember"
-on. The app looks in this order:
+on. Or skip the token: "Sign in with QR code" shows a code to scan with the Discord app on your phone
+(your avatar → Scan QR Code); after you confirm on the phone, the token arrives encrypted to a key made
+for that one attempt and is saved the same way. The app looks in this order:
 
 1. The `LARPER_TOKEN` variable, which is never saved.
 2. The accounts saved with "Remember", starting with the last one used. Each has its own entry in the

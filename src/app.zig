@@ -25,6 +25,7 @@ const d = @import("ui/draw.zig");
 const anim = @import("ui/anim.zig");
 const root = @import("ui/root.zig");
 const login_mod = @import("ui/login.zig");
+const remote_auth = @import("net/remote_auth.zig");
 const debug_log = @import("platform/debug_log.zig");
 const qa_mod = @import("ui/qa.zig");
 const images = @import("ui/images.zig");
@@ -742,6 +743,8 @@ pub const App = struct {
         // Apagando todos os dados: nada do que sai daqui vai para o disco
         // (platform/apagar.zig fecha a porta também para quem não passa por aqui).
         const keep = !apagar.on();
+        // A entrada pelo celular em andamento fica para trás (a thread para sozinha).
+        remote_auth.cancel();
         // A janela flutuante primeiro: o lugar dela vai junto com as configurações.
         app_flutuante.fechar(app, false);
         tray.hide();
@@ -1151,6 +1154,21 @@ pub const App = struct {
         return @import("ui/settings.zig").proxyPanel(&ctx, area.dl, area.x, area.y, area.w);
     }
 
+    /// Entra com um token (colado no campo ou vindo do celular), que passa a ser da
+    /// conexão. Adicionando conta, a que estava aberta desconecta agora. O "Lembrar"
+    /// decide se ele vai para o chaveiro / Gerenciador de Credenciais depois do READY.
+    fn useToken(app: *App, owned: [:0]u8) void {
+        const lg = &app.login;
+        app.stopNet();
+        app.resetSession();
+        lg.back_len = 0;
+        app_accounts.token_source = .typed;
+        app.save_token = lg.remember;
+        app.last_notice_len = 0;
+        app.startReal(owned) catch return lg.fail(i18n.tr("Não consegui iniciar a conexão.", "Couldn't start the connection."));
+        lg.setPhase(.connecting);
+    }
+
     /// O que a tela de login pediu.
     fn loginResult(app: *App, r: login_mod.Result) void {
         // Decidiu alguma coisa na tela: a resposta do chaveiro não vale mais.
@@ -1169,15 +1187,20 @@ pub const App = struct {
                 }
                 const owned = std.heap.c_allocator.dupeSentinel(u8, t, 0) catch return lg.fail(i18n.tr("Sem memória.", "Out of memory."));
                 lg.clearToken();
-                // Adicionando conta: a que estava aberta desconecta agora.
-                app.stopNet();
-                app.resetSession();
-                lg.back_len = 0;
-                app_accounts.token_source = .typed;
-                app.save_token = lg.remember;
-                app.last_notice_len = 0;
-                app.startReal(owned) catch return lg.fail(i18n.tr("Não consegui iniciar a conexão.", "Couldn't start the connection."));
-                lg.setPhase(.connecting);
+                app.useToken(owned);
+            },
+            // A entrada pelo celular (net/remote_auth.zig): nunca no navegador nem no QA
+            // (a tela nem mostra o QR lá).
+            .qr_start => if (comptime sys.web) {} else if (!app.opts.qa) remote_auth.start(app.win.wake_type),
+            .qr_cancel => remote_auth.cancel(),
+            .qr_token => if (comptime sys.web) {} else {
+                var tb: [256]u8 = undefined;
+                defer std.crypto.secureZero(u8, &tb);
+                const t = remote_auth.takeToken(&tb) orelse return;
+                const owned = std.heap.c_allocator.dupeSentinel(u8, t, 0) catch return lg.fail(i18n.tr("Sem memória.", "Out of memory."));
+                lg.clearToken();
+                // Daqui em diante, igual a um token colado (inclusive o "Lembrar").
+                app.useToken(owned);
             },
             .demo => {
                 lg.clearToken();
@@ -3593,6 +3616,8 @@ pub const App = struct {
                             pending = @max(pending, 2);
                             app_flutuante.marcar(app);
                         },
+                        // A tela de login lê o estado novo no próximo quadro.
+                        .qr => pending = @max(pending, 2),
                         // O jogo aberto: olhar os processos não pede quadro (se o jogo
                         // mudou, a nossa linha nova chega pelo gateway e desenha).
                         .jogo => {
@@ -3994,7 +4019,12 @@ pub const App = struct {
             if (app.login.visible()) {
                 const th = app.themes.theme_();
                 var login_accounts: [login_mod.max_accounts]*const accounts_mod.Account = undefined;
+                // O estado da entrada pelo celular (só lido com o QR aberto). O QA nunca
+                // fala com o Discord: lá o QR nem aparece.
+                const qr_snap: remote_auth.Snapshot = if (app.login.qr_open) remote_auth.snapshot() else .{};
                 const result = login_mod.draw(&app.login, .{
+                    .qr = if (app.opts.qa) null else &qr_snap,
+                    .images = &app.images,
                     .ui = app.uiFamily("Inter"),
                     .io = app.io,
                     .light = app.themes.mode == .light,
@@ -4233,7 +4263,7 @@ pub const App = struct {
                         wl.pending = @max(wl.pending, 2);
                     },
                     .quit => return false,
-                    .theme, .token, .show, .toggle, .tray_gone, .mascot, .jogo, .ctl, .notificacao, .i18n => {},
+                    .theme, .token, .show, .toggle, .tray_gone, .mascot, .jogo, .ctl, .notificacao, .i18n, .qr => {},
                 }
                 continue;
             }

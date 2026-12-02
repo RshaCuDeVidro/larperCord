@@ -88,6 +88,9 @@ test {
     _ = @import("core/metadados.zig");
     _ = @import("core/imagem_edicao.zig");
     _ = @import("core/recorte.zig");
+    _ = @import("core/qr.zig");
+    _ = @import("net/remote_auth_proto.zig");
+    _ = @import("net/rsa_oaep.zig");
     _ = @import("platform/pastas.zig");
     _ = @import("core/search_query.zig");
     _ = @import("core/busca_indice.zig");

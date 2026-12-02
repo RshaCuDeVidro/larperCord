@@ -32,6 +32,9 @@ pub const Wake = enum(i32) {
     notificacao = 14,
     /// Um arquivo da pasta de traduções mudou (ui/i18n_pasta.zig).
     i18n = 15,
+    /// A entrada pelo celular andou: QR novo, alguém escaneou, o token chegou
+    /// (net/remote_auth.zig).
+    qr = 16,
 };
 
 /// O renderizador que abriu (para Configurações → Desempenho) e se o escolhido nas

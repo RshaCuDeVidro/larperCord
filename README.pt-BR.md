@@ -257,7 +257,9 @@ Para remover: `curl -fsSL https://raw.githubusercontent.com/RshaCuDeVidro/larper
 
 O token **nunca** fica no código, em log ou em mensagem de erro, e é apagado da memória ao
 sair. No Linux e no Windows, o jeito mais simples é a tela de login: cole o token e deixe "Lembrar"
-ligado. O app procura nesta ordem:
+ligado. Ou pule o token: "Entrar com o QR code" mostra um código para escanear com o app do Discord no
+celular (a sua foto → Escanear QR code); depois de confirmar no celular, o token chega cifrado para uma
+chave feita só para aquela tentativa e é guardado do mesmo jeito. O app procura nesta ordem:
 
 1. A variável `LARPER_TOKEN`, que nunca é guardada.
 2. As contas guardadas com "Lembrar", começando pela última usada. Cada uma tem a sua entrada no

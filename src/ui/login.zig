@@ -1,6 +1,8 @@
-//! Tela de entrada: a logo se monta, o fundo respira e o cartão pede o token.
-//! Também é a tela de abertura enquanto conecta com um token salvo, e some
-//! num esmaecimento quando o READY chega.
+//! Tela de entrada: a logo se monta, o fundo respira e o cartão pede o token ou
+//! mostra o QR para entrar pelo celular (net/remote_auth.zig faz a parte da rede;
+//! daqui só saem os pedidos `.qr_start`, `.qr_cancel` e `.qr_token`). Também é a
+//! tela de abertura enquanto conecta com um token salvo, e some num esmaecimento
+//! quando o READY chega.
 //!
 //! Tudo é desenhado aqui mesmo (sem tema): é a cara do app, igual em todos
 //! os temas, só respeitando claro/escuro e "reduzir movimento".
@@ -17,6 +19,10 @@ const inbox = @import("inbox.zig");
 const accounts_mod = @import("../core/accounts.zig");
 const theme_mod = @import("../theme/theme.zig");
 const NetFail = @import("../net/proxy.zig").NetFail;
+const qr = @import("../core/qr.zig");
+/// Só os tipos (o estado que a rede publica): as funções de lá são chamadas pelo app.
+const remote_auth = @import("../net/remote_auth.zig");
+const images = @import("images.zig");
 
 const Rgba = d.Rgba;
 const Rect = d.Rect;
@@ -24,7 +30,9 @@ const Rect = d.Rect;
 pub const Phase = enum { hidden, form, connecting, leaving };
 
 /// `back`: "Voltar" (adicionando outra conta, ou depois de sair de uma).
-pub const Result = enum { submit, demo, cancel, back, pick };
+/// `qr_start`: começar (ou recomeçar) a entrada pelo celular; `qr_cancel`: largar;
+/// `qr_token`: o celular confirmou e o token está esperando (remote_auth.takeToken).
+pub const Result = enum { submit, demo, cancel, back, pick, qr_start, qr_cancel, qr_token };
 
 /// Contas guardadas que cabem no cartão.
 pub const max_accounts = 4;
@@ -50,6 +58,12 @@ pub const Login = struct {
     back_len: usize = 0,
     /// O cartão mostra o formulário do proxy (o das Configurações → Rede).
     proxy_open: bool = false,
+    /// O cartão mostra o QR da entrada pelo celular.
+    qr_open: bool = false,
+    /// O QR desenhado e de qual link ele é (refeito só quando o link muda).
+    qr_code: qr.Code = .{},
+    qr_link: [96]u8 = undefined,
+    qr_link_len: u8 = 0,
     /// A conexão com o Discord nem abriu, e por quê (o gateway segue tentando).
     net_fail: ?NetFail = null,
     /// Contas guardadas deste quadro e a escolhida (com `Result.pick`).
@@ -83,8 +97,9 @@ pub const Login = struct {
     pub fn fail(l: *Login, msg: []const u8) void {
         if (l.phase == .hidden) l.t = 10; // veio direto do token salvo: sem a abertura
         l.setPhase(.form);
-        // O motivo fica à vista, não atrás do formulário do proxy.
+        // O motivo fica à vista, não atrás do formulário do proxy nem do QR.
         l.proxy_open = false;
+        l.qr_open = false;
         const n = @min(msg.len, l.err_buf.len);
         @memcpy(l.err_buf[0..n], msg[0..n]);
         l.err_len = n;
@@ -125,6 +140,11 @@ pub const Env = struct {
     /// Qual mascote abre o app e com qual abertura (Configurações → Aparência).
     mascot: mascote.Kind = .terminal,
     opening: mascote_terminal.Opening = .boot,
+    /// A entrada pelo celular: o estado de agora (null = não existe aqui: no navegador
+    /// e no QA, que nunca falam com o Discord).
+    qr: ?*const remote_auth.Snapshot = null,
+    /// Para a foto de quem escaneou.
+    images: ?*images.Cache = null,
 };
 
 /// O formulário do proxy é o das Configurações (ui/settings_rede.zig): quem tem o
@@ -428,7 +448,13 @@ pub fn draw(l: *Login, env: Env) ?Result {
     const inner_x = cr.x + 32;
     const inner_w = cr.w - 64;
     if (l.phase == .leaving or env.proxy == null) l.proxy_open = false;
-    const result: ?Result = if (l.proxy_open) proxyCard(&f, inner_x, cr.y + 30, inner_w) else switch (l.phase) {
+    // Saiu do formulário (conectando, saindo) ou não há QR aqui: o QR fecha.
+    var qr_closed = false;
+    if (l.qr_open and (l.phase != .form or env.qr == null)) {
+        l.qr_open = false;
+        qr_closed = true;
+    }
+    const result: ?Result = if (qr_closed) .qr_cancel else if (l.proxy_open) proxyCard(&f, inner_x, cr.y + 30, inner_w) else if (l.qr_open) qrCard(&f, inner_x, cr.y + 30, inner_w) else switch (l.phase) {
         .form, .leaving => form(&f, inner_x, cr.y + 30, inner_w),
         .connecting => connecting(&f, inner_x, cr.y + 30, inner_w),
         .hidden => null,
@@ -626,21 +652,7 @@ fn form(f: *Frame, x: f32, y0: f32, w: f32) ?Result {
     y += 16;
 
     // Lembrar.
-    {
-        const row: Rect = .{ .x = x, .y = y, .w = w, .h = 26 };
-        const hr = hit(32, row);
-        qa.mark(row, "login:lembrar", .{});
-        if (hr.clicked) l.remember = !l.remember;
-        l.remember_k = anim.step(l.remember_k, if (l.remember) 1 else 0, 20);
-        const tr: Rect = .{ .x = x, .y = y + 4, .w = 32, .h = 18 };
-        d.rect(dl, tr, f.p.field_border.mix(f.p.accent, l.remember_k).alpha(f.a), 9);
-        d.circle(dl, tr.x + 9 + 14 * l.remember_k, tr.y + 9, 6.5, Rgba.white.alpha(f.a));
-        const remember_label = i18n.tr("Lembrar neste computador", "Remember on this computer");
-        f.text(.regular, 14, x + 44, y + 3, f.p.text, remember_label);
-        const note = if (@import("../platform/sys.zig").windows) i18n.tr("no Gerenciador de Credenciais", "in Credential Manager") else i18n.tr("no chaveiro do sistema", "in the system keyring");
-        f.text(.regular, 12.5, x + 44 + f.width(.regular, 14, remember_label) + 8, y + 4.5, f.p.faint, note);
-        y += row.h + 22;
-    }
+    y = rememberRow(f, 32, x, y, w, "login:lembrar") + 22;
 
     // Entrar.
     {
@@ -688,6 +700,16 @@ fn form(f: *Frame, x: f32, y0: f32, w: f32) ?Result {
         y += br.h + 18;
     }
 
+    // Pelo celular: o QR para escanear no app do Discord.
+    if (f.env.qr != null) {
+        if (textLink(f, 50, x, y, w, i18n.tr("Entrar com o QR code", "Sign in with QR code"), "login:qr")) {
+            l.qr_open = true;
+            l.qr_link_len = 0;
+            result = .qr_start;
+        }
+        y += 28;
+    }
+
     // Proxy: quem só chega ao Discord por um configura aqui, antes de entrar.
     if (f.env.proxy != null) {
         const label = if (f.env.proxy_on) i18n.tr("Proxy ligado · mudar", "Proxy on · change") else i18n.tr("Conectar por um proxy", "Connect through a proxy");
@@ -733,6 +755,26 @@ fn form(f: *Frame, x: f32, y0: f32, w: f32) ?Result {
     y += 22;
     l.card_h = y - y0 + 30;
     return result;
+}
+
+/// "Lembrar neste computador" (o token, colado ou vindo do celular, vai para o chaveiro
+/// do sistema ou o Gerenciador de Credenciais). Devolve o y embaixo da linha.
+fn rememberRow(f: *Frame, id: usize, x: f32, y: f32, w: f32, comptime mark: []const u8) f32 {
+    const l = f.l;
+    const dl = f.dl;
+    const row: Rect = .{ .x = x, .y = y, .w = w, .h = 26 };
+    const hr = hit(id, row);
+    qa.mark(row, mark, .{});
+    if (hr.clicked) l.remember = !l.remember;
+    l.remember_k = anim.step(l.remember_k, if (l.remember) 1 else 0, 20);
+    const tr: Rect = .{ .x = x, .y = y + 4, .w = 32, .h = 18 };
+    d.rect(dl, tr, f.p.field_border.mix(f.p.accent, l.remember_k).alpha(f.a), 9);
+    d.circle(dl, tr.x + 9 + 14 * l.remember_k, tr.y + 9, 6.5, Rgba.white.alpha(f.a));
+    const remember_label = i18n.tr("Lembrar neste computador", "Remember on this computer");
+    f.text(.regular, 14, x + 44, y + 3, f.p.text, remember_label);
+    const note = if (@import("../platform/sys.zig").windows) i18n.tr("no Gerenciador de Credenciais", "in Credential Manager") else i18n.tr("no chaveiro do sistema", "in the system keyring");
+    _ = d.textClipped(dl, f.font(.regular), 12.5, x + 44 + f.width(.regular, 14, remember_label) + 8, y + 4.5, f.p.faint.alpha(f.a), note, @max(0, w - 52 - f.width(.regular, 14, remember_label)));
+    return y + row.h;
 }
 
 /// Um link de texto centrado (sublinha com o mouse em cima). true = clicou.
@@ -785,6 +827,182 @@ fn proxyCard(f: *Frame, x: f32, y0: f32, w: f32) ?Result {
     y += h + 4;
     l.card_h = y - y0 + 30;
     return null;
+}
+
+// --- Entrada pelo celular ----------------------------------------------------------
+
+/// O cartão do QR: o código (o link com a impressão digital da chave desta tentativa),
+/// quem escaneou, e o que deu errado, com "Gerar outro código".
+fn qrCard(f: *Frame, x: f32, y0: f32, w: f32) ?Result {
+    const l = f.l;
+    const dl = f.dl;
+    var result: ?Result = null;
+    var y = y0;
+    {
+        const label = i18n.tr("Voltar", "Back");
+        const lw = f.width(.medium, 13.5, label) + 22;
+        const br: Rect = .{ .x = x - 6, .y = y - 6, .w = lw + 12, .h = 26 };
+        const hb = hit(51, br);
+        qa.mark(br, "login:qr-voltar", .{});
+        if (hb.clicked or (c.ImGui_IsKeyPressed(c.ImGuiKey_Escape) and !c.ImGui_IsAnyItemActive())) {
+            l.qr_open = false;
+            result = .qr_cancel;
+        }
+        if (hb.hovered) d.rect(dl, br, f.p.text.alpha(0.06 * f.a), 6);
+        const col = if (hb.hovered) f.p.text else f.p.muted;
+        const ay = br.y + br.h / 2;
+        d.line(dl, x, ay, x + 9, ay, col.alpha(f.a), 1.6);
+        d.line(dl, x, ay, x + 4, ay - 4, col.alpha(f.a), 1.6);
+        d.line(dl, x, ay, x + 4, ay + 4, col.alpha(f.a), 1.6);
+        f.text(.medium, 13.5, x + 16, d.centerY(br, 13.5), col, label);
+        y += 34;
+    }
+    f.text(.semibold, 24, x, y, f.p.text, i18n.tr("Entrar pelo celular", "Sign in with your phone"));
+    y += 40;
+    const snap = f.env.qr orelse return .qr_cancel;
+    const cx = x + w / 2;
+    switch (snap.stage) {
+        .idle, .starting => {
+            y = spinner(f, cx, y + 30) + 14;
+            f.centered(.regular, 14, cx, y, f.p.muted, i18n.tr("Gerando o código…", "Generating the code…"));
+            y += 34;
+        },
+        .code => {
+            const side = @min(w, 224);
+            y += drawQr(f, snap.link(), cx, y, side) + 16;
+            y += inbox.wrapText(dl, f.font(.regular), 13.5, x, y, w, i18n.tr("No celular, abra o Discord, toque na sua foto e em \"Escanear QR code\", e aponte a câmera para cá.", "On your phone, open Discord, tap your avatar, then \"Scan QR Code\", and point the camera here."), 4, f.p.muted.alpha(f.a)) + 14;
+        },
+        .scanned, .done => {
+            if (snap.stage == .done) result = .qr_token;
+            const av: f32 = 72;
+            const acy = y + av / 2 + 4;
+            avatarCircle(f, cx, acy, av, snap);
+            y = acy + av / 2 + 14;
+            const name = snap.name();
+            if (name.len > 0) {
+                const nw = @min(f.width(.semibold, 17, name), w);
+                _ = d.textClipped(dl, f.font(.semibold), 17, cx - nw / 2, y, f.p.text.alpha(f.a), name, w);
+                y += 28;
+            }
+            f.centered(.regular, 14, cx, y, f.p.muted, if (snap.stage == .done) i18n.tr("Entrando…", "Signing in…") else i18n.tr("Confirme a entrada no celular.", "Confirm the sign-in on your phone."));
+            y += 30;
+            if (snap.stage == .scanned) {
+                if (textLink(f, 54, x, y, w, i18n.tr("Não é você? Gerar outro código", "Not you? Generate another code"), "login:qr-outro")) {
+                    l.qr_link_len = 0;
+                    result = .qr_start;
+                }
+                y += 30;
+            }
+        },
+        .failed, .expired, .cancelled => {
+            const msg = switch (snap.stage) {
+                .expired => i18n.tr("O código venceu antes de alguém escanear.", "The code expired before anyone scanned it."),
+                .cancelled => i18n.tr("A entrada foi recusada no celular.", "The sign-in was declined on the phone."),
+                else => qrWhy(snap.why),
+            };
+            y += inbox.wrapText(dl, f.font(.regular), 14, x, y, w, msg, 4, (if (snap.stage == .failed) f.p.danger else f.p.muted).alpha(f.a)) + 16;
+            const br: Rect = .{ .x = x, .y = y, .w = w, .h = 44 };
+            const hb = hit(52, br);
+            qa.mark(br, "login:qr-de-novo", .{});
+            if (hb.clicked) {
+                l.qr_link_len = 0;
+                result = .qr_start;
+            }
+            const hk = anim.to(anim.id("login-qr-de-novo", 0), if (hb.hovered) 1 else 0, 18);
+            d.rect(dl, br, f.p.primary.mix(f.p.card, if (hb.held) 0.2 else 0.1 * hk).alpha(f.a), 8);
+            f.centered(.semibold, 15, cx, d.centerY(br, 15), f.p.on_primary, i18n.tr("Gerar outro código", "Generate another code"));
+            y += br.h + 18;
+        },
+    }
+    y = rememberRow(f, 53, x, y, w, "login:qr-lembrar") + 18;
+    l.card_h = y - y0 + 30;
+    return result;
+}
+
+/// O motivo de uma entrada pelo celular que não deu certo.
+fn qrWhy(why: remote_auth.Why) []const u8 {
+    return switch (why) {
+        .captcha => i18n.tr("O Discord pediu um captcha, que aqui não dá para resolver. Entre com o token.", "Discord asked for a captcha, which can't be solved here. Sign in with the token instead."),
+        .rate_limited => i18n.tr("Muitas tentativas agora. Espere um pouco e tente de novo.", "Too many attempts right now. Wait a little and try again."),
+        .refused => i18n.tr("O Discord recusou a entrada (o código pode ter vencido).", "Discord refused the sign-in (the code may have expired)."),
+        .key => i18n.tr("Não consegui criar a chave da entrada pelo celular.", "Couldn't create the key for the phone sign-in."),
+        .protocol => i18n.tr("O Discord mandou algo que este app não entende. Tente de novo ou entre com o token.", "Discord sent something this app doesn't understand. Try again or sign in with the token."),
+        .network, .none => i18n.tr("A conexão com o Discord caiu.", "The connection to Discord dropped."),
+    };
+}
+
+/// Um anel girando (centro em `cx`, topo em `y`). Devolve o y embaixo dele.
+fn spinner(f: *Frame, cx: f32, y: f32) f32 {
+    const t = f.l.t;
+    const cy = y + 20;
+    const rot = t * 5.2;
+    const sweep = 1.7 + 0.9 * @sin(t * 2.6);
+    c.ImDrawList_AddCircleEx(f.dl, d.v(cx, cy), 18, f.p.text.alpha(0.08 * f.a).u(), 40, 3, 0);
+    c.ImDrawList_PathArcTo(f.dl, d.v(cx, cy), 18, rot, rot + sweep, 32);
+    c.ImDrawList_PathStroke(f.dl, f.p.text.alpha(f.a).u(), 3, 0);
+    return cy + 20;
+}
+
+/// O QR do link, escuro no fundo branco (o que as câmeras leem, também no tema escuro),
+/// com a margem de 4 módulos da norma. Cada módulo tem um número inteiro de pixels da
+/// tela: o código sai nítido em qualquer escala. Devolve a altura.
+fn drawQr(f: *Frame, link: []const u8, cx: f32, y: f32, side: f32) f32 {
+    const l = f.l;
+    if (link.len == 0 or link.len > l.qr_link.len) return 0;
+    if (l.qr_link_len != link.len or !std.mem.eql(u8, l.qr_link[0..l.qr_link_len], link)) {
+        qr.encode(link, .medium, null, &l.qr_code) catch return 0;
+        @memcpy(l.qr_link[0..link.len], link);
+        l.qr_link_len = @intCast(link.len);
+    }
+    const q = &l.qr_code;
+    const quiet = 4;
+    const n: f32 = @floatFromInt(@as(u32, q.size) + 2 * quiet);
+    const fbs = @max(f.env.io.*.DisplayFramebufferScale.x, 0.5);
+    const m = @max(1, @floor(side * fbs / n)) / fbs;
+    const total = m * n;
+    const ox = @round((cx - total / 2) * fbs) / fbs;
+    const oy = @round(y * fbs) / fbs;
+    const box: Rect = .{ .x = ox, .y = oy, .w = total, .h = total };
+    d.rect(f.dl, box, Rgba.white.alpha(f.a), 10);
+    qa.mark(box, "login:qr-code", .{});
+    const ink = Rgba.black.alpha(f.a);
+    // Uma corrida de módulos escuros por retângulo.
+    for (0..q.size) |row| {
+        var col: usize = 0;
+        while (col < q.size) {
+            if (!q.get(col, row)) {
+                col += 1;
+                continue;
+            }
+            const start = col;
+            while (col < q.size and q.get(col, row)) col += 1;
+            const fx = ox + @as(f32, @floatFromInt(start + quiet)) * m;
+            const fy = oy + @as(f32, @floatFromInt(row + quiet)) * m;
+            d.rect(f.dl, .{ .x = fx, .y = fy, .w = @as(f32, @floatFromInt(col - start)) * m, .h = m }, ink, 0);
+        }
+    }
+    return total;
+}
+
+/// A foto de quem escaneou (do CDN, pelo cache de imagens); sem ela, a inicial.
+fn avatarCircle(f: *Frame, cx: f32, cy: f32, size: f32, snap: *const remote_auth.Snapshot) void {
+    d.circle(f.dl, cx, cy, size / 2, f.p.field_border.alpha(f.a));
+    if (snap.avatar()) |av_hash| if (f.env.images) |cache| {
+        var ub: [160]u8 = undefined;
+        const ext = if (std.mem.startsWith(u8, av_hash, "a_")) "gif" else "png";
+        const url = std.fmt.bufPrint(&ub, "https://cdn.discordapp.com/avatars/{d}/{s}.{s}?size=128", .{ snap.user_id, av_hash, ext }) catch "";
+        const fbs = f.env.io.*.DisplayFramebufferScale.x;
+        switch (cache.getEx(url, size * fbs, size * fbs, false)) {
+            .ready => |t| {
+                c.ImDrawList_AddImageRounded(f.dl, t.ref, d.v(cx - size / 2, cy - size / 2), d.v(cx + size / 2, cy + size / 2), d.v(0, 0), d.v(1, 1), Rgba.white.alpha(f.a).u(), size / 2, 0);
+                return;
+            },
+            else => {},
+        }
+    };
+    const name = snap.name();
+    const first = if (name.len > 0) name[0..@min(name.len, std.unicode.utf8ByteSequenceLength(name[0]) catch 1)] else "?";
+    f.centered(.bold, size * 0.4, cx, cy - size * 0.24, f.p.text, first);
 }
 
 /// Por que a conexão com o Discord não abriu, em palavras.

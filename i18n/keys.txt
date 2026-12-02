@@ -401,6 +401,7 @@ Compact mode
 Compact with seconds
 Competing
 Competing in 
+Confirm the sign-in on your phone.
 Connect
 Connect through a proxy
 Connecting to Discord...
@@ -461,6 +462,7 @@ couldn't copy the file into larperCord's folder
 couldn't copy the image
 couldn't create the invite
 Couldn't create the invite.
+Couldn't create the key for the phone sign-in.
 couldn't create the thread
 couldn't decline the request
 couldn't decompress the gateway (zlib {d})
@@ -665,6 +667,7 @@ disable accounts on third-party clients.
 Discard
 Disconnect
 Discord asked for a captcha, which can only be solved there: the invite is open in your browser.
+Discord asked for a captcha, which can't be solved here. Sign in with the token instead.
 Discord asked for a captcha: send the request from the official app or website.
 Discord asked for a captcha: send the request to {s} from the official app or website
 Discord asked us to slow down: waiting {d} ms
@@ -684,6 +687,7 @@ Discord refused the connection (code {d}).
 Discord refused the last message for sending too fast in this channel.
 Discord refused the message. It's in the conversation to try again.
 Discord refused the request.
+Discord refused the sign-in (the code may have expired).
 Discord refused the voice session (4004).
 Discord refused: forbidden.
 Discord refused: {s}
@@ -691,6 +695,7 @@ Discord rejected that token (test).
 Discord rejected the session.
 Discord requires E2EE (DAVE) and negotiation failed ({d}).
 Discord search
+Discord sent something this app doesn't understand. Try again or sign in with the token.
 Discord too: API, images, videos and the gateway (from the next connection). Voice calls always connect directly.
 Discord wants you to verify your account (email or phone) first.
 Discord's address couldn't be found (DNS): the network may be blocking Discord.
@@ -922,6 +927,8 @@ Garden
 Gateway
 General
 Generate a New Link
+Generate another code
+Generating the code…
 Georgian
 Getting your channels ready
 GIFs
@@ -1478,6 +1485,7 @@ Not on screen in this frame.
 not running
 not saved
 Not sent
+Not you? Generate another code
 NOTE (ONLY VISIBLE TO YOU)
 Note (optional)
 Notebook lines behind the conversation.
@@ -1519,6 +1527,7 @@ on now
 on this computer
 On until you turn it off. What arrives in channels shows as unread at the end.
 on Wayland, staying above other windows is up to the compositor
+On your phone, open Discord, tap your avatar, then "Scan QR Code", and point the camera here.
 On: shows up while it's running
 On: starts when you type a block in this language.
 On: the plugin deletes messages right away, without asking, but only right after your own click, keybind or command (up to 1 at a time and 5 a minute).
@@ -1998,6 +2007,9 @@ Shows who's in the server (when the theme has one).
 Shuffle
 Sign in
 Sign in as {s}
+Sign in with QR code
+Sign in with your phone
+Signing in…
 silent
 Silent message
 Since the app opened. Each one also goes in the log when it's on.
@@ -2157,8 +2169,10 @@ the call dropped and didn't come back
 The channel filter only works inside a server.
 The chosen folder
 The chosen renderer didn't open on this computer, so the automatic one is in use.
+The code expired before anyone scanned it.
 The connection dropped before Discord answered.
 the connection keeps dropping right after connecting; retrying more slowly
+The connection to Discord dropped.
 The connection to Discord took too long and didn't complete.
 The connection to Discord was refused.
 The conversation in bubbles, like a messaging app.
@@ -2221,6 +2235,7 @@ The servers at the top of the sidebar.
 the settings came in a format the app doesn't understand: nothing was changed
 the settings came in a format the app doesn't understand: the status only applies to this session
 the settings changed on another device: try again
+The sign-in was declined on the phone.
 the sound is longer than {d} s
 the sticker wasn't sent
 The three dots show up as a bubble in the chat.
@@ -2311,6 +2326,7 @@ Too large.
 Too long.
 Too long: the proxy URL goes over 255 characters.
 Too many actions in a row: try again shortly.
+Too many attempts right now. Wait a little and try again.
 too many connections at once
 too many nested blocks
 Too many options.
