@@ -95,6 +95,10 @@ pub const Part = enum(u5) {
     member_count,
     channel_typing,
     guild_bar_counter,
+    profile_theme,
+    member_nameplate,
+    name_style,
+    name_tag,
 };
 
 /// `states` e `props`: nomes separados por espaço (uma entrada por linha: o
@@ -123,6 +127,10 @@ pub const partes = [_]PartSpec{
     .{ .name = "member.count", .states = "", .props = "color opacity weight", .desc = "the online and total member count at the top of a server's member list" },
     .{ .name = "channel.typing", .states = "", .props = "color opacity", .desc = "the dots on a channel or DM row while someone else is typing there" },
     .{ .name = "guild-bar.counter", .states = "hover", .props = "color opacity weight", .desc = "the online friends and server counts under the Direct Messages button" },
+    .{ .name = "profile.theme", .states = "", .props = "border border-width radius opacity", .desc = "the two-color Nitro theme of a profile card and full profile; opacity is how much of the profile's colors shows (0 keeps the app's look), border replaces the frame in the profile's raw colors" },
+    .{ .name = "member.nameplate", .states = "self offline hover", .props = "opacity radius", .desc = "the nameplate art behind a name in the member list and the DM list; opacity=0 hides it" },
+    .{ .name = "name.style", .states = "hover", .props = "opacity", .desc = "a Nitro display name style (font, colors and effect); opacity is how strong the colors and the effect are, 0 draws names plain" },
+    .{ .name = "name.tag", .states = "hover", .props = "bg color border border-width radius opacity", .desc = "the server tag next to a name in chat, the member list and profiles; opacity=0 hides it" },
 };
 
 pub const n_parts = partes.len;

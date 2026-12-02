@@ -265,6 +265,10 @@ O [`community/studio-ink.kdl`](community/studio-ink.kdl) usa quase toda a lista 
 | `member.count` | | `color` `opacity` `weight` | quantos online e quantos membros ao todo, no topo da lista de membros de um servidor |
 | `channel.typing` | | `color` `opacity` | os pontinhos na linha de um canal ou DM enquanto outra pessoa digita ali |
 | `guild-bar.counter` | `hover` | `color` `opacity` `weight` | os contadores de amigos online e de servidores embaixo do botão das mensagens diretas |
+| `profile.theme` | | `border` `border-width` `radius` `opacity` | o tema de duas cores do Nitro no cartão e no perfil grande; `opacity` é o quanto das cores do perfil aparece (0 deixa o visual do app), `border` troca a moldura nas cores cruas do perfil |
+| `member.nameplate` | `self` `offline` `hover` | `opacity` `radius` | a arte da plaquinha atrás do nome na lista de membros e na de DMs; `opacity=0` esconde |
+| `name.style` | `hover` | `opacity` | o estilo do nome do Nitro (fonte, cores e efeito); `opacity` é a força das cores e do efeito, 0 desenha os nomes sem estilo |
+| `name.tag` | `hover` | `bg` `color` `border` `border-width` `radius` `opacity` | a tag do servidor ao lado do nome no chat, na lista de membros e nos perfis; `opacity=0` esconde |
 
 Toda parte funciona em todas as variantes do componente dela (`messages`: cozy, irc, bubbles; `channel-list`: discord,
 tree, pills; `member-list`: discord, tty; `composer`: box, pill, prompt), com estes detalhes:
@@ -298,6 +302,15 @@ tree, pills; `member-list`: discord, tty; `composer`: box, pill, prompt), com es
 - `channel.typing`: os canais do servidor e a lista de DMs, em todas as variantes de `channel-list`.
 - `guild-bar.counter`: o `guild-bar` na barra vertical e com `variant=list`; a bolinha verde dos amigos continua com o
   token `online`. Configurações → Aparência → "Contadores na barra de servidores" desliga para todo mundo.
+- `profile.theme`: o cartão de perfil, o perfil grande e a prévia em Configurações → Minha conta. O texto, os painéis e
+  os botões de dentro seguem as cores do perfil (sempre legíveis nas duas pontas do degradê); `opacity=0.5` fica no
+  meio do caminho com as cores do app. `border-width` é a moldura (4 quando não diz).
+- `member.nameplate`: a arte fica à direita, na altura da linha, sobre a cor da paleta; com o mouse na linha toca a
+  versão animada (nunca com "Reduzir movimento"). Quem está offline aparece mais apagado.
+- `name.style`: os perfis mostram sempre as cores e o efeito; o chat, a lista de membros e a de DMs mostram a fonte e,
+  com o mouse na linha, as cores e o efeito, como no Discord. Os efeitos que o ImGui não desenha igual (neon, toon,
+  pop, brilho, prisma, gummy) são aproximações, e a fonte que não está instalada usa a mais parecida do app.
+- `name.tag`: `bg` e `color` são os da pílula; num perfil com tema ela pega as cores do perfil.
 
 ### Estados
 

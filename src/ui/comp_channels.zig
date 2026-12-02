@@ -8,6 +8,7 @@
 const std = @import("std");
 const c = @import("c");
 const kdl = @import("../theme/kdl.zig");
+const enfeites = @import("enfeites.zig");
 const d = @import("draw.zig");
 const qa = @import("qa.zig");
 const movimento = @import("movimento.zig");
@@ -1259,6 +1260,8 @@ fn dmList(ctx: *d.Ctx, n: *const kdl.Node, fam: *d.Family, variant: Variant, r_i
             const radius = if (variant == .pills) rr.h / 2 else ctx.th.radius;
             if (k > 0.01) d.rect(dl, rr, if (variant == .pills and selected) ctx.col(.accent) else ctx.col(.selected).alpha(k), radius);
             const on = variant == .pills and selected;
+            // A plaquinha da pessoa atrás da linha (ui/enfeites.zig).
+            if (!group and !on) enfeites.plaquinha(ctx, dl, rr, u.?, .{ .hover = hb.hovered, .selected = selected });
             if (group) groupIcon(ctx, dl, &cs.info, rr.x + 22, rr.y + rr.h / 2, 32) else w.avatar(ctx, dl, rr.x + 22, rr.y + rr.h / 2, 32, u.?.id, .circle, if (on) ctx.col(.accent) else ctx.col(.sidebar), 1);
             const tc = if (on) ctx.col(.accent_text) else name_col;
             var sb: [48]u8 = undefined;
@@ -1274,7 +1277,8 @@ fn dmList(ctx: *d.Ctx, n: *const kdl.Node, fam: *d.Family, variant: Variant, r_i
             const plat_w: f32 = if (tagged) |pu| plataformas.width(ctx, pu) else 0;
             const name_room = rr.w - 60 - w.botTagSpace(ctx, tagged, false) - plat_w - typing_w - right_w;
             const name_cy = if (sub != null) rr.y + 12 else rr.y + rr.h / 2;
-            const nw = d.textClipped(dl, fam.get(if (cs.info.unread) .semibold else .medium), fs - 1, rr.x + 46, if (sub != null) rr.y + 3 else d.centerY(rr, fs - 1), tc, name, name_room);
+            // O estilo do nome do Nitro: a fonte sempre, as cores com o mouse em cima.
+            const nw = enfeites.nome(ctx, dl, rr.x + 46, if (sub != null) rr.y + 3 else d.centerY(rr, fs - 1), fs - 1, name, tagged, fam.get(if (cs.info.unread) .semibold else .medium), tc, .{ .vivo = hb.hovered and !on, .fundo = ctx.col(.sidebar), .max_w = name_room, .pst = .{ .hover = hb.hovered } });
             const tag_w = w.botTag(ctx, dl, rr.x + 46 + nw, name_cy, tagged, false, 1);
             if (tagged) |pu| _ = plataformas.draw(ctx, dl, rr.x + 46 + nw + tag_w + 2, name_cy, pu, hb.hovered);
             if (sub) |a| _ = d.textClipped(dl, fam.get(.regular), 12, rr.x + 46, rr.y + 22, if (on) tc.alpha(0.8) else ctx.col(.faint), a, rr.w - 60 - typing_w - right_w);

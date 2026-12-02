@@ -61,6 +61,8 @@ fn box(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect) void {
 pub fn profile(ctx: *d.Ctx, dl: *c.ImDrawList, x: f32, y: *f32, wd: f32) void {
     const me = ctx.store.me;
     const u = ctx.store.user(me) orelse return;
+    // Onde a parte começa: a prévia do cartão vai ao lado (ui/perfil_editor.zig).
+    const y0 = y.*;
     // O perfil (pronomes, bio) só é pedido quando a página abre.
     // O global (sem servidor): é ele que esta página mostra e grava.
     ctx.act(.{ .want_profile = .{ .user = me, .guild = 0 } });
@@ -148,6 +150,13 @@ pub fn profile(ctx: *d.Ctx, dl: *c.ImDrawList, x: f32, y: *f32, wd: f32) void {
     yy += 52;
     y.* = yy;
     images(ctx, dl, x, y, fw);
+    // O tema, o estilo do nome e o que a conta tem da loja, com a prévia do cartão.
+    @import("perfil_editor.zig").secao(ctx, dl, x, y, fw, wd, y0, .{
+        .nome = std.mem.sliceTo(&name_buf, 0),
+        .pronomes = std.mem.sliceTo(&pronouns_buf, 0),
+        .bio = std.mem.sliceTo(&bio_buf, 0),
+        .accent = accent_pick,
+    });
 }
 
 // --- Foto, banner e cor -------------------------------------------------------------

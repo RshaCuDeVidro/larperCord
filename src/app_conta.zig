@@ -110,7 +110,24 @@ pub fn handle(app: *App, a: conta.Action) void {
             defer for ([_]?[]const u8{ m.nick, m.pronouns, m.bio }) |t| if (t) |x| st.gpa.free(x);
             saveMember(app, m.guild, .{ .nick = m.nick, .pronouns = m.pronouns, .bio = m.bio });
         },
+        .tema => |t| enfeite(app, .tema, t.guild, conta.temaBody(ca, t.cores) catch return),
+        .estilo => |e| enfeite(app, .estilo, 0, conta.estiloBody(ca, e) catch return st.showToast(nowMs(), true, "estilo inválido", "invalid style", .{})),
+        .colecionavel => |cl| enfeite(app, cl.what, 0, conta.skuBody(ca, cl.what, cl.sku) catch return),
     }
+}
+
+/// Um enfeite (tema, estilo do nome, decoração, plaquinha, efeito): um por vez, como as
+/// imagens. `body` já é do c_allocator.
+fn enfeite(app: *App, what: conta.Enfeite, guild: Id, body: []u8) void {
+    const st = &app.st;
+    if (st.conta.enfeite_busy) {
+        ca.free(body);
+        return st.showToast(nowMs(), false, "espere: outra mudança do perfil ainda está indo", "wait: another profile change is still being sent", .{});
+    }
+    st.conta.enfeite_busy = true;
+    st.conta.enfeite_going = what;
+    st.conta.refused.clear();
+    app.cmd(.{ .conta = .{ .enfeite = .{ .what = what, .guild = guild, .body = body } } });
 }
 
 /// Escolheu um status (ou o prazo dele passou: `auto`): a tela muda na hora
@@ -357,6 +374,21 @@ pub fn onEvent(app: *App, e: conta.Event) void {
             if (!s.r.ok) return if (s.r.why.len > 0) st.conta.refused.set(.member, .{ .kind = .avatar }, s.guild, s.r.why);
             st.showToast(nowMs(), false, "perfil do servidor salvo", "server profile saved", .{});
             refetchProfile(app, s.guild);
+        },
+        // O estilo, a decoração e a plaquinha voltam pelo USER_UPDATE; o tema e o efeito,
+        // com o perfil pedido de novo.
+        .enfeite_saved => |s| {
+            defer if (s.r.why.len > 0) ca.free(s.r.why);
+            st.conta.enfeite_busy = false;
+            if (!s.r.ok) return if (s.r.why.len > 0) st.conta.refused.setEnfeite(s.what, s.guild, s.r.why);
+            switch (s.what) {
+                .tema => st.showToast(nowMs(), false, "cores do perfil salvas", "profile colors saved", .{}),
+                .estilo => st.showToast(nowMs(), false, "estilo do nome salvo", "name style saved", .{}),
+                .decoracao => st.showToast(nowMs(), false, "decoração salva", "decoration saved", .{}),
+                .plaquinha => st.showToast(nowMs(), false, "plaquinha salva", "nameplate saved", .{}),
+                .efeito => st.showToast(nowMs(), false, "efeito do perfil salvo", "profile effect saved", .{}),
+            }
+            if (s.what == .tema or s.what == .efeito) refetchProfile(app, s.guild);
         },
     }
 }

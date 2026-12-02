@@ -201,6 +201,8 @@ pub fn draw(ctx: *d.Ctx, gid: Id) void {
         y += 42;
     }
     y += inbox.wrapText(bdl, fam.get(.regular), 12.5, x, y, fw, i18n.tr("O Discord só aceita a foto, o banner e o \"sobre mim\" do servidor de quem tem Nitro. Se ele recusar, o motivo aparece aqui.", "Discord only accepts a server avatar, banner and about me from Nitro accounts. If it refuses, its reason shows here."), 4, ctx.col(.faint)) + 10;
+    // As cores do perfil daqui (ui/perfil_editor.zig): salvas à parte, com o botão delas.
+    @import("perfil_editor.zig").temaServidor(ctx, bdl, gid, id_base + 0x40, x, &y, fw);
     if (cs.refused.about(gid)) |why| {
         var wb: [256]u8 = undefined;
         const line = i18n.fmt(&wb, "O Discord recusou: {s}", "Discord refused: {s}", .{why});

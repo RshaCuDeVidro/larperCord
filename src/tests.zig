@@ -194,6 +194,8 @@ test {
     _ = @import("core/thread_edit.zig");
     _ = @import("net/user_json.zig");
     _ = @import("net/face_json.zig");
+    _ = @import("net/enfeites_json.zig");
+    _ = @import("core/perfil_tema.zig");
     _ = @import("net/call_json.zig");
     _ = @import("net/rpc_proto.zig");
     _ = @import("ui/apng.zig");

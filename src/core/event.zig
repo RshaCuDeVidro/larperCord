@@ -233,6 +233,12 @@ pub const Event = union(enum) {
     note: struct { user: Id, text: []const u8 },
     /// Ícone de uma aplicação (jogo), para a atividade sem imagem.
     app_icon: struct { app: Id, icon: []const u8 },
+    /// O efeito de perfil vendido como `sku` (GET /collectibles-products/{sku}); null =
+    /// não veio (não pergunta de novo nesta sessão). O Store assume os textos.
+    profile_effect: struct { sku: Id, efeito: ?types.Efeito },
+    /// O que a conta tem da loja (GET /users/@me/collectibles-purchases); null = não
+    /// veio. O Store assume a lista e os textos.
+    colecionaveis: ?[]types.Colecionavel,
     /// Menções recentes (GET /users/@me/mentions), para a caixa de entrada.
     recent_mentions: []types.Message,
     /// THREAD_LIST_SYNC: todas as threads ativas de `parents` (null = do
@@ -457,6 +463,10 @@ pub const Command = union(enum) {
     set_note: struct { user: Id, text: []const u8 },
     /// Ícone de uma aplicação (GET /applications/{id}/rpc).
     fetch_app: Id,
+    /// O desenho de um efeito de perfil (GET /collectibles-products/{sku}).
+    fetch_effect: Id,
+    /// O que a conta tem da loja (GET /users/@me/collectibles-purchases).
+    fetch_colecionaveis,
     /// Rich Presence: a atividade de um jogo (`app` = client_id). Alocada com o
     /// c_allocator, passa para quem recebe; null limpa.
     set_activity: struct { app: Id, activity: ?*@import("../net/rpc_proto.zig").Activity },
@@ -753,6 +763,11 @@ pub const Action = union(enum) {
     set_note: struct { user: Id, text: []const u8 },
     /// Atividade sem imagem: busca o ícone do jogo (uma vez por aplicação).
     want_app_icon: Id,
+    /// Um perfil com efeito abriu: busca o desenho dele (uma vez por efeito).
+    want_effect: Id,
+    /// Minha conta abriu os enfeites: busca o que a conta tem da loja (uma vez; `again`:
+    /// o clique em "Tentar de novo" depois de uma falha).
+    want_colecionaveis: bool,
     move_member: struct { guild: Id, user: Id, channel: ?Id },
     moderate: Moderate,
     fetch_bans: struct { req: u32, guild: Id },

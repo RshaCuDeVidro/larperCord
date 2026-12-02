@@ -263,6 +263,10 @@ Theme section: it shows the name with the states it has right now, ready to past
 | `member.count` | | `color` `opacity` `weight` | the online and total member count at the top of a server's member list |
 | `channel.typing` | | `color` `opacity` | the dots on a channel or DM row while someone else is typing there |
 | `guild-bar.counter` | `hover` | `color` `opacity` `weight` | the online friends and server counts under the Direct Messages button |
+| `profile.theme` | | `border` `border-width` `radius` `opacity` | the two-color Nitro theme of a profile card and full profile; `opacity` is how much of the profile's colors shows (0 keeps the app's look), `border` replaces the frame in the profile's raw colors |
+| `member.nameplate` | `self` `offline` `hover` | `opacity` `radius` | the nameplate art behind a name in the member list and the DM list; `opacity=0` hides it |
+| `name.style` | `hover` | `opacity` | a Nitro display name style (font, colors and effect); `opacity` is how strong the colors and the effect are, 0 draws names plain |
+| `name.tag` | `hover` | `bg` `color` `border` `border-width` `radius` `opacity` | the server tag next to a name in chat, the member list and profiles; `opacity=0` hides it |
 
 Every part works in every variant of its component (`messages`: cozy, irc, bubbles; `channel-list`: discord, tree,
 pills; `member-list`: discord, tty; `composer`: box, pill, prompt), with these details:
@@ -295,6 +299,16 @@ pills; `member-list`: discord, tty; `composer`: box, pill, prompt), with these d
 - `channel.typing`: server channels and the DM list, in every `channel-list` variant.
 - `guild-bar.counter`: `guild-bar` in the vertical bar and `variant=list`; the green dot of the friends count keeps
   the `online` token. Settings → Appearance → "Counters in the server bar" turns them off for everyone.
+- `profile.theme`: the profile card, the full profile and the preview in Settings → My Account. The text, the panels
+  and the buttons inside follow the profile's colors (always readable over both ends of the gradient); `opacity=0.5`
+  meets the app's colors halfway. `border-width` is the frame (4 when not set).
+- `member.nameplate`: the art sits on the right at the row's height, over the palette color; with the mouse over the
+  row the animated version plays (not with Reduce motion). Rows of people offline show it dimmer.
+- `name.style`: profiles always show the colors and the effect; chat, the member list and the DM list show the font
+  and, with the mouse over the row, the colors and the effect, like Discord. Effects ImGui can't draw exactly
+  (neon, toon, pop, glow, prism, gummy) are close approximations, and a font that isn't installed uses the closest
+  of the app's own.
+- `name.tag`: `bg` and `color` are the pill's; in a profile with a theme it takes the profile's colors.
 
 ### States
 

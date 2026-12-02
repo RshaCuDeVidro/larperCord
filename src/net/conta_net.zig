@@ -293,7 +293,41 @@ pub fn execute(g: anytype, cmd: conta.Cmd) void {
             emit(g, .{ .accent_saved = .{ .ok = true } });
         },
         .member => |m| member(g, m.guild, m.body),
+        .enfeite => |e| enfeite(g, e.what, e.guild, e.body),
     }
+}
+
+/// Um enfeite num PATCH (core/conta.zig `enfeitePath`). A resposta do da conta é o
+/// usuário inteiro: o estilo, a decoração e a plaquinha novos já valem, sem esperar o
+/// USER_UPDATE; a do servidor é o membro.
+fn enfeite(g: anytype, what: conta.Enfeite, guild: Id, body: []const u8) void {
+    var pb: [64]u8 = undefined;
+    const path = conta.enfeitePath(what, guild, &pb) catch return emit(g, .{ .enfeite_saved = .{ .what = what, .guild = guild, .r = .{ .ok = false } } });
+    var resp = g.request("PATCH", path, body) orelse return emit(g, .{ .enfeite_saved = .{ .what = what, .guild = guild, .r = .{ .ok = false } } });
+    defer resp.body.deinit(alloc);
+    if (resp.status >= 300) {
+        const msg, const field = switch (what) {
+            .tema => .{ i18n.tr("não deu para mudar as cores do perfil", "couldn't change the profile colors"), "theme_colors" },
+            .estilo => .{ i18n.tr("não deu para mudar o estilo do nome", "couldn't change the name style"), "display_name_colors" },
+            .decoracao => .{ i18n.tr("não deu para trocar a decoração", "couldn't change the decoration"), "avatar_decoration_sku_id" },
+            .plaquinha => .{ i18n.tr("não deu para trocar a plaquinha", "couldn't change the nameplate"), "nameplate_sku_id" },
+            .efeito => .{ i18n.tr("não deu para trocar o efeito do perfil", "couldn't change the profile effect"), "profile_effect_id" },
+        };
+        return emit(g, .{ .enfeite_saved = .{ .what = what, .guild = guild, .r = refused(g, msg, &resp, field) } });
+    }
+    if (what != .tema and what != .efeito) {
+        if (guild != 0) faceFrom(g, guild, resp.body.items) else userFrom(g, resp.body.items);
+    }
+    emit(g, .{ .enfeite_saved = .{ .what = what, .guild = guild, .r = .{ .ok = true } } });
+}
+
+/// O nosso usuário que a resposta trouxe, para o Store.
+fn userFrom(g: anytype, body: []const u8) void {
+    var arena = std.heap.ArenaAllocator.init(alloc);
+    defer arena.deinit();
+    const v = std.json.parseFromSliceLeaky(Value, arena.allocator(), body, .{}) catch return;
+    if (v != .object) return;
+    g.upsert(v);
 }
 
 /// Foto ou banner, da conta ou de um servidor: o arquivo vira `data:` URI (ou `null`,

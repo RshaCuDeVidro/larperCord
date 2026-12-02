@@ -18,9 +18,198 @@ const popup = @import("popup.zig");
 const plataformas = @import("plataformas.zig");
 const ultima_msg = @import("ultima_msg.zig");
 const horario = @import("horario.zig");
+const parts = @import("parts.zig");
+const enfeites = @import("enfeites.zig");
+const markdown = @import("../core/markdown.zig");
+const cargo_icone = @import("cargo_icone.zig");
+const pt = @import("../core/perfil_tema.zig");
+const Token = @import("../theme/theme.zig").Token;
 const Id = types.Id;
 
 const no_hit: d.Hit = .{ .hovered = false, .clicked = false, .held = false, .middle = false, .right = false, .ctrl = false };
+
+// --- Tema do perfil (Nitro) -------------------------------------------------------------
+
+/// O tema do perfil que está sendo desenhado (core/perfil_tema.zig) e o quanto dele
+/// aparece (a parte `profile.theme` do tema do app). null = as cores do app. Vale só
+/// durante o desenho do cartão, do perfil grande ou da prévia de Minha conta.
+var tinta: ?struct { t: pt.Tema, k: f32 } = null;
+
+/// A cor de um token no cartão: a do app ou, com tema do perfil, a dele (o texto, o fraco,
+/// os blocos, a borda…). As outras (destaque, status, perigo) ficam as do app.
+fn cor(ctx: *const d.Ctx, tok: Token) d.Rgba {
+    const app = ctx.col(tok);
+    const ti = tinta orelse return app;
+    const themed: d.Rgba = switch (tok) {
+        .text => ti.t.texto,
+        .muted => ti.t.fraco,
+        .faint => ti.t.apagado,
+        .link => ti.t.link,
+        .rail => ti.t.painel,
+        .elevated => ti.t.botao,
+        .border => ti.t.borda,
+        .hover => ti.t.hover,
+        .overlay, .surface => ti.t.cima,
+        else => return app,
+    };
+    return app.mix(themed, ti.k);
+}
+
+/// Liga o tema do perfil para o desenho que vem (null = sem tema).
+fn tingir(ctx: *const d.Ctx, cores: ?[2]u32) void {
+    const cs = cores orelse {
+        tinta = null;
+        return;
+    };
+    const k = parts.look(ctx, .profile_theme, .{}).opacity;
+    tinta = if (k > 0.01) .{ .t = pt.de(cs), .k = k } else null;
+}
+
+/// Um retângulo arredondado com degradê de cima para baixo: as pontas arredondadas em
+/// cada cor e a faixa do meio em degradê (o ImGui não arredonda o degradê).
+fn degrade(dl: *c.ImDrawList, r: d.Rect, top: d.Rgba, bot: d.Rgba, radius: f32) void {
+    const rr = @min(radius, r.h / 2);
+    d.rectFlags(dl, .{ .x = r.x, .y = r.y, .w = r.w, .h = rr * 2 }, top, rr, c.ImDrawFlags_RoundCornersTop);
+    d.rectFlags(dl, .{ .x = r.x, .y = r.bottom() - rr * 2, .w = r.w, .h = rr * 2 }, bot, rr, c.ImDrawFlags_RoundCornersBottom);
+    c.ImDrawList_AddRectFilledMultiColor(dl, d.v(r.x, r.y + rr), d.v(r.right(), r.bottom() - rr), top.u(), top.u(), bot.u(), bot.u());
+}
+
+/// O fundo do cartão: com tema, a moldura nas cores cruas e o miolo com o véu (como no
+/// Discord), ou a `border` da parte `profile.theme`; sem tema, o de sempre. Devolve o
+/// retângulo de dentro (onde o banner começa).
+fn fundo(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, radius: f32) d.Rect {
+    const ti = tinta orelse {
+        d.rect(dl, r, ctx.col(.overlay), radius);
+        return .{ .x = r.x + 1, .y = r.y + 1, .w = r.w - 2, .h = r.h - 2 };
+    };
+    const look = parts.look(ctx, .profile_theme, .{});
+    const base = ctx.col(.overlay);
+    const top = base.mix(ti.t.cima, ti.k);
+    const bot = base.mix(ti.t.baixo, ti.k);
+    qa.mark(r, "profile-themed", .{});
+    if (look.border) |b| {
+        degrade(dl, r, top, bot, radius);
+        d.border(dl, r, b.eval(ctx.th.tokenValues()), radius, look.border_width);
+        return .{ .x = r.x + look.border_width, .y = r.y + look.border_width, .w = r.w - look.border_width * 2, .h = r.h - look.border_width * 2 };
+    }
+    // A moldura: as duas cores como a pessoa escolheu, 4 px (ou o `border-width`).
+    const fw: f32 = if (look.border_width != 1) look.border_width else 4;
+    degrade(dl, r, base.mix(ti.t.cima_cru, ti.k), base.mix(ti.t.baixo_cru, ti.k), radius);
+    const inner: d.Rect = .{ .x = r.x + fw, .y = r.y + fw, .w = r.w - fw * 2, .h = r.h - fw * 2 };
+    degrade(dl, inner, top, bot, @max(radius - fw, 2));
+    return inner;
+}
+
+/// O tema que o perfil `pf` usa (null = sem).
+fn temaDe(pf: ?types.Profile) ?[2]u32 {
+    return if (pf) |p| p.tema else null;
+}
+
+/// O fundo de onde o nome vai (para a cor do estilo do nome continuar legível).
+fn fundoDoNome(ctx: *const d.Ctx) d.Rgba {
+    return cor(ctx, .overlay);
+}
+
+// --- Efeito do perfil --------------------------------------------------------------------
+
+/// Quando o efeito começou a tocar em cada lugar (o cartão, o perfil grande e a prévia),
+/// de quem e se o mouse estava em cima (passar o mouse de novo toca de novo).
+const FxEstado = struct { uid: Id = 0, sku: Id = 0, inicio_ms: i64 = 0, dentro: bool = false };
+var fx_cartao: FxEstado = .{};
+var fx_grande: FxEstado = .{};
+var fx_previa: FxEstado = .{};
+
+/// O teto de uma volta do efeito (os do Discord ficam em uns 2 a 5 s).
+const fx_max_ms: i64 = 8000;
+/// Uns 30 quadros por segundo enquanto toca; parado, nenhum.
+const fx_quadro_ms: i64 = 33;
+
+/// Até quando o efeito toca: o fim da camada que acaba por último (as que repetem contam
+/// uma volta). Camada sem duração usa a do próprio APNG (0 enquanto ele baixa).
+fn fxDuracao(ctx: *d.Ctx, ef: types.Efeito, larg: f32) i64 {
+    var fim: i64 = 0;
+    const k = larg / 450;
+    const scale = ctx.io.*.DisplayFramebufferScale.x;
+    for (ef.camadas) |cm| {
+        var dur: i64 = cm.dur_ms;
+        if (dur == 0) dur = ctx.images.duration(cm.src, @as(f32, @floatFromInt(cm.w)) * k * scale, @as(f32, @floatFromInt(cm.h)) * k * scale);
+        fim = @max(fim, @as(i64, cm.start_ms) + dur + (if (cm.loop) @as(i64, cm.loop_delay_ms) else 0));
+    }
+    return @min(fim, fx_max_ms);
+}
+
+/// O tempo da camada em `t` (ms desde o começo), ou null enquanto ela está escondida: a
+/// que toca uma vez aparece de `start` por `dur`; a que repete volta depois de
+/// `loop_delay`.
+fn fxLocal(cm: types.EfeitoCamada, t: i64) ?u32 {
+    const el = t - @as(i64, cm.start_ms);
+    if (el < 0) return null;
+    const dur: i64 = cm.dur_ms;
+    if (!cm.loop) return if (dur == 0 or el <= dur) @intCast(@min(el, std.math.maxInt(u32))) else null;
+    const volta = dur + cm.loop_delay_ms;
+    if (volta == 0) return 0;
+    const local = @mod(el, volta);
+    return if (cm.loop_delay_ms == 0 or local <= dur) @intCast(local) else null;
+}
+
+/// O efeito do perfil por cima de `r` (a tela de 450×880 escalada para a largura dele):
+/// toca uma vez quando abre e de novo quando o mouse entra, e para. Com "Reduzir
+/// movimento", só a imagem parada. Nada pede quadro depois que acaba.
+fn efeito(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, uid: Id, sku: Id, st: *FxEstado, mouse_aqui: bool) void {
+    if (sku == 0) return;
+    ctx.act(.{ .want_effect = sku });
+    const ef = ctx.store.efeito(sku) orelse return;
+    const k = r.w / 450;
+    const scale = ctx.io.*.DisplayFramebufferScale.x;
+    c.ImDrawList_PushClipRect(dl, d.v(r.x, r.y), d.v(r.right(), r.bottom()), true);
+    defer c.ImDrawList_PopClipRect(dl);
+    if (anim.instant) {
+        if (ef.parado.len == 0) return;
+        switch (ctx.images.getStill(ef.parado, r.w * scale, 880 * k * scale)) {
+            .ready => |t| {
+                const s = r.w / @as(f32, @floatFromInt(t.w));
+                c.ImDrawList_AddImageEx(dl, t.ref, d.v(r.x, r.y), d.v(r.right(), r.y + @as(f32, @floatFromInt(t.h)) * s), d.v(0, 0), d.v(1, 1), d.Rgba.white.col(1));
+            },
+            else => {},
+        }
+        qa.mark(r, "profile-effect:{d}", .{sku});
+        return;
+    }
+    const hovered = mouse_aqui and ctx.hovering(r);
+    if (st.uid != uid or st.sku != sku) st.* = .{ .uid = uid, .sku = sku, .inicio_ms = ctx.now_ms, .dentro = hovered };
+    const dur = fxDuracao(ctx, ef, r.w);
+    var t = ctx.now_ms - st.inicio_ms;
+    // O mouse entrou com o efeito parado: começa de novo.
+    if (hovered and !st.dentro and dur > 0 and t >= dur) {
+        st.inicio_ms = ctx.now_ms;
+        t = 0;
+    }
+    st.dentro = hovered;
+    if (dur > 0 and t >= dur) return;
+    // Enquanto alguma camada ainda baixa no começo, o relógio espera (o efeito não começa
+    // pela metade).
+    var esperando = false;
+    for (ef.camadas) |cm| {
+        const local = fxLocal(cm, t) orelse continue;
+        const lr: d.Rect = .{ .x = r.x + @as(f32, @floatFromInt(cm.x)) * k, .y = r.y + @as(f32, @floatFromInt(cm.y)) * k, .w = @as(f32, @floatFromInt(cm.w)) * k, .h = @as(f32, @floatFromInt(cm.h)) * k };
+        const got = ctx.images.getAt(cm.src, lr.w * scale, lr.h * scale, local);
+        if (got == .loading and t < 250) esperando = true;
+        switch (got) {
+            .ready => |tx| {
+                // A imagem cabendo na caixa da camada, sem distorcer.
+                const iw: f32 = @floatFromInt(tx.w);
+                const ih: f32 = @floatFromInt(tx.h);
+                const s = @min(lr.w / iw, lr.h / ih);
+                c.ImDrawList_AddImageEx(dl, tx.ref, d.v(lr.x + (lr.w - iw * s) / 2, lr.y), d.v(lr.x + (lr.w + iw * s) / 2, lr.y + ih * s), d.v(0, 0), d.v(1, 1), d.Rgba.white.col(1));
+            },
+            else => {},
+        }
+    }
+    if (esperando) st.inicio_ms = ctx.now_ms;
+    qa.mark(r, "profile-effect:{d}", .{sku});
+    // Enquanto toca (ou baixa as camadas): o próximo quadro daqui a pouco.
+    anim.at(ctx.now_ms + fx_quadro_ms);
+}
 
 /// Uma coluna de seções. Sem `dl` só mede (y avança igual).
 const Col = struct {
@@ -38,7 +227,7 @@ const Col = struct {
     }
 
     fn label(col: *Col, s: []const u8) void {
-        if (col.dl) |dl| d.text(dl, col.ctx.ui.get(.bold), 12, col.x, col.y, col.ctx.col(.muted), s);
+        if (col.dl) |dl| d.text(dl, col.ctx.ui.get(.bold), 12, col.x, col.y, cor(col.ctx, .muted), s);
         col.y += 19;
     }
 
@@ -112,6 +301,9 @@ fn profileFor(ctx: *const d.Ctx, uid: Id, gid: Id) ?types.Profile {
     if (here and p.guild_bio.len > 0) p.bio = p.guild_bio else p.guild_bio = "";
     if (here and p.guild_pronouns.len > 0) p.pronouns = p.guild_pronouns;
     if (here and p.guild_banner.len > 0) p.banner = p.guild_banner;
+    // O tema e o efeito do perfil de lá, quando tem.
+    if (here and p.guild_tema != null) p.tema = p.guild_tema;
+    if (here and p.guild_efeito != 0) p.efeito = p.guild_efeito;
     return p;
 }
 
@@ -122,18 +314,22 @@ fn names(col: *Col, uid: Id, pf: ?types.Profile, gid: Id, big: bool) void {
     const u = ctx.store.user(uid) orelse return;
     const name = ctx.store.nameIn(gid, uid) orelse u.name;
     const ns: f32 = if (big) 24 else 20;
-    const name_room = col.w - w.botTagSpace(ctx, u, false);
-    const nr: d.Rect = .{ .x = col.x, .y = col.y, .w = @min(d.width(ctx.ui.get(.bold), ns, name), name_room), .h = ns + 4 };
+    // O nome com o estilo do Nitro (fonte, cores e efeito, sempre vivo no perfil), a tag
+    // do servidor e a etiqueta de bot.
+    const name_room = col.w - w.botTagSpace(ctx, u, false) - enfeites.tagLargura(ctx, u, 13);
+    const nr: d.Rect = .{ .x = col.x, .y = col.y, .w = @min(enfeites.largura(ctx, u, ctx.ui.get(.bold), ns, name), name_room), .h = ns + 4 };
     if (col.dl) |dl| {
-        const nw = d.textClipped(dl, ctx.ui.get(.bold), ns, col.x, col.y, ctx.col(.text), name, name_room);
-        _ = w.botTag(ctx, dl, col.x + nw, col.y + ns * 0.62, u, false, 1);
+        const nw = enfeites.nome(ctx, dl, col.x, col.y, ns, name, u, ctx.ui.get(.bold), cor(ctx, .text), .{ .fundo = fundoDoNome(ctx), .max_w = name_room });
+        if (enfeites.estilo(u) != null) qa.mark(nr, "name-style:{d}", .{uid});
+        const tg = enfeites.desenharTag(ctx, dl, col.x + nw, col.y + ns * 0.62, 13, u, 1, if (tinta) |ti| .{ .fundo = ti.t.botao.mix(ti.t.texto, 0.04), .tinta = ti.t.texto } else null);
+        _ = w.botTag(ctx, dl, col.x + nw + tg, col.y + ns * 0.62, u, false, 1);
         if (big) w.markName(nr, "full", uid, name) else w.markName(nr, "card", uid, name);
     }
     if (!big) {
         // No cartão, o nome abre o perfil grande.
         const hb = col.hit(1, nr);
         if (col.dl != null) qa.mark(nr, "profile-name", .{});
-        if (hb.hovered) if (col.dl) |dl| d.line(dl, nr.x, nr.bottom() - 1, nr.right(), nr.bottom() - 1, ctx.col(.text).alpha(0.6), 1);
+        if (hb.hovered) if (col.dl) |dl| d.line(dl, nr.x, nr.bottom() - 1, nr.right(), nr.bottom() - 1, cor(ctx, .text).alpha(0.6), 1);
         if (hb.clicked) ctx.act(.{ .open_full_profile = .{ .user = uid, .guild = gid } });
     }
     col.y += ns + 8;
@@ -141,7 +337,7 @@ fn names(col: *Col, uid: Id, pf: ?types.Profile, gid: Id, big: bool) void {
         // Com apelido: o nome global logo embaixo, menor, como no Discord.
         const gs: f32 = if (big) 15.5 else 14.5;
         if (col.dl) |dl| {
-            const gw = d.textClipped(dl, ctx.ui.get(.semibold), gs, col.x, col.y, ctx.col(.text).mix(ctx.col(.muted), 0.2), u.name, col.w - 8);
+            const gw = d.textClipped(dl, ctx.ui.get(.semibold), gs, col.x, col.y, cor(ctx, .text).mix(cor(ctx, .muted), 0.2), u.name, col.w - 8);
             w.markName(.{ .x = col.x, .y = col.y, .w = gw, .h = gs + 4 }, "global", uid, u.name);
         }
         col.y += gs + 7;
@@ -154,25 +350,33 @@ fn names(col: *Col, uid: Id, pf: ?types.Profile, gid: Id, big: bool) void {
     else if (uname.len > 0) uname else p.pronouns;
     var lx = col.x;
     if (line.len > 0) {
-        if (col.dl) |dl| lx += d.textClipped(dl, ctx.ui.get(.regular), 13.5, col.x, col.y, ctx.col(.text).mix(ctx.col(.muted), 0.35), line, col.w - 8) + 8 else lx += d.width(ctx.ui.get(.regular), 13.5, line) + 8;
+        if (col.dl) |dl| lx += d.textClipped(dl, ctx.ui.get(.regular), 13.5, col.x, col.y, cor(ctx, .text).mix(cor(ctx, .muted), 0.35), line, col.w - 8) + 8 else lx += d.width(ctx.ui.get(.regular), 13.5, line) + 8;
     }
-    // Insígnias: ícones pequenos, com a descrição no tooltip.
-    if (p.badges.len > 0) {
+    // Insígnias: ícones pequenos, com a descrição no tooltip. As do servidor (o
+    // `guild_badges` do perfil de lá) vêm depois das globais, como no Discord.
+    var all_b: [12]types.Badge = undefined;
+    var nb: usize = 0;
+    for ([_][]const types.Badge{ p.badges, if (gid != 0 and p.guild == gid) p.guild_badges else &.{} }) |lista| for (lista) |b| if (nb < all_b.len) {
+        all_b[nb] = b;
+        nb += 1;
+    };
+    const badges = all_b[0..nb];
+    if (badges.len > 0) {
         var bx = if (line.len > 0) lx else col.x;
-        if (bx + @as(f32, @floatFromInt(p.badges.len)) * 22 > col.x + col.w) {
+        if (bx + @as(f32, @floatFromInt(badges.len)) * 22 > col.x + col.w) {
             col.y += 22;
             bx = col.x;
         }
         if (col.dl) |dl| {
-            const pr: d.Rect = .{ .x = bx - 3, .y = col.y - 3, .w = @as(f32, @floatFromInt(@min(p.badges.len, 12))) * 22 + 4, .h = 24 };
-            d.rect(dl, pr, ctx.col(.rail).alpha(0.6), 6);
+            const pr: d.Rect = .{ .x = bx - 3, .y = col.y - 3, .w = @as(f32, @floatFromInt(badges.len)) * 22 + 4, .h = 24 };
+            d.rect(dl, pr, cor(ctx, .rail).alpha(0.6), 6);
         }
-        for (p.badges[0..@min(p.badges.len, 12)], 0..) |b, i| {
+        for (badges, 0..) |b, i| {
             const br: d.Rect = .{ .x = bx + @as(f32, @floatFromInt(i)) * 22, .y = col.y, .w = 18, .h = 18 };
             if (col.dl) |dl| {
                 var ub: [192]u8 = undefined;
                 const url = std.fmt.bufPrint(&ub, "https://cdn.discordapp.com/badge-icons/{s}.png", .{b.icon}) catch "";
-                if (!w.picture(ctx, dl, url, br, 0, 1)) d.circle(dl, br.x + 9, br.y + 9, 7, ctx.col(.faint));
+                if (!w.picture(ctx, dl, url, br, 0, 1)) d.circle(dl, br.x + 9, br.y + 9, 7, cor(ctx, .faint));
             }
             const hb = col.hit(60 + i, br);
             if (col.dl != null) d.tip(ctx, br, b.description, hb.hovered);
@@ -194,7 +398,7 @@ fn mutuals(col: *Col, uid: Id, pf: ?types.Profile, gid: Id) void {
     for (p.mutual_friends[0..@min(p.mutual_friends.len, 3)], 0..) |fid, i| {
         if (col.dl) |dl| {
             const cx = col.x + 9 + @as(f32, @floatFromInt(i)) * 12;
-            d.circle(dl, cx, col.y + 9, 10, ctx.col(.overlay));
+            d.circle(dl, cx, col.y + 9, 10, cor(ctx, .overlay));
             w.avatar(ctx, dl, cx, col.y + 9, 18, fid, .circle, null, 1);
         }
         x = col.x + 22 + @as(f32, @floatFromInt(i)) * 12;
@@ -205,12 +409,12 @@ fn mutuals(col: *Col, uid: Id, pf: ?types.Profile, gid: Id) void {
     var gb: [48]u8 = undefined;
     const ft = i18n.plural(&fb, nf, "{d} amigo em comum", "{d} amigos em comum", "{d} Mutual Friend", "{d} Mutual Friends", .{nf});
     const gt = i18n.plural(&gb, ng, "{d} servidor em comum", "{d} servidores em comum", "{d} Mutual Server", "{d} Mutual Servers", .{ng});
-    const parts = [_]struct { s: []const u8, tab: u8, on: bool }{ .{ .s = ft, .tab = 1, .on = nf > 0 }, .{ .s = gt, .tab = 2, .on = ng > 0 } };
+    const itens = [_]struct { s: []const u8, tab: u8, on: bool }{ .{ .s = ft, .tab = 1, .on = nf > 0 }, .{ .s = gt, .tab = 2, .on = ng > 0 } };
     var first = true;
-    for (parts, 0..) |part, i| {
+    for (itens, 0..) |part, i| {
         if (!part.on) continue;
         if (!first) {
-            if (col.dl) |dl| d.text(dl, font, 13, x, col.y + 2, ctx.col(.faint), "•");
+            if (col.dl) |dl| d.text(dl, font, 13, x, col.y + 2, cor(ctx, .faint), "•");
             x += 12;
         }
         first = false;
@@ -219,7 +423,7 @@ fn mutuals(col: *Col, uid: Id, pf: ?types.Profile, gid: Id) void {
         const hb = col.hit(70 + i, r);
         if (col.dl) |dl| {
             qa.mark(r, "profile-mutual:{d}", .{part.tab});
-            d.text(dl, font, 13, x, col.y + 2, if (hb.hovered) ctx.col(.text) else ctx.col(.muted), part.s);
+            d.text(dl, font, 13, x, col.y + 2, if (hb.hovered) cor(ctx, .text) else cor(ctx, .muted), part.s);
         }
         if (hb.clicked) ctx.act(.{ .open_full_profile = .{ .user = uid, .tab = part.tab, .guild = gid } });
         x += tw + 6;
@@ -236,7 +440,7 @@ fn bio(col: *Col, uid: Id, pf: ?types.Profile, heading: bool) void {
     const key: [2]Id = .{ uid, p.guild };
     const spans = (if (server) ctx.store.guild_bios.get(key) else ctx.store.bios.get(key)) orelse return;
     if (server and col.dl != null) qa.mark(.{ .x = col.x, .y = col.y, .w = col.w, .h = 19 }, "profile-bio-srv", .{});
-    const opts: rich.Opts = .{ .family = ctx.ui, .size = 13.5, .line_h = 19, .color = ctx.col(.text).mix(ctx.col(.muted), 0.1), .underline_links = ctx.st.settings.underline_links };
+    const opts: rich.Opts = .{ .family = ctx.ui, .size = 13.5, .line_h = 19, .color = cor(ctx, .text).mix(cor(ctx, .muted), 0.1), .underline_links = ctx.st.settings.underline_links };
     if (heading) col.label(i18n.tr("SOBRE MIM", "ABOUT ME"));
     const t = rich.layout(col.dl, ctx.store, ctx.th, spans, col.x, col.y, col.w, opts, ctx.mouse);
     col.y += t.h + 14;
@@ -252,12 +456,12 @@ fn activityPicture(ctx: *d.Ctx, dl: *c.ImDrawList, a: types.Activity, r: d.Rect)
             if (w.picture(ctx, dl, url, r, 8, 1)) return;
         } else ctx.act(.{ .want_app_icon = a.app });
     }
-    d.rect(dl, r, ctx.col(.elevated).mix(ctx.col(.accent), 0.25), 8);
+    d.rect(dl, r, cor(ctx, .elevated).mix(cor(ctx, .accent), 0.25), 8);
     var up: [8]u8 = undefined;
     const ini = d.upper(&up, d.firstGlyph(a.name));
     const fs = r.h * 0.42;
     const font = ctx.ui.get(.bold);
-    d.text(dl, font, fs, r.x + (r.w - d.width(font, fs, ini)) / 2, r.y + r.h / 2 - fs * 0.6, ctx.col(.text), ini);
+    d.text(dl, font, fs, r.x + (r.w - d.width(font, fs, ini)) / 2, r.y + r.h / 2 - fs * 0.6, cor(ctx, .text), ini);
 }
 
 /// Jogos, música, transmissão… cada um num cartãozinho com o tempo.
@@ -276,25 +480,25 @@ fn activities(col: *Col, uid: Id, big: bool) void {
         if (col.dl) |dl| {
             const cr: d.Rect = .{ .x = col.x, .y = top, .w = col.w, .h = h };
             qa.mark(cr, "profile-activity", .{});
-            d.rect(dl, cr, ctx.col(.rail).alpha(0.55), @max(ctx.th.radius, 6));
-            d.text(dl, ctx.ui.get(.semibold), 12, cr.x + 12, top + 10, ctx.col(.text).mix(ctx.col(.muted), 0.3), kindLabel(a.kind));
+            d.rect(dl, cr, cor(ctx, .rail).alpha(0.55), @max(ctx.th.radius, 6));
+            d.text(dl, ctx.ui.get(.semibold), 12, cr.x + 12, top + 10, cor(ctx, .text).mix(cor(ctx, .muted), 0.3), kindLabel(a.kind));
             const ir: d.Rect = .{ .x = cr.x + 12, .y = top + 32, .w = img, .h = img };
             activityPicture(ctx, dl, a, ir);
             const tx = ir.right() + 12;
             const tw = cr.right() - 12 - tx;
             var ty = top + 32 + @max(0, (img - lines) / 2);
-            _ = d.textClipped(dl, ctx.ui.get(.semibold), 14, tx, ty, ctx.col(.text), a.name, tw);
+            _ = d.textClipped(dl, ctx.ui.get(.semibold), 14, tx, ty, cor(ctx, .text), a.name, tw);
             ty += 22;
             for ([_][]const u8{ a.details, a.state }) |t| if (t.len > 0) {
-                _ = d.textClipped(dl, ctx.ui.get(.regular), 13, tx, ty, ctx.col(.muted), t, tw);
+                _ = d.textClipped(dl, ctx.ui.get(.regular), 13, tx, ty, cor(ctx, .muted), t, tw);
                 ty += 18;
             };
             if (a.start_ms > 0) {
                 var eb: [24]u8 = undefined;
                 const now = anim.now_ms;
                 const e = elapsed(&eb, now - a.start_ms);
-                d.circle(dl, tx + 4, ty + 7, 3.5, ctx.col(.online));
-                d.text(dl, ctx.mono.get(.regular), 13, tx + 14, ty, ctx.col(.online).mix(ctx.col(.text), 0.3), e);
+                d.circle(dl, tx + 4, ty + 7, 3.5, cor(ctx, .online));
+                d.text(dl, ctx.mono.get(.regular), 13, tx + 14, ty, cor(ctx, .online).mix(cor(ctx, .text), 0.3), e);
                 // O relógio anda: redesenha a cada segundo enquanto aparece.
                 anim.every(1000);
             }
@@ -312,8 +516,8 @@ fn voice(col: *Col, uid: Id) void {
     const h: f32 = 92;
     if (col.dl) |dl| {
         const cr: d.Rect = .{ .x = col.x, .y = col.y, .w = col.w, .h = h };
-        d.rect(dl, cr, ctx.col(.rail).alpha(0.55), @max(ctx.th.radius, 6));
-        d.text(dl, ctx.ui.get(.semibold), 12, cr.x + 12, cr.y + 10, ctx.col(.text).mix(ctx.col(.muted), 0.3), i18n.tr("Em call", "In voice"));
+        d.rect(dl, cr, cor(ctx, .rail).alpha(0.55), @max(ctx.th.radius, 6));
+        d.text(dl, ctx.ui.get(.semibold), 12, cr.x + 12, cr.y + 10, cor(ctx, .text).mix(cor(ctx, .muted), 0.3), i18n.tr("Em call", "In voice"));
         // Até 4 de quem está na call; o resto vira "+N".
         const ms = cs.voice_members.items;
         for (ms[0..@min(ms.len, 4)], 0..) |m, i| {
@@ -323,14 +527,14 @@ fn voice(col: *Col, uid: Id) void {
         }
         if (ms.len > 4) {
             var pb: [8]u8 = undefined;
-            d.text(dl, ctx.ui.get(.semibold), 11, cr.x + 66, cr.y + 62, ctx.col(.muted), std.fmt.bufPrint(&pb, "+{d}", .{ms.len - 4}) catch "");
+            d.text(dl, ctx.ui.get(.semibold), 11, cr.x + 66, cr.y + 62, cor(ctx, .muted), std.fmt.bufPrint(&pb, "+{d}", .{ms.len - 4}) catch "");
         }
         const tx = cr.x + 92;
-        icons.speaker(dl, tx + 6, cr.y + 41, ctx.col(.muted).u());
-        _ = d.textClipped(dl, ctx.ui.get(.semibold), 14, tx + 21, cr.y + 33, ctx.col(.text), cs.info.name, cr.right() - tx - 110);
+        icons.speaker(dl, tx + 6, cr.y + 41, cor(ctx, .muted).u());
+        _ = d.textClipped(dl, ctx.ui.get(.semibold), 14, tx + 21, cr.y + 33, cor(ctx, .text), cs.info.name, cr.right() - tx - 110);
         if (ctx.store.guild(cs.info.guild)) |g| {
             var gb: [128]u8 = undefined;
-            _ = d.textClipped(dl, ctx.ui.get(.regular), 13, tx, cr.y + 52, ctx.col(.muted), i18n.fmt(&gb, "em {s}", "in {s}", .{g.name}), cr.right() - tx - 12);
+            _ = d.textClipped(dl, ctx.ui.get(.regular), 13, tx, cr.y + 52, cor(ctx, .muted), i18n.fmt(&gb, "em {s}", "in {s}", .{g.name}), cr.right() - tx - 12);
         }
         // Nós mesmos nessa call (pelo app ou pelo que o servidor diz): Sair.
         const here = (ctx.st.voice != null and ctx.st.voice.? == ch) or ctx.store.voiceChannelOf(ctx.store.me, cs.info.guild) == ch;
@@ -338,10 +542,10 @@ fn voice(col: *Col, uid: Id) void {
         if (here) {
             const hb = col.hit(81, br);
             qa.mark(br, "profile-leave-voice", .{});
-            d.rect(dl, br, if (hb.hovered) ctx.col(.danger) else ctx.col(.elevated), 5);
+            d.rect(dl, br, if (hb.hovered) cor(ctx, .danger) else cor(ctx, .elevated), 5);
             const lt = i18n.tr("Sair", "Leave");
             const font = ctx.ui.get(.semibold);
-            d.text(dl, font, 13, br.x + (br.w - d.width(font, 13, lt)) / 2, d.centerY(br, 13), if (hb.hovered) d.Rgba.white else ctx.col(.danger), lt);
+            d.text(dl, font, 13, br.x + (br.w - d.width(font, 13, lt)) / 2, d.centerY(br, 13), if (hb.hovered) d.Rgba.white else cor(ctx, .danger), lt);
             if (hb.clicked) {
                 ctx.st.voice_guild = cs.info.guild;
                 ctx.act(.leave_voice);
@@ -349,10 +553,10 @@ fn voice(col: *Col, uid: Id) void {
         } else {
             const hb = col.hit(80, br);
             qa.mark(br, "profile-join-voice", .{});
-            d.rect(dl, br, if (hb.hovered) ctx.col(.accent) else ctx.col(.elevated), 5);
+            d.rect(dl, br, if (hb.hovered) cor(ctx, .accent) else cor(ctx, .elevated), 5);
             const lt = i18n.tr("Entrar", "Join");
             const font = ctx.ui.get(.semibold);
-            d.text(dl, font, 13, br.x + (br.w - d.width(font, 13, lt)) / 2, d.centerY(br, 13), if (hb.hovered) ctx.col(.accent_text) else ctx.col(.text), lt);
+            d.text(dl, font, 13, br.x + (br.w - d.width(font, 13, lt)) / 2, d.centerY(br, 13), if (hb.hovered) cor(ctx, .accent_text) else cor(ctx, .text), lt);
             if (hb.clicked) {
                 ctx.act(.{ .toggle_voice = ch });
                 if (ctx.st.guild != cs.info.guild) ctx.act(.{ .select_guild = cs.info.guild });
@@ -374,7 +578,7 @@ fn since(col: *Col, uid: Id, pf: ?types.Profile, gid: Id, friends: bool) void {
     const acc = dateShort(&db, accountMs(uid));
     if (col.dl) |dl| {
         @import("mascote.zig").still(.of(ctx.st.settings.mascot), dl, x + 8, col.y + 8, 16);
-        d.text(dl, font, 13.5, x + 22, col.y, ctx.col(.text), acc);
+        d.text(dl, font, 13.5, x + 22, col.y, cor(ctx, .text), acc);
     }
     x += 22 + d.width(font, 13.5, acc) + 10;
     const tip_r: d.Rect = .{ .x = col.x, .y = col.y, .w = x - col.x, .h = 18 };
@@ -386,14 +590,14 @@ fn since(col: *Col, uid: Id, pf: ?types.Profile, gid: Id, friends: bool) void {
         if (x + 26 + d.width(font, 13.5, jt) > col.x + col.w) {
             col.y += 22;
             x = col.x;
-        } else if (col.dl) |dl| d.text(dl, font, 13.5, x - 6, col.y, ctx.col(.faint), "•");
+        } else if (col.dl) |dl| d.text(dl, font, 13.5, x - 6, col.y, cor(ctx, .faint), "•");
         const gr: d.Rect = .{ .x = x + 6, .y = col.y, .w = 16, .h = 16 };
         if (col.dl) |dl| {
             const g = ctx.store.guild(gid);
             var ib: [160]u8 = undefined;
             const url = if (g) |gg| if (gg.icon) |ic| w.cdnUrl(&ib, .guild, gid, ic) else "" else "";
-            if (!w.picture(ctx, dl, url, gr, 4, 1)) d.rect(dl, gr, ctx.col(.accent), 4);
-            d.text(dl, font, 13.5, x + 28, col.y, ctx.col(.text), jt);
+            if (!w.picture(ctx, dl, url, gr, 4, 1)) d.rect(dl, gr, cor(ctx, .accent), 4);
+            d.text(dl, font, 13.5, x + 28, col.y, cor(ctx, .text), jt);
         }
         const r2: d.Rect = .{ .x = x + 6, .y = col.y, .w = 22 + d.width(font, 13.5, jt), .h = 18 };
         const hb = col.hit(91, r2);
@@ -408,7 +612,7 @@ fn since(col: *Col, uid: Id, pf: ?types.Profile, gid: Id, friends: bool) void {
     if (friends) if (ctx.store.friend_since.get(uid)) |fs| {
         col.label(i18n.tr("AMIGOS DESDE", "FRIENDS SINCE"));
         var fb: [48]u8 = undefined;
-        col.text(.regular, 13.5, ctx.col(.text), dateShort(&fb, fs));
+        col.text(.regular, 13.5, cor(ctx, .text), dateShort(&fb, fs));
         col.gap(7);
     };
 }
@@ -433,8 +637,8 @@ fn lastMessage(col: *Col, uid: Id, gid: Id) void {
     const hb = col.hit(93, r);
     if (col.dl) |dl| {
         qa.mark(r, "profile-last-msg:{d}", .{f.id});
-        _ = d.textClipped(dl, font, 13.5, col.x, col.y, if (hb.hovered) ctx.col(.text) else ctx.col(.muted), t, col.w);
-        if (hb.hovered) d.line(dl, r.x, r.bottom() - 2, r.right(), r.bottom() - 2, ctx.col(.text).alpha(0.5), 1);
+        _ = d.textClipped(dl, font, 13.5, col.x, col.y, if (hb.hovered) cor(ctx, .text) else cor(ctx, .muted), t, col.w);
+        if (hb.hovered) d.line(dl, r.x, r.bottom() - 2, r.right(), r.bottom() - 2, cor(ctx, .text).alpha(0.5), 1);
         d.tip(ctx, r, i18n.tr("Ir para a mensagem", "Jump to message"), hb.hovered);
     }
     if (hb.clicked) {
@@ -482,7 +686,9 @@ fn roles(col: *Col, uid: Id, gid: Id) void {
     var rx = col.x;
     for (rbuf[0..nroles], 0..) |rid, ri| {
         const rl = ctx.store.roles.get(rid).?;
-        const cw = @min(d.width(fam.get(.medium), 12, rl.name) + 30, col.w);
+        // O ícone do cargo (ui/cargo_icone.zig) entre a bolinha e o nome, como no Discord.
+        const ic_w: f32 = if (rl.icon != null or rl.emoji != null) 16 else 0;
+        const cw = @min(d.width(fam.get(.medium), 12, rl.name) + 30 + ic_w, col.w);
         if (rx + cw > col.x + col.w) {
             rx = col.x;
             col.y += 26;
@@ -492,16 +698,17 @@ fn roles(col: *Col, uid: Id, gid: Id) void {
         const hb = col.hit(100 + ri, cr);
         if (col.dl) |dl| {
             qa.mark(cr, "role:{d}", .{rid});
-            d.rect(dl, cr, ctx.col(.elevated).mix(ctx.col(.text), if (hb.hovered and editable) 0.05 else 0), 5);
-            d.border(dl, cr, ctx.col(.border), 5, 1);
-            const dot = if (rl.color != 0) d.Rgba.hex(rl.color) else ctx.col(.faint);
+            d.rect(dl, cr, cor(ctx, .elevated).mix(cor(ctx, .text), if (hb.hovered and editable) 0.05 else 0), 5);
+            d.border(dl, cr, cor(ctx, .border), 5, 1);
+            const dot = if (rl.color != 0) d.Rgba.hex(rl.color) else cor(ctx, .faint);
             if (hb.hovered and editable) {
                 // O pontinho vira um × para tirar o cargo.
                 d.line(dl, cr.x + 7, cr.y + 8, cr.x + 13, cr.y + 14, dot, 1.6);
                 d.line(dl, cr.x + 13, cr.y + 8, cr.x + 7, cr.y + 14, dot, 1.6);
                 d.tip(ctx, cr, i18n.tr("Tirar cargo", "Remove role"), true);
             } else d.circle(dl, cr.x + 10, cr.y + 11, 4, dot);
-            _ = d.textClipped(dl, fam.get(.medium), 12, cr.x + 18, d.centerY(cr, 12), ctx.col(.text), rl.name, cw - 24);
+            if (ic_w > 0) _ = cargo_icone.desenhar(ctx, dl, rl, cr.x + 13, cr.y + 11, 14, 1);
+            _ = d.textClipped(dl, fam.get(.medium), 12, cr.x + 18 + ic_w, d.centerY(cr, 12), cor(ctx, .text), rl.name, cw - 24 - ic_w);
         }
         if (hb.clicked and editable) ctx.act(.{ .member_role = .{ .guild = gid, .user = uid, .role = rid, .add = false } });
         rx += cw + 6;
@@ -515,8 +722,8 @@ fn roles(col: *Col, uid: Id, gid: Id) void {
         const hb = col.hit(98, pr);
         if (col.dl) |dl| {
             qa.mark(pr, "role-add", .{});
-            d.rect(dl, pr, ctx.col(.elevated).mix(ctx.col(.text), if (hb.hovered) 0.06 else 0), 5);
-            icons.plus(dl, pr.x + 13, pr.y + 11, 4.5, ctx.col(.muted).u());
+            d.rect(dl, pr, cor(ctx, .elevated).mix(cor(ctx, .text), if (hb.hovered) 0.06 else 0), 5);
+            icons.plus(dl, pr.x + 13, pr.y + 11, 4.5, cor(ctx, .muted).u());
             d.tip(ctx, pr, i18n.tr("Dar cargo", "Add role"), hb.hovered);
         }
         if (hb.clicked) dropdown.toggle(role_key);
@@ -569,14 +776,14 @@ fn connections(col: *Col, pf: ?types.Profile) void {
         const hb = if (cn.url.len > 0) col.hit(150 + i, r) else no_hit;
         if (col.dl) |dl| {
             if (cn.url.len > 0) qa.mark(r, "profile-conn:{s}", .{cn.kind});
-            d.rect(dl, r.inset(-4, 0), ctx.col(.hover).alpha(anim.to(anim.id("pf-hover", col.ids + 20000 + i), if (hb.hovered) 1 else 0, 22)), 5);
+            d.rect(dl, r.inset(-4, 0), cor(ctx, .hover).alpha(anim.to(anim.id("pf-hover", col.ids + 20000 + i), if (hb.hovered) 1 else 0, 22)), 5);
             const look = connectionLook(cn.kind);
             const ir: d.Rect = .{ .x = r.x, .y = r.y + 3, .w = 22, .h = 22 };
             d.rect(dl, ir, d.Rgba.hex(look.color), 6);
             const lf = ctx.ui.get(.bold);
             d.text(dl, lf, 12, ir.x + (ir.w - d.width(lf, 12, look.letter)) / 2, d.centerY(ir, 12), d.Rgba.white, look.letter);
-            _ = d.textClipped(dl, font, 13.5, r.x + 30, d.centerY(r, 13.5), ctx.col(.text), cn.name, col.w - 52);
-            if (cn.url.len > 0) d.text(dl, font, 12, r.x + 34 + @min(tw, col.w - 56), d.centerY(r, 12), ctx.col(.muted), "↗");
+            _ = d.textClipped(dl, font, 13.5, r.x + 30, d.centerY(r, 13.5), cor(ctx, .text), cn.name, col.w - 52);
+            if (cn.url.len > 0) d.text(dl, font, 12, r.x + 34 + @min(tw, col.w - 56), d.centerY(r, 12), cor(ctx, .muted), "↗");
             d.tip(ctx, r, cn.kind, hb.hovered);
         }
         if (hb.clicked) att.openUrl(cn.url);
@@ -596,7 +803,7 @@ fn note(col: *Col, uid: Id) void {
     const r: d.Rect = .{ .x = col.x - 4, .y = col.y, .w = col.w + 8, .h = 30 };
     if (ctx.st.note_editing) {
         if (col.dl) |dl| {
-            d.rect(dl, r, ctx.col(.rail).alpha(0.7), 5);
+            d.rect(dl, r, cor(ctx, .rail).alpha(0.7), 5);
             c.ImGui_PushFontFloat(ctx.ui.get(.regular), 13.5);
             c.ImGui_SetCursorScreenPos(d.v(r.x + 6, r.y + 6));
             c.ImGui_SetNextItemWidth(r.w - 12);
@@ -618,11 +825,11 @@ fn note(col: *Col, uid: Id) void {
         const hb = col.hit(170, r);
         if (col.dl) |dl| {
             qa.mark(r, "profile-note", .{});
-            d.rect(dl, r, ctx.col(.hover).alpha(anim.to(anim.id("pf-hover", col.ids + 30000), if (hb.hovered) 1 else 0, 22)), 5);
+            d.rect(dl, r, cor(ctx, .hover).alpha(anim.to(anim.id("pf-hover", col.ids + 30000), if (hb.hovered) 1 else 0, 22)), 5);
             if (cur.len > 0)
-                _ = d.textClipped(dl, ctx.ui.get(.regular), 13.5, r.x + 6, d.centerY(r, 13.5), ctx.col(.text), cur, r.w - 12)
+                _ = d.textClipped(dl, ctx.ui.get(.regular), 13.5, r.x + 6, d.centerY(r, 13.5), cor(ctx, .text), cur, r.w - 12)
             else
-                d.text(dl, ctx.ui.get(.italic), 13.5, r.x + 6, d.centerY(r, 13.5), ctx.col(.faint), i18n.tr("Clique para adicionar uma nota", "Click to add a note"));
+                d.text(dl, ctx.ui.get(.italic), 13.5, r.x + 6, d.centerY(r, 13.5), cor(ctx, .faint), i18n.tr("Clique para adicionar uma nota", "Click to add a note"));
         }
         if (hb.clicked) {
             ctx.st.note_editing = true;
@@ -669,17 +876,20 @@ fn header(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, uid: Id, gid: Id, pf: ?type
             else => {},
         }
     };
-    if (!drew) {
+    if (!drew) if (tinta) |ti| {
+        // Com tema e sem imagem: o banner é a cor de cima, como a pessoa escolheu.
+        d.rectFlags(dl, br, ctx.col(.overlay).mix(ti.t.cima_cru, ti.k), radius, c.ImDrawFlags_RoundCornersTop);
+    } else {
         const accent = if (pf) |p| p.accent else 0;
         const base = if (accent != 0) d.Rgba.hex(accent) else ctx.th.role(u.role);
-        c.ImDrawList_AddRectFilledMultiColor(dl, d.v(br.x, br.y), d.v(br.right(), br.bottom()), base.u(), base.mix(ctx.col(.accent), if (accent != 0) 0.15 else 0.6).u(), base.mix(ctx.col(.overlay), 0.3).u(), base.mix(ctx.col(.overlay), 0.3).u());
-    }
+        c.ImDrawList_AddRectFilledMultiColor(dl, d.v(br.x, br.y), d.v(br.right(), br.bottom()), base.u(), base.mix(cor(ctx, .accent), if (accent != 0) 0.15 else 0.6).u(), base.mix(cor(ctx, .overlay), 0.3).u(), base.mix(cor(ctx, .overlay), 0.3).u());
+    };
     // Avatar (clicável: abre grande) com a bolinha de status.
     const acx = r.x + 16 + av / 2;
     const acy = br.bottom();
-    const bg = ctx.col(.overlay);
+    const bg = cor(ctx, .overlay);
     d.circle(dl, acx, acy, av / 2 + 6, bg);
-    w.avatarIn(ctx, dl, gid, acx, acy, av, uid, .circle, null, 1);
+    w.avatarAt(ctx, dl, gid, acx, acy, av, uid, .circle, null, 1, .{ .deco = previa_deco });
     const sr = av * 0.13;
     const sx = acx + av * 0.36;
     const sy = acy + av * 0.36;
@@ -739,6 +949,9 @@ pub fn card(ctx: *d.Ctx, uid: Id, x: f32, y: f32, gid: Id) void {
     // A última mensagem dela no servidor (ui/ultima_msg.zig): pedida uma vez, ao abrir.
     if (!hook) ultima_msg.want(ctx, uid, gid);
     const pf = profileFor(ctx, uid, gid);
+    // O tema do perfil (Nitro): as cores do cartão inteiro, até o fim do desenho.
+    tingir(ctx, temaDe(pf));
+    defer tinta = null;
     const width: f32 = 340;
     const banner_h: f32 = if (pf != null and pf.?.banner.len > 0) 120 else 92;
     const av: f32 = 80;
@@ -747,17 +960,18 @@ pub fn card(ctx: *d.Ctx, uid: Id, x: f32, y: f32, gid: Id) void {
     var m: Col = .{ .ctx = ctx, .dl = null, .x = 0, .w = width - 32, .y = 0, .ids = 0 };
     body(&m, uid, pf, gid);
     const msg_h: f32 = if (uid != ctx.store.me and !hook) 52 else 8;
-    const total_h = banner_h + av / 2 + 14 + m.y + msg_h + 6;
+    // A moldura do tema come uns pixels de cada lado.
+    const total_h = banner_h + av / 2 + 14 + m.y + msg_h + 6 + (if (tinta != null) @as(f32, 6) else 0);
 
     const r = popup.fit(ctx, x + 6, y - 40, width, total_h);
     const dl = popup.beginWindow("##profile", r);
     defer c.ImGui_End();
     ctx.dl = dl;
     const radius = @max(ctx.th.radius + 4, 6);
-    d.shadow(dl, r, radius, 20, ctx.col(.shadow));
-    d.rect(dl, r, ctx.col(.overlay), radius);
-    const top = header(ctx, dl, .{ .x = r.x + 1, .y = r.y + 1, .w = r.w - 2, .h = 0 }, uid, gid, pf, banner_h, av, radius, 900);
-    d.border(dl, r, ctx.col(.border), radius, 1);
+    d.shadow(dl, r, radius, 20, cor(ctx, .shadow));
+    const inner = fundo(ctx, dl, r, radius);
+    const top = header(ctx, dl, .{ .x = inner.x, .y = inner.y, .w = inner.w, .h = 0 }, uid, gid, pf, banner_h, av, @max(radius - (inner.x - r.x) + 1, 2), 900);
+    if (tinta == null) d.border(dl, r, cor(ctx, .border), radius, 1);
     // Abre o perfil grande.
     const fr: d.Rect = .{ .x = r.right() - 40, .y = r.y + 10, .w = 28, .h = 28 };
     if (cornerButton(ctx, dl, 905, fr, i18n.tr("Ver perfil completo", "View Full Profile"), "profile-full")) ctx.act(.{ .open_full_profile = .{ .user = uid, .guild = gid } });
@@ -786,9 +1000,14 @@ pub fn card(ctx: *d.Ctx, uid: Id, x: f32, y: f32, gid: Id) void {
     if (uid != ctx.store.me and !hook) {
         const u = ctx.store.user(uid).?;
         const ir: d.Rect = .{ .x = r.x + 12, .y = r.bottom() - 50, .w = r.w - 24, .h = 38 };
-        d.rect(dl, ir, ctx.col(.elevated), @max(ctx.th.radius, 4));
-        d.border(dl, ir, ctx.col(.border), @max(ctx.th.radius, 4), 1);
+        d.rect(dl, ir, cor(ctx, .elevated), @max(ctx.th.radius, 4));
+        d.border(dl, ir, cor(ctx, .border), @max(ctx.th.radius, 4), 1);
         c.ImGui_PushFontFloat(ctx.ui.get(.regular), 14);
+        // Com tema, o texto da caixa nas cores dele (o do app podia sumir no fundo).
+        if (tinta != null) {
+            c.ImGui_PushStyleColor(c.ImGuiCol_Text, cor(ctx, .text).u());
+            c.ImGui_PushStyleColor(c.ImGuiCol_TextDisabled, cor(ctx, .faint).u());
+        }
         c.ImGui_SetCursorScreenPos(d.v(ir.x + 10, ir.y + 9));
         c.ImGui_SetNextItemWidth(ir.w - 20);
         var hint: [80]u8 = undefined;
@@ -802,8 +1021,133 @@ pub fn card(ctx: *d.Ctx, uid: Id, x: f32, y: f32, gid: Id) void {
             @memset(&ctx.st.popup_input, 0);
             popup.close(ctx);
         }
+        if (tinta != null) c.ImGui_PopStyleColorEx(2);
         c.ImGui_PopFont();
     }
+    // O efeito do perfil, por cima de tudo: toca ao abrir e quando o mouse volta.
+    if (pf) |p| efeito(ctx, dl, inner, uid, p.efeito, &fx_cartao, c.ImGui_IsWindowHovered(0));
+}
+
+/// A decoração mostrada no avatar do cabeçalho em vez da de verdade (a prévia de Minha
+/// conta: "" = sem decoração). null = a da pessoa.
+var previa_deco: ?[]const u8 = null;
+
+/// O que a prévia do perfil em Minha conta mostra: o que está nas caixas, ainda sem salvar.
+pub const Previa = struct {
+    nome: []const u8,
+    pronomes: []const u8,
+    bio: []const u8,
+    /// A cor do banner (0 = a do cargo) e o tema (null = sem).
+    accent: u32 = 0,
+    tema: ?[2]u32 = null,
+    /// Os enfeites no nome (o estilo escolhido junto com a tag de verdade).
+    enfeites: ?*const types.Enfeites = null,
+    /// A decoração escolhida ("" = sem; null = a de agora) e o efeito (0 = sem).
+    deco: ?[]const u8 = null,
+    efeito: Id = 0,
+};
+
+/// A prévia do cartão de perfil em Minha conta, como os outros vão ver, com o que está
+/// escolhido e ainda não foi salvo: o tema, o banner, a decoração, o nome com o estilo e
+/// a tag, os pronomes, o "sobre mim" e o efeito (passe o mouse para tocar de novo).
+/// Devolve a altura usada.
+/// O "sobre mim" da prévia em markdown, como no cartão: refeito só quando o texto muda
+/// (uma cópia do texto, porque os pedaços apontam para ele).
+var previa_bio: struct { hash: u64 = 0, texto: []u8 = &.{}, spans: []markdown.Span = &.{} } = .{};
+
+fn previaSpans(bio_txt: []const u8) []const markdown.Span {
+    const ca = std.heap.c_allocator;
+    const h = std.hash.Wyhash.hash(0, bio_txt) | 1;
+    if (h == previa_bio.hash) return previa_bio.spans;
+    if (previa_bio.spans.len > 0) ca.free(previa_bio.spans);
+    if (previa_bio.texto.len > 0) ca.free(previa_bio.texto);
+    previa_bio = .{};
+    const t = ca.dupe(u8, bio_txt) catch return &.{};
+    const sp = markdown.parse(ca, t) catch {
+        ca.free(t);
+        return &.{};
+    };
+    previa_bio = .{ .hash = h, .texto = t, .spans = sp };
+    return sp;
+}
+
+const previa_bio_opts = struct {
+    fn of(ctx: *const d.Ctx) rich.Opts {
+        return .{ .family = ctx.ui, .size = 13.5, .line_h = 19, .color = cor(ctx, .text).mix(cor(ctx, .muted), 0.1), .underline_links = ctx.st.settings.underline_links };
+    }
+};
+
+/// A altura da prévia (para quem precisa saber antes de desenhar).
+pub fn previaAltura(ctx: *d.Ctx, width: f32, o: Previa) f32 {
+    const pf = ctx.store.profile(ctx.store.me, 0) orelse types.Profile{};
+    const banner_h: f32 = if (pf.banner.len > 0) 104 else 84;
+    const av: f32 = 72;
+    const inner_w = width - 32;
+    const ns: f32 = 20;
+    const bio_h = if (o.bio.len > 0) rich.layout(null, ctx.store, ctx.th, previaSpans(o.bio), 0, 0, inner_w, previa_bio_opts.of(ctx), ctx.mouse).h + 12 else 0;
+    const pr_h: f32 = if (o.pronomes.len > 0) 22 else 0;
+    return banner_h + av / 2 + 14 + ns + 10 + pr_h + bio_h + 18 + (if (o.tema != null and parts.look(ctx, .profile_theme, .{}).opacity > 0.01) @as(f32, 6) else 0);
+}
+
+pub fn previa(ctx: *d.Ctx, dl: *c.ImDrawList, x: f32, y: f32, width: f32, o: Previa) f32 {
+    const me = ctx.store.me;
+    const real = ctx.store.user(me) orelse return 0;
+    var pf = ctx.store.profile(me, 0) orelse types.Profile{};
+    pf.accent = o.accent;
+    pf.tema = o.tema;
+    const h = previaAltura(ctx, width, o);
+    tingir(ctx, o.tema);
+    defer tinta = null;
+    previa_deco = o.deco;
+    defer previa_deco = null;
+    // O nome com os enfeites escolhidos: uma cópia do usuário só para desenhar.
+    var u = real.*;
+    u.enfeites = o.enfeites;
+    const banner_h: f32 = if (pf.banner.len > 0) 104 else 84;
+    const av: f32 = 72;
+    const inner_w = width - 32;
+    const ns: f32 = 20;
+    const r: d.Rect = .{ .x = x, .y = y, .w = width, .h = h };
+    const radius = @max(ctx.th.radius + 4, 6);
+    d.shadow(dl, r, radius, 12, ctx.col(.shadow));
+    const inner = fundo(ctx, dl, r, radius);
+    const top = header(ctx, dl, .{ .x = inner.x, .y = inner.y, .w = inner.w, .h = 0 }, me, 0, pf, banner_h, av, @max(radius - (inner.x - r.x) + 1, 2), 0x5EB00);
+    if (tinta == null) d.border(dl, r, cor(ctx, .border), radius, 1);
+    qa.mark(r, "profile-preview", .{});
+    var yy = top + 4;
+    const nome_txt = if (o.nome.len > 0) o.nome else real.name;
+    const room = inner_w - enfeites.tagLargura(ctx, &u, 13);
+    const nw = enfeites.nome(ctx, dl, r.x + 16, yy, ns, nome_txt, &u, ctx.ui.get(.bold), cor(ctx, .text), .{ .fundo = fundoDoNome(ctx), .max_w = room });
+    if (enfeites.estilo(&u) != null) qa.mark(.{ .x = r.x + 16, .y = yy, .w = nw, .h = ns + 4 }, "name-style:{d}", .{me});
+    _ = enfeites.desenharTag(ctx, dl, r.x + 16 + nw, yy + ns * 0.62, 13, &u, 1, if (tinta) |ti| .{ .fundo = ti.t.botao.mix(ti.t.texto, 0.04), .tinta = ti.t.texto } else null);
+    yy += ns + 10;
+    if (o.pronomes.len > 0) {
+        _ = d.textClipped(dl, ctx.ui.get(.regular), 13.5, r.x + 16, yy, cor(ctx, .muted), o.pronomes, inner_w);
+        yy += 22;
+    }
+    if (o.bio.len > 0) {
+        d.line(dl, r.x + 16, yy + 2, r.right() - 16, yy + 2, cor(ctx, .border), 1);
+        yy += 10;
+        yy += rich.layout(dl, ctx.store, ctx.th, previaSpans(o.bio), r.x + 16, yy, inner_w, previa_bio_opts.of(ctx), ctx.mouse).h;
+    }
+    efeito(ctx, dl, inner, me, o.efeito, &fx_previa, c.ImGui_IsWindowHovered(0));
+    return h;
+}
+
+/// Uma linha da lista de membros com a plaquinha `asset` (a prévia da escolha): o
+/// avatar, o nome com os enfeites e a arte atrás. Devolve a altura.
+pub fn previaLinha(ctx: *d.Ctx, dl: *c.ImDrawList, x: f32, y: f32, width: f32, enf: ?*const types.Enfeites, deco: ?[]const u8, nome: []const u8) f32 {
+    const real = ctx.store.user(ctx.store.me) orelse return 0;
+    var u = real.*;
+    u.enfeites = enf;
+    const rr: d.Rect = .{ .x = x, .y = y, .w = width, .h = 42 };
+    d.rect(dl, rr, ctx.col(.sidebar), ctx.th.radius);
+    enfeites.plaquinha(ctx, dl, rr, &u, .{ .self = true });
+    w.avatarAt(ctx, dl, 0, rr.x + 24, rr.y + 21, 32, u.id, .circle, ctx.col(.sidebar), 1, .{ .deco = deco });
+    const name = if (nome.len > 0) nome else real.name;
+    _ = enfeites.nome(ctx, dl, rr.x + 48, d.centerY(rr, 15), 15, name, &u, ctx.ui.get(.medium), ctx.col(.text), .{ .fundo = ctx.col(.sidebar), .max_w = rr.w - 60 });
+    qa.mark(rr, "nameplate-preview", .{});
+    return rr.h;
 }
 
 /// O miolo do cartão pequeno.
@@ -830,6 +1174,9 @@ pub fn full(ctx: *d.Ctx, uid: Id, gid: Id) void {
         ultima_msg.want(ctx, uid, gid);
     }
     const pf = profileFor(ctx, uid, gid);
+    // O tema do perfil (Nitro) na janela inteira, até o fim do desenho.
+    tingir(ctx, temaDe(pf));
+    defer tinta = null;
     const mw = @min(ctx.win.w - 48, 960);
     const mh = @min(ctx.win.h - 48, 720);
     const r: d.Rect = .{ .x = ctx.win.x + (ctx.win.w - mw) / 2, .y = ctx.win.y + (ctx.win.h - mh) / 2, .w = mw, .h = mh };
@@ -837,16 +1184,17 @@ pub fn full(ctx: *d.Ctx, uid: Id, gid: Id) void {
     defer c.ImGui_End();
     ctx.dl = dl;
     const radius = @max(ctx.th.radius + 4, 8);
-    d.shadow(dl, r, radius, 30, ctx.col(.shadow));
-    d.rect(dl, r, ctx.col(.overlay), radius);
-    d.border(dl, r, ctx.col(.border), radius, 1);
+    d.shadow(dl, r, radius, 30, cor(ctx, .shadow));
+    _ = fundo(ctx, dl, r, radius);
+    if (tinta == null) d.border(dl, r, cor(ctx, .border), radius, 1);
 
     // Coluna da esquerda: o cartão, com rolagem própria.
     const narrow = r.w < 720;
     const lw: f32 = if (narrow) r.w - 48 else 400;
     const left: d.Rect = .{ .x = r.x + 24, .y = r.y + 24, .w = lw, .h = if (narrow) r.h * 0.55 else r.h - 48 };
     {
-        d.rect(dl, left, ctx.col(.surface), radius);
+        // Com tema, o cartão é um painel por cima do degradê.
+        d.rect(dl, left, if (tinta != null) cor(ctx, .rail) else cor(ctx, .surface), radius);
         const ldl = d.beginRegion(ctx, "##pf-left", left, c.ImGuiWindowFlags_NoScrollbar);
         popup.track(ldl);
         const o = c.ImGui_GetCursorScreenPos();
@@ -861,6 +1209,8 @@ pub fn full(ctx: *d.Ctx, uid: Id, gid: Id) void {
         roles(&col, uid, gid);
         connections(&col, pf);
         note(&col, uid);
+        // O efeito do perfil por cima do cartão da esquerda.
+        if (pf) |p| efeito(ctx, ldl, left, uid, p.efeito, &fx_grande, c.ImGui_IsWindowHovered(c.ImGuiHoveredFlags_RootAndChildWindows));
         d.endRegion(ctx, col.y + 12, left.x);
     }
 
@@ -892,7 +1242,7 @@ pub fn full(ctx: *d.Ctx, uid: Id, gid: Id) void {
         const on = ctx.st.profile_tab == i;
         // A cor do nome da aba acompanha o marcador.
         const hk = anim.to(anim.id("pf-tab", i), if (on) 1 else if (hb.hovered) 0.6 else 0, 20);
-        d.text(dl, tf, 14, tx, right.y + 4, ctx.col(.muted).mix(ctx.col(.text), hk), t);
+        d.text(dl, tf, 14, tx, right.y + 4, cor(ctx, .muted).mix(cor(ctx, .text), hk), t);
         if (on) {
             sel_x = tx;
             sel_w = tw;
@@ -906,8 +1256,8 @@ pub fn full(ctx: *d.Ctx, uid: Id, gid: Id) void {
     // O marcador desliza até a aba escolhida.
     const ux = anim.glide(anim.id("pf-tab-x", 0), sel_x - right.x, 22);
     const uw = anim.glide(anim.id("pf-tab-w", 0), sel_w, 22);
-    if (uw > 1) d.rect(dl, .{ .x = right.x + ux, .y = right.y + 27, .w = uw, .h = 2 }, ctx.col(.accent), 1);
-    d.line(dl, right.x, right.y + 30, right.right(), right.y + 30, ctx.col(.border), 1);
+    if (uw > 1) d.rect(dl, .{ .x = right.x + ux, .y = right.y + 27, .w = uw, .h = 2 }, cor(ctx, .accent), 1);
+    d.line(dl, right.x, right.y + 30, right.right(), right.y + 30, cor(ctx, .border), 1);
     const content: d.Rect = .{ .x = right.x, .y = right.y + 40, .w = right.w, .h = right.h - 40 };
     const cdl = d.beginRegion(ctx, "##pf-right", content, 0);
     popup.track(cdl);
@@ -926,7 +1276,7 @@ pub fn full(ctx: *d.Ctx, uid: Id, gid: Id) void {
                 const u = ctx.store.user(uid).?;
                 const msg = if (u.activity) |a| a else i18n.tr("Nenhuma atividade agora.", "No activity right now.");
                 col.gap(24);
-                col.text(.medium, 14, ctx.col(.faint), msg);
+                col.text(.medium, 14, cor(ctx, .faint), msg);
             }
         },
     }
@@ -942,8 +1292,8 @@ pub fn full(ctx: *d.Ctx, uid: Id, gid: Id) void {
     const xr: d.Rect = .{ .x = r.right() - 44, .y = r.y + 12, .w = 32, .h = 32 };
     const xb = d.hit(ctx, 2190, xr);
     qa.mark(xr, "profile-full-close", .{});
-    d.rect(dl, xr, if (xb.hovered) ctx.col(.hover) else ctx.col(.elevated), 8);
-    const xc = ctx.col(.text).alpha(0.85);
+    d.rect(dl, xr, if (xb.hovered) cor(ctx, .hover) else cor(ctx, .elevated), 8);
+    const xc = cor(ctx, .text).alpha(0.85);
     d.line(dl, xr.x + 11, xr.y + 11, xr.right() - 11, xr.bottom() - 11, xc, 1.6);
     d.line(dl, xr.right() - 11, xr.y + 11, xr.x + 11, xr.bottom() - 11, xc, 1.6);
     if (xb.clicked) popup.close(ctx);
@@ -993,9 +1343,9 @@ fn buttons(col: *Col, uid: Id) void {
         if (col.dl) |dl| {
             qa.mark(br, "{s}", .{b.mark});
             const off = b.do == .none;
-            const bg = if (b.accent) ctx.col(.accent) else ctx.col(.elevated);
-            d.rect(dl, br, if (hb.hovered and !off) bg.mix(ctx.col(.text), 0.1) else bg, 6);
-            const ink = if (b.accent) ctx.col(.accent_text) else if (off) ctx.col(.faint) else if (b.danger and hb.hovered) ctx.col(.danger) else ctx.col(.text);
+            const bg = if (b.accent) cor(ctx, .accent) else cor(ctx, .elevated);
+            d.rect(dl, br, if (hb.hovered and !off) bg.mix(cor(ctx, .text), 0.1) else bg, 6);
+            const ink = if (b.accent) cor(ctx, .accent_text) else if (off) cor(ctx, .faint) else if (b.danger and hb.hovered) cor(ctx, .danger) else cor(ctx, .text);
             d.text(dl, font, 13.5, br.x + 14, d.centerY(br, 13.5), ink, b.label);
         }
         if (hb.clicked) switch (b.do) {
@@ -1021,7 +1371,7 @@ fn mutualFriends(col: *Col, pf: ?types.Profile) void {
     const p = pf orelse return;
     if (p.mutual_friends.len == 0) {
         col.gap(24);
-        col.text(.medium, 14, ctx.col(.faint), i18n.tr("Nenhum amigo em comum.", "No mutual friends."));
+        col.text(.medium, 14, cor(ctx, .faint), i18n.tr("Nenhum amigo em comum.", "No mutual friends."));
         return;
     }
     for (p.mutual_friends, 0..) |fid, i| {
@@ -1030,11 +1380,11 @@ fn mutualFriends(col: *Col, pf: ?types.Profile) void {
         const hb = col.hit(200 + i, r);
         if (col.dl) |dl| {
             qa.mark(r, "profile-friend:{d}", .{fid});
-            d.rect(dl, r, ctx.col(.hover).alpha(anim.to(anim.id("pf-hover", col.ids + 40000 + i), if (hb.hovered) 1 else 0, 22)), 6);
+            d.rect(dl, r, cor(ctx, .hover).alpha(anim.to(anim.id("pf-hover", col.ids + 40000 + i), if (hb.hovered) 1 else 0, 22)), 6);
             w.avatar(ctx, dl, r.x + 26, r.y + 24, 36, fid, .circle, null, 1);
-            d.circle(dl, r.x + 39, r.y + 37, 6, ctx.col(.overlay));
+            d.circle(dl, r.x + 39, r.y + 37, 6, cor(ctx, .overlay));
             d.circle(dl, r.x + 39, r.y + 37, 4, w.statusColor(ctx, u.status));
-            _ = d.textClipped(dl, ctx.ui.get(.semibold), 14.5, r.x + 54, d.centerY(r, 14.5), ctx.col(.text), u.name, r.w - 64);
+            _ = d.textClipped(dl, ctx.ui.get(.semibold), 14.5, r.x + 54, d.centerY(r, 14.5), cor(ctx, .text), u.name, r.w - 64);
         }
         if (hb.clicked) ctx.act(.{ .open_full_profile = .{ .user = fid } });
         col.y += 50;
@@ -1046,7 +1396,7 @@ fn mutualGuilds(col: *Col, pf: ?types.Profile) void {
     const p = pf orelse return;
     if (p.mutual_guilds.len == 0) {
         col.gap(24);
-        col.text(.medium, 14, ctx.col(.faint), i18n.tr("Nenhum servidor em comum.", "No mutual servers."));
+        col.text(.medium, 14, cor(ctx, .faint), i18n.tr("Nenhum servidor em comum.", "No mutual servers."));
         return;
     }
     for (p.mutual_guilds, 0..) |gid, i| {
@@ -1055,16 +1405,16 @@ fn mutualGuilds(col: *Col, pf: ?types.Profile) void {
         const hb = col.hit(400 + i, r);
         if (col.dl) |dl| {
             qa.mark(r, "profile-guild:{d}", .{gid});
-            d.rect(dl, r, ctx.col(.hover).alpha(anim.to(anim.id("pf-hover", col.ids + 50000 + i), if (hb.hovered) 1 else 0, 22)), 6);
+            d.rect(dl, r, cor(ctx, .hover).alpha(anim.to(anim.id("pf-hover", col.ids + 50000 + i), if (hb.hovered) 1 else 0, 22)), 6);
             const ir: d.Rect = .{ .x = r.x + 8, .y = r.y + 6, .w = 40, .h = 40 };
             var ib: [160]u8 = undefined;
             const url = if (g.icon) |ic| w.cdnUrl(&ib, .guild, gid, ic) else "";
             if (!w.picture(ctx, dl, url, ir, 12, 1)) {
-                d.rect(dl, ir, ctx.col(.elevated), 12);
+                d.rect(dl, ir, cor(ctx, .elevated), 12);
                 const af = ctx.ui.get(.semibold);
-                d.text(dl, af, 13, ir.x + (ir.w - d.width(af, 13, g.acronym)) / 2, d.centerY(ir, 13), ctx.col(.text), g.acronym);
+                d.text(dl, af, 13, ir.x + (ir.w - d.width(af, 13, g.acronym)) / 2, d.centerY(ir, 13), cor(ctx, .text), g.acronym);
             }
-            _ = d.textClipped(dl, ctx.ui.get(.semibold), 14.5, r.x + 60, d.centerY(r, 14.5), ctx.col(.text), g.name, r.w - 70);
+            _ = d.textClipped(dl, ctx.ui.get(.semibold), 14.5, r.x + 60, d.centerY(r, 14.5), cor(ctx, .text), g.name, r.w - 70);
         }
         if (hb.clicked) {
             ctx.act(.{ .select_guild = gid });

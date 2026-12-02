@@ -7,6 +7,7 @@ const timeline = @import("../platform/timeline.zig");
 const sys = @import("../platform/sys.zig");
 const c = @import("c");
 const types = @import("../core/types.zig");
+const fake_enfeites = @import("fake_enfeites.zig");
 const ev = @import("../core/event.zig");
 const Queue = @import("queue.zig").Queue;
 const i18n = @import("../ui/i18n.zig");
@@ -971,39 +972,11 @@ pub const Gateway = struct {
                 },
                 .fetch_profile => |fp| {
                     _ = sent.profile_fetches.fetchAdd(1, .monotonic);
-                    const seed = for (users) |x| {
-                        if (x.id == fp.user) break x;
-                    } else continue;
-                    // Servidores em comum: os da demonstração em que a pessoa está.
-                    var mg: std.ArrayList(Id) = .empty;
-                    for (guilds, 0..) |_, gi| if (fp.user == me_id or (fp.user * 7 + gi) % 5 != 0) try mg.append(alloc, guildId(gi));
-                    var mf: std.ArrayList(Id) = .empty;
-                    for (relations) |rel| if (rel.kind == .friend and rel.user != fp.user and (rel.user + fp.user) % 3 != 0) try mf.append(alloc, rel.user);
-                    const cns = try alloc.alloc(types.Connection, 2);
-                    cns[0] = .{ .kind = try alloc.dupe(u8, "github"), .name = try alloc.dupe(u8, seed.name), .url = try std.fmt.allocPrint(alloc, "https://github.com/{s}", .{seed.name}) };
-                    cns[1] = .{ .kind = try alloc.dupe(u8, "steam"), .name = try alloc.dupe(u8, seed.name), .url = "" };
-                    const nf: u32 = @intCast(mf.items.len);
-                    // A ana e a gente têm perfil no primeiro servidor: bio, pronomes e
-                    // (a ana) banner de lá, à parte dos globais.
-                    const server = fp.guild == guildId(0) and (fp.user == 1001 or fp.user == me_id);
-                    g.emit(.{ .profile = .{ .user = fp.user, .profile = .{
-                        .banner = if (fp.user % 2 == 1) try alloc.dupe(u8, "demo:1") else "",
-                        .accent = 0x5865F2,
-                        .bio = try i18n.allocPrint(alloc, "oi! sou **{s}** 👋\nfalo de zig, rice e café.", "hi! I'm **{s}** 👋\ninto zig, ricing and coffee.", .{seed.name}),
-                        .pronouns = try alloc.dupe(u8, if (fp.user % 3 == 0) "ela/dela" else "ele/dele"),
-                        .username = try std.fmt.allocPrint(alloc, "{s}_{d}", .{ seed.name, fp.user % 100 }),
-                        .guild = fp.guild,
-                        .guild_bio = if (server) try i18n.allocPrint(alloc, "aqui eu cuido dos **temas** do larperCord 🎨", "here I look after larperCord's **themes** 🎨", .{}) else "",
-                        .guild_pronouns = if (server) try alloc.dupe(u8, "ela/elu") else "",
-                        .guild_banner = if (server and fp.user == 1001) try alloc.dupe(u8, "demo:3") else "",
-                        .joined_ms = if (fp.guild != 0) nowMs() - @as(i64, @intCast(fp.user % 40 + 3)) * 30 * 86_400_000 else 0,
-                        .mutual_guilds = try mg.toOwnedSlice(alloc),
-                        .mutual_friends = try mf.toOwnedSlice(alloc),
-                        .mutual_friends_count = nf,
-                        .connections = cns,
-                    } } });
-                    if (fp.user == 1001) g.emit(.{ .note = .{ .user = fp.user, .text = try i18n.allocPrint(alloc, "conheci na game jam", "met at the game jam", .{}) } });
+                    try g.demoProfile(fp.user, fp.guild);
                 },
+                // O desenho do efeito e o que a conta "tem" da loja (net/fake_enfeites.zig).
+                .fetch_effect => |sku| g.emit(.{ .profile_effect = .{ .sku = sku, .efeito = fake_enfeites.efeitoPronto(sku) } }),
+                .fetch_colecionaveis => g.emit(.{ .colecionaveis = fake_enfeites.colecionaveis() }),
                 .member_role => {},
                 .moderate => |m| try g.moderate(m),
                 .fetch_bans => |fb| try g.fetchBans(fb.req, fb.guild),
@@ -1727,6 +1700,48 @@ pub const Gateway = struct {
 
     /// Moderação: anota o pedido como sairia para o Discord e responde como ele.
     /// O zigbot tem cargo de integração acima do nosso: o Discord recusa (50013).
+    /// O perfil de alguém da demonstração (GET /users/{id}/profile), também depois que a
+    /// nossa conta muda o tema ou o efeito (o Discord de verdade é perguntado de novo).
+    pub fn demoProfile(g: *Gateway, user: Id, guild: Id) !void {
+        const seed = for (users) |x| {
+            if (x.id == user) break x;
+        } else return;
+        // Servidores em comum: os da demonstração em que a pessoa está.
+        var mg: std.ArrayList(Id) = .empty;
+        for (guilds, 0..) |_, gi| if (user == me_id or (user * 7 + gi) % 5 != 0) try mg.append(alloc, guildId(gi));
+        var mf: std.ArrayList(Id) = .empty;
+        for (relations) |rel| if (rel.kind == .friend and rel.user != user and (rel.user + user) % 3 != 0) try mf.append(alloc, rel.user);
+        const cns = try alloc.alloc(types.Connection, 2);
+        cns[0] = .{ .kind = try alloc.dupe(u8, "github"), .name = try alloc.dupe(u8, seed.name), .url = try std.fmt.allocPrint(alloc, "https://github.com/{s}", .{seed.name}) };
+        cns[1] = .{ .kind = try alloc.dupe(u8, "steam"), .name = try alloc.dupe(u8, seed.name), .url = "" };
+        const nf: u32 = @intCast(mf.items.len);
+        // A ana e a gente têm perfil no primeiro servidor: bio, pronomes e
+        // (a ana) banner de lá, à parte dos globais.
+        const server = guild == guildId(0) and (user == 1001 or user == me_id);
+        g.emit(.{ .profile = .{ .user = user, .profile = .{
+            .banner = if (user % 2 == 1) try alloc.dupe(u8, "demo:1") else "",
+            .accent = 0x5865F2,
+            .bio = try i18n.allocPrint(alloc, "oi! sou **{s}** 👋\nfalo de zig, rice e café.", "hi! I'm **{s}** 👋\ninto zig, ricing and coffee.", .{seed.name}),
+            .pronouns = try alloc.dupe(u8, if (user % 3 == 0) "ela/dela" else "ele/dele"),
+            .username = try std.fmt.allocPrint(alloc, "{s}_{d}", .{ seed.name, user % 100 }),
+            .guild = guild,
+            .guild_bio = if (server) try i18n.allocPrint(alloc, "aqui eu cuido dos **temas** do larperCord 🎨", "here I look after larperCord's **themes** 🎨", .{}) else "",
+            .guild_pronouns = if (server) try alloc.dupe(u8, "ela/elu") else "",
+            .guild_banner = if (server and user == 1001) try alloc.dupe(u8, "demo:3") else "",
+            .joined_ms = if (guild != 0) nowMs() - @as(i64, @intCast(user % 40 + 3)) * 30 * 86_400_000 else 0,
+            .mutual_guilds = try mg.toOwnedSlice(alloc),
+            .mutual_friends = try mf.toOwnedSlice(alloc),
+            .mutual_friends_count = nf,
+            .connections = cns,
+            // Os enfeites do perfil (net/fake_enfeites.zig): o tema, o efeito e, no primeiro
+            // servidor, o tema do nosso perfil de lá.
+            .tema = fake_enfeites.tema(user, me_id),
+            .efeito = fake_enfeites.efeito(user, me_id),
+            .guild_tema = if (guild == guildId(0)) fake_enfeites.temaServidor(user, me_id) else null,
+        } } });
+        if (user == 1001) g.emit(.{ .note = .{ .user = user, .text = try i18n.allocPrint(alloc, "conheci na game jam", "met at the game jam", .{}) } });
+    }
+
     fn moderate(g: *Gateway, m: ev.Moderate) !void {
         defer if (m.motivo.len > 0) alloc.free(m.motivo);
         {
@@ -2225,7 +2240,7 @@ fn pick(pt: []const u8, en: ?[]const u8) []const u8 {
     return if (i18n.en()) en orelse pt else pt;
 }
 
-const me_id: Id = 1000;
+pub const me_id: Id = 1000;
 /// A conta da demonstração (o "rsha").
 pub const me_user: Id = me_id;
 
@@ -2726,6 +2741,9 @@ fn buildReady() !ev.Ready {
         .bot = u.bot,
         .verified_bot = u.verified,
         .platforms = demoPlatforms(u.id, u.status),
+        // Decoração, plaquinha, estilo do nome e tag do servidor (net/fake_enfeites.zig).
+        .decoration = fake_enfeites.decoracao(u.id, me_id),
+        .enfeites = fake_enfeites.deUsuario(u.id, me_id, guildId(0)),
     };
     us[users.len] = .{ .id = webhook_user, .name = try alloc.dupe(u8, "Deploy"), .role = 3, .avatar = try alloc.dupe(u8, "demo:icon:5"), .bot = true, .webhook = true };
     const gs = try alloc.alloc(types.Guild, guilds.len);
