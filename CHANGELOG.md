@@ -47,6 +47,9 @@
 - Look inside a .zip without downloading it: **See contents** on a .zip in the chat fetches only the end of the file (the zip's list) and shows the folders and files with their sizes; **Download** on a file asks where to save and fetches only that file's piece, then unpacks it (stored or deflate, checked against the zip's CRC). Zip64, encrypted files and other compression methods say so instead of trying. It goes through the same media path as images (allowed hosts only, your proxy settings, no login header). Settings → Chat → Look inside .zip files turns the button off.
 - Themes get two new parts: `composer.counter` (the character count) and `composer.toolbar` (the formatting bar, with `:hover` for the button under the mouse). Japanese follows the new texts; the new Russian ones are in English for now.
 
+**Extras**
+- Messages that delete themselves: **Delete After…** in your own message's menu (5 min, 1 h, 8 h, 24 h or 7 days), or **Delete after** in the box's send options for the next message. A small hourglass with the time left shows on the message, and **Cancel Self-Destruct** takes it back. The app deletes it on time through the normal delete, rate limits included, with the window open, minimized or in the tray; if the app was closed at that moment, it deletes as soon as it's connected again. One that's already gone, or that can't be deleted anymore, is dropped quietly, with a line in the debug log. The list is kept per account, on this computer only. Settings → Chat → Self-destructing messages.
+
 ## 0.7.0
 
 **Writing themes**

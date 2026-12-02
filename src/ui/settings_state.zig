@@ -181,6 +181,9 @@ pub const Settings = struct {
     /// "Ver o que tem dentro" nos .zip da conversa: só o fim do arquivo é baixado
     /// (core/zip.zig, net/zip_rede.zig).
     zip_peek: bool = true,
+    /// "Apagar depois de…" no menu da nossa mensagem e na caixa (core/autodestruir.zig).
+    /// Desligado, nada novo é marcado; as já marcadas continuam até a hora.
+    self_destruct: bool = true,
     /// O botão do microfone na caixa de texto (e o atalho dele): grava um áudio e
     /// manda como um anexo .ogg comum (ui/gravar_audio.zig).
     record_audio: bool = true,

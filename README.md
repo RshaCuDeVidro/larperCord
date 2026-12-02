@@ -100,6 +100,9 @@ The official client is a whole browser dressed up as an app. On the same PC:
   on the hover bar that mentions the author; the image viewer pages through the conversation's images and
   searches one on the web; and **See contents** lists a .zip and downloads one file from it without the
   whole zip. Settings → **Features** lists every optional feature with its switch.
+- **Messages that delete themselves**: **Delete After…** on your own message (5 minutes to 7 days), or in
+  the send options for the next one. An hourglass shows the time left, and the app deletes it on time, even
+  from the tray, or as soon as it connects again if it was closed. The list stays on your computer.
 - **Channel tabs**, a command palette with fuzzy search (`Ctrl+K` / `Ctrl+Shift+P`: channels, DMs,
   servers, themes, status, mark as read and the toggles), keyboard shortcuts and optional
   vim-style navigation (`j`/`k`, `gg`/`G`, `J`/`K` switches channel, `/` searches).

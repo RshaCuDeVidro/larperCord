@@ -10,6 +10,8 @@
  [mute]
  or 
  · not found
+"Delete after…" in your message's menu and in the box's send options: 5 min, 1 h, 8 h, 24 h or 7 days. The app deletes it on time, open or in the tray; if it was closed, it deletes as soon as it connects again. The list stays on this computer only.
+"Delete after…" on your message, from 5 min to 7 days. Deletes on time, even with the app in the tray.
 "Playing …" from the game open on your computer.
 #RRGGBB or #RRGGBBAA. Applies only to this theme and mode.
 (deleted)
@@ -50,6 +52,7 @@
 2 to 100 characters
 2 to 30 characters
 2 weeks
+24 h
 24 hours
 24-hour clock
 3 days
@@ -62,6 +65,7 @@
 60 sec
 7 days
 8 accounts saved already; remove one to save this one
+8 h
 8 hours
 @ OFF
 @ ON
@@ -342,6 +346,7 @@ Can't reach Discord — try a proxy?
 Cancel
 Cancel a reply or edit
 Cancel Request
+Cancel Self-Destruct
 Cancelled
 Cap
 Captcha requests
@@ -361,6 +366,7 @@ Change Banner…
 Change Image
 Change image…
 Change Nickname
+Change Self-Destruct Time…
 Change status
 Changes apply right away, even in the middle of a call.
 Changes the opening animation and the app icon: window, taskbar, tray and app menu. On Windows, the app file's own icon stays the Terminal one.
@@ -724,6 +730,8 @@ Decorates messages
 Default
 Default color
 Delete
+Delete after
+Delete After…
 Delete all data…
 Delete Category
 Delete Category…
@@ -744,6 +752,7 @@ Delete {s}? Its messages go with it, and this can't be undone.
 Delete “{s}” for good
 Deleted messages stay visible (marked) and edits keep the original. Local only.
 Deleted messages stay visible, marked, and edits keep the original. Only on this computer.
+deletes in {s}
 Deletes messages without asking. Only leave this on if you trust who made it.
 Deleting…
 Delivered ✓✓
@@ -1370,6 +1379,7 @@ Light/dark: follow system
 lightweight client · zig
 Like the Discord desktop app: games Discord knows show up with their name and picture, without adding them here. Discord's list (a few MB) is only downloaded while this is on, at most once a day, and it's compared with what you have open on this computer.
 Lime
+limit of {d} messages set to self-destruct
 limit of {d} reminders
 limit of {d} saved messages
 Line: 16.7 ms (60 per second). Light bar: the frame came out the same and wasn't drawn.
@@ -2180,6 +2190,8 @@ Select an element on screen ({s})
 Select an element to inspect
 Select one answer
 Select one or more answers
+self-destruct canceled
+Self-destructing messages
 Send
 Send  (Enter)
 Send as an .ogg file  (Enter)
@@ -2494,6 +2506,7 @@ the interaction failed
 the language name is empty
 The LARPER_RENDERER variable is set and wins over this choice.
 The left strip disappears until the mouse gets close.
+the message will delete itself in {s}
 the microphone didn't open (see Settings → Voice)
 The microphone didn't open. Check the device above and the system permission.
 the microphone didn't open: nobody can hear you
@@ -2585,6 +2598,7 @@ This item can only be answered in the official Discord app.
 This key only works while the larperCord window is focused. To use it while another window is focused, pick another one, like a letter, F13 to F24 or a side mouse button.
 this list
 This list wins over Discord's: a game here shows up with the name you gave it, and one switched off here doesn't show up. Nothing else you have open leaves your computer.
+This message deletes itself in {s}
 This role is at or above your highest role: you can only look.
 This search got too long.
 This server didn't show onboarding questions to this account.
@@ -2989,11 +3003,13 @@ Zoom
 {1d:0>2}/{0d:0>2}/{2d} {3s}
 {1s} {0d}, {2d}
 {d} characters: your account's limit is {d}
+{d} d
 {d} d ago
 {d} days ago
 {d} emoji
 {d} files · {s} unpacked · the zip is {s}
 {d} found
+{d} h
 {d} h ago
 {d} hours ago
 {d} items
@@ -3005,6 +3021,7 @@ Zoom
 {d} messages on this computer, since {s}.
 {d} messages ready so far. The search retries on its own.
 {d} messages · last {s}
+{d} min
 {d} min ago
 {d} min left
 {d} minutes ago

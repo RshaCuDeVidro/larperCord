@@ -13,6 +13,9 @@ pub const SendOpts = struct {
     no_pings: bool = false,
     /// Respondendo: o autor da mensagem respondida é mencionado (`replied_user`).
     ping_reply: bool = true,
+    /// "Apagar depois de" (core/autodestruir.zig `presets`, 1…; 0 = não): fica no
+    /// computador, nada disso vai para o Discord (por isso não entra em `isDefault`).
+    autodestruir: u8 = 0,
 
     pub fn isDefault(o: SendOpts) bool {
         return !o.silent and !o.no_embeds and !o.no_pings and o.ping_reply;
@@ -20,7 +23,7 @@ pub const SendOpts = struct {
 
     /// Quantas das opções do menu da caixa estão ligadas.
     pub fn count(o: SendOpts) u8 {
-        return @as(u8, @intFromBool(o.silent)) + @intFromBool(o.no_embeds) + @intFromBool(o.no_pings);
+        return @as(u8, @intFromBool(o.silent)) + @intFromBool(o.no_embeds) + @intFromBool(o.no_pings) + @intFromBool(o.autodestruir != 0);
     }
 };
 

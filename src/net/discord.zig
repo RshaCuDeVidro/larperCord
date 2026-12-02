@@ -4605,9 +4605,15 @@ pub const Gateway = struct {
             },
             .delete_message => |m| {
                 const path = std.fmt.bufPrint(&path_buf, "/channels/{d}/messages/{d}", .{ m.channel, m.id }) catch return;
-                var resp = g.request("DELETE", path, null) orelse return;
+                var resp = g.request("DELETE", path, null) orelse {
+                    if (m.quiet) std.log.info("autodestruir: {d} não saiu (sem conexão)", .{m.id});
+                    return;
+                };
                 defer resp.body.deinit(alloc);
-                if (resp.status >= 300) g.noticeHttp(i18n.tr("não foi possível apagar", "couldn't delete"), &resp);
+                // A que se apaga sozinha e já não existe (ou não dá mais): fica só no registro.
+                if (resp.status >= 300 and m.quiet) {
+                    std.log.info("autodestruir: o Discord recusou apagar {d} (HTTP {d})", .{ m.id, resp.status });
+                } else if (resp.status >= 300) g.noticeHttp(i18n.tr("não foi possível apagar", "couldn't delete"), &resp);
             },
             .react => |r| {
                 // Personalizado: a API pede `nome:id`; o nome só tem letras,

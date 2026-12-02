@@ -10,6 +10,8 @@ const qa = @import("qa.zig");
 const i18n = @import("i18n.zig");
 const anim = @import("anim.zig");
 const popup = @import("popup.zig");
+const autodestruir_ui = @import("autodestruir.zig");
+const autodestruir = @import("../core/autodestruir.zig");
 
 /// Na barra "Respondendo a…", encostado à esquerda de `right`. Devolve a
 /// largura que ocupou (0 = sem botão: responder a si mesmo não avisa ninguém).
@@ -75,6 +77,10 @@ fn activeText(buf: []u8, o: @import("../core/envio.zig").SendOpts) []const u8 {
         wr.print("{s}{s}", .{ if (first) "" else " · ", p.t }) catch break;
         first = false;
     };
+    if (o.autodestruir != 0) {
+        var lb: [48]u8 = undefined;
+        wr.print("{s}{s}", .{ if (first) "" else " · ", i18n.fmt(&lb, "apaga em {s}", "deletes in {s}", .{autodestruir_ui.presetLabel(o.autodestruir)}) }) catch {};
+    }
     return wr.buffered();
 }
 
@@ -101,7 +107,11 @@ pub fn drawMenu(ctx: *d.Ctx, x: f32, y: f32) void {
     const fam = ctx.ui;
     const wd = @min(340, ctx.win.w - 24);
     const row_h: f32 = 54;
-    const h: f32 = 40 + row_h * rows.len + 34;
+    // "Apagar depois de" (Configurações → Chat → Mensagens que se apagam): os prazos.
+    const timer = st.settings.self_destruct;
+    if (!timer) st.send_opts.autodestruir = 0;
+    const timer_h: f32 = if (timer) 64 else 0;
+    const h: f32 = 40 + row_h * rows.len + timer_h + 34;
     const r = popup.fit(ctx, x - wd, y - h - 8, wd, h);
     const dl = popup.beginWindow("##compose-options", r);
     defer c.ImGui_End();
@@ -130,8 +140,36 @@ pub fn drawMenu(ctx: *d.Ctx, x: f32, y: f32) void {
         toggle(ctx, dl, sw, anim.to(anim.id("send-opt", i), if (value.*) 1 else 0, 22));
         yy += row_h;
     }
+    if (timer) {
+        timerRow(ctx, dl, .{ .x = r.x + 6, .y = yy, .w = r.w - 12, .h = timer_h - 4 });
+        yy += timer_h;
+    }
     d.line(dl, r.x + 10, yy + 2, r.right() - 10, yy + 2, ctx.col(.border), 1);
     _ = d.textClipped(dl, fam.get(.regular), 12, r.x + 16, yy + 10, ctx.col(.faint), i18n.tr("Vale só para a próxima mensagem.", "Applies to the next message only."), r.w - 32);
+}
+
+/// "Apagar depois de": desligado ou um dos prazos, para a próxima mensagem (ela entra na
+/// lista de ui/autodestruir.zig quando o Discord confirmar).
+fn timerRow(ctx: *d.Ctx, dl: *c.ImDrawList, rr: d.Rect) void {
+    const st = ctx.st;
+    const fam = ctx.ui;
+    _ = d.textClipped(dl, fam.get(.medium), 14, rr.x + 10, rr.y + 4, ctx.col(.text), i18n.tr("Apagar depois de", "Delete after"), rr.w - 20);
+    const n = autodestruir.presets.len + 1;
+    const gap: f32 = 4;
+    const cw = (rr.w - 20 - gap * @as(f32, @floatFromInt(n - 1))) / @as(f32, @floatFromInt(n));
+    const cy = rr.y + 26;
+    for (0..n) |k| {
+        const cr: d.Rect = .{ .x = rr.x + 10 + @as(f32, @floatFromInt(k)) * (cw + gap), .y = cy, .w = cw, .h = 28 };
+        const hb = d.hit(ctx, 0x0E58 + k, cr);
+        const label = if (k == 0) i18n.tr("Não", "Off") else autodestruir_ui.presetLabel(@intCast(k));
+        qa.mark(cr, "compose-timer:{d}", .{k});
+        const on = st.send_opts.autodestruir == k;
+        d.rect(dl, cr, if (on) ctx.col(.accent) else if (hb.hovered) ctx.col(.hover) else ctx.col(.rail).alpha(0.6), @max(ctx.th.radius - 2, 4));
+        const font = fam.get(.medium);
+        const tw = @min(d.width(font, 12, label), cr.w - 6);
+        _ = d.textClipped(dl, font, 12, cr.x + (cr.w - tw) / 2, d.centerY(cr, 12), if (on) ctx.col(.accent_text) else ctx.col(.text), label, cr.w - 6);
+        if (hb.clicked) st.send_opts.autodestruir = @intCast(k);
+    }
 }
 
 /// Interruptor (o mesmo desenho das configurações), `on` de 0 a 1.

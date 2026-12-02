@@ -458,6 +458,8 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
             if (dev) add(&items, &n, .{ .label = "Copiar ID da mensagem", .en = "Copy Message ID", .id = 8 });
             // Dos outros também, para quem pode gerenciar mensagens no servidor.
             const mod = found.m.msg.id != 0 and ctx.store.can(found.cs.info.guild, types.perm.manage_messages);
+            // Apagar sozinha depois de um tempo (ui/autodestruir.zig).
+            n += @import("autodestruir.zig").messageItems(ctx, id, own, items[n..]);
             if (own or mod) add(&items, &n, .{ .label = "Excluir mensagem", .en = "Delete Message", .id = 9, .danger = true, .sep = true });
         },
         .user => {
@@ -582,6 +584,11 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
             add(&items, &n, .{ .label = "Ver perfil", .en = "View Profile", .id = 84, .sep = true });
         },
         .pet => for (@import("mascote_pet.zig").menu_items, 1..) |it, i| add(&items, &n, .{ .label = it.pt, .en = it.en, .id = @intCast(i) }),
+        // "Apagar depois de…": os prazos.
+        .autodestruir => {
+            n += @import("autodestruir.zig").subItems(items[n..]);
+            if (n == 0) return close(ctx);
+        },
         .folder => {
             n += pastas_ui.folderItems(ctx, id, items[n..]);
             if (n == 0) return close(ctx);
@@ -825,6 +832,12 @@ fn choose(ctx: *d.Ctx, kind: state.MenuKind, id: Id, item: u8, r: d.Rect) void {
     close(ctx);
     if (kind == .pet) return @import("mascote_pet.zig").menuChoose(ctx, item);
     if (kind == .tabs) return @import("conjuntos.zig").menuChoose(ctx, item, id);
+    if (kind == .autodestruir) {
+        _ = @import("autodestruir.zig").choose(ctx, id, item, true, r);
+        return;
+    }
+    // 232 e 233, depois dos 200…231 dos plugins: a mensagem que se apaga sozinha.
+    if (kind == .message and @import("autodestruir.zig").choose(ctx, id, item, false, r)) return;
     if (kind == .plugin_choices) {
         const host = @import("../plugins/host.zig");
         const hit = host.menuEntry(host.appOf(), choice_kind, choice_index) orelse return;

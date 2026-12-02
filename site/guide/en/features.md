@@ -18,6 +18,7 @@ Everything here works in demo mode, except where it needs the real network. For 
 - **History** loads as you scroll up, without jumping the screen, on a virtualized list.
 - **System messages**: joins, calls, pins, boosts.
 - **Message log** (optional): deleted messages stay on screen, marked, and edits keep the original. Local only.
+- **Messages that delete themselves**: **Delete After…** in your own message's menu (5 min, 1 h, 8 h, 24 h or 7 days), or **Delete after** in the send options for the next message. An hourglass with the time left shows on the message, and **Cancel Self-Destruct** is in the same menu. The app deletes it on time with the window open, minimized or in the tray; if it was closed at that moment, it deletes as soon as it's connected again. One that's already gone is dropped quietly (the debug log says so). The list is kept per account, on this computer only.
 
 ## Threads and forums
 

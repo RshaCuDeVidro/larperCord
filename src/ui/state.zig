@@ -12,7 +12,7 @@ pub const Settings = @import("settings_state.zig").Settings;
 /// pastas de "Adicionar à pasta…" (id = o servidor; ui/pastas.zig).
 /// `home`: o botão das mensagens diretas, no começo da barra de servidores.
 /// `attach`: o "+" da caixa de texto (arquivo ou enquete; `id` é a conversa).
-pub const MenuKind = enum { message, user, channel, guild, status, voice_move, thread_delete, guild_leave, plugin_choices, notif, block_confirm, group_leave, pet, tabs, folder, folder_pick, home, attach, category };
+pub const MenuKind = enum { message, user, channel, guild, status, voice_move, thread_delete, guild_leave, plugin_choices, notif, block_confirm, group_leave, pet, tabs, folder, folder_pick, home, attach, category, autodestruir };
 
 /// Os diálogos das configurações do servidor (ui/servidor_dialogos.zig).
 pub const ServidorDialogo = enum(u8) { criar_canal, criar_categoria, apagar_canal, apagar_cargo, criar_servidor };
@@ -309,6 +309,8 @@ pub const State = struct {
     saved: @import("../core/saved.zig").List = .{},
     /// Lembretes da conta (ui/lembretes.zig lê e grava o arquivo).
     lembretes: @import("../core/lembretes.zig").List = .{},
+    /// Mensagens nossas marcadas para se apagar (ui/autodestruir.zig lê e grava o arquivo).
+    autodestruir: @import("../core/autodestruir.zig").Lista = .{},
     /// Buffers reaproveitados a cada quadro pela lista de mensagens.
     offsets: std.ArrayList(f32) = .empty,
     groups: std.ArrayList(u8) = .empty,

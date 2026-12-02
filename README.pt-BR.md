@@ -101,6 +101,9 @@ O cliente oficial é um navegador inteiro disfarçado de app. No mesmo PC:
   citação e link); um **@** na barra da mensagem que menciona o autor; o visualizador de imagens passa pelas
   imagens da conversa e procura uma na web; e **Ver conteúdo** lista um .zip e baixa um arquivo dele sem o zip
   inteiro. Configurações → **Recursos** lista todos os recursos opcionais com o interruptor de cada um.
+- **Mensagens que se apagam sozinhas**: **Apagar depois de…** na sua mensagem (de 5 minutos a 7 dias), ou
+  nas opções de envio para a próxima. Uma ampulheta mostra o tempo que falta, e o app apaga na hora, mesmo da
+  bandeja, ou assim que conectar de novo se estava fechado. A lista fica no seu computador.
 - **Abas de canal**, paleta de comandos com busca aproximada (`Ctrl+K` / `Ctrl+Shift+P`: canais, DMs,
   servidores, temas, status, marcar como lido e as opções liga/desliga), atalhos de teclado e
   navegação estilo vim opcional (`j`/`k`, `gg`/`G`, `J`/`K` troca de canal, `/` busca).

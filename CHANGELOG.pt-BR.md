@@ -47,6 +47,8 @@
 - Ver dentro de um .zip sem baixar ele: **Ver conteúdo** num .zip da conversa baixa só o fim do arquivo (a lista do zip) e mostra as pastas e os arquivos com os tamanhos; **Baixar** num arquivo pergunta onde salvar e baixa só o pedaço dele, e descomprime (guardado ou deflate, conferido com o CRC do zip). Zip64, arquivo criptografado e outros métodos de compressão dizem isso em vez de tentar. Vai pelo mesmo caminho das imagens (só os domínios permitidos, o proxy das configurações, sem o cabeçalho de login). Configurações → Chat → Ver dentro de .zip desliga o botão.
 - Os temas ganham duas partes: `composer.counter` (a contagem de caracteres) e `composer.toolbar` (a barra de formatação, com `:hover` para o botão sob o mouse). O japonês acompanha os textos novos; os novos em russo ficam em inglês por enquanto.
 
+**Extras**
+- Mensagens que se apagam sozinhas: **Apagar depois de…** no menu da sua mensagem (5 min, 1 h, 8 h, 24 h ou 7 dias), ou **Apagar depois de** nas opções de envio da caixa, para a próxima mensagem. Uma ampulheta com o tempo que falta aparece na mensagem, e **Cancelar autodestruição** desfaz. O app apaga na hora pelo caminho de sempre, com o rate limit, com a janela aberta, minimizada ou na bandeja; se ele estava fechado nessa hora, apaga assim que conectar de novo. A que já sumiu, ou que não dá mais para apagar, sai calada, com uma linha no registro de depuração. A lista fica por conta, só neste computador. Configurações → Chat → Mensagens que se apagam.
 ## 0.7.0
 
 **Escrever temas**

@@ -60,6 +60,7 @@ const app_conjuntos = @import("app_conjuntos.zig");
 const app_lembretes = @import("app_lembretes.zig");
 const app_pastas = @import("app_pastas.zig");
 const app_dividir = @import("app_dividir.zig");
+const app_autodestruir = @import("app_autodestruir.zig");
 const dividir = @import("core/dividir.zig");
 const msg_cache = @import("net/msg_cache.zig");
 const busca_local = @import("net/busca_local.zig");
@@ -817,6 +818,7 @@ pub const App = struct {
         app.images.deinit();
         app.st.saved.deinit(app.gpa);
         app.st.lembretes.deinit(app.gpa);
+        app.st.autodestruir.deinit(app.gpa);
         app.st.conjuntos.deinit(app.gpa);
         app.store.deinit();
         send_limits.reset();
@@ -1094,6 +1096,7 @@ pub const App = struct {
         app.st.saved.clear(app.gpa);
         app.st.saved.owner = 0;
         app_lembretes.reset(app);
+        app_autodestruir.reset(app);
         app_pastas.reset();
         app_dividir.reset();
         app.st.split_status = null;
@@ -2009,6 +2012,8 @@ pub const App = struct {
         const copy = ca.dupe(u8, out_text) catch return ups.len > 0;
         app.cmd(.{ .send_message = .{ .channel = ch, .content = copy, .nonce = app.st.nonce, .reply_to = reply_to, .files = files, .opts = opts, .file_opts = file_opts, .strip_metadata = app.st.settings.strip_metadata } });
         send_limits.noteSent(&app.store, ch, now());
+        // "Apagar depois de" da caixa: espera o Discord dar o ID desta.
+        app_autodestruir.aguardar(app, ch, app.st.nonce, opts.autodestruir);
         return true;
     }
 
@@ -2072,6 +2077,7 @@ pub const App = struct {
         app.st.scrollOf(ch).stick_bottom = true;
         app.store.outbox.put(app.gpa, app.st.nonce, opts, &.{}) catch {};
         app.cmd(.{ .send_voice = .{ .channel = ch, .nonce = app.st.nonce, .path = path, .ms = ms, .wave = wave_copy, .reply_to = reply_to, .opts = opts } });
+        app_autodestruir.aguardar(app, ch, app.st.nonce, opts.autodestruir);
         send_limits.noteSent(&app.store, ch, now());
         // O caminho da bandeja era só deste envio: o pedido levou uma cópia.
         ca.free(up.path);
@@ -2860,6 +2866,7 @@ pub const App = struct {
                 if (st.popup == .saved) saved_ui.tab = if (app_lembretes.dueNow(app) > 0) .lembretes else .salvas;
             },
             .lembrete => |la| app_lembretes.handle(app, la),
+            .autodestruir => |ad| app_autodestruir.handle(app, ad),
             .fetch_mentions => if (app.store.mentions_state != .loading) {
                 app.store.mentions_state = .loading;
                 app.cmd(.fetch_mentions);
@@ -2990,6 +2997,7 @@ pub const App = struct {
             if (quiet) |ch| app.st.filtros.quiet(app.gpa, &app.store, ch);
             app.afterEvent(e);
             app_chamada.onEvent(app, e);
+            app_autodestruir.onEvent(app, e);
             if (e == .thread_open) app.openChannel(e.thread_open, false);
         }
         if (!was_ready and app.store.ready) {
@@ -3347,6 +3355,8 @@ pub const App = struct {
         saved_ui.load(&app.st.saved, app.gpa, app.store.me, !app.opts.qa and app.opts.shot == null);
         // E os lembretes (o que venceu com o app fechado avisa logo, atrasado).
         app_lembretes.load(app);
+        // E as que se apagam sozinhas (a que venceu com o app fechado sai agora, conectado).
+        app_autodestruir.load(app);
         app.plugins.setAccount(app.store.me);
         // O status escolhido já foi no IDENTIFY; falta a nossa própria linha, que veio online.
         if (app.st.settings.my_status != 0) if (app.store.users.getPtr(app.store.me)) |me| {
@@ -3406,6 +3416,7 @@ pub const App = struct {
         app.cache_opened = true;
         // Os lembretes já da abertura: o que venceu com o app fechado não espera o READY.
         app_lembretes.load(app);
+        app_autodestruir.load(app);
         app.firstView();
         return true;
     }
@@ -3674,7 +3685,7 @@ pub const App = struct {
             // (app_lembretes.zig).
             const pip_due = app_flutuante.proximo(app, t_wait);
             const sleep_due = @min(due, pip_due);
-            const clock_due = @min(anim.clock_wake_ms, app_lembretes.wakeAt());
+            const clock_due = @min(@min(anim.clock_wake_ms, app_lembretes.wakeAt()), app_autodestruir.wakeAt(app));
             const nap = anim.napFor(if (sleep_due == std.math.maxInt(i64)) null else sleep_due -| t_wait, if (clock_due == std.math.maxInt(i64)) null else clock_due -| t_wait);
             due = @min(due, clock_due);
             const wait = @min(due, pip_due) -| t_wait;
@@ -3934,6 +3945,8 @@ pub const App = struct {
             app.flushSubscribe();
             app_pastas.pump(app);
             app_dividir.pump(app);
+            // Venceu uma que se apaga sozinha: sai o DELETE (na bandeja também).
+            app_autodestruir.pump(app);
             app.applyMascot();
             app.loginAfterReady();
             if (running) app.syncTray();
@@ -4481,12 +4494,13 @@ pub const App = struct {
         app.flushSubscribe();
         app_pastas.pump(app);
         app_dividir.pump(app);
+        app_autodestruir.pump(app);
         app.applyMascot();
         app.loginAfterReady();
         app.images.now_ms = now_ms;
         if (app.images.pump()) wl.bg_dirty = true;
         if (gif_clips.pump(&app.images, &app.store)) wl.bg_dirty = true;
-        const due = @min(@min(@min(app.images.next_frame_ms, anim.next_wake_ms), @min(@min(app.sub_wait.due(), app_pastas.due()), app_dividir.due())), anim.clock_wake_ms);
+        const due = @min(@min(@min(app.images.next_frame_ms, anim.next_wake_ms), @min(@min(app.sub_wait.due(), app_pastas.due()), app_dividir.due())), @min(anim.clock_wake_ms, app_autodestruir.wakeAt(app)));
         if (wl.pending == 0 and !wl.bg_dirty and !wl.was_active and !app.login.visible() and now_ms < due and wl.shot == null) return true;
         wl.bg_dirty = false;
         anim.now_ms = now_ms;
