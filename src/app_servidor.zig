@@ -34,6 +34,12 @@ fn apply(app: *App, e: @import("core/event.zig").Event) void {
     app.store.apply(e, nowMs()) catch {};
 }
 
+fn copiaCargo(r: types.Role) !types.Role {
+    var n = r;
+    n.name = try ca.dupe(u8, r.name);
+    return n;
+}
+
 fn demo(app: *App, cmd: servidor.Cmd) !void {
     const s = &app.store;
     switch (cmd) {
@@ -102,6 +108,49 @@ fn demo(app: *App, cmd: servidor.Cmd) !void {
                 cs.info.overwrites = list;
             }
             s.rev +%= 1;
+        },
+        .criar_cargo => |x| {
+            // Como o Discord: o cargo novo entra logo acima do @everyone e os outros sobem.
+            var list: std.ArrayList(types.Role) = .empty;
+            var it = s.roles.valueIterator();
+            while (it.next()) |r| if (r.guild == x.guild and r.id != x.guild and r.position >= 1) {
+                var n = try copiaCargo(r.*);
+                n.position += 1;
+                try list.append(ca, n);
+            };
+            const base = s.roles.get(x.guild);
+            try list.append(ca, .{
+                .id = servidor.idDemo(x.req),
+                .guild = x.guild,
+                .name = try ca.dupe(u8, x.e.nome orelse "new role"),
+                .color = x.e.cor orelse 0,
+                .position = 1,
+                .permissions = x.e.permissoes orelse (if (base) |b| b.permissions else 0),
+                .mentionable = x.e.mencionavel orelse false,
+                .hoist = x.e.separado orelse false,
+            });
+            apply(app, .{ .roles = .{ .guild = x.guild, .roles = try list.toOwnedSlice(ca) } });
+        },
+        .editar_cargo => |x| if (s.roles.get(x.role)) |r| {
+            var n = r;
+            n.name = try ca.dupe(u8, x.e.nome orelse r.name);
+            if (x.e.cor) |v| n.color = v;
+            if (x.e.separado) |v| n.hoist = v;
+            if (x.e.mencionavel) |v| n.mentionable = v;
+            if (x.e.permissoes) |v| n.permissions = v;
+            const list = try ca.alloc(types.Role, 1);
+            list[0] = n;
+            apply(app, .{ .roles = .{ .guild = x.guild, .roles = list } });
+        },
+        .apagar_cargo => |x| apply(app, .{ .role_delete = x.role }),
+        .posicoes => |x| {
+            var list: std.ArrayList(types.Role) = .empty;
+            for (x.lista) |p| if (s.roles.get(p.id)) |r| {
+                var n = try copiaCargo(r);
+                n.position = p.pos;
+                try list.append(ca, n);
+            };
+            apply(app, .{ .roles = .{ .guild = x.guild, .roles = try list.toOwnedSlice(ca) } });
         },
         .canal => {},
     }

@@ -1085,6 +1085,7 @@ pub const Gateway = struct {
             const perms = std.fmt.parseInt(u64, j.str(j.get(rv, "permissions")) orelse "0", 10) catch 0;
             const managed = if (j.get(rv, "managed")) |mv| mv == .bool and mv.bool else false;
             const mentionable = if (j.get(rv, "mentionable")) |mv| mv == .bool and mv.bool else false;
+            const hoist = if (j.get(rv, "hoist")) |hv| hv == .bool and hv.bool else false;
             out.append(alloc, .{
                 .id = rid,
                 .guild = gid,
@@ -1094,6 +1095,7 @@ pub const Gateway = struct {
                 .permissions = perms,
                 .managed = managed,
                 .mentionable = mentionable,
+                .hoist = hoist,
             }) catch {};
         }
         g.emit(.{ .roles = .{ .guild = gid, .roles = out.toOwnedSlice(alloc) catch return } });

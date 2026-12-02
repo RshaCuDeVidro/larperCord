@@ -56,6 +56,7 @@
 8 accounts saved already; remove one to save this one
 @ OFF
 @ ON
+@everyone is everyone in the server: what it can do, everyone can.
 @mentions stay in the text, without pinging
 [a]
 [attachment]
@@ -82,6 +83,7 @@
 _files
 a '}' is missing
 a /* comment that isn't closed
+A bot or integration role: it can't be assigned by hand or deleted.
 A channel with new messages opens at them, like Discord. When off, it opens at the bottom.
 A colored strip with the server name above the channels.
 A copy goes without the GPS, the camera model and the rest hidden in the file (JPEG, PNG, WebP, MP4 and MOV). The file on your computer stays as it is.
@@ -152,6 +154,7 @@ Add to Favorites
 Add to Folder…
 Address
 Administrator
+Administrator grants every permission and bypasses channel overwrites.
 Advanced
 Advanced Permissions
 after
@@ -168,6 +171,7 @@ all marked as read ✓
 All Messages
 All your friends are already here.
 Allocated / free not returned
+Allow anyone to @mention this role
 Also records with the Inspector closed (click to record only while open)
 Also works while another window is focused, and that app still gets the key.
 Alt text
@@ -597,6 +601,7 @@ Create Invite
 Create Polls
 Create Private Threads
 Create Public Threads
+Create Role
 Create Thread
 Creating the link…
 Creating…
@@ -727,6 +732,7 @@ Discord's address couldn't be found (DNS): the network may be blocking Discord.
 Dismiss
 Dismiss message
 Display name
+Display role members separately from online members
 Dizzy
 DNS lookup
 Do a Trick
@@ -792,6 +798,7 @@ Edit Name, Description, Icon and Banner…
 Edit note
 Edit reminder
 Edit Reminder…
+Edit Role — {s}
 Edit Server
 Edit Server…
 Edit Thread
@@ -1321,6 +1328,7 @@ Media: the content isn't recorded (see the size and type in the headers).
 Member list
 MEMBER SINCE
 Members can only send one message per this interval, unless they can manage the channel or messages.
+Members without "Mention @everyone, @here, and All Roles" will still be able to ping this role.
 MEMBERS — {d}
 Membership Permissions
 Memory limits
@@ -1388,9 +1396,11 @@ Mouth
 Mouth height
 Mouth position
 Mouth size
+Move Down
 Move Members
 Move to {s}
 Move To…
+Move Up
 Moving background
 Moving wallpaper
 Must be a number.
@@ -1430,6 +1440,7 @@ New message sound
 NEW MESSAGES
 New Post
 New post in {s}
+new role
 New Voice Channel
 new-channel
 Newest
@@ -1903,7 +1914,10 @@ Right-click: who reacted
 ringing…
 Robot
 role
+Role color
 Role colors
+Role name
+role saved
 ROLES
 Roles
 Roll call
@@ -2349,6 +2363,7 @@ This is the start of the thread {s}
 This item can only be answered in the official Discord app.
 This key only works while the larperCord window is focused. To use it while another window is focused, pick another one, like a letter, F13 to F24 or a side mouse button.
 this list
+This role is at or above your highest role: you can only look.
 This search got too long.
 This server didn't show onboarding questions to this account.
 This server has no onboarding questions right now.
@@ -2523,6 +2538,7 @@ Use External Emoji
 Use External Sounds
 Use External Stickers
 use PNG, JPG, GIF or WEBP
+Use roles to group your server members and assign permissions. You can only change roles below your highest one.
 Use Soundboard
 Use the proxy for everything
 Use the Terminal

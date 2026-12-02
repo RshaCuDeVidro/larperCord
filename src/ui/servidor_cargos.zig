@@ -35,6 +35,13 @@ var ids_guild: Id = 0;
 pub fn limpar() void {
     ids.clearAndFree(ca);
     ids_guild = 0;
+    sel = 0;
+    form_de = 0;
+    save_req = 0;
+    criar_req = 0;
+    mover_req = 0;
+    falha = null;
+    novo = 0;
     ow_sel = 0;
     ow_de = .{ 0, 0 };
     ow_req = 0;
@@ -65,11 +72,82 @@ fn corDe(ctx: *d.Ctx, r: types.Role) d.Rgba {
 
 // --- O formulário de um cargo ---------------------------------------------------------------
 
+const Form = struct {
+    nome: [101]u8 = @splat(0),
+    cor: u32 = 0,
+    separado: bool = false,
+    mencionavel: bool = false,
+    perms: u64 = 0,
+};
+var sel: Id = 0;
+var base: Form = .{};
+var edit: Form = .{};
+var form_de: Id = 0;
+var cor_buf: [10]u8 = @splat(0);
+var save_req: u32 = 0;
+var criar_req: u32 = 0;
+var mover_req: u32 = 0;
+var falha: ?ui.Falha = null;
+/// O cargo que acabou de nascer: fica selecionado quando chegar.
+var novo: Id = 0;
+
+fn formDe(r: types.Role) Form {
+    var f: Form = .{ .cor = r.color, .separado = r.hoist, .mencionavel = r.mentionable, .perms = r.permissions };
+    const head = d.utf8Prefix(r.name, f.nome.len - 1);
+    @memcpy(f.nome[0..head.len], head);
+    return f;
+}
+
+fn nomeTxt(f: *const Form) []const u8 {
+    return std.mem.trim(u8, std.mem.sliceTo(&f.nome, 0), " \t\r\n");
+}
+
+fn sujo() bool {
+    return !std.mem.eql(u8, nomeTxt(&edit), nomeTxt(&base)) or edit.cor != base.cor or edit.separado != base.separado or edit.mencionavel != base.mencionavel or edit.perms != base.perms;
+}
+
+fn carregar(r: types.Role) void {
+    base = formDe(r);
+    edit = base;
+    form_de = r.id;
+    falha = null;
+    corTexto();
+}
+
+fn corTexto() void {
+    @memset(&cor_buf, 0);
+    if (edit.cor != 0) _ = std.fmt.bufPrint(&cor_buf, "#{x:0>6}", .{edit.cor}) catch {};
+}
+
 /// Resposta de um pedido daqui (true = era nosso).
 pub fn feito(st: *State, store: *Store, f: sv.Feito, now_ms: i64) bool {
-    _ = .{ st, now_ms };
     _ = store;
     if (f.req == 0) return false;
+    if (f.req == save_req) {
+        save_req = 0;
+        if (f.ok) {
+            base = edit;
+            st.showToast(now_ms, false, "cargo salvo", "role saved", .{});
+        } else falha = .{ .status = f.status, .code = f.code };
+        return true;
+    }
+    if (f.req == criar_req) {
+        criar_req = 0;
+        if (f.ok) novo = f.id else falha = .{ .status = f.status, .code = f.code };
+        if (!f.ok) {
+            const e = sv.erro(f.status, f.code);
+            st.showToast(now_ms, true, "{s}", "{s}", .{i18n.tr(e.pt, e.en)});
+        }
+        return true;
+    }
+    if (f.req == mover_req) {
+        mover_req = 0;
+        if (!f.ok) {
+            const e = sv.erro(f.status, f.code);
+            st.showToast(now_ms, true, "{s}", "{s}", .{i18n.tr(e.pt, e.en)});
+        }
+        return true;
+    }
     if (f.req == ow_req) {
         ow_req = 0;
         if (f.ok) {
@@ -81,6 +159,209 @@ pub fn feito(st: *State, store: *Store, f: sv.Feito, now_ms: i64) bool {
         return true;
     }
     return false;
+}
+
+// --- Página dos cargos --------------------------------------------------------------------------
+
+pub fn pagina(ctx: *d.Ctx, dl: *c.ImDrawList, area: d.Rect) void {
+    const store = ctx.store;
+    const eu = ui.euEm(store, ui.guild);
+    const fam = ctx.ui;
+    _ = d.textClipped(dl, fam.get(.bold), 20, area.x, area.y, ctx.col(.text), i18n.tr("Cargos", "Roles"), area.w);
+    const nota = i18n.tr("Cargos agrupam as pessoas do servidor e dão permissões a elas. Só dá para mexer nos cargos abaixo do seu mais alto.", "Use roles to group your server members and assign permissions. You can only change roles below your highest one.");
+    const nh = inbox.wrapText(dl, fam.get(.regular), 13.5, area.x, area.y + 36, area.w, nota, 3, ctx.col(.faint));
+    const top = area.y + 44 + nh;
+    const list_w = @min(220, area.w * 0.38);
+    const ids_ = lista(store);
+    if (novo != 0) if (store.roles.get(novo) != null) {
+        sel = novo;
+        novo = 0;
+    };
+    if (sel == 0 or store.roles.get(sel) == null) sel = if (ids_.len > 0) ids_[0] else 0;
+
+    // Criar e a lista.
+    const criar = i18n.tr("Criar cargo", "Create Role");
+    const cr: d.Rect = .{ .x = area.x, .y = top, .w = list_w, .h = 34 };
+    if (ui.botaoEm(ctx, dl, 0x5d01, cr, if (criar_req != 0) i18n.tr("Criando…", "Creating…") else criar, .primario, criar_req == 0 and ids_.len < sv.max_cargos)) {
+        criar_req = ui.novoReq();
+        falha = null;
+        ctx.act(.{ .servidor = .{ .criar_cargo = .{ .req = criar_req, .guild = ui.guild, .e = .{ .nome = ca.dupe(u8, i18n.tr("novo cargo", "new role")) catch null } } } });
+    }
+    const lr: d.Rect = .{ .x = area.x - 6, .y = cr.bottom() + 10, .w = list_w + 12, .h = area.bottom() - cr.bottom() - 20 };
+    const ldl = d.beginRegion(ctx, "##sv-cargos-lista", lr, 0);
+    ctx.dl = ldl;
+    const o = c.ImGui_GetCursorScreenPos();
+    var y = o.y;
+    for (ids_, 0..) |rid, i| {
+        const row: d.Rect = .{ .x = lr.x + 6, .y = y, .w = list_w, .h = 32 };
+        y += 34;
+        if (row.bottom() < lr.y or row.y > lr.bottom()) continue;
+        const r = store.roles.get(rid) orelse continue;
+        const hb = d.hit(ctx, 0x5d10 + i, row);
+        qa.mark(row, "sv-cargo:{d}", .{rid});
+        if (hb.clicked and rid != sel) {
+            sel = rid;
+            dropdown.close();
+        }
+        if (rid == sel) d.rect(ldl, row, ctx.col(.selected), ctx.th.radius) else if (hb.hovered) d.rect(ldl, row, ctx.col(.hover), ctx.th.radius);
+        d.circle(ldl, row.x + 14, row.y + row.h / 2, 5, corDe(ctx, r));
+        const editavel = sv.podeEditarCargo(eu, r.position, r.id);
+        const nw = row.w - 36 - (if (editavel) @as(f32, 0) else 18);
+        _ = d.textClipped(ldl, fam.get(.medium), 14, row.x + 28, d.centerY(row, 14), if (rid == sel) ctx.col(.text) else ctx.col(.muted), r.name, nw);
+        if (!editavel) icons.lock(ldl, row.right() - 14, row.y + row.h / 2 - 2, ctx.col(.faint).u());
+    }
+    d.endRegion(ctx, y + 4, lr.x);
+    ctx.dl = dl;
+
+    // O editor do cargo escolhido.
+    const r = store.roles.get(sel) orelse return;
+    if (form_de != sel) carregar(r) else if (!sujo() and save_req == 0) {
+        // Mudou por fora (o gateway confirmou, ou outra pessoa mexeu): mostra o novo.
+        const agora = formDe(r);
+        if (!std.meta.eql(agora, base)) carregar(r);
+    }
+    const editavel = sv.podeEditarCargo(eu, r.position, r.id);
+    const ex = area.x + list_w + 20;
+    const ew = area.right() - ex;
+    const dirty = sujo();
+    const barra_h: f32 = if (dirty or save_req != 0) 64 else 0;
+    const er: d.Rect = .{ .x = ex - 6, .y = top, .w = ew + 12, .h = area.bottom() - top - barra_h };
+    const edl = d.beginRegion(ctx, "##sv-cargo", er, 0);
+    ctx.dl = edl;
+    const eo = c.ImGui_GetCursorScreenPos();
+    var p: ui.Pg = .{ .ctx = ctx, .dl = edl, .x = ex, .y = eo.y, .w = ew - 6, .top = er.y, .bottom = er.bottom() };
+    editor(&p, eu, r, editavel);
+    d.endRegion(ctx, p.y + 40, er.x);
+    ctx.dl = dl;
+
+    if (barra_h == 0) return;
+    const br: d.Rect = .{ .x = ex - 6, .y = area.bottom() - barra_h + 6, .w = ew + 6, .h = 52 };
+    const nome_ok = r.id == r.guild or (nomeTxt(&edit).len > 0 and sv.caracteres(nomeTxt(&edit)) <= sv.max_nome_cargo);
+    switch (ui.barraSalvar(ctx, dl, br, save_req != 0, falha, nome_ok and sv.mudancaPermitida(eu, base.perms, edit.perms))) {
+        .nada => {},
+        .desfazer => {
+            edit = base;
+            falha = null;
+            corTexto();
+        },
+        .salvar => salvar(ctx, r),
+    }
+}
+
+fn salvar(ctx: *d.Ctx, r: types.Role) void {
+    var e: sv.CargoEdicao = .{};
+    if (!std.mem.eql(u8, nomeTxt(&edit), nomeTxt(&base)) and r.id != r.guild) e.nome = ca.dupe(u8, nomeTxt(&edit)) catch null;
+    if (edit.cor != base.cor) e.cor = edit.cor;
+    if (edit.separado != base.separado) e.separado = edit.separado;
+    if (edit.mencionavel != base.mencionavel) e.mencionavel = edit.mencionavel;
+    if (edit.perms != base.perms) e.permissoes = edit.perms;
+    if (e.vazia()) return;
+    falha = null;
+    save_req = ui.novoReq();
+    ctx.act(.{ .servidor = .{ .editar_cargo = .{ .req = save_req, .guild = ui.guild, .role = r.id, .e = e } } });
+}
+
+/// Move o cargo um degrau (para cima: -1).
+fn mover(ctx: *d.Ctx, eu: sv.Eu, rid: Id, passo: i32) void {
+    var pos: [sv.max_cargos + 8]sv.Pos = undefined;
+    var n: usize = 0;
+    var de: usize = 0;
+    var livre: usize = 0;
+    for (lista(ctx.store)) |id| {
+        if (id == ui.guild or n == pos.len) continue;
+        const r = ctx.store.roles.get(id) orelse continue;
+        if (id == rid) de = n;
+        if (!eu.dono and !sv.podeEditarCargo(eu, r.position, r.id)) livre = n + 1;
+        pos[n] = .{ .id = id, .pos = r.position };
+        n += 1;
+    }
+    const para_i = @as(i64, @intCast(de)) + passo;
+    if (para_i < 0 or para_i >= n) return;
+    var out: [sv.max_cargos + 8]sv.Pos = undefined;
+    const mudou = sv.reordenar(pos[0..n], de, @intCast(para_i), livre, &out) orelse return;
+    if (mudou.len == 0) return;
+    const owned = ca.dupe(sv.Pos, mudou) catch return;
+    mover_req = ui.novoReq();
+    ctx.act(.{ .servidor = .{ .posicoes = .{ .req = mover_req, .guild = ui.guild, .lista = owned } } });
+}
+
+fn editor(p: *ui.Pg, eu: sv.Eu, r: types.Role, editavel: bool) void {
+    const ctx = p.ctx;
+    const everyone = r.id == r.guild;
+    var tb: [160]u8 = undefined;
+    _ = d.textClipped(p.dl, p.font(.bold), 16, p.x, p.y, ctx.col(.text), i18n.fmt(&tb, "Editar cargo — {s}", "Edit Role — {s}", .{d.utf8Prefix(r.name, 60)}), p.w);
+    p.y += 30;
+    if (!editavel) p.nota(i18n.tr("Este cargo está no mesmo nível ou acima do seu mais alto: só dá para ver.", "This role is at or above your highest role: you can only look."));
+    if (r.managed) p.nota(i18n.tr("Cargo de um bot ou integração: ninguém dá nem tira à mão, e não dá para excluir.", "A bot or integration role: it can't be assigned by hand or deleted."));
+
+    // Ordem: subir e descer um degrau.
+    if (!everyone and editavel and mover_req == 0) {
+        if (p.botao(i18n.tr("Subir", "Move Up"), .suave, true)) mover(ctx, eu, r.id, -1);
+        p.lado();
+        if (p.botao(i18n.tr("Descer", "Move Down"), .suave, true)) mover(ctx, eu, r.id, 1);
+    }
+
+    if (!everyone) {
+        _ = p.campo(i18n.tr("Nome do cargo", "Role name"), "##sv-cargo-nome", i18n.trZ("Nome", "Name").ptr, &edit.nome, editavel);
+        p.cabecalho(i18n.tr("Cor do cargo", "Role color"));
+        cores(p, editavel);
+        _ = p.interruptor(i18n.tr("Mostrar separado na lista de membros", "Display role members separately from online members"), "", &edit.separado, editavel);
+        _ = p.interruptor(i18n.tr("Qualquer um pode @mencionar este cargo", "Allow anyone to @mention this role"), i18n.tr("Quem não pode \"Mencionar @everyone, @here e todos os cargos\" também vai poder chamar este cargo.", "Members without \"Mention @everyone, @here, and All Roles\" will still be able to ping this role."), &edit.mencionavel, editavel);
+        p.divisoria();
+    } else p.nota(i18n.tr("O @everyone é todo mundo do servidor: o que ele pode vale para todos.", "@everyone is everyone in the server: what it can do, everyone can."));
+
+    p.titulo(i18n.tr("Permissões", "Permissions"));
+    if (edit.perms & bit.administrator != 0) p.nota(i18n.tr("Administrador tem todas as permissões e passa por cima das exceções dos canais.", "Administrator grants every permission and bypasses channel overwrites."));
+    for (sv.grupos) |g| {
+        p.cabecalho(i18n.tr(g.pt, g.en));
+        for (g.itens) |it| {
+            var on = edit.perms & it.valor != 0;
+            const pode = editavel and sv.podeMudarBit(eu, it.valor);
+            if (p.interruptor(i18n.tr(it.pt, it.en), "", &on, pode)) {
+                if (on) edit.perms |= it.valor else edit.perms &= ~it.valor;
+            }
+        }
+        p.y += 8;
+    }
+    if (!everyone and sv.podeApagarCargo(eu, r)) {
+        p.divisoria();
+        if (p.botao(i18n.tr("Excluir cargo", "Delete Role"), .perigo, true)) dialogos.abrir(ctx, .apagar_cargo, r.id);
+    }
+}
+
+/// As cores prontas, "sem cor" e o código (#RRGGBB).
+fn cores(p: *ui.Pg, on: bool) void {
+    const ctx = p.ctx;
+    const s: f32 = 28;
+    const por_linha: usize = @max(1, @as(usize, @intFromFloat(@floor((p.w + 6) / (s + 6)))));
+    for (0..sv.cores.len + 1) |i| {
+        const col = i % por_linha;
+        if (i > 0 and col == 0) p.y += s + 6;
+        const r: d.Rect = .{ .x = p.x + @as(f32, @floatFromInt(col)) * (s + 6), .y = p.y, .w = s, .h = s };
+        const v: u32 = if (i == 0) 0 else sv.cores[i - 1];
+        const hb = d.hit(ctx, 0x5e00 + i, r);
+        qa.mark(r, "sv-cor:{d}", .{i});
+        if (hb.clicked and on) {
+            edit.cor = v;
+            corTexto();
+        }
+        const fade: f32 = if (on) 1 else 0.45;
+        if (i == 0) {
+            d.rect(p.dl, r, ctx.col(.rail).alpha(fade), 6);
+            d.line(p.dl, r.x + 7, r.bottom() - 7, r.right() - 7, r.y + 7, ctx.col(.danger).alpha(fade), 2);
+            d.tip(ctx, r, i18n.tr("Sem cor", "No color"), hb.hovered);
+        } else d.rect(p.dl, r, d.Rgba.hex(v).alpha(fade), 6);
+        if (edit.cor == v) d.border(p.dl, r.inset(-3, -3), ctx.col(.text), 8, 2);
+    }
+    p.y += s + 12;
+    const ir: d.Rect = .{ .x = p.x, .y = p.y, .w = 140, .h = 34 };
+    qa.mark(ir, "sv-cor-hex", .{});
+    if (!on) c.ImGui_BeginDisabled(true);
+    _ = forum.textInput(ctx, p.dl, ir, "##sv-cor-hex", "#RRGGBB", &cor_buf, 0);
+    if (!on) c.ImGui_EndDisabled();
+    if (sv.corDeTexto(std.mem.sliceTo(&cor_buf, 0))) |v| edit.cor = v;
+    d.rect(p.dl, .{ .x = ir.right() + 12, .y = ir.y + 3, .w = 28, .h = 28 }, if (edit.cor != 0) d.Rgba.hex(edit.cor) else ctx.col(.muted), 6);
+    p.y += 50;
 }
 
 // --- Permissões de um canal ---------------------------------------------------------------------

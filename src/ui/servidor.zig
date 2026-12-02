@@ -92,6 +92,7 @@ pub fn pode(store: *const Store, a: Aba) bool {
     const e = euEm(store, guild);
     return switch (a) {
         .visao => e.tem(bit.manage_guild),
+        .cargos => e.tem(bit.manage_roles),
         .banimentos => e.tem(bit.ban_members),
         else => false,
     };
@@ -99,6 +100,7 @@ pub fn pode(store: *const Store, a: Aba) bool {
 
 const abas_servidor = [_]Aba{
     .visao,
+    .cargos,
     .banimentos,
 };
 const abas_canal = [_]Aba{ .canal_visao, .canal_permissoes, .canal_apagar };
@@ -574,7 +576,7 @@ pub fn draw(ctx: *d.Ctx) void {
     const cw = @min(740, content.w - 120);
     const area: d.Rect = .{ .x = content.x + 40, .y = content.y + 60 + (1 - k) * 8, .w = @max(cw, 200), .h = content.h - 60 };
     switch (aba) {
-        .cargos => {},
+        .cargos => cargos.pagina(ctx, dl, area),
         .canal_permissoes => cargos.paginaCanal(ctx, dl, area),
         .visao => rolante(ctx, dl, content, area, visaoGeral),
         .canal_visao => canalPagina(ctx, dl, content, area),

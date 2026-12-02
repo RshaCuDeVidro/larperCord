@@ -192,7 +192,10 @@ fn apagar(ctx: *d.Ctx, kind: Tipo, id: Id) void {
             falha = null;
             req = ui.novoReq();
             req_tipo = kind;
-            ctx.act(.{ .servidor = .{ .apagar_canal = .{ .req = req, .channel = id } } });
+            if (cargo)
+                ctx.act(.{ .servidor = .{ .apagar_cargo = .{ .req = req, .guild = gid, .role = id } } })
+            else
+                ctx.act(.{ .servidor = .{ .apagar_canal = .{ .req = req, .channel = id } } });
         },
         2 => popup.close(ctx),
         else => {},

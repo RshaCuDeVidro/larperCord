@@ -83,6 +83,13 @@ pub fn execute(g: anytype, cmd: servidor.Cmd) void {
                 .apagar_canal => |x| anota(guildDe(x.channel), 12, x.channel, ""),
                 .permissao => |x| anota(guildDe(x.channel), 14, x.channel, ""),
                 .tirar_permissao => |x| anota(guildDe(x.channel), 15, x.channel, ""),
+                .criar_cargo => |x| {
+                    id = servidor.idDemo(x.req);
+                    anota(x.guild, 30, id, x.e.nome orelse "new role");
+                },
+                .editar_cargo => |x| anota(x.guild, 31, x.role, x.e.nome orelse ""),
+                .apagar_cargo => |x| anota(x.guild, 32, x.role, ""),
+                .posicoes => |x| anota(x.guild, 31, if (x.lista.len > 0) x.lista[0].id else 0, ""),
                 else => {},
             }
             emit(g, .{ .feito = .{ .req = cmd.reqDe(), .ok = true, .status = if (p.corpo != null) 200 else 204, .id = id } });

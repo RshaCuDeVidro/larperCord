@@ -187,6 +187,20 @@ pub fn ordemCargos(_: void, a: types.Role, b: types.Role) bool {
     return acima(a.position, a.id, b.position, b.id);
 }
 
+/// Editar um cargo (nome, cor, permissões, ordem): precisa de "Gerenciar cargos" e
+/// de um cargo estritamente acima dele. O dono mexe em todos. Vale para o
+/// administrador também: o Discord recusa mexer num cargo do mesmo nível ou acima.
+pub fn podeEditarCargo(eu: Eu, pos: i32, id: Id) bool {
+    if (eu.dono) return true;
+    if (!eu.tem(bit.manage_roles)) return false;
+    return acima(eu.topo_pos, eu.topo_id, pos, id);
+}
+
+/// Apagar: o mesmo, menos o @everyone (ID do servidor) e cargo de bot/integração.
+pub fn podeApagarCargo(eu: Eu, r: types.Role) bool {
+    return r.id != r.guild and !r.managed and podeEditarCargo(eu, r.position, r.id);
+}
+
 /// Dar ou tirar um bit (num cargo ou numa exceção de canal): só o que a gente tem.
 /// O dono e o administrador têm tudo.
 pub fn podeMudarBit(eu: Eu, b: u64) bool {
@@ -197,6 +211,38 @@ pub fn podeMudarBit(eu: Eu, b: u64) bool {
 pub fn mudancaPermitida(eu: Eu, antes: u64, depois: u64) bool {
     if (eu.dono or eu.perms & bit.administrator != 0) return true;
     return (antes ^ depois) & ~eu.perms == 0;
+}
+
+/// Uma posição na lista de cargos (de cima para baixo, sem o @everyone).
+pub const Pos = struct { id: Id, pos: i32 };
+
+/// Move o cargo do índice `de` para `para` na lista (de cima para baixo, sem o
+/// @everyone) e escreve em `out` só as posições que mudam, o corpo do PATCH
+/// /guilds/{id}/roles. `livre`: o índice do primeiro cargo que dá para mexer (os de
+/// cima são o nosso e os acima dele). null = o movimento mexeria num cargo travado.
+/// As posições do pedaço livre são as que ele já tinha; repetidas (o Discord deixa
+/// acontecer), o pedaço é renumerado de 1 para cima, se couber embaixo do travado.
+pub fn reordenar(lista: []const Pos, de: usize, para: usize, livre: usize, out: []Pos) ?[]Pos {
+    const n = lista.len;
+    if (de >= n or para >= n or de < livre or para < livre or de == para) return null;
+    const janela = lista[livre..];
+    var distintas = true;
+    for (janela[1..], 0..) |p, i| {
+        if (p.pos >= janela[i].pos) distintas = false;
+    }
+    if (!distintas and livre > 0 and lista[livre - 1].pos <= @as(i32, @intCast(janela.len))) return null;
+    var k: usize = 0;
+    for (janela, 0..) |_, j| {
+        // Quem fica no lugar j da janela depois de mover.
+        const idx = livre + j;
+        const src = if (idx == para) de else if (de < para and idx >= de and idx < para) idx + 1 else if (de > para and idx > para and idx <= de) idx - 1 else idx;
+        const nova: i32 = if (distintas) janela[j].pos else @intCast(janela.len - j);
+        if (lista[src].pos == nova) continue;
+        if (k == out.len) return null;
+        out[k] = .{ .id = lista[src].id, .pos = nova };
+        k += 1;
+    }
+    return out[0..k];
 }
 
 // --- Exceções de canal -------------------------------------------------------------
@@ -368,6 +414,86 @@ pub const CanalInfo = struct {
     limite: u16 = 0,
 };
 
+// --- Cargos ----------------------------------------------------------------------------
+
+pub const max_nome_cargo = 100;
+pub const max_cargos = 250;
+
+/// O que muda num cargo (null = fica). O nome alocado com o c_allocator.
+pub const CargoEdicao = struct {
+    nome: ?[]const u8 = null,
+    cor: ?u32 = null,
+    separado: ?bool = null,
+    mencionavel: ?bool = null,
+    permissoes: ?u64 = null,
+
+    pub fn vazia(e: CargoEdicao) bool {
+        return e.nome == null and e.cor == null and e.separado == null and e.mencionavel == null and e.permissoes == null;
+    }
+
+    pub fn deinit(e: CargoEdicao, gpa: std.mem.Allocator) void {
+        if (e.nome) |t| gpa.free(t);
+    }
+};
+
+/// Corpo do POST (cargo novo) e do PATCH /guilds/{id}/roles/{cargo}: só o que veio.
+/// As permissões vão como texto (64 bits não cabem num número do JavaScript).
+pub fn corpoCargo(gpa: std.mem.Allocator, e: CargoEdicao) ![]u8 {
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(gpa);
+    try out.append(gpa, '{');
+    var first = true;
+    if (e.nome) |v| {
+        try out.appendSlice(gpa, "\"name\":");
+        try conta.writeString(&out, gpa, ateCaracteres(std.mem.trim(u8, v, " \t\r\n"), max_nome_cargo));
+        first = false;
+    }
+    if (e.cor) |v| {
+        try out.print(gpa, "{s}\"color\":{d}", .{ if (first) "" else ",", v & 0xffffff });
+        first = false;
+    }
+    if (e.separado) |v| {
+        try out.print(gpa, "{s}\"hoist\":{}", .{ if (first) "" else ",", v });
+        first = false;
+    }
+    if (e.mencionavel) |v| {
+        try out.print(gpa, "{s}\"mentionable\":{}", .{ if (first) "" else ",", v });
+        first = false;
+    }
+    if (e.permissoes) |v| try out.print(gpa, "{s}\"permissions\":\"{d}\"", .{ if (first) "" else ",", v });
+    try out.append(gpa, '}');
+    return out.toOwnedSlice(gpa);
+}
+
+/// Corpo do PATCH /guilds/{id}/roles (a ordem): [{"id":"…","position":N},…].
+pub fn corpoPosicoes(gpa: std.mem.Allocator, lista: []const Pos) ![]u8 {
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(gpa);
+    try out.append(gpa, '[');
+    for (lista, 0..) |p, i| try out.print(gpa, "{s}{{\"id\":\"{d}\",\"position\":{d}}}", .{ if (i > 0) "," else "", p.id, p.pos });
+    try out.append(gpa, ']');
+    return out.toOwnedSlice(gpa);
+}
+
+/// As cores prontas do editor de cargos (as do Discord).
+pub const cores = [_]u32{ 0x1abc9c, 0x2ecc71, 0x3498db, 0x9b59b6, 0xe91e63, 0xf1c40f, 0xe67e22, 0xe74c3c, 0x95a5a6, 0x607d8b, 0x11806a, 0x1f8b4c, 0x206694, 0x71368a, 0xad1457, 0xc27c0e, 0xa84300, 0x992d22, 0x979c9f, 0x546e7a };
+
+/// "#RRGGBB" ou "RRGGBB" (ou "#RGB") -> cor; null = não é uma cor.
+pub fn corDeTexto(s_in: []const u8) ?u32 {
+    var s = std.mem.trim(u8, s_in, " \t");
+    if (s.len > 0 and s[0] == '#') s = s[1..];
+    if (s.len == 3) {
+        var v: u32 = 0;
+        for (s) |ch| {
+            const x = std.fmt.charToDigit(ch, 16) catch return null;
+            v = (v << 8) | (@as(u32, x) * 17);
+        }
+        return v;
+    }
+    if (s.len != 6) return null;
+    return std.fmt.parseInt(u32, s, 16) catch null;
+}
+
 // --- Entre a interface e a rede ----------------------------------------------------------------
 
 /// Pedidos (interface -> rede). Textos e caminhos alocados com o c_allocator; a rede
@@ -380,6 +506,10 @@ pub const Cmd = union(enum) {
     apagar_canal: struct { req: u32, channel: Id },
     permissao: struct { req: u32, channel: Id, alvo: Id, membro: bool, allow: u64, deny: u64 },
     tirar_permissao: struct { req: u32, channel: Id, alvo: Id },
+    criar_cargo: struct { req: u32, guild: Id, e: CargoEdicao },
+    editar_cargo: struct { req: u32, guild: Id, role: Id, e: CargoEdicao },
+    apagar_cargo: struct { req: u32, guild: Id, role: Id },
+    posicoes: struct { req: u32, guild: Id, lista: []const Pos },
 
     pub fn reqDe(c: Cmd) u32 {
         return switch (c) {
@@ -392,6 +522,9 @@ pub fn freeCmd(gpa: std.mem.Allocator, cmd: Cmd) void {
     switch (cmd) {
         .criar_canal => |x| gpa.free(x.nome),
         .editar_canal => |x| x.e.deinit(gpa),
+        .criar_cargo => |x| x.e.deinit(gpa),
+        .editar_cargo => |x| x.e.deinit(gpa),
+        .posicoes => |x| gpa.free(x.lista),
         else => {},
     }
 }
@@ -439,6 +572,10 @@ pub fn pedido(gpa: std.mem.Allocator, cmd: Cmd) !?Pedido {
             break :blk .{ .metodo = "PUT", .caminho = try P(gpa, "/channels/{d}/permissions/{d}", .{ x.channel, x.alvo }), .corpo = try gpa.dupe(u8, try corpoPermissao(&b, x.membro, x.allow, x.deny)) };
         },
         .tirar_permissao => |x| .{ .metodo = "DELETE", .caminho = try P(gpa, "/channels/{d}/permissions/{d}", .{ x.channel, x.alvo }) },
+        .criar_cargo => |x| .{ .metodo = "POST", .caminho = try P(gpa, "/guilds/{d}/roles", .{x.guild}), .corpo = try corpoCargo(gpa, x.e) },
+        .editar_cargo => |x| .{ .metodo = "PATCH", .caminho = try P(gpa, "/guilds/{d}/roles/{d}", .{ x.guild, x.role }), .corpo = try corpoCargo(gpa, x.e) },
+        .apagar_cargo => |x| .{ .metodo = "DELETE", .caminho = try P(gpa, "/guilds/{d}/roles/{d}", .{ x.guild, x.role }) },
+        .posicoes => |x| .{ .metodo = "PATCH", .caminho = try P(gpa, "/guilds/{d}/roles", .{x.guild}), .corpo = try corpoPosicoes(gpa, x.lista) },
         .canal => null,
     };
 }
@@ -482,6 +619,32 @@ pub fn erro(status: u16, code: u32) struct { pt: []const u8, en: []const u8 } {
 
 const testing = std.testing;
 
+test "servidor: hierarquia dos cargos" {
+    const mod_role: Eu = .{ .perms = bit.manage_roles | bit.kick_members, .topo_pos = 5, .topo_id = 50 };
+    // Abaixo: pode; mesmo nível ou acima: não.
+    try testing.expect(podeEditarCargo(mod_role, 4, 40));
+    try testing.expect(!podeEditarCargo(mod_role, 5, 50));
+    try testing.expect(!podeEditarCargo(mod_role, 7, 70));
+    // Empate de posição: o de ID menor fica acima.
+    try testing.expect(podeEditarCargo(mod_role, 5, 51));
+    try testing.expect(!podeEditarCargo(mod_role, 5, 49));
+    // Sem "Gerenciar cargos", nada.
+    var sem = mod_role;
+    sem.perms = bit.kick_members;
+    try testing.expect(!podeEditarCargo(sem, 1, 10));
+    // Administrador tem a permissão, mas a hierarquia vale para ele também.
+    const adm: Eu = .{ .perms = bit.administrator, .topo_pos = 3, .topo_id = 30 };
+    try testing.expect(podeEditarCargo(adm, 2, 20));
+    try testing.expect(!podeEditarCargo(adm, 3, 30));
+    // O dono mexe em tudo.
+    const dono: Eu = .{ .dono = true };
+    try testing.expect(podeEditarCargo(dono, 100, 1));
+    // Apagar: nunca o @everyone nem cargo de integração.
+    try testing.expect(!podeApagarCargo(dono, .{ .id = 9, .guild = 9, .name = "@everyone" }));
+    try testing.expect(!podeApagarCargo(dono, .{ .id = 10, .guild = 9, .name = "bot", .managed = true, .position = 1 }));
+    try testing.expect(podeApagarCargo(mod_role, .{ .id = 40, .guild = 9, .name = "x", .position = 4 }));
+}
+
 test "servidor: só dá ou tira o que tem" {
     const eu: Eu = .{ .perms = bit.manage_roles | bit.send_messages | bit.view_channel, .topo_pos = 5 };
     try testing.expect(podeMudarBit(eu, bit.send_messages));
@@ -497,6 +660,42 @@ test "servidor: só dá ou tira o que tem" {
     try testing.expect(mudancaPermitida(adm, 0, std.math.maxInt(u64)));
     try testing.expect(podeMudarBit(adm, bit.ban_members));
     try testing.expect(podeMudarBit(.{ .dono = true }, bit.administrator));
+}
+
+test "servidor: reordenar cargos" {
+    // De cima para baixo: 5 (o nosso, travado), 4, 3, 2, 1.
+    const lista = [_]Pos{ .{ .id = 50, .pos = 5 }, .{ .id = 40, .pos = 4 }, .{ .id = 30, .pos = 3 }, .{ .id = 20, .pos = 2 }, .{ .id = 10, .pos = 1 } };
+    var out: [8]Pos = undefined;
+    // O de baixo vai para o topo do pedaço livre: 10 fica em 4, os outros descem um.
+    const m = reordenar(&lista, 4, 1, 1, &out).?;
+    try testing.expectEqual(@as(usize, 4), m.len);
+    try testing.expectEqual(Pos{ .id = 10, .pos = 4 }, m[0]);
+    try testing.expectEqual(Pos{ .id = 40, .pos = 3 }, m[1]);
+    try testing.expectEqual(Pos{ .id = 30, .pos = 2 }, m[2]);
+    try testing.expectEqual(Pos{ .id = 20, .pos = 1 }, m[3]);
+    // Um degrau para baixo: só os dois trocam.
+    const m2 = reordenar(&lista, 2, 3, 1, &out).?;
+    try testing.expectEqual(@as(usize, 2), m2.len);
+    try testing.expectEqual(Pos{ .id = 20, .pos = 3 }, m2[0]);
+    try testing.expectEqual(Pos{ .id = 30, .pos = 2 }, m2[1]);
+    // Nada acima do nosso cargo: nem sair de lá nem ir para lá.
+    try testing.expect(reordenar(&lista, 0, 2, 1, &out) == null);
+    try testing.expect(reordenar(&lista, 3, 0, 1, &out) == null);
+    try testing.expect(reordenar(&lista, 2, 2, 1, &out) == null);
+    // Posições repetidas: o pedaço livre é renumerado de 1 para cima.
+    const rep = [_]Pos{ .{ .id = 50, .pos = 9 }, .{ .id = 40, .pos = 2 }, .{ .id = 30, .pos = 2 }, .{ .id = 20, .pos = 1 } };
+    const m3 = reordenar(&rep, 3, 1, 1, &out).?;
+    try testing.expectEqual(@as(usize, 2), m3.len);
+    try testing.expectEqual(Pos{ .id = 20, .pos = 3 }, m3[0]);
+    try testing.expectEqual(Pos{ .id = 30, .pos = 1 }, m3[1]);
+    // Repetidas sem espaço embaixo do travado: não arrisca.
+    const apertado = [_]Pos{ .{ .id = 50, .pos = 2 }, .{ .id = 40, .pos = 1 }, .{ .id = 30, .pos = 1 } };
+    try testing.expect(reordenar(&apertado, 2, 1, 1, &out) == null);
+    // O dono (livre = 0) move o de cima.
+    const m4 = reordenar(&lista, 0, 4, 0, &out).?;
+    try testing.expectEqual(@as(usize, 5), m4.len);
+    try testing.expectEqual(Pos{ .id = 40, .pos = 5 }, m4[0]);
+    try testing.expectEqual(Pos{ .id = 50, .pos = 1 }, m4[4]);
 }
 
 test "servidor: exceções com três estados" {
@@ -555,6 +754,23 @@ test "servidor: corpos de canal" {
     try testing.expect((CanalEdicao{}).vazia() and !(CanalEdicao{ .nsfw = false }).vazia());
 }
 
+test "servidor: corpos de cargo e de ordem" {
+    const a = testing.allocator;
+    const c1 = try corpoCargo(a, .{ .nome = "  mods ", .cor = 0x1abc9c, .separado = true, .mencionavel = false, .permissoes = (1 << 40) | 2 });
+    defer a.free(c1);
+    try testing.expectEqualStrings("{\"name\":\"mods\",\"color\":1752220,\"hoist\":true,\"mentionable\":false,\"permissions\":\"1099511627778\"}", c1);
+    const c2 = try corpoCargo(a, .{ .permissoes = 0 });
+    defer a.free(c2);
+    try testing.expectEqualStrings("{\"permissions\":\"0\"}", c2);
+    const p = try corpoPosicoes(a, &.{ .{ .id = 1, .pos = 3 }, .{ .id = 2, .pos = 2 } });
+    defer a.free(p);
+    try testing.expectEqualStrings("[{\"id\":\"1\",\"position\":3},{\"id\":\"2\",\"position\":2}]", p);
+    try testing.expectEqual(@as(?u32, 0xff8800), corDeTexto("#FF8800"));
+    try testing.expectEqual(@as(?u32, 0xff8800), corDeTexto("ff8800"));
+    try testing.expectEqual(@as(?u32, 0xffaa00), corDeTexto("#fa0"));
+    try testing.expect(corDeTexto("#12345") == null and corDeTexto("zzzzzz") == null);
+}
+
 test "servidor: pedidos de canal" {
     const a = testing.allocator;
     const p2 = (try pedido(a, .{ .permissao = .{ .req = 1, .channel = 3, .alvo = 5, .membro = false, .allow = 1024, .deny = 0 } })).?;
@@ -564,4 +780,13 @@ test "servidor: pedidos de canal" {
     try testing.expectEqualStrings("{\"type\":0,\"allow\":\"1024\",\"deny\":\"0\"}", p2.corpo.?);
     try testing.expect(try pedido(a, .{ .canal = .{ .req = 1, .channel = 3 } }) == null);
     try testing.expect(std.mem.indexOf(u8, erro(403, 50013).en, "Missing permissions") != null);
+}
+
+test "servidor: pedidos de cargo" {
+    const a = testing.allocator;
+    const p1 = (try pedido(a, .{ .apagar_cargo = .{ .req = 1, .guild = 5, .role = 9 } })).?;
+    defer p1.deinit(a);
+    try testing.expectEqualStrings("DELETE", p1.metodo);
+    try testing.expectEqualStrings("/guilds/5/roles/9", p1.caminho);
+    try testing.expect(p1.corpo == null);
 }
