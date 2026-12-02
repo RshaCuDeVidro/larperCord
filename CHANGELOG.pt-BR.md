@@ -1,5 +1,13 @@
 # O que mudou em cada versão
 
+## 0.7.1
+
+**Mensagens**
+
+**Perfil e conta**
+
+**Configurações do servidor**
+
 ## 0.7.0
 
 **Escrever temas**

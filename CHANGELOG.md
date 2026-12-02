@@ -1,5 +1,13 @@
 # What changed in each version
 
+## 0.7.1
+
+**Messages**
+
+**Profile and account**
+
+**Server settings**
+
 ## 0.7.0
 
 **Writing themes**

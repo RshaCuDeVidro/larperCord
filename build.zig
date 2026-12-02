@@ -531,7 +531,10 @@ pub fn build(b: *std.Build) void {
     // core/png_escrita.zig abrem de volta o que sai de lá.
     test_mod.addIncludePath(b.path("third_party/stb"));
     test_mod.addCSourceFile(.{ .file = b.path("third_party/stb/stb_image.c"), .flags = &.{"-O2"} });
-    const tests = b.addTest(.{ .root_module = test_mod });
+    // -Dtest-filter=enquete (pode repetir) roda só os testes com esse pedaço no nome: quem
+    // mexe numa parte confere a parte sem esperar a bateria inteira (o CI roda tudo).
+    const test_filters = b.option([]const []const u8, "test-filter", "Roda só os testes com esse texto no nome") orelse &.{};
+    const tests = b.addTest(.{ .root_module = test_mod, .filters = test_filters });
     b.step("test", "Roda os testes").dependOn(&b.addRunArtifact(tests).step);
 
     // O esquema dos temas em JSON (src/theme/schema.zig → docs/assets/site/theme-schema.json).
