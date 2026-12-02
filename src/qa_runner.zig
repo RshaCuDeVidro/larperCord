@@ -2551,7 +2551,9 @@ const ops = [_]Op{
     click("guild:500000"),
     .{ .run = jumpToGif },
     .{ .wait = 400 },
-    .{ .expect = .{ .name = "GIF animado tem vários quadros", .check = gifAnimated, .timeout_ms = 4000 } },
+    // Em debug, com a máquina ocupada (outros builds na fila), decodificar os quadros do GIF
+    // de 480×270 passa de 4 s; um GIF que nunca carrega falha do mesmo jeito.
+    .{ .expect = .{ .name = "GIF animado tem vários quadros", .check = gifAnimated, .timeout_ms = 12000 } },
     .{ .shot = "32-gif" },
     .{ .run = scrollBottom },
     click("guild:0"),
