@@ -48,6 +48,7 @@ const voice_info = @import("voice_info_json.zig");
 const thread_json = @import("thread_json.zig");
 const user_json = @import("user_json.zig");
 const face_json = @import("face_json.zig");
+const enfeites_json = @import("enfeites_json.zig");
 const member_ask = @import("member_ask.zig");
 const member_search = @import("member_search.zig");
 const envio_json = @import("envio_json.zig");
@@ -1055,9 +1056,15 @@ pub const Gateway = struct {
     }
 
     /// Decoração do avatar ("asset" da loja de colecionáveis).
-    fn decorationOf(u: Value) ?[]u8 {
+    fn decorationOf(u: Value) ?[]const u8 {
         const dd = j.get(u, "avatar_decoration_data") orelse return null;
-        return optDupe(j.str(j.get(dd, "asset")));
+        // null: tirou a decoração (o "" diz isso ao Store, que nunca guarda o "").
+        return optDupe(j.str(j.get(dd, "asset"))) orelse types.sem_decoracao;
+    }
+
+    /// A plaquinha, o estilo do nome e a tag do servidor (net/enfeites_json.zig).
+    fn enfeitesOf(u: Value) ?*const types.Enfeites {
+        return enfeites_json.enfeites(alloc, u, @divTrunc(nowMs(), 1000));
     }
 
     /// Dono do servidor (no READY pode vir dentro de `properties`).
@@ -1630,7 +1637,7 @@ pub const Gateway = struct {
                 if (j.int(j.get(u, "premium_type"))) |p| g.emit(.{ .premium = @intCast(std.math.clamp(p, 0, 255)) });
                 if (limits_json.userFlagsOf(u)) |f| g.emit(.{ .account_flags = f });
             }
-            g.emit(.{ .user_update = .{ .id = uid, .name = dupe(userName(u)), .role = roleFor(uid), .status = .offline, .avatar = avatarOf(u), .decoration = decorationOf(u), .bot = user_json.isBot(u), .verified_bot = user_json.isVerifiedBot(u) } });
+            g.emit(.{ .user_update = .{ .id = uid, .name = dupe(userName(u)), .role = roleFor(uid), .status = .offline, .avatar = avatarOf(u), .decoration = decorationOf(u), .enfeites = enfeitesOf(u), .bot = user_json.isBot(u), .verified_bot = user_json.isVerifiedBot(u) } });
             if (j.id(j.get(d, "guild_id"))) |gid| g.memberColor(gid, uid, d);
             return;
         }
@@ -1885,7 +1892,7 @@ pub const Gateway = struct {
 
     pub fn upsert(g: *Gateway, u: Value) void {
         const uid = j.id(j.get(u, "id")) orelse return;
-        g.emit(.{ .user_upsert = .{ .id = uid, .name = dupe(userName(u)), .role = roleFor(uid), .status = .offline, .avatar = avatarOf(u), .decoration = decorationOf(u), .bot = user_json.isBot(u), .verified_bot = user_json.isVerifiedBot(u) } });
+        g.emit(.{ .user_upsert = .{ .id = uid, .name = dupe(userName(u)), .role = roleFor(uid), .status = .offline, .avatar = avatarOf(u), .decoration = decorationOf(u), .enfeites = enfeitesOf(u), .bot = user_json.isBot(u), .verified_bot = user_json.isVerifiedBot(u) } });
     }
 
     fn upsertUsers(g: *Gateway, m: Value) void {
@@ -2929,6 +2936,9 @@ pub const Gateway = struct {
         for (j.array(j.get(v, "mutual_friends"))) |f| g.upsert(f);
         // A bio e os pronomes globais e os do servidor, sempre à parte (face_json).
         const tx = face_json.profileTexts(v);
+        const now_s = @divTrunc(nowMs(), 1000);
+        const up = j.get(v, "user_profile");
+        const gp = j.get(v, "guild_member_profile");
         var pf: types.Profile = .{
             .banner = dupeOpt(j.str(j.get(u, "banner")) orelse "") catch "",
             .accent = @intCast(std.math.clamp(j.int(j.get(u, "accent_color")) orelse 0, 0, 0xffffff)),
@@ -2936,6 +2946,11 @@ pub const Gateway = struct {
             .pronouns = dupeOpt(tx.pronouns) catch "",
             .username = dupeOpt(j.str(j.get(u, "username")) orelse "") catch "",
             .guild = guild,
+            // O tema e o efeito (net/enfeites_json.zig), o global e o do servidor.
+            .tema = enfeites_json.temaDe(up),
+            .efeito = enfeites_json.efeitoDe(up, now_s),
+            .guild_tema = if (guild != 0) enfeites_json.temaDe(gp) else null,
+            .guild_efeito = if (guild != 0) enfeites_json.efeitoDe(gp, now_s) else 0,
         };
         if (j.get(v, "guild_member")) |gm| {
             pf.joined_ms = j.isoTime(j.str(j.get(gm, "joined_at")) orelse "") * 1000;
@@ -2970,16 +2985,23 @@ pub const Gateway = struct {
             }) catch {};
         }
         pf.connections = cns.toOwnedSlice(alloc) catch &.{};
+        pf.badges = badgesOf(j.array(j.get(v, "badges")));
+        // As do servidor (o `guild_badges`), depois das globais.
+        if (guild != 0) pf.guild_badges = badgesOf(j.array(j.get(v, "guild_badges")));
+        g.emit(.{ .profile = .{ .user = uid, .profile = pf } });
+    }
+
+    fn badgesOf(list: []const Value) []const types.Badge {
         var bds: std.ArrayList(types.Badge) = .empty;
-        for (j.array(j.get(v, "badges"))) |bv| {
+        for (list) |bv| {
             const icon = j.str(j.get(bv, "icon")) orelse continue;
+            if (!enfeites_json.hashValido(icon)) continue;
             bds.append(alloc, .{
                 .icon = dupeOpt(icon) catch continue,
                 .description = dupeOpt(j.str(j.get(bv, "description")) orelse "") catch "",
             }) catch {};
         }
-        pf.badges = bds.toOwnedSlice(alloc) catch &.{};
-        g.emit(.{ .profile = .{ .user = uid, .profile = pf } });
+        return bds.toOwnedSlice(alloc) catch &.{};
     }
 
     /// Link público da conta ligada (só os serviços com endereço conhecido).
@@ -3067,7 +3089,7 @@ pub const Gateway = struct {
                 const uid = j.id(j.get(u, "id")) orelse return;
                 if (set.contains(uid)) return;
                 set.put(alloc, uid, {}) catch return;
-                list.append(alloc, .{ .id = uid, .name = dupe(userName(u)), .role = roleFor(uid), .status = status, .avatar = avatarOf(u), .decoration = decorationOf(u), .bot = user_json.isBot(u), .verified_bot = user_json.isVerifiedBot(u) }) catch {};
+                list.append(alloc, .{ .id = uid, .name = dupe(userName(u)), .role = roleFor(uid), .status = status, .avatar = avatarOf(u), .decoration = decorationOf(u), .enfeites = enfeitesOf(u), .bot = user_json.isBot(u), .verified_bot = user_json.isVerifiedBot(u) }) catch {};
             }
         }.f;
         addUser(&users, &seen, me, .online);
@@ -4732,6 +4754,38 @@ pub const Gateway = struct {
                 }
                 // Vazio também: não pergunta de novo.
                 g.emit(.{ .app_icon = .{ .app = app, .icon = icon } });
+            },
+            // O desenho do efeito do perfil: o produto da loja (net/enfeites_json.zig).
+            .fetch_effect => |sku| {
+                const path = std.fmt.bufPrint(&path_buf, "/collectibles-products/{d}", .{sku}) catch return;
+                var efeito: ?types.Efeito = null;
+                if (g.request("GET", path, null)) |resp_c| {
+                    var resp = resp_c;
+                    defer resp.body.deinit(alloc);
+                    if (resp.status == 200) {
+                        var arena = std.heap.ArenaAllocator.init(alloc);
+                        defer arena.deinit();
+                        if (std.json.parseFromSliceLeaky(Value, arena.allocator(), resp.body.items, .{})) |v| {
+                            efeito = enfeites_json.efeitoDoProduto(alloc, v, sku, @bitCast(nowMs()));
+                        } else |_| {}
+                    }
+                }
+                g.emit(.{ .profile_effect = .{ .sku = sku, .efeito = efeito } });
+            },
+            .fetch_colecionaveis => {
+                var list: ?[]types.Colecionavel = null;
+                if (g.request("GET", "/users/@me/collectibles-purchases", null)) |resp_c| {
+                    var resp = resp_c;
+                    defer resp.body.deinit(alloc);
+                    if (resp.status == 200) {
+                        var arena = std.heap.ArenaAllocator.init(alloc);
+                        defer arena.deinit();
+                        if (std.json.parseFromSliceLeaky(Value, arena.allocator(), resp.body.items, .{})) |v| {
+                            list = enfeites_json.colecionaveis(alloc, v, @divTrunc(nowMs(), 1000)) catch null;
+                        } else |_| {}
+                    }
+                }
+                g.emit(.{ .colecionaveis = list });
             },
             // Já tratado no começo (vale até desconectado).
             .set_away => {},

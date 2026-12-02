@@ -10,6 +10,7 @@ const conta_net = @import("conta_net.zig");
 const status_proto = @import("status_proto.zig");
 const ev = @import("../core/event.zig");
 const gw = @import("fake_gateway.zig");
+const fake_enfeites = @import("fake_enfeites.zig");
 const nowMs = gw.nowMs;
 const Id = types.Id;
 
@@ -42,6 +43,8 @@ pub const sent = struct {
     pub var images: A = .init(0);
     pub var accents: A = .init(0);
     pub var members: A = .init(0);
+    /// Tema, estilo do nome, decoração, plaquinha e efeito do perfil.
+    pub var enfeites: A = .init(0);
     /// O último corpo de PATCH (notificações ou perfil), para o QA ler
     /// depois que o contador mudou.
     pub var last_body: [512]u8 = undefined;
@@ -183,6 +186,23 @@ pub fn execute(g: anytype, cmd: conta.Cmd) void {
             _ = sent.members.fetchAdd(1, .release);
             nicked(g, m.guild, m.body);
             g.emit(.{ .conta = .{ .member_saved = .{ .guild = m.guild, .r = .{ .ok = true } } } });
+        },
+        // Guarda como o Discord guardaria (net/fake_enfeites.zig) e volta como ele: o
+        // nosso usuário com os enfeites novos, ou o perfil de novo.
+        .enfeite => |e| {
+            keep(e.body);
+            _ = sent.enfeites.fetchAdd(1, .release);
+            if (!fake_enfeites.salvar(e.what, e.guild, e.body)) return g.emit(.{ .conta = .{ .enfeite_saved = .{ .what = e.what, .guild = e.guild, .r = .{ .ok = false } } } });
+            switch (e.what) {
+                .tema, .efeito => g.demoProfile(gw.me_id, e.guild) catch {},
+                .estilo, .decoracao, .plaquinha => g.emit(.{ .user_upsert = .{
+                    .id = gw.me_id,
+                    .name = alloc.dupe(u8, "rsha") catch return,
+                    .decoration = fake_enfeites.decoracao(gw.me_id, gw.me_id) orelse types.sem_decoracao,
+                    .enfeites = fake_enfeites.deUsuario(gw.me_id, gw.me_id, gw.guildId(0)),
+                } }),
+            }
+            g.emit(.{ .conta = .{ .enfeite_saved = .{ .what = e.what, .guild = e.guild, .r = .{ .ok = true } } } });
         },
     }
 }

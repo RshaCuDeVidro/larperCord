@@ -20,7 +20,8 @@ pub const User = struct {
     /// Hash do avatar no CDN do Discord (null = sem foto).
     /// Na demonstração: "demo:av:N" (gerado, não baixa nada).
     avatar: ?[]const u8 = null,
-    /// Decoração do avatar (o "asset" da loja; animada em APNG).
+    /// Decoração do avatar (o "asset" da loja; animada em APNG). Num evento,
+    /// `sem_decoracao` quer dizer "tirou".
     decoration: ?[]const u8 = null,
     /// Conta de bot e, entre elas, as verificadas pelo Discord.
     bot: bool = false,
@@ -31,7 +32,53 @@ pub const User = struct {
     /// De onde está conectado agora: um bit por plataforma ativa do `client_status`
     /// (core/plataformas.zig). 0 = nenhuma, ou a presença não disse.
     platforms: u8 = 0,
+    /// A plaquinha, o estilo do nome e a tag do servidor (ver `Enfeites`): null = quem
+    /// não tem (quase todo mundo), e num evento, "o objeto não falou disso".
+    enfeites: ?*const Enfeites = null,
 };
+
+/// O que alguém usa da loja e do Nitro e aparece em todo lugar onde o nome aparece: a
+/// plaquinha atrás do nome (`collectibles.nameplate`), o estilo do nome
+/// (`display_name_styles`) e a tag do servidor (`primary_guild`). Fica fora do `User`,
+/// num ponteiro, para não pesar em quem não tem. Textos e a struct alocados com o
+/// alocador dos eventos (`deinit`); `enfeites_vazio` num evento quer dizer "tirou tudo".
+pub const Enfeites = struct {
+    /// A pasta da plaquinha no CDN ("nameplates/…/", ou "demo:np:N"); "" = sem.
+    plaquinha: []const u8 = "",
+    /// A cor de fundo da plaquinha (core/perfil_tema.zig `Paleta`).
+    paleta: u8 = 0,
+    /// Estilo do nome: a fonte e o efeito do Discord (os números dele) e até 4 cores
+    /// (0xRRGGBB). `n_cores` 0 = sem estilo.
+    fonte: u8 = 0,
+    efeito: u8 = 0,
+    n_cores: u8 = 0,
+    cores: [4]u32 = @splat(0),
+    /// Tag do servidor: até 4 letras, o hash do emblema e o servidor dela; "" = sem.
+    tag: []const u8 = "",
+    tag_emblema: []const u8 = "",
+    tag_servidor: Id = 0,
+
+    pub fn estilo(e: *const Enfeites) []const u32 {
+        return e.cores[0..e.n_cores];
+    }
+
+    pub fn vazio(e: *const Enfeites) bool {
+        return e.plaquinha.len == 0 and e.n_cores == 0 and e.tag.len == 0;
+    }
+
+    pub fn deinit(e: *const Enfeites, gpa: std.mem.Allocator) void {
+        if (e == &enfeites_vazio) return;
+        for ([_][]const u8{ e.plaquinha, e.tag, e.tag_emblema }) |t| if (t.len > 0) gpa.free(t);
+        gpa.destroy(e);
+    }
+};
+
+/// Num evento: o objeto falou dos enfeites e não tem nenhum (tirou a plaquinha, o
+/// estilo e a tag). Nunca é liberado.
+pub const enfeites_vazio: Enfeites = .{};
+
+/// Num evento: o objeto diz que a pessoa não tem decoração (o Store nunca guarda este).
+pub const sem_decoracao: []const u8 = "";
 
 /// Cada webhook escreve com o nome e a foto que quiser, então cada combinação é
 /// uma "pessoa" aqui, com um ID inventado. Este bit os separa dos snowflakes,
@@ -65,6 +112,53 @@ pub const Profile = struct {
     mutual_friends_count: u32 = 0,
     connections: []const Connection = &.{},
     badges: []const Badge = &.{},
+    /// As do perfil do servidor (`guild_badges`), depois das globais.
+    guild_badges: []const Badge = &.{},
+    /// As cores do tema do perfil (Nitro): a de cima e a de baixo, 0xRRGGBB (null = sem).
+    tema: ?[2]u32 = null,
+    /// O efeito do perfil: o SKU dele na loja (0 = sem; o desenho vem de `Efeito`).
+    efeito: Id = 0,
+    /// O tema e o efeito do perfil do servidor (null/0 = vale o global).
+    guild_tema: ?[2]u32 = null,
+    guild_efeito: Id = 0,
+};
+
+/// Uma camada do efeito do perfil: um APNG do CDN (ou "demo:fx:N") posto na tela de
+/// 450×880 do Discord, escalada para a largura do cartão. Tempos em ms desde que o
+/// efeito começou: `loop` repete `dur_ms` com `loop_delay_ms` escondida entre as voltas.
+pub const EfeitoCamada = struct {
+    src: []const u8,
+    loop: bool = false,
+    x: i16 = 0,
+    y: i16 = 0,
+    w: u16 = 450,
+    h: u16 = 880,
+    start_ms: u32 = 0,
+    dur_ms: u32 = 0,
+    loop_delay_ms: u32 = 0,
+    z: i32 = 0,
+};
+
+/// O efeito de perfil vendido como `sku` (GET /collectibles-products/{sku}). Textos
+/// alocados com o alocador dos eventos; `camadas` em ordem de z (a de baixo primeiro).
+pub const Efeito = struct {
+    sku: Id,
+    nome: []const u8 = "",
+    /// A imagem parada (para "Reduzir movimento"); "" = sem.
+    parado: []const u8 = "",
+    camadas: []const EfeitoCamada = &.{},
+};
+
+/// O que a conta tem da loja (GET /users/@me/collectibles-purchases), para escolher em
+/// Minha conta. `asset`: o hash da decoração, a pasta da plaquinha ou a miniatura do
+/// efeito (uma URL do CDN). Textos alocados com o alocador dos eventos.
+pub const Colecionavel = struct {
+    pub const Tipo = enum(u8) { decoracao = 0, efeito = 1, plaquinha = 2 };
+    tipo: Tipo,
+    sku: Id,
+    nome: []const u8 = "",
+    asset: []const u8 = "",
+    paleta: u8 = 0,
 };
 
 /// Conta ligada ao perfil (GitHub, Steam, Spotify…). `url` vazio = sem link.

@@ -452,6 +452,69 @@ pub fn accentBody(gpa: std.mem.Allocator, color: ?u32) ![]u8 {
     return gpa.dupe(u8, "{\"accent_color\":null}");
 }
 
+// --- Enfeites do perfil: tema, estilo do nome e o que veio da loja ---------------------
+
+/// Cada enfeite vai num PATCH só dele, como no app oficial, e a recusa (quase sempre
+/// "precisa do Nitro") fica ao lado do que foi escolhido.
+pub const Enfeite = enum { tema, estilo, decoracao, plaquinha, efeito };
+
+/// Para onde vai: o tema e o efeito no perfil (/users/@me/profile, ou o do servidor em
+/// /guilds/{id}/profile/@me); o estilo do nome, a decoração e a plaquinha na conta
+/// (/users/@me, ou /guilds/{id}/members/@me).
+pub fn enfeitePath(e: Enfeite, guild: Id, buf: []u8) ![]const u8 {
+    const perfil = e == .tema or e == .efeito;
+    if (guild != 0) return if (perfil)
+        std.fmt.bufPrint(buf, "/guilds/{d}/profile/@me", .{guild})
+    else
+        std.fmt.bufPrint(buf, "/guilds/{d}/members/@me", .{guild});
+    return if (perfil) "/users/@me/profile" else "/users/@me";
+}
+
+/// As duas cores do tema do perfil (`theme_colors`); null tira o tema.
+pub fn temaBody(gpa: std.mem.Allocator, cores: ?[2]u32) ![]u8 {
+    const c = cores orelse return gpa.dupe(u8, "{\"theme_colors\":null}");
+    return std.fmt.allocPrint(gpa, "{{\"theme_colors\":[{d},{d}]}}", .{ c[0] & 0xFFFFFF, c[1] & 0xFFFFFF });
+}
+
+/// O estilo do nome escolhido: a fonte e o efeito do Discord e 1 ou 2 cores (o PATCH
+/// aceita até 2).
+pub const Estilo = struct {
+    fonte: u8 = 11,
+    efeito: u8 = 1,
+    cores: [2]u32 = .{ 0, 0 },
+    n_cores: u8 = 1,
+
+    pub fn slice(e: *const Estilo) []const u32 {
+        return e.cores[0..e.n_cores];
+    }
+};
+
+pub const EstiloError = error{ Invalid, OutOfMemory };
+
+/// `display_name_font_id`, `display_name_effect_id` e `display_name_colors`; null tira o
+/// estilo (os três null).
+pub fn estiloBody(gpa: std.mem.Allocator, est: ?Estilo) EstiloError![]u8 {
+    const e = est orelse return gpa.dupe(u8, "{\"display_name_font_id\":null,\"display_name_effect_id\":null,\"display_name_colors\":null}");
+    if (e.n_cores == 0 or e.n_cores > 2 or e.efeito < 1 or e.efeito > 8 or e.fonte == 0) return error.Invalid;
+    for (e.slice()) |c| if (c > 0xFFFFFF) return error.Invalid;
+    if (e.n_cores == 2) return std.fmt.allocPrint(gpa, "{{\"display_name_font_id\":{d},\"display_name_effect_id\":{d},\"display_name_colors\":[{d},{d}]}}", .{ e.fonte, e.efeito, e.cores[0], e.cores[1] });
+    return std.fmt.allocPrint(gpa, "{{\"display_name_font_id\":{d},\"display_name_effect_id\":{d},\"display_name_colors\":[{d}]}}", .{ e.fonte, e.efeito, e.cores[0] });
+}
+
+/// Um item da loja que a conta tem: a decoração (`avatar_decoration_sku_id`), a
+/// plaquinha (`nameplate_sku_id`) ou o efeito do perfil (`profile_effect_id`), pelo SKU
+/// (como texto, igual aos outros IDs); null tira.
+pub fn skuBody(gpa: std.mem.Allocator, e: Enfeite, sku: ?Id) ![]u8 {
+    const campo = switch (e) {
+        .decoracao => "avatar_decoration_sku_id",
+        .plaquinha => "nameplate_sku_id",
+        .efeito => "profile_effect_id",
+        .tema, .estilo => return error.Invalid,
+    };
+    if (sku) |s| return std.fmt.allocPrint(gpa, "{{\"{s}\":\"{d}\"}}", .{ campo, s });
+    return std.fmt.allocPrint(gpa, "{{\"{s}\":null}}", .{campo});
+}
+
 /// Apelido no servidor (o Discord corta em 32).
 pub const max_nick = 32;
 
@@ -617,6 +680,9 @@ pub const Cmd = union(enum) {
     accent: []const u8,
     /// Perfil de um servidor: corpo de `memberBody`.
     member: struct { guild: Id, body: []const u8 },
+    /// Um enfeite (tema, estilo do nome, decoração, plaquinha, efeito) da conta (`guild`
+    /// 0) ou do perfil de um servidor: corpo de `temaBody`, `estiloBody` ou `skuBody`.
+    enfeite: struct { what: Enfeite, guild: Id = 0, body: []const u8 },
 
     pub fn deinit(cmd: Cmd, gpa: std.mem.Allocator) void {
         switch (cmd) {
@@ -633,6 +699,7 @@ pub const Cmd = union(enum) {
             .image => |im| if (im.path) |p| gpa.free(p),
             .accent => |b| gpa.free(b),
             .member => |m| gpa.free(m.body),
+            .enfeite => |e| gpa.free(e.body),
             else => {},
         }
     }
@@ -675,6 +742,9 @@ pub const Event = union(enum) {
     accent_saved: Saved,
     /// Perfil do servidor (apelido, pronomes, bio).
     member_saved: struct { guild: Id, r: Saved },
+    /// Um enfeite salvo ou recusado. O da conta volta pelo USER_UPDATE; o tema e o
+    /// efeito, com o perfil pedido de novo.
+    enfeite_saved: struct { what: Enfeite, guild: Id, r: Saved },
 
     pub fn deinit(e: Event, gpa: std.mem.Allocator) void {
         switch (e) {
@@ -685,6 +755,7 @@ pub const Event = union(enum) {
             .image_saved => |s| if (s.r.why.len > 0) gpa.free(s.r.why),
             .accent_saved => |s| if (s.why.len > 0) gpa.free(s.why),
             .member_saved => |s| if (s.r.why.len > 0) gpa.free(s.r.why),
+            .enfeite_saved => |s| if (s.r.why.len > 0) gpa.free(s.r.why),
             else => {},
         }
     }
@@ -716,6 +787,12 @@ pub const Action = union(enum) {
     save_member: struct { guild: Id, nick: ?[]const u8 = null, pronouns: ?[]const u8 = null, bio: ?[]const u8 = null },
     /// "Explorar canais": escolher ou tirar um canal, ou mostrar todos (core/canais_lista.zig).
     canais_lista: struct { guild: Id, mudanca: @import("canais_lista.zig").Mudanca },
+    /// As cores do tema do perfil (null = tirar), da conta (`guild` 0) ou de um servidor.
+    tema: struct { guild: Id = 0, cores: ?[2]u32 },
+    /// O estilo do nome (null = tirar).
+    estilo: ?Estilo,
+    /// Uma decoração, plaquinha ou efeito que a conta tem, pelo SKU (null = tirar).
+    colecionavel: struct { what: Enfeite, sku: ?Id },
 };
 
 // --- Estado do lado da interface -------------------------------------------------------
@@ -728,12 +805,14 @@ pub const FriendState = enum { sending, sent, captcha, rate_limited, failed };
 pub const Refused = struct {
     what: What = .none,
     img: Imagem = .{ .kind = .avatar },
-    /// O servidor (com `.member`).
+    /// O servidor (com `.member` e `.enfeite`).
     guild: Id = 0,
+    /// Qual enfeite (com `.enfeite`).
+    enfeite: Enfeite = .tema,
     buf: [200]u8 = undefined,
     len: u8 = 0,
 
-    pub const What = enum { none, image, accent, member };
+    pub const What = enum { none, image, accent, member, enfeite };
 
     pub fn set(r: *Refused, what: What, img: Imagem, guild: Id, why: []const u8) void {
         var n = @min(why.len, r.buf.len);
@@ -741,6 +820,18 @@ pub const Refused = struct {
         while (n < why.len and n > 0 and why[n] & 0xC0 == 0x80) n -= 1;
         @memcpy(r.buf[0..n], why[0..n]);
         r.* = .{ .what = what, .img = img, .guild = guild, .buf = r.buf, .len = @intCast(n) };
+    }
+
+    /// O "não" a um enfeite da conta (`guild` 0) ou de um servidor.
+    pub fn setEnfeite(r: *Refused, e: Enfeite, guild: Id, why: []const u8) void {
+        r.set(.enfeite, .{ .kind = .avatar }, guild, why);
+        r.enfeite = e;
+    }
+
+    /// O motivo, se o último "não" foi a este enfeite (os outros ficam com `about`).
+    pub fn aboutEnfeite(r: *const Refused, e: Enfeite, guild: Id) ?[]const u8 {
+        if (r.what != .enfeite or r.enfeite != e or r.guild != guild) return null;
+        return r.buf[0..r.len];
     }
 
     /// Saiu (outro pedido deu certo, ou a tela começou de novo).
@@ -757,6 +848,8 @@ pub const Refused = struct {
             .image => r.img.guild == guild,
             .accent => guild == 0,
             .member => guild != 0 and r.guild == guild,
+            // O do enfeite aparece ao lado dele (`aboutEnfeite`).
+            .enfeite => false,
         };
         return if (mine) r.buf[0..r.len] else null;
     }
@@ -783,6 +876,9 @@ pub const State = struct {
     /// Mandando a cor do banner / o perfil de um servidor.
     accent_busy: bool = false,
     member_busy: bool = false,
+    /// Mandando um enfeite (um por vez) e qual.
+    enfeite_busy: bool = false,
+    enfeite_going: Enfeite = .tema,
     /// O último "não" do Discord numa imagem, na cor ou no perfil de um servidor, com o
     /// motivo, para a tela mostrar ao lado do botão (o aviso também sai).
     refused: Refused = .{},
@@ -854,6 +950,7 @@ pub const State = struct {
         s.image_busy = false;
         s.accent_busy = false;
         s.member_busy = false;
+        s.enfeite_busy = false;
         s.refused = .{};
         s.friends.clearRetainingCapacity();
         s.name_busy = false;
@@ -1178,4 +1275,64 @@ test "perfil: o último não do Discord e de quem ele é" {
     try std.testing.expect(std.unicode.utf8ValidateSlice(r.about(0).?));
     r.clear();
     try std.testing.expect(r.about(0) == null);
+}
+
+test "enfeites: caminhos e corpos do tema, do estilo do nome e dos itens da loja" {
+    const gpa = std.testing.allocator;
+    var pb: [64]u8 = undefined;
+    try std.testing.expectEqualStrings("/users/@me/profile", try enfeitePath(.tema, 0, &pb));
+    try std.testing.expectEqualStrings("/users/@me/profile", try enfeitePath(.efeito, 0, &pb));
+    try std.testing.expectEqualStrings("/users/@me", try enfeitePath(.estilo, 0, &pb));
+    try std.testing.expectEqualStrings("/users/@me", try enfeitePath(.plaquinha, 0, &pb));
+    try std.testing.expectEqualStrings("/guilds/81/profile/@me", try enfeitePath(.tema, 81, &pb));
+    try std.testing.expectEqualStrings("/guilds/81/members/@me", try enfeitePath(.decoracao, 81, &pb));
+
+    const t = try temaBody(gpa, .{ 0x1f3a4d, 0xFF3a4d5e });
+    defer gpa.free(t);
+    try std.testing.expectEqualStrings("{\"theme_colors\":[2046541,3820894]}", t);
+    const tn = try temaBody(gpa, null);
+    defer gpa.free(tn);
+    try std.testing.expectEqualStrings("{\"theme_colors\":null}", tn);
+
+    const e2 = try estiloBody(gpa, .{ .fonte = 8, .efeito = 2, .cores = .{ 0xff0000, 0x0000ff }, .n_cores = 2 });
+    defer gpa.free(e2);
+    try std.testing.expectEqualStrings("{\"display_name_font_id\":8,\"display_name_effect_id\":2,\"display_name_colors\":[16711680,255]}", e2);
+    const e1 = try estiloBody(gpa, .{ .fonte = 11, .efeito = 3, .cores = .{ 0x00ff00, 0 }, .n_cores = 1 });
+    defer gpa.free(e1);
+    try std.testing.expectEqualStrings("{\"display_name_font_id\":11,\"display_name_effect_id\":3,\"display_name_colors\":[65280]}", e1);
+    const en = try estiloBody(gpa, null);
+    defer gpa.free(en);
+    try std.testing.expectEqualStrings("{\"display_name_font_id\":null,\"display_name_effect_id\":null,\"display_name_colors\":null}", en);
+    // Sem cor, cor demais, efeito ou fonte fora do que o Discord tem, cor que não é cor.
+    try std.testing.expectError(error.Invalid, estiloBody(gpa, .{ .n_cores = 0 }));
+    try std.testing.expectError(error.Invalid, estiloBody(gpa, .{ .n_cores = 3 }));
+    try std.testing.expectError(error.Invalid, estiloBody(gpa, .{ .efeito = 9 }));
+    try std.testing.expectError(error.Invalid, estiloBody(gpa, .{ .efeito = 0 }));
+    try std.testing.expectError(error.Invalid, estiloBody(gpa, .{ .fonte = 0 }));
+    try std.testing.expectError(error.Invalid, estiloBody(gpa, .{ .cores = .{ 0x1000000, 0 } }));
+
+    const d = try skuBody(gpa, .decoracao, 1144058844004233369);
+    defer gpa.free(d);
+    try std.testing.expectEqualStrings("{\"avatar_decoration_sku_id\":\"1144058844004233369\"}", d);
+    const np = try skuBody(gpa, .plaquinha, null);
+    defer gpa.free(np);
+    try std.testing.expectEqualStrings("{\"nameplate_sku_id\":null}", np);
+    const ef = try skuBody(gpa, .efeito, 77);
+    defer gpa.free(ef);
+    try std.testing.expectEqualStrings("{\"profile_effect_id\":\"77\"}", ef);
+    try std.testing.expectError(error.Invalid, skuBody(gpa, .tema, 1));
+}
+
+test "enfeites: a recusa fica no enfeite e no lugar certos" {
+    var r: Refused = .{};
+    r.setEnfeite(.tema, 0, "precisa do Nitro");
+    try std.testing.expectEqualStrings("precisa do Nitro", r.aboutEnfeite(.tema, 0).?);
+    try std.testing.expect(r.aboutEnfeite(.estilo, 0) == null);
+    try std.testing.expect(r.aboutEnfeite(.tema, 5) == null);
+    // Não aparece no lugar da recusa da foto e do banner.
+    try std.testing.expect(r.about(0) == null);
+    r.setEnfeite(.tema, 5, "x");
+    try std.testing.expect(r.aboutEnfeite(.tema, 5) != null and r.aboutEnfeite(.tema, 0) == null and r.about(5) == null);
+    r.set(.accent, .{ .kind = .banner }, 0, "y");
+    try std.testing.expect(r.aboutEnfeite(.tema, 5) == null);
 }

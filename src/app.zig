@@ -271,6 +271,9 @@ pub const App = struct {
     gw_signaled: std.atomic.Value(bool) = .init(false),
     /// Perfis já pedidos nesta sessão (um pedido por pessoa).
     asked_profiles: std.AutoHashMapUnmanaged(types.Id, void) = .empty,
+    /// Efeitos de perfil já pedidos (um pedido por efeito) e a lista da loja da conta.
+    asked_effects: std.AutoHashMapUnmanaged(types.Id, void) = .empty,
+    colecionaveis_asked: bool = false,
     /// Quando cada perfil (pessoa, servidor; 0 = o global) foi pedido. O Store guarda um
     /// por par: cada um é pedido uma vez, e de novo só se não chegou em 30 s.
     profile_asks: std.AutoHashMapUnmanaged([2]types.Id, i64) = .empty,
@@ -784,6 +787,7 @@ pub const App = struct {
         app.st.locais.deinit(app.gpa);
         app.st.conta.deinit();
         app.asked_profiles.deinit(app.gpa);
+        app.asked_effects.deinit(app.gpa);
         app.profile_asks.deinit(app.gpa);
         var colors_it = app.theme_colors.iterator();
         while (colors_it.next()) |e| app.gpa.free(e.key_ptr.*);
@@ -1111,6 +1115,8 @@ pub const App = struct {
         _ = app.st.drafts.switchTo(app.gpa, 0, &app.st.input, app.st.editing == 0);
         app.st.filtros.resetSession();
         app.asked_profiles.clearRetainingCapacity();
+        app.asked_effects.clearRetainingCapacity();
+        app.colecionaveis_asked = false;
         app.profile_asks.clearRetainingCapacity();
         app.clearUploads();
         app.st.viewer = null;
@@ -2225,6 +2231,20 @@ pub const App = struct {
                 if (app.asked_profiles.contains(id)) return;
                 app.asked_profiles.put(app.gpa, id, {}) catch return;
                 app.cmd(.{ .fetch_app = id });
+            },
+            // Um pedido por efeito na sessão (o que não veio também não pede de novo).
+            .want_effect => |sku| {
+                if (sku == 0 or app.store.efeitos.contains(sku) or app.asked_effects.contains(sku)) return;
+                app.asked_effects.put(app.gpa, sku, {}) catch return;
+                app.cmd(.{ .fetch_effect = sku });
+            },
+            // A lista da loja: uma vez por sessão (e de novo depois de uma falha, ao reabrir).
+            .want_colecionaveis => |again| {
+                if (again and app.store.colecionaveis_falhou) app.colecionaveis_asked = false;
+                if (app.store.colecionaveis_ok or app.colecionaveis_asked) return;
+                app.store.colecionaveis_falhou = false;
+                app.colecionaveis_asked = true;
+                app.cmd(.fetch_colecionaveis);
             },
             .member_role => |mr| {
                 app.store.memberRoleLocal(mr.guild, mr.user, mr.role, mr.add) catch return;
@@ -3530,6 +3550,40 @@ pub const App = struct {
                 app.handle(.{ .fetch_around = .{ .channel = cid, .id = mid } });
                 app.handle(.{ .jump_to = mid });
             };
+            return;
+        }
+        // "perfil:<pessoa>": abre o primeiro servidor e o cartão de perfil da pessoa ao
+        // lado da lista de membros (os enfeites: tema, efeito, plaquinha, nome com estilo).
+        if (std.mem.startsWith(u8, which, "perfil:")) {
+            const P = struct {
+                var step: u8 = 0;
+            };
+            const uid = std.fmt.parseInt(types.Id, which[7..], 10) catch return;
+            if (P.step == 0 and app.store.guilds.items.len > 0) {
+                P.step = 1;
+                app.handle(.{ .select_guild = app.store.guilds.items[0].id });
+            } else if (P.step == 1 and settled and app.store.user(uid) != null) {
+                P.step = 2;
+                app.st.popup = .{ .profile = .{ .user = uid, .x = app.io.*.DisplaySize.x - 250 - 330, .y = 130, .guild = app.store.guilds.items[0].id } };
+            }
+            return;
+        }
+        // "conta:<n>": abre Minha conta e rola `n` vezes a roda (a prévia do cartão e os
+        // enfeites do perfil).
+        if (std.mem.startsWith(u8, which, "conta:")) {
+            const K = struct {
+                var n: u32 = 0;
+            };
+            const ticks = std.fmt.parseInt(u32, which[6..], 10) catch 0;
+            K.n +%= 1;
+            if (K.n == 1) {
+                app.handle(.open_settings);
+                app.st.settings.page = .conta;
+            }
+            if (K.n > 20 and K.n <= 20 + ticks) {
+                c.ImGuiIO_AddMousePosEvent(app.io, 760, 420);
+                c.ImGuiIO_AddMouseWheelEvent(app.io, 0, -1);
+            }
             return;
         }
         // "guild": abre o primeiro servidor (testa histórico e lista de membros).

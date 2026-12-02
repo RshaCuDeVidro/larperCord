@@ -13,6 +13,7 @@ const envio = @import("envio.zig");
 const thread_edit = @import("thread_edit.zig");
 const mencao = @import("mencao.zig");
 const dm_order = @import("dm_order.zig");
+const enfeites_json = @import("../net/enfeites_json.zig");
 const canais_ordem = @import("canais_ordem.zig");
 const pastas = @import("pastas.zig");
 const permissoes = @import("permissoes.zig");
@@ -421,6 +422,13 @@ pub const Store = struct {
     info_asked: std.AutoHashMapUnmanaged(Id, bool) = .empty,
     /// Ícone (hash) de cada aplicação; "" = não tem ou não deu.
     app_icons: std.AutoHashMapUnmanaged(Id, []const u8) = .empty,
+    /// O desenho de cada efeito de perfil já pedido (null = não veio; não pede de novo).
+    efeitos: std.AutoHashMapUnmanaged(Id, ?types.Efeito) = .empty,
+    /// O que a conta tem da loja (null = ainda não veio ou não deu; ver `colecionaveis_ok`).
+    colecionaveis: ?[]types.Colecionavel = null,
+    /// A lista da loja veio (mesmo vazia) / o pedido falhou.
+    colecionaveis_ok: bool = false,
+    colecionaveis_falhou: bool = false,
     /// Menções recentes (GET /users/@me/mentions), da mais nova para a mais
     /// antiga, e quando chegaram (as que vierem depois entram pela conversa).
     recent_mentions: std.ArrayList(StoredMessage) = .empty,
@@ -534,6 +542,10 @@ pub const Store = struct {
         var ii = s.app_icons.valueIterator();
         while (ii.next()) |n| if (n.len > 0) ev_alloc.free(n.*);
         s.app_icons.deinit(s.gpa);
+        var efi = s.efeitos.valueIterator();
+        while (efi.next()) |e| if (e.*) |x| enfeites_json.freeEfeito(ev_alloc, x);
+        s.efeitos.deinit(s.gpa);
+        s.freeColecionaveis();
         var mri = s.my_roles.valueIterator();
         while (mri.next()) |r| ev_alloc.free(r.*);
         s.my_roles.deinit(s.gpa);
@@ -595,6 +607,58 @@ pub const Store = struct {
         if (u.activity) |a| ev_alloc.free(a);
         if (u.avatar) |a| ev_alloc.free(a);
         if (u.decoration) |a| ev_alloc.free(a);
+        if (u.enfeites) |e| e.deinit(ev_alloc);
+    }
+
+    /// Os enfeites que vieram (`fresh`): null mantém os de antes, o vazio tira.
+    fn takeEnfeites(old: *types.User, fresh: ?*const types.Enfeites) void {
+        const f = fresh orelse return;
+        // O mesmo de antes (o autor de cada mensagem traz de novo): fica o que já havia.
+        if (old.enfeites) |e| if (e != f and mesmosEnfeites(e, f)) return f.deinit(ev_alloc);
+        if (old.enfeites) |e| if (e != f) e.deinit(ev_alloc);
+        old.enfeites = if (f == &types.enfeites_vazio) null else f;
+    }
+
+    fn mesmosEnfeites(a: *const types.Enfeites, b: *const types.Enfeites) bool {
+        return a.paleta == b.paleta and a.fonte == b.fonte and a.efeito == b.efeito and a.n_cores == b.n_cores and
+            a.tag_servidor == b.tag_servidor and std.mem.eql(u32, &a.cores, &b.cores) and
+            std.mem.eql(u8, a.plaquinha, b.plaquinha) and std.mem.eql(u8, a.tag, b.tag) and std.mem.eql(u8, a.tag_emblema, b.tag_emblema);
+    }
+
+    /// Quem chega pela primeira vez: o "tirou tudo" é só não ter.
+    fn fresco(u: types.User) types.User {
+        var x = u;
+        if (x.enfeites == &types.enfeites_vazio) x.enfeites = null;
+        if (x.decoration) |dd| if (dd.len == 0) {
+            x.decoration = null;
+        };
+        return x;
+    }
+
+    /// A decoração que veio: null mantém, "" (`sem_decoracao`) tira.
+    fn takeDeco(old: *types.User, fresh: ?[]const u8) void {
+        const f = fresh orelse return;
+        if (f.len > 0) return takeOpt(&old.decoration, f);
+        if (old.decoration) |a| ev_alloc.free(a);
+        old.decoration = null;
+    }
+
+    fn freeColecionaveis(s: *Store) void {
+        const list = s.colecionaveis orelse return;
+        enfeites_json.freeColecionaveis(ev_alloc, list);
+        ev_alloc.free(list);
+        s.colecionaveis = null;
+    }
+
+    /// O efeito de perfil `sku`, se já veio.
+    pub fn efeito(s: *const Store, sku: Id) ?types.Efeito {
+        return (s.efeitos.get(sku) orelse return null) orelse null;
+    }
+
+    /// Os enfeites de alguém (null = não tem).
+    pub fn enfeites(s: *const Store, user_id: Id) ?*const types.Enfeites {
+        const u = s.users.getPtr(user_id) orelse return null;
+        return u.enfeites;
     }
 
     fn freeFolders(list: []const types.GuildFolder) void {
@@ -613,6 +677,8 @@ pub const Store = struct {
         if (p.connections.len > 0) ev_alloc.free(p.connections);
         for (p.badges) |b| for ([_][]const u8{ b.icon, b.description }) |t| if (t.len > 0) ev_alloc.free(t);
         if (p.badges.len > 0) ev_alloc.free(p.badges);
+        for (p.guild_badges) |b| for ([_][]const u8{ b.icon, b.description }) |t| if (t.len > 0) ev_alloc.free(t);
+        if (p.guild_badges.len > 0) ev_alloc.free(p.guild_badges);
     }
 
     pub fn freeActivities(list: []types.Activity) void {
@@ -816,12 +882,13 @@ pub const Store = struct {
             ev_alloc.free(u.name);
             if (u.activity) |a| ev_alloc.free(a);
             takeAvatar(old, u.avatar);
-            takeOpt(&old.decoration, u.decoration);
+            takeDeco(old, u.decoration);
+            takeEnfeites(old, u.enfeites);
             takeBot(old, u);
             if (old.status == .offline and u.status != .offline) old.status = u.status;
             return;
         }
-        try s.users.put(s.gpa, u.id, u);
+        try s.users.put(s.gpa, u.id, fresco(u));
     }
 
     /// Substitui um usuário existente (nome/atividade novos), preservando o
@@ -832,14 +899,17 @@ pub const Store = struct {
             const old_activity = old.activity;
             const old_avatar = old.avatar;
             const old_deco = old.decoration;
+            const old_enf = old.enfeites;
             const was: types.User = old.*;
             ev_alloc.free(old.name);
             old.* = u;
             old.avatar = old_avatar;
             old.decoration = old_deco;
+            old.enfeites = old_enf;
             takeBot(old, was);
             takeAvatar(old, u.avatar);
-            takeOpt(&old.decoration, u.decoration);
+            takeDeco(old, u.decoration);
+            takeEnfeites(old, u.enfeites);
             if (u.status == .offline) old.status = old_status;
             // Só a presença diz de onde a pessoa está conectada.
             old.platforms = was.platforms;
@@ -850,7 +920,7 @@ pub const Store = struct {
             }
             return;
         }
-        try s.users.put(s.gpa, u.id, u);
+        try s.users.put(s.gpa, u.id, fresco(u));
     }
 
     fn mergeGuild(s: *Store, g: types.Guild) !void {
@@ -1331,7 +1401,7 @@ pub const Store = struct {
     pub fn apply(s: *Store, ev: Event, now_ms: i64) !void {
         // O que chega o tempo todo e não aparece na caixa de entrada não conta.
         switch (ev) {
-            .typing_start, .presence_update, .member_face, .voice_state, .voice_member_flags, .voice_speaking, .voice_ping, .voice_audio, .voice_status, .call, .channel_info, .voice_start, .latency, .status, .net_fail, .notice, .member_list, .profile, .relationship, .note, .app_icon, .pins, .pins_changed, .invite, .read, .thread_members, .thread_joined, .thread_open, .threads_page, .conta, .member_search, .servidor => {},
+            .typing_start, .presence_update, .member_face, .voice_state, .voice_member_flags, .voice_speaking, .voice_ping, .voice_audio, .voice_status, .call, .channel_info, .voice_start, .latency, .status, .net_fail, .notice, .member_list, .profile, .relationship, .note, .app_icon, .profile_effect, .colecionaveis, .pins, .pins_changed, .invite, .read, .thread_members, .thread_joined, .thread_open, .threads_page, .conta, .member_search, .servidor => {},
             else => s.rev +%= 1,
         }
         if (ev == .presence_update or ev == .relationship or ev == .ready) s.people_rev +%= 1;
@@ -1601,11 +1671,12 @@ pub const Store = struct {
                     ev_alloc.free(u.name);
                     if (u.activity) |a| ev_alloc.free(a);
                     takeAvatar(old, u.avatar);
-                    takeOpt(&old.decoration, u.decoration);
+                    takeDeco(old, u.decoration);
+                    takeEnfeites(old, u.enfeites);
                     takeBot(old, u);
                     return;
                 }
-                try s.users.put(s.gpa, u.id, u);
+                try s.users.put(s.gpa, u.id, fresco(u));
             },
             .user_update => |u| try s.putUser(u),
             .guild_create => |gc| {
@@ -1959,6 +2030,20 @@ pub const Store = struct {
                 const gop = try s.app_icons.getOrPut(s.gpa, ai.app);
                 if (gop.found_existing and gop.value_ptr.len > 0) ev_alloc.free(gop.value_ptr.*);
                 gop.value_ptr.* = ai.icon;
+            },
+            .profile_effect => |pe| {
+                const gop = s.efeitos.getOrPut(s.gpa, pe.sku) catch |err| {
+                    if (pe.efeito) |x| enfeites_json.freeEfeito(ev_alloc, x);
+                    return err;
+                };
+                if (gop.found_existing) if (gop.value_ptr.*) |x| enfeites_json.freeEfeito(ev_alloc, x);
+                gop.value_ptr.* = pe.efeito;
+            },
+            .colecionaveis => |list| {
+                s.freeColecionaveis();
+                s.colecionaveis = list;
+                s.colecionaveis_ok = list != null;
+                s.colecionaveis_falhou = list == null;
             },
             .recent_mentions => |list| {
                 defer ev_alloc.free(list);
@@ -4232,4 +4317,44 @@ test "lista de canais: canal novo, outra posição ou outra categoria entram no 
     try up(&s, 20, null, .category, 0);
     try up(&s, 10, null, .category, 1);
     try std.testing.expectEqualSlices(Id, &.{ 20, 21, 11, 10, 13, 12 }, s.channelsOf(5));
+}
+
+test "enfeites e decoração: ausente mantém, o vazio tira, o igual fica o de antes" {
+    const c_alloc = std.heap.c_allocator;
+    var s = Store.init(std.testing.allocator);
+    defer s.deinit();
+    const novo = struct {
+        fn f(tag: []const u8) !*const types.Enfeites {
+            const e = try c_alloc.create(types.Enfeites);
+            e.* = .{ .tag = try c_alloc.dupe(u8, tag), .tag_servidor = 5, .n_cores = 1, .cores = .{ 0xff0000, 0, 0, 0 } };
+            return e;
+        }
+    }.f;
+    // Chega com enfeites e decoração.
+    try s.apply(.{ .user_upsert = .{ .id = 7, .name = try c_alloc.dupe(u8, "ana"), .decoration = try c_alloc.dupe(u8, "a_deco"), .enfeites = try novo("ZIG") } }, 0);
+    const first = s.enfeites(7).?;
+    try std.testing.expectEqualStrings("ZIG", first.tag);
+    try std.testing.expectEqualStrings("a_deco", s.user(7).?.decoration.?);
+    // Um objeto que não fala de nenhum dos dois (a presença, uma resposta parcial): mantém.
+    try s.apply(.{ .user_upsert = .{ .id = 7, .name = try c_alloc.dupe(u8, "ana") } }, 0);
+    try std.testing.expect(s.enfeites(7).? == first);
+    try std.testing.expectEqualStrings("a_deco", s.user(7).?.decoration.?);
+    // O mesmo de novo (o autor de cada mensagem): fica o de antes, sem trocar o ponteiro.
+    try s.apply(.{ .user_upsert = .{ .id = 7, .name = try c_alloc.dupe(u8, "ana"), .enfeites = try novo("ZIG") } }, 0);
+    try std.testing.expect(s.enfeites(7).? == first);
+    // Outra tag: troca. Pelo USER_UPDATE também.
+    try s.apply(.{ .user_update = .{ .id = 7, .name = try c_alloc.dupe(u8, "ana"), .enfeites = try novo("BR") } }, 0);
+    try std.testing.expectEqualStrings("BR", s.enfeites(7).?.tag);
+    // Tirou tudo: o vazio e a decoração "" tiram.
+    try s.apply(.{ .user_upsert = .{ .id = 7, .name = try c_alloc.dupe(u8, "ana"), .decoration = types.sem_decoracao, .enfeites = &types.enfeites_vazio } }, 0);
+    try std.testing.expect(s.enfeites(7) == null);
+    try std.testing.expect(s.user(7).?.decoration == null);
+    // Quem chega pela primeira vez já sem nada não guarda o vazio.
+    try s.apply(.{ .user_upsert = .{ .id = 8, .name = try c_alloc.dupe(u8, "bia"), .decoration = types.sem_decoracao, .enfeites = &types.enfeites_vazio } }, 0);
+    try std.testing.expect(s.enfeites(8) == null and s.user(8).?.decoration == null);
+    // O efeito do perfil: guardado por SKU, e o que não veio também (não pede de novo).
+    try s.apply(.{ .profile_effect = .{ .sku = 9, .efeito = null } }, 0);
+    try std.testing.expect(s.efeitos.contains(9) and s.efeito(9) == null);
+    try s.apply(.{ .colecionaveis = null }, 0);
+    try std.testing.expect(s.colecionaveis_falhou and !s.colecionaveis_ok);
 }
