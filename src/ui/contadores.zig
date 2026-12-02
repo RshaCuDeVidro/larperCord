@@ -133,6 +133,8 @@ pub fn memberHeader(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, x: f32, y: f
     const tw = d.textClipped(dl, font, fs, x + dot, y, ink, line, w - dot);
     const r: d.Rect = .{ .x = x, .y = y, .w = dot + tw, .h = fs * 1.3 };
     parts.mark(r, .member_count, .{});
-    qa.mark(r, "member-count:{d}", .{m.total});
+    // Não começa com "me": a varredura do QA clica em tudo que começa com "me" (o painel
+    // do usuário), e esta linha só informa.
+    qa.mark(r, "count-members:{d}", .{m.total});
     return y + (if (tty) @as(f32, 18) else 20);
 }
