@@ -149,6 +149,7 @@ fn popupKey(p: state.Popup) u64 {
         .folder_settings => |t| 29 +% t.folder *% 31,
         .plugin_confirm => 30 +% @as(u64, @import("plugin_confirm.zig").key()) *% 31,
         .poll_create => |t| 41 +% t.channel *% 31,
+        .follow_channel => |t| 42 +% t.channel *% 31,
     };
 }
 
@@ -237,6 +238,7 @@ pub fn draw(ctx: *d.Ctx) void {
         .folder_settings => |t| pastas_ui.drawSettings(ctx, t.folder),
         .plugin_confirm => @import("plugin_confirm.zig").draw(ctx),
         .poll_create => |t| @import("poll_form.zig").draw(ctx, t.channel),
+        .follow_channel => |t| @import("seguir_canal.zig").draw(ctx, t.channel),
         .none => {},
     }
     animateOpen(ctx);
@@ -285,6 +287,9 @@ const id_open_chat: u8 = 181;
 const id_end_poll: u8 = 182;
 const id_upload: u8 = 183;
 const id_new_poll: u8 = 184;
+/// Canal de anúncios: "Seguir canal…" (no menu do canal) e "Publicar" (no da mensagem).
+const id_follow: u8 = 185;
+const id_publish: u8 = 186;
 /// Salvar a mídia clicada e exportar a conversa (ui/exportar.zig).
 const id_save_as: u8 = 18;
 const id_save_downloads: u8 = 19;
@@ -436,6 +441,8 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
             // Fixar pede "gerenciar mensagens" no canal (numa DM, qualquer um).
             if (found.m.msg.id != 0 and found.m.msg.system == .none and ctx.store.channelPermissions(&found.cs.info) & types.perm.manage_messages != 0)
                 add(&items, &n, if (found.m.msg.pinned) .{ .label = "Desafixar mensagem", .en = "Unpin Message", .id = 13 } else .{ .label = "Fixar mensagem", .en = "Pin Message", .id = 13 });
+            // Canal de anúncios: publicar nos servidores que seguem (uma vez por mensagem).
+            if (ctx.store.canCrosspost(&found.cs.info, &found.m.msg)) add(&items, &n, .{ .label = "Publicar", .en = "Publish", .id = id_publish });
             // A enquete que criamos, ainda aberta: acabar agora (o Discord só deixa quem criou).
             if (own) if (ctx.store.polls.get(id)) |p| if (!p.ended(@divTrunc(ctx.now_ms, 1000)))
                 add(&items, &n, .{ .label = "Encerrar enquete agora", .en = "End Poll Now", .id = id_end_poll });
@@ -501,6 +508,8 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
                 add(&items, &n, .{ .label = "Ver threads", .en = "View Threads", .id = 49, .sep = true });
                 add(&items, &n, .{ .label = "Threads arquivadas", .en = "Archived Threads", .id = 48 });
             };
+            // Canal de anúncios: seguir num canal nosso, se algum servidor deixa.
+            if (ctx.store.channel(id)) |ncs| if (ncs.info.news and ncs.info.thread == null and ctx.store.hasFollowTarget(id)) add(&items, &n, .{ .label = "Seguir canal…", .en = "Follow Channel…", .id = id_follow, .sep = true });
             if (ctx.store.channel(id)) |ics| if (@import("invites.zig").canInvite(ctx, &ics.info)) add(&items, &n, .{ .label = "Convidar pessoas…", .en = "Invite People…", .id = 56, .sep = true });
             // Exportar: só conversa de texto (o que já está no computador; nada é pedido ao Discord).
             if (ctx.store.channel(id)) |ecs| if (ecs.info.hasChat() and exportar_ui.available()) add(&items, &n, .{ .label = "Exportar conversa…", .en = "Export Conversation…", .id = id_export, .sep = true });
@@ -915,6 +924,8 @@ fn choose(ctx: *d.Ctx, kind: state.MenuKind, id: Id, item: u8, r: d.Rect) void {
         id_end_poll => ctx.act(.{ .end_poll = id }),
         id_upload => ctx.act(.pick_files),
         id_new_poll => @import("poll_form.zig").open(ctx, id),
+        id_follow => @import("seguir_canal.zig").open(ctx, id),
+        id_publish => ctx.act(.{ .crosspost = id }),
         41 => {
             st.tabs.append(st.gpa, id) catch {};
             ctx.act(.{ .focus_tab = st.tabs.items.len - 1 });

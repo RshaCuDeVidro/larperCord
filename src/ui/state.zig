@@ -83,6 +83,8 @@ pub const Popup = union(enum) {
     plugin_confirm,
     /// "Criar enquete" numa conversa (ui/poll_form.zig).
     poll_create: struct { channel: Id },
+    /// "Seguir canal…" de um canal de anúncios: para onde (ui/seguir_canal.zig).
+    follow_channel: struct { channel: Id },
 };
 
 /// Seleção de texto entre mensagens: âncora e cabeça (mensagem + byte).

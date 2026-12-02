@@ -1118,6 +1118,12 @@ pub const Gateway = struct {
                 },
                 .poll_vote => |pv| g.demoVote(pv),
                 .send_poll => |sp| try g.demoSendPoll(sp.channel, sp.nonce, sp.draft),
+                // Como o Discord: a mensagem ganha a flag de publicada, e seguir avisa.
+                .crosspost => |cp| {
+                    g.emit(.{ .message_update = .{ .channel = cp.channel, .id = cp.id, .content = null, .flags = types.msg_flag_crossposted } });
+                    g.emit(.{ .notice = try i18n.allocPrint(alloc, "publicada nos servidores que seguem o canal", "published to the servers following the channel", .{}) });
+                },
+                .follow_channel => g.emit(.{ .notice = try i18n.allocPrint(alloc, "canal seguido: as próximas publicações chegam no canal escolhido", "channel followed: new posts will arrive in the channel you picked", .{}) }),
                 .end_poll => |ep| try g.demoEndPoll(ep.channel, ep.id),
                 .fetch_people => |fp| try g.demoPeople(fp.req, fp.q, fp.after),
                 .pin => |p| {

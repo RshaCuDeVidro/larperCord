@@ -312,6 +312,7 @@ Changes what you send
 changes your status
 CHANNEL
 Channel
+channel followed: new posts will arrive in the channel you picked
 channel not in the list
 Channel Notifications…
 Channel tabs
@@ -474,6 +475,7 @@ Couldn't find channel "{s}" in this server.
 couldn't find that account's token in the keyring
 Couldn't find that account's token in the keyring.
 couldn't find the Downloads folder
+couldn't follow the channel
 couldn't forward the message
 couldn't ignore
 couldn't join the thread
@@ -519,6 +521,7 @@ couldn't play the audio
 couldn't play the voice message
 couldn't play this video
 couldn't prepare the export
+couldn't publish the message
 couldn't publish the post
 Couldn't reach GitHub. Try again later.
 couldn't react
@@ -865,6 +868,9 @@ folder saved: applies the next time the app starts
 Folder Settings
 Folder Settings…
 Folder: {s}
+Follow
+Follow #{s}
+Follow Channel…
 Follow system
 Font
 Font scaling
@@ -1385,6 +1391,7 @@ No archived threads.
 No body (the request is just the URL).
 no captured frame to answer with
 no channel from “{s}” is available
+No channel with that name.
 No color
 No component cost more than 1 µs.
 No connection to Discord
@@ -1393,7 +1400,9 @@ no connection to the Discord API
 No connection. Trying again…
 no connection: not saved
 no connection: nothing changed
+no connection: the channel wasn't followed
 no connection: the message wasn't forwarded
+no connection: the message wasn't published
 no connection: the poll wasn't ended
 no connection: the poll wasn't sent
 no connection: the vote didn't go through
@@ -1436,6 +1445,7 @@ No requests yet. They show up here while the Inspector is open.
 No results
 No running process matches that.
 No saved messages yet.
+No server where you can manage webhooks.
 No sound from the microphone.
 No stickers here.
 no tab sets saved
@@ -1674,6 +1684,7 @@ Port
 Portal
 Possible spam
 Post
+Posts from this channel will arrive in the channel you pick.
 Pout
 Press a key or a mouse button… (Esc cancels)
 Press Enter to search Discord.
@@ -1702,6 +1713,8 @@ Proposes a program
 Proxy
 Proxy on · change
 proxy saved
+Publish
+published to the servers following the channel
 Purple
 Push to talk
 Push to talk: choose a shortcut
@@ -1882,6 +1895,7 @@ Search  {s}
 Search (palette)
 Search bar
 Search by text, component, color or mark
+Search channel or server
 Search Direct Messages
 Search Discord
 Search emoji
@@ -2572,8 +2586,10 @@ you can't create invites here
 You can't create invites in this channel.
 you can't create polls here
 You can't create posts in this channel.
+you can't follow into that channel
 You can't join this channel
 you can't join {s}
+you can't publish this message
 you don't have access to #{s}
 You don't have access to that conversation.
 You don't have access to this channel

@@ -100,6 +100,27 @@ pub fn pollExpirePath(buf: []u8, ch: Id, msg: Id) []const u8 {
     return std.fmt.bufPrint(buf, "/channels/{d}/polls/{d}/expire", .{ ch, msg }) catch "";
 }
 
+/// POST /channels/{c}/messages/{m}/crosspost: publica a mensagem de um canal de
+/// anúncios nos canais que o seguem.
+pub fn crosspostPath(buf: []u8, ch: Id, msg: Id) []const u8 {
+    return std.fmt.bufPrint(buf, "/channels/{d}/messages/{d}/crosspost", .{ ch, msg }) catch "";
+}
+
+/// POST /channels/{c}/followers: segue o canal de anúncios `c`, mandando para `target`.
+pub fn followPath(buf: []u8, ch: Id) []const u8 {
+    return std.fmt.bufPrint(buf, "/channels/{d}/followers", .{ch}) catch "";
+}
+
+pub fn followBody(buf: []u8, target: Id) []const u8 {
+    return std.fmt.bufPrint(buf, "{{\"webhook_channel_id\":\"{d}\"}}", .{target}) catch "";
+}
+
+/// As flags de uma mensagem (MESSAGE_UPDATE, a resposta do crosspost); null = não vieram.
+pub fn flagsOf(m: Value) ?u32 {
+    const f = j.int(j.get(m, "flags")) orelse return null;
+    return @intCast(std.math.clamp(f, 0, std.math.maxInt(u32)));
+}
+
 /// Corpo de PUT /channels/{c}/polls/{m}/answers/@me (lista vazia tira o voto).
 pub fn pollVoteBody(buf: []u8, answers: []const u32) []const u8 {
     var w = std.Io.Writer.fixed(buf);
@@ -326,6 +347,19 @@ test "criar enquete: o corpo da mensagem" {
     try std.testing.expectEqual(@as(i64, 1), j.int(j.get(poll, "duration")).?);
     var pb: [96]u8 = undefined;
     try std.testing.expectEqualStrings("/channels/5/polls/9/expire", pollExpirePath(&pb, 5, 9));
+}
+
+test "canal de anúncios: publicar e seguir" {
+    var b: [96]u8 = undefined;
+    try std.testing.expectEqualStrings("/channels/5/messages/9/crosspost", crosspostPath(&b, 5, 9));
+    try std.testing.expectEqualStrings("/channels/5/followers", followPath(&b, 5));
+    try std.testing.expectEqualStrings("{\"webhook_channel_id\":\"1234567890123456789\"}", followBody(&b, 1234567890123456789));
+    const parsed = try std.json.parseFromSlice(Value, std.testing.allocator, "{\"id\":\"9\",\"flags\":1}", .{});
+    defer parsed.deinit();
+    try std.testing.expectEqual(@as(?u32, types.msg_flag_crossposted), flagsOf(parsed.value));
+    const none = try std.json.parseFromSlice(Value, std.testing.allocator, "{\"id\":\"9\"}", .{});
+    defer none.deinit();
+    try std.testing.expectEqual(@as(?u32, null), flagsOf(none.value));
 }
 
 test "voto na enquete" {

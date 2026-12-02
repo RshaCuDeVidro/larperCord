@@ -1463,6 +1463,8 @@ pub const Gateway = struct {
                 .embeds = if (has_embeds) try embedsOf(d) else null,
                 .attachments = atts,
                 .pinned = if (j.get(d, "pinned")) |p| p == .bool and p.bool else null,
+                // Publicada no canal de anúncios: o "Publicar" do menu some.
+                .flags = envio_json.flagsOf(d),
                 .mentions = if (full) .{ .me = g.mentionedMe(d), .everyone = mentionEveryone(d), .roles = try mentionRolesOf(d) } else null,
             } });
             // A enquete acabou (a contagem final chega assim).
@@ -2073,6 +2075,7 @@ pub const Gateway = struct {
             .thread = thread_json.threadInfo(cv, kind_i),
             .tags = thread_json.forumTags(cv),
             .media = kind_i == 16,
+            .news = kind_i == 5,
             .require_tag = thread_json.requiresTag(cv),
             .rate_limit_per_user = limits_json.slowmodeOf(cv),
             .request = if (kind_i == 1 or kind_i == 3) social.requestOf(cv) else .none,
@@ -3181,7 +3184,7 @@ pub const Gateway = struct {
         var pos: u16 = 0;
         const push = struct {
             fn f(o: *std.ArrayList(types.Channel), g: Id, ch: Ch, p: *u16) !void {
-                try o.append(alloc, .{ .id = ch.id, .guild = g, .parent = if (ch.parent == 0) null else ch.parent, .kind = ch.kind, .name = dupe(ch.name), .topic = dupe(ch.topic), .position = p.*, .overwrites = overwritesOf(ch.source), .last_message = j.id(j.get(ch.source, "last_message_id")) orelse 0, .tags = thread_json.forumTags(ch.source), .media = (j.int(j.get(ch.source, "type")) orelse 0) == 16, .require_tag = thread_json.requiresTag(ch.source), .rate_limit_per_user = limits_json.slowmodeOf(ch.source) });
+                try o.append(alloc, .{ .id = ch.id, .guild = g, .parent = if (ch.parent == 0) null else ch.parent, .kind = ch.kind, .name = dupe(ch.name), .topic = dupe(ch.topic), .position = p.*, .overwrites = overwritesOf(ch.source), .last_message = j.id(j.get(ch.source, "last_message_id")) orelse 0, .tags = thread_json.forumTags(ch.source), .media = (j.int(j.get(ch.source, "type")) orelse 0) == 16, .news = (j.int(j.get(ch.source, "type")) orelse 0) == 5, .require_tag = thread_json.requiresTag(ch.source), .rate_limit_per_user = limits_json.slowmodeOf(ch.source) });
                 p.* +%= 1;
             }
         }.f;
@@ -4196,6 +4199,28 @@ pub const Gateway = struct {
                 const parsed = std.json.parseFromSlice(Value, alloc, resp.body.items, .{}) catch return;
                 defer parsed.deinit();
                 g.emitPoll(parsed.value);
+            },
+            .crosspost => |cp| {
+                var pb: [96]u8 = undefined;
+                const path = envio_json.crosspostPath(&pb, cp.channel, cp.id);
+                var resp = g.request("POST", path, null) orelse return g.notice("sem conexão: a mensagem não foi publicada", "no connection: the message wasn't published", .{});
+                defer resp.body.deinit(alloc);
+                if (resp.status >= 300) return g.noticeHttp(i18n.tr("não deu para publicar a mensagem", "couldn't publish the message"), &resp);
+                // A resposta já traz a flag de publicada: o menu muda sem esperar o MESSAGE_UPDATE.
+                const parsed = std.json.parseFromSlice(Value, alloc, resp.body.items, .{}) catch return;
+                defer parsed.deinit();
+                const fl = envio_json.flagsOf(parsed.value) orelse types.msg_flag_crossposted;
+                g.emit(.{ .message_update = .{ .channel = cp.channel, .id = cp.id, .content = null, .flags = fl } });
+                g.notice("publicada nos servidores que seguem o canal", "published to the servers following the channel", .{});
+            },
+            .follow_channel => |fc| {
+                var pb: [64]u8 = undefined;
+                var bb: [64]u8 = undefined;
+                const path = envio_json.followPath(&pb, fc.channel);
+                var resp = g.request("POST", path, envio_json.followBody(&bb, fc.target)) orelse return g.notice("sem conexão: o canal não foi seguido", "no connection: the channel wasn't followed", .{});
+                defer resp.body.deinit(alloc);
+                if (resp.status >= 300) return g.noticeHttp(i18n.tr("não deu para seguir o canal", "couldn't follow the channel"), &resp);
+                g.notice("canal seguido: as próximas publicações chegam no canal escolhido", "channel followed: new posts will arrive in the channel you picked", .{});
             },
             .fetch_people => |fp| {
                 const failed: ev.Event = .{ .people_page = .{ .req = fp.req, .ok = false } };

@@ -1660,6 +1660,7 @@ pub const Store = struct {
                     return;
                 };
                 if (up.pinned) |p| m.msg.pinned = p;
+                if (up.flags) |f| m.msg.flags = f;
                 // Editada: quem ela chama pode ter mudado.
                 if (up.mentions) |mn| {
                     if (m.msg.mention_roles.len > 0) ev_alloc.free(m.msg.mention_roles);
@@ -2368,6 +2369,37 @@ pub const Store = struct {
     pub fn canSendPoll(s: *const Store, ch: *const types.Channel) bool {
         if (!ch.hasChat() or !s.canSend(ch)) return false;
         return s.channelPermissions(ch) & types.perm.send_polls != 0;
+    }
+
+    /// "Publicar" uma mensagem de um canal de anúncios nos servidores que o seguem: a
+    /// nossa com "Enviar mensagens", a dos outros também com "Gerenciar mensagens". Uma
+    /// vez só por mensagem, e a de sistema ou a que já é cópia de outro canal, não.
+    pub fn canCrosspost(s: *const Store, ch: *const types.Channel, m: *const types.Message) bool {
+        if (!ch.news or ch.thread != null or ch.guild == 0 or m.id == 0 or m.system != .none) return false;
+        if (m.flags & (types.msg_flag_crossposted | types.msg_flag_is_crosspost) != 0) return false;
+        const p = s.channelPermissions(ch);
+        if (p & types.perm.send_messages == 0) return false;
+        return m.author == s.me or p & types.perm.manage_messages != 0;
+    }
+
+    /// Dá para seguir um canal de anúncios mandando para este: canal de texto comum de
+    /// servidor (não thread nem outro de anúncios), que vemos, com "Gerenciar webhooks"
+    /// nele (o seguir cria um webhook ali).
+    pub fn canFollowInto(s: *const Store, ch: *const types.Channel) bool {
+        if (ch.guild == 0 or ch.kind != .text or ch.thread != null or ch.news) return false;
+        if (!s.canAccess(ch)) return false;
+        return s.channelPermissions(ch) & types.perm.manage_webhooks != 0;
+    }
+
+    /// Algum canal de algum servidor serve para seguir `source` (o item do menu só
+    /// aparece então). Para no primeiro.
+    pub fn hasFollowTarget(s: *const Store, source: Id) bool {
+        for (s.guilds.items) |g| for (s.channelsOf(g.id)) |id| {
+            if (id == source) continue;
+            const cs = s.channel(id) orelse continue;
+            if (s.canFollowInto(&cs.info)) return true;
+        };
+        return false;
     }
 
     /// "Criar thread" a partir de uma mensagem deste canal.
@@ -3660,6 +3692,47 @@ test "chat do canal de voz: abrir, ler e mandar seguem o Conectar, e a não lida
     try std.testing.expect(s.guild(5).?.unread);
     s.markRead(20);
     try std.testing.expect(!s.guild(5).?.unread);
+}
+
+test "canal de anúncios: publicar e seguir seguem as permissões" {
+    const c_alloc = std.heap.c_allocator;
+    var s = Store.init(std.testing.allocator);
+    defer s.deinit();
+    s.me = 1;
+    _ = try testStore(&s);
+    const g = try c_alloc.alloc(types.Guild, 1);
+    g[0] = .{ .id = 5, .name = try c_alloc.dupe(u8, "g"), .acronym = try c_alloc.dupe(u8, "G"), .owner = 9 };
+    try s.apply(.{ .ready = .{ .me = 1, .users = try c_alloc.alloc(types.User, 0), .guilds = g, .channels = try c_alloc.alloc(types.Channel, 0), .voice = try c_alloc.alloc([2]Id, 0) } }, 0);
+    const roles = try c_alloc.alloc(types.Role, 1);
+    roles[0] = .{ .id = 5, .guild = 5, .name = try c_alloc.dupe(u8, "@everyone"), .permissions = types.perm.view_channel | types.perm.send_messages };
+    try s.apply(.{ .roles = .{ .guild = 5, .roles = roles } }, 0);
+    try s.apply(.{ .channel_upsert = .{ .id = 30, .guild = 5, .news = true, .name = try c_alloc.dupe(u8, "anúncios"), .topic = try c_alloc.dupe(u8, "") } }, 0);
+    try s.apply(.{ .channel_upsert = .{ .id = 31, .guild = 5, .name = try c_alloc.dupe(u8, "geral"), .topic = try c_alloc.dupe(u8, "") } }, 0);
+    const news = &s.channel(30).?.info;
+    const plain = &s.channel(31).?.info;
+    var mine: types.Message = .{ .id = 100, .channel = 30, .author = 1, .timestamp = 0, .content = "" };
+    const other: types.Message = .{ .id = 101, .channel = 30, .author = 2, .timestamp = 0, .content = "" };
+    // A nossa: basta mandar mensagens. A dos outros pede gerenciar mensagens.
+    try std.testing.expect(s.canCrosspost(news, &mine));
+    try std.testing.expect(!s.canCrosspost(news, &other));
+    // Só em canal de anúncios, e uma vez.
+    try std.testing.expect(!s.canCrosspost(plain, &mine));
+    mine.flags = types.msg_flag_crossposted;
+    try std.testing.expect(!s.canCrosspost(news, &mine));
+    mine.flags = 0;
+    const ow = try c_alloc.alloc(types.Overwrite, 1);
+    ow[0] = .{ .id = 5, .allow = types.perm.manage_messages };
+    news.overwrites = ow;
+    try std.testing.expect(s.canCrosspost(news, &other));
+    // Seguir: precisa de gerenciar webhooks no canal de destino, comum e de texto.
+    try std.testing.expect(!s.canFollowInto(plain));
+    try std.testing.expect(!s.hasFollowTarget(30));
+    const ow2 = try c_alloc.alloc(types.Overwrite, 1);
+    ow2[0] = .{ .id = 5, .allow = types.perm.manage_webhooks };
+    plain.overwrites = ow2;
+    try std.testing.expect(s.canFollowInto(plain));
+    try std.testing.expect(s.hasFollowTarget(30));
+    try std.testing.expect(!s.canFollowInto(news));
 }
 
 test "grupo: gente entra e sai (repetido não muda nada) e pedido aceito sai do pedido" {

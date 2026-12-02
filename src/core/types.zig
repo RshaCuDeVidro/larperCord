@@ -125,6 +125,7 @@ pub const perm = struct {
     pub const create_public_threads: u64 = 1 << 35;
     pub const send_messages_in_threads: u64 = 1 << 38;
     pub const moderate_members: u64 = 1 << 40;
+    pub const manage_webhooks: u64 = 1 << 29;
     pub const send_polls: u64 = 1 << 49;
 };
 
@@ -297,6 +298,9 @@ pub const Channel = struct {
     tags: []const ForumTag = &.{},
     media: bool = false,
     require_tag: bool = false,
+    /// Canal de anúncios (tipo 5): as mensagens podem ser publicadas nos servidores que
+    /// o seguem.
+    news: bool = false,
     /// Modo lento (s; 0 = sem): quanto cada pessoa espera entre uma mensagem e outra.
     rate_limit_per_user: u32 = 0,
     /// DM que ainda não foi aceita: pedido de mensagem ou spam (fica fora da
@@ -545,6 +549,11 @@ pub const Message = struct {
         return if (m.raw.len > 0) m.raw else m.content;
     }
 };
+
+/// Flags de mensagem: já publicada nos servidores que seguem o canal de anúncios, e a
+/// cópia que chegou num canal que segue outro.
+pub const msg_flag_crossposted: u32 = 1 << 0;
+pub const msg_flag_is_crosspost: u32 = 1 << 1;
 
 pub const SystemKind = enum(u8) { none, join, leave, call, pin, edit, boost, other };
 

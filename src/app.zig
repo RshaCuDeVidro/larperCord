@@ -2166,6 +2166,17 @@ pub const App = struct {
                 if (f.m.msg.author != app.store.me) return;
                 app.cmd(.{ .end_poll = .{ .channel = f.cs.info.id, .id = id } });
             },
+            .crosspost => |id| {
+                const f = app.store.findAny(id) orelse return;
+                if (!app.store.canCrosspost(&f.cs.info, &f.m.msg)) return st.showToast(now(), true, "você não pode publicar esta mensagem", "you can't publish this message", .{});
+                app.cmd(.{ .crosspost = .{ .channel = f.cs.info.id, .id = id } });
+            },
+            .follow_channel => |fc| {
+                const src = app.store.channel(fc.channel) orelse return;
+                const dst = app.store.channel(fc.target) orelse return;
+                if (!src.info.news or !app.store.canFollowInto(&dst.info)) return st.showToast(now(), true, "não dá para seguir para esse canal", "you can't follow into that channel", .{});
+                app.cmd(.{ .follow_channel = .{ .channel = fc.channel, .target = fc.target } });
+            },
             .want_people => |wp| {
                 const pl = &app.store.people;
                 if (wp.more and (pl.state != .loaded or !pl.more)) return;

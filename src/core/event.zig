@@ -99,7 +99,7 @@ pub const Event = union(enum) {
     /// `pinned`: mudou o estado de fixada (null = não mudou).
     /// `mentions`: quem a mensagem chama, quando a atualização traz a mensagem
     /// inteira (uma edição); os cargos alocados com o c_allocator.
-    message_update: struct { channel: Id, id: Id, content: ?[]const u8, raw: ?[]const u8 = null, embeds: ?[]types.Embed = null, attachments: ?[]types.Attachment = null, local: bool = false, pinned: ?bool = null, mentions: ?struct { me: bool = false, everyone: bool = false, roles: []const Id = &.{} } = null },
+    message_update: struct { channel: Id, id: Id, content: ?[]const u8, raw: ?[]const u8 = null, embeds: ?[]types.Embed = null, attachments: ?[]types.Attachment = null, local: bool = false, pinned: ?bool = null, flags: ?u32 = null, mentions: ?struct { me: bool = false, everyone: bool = false, roles: []const Id = &.{} } = null },
     /// O Discord não aceitou (ou não recebeu) uma mensagem nossa.
     send_failed: struct { channel: Id, nonce: u64 },
     /// `local`: apagada por nós (some de vez, mesmo com o registro ligado).
@@ -474,6 +474,10 @@ pub const Command = union(enum) {
     send_poll: struct { channel: Id, nonce: u64, draft: *polls.Draft },
     /// Acaba agora a enquete que criamos (POST .../polls/{m}/expire).
     end_poll: struct { channel: Id, id: Id },
+    /// Publica a mensagem de um canal de anúncios nos que o seguem (POST .../crosspost).
+    crosspost: struct { channel: Id, id: Id },
+    /// Segue o canal de anúncios `channel` mandando para `target` (POST .../followers).
+    follow_channel: struct { channel: Id, target: Id },
     /// Uma página de quem reagiu ou votou (depois de `after`), para o pedido `req`.
     fetch_people: struct { req: u32, q: PeopleQuery, after: Id = 0 },
     /// GET /gifs/search (`query` vazio = em alta).
@@ -641,6 +645,10 @@ pub const Action = union(enum) {
     send_poll: struct { channel: Id, draft: *polls.Draft },
     /// "Encerrar enquete agora" na mensagem `id` (nossa).
     end_poll: Id,
+    /// "Publicar" a mensagem `id` de um canal de anúncios.
+    crosspost: Id,
+    /// "Seguir canal": o canal de anúncios e o nosso canal que vai receber.
+    follow_channel: struct { channel: Id, target: Id },
     /// Abriu a lista de quem reagiu ou votou (`more`: a próxima página).
     want_people: struct { q: PeopleQuery, more: bool = false },
     leave_guild: Id,
