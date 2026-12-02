@@ -1,7 +1,8 @@
 //! Tempo de fala na call (core/tempo_fala.zig, ui/tempo_fala.zig) do lado do app: os
 //! avisos do anel verde contam, quem sai da call fecha a fala dele, a conexão de voz que
 //! cai fecha as falas abertas (a call continua), e sair da call (por qualquer caminho:
-//! o botão, a call que caiu, ser tirado dela, trocar de canal) vira o resumo. Tudo só
+//! o botão, a call que caiu, ser tirado dela) vira o resumo. Trocar de canal começa a
+//! conta da outra call sem o cartão (ele cobriria a faixa de voz). Tudo só
 //! na memória, nada vai para lugar nenhum. Sem relógio: anda com os eventos da voz.
 const std = @import("std");
 const App = @import("app.zig").App;
@@ -44,7 +45,13 @@ pub fn sync(app: *App) void {
         if (t.valeResumo(now)) {
             st.tempo_fala_ultimo = t.*;
             st.tempo_fala_resumo = true;
+            st.tempo_fala_resumo_ms = 0;
         }
     }
-    if (want != 0) t.comecar(want, now);
+    if (want != 0) {
+        // Numa call (também trocando de canal), o cartão sai: ele ficaria em cima da
+        // faixa de voz, e o resumo é de quem saiu. O botão da barra mostra o desta.
+        st.tempo_fala_resumo = false;
+        t.comecar(want, now);
+    }
 }

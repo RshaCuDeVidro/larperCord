@@ -441,6 +441,8 @@ pub fn compact(ctx: *d.Ctx, n: *const kdl.Node, corpo: d.Rect, base: d.Rect, cs:
 /// Os botões da faixa de voz (microfone, fone, mixer, sair) e o tempo da call, no
 /// lugar da caixa de mensagem.
 pub fn controls(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect) void {
+    // O mascote do canto sentava na caixa que estava aqui: sai já, não em cima dos botões.
+    @import("mascote_pet.zig").slotTaken(r);
     buttons(ctx, ctx.dl, ctx.familyFor(n), r, text_buttons, guildCall(ctx));
 }
 

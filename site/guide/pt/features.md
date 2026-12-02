@@ -169,7 +169,7 @@ Se um servidor pede para aceitar as regras, a caixa de mensagem avisa e abre as 
 
 Voz de verdade com criptografia de ponta a ponta, nos canais de voz dos servidores e nas calls em DM e grupo. Clicar num canal de voz abre a **tela da call**, com um quadro por pessoa no estilo do tema. O **mixer** tem um volume para cada pessoa, e mais **Tirar ruído** e **Igualar volume** por pessoa, desligados de começo. Os canais de voz mostram há quanto tempo a call está rolando. Também tem seletor de dispositivo, aperte para falar e filtros. Veja [Chamadas de voz](page:voice).
 
-**Tempo de fala**: numa call, o app conta quanto cada um fala, você também, pelo anel verde de quem fala. Ao sair, um cartão mostra "Call de 47 min" e todo mundo em ordem, com barras; durante a call, o botão das barrinhas na barra da call mostra o mesmo, ao vivo. Fica só na memória e não vai para lugar nenhum (Configurações → Voz → Tempo de fala).
+**Tempo de fala**: numa call, o app conta quanto cada um fala, você também, pelo anel verde de quem fala. Ao sair, um cartão mostra "Call de 47 min" e todo mundo em ordem, com barras, até você fechar, entrar em outra call ou passarem dois minutos; durante a call, o botão das barrinhas na barra da call mostra o mesmo, ao vivo. Fica só na memória e não vai para lugar nenhum (Configurações → Voz → Tempo de fala).
 
 ![A tela da call](shot:f-call)
 
