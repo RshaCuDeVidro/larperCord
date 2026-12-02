@@ -10,7 +10,9 @@ pub const Settings = @import("settings_state.zig").Settings;
 /// `tabs`: o botão direito na barra de abas, com os conjuntos de abas (ui/conjuntos.zig).
 /// `folder`: o botão direito numa pasta da barra (id = a pasta); `folder_pick`: as
 /// pastas de "Adicionar à pasta…" (id = o servidor; ui/pastas.zig).
-pub const MenuKind = enum { message, user, channel, guild, status, voice_move, thread_delete, guild_leave, plugin_choices, notif, block_confirm, group_leave, pet, tabs, folder, folder_pick };
+pub const MenuKind = enum { message, user, channel, guild, status, voice_move, thread_delete, guild_leave, plugin_choices, notif, block_confirm, group_leave, pet, tabs, folder, folder_pick, category };
+
+pub const ServidorDialogo = enum(u8) { criar_canal, criar_categoria, apagar_canal, apagar_cargo };
 
 /// O que o menu rápido de dispositivos mostra (ui/device_menu.zig).
 pub const DeviceMenu = enum { mic, out, both };
@@ -79,6 +81,9 @@ pub const Popup = union(enum) {
     /// Um plugin pediu para apagar uma mensagem ou anexar um arquivo: a pessoa confirma
     /// (o pedido fica em ui/plugin_confirm.zig).
     plugin_confirm,
+    /// Criar canal ou categoria (`id`: o servidor, ou a categoria onde o canal entra),
+    /// excluir canal ou cargo, criar servidor (ui/servidor_dialogos.zig).
+    servidor: struct { kind: ServidorDialogo, id: Id },
 };
 
 /// Seleção de texto entre mensagens: âncora e cabeça (mensagem + byte).

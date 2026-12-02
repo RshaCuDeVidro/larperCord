@@ -12,6 +12,7 @@ const ThreadEdit = @import("thread_edit.zig").Edit;
 const stickers = @import("stickers.zig");
 const UrlPair = @import("media_refresh.zig").Pair;
 const moderacao = @import("moderacao.zig");
+const servidor = @import("servidor.zig");
 const entrada = @import("entrada.zig");
 const interaction = @import("interaction.zig");
 const member_search = @import("../net/member_search.zig");
@@ -265,6 +266,8 @@ pub const Event = union(enum) {
     urls_refreshed: []UrlPair,
     /// Botões, menus, modais e comandos de barra (core/interaction.zig).
     interaction: interaction.Event,
+    /// Configurações do servidor: listas e como terminou cada mudança (core/servidor.zig).
+    servidor: servidor.Event,
 };
 
 /// `rejected`: o Discord recusou o token (4004). Vem logo antes de `failed`.
@@ -515,6 +518,9 @@ pub const Command = union(enum) {
     send_sticker: struct { channel: Id, sticker: Id, nonce: u64 },
     /// Interação com um bot ou o índice de comandos (core/interaction.zig).
     interaction: interaction.Cmd,
+    /// Canais, cargos, convites, registro, emojis e figurinhas, criar servidor
+    /// (core/servidor.zig; textos no c_allocator).
+    servidor: servidor.Cmd,
     shutdown,
 };
 
@@ -741,4 +747,6 @@ pub const Action = union(enum) {
     /// Um clique num botão, uma escolha num menu, um modal ou um comando:
     /// sempre um pedido só (ui/interact.zig). Textos no c_allocator.
     interaction: interaction.Cmd,
+    /// Configurações do servidor (app_servidor.zig). Textos no c_allocator.
+    servidor: servidor.Cmd,
 };

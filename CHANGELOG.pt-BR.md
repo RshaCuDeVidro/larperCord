@@ -7,6 +7,7 @@
 **Perfil e conta**
 
 **Configurações do servidor**
+- **Configurações do servidor…**, no menu do servidor, abre uma tela como a das Configurações, com uma aba só para o que o seu cargo permite, começando pela Visão geral. Canais: **Criar canal…** e **Criar categoria…** no menu do servidor, e **Criar canal…** no botão direito de uma categoria, fazem um canal de texto, voz, fórum ou anúncios. **Editar canal…** abre as configurações do canal: o nome (mostrado do jeito que o Discord vai guardar), o tópico, o modo lento, a restrição de idade e, num canal de voz, a taxa de bits e o limite de pessoas, salvos pela barra de "mudanças não salvas"; **Excluir canal…** pergunta antes. A aba Permissões dele lista as exceções do @everyone, de cada cargo e de cada pessoa, com negar, herdar ou permitir em cada permissão que vale naquele tipo de canal, e põe ou tira um cargo. Só dá para permitir ou negar o que você mesmo tem.
 
 ## 0.7.0
 

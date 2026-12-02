@@ -7,6 +7,7 @@
 **Profile and account**
 
 **Server settings**
+- **Server Settings…** in the server menu opens a screen like Settings, with a tab only for what your role allows, starting with the Overview. Channels: **Create Channel…** and **Create Category…** in the server menu, and **Create Channel…** in a category's right-click menu, make a text, voice, forum or announcement channel. **Edit Channel…** opens the channel's settings: the name (shown the way Discord will store it), topic, slowmode, age restriction and, in a voice channel, the bitrate and user limit, saved from the "unsaved changes" bar; **Delete Channel…** asks first. Its Permissions tab lists the overwrites of @everyone, each role and each member, with deny, inherit or allow for every permission that applies to that kind of channel, and adds or removes a role. You can only allow or deny what you have yourself.
 
 ## 0.7.0
 

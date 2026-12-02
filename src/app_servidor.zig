@@ -1,0 +1,108 @@
+//! As configurações do servidor, do lado do app (core/servidor.zig): manda os
+//! cliques para a rede e entrega as respostas à tela (ui/servidor.zig). Na
+//! demonstração, o que o Discord mandaria pelo gateway depois de uma mudança
+//! (CHANNEL_UPDATE, GUILD_ROLE_UPDATE, GUILD_EMOJIS_UPDATE…) entra no Store
+//! aqui mesmo, na hora; o gateway falso só responde (net/fake_servidor.zig).
+const std = @import("std");
+const App = @import("app.zig").App;
+const servidor = @import("core/servidor.zig");
+const types = @import("core/types.zig");
+const stickers = @import("core/stickers.zig");
+const i18n = @import("ui/i18n.zig");
+const ui = @import("ui/servidor.zig");
+const nowMs = @import("net/fake_gateway.zig").nowMs;
+const Id = types.Id;
+
+const ca = std.heap.c_allocator;
+
+pub fn handle(app: *App, cmd: servidor.Cmd) void {
+    if (app.net == .none) return servidor.freeCmd(ca, cmd);
+    if (app.store.demo) demo(app, cmd) catch {};
+    app.cmd(.{ .servidor = cmd });
+}
+
+pub fn onEvent(app: *App, e: servidor.Event) void {
+    if (ui.delivered(&app.st, &app.store, e, nowMs())) |gid| {
+        // Servidor novo: abre assim que ele existir (o GUILD_CREATE pode vir depois).
+        if (app.store.guild(gid) != null) app.handle(.{ .select_guild = gid }) else @import("ui/invites.zig").pending_guild = gid;
+    }
+}
+
+// --- Demonstração ---------------------------------------------------------------------
+
+fn apply(app: *App, e: @import("core/event.zig").Event) void {
+    app.store.apply(e, nowMs()) catch {};
+}
+
+fn demo(app: *App, cmd: servidor.Cmd) !void {
+    const s = &app.store;
+    switch (cmd) {
+        .criar_canal => |x| {
+            var pos: u16 = 0;
+            for (s.channelsOf(x.guild)) |id| if (s.channel(id)) |cs| {
+                pos = @max(pos, cs.info.position +| 1);
+            };
+            const kind: types.ChannelKind = switch (x.tipo) {
+                .texto, .anuncios => .text,
+                .voz => .voice,
+                .categoria => .category,
+                .forum => .forum,
+            };
+            apply(app, .{ .channel_upsert = .{
+                .id = servidor.idDemo(x.req),
+                .guild = x.guild,
+                .parent = if (x.parent != 0 and x.tipo != .categoria) x.parent else null,
+                .kind = kind,
+                .name = try ca.dupe(u8, x.nome),
+                .position = pos,
+            } });
+        },
+        .editar_canal => |x| if (s.channel(x.channel)) |cs| {
+            if (x.e.nome) |v| {
+                const n = try ca.dupe(u8, v);
+                ca.free(cs.info.name);
+                cs.info.name = n;
+            }
+            if (x.e.topico) |v| {
+                const n = try ca.dupe(u8, v);
+                ca.free(cs.info.topic);
+                cs.info.topic = n;
+            }
+            if (x.e.modo_lento) |v| cs.info.rate_limit_per_user = v;
+            s.rev +%= 1;
+        },
+        .apagar_canal => |x| apply(app, .{ .channel_delete = x.channel }),
+        .permissao => |x| if (s.channel(x.channel)) |cs| {
+            const old = cs.info.overwrites;
+            for (old, 0..) |o, i| if (o.id == x.alvo) {
+                @constCast(old)[i] = .{ .id = o.id, .member = x.membro, .allow = x.allow, .deny = x.deny };
+                s.rev +%= 1;
+                return;
+            };
+            const list = try ca.alloc(types.Overwrite, old.len + 1);
+            @memcpy(list[0..old.len], old);
+            list[old.len] = .{ .id = x.alvo, .member = x.membro, .allow = x.allow, .deny = x.deny };
+            if (old.len > 0) ca.free(old);
+            cs.info.overwrites = list;
+            s.rev +%= 1;
+        },
+        .tirar_permissao => |x| if (s.channel(x.channel)) |cs| {
+            const old = cs.info.overwrites;
+            const at = for (old, 0..) |o, i| {
+                if (o.id == x.alvo) break i;
+            } else return;
+            if (old.len == 1) {
+                ca.free(old);
+                cs.info.overwrites = &.{};
+            } else {
+                const list = try ca.alloc(types.Overwrite, old.len - 1);
+                @memcpy(list[0..at], old[0..at]);
+                @memcpy(list[at..], old[at + 1 ..]);
+                ca.free(old);
+                cs.info.overwrites = list;
+            }
+            s.rev +%= 1;
+        },
+        .canal => {},
+    }
+}

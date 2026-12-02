@@ -217,6 +217,8 @@ fn category(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, variant: Variant, ch
     const hb = d.hit(ctx, 100 + idx, hr);
     qa.mark(hr, "category:{d}", .{ch.id});
     if (hb.clicked) ctx.act(.{ .toggle_category = ch.id });
+    // Criar canal nela, editar, excluir (ui/servidor.zig); sem nada para fazer, nem abre.
+    if (hb.right) ctx.popup(.{ .menu = .{ .kind = .category, .id = ch.id, .x = ctx.mouse.x, .y = ctx.mouse.y } });
     const open = anim.to(anim.id("cat", ch.id), if (collapsed) 0 else 1, 22);
     // A parte `channel.category` do tema (theme/parts.zig), se ele tiver.
     const pst: parts.States = .{ .hover = hb.hovered };

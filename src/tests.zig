@@ -41,6 +41,7 @@ test {
     _ = @import("core/changelog.zig");
     _ = @import("core/store.zig");
     _ = @import("core/moderacao.zig");
+    _ = @import("core/servidor.zig");
     _ = @import("core/filtros.zig");
     _ = @import("core/jogos.zig");
     _ = @import("platform/processos.zig");
@@ -154,6 +155,7 @@ test {
     _ = @import("net/settings_proto.zig");
     _ = @import("net/status_proto.zig");
     _ = @import("net/conta_json.zig");
+    _ = @import("net/servidor_json.zig");
     _ = @import("net/thread_json.zig");
     _ = @import("net/envio_json.zig");
     _ = @import("core/envio.zig");

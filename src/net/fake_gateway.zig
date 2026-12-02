@@ -1157,6 +1157,7 @@ pub const Gateway = struct {
                     g.emit(.{ .invite_joined = .{ .code = code, .status = status, .guild = if (status == .ok) guildId(2) else 0 } });
                 },
                 .conta => |cc| @import("fake_conta.zig").execute(g, cc),
+                .servidor => |sc| @import("fake_servidor.zig").execute(g, sc),
                 .folders => |f| {
                     const demo = try demoFolders();
                     defer @import("../core/pastas.zig").freeFolders(alloc, demo);
