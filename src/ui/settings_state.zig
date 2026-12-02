@@ -172,6 +172,10 @@ pub const Settings = struct {
     /// O @ na barra que aparece com o mouse em cima da mensagem de outra pessoa: a
     /// menção dela vai para a caixa, onde está o cursor.
     mention_button: bool = true,
+    /// "Procurar na web" no visualizador de imagens, e em qual site (core/busca_imagem.zig
+    /// `Engine`: 0 Google Lens, 1 Bing, 2 Yandex, 3 TinEye). Só o endereço vai, no clique.
+    image_search: bool = true,
+    image_search_engine: u8 = 0,
     /// O botão do microfone na caixa de texto (e o atalho dele): grava um áudio e
     /// manda como um anexo .ogg comum (ui/gravar_audio.zig).
     record_audio: bool = true,

@@ -35,6 +35,7 @@
 - Um contador de caracteres em cima da caixa de mensagem a partir de 80% do limite (`1850/2000`): amarelo de 95% em diante, vermelho quando passa, e o Enter acima do limite deixa o texto na caixa e diz por quê.
 - A barra de formatação em cima do texto selecionado na caixa agora tem negrito, itálico, sublinhado, riscado, spoiler, código, bloco de código, citação e link, e o mesmo botão tira a formatação (com os marcadores dentro ou logo fora da seleção); o texto continua selecionado depois de cada clique.
 - Um **@** na barra que aparece com o mouse em cima da mensagem de outra pessoa põe a menção de verdade dela na caixa, onde está o cursor (Configurações → Chat → Botão de mencionar).
+- O visualizador de imagens passa pelas outras imagens da mesma conversa com as setas na tela ou as teclas ← →, da mais antiga para a mais nova, com "3 / 12" em cima. **Procurar na web** abre a busca reversa no navegador (Google Lens, Bing, Yandex ou TinEye, escolhido em Configurações → Recursos ou Chat): só o endereço da imagem vai, e só no clique.
 - Os temas ganham duas partes: `composer.counter` (a contagem de caracteres) e `composer.toolbar` (a barra de formatação, com `:hover` para o botão sob o mouse). O japonês acompanha os textos novos; os novos em russo ficam em inglês por enquanto.
 
 ## 0.7.0

@@ -35,6 +35,7 @@
 - A character counter above the message box from 80% of the limit (`1850/2000`): yellow from 95%, red when over, and Enter over the limit keeps the text and says why.
 - The formatting bar over selected text in the message box now has bold, italic, underline, strikethrough, spoiler, inline code, code block, quote and link, and the same button takes the formatting off (whether the markers are inside or just outside the selection); the text stays selected after each click.
 - An **@** on the hover bar of someone else's message puts a real mention of them in the box, at the cursor (Settings → Chat → Mention button).
+- The image viewer goes through the other images of the same conversation with the arrows on screen or the ← → keys, oldest to newest, with "3 / 12" at the top. **Search the web** opens a reverse image search in your browser (Google Lens, Bing, Yandex or TinEye, picked in Settings → Features or Chat): only the image's address goes, and only when you click.
 - Themes get two new parts: `composer.counter` (the character count) and `composer.toolbar` (the formatting bar, with `:hover` for the button under the mouse). Japanese follows the new texts; the new Russian ones are in English for now.
 
 ## 0.7.0

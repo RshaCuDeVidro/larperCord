@@ -18,6 +18,7 @@ const media_refresh = @import("../core/media_refresh.zig");
 const gif_fav = @import("gif_fav.zig");
 const salvar = @import("../core/salvar.zig");
 const exportar_ui = @import("exportar.zig");
+const busca_imagem = @import("../core/busca_imagem.zig");
 
 const Attachment = types.Attachment;
 
@@ -215,7 +216,7 @@ fn image(ctx: *d.Ctx, dl: *c.ImDrawList, a: *const Attachment, r: d.Rect, scale:
             if (ro.pending) {
                 if (ro.notify) ctx.act(.refresh_media);
             } else video.click(ctx, vkey, link, link, r, a.size);
-        } else open(ctx, a, url);
+        } else open(ctx, a, url, msg_id, index);
     }
     if (held_back) d.tip(ctx, r, i18n.tr("Modo economia: clique para baixar", "Data saver: click to download"), hb.hovered);
     if (a.video and !held_back) d.tip(ctx, r, if (video.canPlay(a.link, a.size)) i18n.tr("Tocar o vídeo", "Play video") else i18n.tr("Abrir o vídeo no navegador", "Open video in browser"), hb.hovered);
@@ -308,10 +309,65 @@ pub fn openUrl(url: []const u8) void {
     _ = c.SDL_OpenURL(z.ptr);
 }
 
-fn open(ctx: *d.Ctx, a: *const Attachment, url: []const u8) void {
+fn open(ctx: *d.Ctx, a: *const Attachment, url: []const u8, msg_id: types.Id, index: usize) void {
     openImage(ctx, url, a.filename, a.width, a.height);
     var pb: salvar.PickBuf = .{};
     exportar_ui.setViewerPick(url, pickOf(&pb, a));
+    if (ctx.st.viewer) |*v| {
+        v.msg = msg_id;
+        v.index = @intCast(@min(index, 255));
+    }
+}
+
+/// O endereço que a conversa mostra de uma imagem (o mesmo de `image`): a prévia parada
+/// do GIF de fora com eles desligados, ou o link renovado.
+fn shownUrl(ctx: *const d.Ctx, a: *const Attachment) []const u8 {
+    return if (a.still.len > 0 and !ctx.st.settings.gif_hosts) a.still else media_refresh.global.resolve(a.url);
+}
+
+/// As imagens da conversa do visualizador, da mais antiga para a mais nova: quantas são,
+/// em qual delas ele está (0 = a primeira) e as vizinhas.
+const Gallery = struct {
+    total: usize = 0,
+    at: ?usize = null,
+    prev: ?Spot = null,
+    next: ?Spot = null,
+};
+const Spot = struct { m: *const StoredMessage, i: usize };
+
+/// Vale como imagem da galeria: imagem de verdade (vídeo não), à vista (spoiler e
+/// sensível cobertos ficam de fora) e não escondida pela opção dos links.
+fn inGallery(ctx: *const d.Ctx, m: *const StoredMessage, a: *const Attachment) bool {
+    if (!a.isImage() or a.video or !shown(a)) return false;
+    return cover.hidden(ctx, m.msg.id, a.spoiler, a.sensitive) == null;
+}
+
+fn gallery(ctx: *const d.Ctx, v: *const state.Viewer) Gallery {
+    var g: Gallery = .{};
+    if (v.msg == 0) return g;
+    const f = ctx.store.findAny(v.msg) orelse return g;
+    for (f.cs.messages.items) |*m| {
+        if (m.deleted) continue;
+        for (m.msg.attachments, 0..) |*a, i| {
+            if (!inGallery(ctx, m, a)) continue;
+            const here: Spot = .{ .m = m, .i = i };
+            if (m.msg.id == v.msg and i == v.index) {
+                g.at = g.total;
+            } else if (g.at == null) {
+                g.prev = here;
+            } else if (g.next == null) {
+                g.next = here;
+            }
+            g.total += 1;
+        }
+    }
+    return g;
+}
+
+/// Troca a imagem do visualizador pela de `s`, sem fechar.
+fn goTo(ctx: *d.Ctx, s: Spot) void {
+    const a = &s.m.msg.attachments[s.i];
+    open(ctx, a, shownUrl(ctx, a), s.m.msg.id, s.i);
 }
 
 /// Abre uma imagem em tela cheia (anexo, embed, foto de perfil…).
@@ -491,6 +547,64 @@ pub fn viewer(ctx: *d.Ctx) void {
             } else openUrl(url);
         }
     }
+    // Procurar a imagem na web (Configurações → Recursos): o navegador abre a busca
+    // reversa do site escolhido com o endereço da imagem. Só o endereço, só no clique.
+    if (ctx.st.settings.image_search) {
+        const label = i18n.tr("Procurar na web", "Search the web");
+        const tw = d.width(fam.get(.medium), 13, label);
+        const br: d.Rect = .{ .x = bx - tw - 24, .y = by + 2, .w = tw + 24, .h = 32 };
+        bx = br.x - 8;
+        var pb: salvar.PickBuf = .{};
+        const pick = exportar_ui.viewerPick(url, v.name[0..v.name_len], &pb);
+        const src = if (std.mem.startsWith(u8, pick.url, "https://")) pick.url else url;
+        var sb: [3072]u8 = undefined;
+        const engine = busca_imagem.engineOf(ctx.st.settings.image_search_engine);
+        const target = busca_imagem.url(&sb, engine, src);
+        const hb = d.hit(ctx, 0x7105, br);
+        qa.mark(br, "viewer:Procurar na web", .{});
+        d.rect(dl, br, d.Rgba.white.alpha((if (hb.hovered and target != null) @as(f32, 0.16) else 0.08) * k), 6);
+        d.text(dl, fam.get(.medium), 13, br.x + 12, d.centerY(br, 13), d.Rgba.white.alpha((if (target != null) @as(f32, 0.95) else 0.4) * k), label);
+        var tb: [160]u8 = undefined;
+        d.tip(ctx, br, i18n.fmt(&tb, "Abre a busca do {s} no navegador com o endereço da imagem", "Opens {s} in your browser with the image's address", .{busca_imagem.names[@intFromEnum(engine)]}), hb.hovered);
+        if (hb.clicked) {
+            clicked_action = true;
+            if (target) |t| openUrl(t) else ctx.st.showToast(ctx.now_ms, false, "imagem sem endereço na web", "this image has no web address", .{});
+        }
+    }
+    // As outras imagens da conversa: setas na tela e no teclado, e "n / total" em cima.
+    const g = gallery(ctx, v);
+    if (g.total > 1) if (g.at) |pos| {
+        var nb: [32]u8 = undefined;
+        const count_t = std.fmt.bufPrint(&nb, "{d} / {d}", .{ pos + 1, g.total }) catch "";
+        const cw = d.width(fam.get(.semibold), 13, count_t) + 20;
+        const cr: d.Rect = .{ .x = win.x + (win.w - cw) / 2, .y = win.y + 20, .w = cw, .h = 26 };
+        d.rect(dl, cr, d.Rgba.black.alpha(0.5 * k), 13);
+        d.text(dl, fam.get(.semibold), 13, cr.x + 10, d.centerY(cr, 13), d.Rgba.white.alpha(0.9 * k), count_t);
+        qa.mark(cr, "viewer:posicao", .{});
+        const arrows = [_]struct { spot: ?Spot, x: f32, key: c_int, left: bool, id: usize, mark: []const u8, pt: []const u8, en: []const u8 }{
+            .{ .spot = g.prev, .x = win.x + 20, .key = c.ImGuiKey_LeftArrow, .left = true, .id = 0x7210, .mark = "viewer:anterior", .pt = "Imagem anterior (←)", .en = "Previous image (←)" },
+            .{ .spot = g.next, .x = win.right() - 60, .key = c.ImGuiKey_RightArrow, .left = false, .id = 0x7211, .mark = "viewer:proxima", .pt = "Próxima imagem (→)", .en = "Next image (→)" },
+        };
+        var moved = false;
+        for (arrows) |ar| {
+            const r: d.Rect = .{ .x = ar.x, .y = cy - 20, .w = 40, .h = 40 };
+            const hb = d.hit(ctx, ar.id, r);
+            qa.mark(r, "{s}", .{ar.mark});
+            const live = ar.spot != null;
+            d.circle(dl, r.x + 20, r.y + 20, 20, d.Rgba.black.alpha((if (hb.hovered and live) @as(f32, 0.7) else 0.45) * k));
+            const ink = d.Rgba.white.alpha((if (live) @as(f32, 0.95) else 0.25) * k);
+            const dir: f32 = if (ar.left) -1 else 1;
+            d.line(dl, r.x + 20 - dir * 4, r.y + 12, r.x + 20 + dir * 4, r.y + 20, ink, 2.2);
+            d.line(dl, r.x + 20 + dir * 4, r.y + 20, r.x + 20 - dir * 4, r.y + 28, ink, 2.2);
+            if (live) d.tip(ctx, r, i18n.tr(ar.pt, ar.en), hb.hovered);
+            if (hb.clicked) clicked_action = true;
+            if (!moved and live and (hb.clicked or c.ImGui_IsKeyPressed(ar.key))) {
+                moved = true;
+                goTo(ctx, ar.spot.?);
+            }
+        }
+        if (moved) return;
+    };
     if (ctx.io.*.KeyCtrl and c.ImGui_IsKeyPressed(c.ImGuiKey_C)) ctx.images.copyImage(url);
     // Fechar: Esc, o X ou um clique fora da imagem.
     const xr: d.Rect = .{ .x = win.right() - 52, .y = win.y + 16, .w = 36, .h = 36 };

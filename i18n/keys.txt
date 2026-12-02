@@ -1154,6 +1154,7 @@ In call: {s}
 in Credential Manager
 In the demo, only with LARPER_CTL=1 (for testing).
 IN THE GROUP — {d}
+In the image viewer, a button opens a reverse image search in your browser. Only the image's address goes to the site you pick, and only when you click.
 In the preview
 in the system keyring
 IN THREAD — {d}
@@ -1547,6 +1548,7 @@ new-channel
 Newest
 Next  ›
 Next / previous channel
+Next image (→)
 NEXT MESSAGE
 Next tab
 Next tab  ({s})
@@ -1774,6 +1776,7 @@ Opening the microphone…
 opens a Discord link or a channel ID
 Opens addresses in the browser when you click something of its own
 Opens links
+Opens {s} in your browser with the image's address
 Optional
 Options
 or
@@ -1886,6 +1889,7 @@ presses push to talk (until ptt-up)
 PREVIEW
 Preview
 Previews are hosted by Tenor, which sees your IP.
+Previous image (←)
 Previous tab
 Previous tab  ({s})
 Previous theme
@@ -2112,6 +2116,7 @@ Search Discord
 Search emoji
 Search friends to add
 Search GIFs
+Search images on the web
 Search JSON
 Search messages
 Search messages ({s})
@@ -2120,6 +2125,7 @@ Search more posts
 Search on this computer: {d} messages, {s} on disk, {s} in memory.
 Search PATH again
 Search stickers
+Search the web
 Search this list…
 Search {s}
 Searching Discord…
@@ -2516,6 +2522,7 @@ This downloads {d} MB from {s}, a third-party project unrelated to larperCord. T
 this emoji is unavailable in its server
 this emoji requires Nitro: it's animated or from another server
 this emoji {s}
+this image has no web address
 This interaction failed
 This invite no longer exists or has expired.
 this is **really** good 😍

@@ -151,6 +151,7 @@ test {
     _ = @import("ui/settings_state.zig");
     _ = @import("core/dividir.zig");
     _ = @import("core/formatar.zig");
+    _ = @import("core/busca_imagem.zig");
     _ = @import("ui/guild_color.zig");
     _ = @import("ui/device_pick.zig");
     _ = @import("net/jsonx.zig");

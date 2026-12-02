@@ -123,6 +123,10 @@ pub const Viewer = struct {
     /// Banner, ícone ou foto: o CDN não diz o tamanho antes. `w` e `h` são um
     /// palpite até a imagem chegar, e ela é pedida inteira.
     original: bool = false,
+    /// Aberta de um anexo da conversa: a mensagem e o anexo (as setas andam pelas outras
+    /// imagens da mesma conversa). 0 = de outro lugar (foto de perfil, banner).
+    msg: Id = 0,
+    index: u8 = 0,
     /// Ampliação em cima do tamanho que cabe na janela, e para onde a imagem foi arrastada.
     zoom: f32 = 1,
     pan_x: f32 = 0,
