@@ -3242,18 +3242,18 @@ pub const Gateway = struct {
             }
         }.f;
         @import("../core/sort.zig").stable(Ch, tmp.items, {}, lt);
-        var pos: u16 = 0;
+        // A posição fica a do Discord: é com ela que a lista se reordena quando um canal
+        // muda de lugar (CHANNEL_UPDATE, arrastar; core/canais_ordem.zig).
         const push = struct {
-            fn f(o: *std.ArrayList(types.Channel), g: Id, ch: Ch, p: *u16) !void {
-                try o.append(alloc, .{ .id = ch.id, .guild = g, .parent = if (ch.parent == 0) null else ch.parent, .kind = ch.kind, .name = dupe(ch.name), .topic = dupe(ch.topic), .position = p.*, .overwrites = overwritesOf(ch.source), .last_message = j.id(j.get(ch.source, "last_message_id")) orelse 0, .tags = thread_json.forumTags(ch.source), .media = (j.int(j.get(ch.source, "type")) orelse 0) == 16, .news = (j.int(j.get(ch.source, "type")) orelse 0) == 5, .require_tag = thread_json.requiresTag(ch.source), .rate_limit_per_user = limits_json.slowmodeOf(ch.source) });
-                p.* +%= 1;
+            fn f(o: *std.ArrayList(types.Channel), g: Id, ch: Ch) !void {
+                try o.append(alloc, .{ .id = ch.id, .guild = g, .parent = if (ch.parent == 0) null else ch.parent, .kind = ch.kind, .name = dupe(ch.name), .topic = dupe(ch.topic), .position = @intCast(std.math.clamp(ch.pos, 0, 65535)), .overwrites = overwritesOf(ch.source), .last_message = j.id(j.get(ch.source, "last_message_id")) orelse 0, .tags = thread_json.forumTags(ch.source), .media = (j.int(j.get(ch.source, "type")) orelse 0) == 16, .news = (j.int(j.get(ch.source, "type")) orelse 0) == 5, .require_tag = thread_json.requiresTag(ch.source), .rate_limit_per_user = limits_json.slowmodeOf(ch.source) });
             }
         }.f;
-        for (tmp.items) |ch| if (ch.kind != .category and ch.parent == 0) try push(out, gid, ch, &pos);
+        for (tmp.items) |ch| if (ch.kind != .category and ch.parent == 0) try push(out, gid, ch);
         for (tmp.items) |cat| {
             if (cat.kind != .category) continue;
-            try push(out, gid, cat, &pos);
-            for (tmp.items) |ch| if (ch.kind != .category and ch.parent == cat.id) try push(out, gid, ch, &pos);
+            try push(out, gid, cat);
+            for (tmp.items) |ch| if (ch.kind != .category and ch.parent == cat.id) try push(out, gid, ch);
         }
     }
 

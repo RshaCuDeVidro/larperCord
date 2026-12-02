@@ -14,6 +14,7 @@ const movimento = @import("movimento.zig");
 const anim = @import("anim.zig");
 const w = @import("widgets.zig");
 const arrastar = @import("arrastar_voz.zig");
+const mover = @import("canais_mover.zig");
 const popup = @import("popup.zig");
 const icons = @import("icons.zig");
 const i18n = @import("i18n.zig");
@@ -45,6 +46,9 @@ pub fn channelList(ctx: *d.Ctx, n: *const kdl.Node, r_in: d.Rect) void {
     // Arrastar alguém da call para outro canal de voz (ui/arrastar_voz.zig).
     arrastar.beginList(ctx);
     defer arrastar.endList(ctx);
+    // Reordenar canais e categorias arrastando (ui/canais_mover.zig).
+    mover.beginList(ctx);
+    defer mover.endList(ctx);
 
     // Banner de verdade: a imagem fica atrás do nome e rola com a lista, como
     // no Discord. O nome continua no lugar, com a lista passando por baixo.
@@ -190,6 +194,7 @@ pub fn channelList(ctx: *d.Ctx, n: *const kdl.Node, r_in: d.Rect) void {
         list_key = height_key;
         list_h = y - y_top;
     }
+    mover.fimDaLista(ctx, dl, y, r);
     d.endRegion(ctx, y + 12, r.x);
 }
 
@@ -262,7 +267,9 @@ fn category(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, variant: Variant, ch
     const hr: d.Rect = .{ .x = r.x + 4, .y = y, .w = r.w - 8, .h = if (variant == .tree) 22 else 24 };
     const hb = d.hit(ctx, 100 + idx, hr);
     qa.mark(hr, "category:{d}", .{ch.id});
-    if (hb.clicked) ctx.act(.{ .toggle_category = ch.id });
+    mover.press(ctx, ch, hb.hovered);
+    mover.categoriaAlvo(ctx, ch, hr, y_in);
+    if (hb.clicked and !mover.engoleClique()) ctx.act(.{ .toggle_category = ch.id });
     // Criar canal nela, editar, excluir (ui/servidor.zig); sem nada para fazer, nem abre.
     if (hb.right) ctx.popup(.{ .menu = .{ .kind = .category, .id = ch.id, .x = ctx.mouse.x, .y = ctx.mouse.y } });
     const open = anim.to(anim.id("cat", ch.id), if (collapsed) 0 else 1, 22);
@@ -329,11 +336,12 @@ fn row(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, variant: Variant, cs: any
     if (chat_on) qa.mark(chat_r, "voice-chat:{d}", .{ch.id});
     if (chat_h.clicked) ctx.act(.{ .select_channel = ch.id });
     var hb = d.hit(ctx, 200 + idx, rr);
+    mover.press(ctx, ch, hb.hovered and !chat_h.hovered);
     // Em cima do balão a linha continua acesa (o botão ganhou o mouse).
     if (chat_h.hovered) hb.hovered = true;
     qa.mark(rr, "channel:{d}", .{ch.id});
     if (hb.right or chat_h.right) ctx.popup(.{ .menu = .{ .kind = .channel, .id = ch.id, .x = ctx.mouse.x, .y = ctx.mouse.y } });
-    if ((hb.clicked or hb.middle) and !chat_h.clicked) switch (ch.kind) {
+    if ((hb.clicked or hb.middle) and !chat_h.clicked and !mover.engoleClique()) switch (ch.kind) {
         .text, .forum => ctx.act(.{ .select_channel = ch.id }),
         // Entra (se ainda não está) e abre a tela da call, como no Discord.
         .voice => {
@@ -518,6 +526,7 @@ fn row(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, variant: Variant, cs: any
         // Soltar alguém aqui (o canal e quem já está nele).
         arrastar.channelTarget(ctx, dl, ch, .{ .x = rr.x, .y = rr.y, .w = rr.w, .h = @max(rr.h, y2 - rr.y - 2) });
     }
+    mover.canalAlvo(ctx, ch, .{ .x = rr.x, .y = rr.y, .w = rr.w, .h = @max(rr.h, y2 - rr.y - 2) });
     return y2;
 }
 

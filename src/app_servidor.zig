@@ -17,11 +17,56 @@ const ca = std.heap.c_allocator;
 
 pub fn handle(app: *App, cmd: servidor.Cmd) void {
     if (app.net == .none) return servidor.freeCmd(ca, cmd);
+    // Mover canais aparece na hora, também na conta de verdade; volta se o Discord recusar.
+    if (cmd == .mover_canais) antecipa(app, cmd.mover_canais);
     if (app.store.demo) demo(app, cmd) catch {};
     app.cmd(.{ .servidor = cmd });
 }
 
+// --- Mover canais: na hora, e de volta se não der --------------------------------------
+
+/// Como cada canal estava antes de um `mover_canais` ainda sem resposta.
+const Antes = struct { id: Id, pos: u16, parent: ?Id };
+const Pendente = struct { req: u32, guild: Id, antes: []Antes, n: usize };
+var pendentes: std.ArrayList(Pendente) = .empty;
+
+fn antecipa(app: *App, x: anytype) void {
+    const s = &app.store;
+    const antes = ca.alloc(Antes, x.lista.len) catch return;
+    var n: usize = 0;
+    for (x.lista) |m| if (s.channel(m.id)) |cs| {
+        antes[n] = .{ .id = m.id, .pos = cs.info.position, .parent = cs.info.parent };
+        n += 1;
+        cs.info.position = @intCast(std.math.clamp(m.pos, 0, 65535));
+        if (m.muda_pai) cs.info.parent = if (m.pai == 0) null else m.pai;
+    };
+    pendentes.append(ca, .{ .req = x.req, .guild = x.guild, .antes = antes, .n = n }) catch {
+        ca.free(antes);
+        return;
+    };
+    s.sortGuildChannels(x.guild);
+}
+
+/// A resposta de um `mover_canais`: deu certo, esquece o antes; não deu, volta a ele.
+fn resolve(app: *App, f: servidor.Feito) bool {
+    const i = for (pendentes.items, 0..) |p, k| {
+        if (p.req == f.req) break k;
+    } else return false;
+    const p = pendentes.orderedRemove(i);
+    defer ca.free(p.antes);
+    if (f.ok) return true;
+    for (p.antes[0..p.n]) |a| if (app.store.channel(a.id)) |cs| {
+        cs.info.position = a.pos;
+        cs.info.parent = a.parent;
+    };
+    app.store.sortGuildChannels(p.guild);
+    const e = servidor.erro(f.status, f.code);
+    app.st.showToast(nowMs(), true, "o canal voltou para onde estava: {s}", "the channel went back where it was: {s}", .{i18n.tr(e.pt, e.en)});
+    return true;
+}
+
 pub fn onEvent(app: *App, e: servidor.Event) void {
+    if (e == .feito and resolve(app, e.feito)) return;
     if (ui.delivered(&app.st, &app.store, e, nowMs())) |gid| {
         // Servidor novo: abre assim que ele existir (o GUILD_CREATE pode vir depois).
         if (app.store.guild(gid) != null) app.handle(.{ .select_guild = gid }) else @import("ui/invites.zig").pending_guild = gid;
@@ -38,6 +83,14 @@ fn copiaCargo(r: types.Role) !types.Role {
     var n = r;
     n.name = try ca.dupe(u8, r.name);
     return n;
+}
+
+fn copiaExcecoes(s: anytype, channel: Id, de: []const types.Overwrite) !void {
+    const cs = s.channel(channel) orelse return;
+    const nova: []types.Overwrite = if (de.len > 0) try ca.dupe(types.Overwrite, de) else &.{};
+    if (cs.info.overwrites.len > 0) ca.free(cs.info.overwrites);
+    cs.info.overwrites = nova;
+    s.rev +%= 1;
 }
 
 fn demo(app: *App, cmd: servidor.Cmd) !void {
@@ -228,6 +281,13 @@ fn demo(app: *App, cmd: servidor.Cmd) !void {
                 .voice = try ca.alloc([2]Id, 0),
             } });
         },
+        .mover_canais => |x| for (x.lista) |m| {
+            // O Discord copia as permissões da categoria nova (`lock_permissions`).
+            if (!m.muda_pai or !m.sincronizar or m.pai == 0) continue;
+            const cat = s.channel(m.pai) orelse continue;
+            try copiaExcecoes(s, m.id, cat.info.overwrites);
+        },
+        .sincronizar => |x| try copiaExcecoes(s, x.channel, x.excecoes),
         .canal => {},
         .convites, .revogar_convite => {},
         .auditoria => {},

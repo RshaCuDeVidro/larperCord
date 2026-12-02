@@ -13,6 +13,7 @@ const envio = @import("envio.zig");
 const thread_edit = @import("thread_edit.zig");
 const mencao = @import("mencao.zig");
 const dm_order = @import("dm_order.zig");
+const canais_ordem = @import("canais_ordem.zig");
 const pastas = @import("pastas.zig");
 const Id = types.Id;
 
@@ -1202,6 +1203,24 @@ pub const Store = struct {
         return if (s.guild_channels.get(guild_id)) |l| l.items else &.{};
     }
 
+    /// Os canais de um servidor de novo na ordem do Discord (core/canais_ordem.zig): um
+    /// canal novo, outra posição ou outra categoria (CHANNEL_UPDATE, arrastar na lista).
+    pub fn sortGuildChannels(s: *Store, guild_id: Id) void {
+        if (guild_id == 0) return;
+        const list = s.guild_channels.getPtr(guild_id) orelse return;
+        const tmp = s.gpa.alloc(canais_ordem.Canal, list.items.len) catch return;
+        defer s.gpa.free(tmp);
+        var n: usize = 0;
+        for (list.items) |id| if (s.channel(id)) |cs| {
+            tmp[n] = .{ .id = id, .parent = cs.info.parent orelse 0, .kind = cs.info.kind, .pos = cs.info.position };
+            n += 1;
+        };
+        canais_ordem.ordenar(s.gpa, tmp[0..n]) catch return;
+        for (tmp[0..n], 0..) |ch, i| list.items[i] = ch.id;
+        list.shrinkRetainingCapacity(n);
+        s.rev +%= 1;
+    }
+
     /// Todas as threads conhecidas de um canal, sem ordem garantida.
     pub fn threadsOf(s: *const Store, parent: Id) []const Id {
         return if (s.threads.getPtr(parent)) |ti| ti.all.items else &.{};
@@ -1545,6 +1564,8 @@ pub const Store = struct {
                 }
                 try s.mergeGuild(gc.guild);
                 for (gc.channels) |ch| try s.mergeChannel(ch);
+                // O servidor que volta pode ter mudado a ordem enquanto estava fora.
+                s.sortGuildChannels(gc.guild.id);
                 for (gc.channels) |ch| {
                     if (s.channel(ch.id)) |cs| cs.voice_members.clearRetainingCapacity();
                 }
@@ -1566,7 +1587,13 @@ pub const Store = struct {
             },
             .channel_upsert => |ch| {
                 const before: ?Id = if (s.channel(ch.id)) |cs| dm_order.activity(&cs.info) else null;
+                // Canal de servidor novo, ou com outra posição ou categoria: a lista se reordena.
+                const reorder = ch.guild != 0 and ch.thread == null and if (s.channel(ch.id)) |cs|
+                    cs.info.position != ch.position or !std.meta.eql(cs.info.parent, ch.parent) or cs.info.kind != ch.kind
+                else
+                    true;
                 try s.mergeChannel(ch);
+                if (reorder) s.sortGuildChannels(ch.guild);
                 // DM nova (alguém começou a conversa, ou uma fechada voltou) ou
                 // com mensagem mais nova: sobe. Renomear um grupo não mexe.
                 if (s.channel(ch.id)) |cs| if (dm_order.isDm(&cs.info) and (before == null or dm_order.activity(&cs.info) > before.?)) s.raiseDm(ch.id);
@@ -4043,4 +4070,31 @@ test "chegada ao vivo: só o gateway e a caixa de texto marcam a hora da mensage
     while (id < 208) : (id += 1) try s.apply(.{ .message_create = .{ .id = id, .channel = 10, .author = 2, .timestamp = 0, .content = try c_alloc.dupe(u8, "x") } }, 8000);
     try std.testing.expectEqual(@as(i64, 0), s.arrivedAt(s.find(cs, 102).?));
     try std.testing.expectEqual(@as(i64, 8000), s.arrivedAt(s.find(cs, 207).?));
+}
+
+test "lista de canais: canal novo, outra posição ou outra categoria entram no lugar do Discord" {
+    const c_alloc = std.heap.c_allocator;
+    var s = Store.init(std.testing.allocator);
+    defer s.deinit();
+    s.me = 1;
+    const up = struct {
+        fn f(st: *Store, id: Id, parent: ?Id, kind: types.ChannelKind, pos: u16) !void {
+            try st.apply(.{ .channel_upsert = .{ .id = id, .guild = 5, .parent = parent, .kind = kind, .position = pos, .name = try c_alloc.dupe(u8, "c"), .topic = try c_alloc.dupe(u8, "") } }, 0);
+        }
+    }.f;
+    try up(&s, 10, null, .category, 0);
+    try up(&s, 20, null, .category, 1);
+    try up(&s, 11, 10, .text, 0);
+    try up(&s, 21, 20, .text, 0);
+    // A voz chega antes do texto, com posição menor: fica embaixo dele mesmo assim.
+    try up(&s, 12, 10, .voice, 0);
+    try up(&s, 13, 10, .text, 1);
+    try std.testing.expectEqualSlices(Id, &.{ 10, 11, 13, 12, 20, 21 }, s.channelsOf(5));
+    // Outra categoria (CHANNEL_UPDATE depois de arrastar): vai para baixo dela.
+    try up(&s, 11, 20, .text, 1);
+    try std.testing.expectEqualSlices(Id, &.{ 10, 13, 12, 20, 21, 11 }, s.channelsOf(5));
+    // A categoria 20 sobe: ela e os seus vêm primeiro.
+    try up(&s, 20, null, .category, 0);
+    try up(&s, 10, null, .category, 1);
+    try std.testing.expectEqualSlices(Id, &.{ 20, 21, 11, 10, 13, 12 }, s.channelsOf(5));
 }

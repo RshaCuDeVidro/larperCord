@@ -11,6 +11,7 @@ const std = @import("std");
 const types = @import("types.zig");
 const conta = @import("conta.zig");
 const InviteCode = @import("links.zig").InviteCode;
+const ordem = @import("canais_ordem.zig");
 const Id = types.Id;
 
 // --- Permissões ----------------------------------------------------------------------
@@ -798,6 +799,10 @@ pub const Cmd = union(enum) {
     editar_figurinha: struct { req: u32, guild: Id, sticker: Id, nome: []const u8, descricao: []const u8, tags: []const u8 },
     apagar_figurinha: struct { req: u32, guild: Id, sticker: Id },
     criar_servidor: struct { req: u32, nome: []const u8, icone: ?[:0]const u8 = null },
+    /// Reordenar canais e categorias, ou mudar um canal de categoria (core/canais_ordem.zig).
+    mover_canais: struct { req: u32, guild: Id, lista: []const ordem.Mudanca },
+    /// "Sincronizar agora": o canal fica com as permissões da categoria (`excecoes`).
+    sincronizar: struct { req: u32, channel: Id, excecoes: []const types.Overwrite },
 
     pub fn reqDe(c: Cmd) u32 {
         return switch (c) {
@@ -833,6 +838,8 @@ pub fn freeCmd(gpa: std.mem.Allocator, cmd: Cmd) void {
             gpa.free(x.nome);
             if (x.icone) |p| gpa.free(p);
         },
+        .mover_canais => |x| gpa.free(x.lista),
+        .sincronizar => |x| if (x.excecoes.len > 0) gpa.free(x.excecoes),
         else => {},
     }
 }
@@ -894,6 +901,8 @@ pub fn pedido(gpa: std.mem.Allocator, cmd: Cmd) !?Pedido {
         .apagar_emoji => |x| .{ .metodo = "DELETE", .caminho = try P(gpa, "/guilds/{d}/emojis/{d}", .{ x.guild, x.emoji }) },
         .editar_figurinha => |x| .{ .metodo = "PATCH", .caminho = try P(gpa, "/guilds/{d}/stickers/{d}", .{ x.guild, x.sticker }), .corpo = try corpoFigurinha(gpa, x.nome, x.descricao, x.tags) },
         .apagar_figurinha => |x| .{ .metodo = "DELETE", .caminho = try P(gpa, "/guilds/{d}/stickers/{d}", .{ x.guild, x.sticker }) },
+        .mover_canais => |x| .{ .metodo = "PATCH", .caminho = try P(gpa, "/guilds/{d}/channels", .{x.guild}), .corpo = try ordem.corpo(gpa, x.lista) },
+        .sincronizar => |x| .{ .metodo = "PATCH", .caminho = try P(gpa, "/channels/{d}", .{x.channel}), .corpo = try ordem.corpoExcecoes(gpa, x.excecoes) },
         .canal => null,
         .convites => null,
         .auditoria => null,
@@ -1135,6 +1144,19 @@ test "servidor: pedidos de canal" {
     try testing.expectEqualStrings("{\"type\":0,\"allow\":\"1024\",\"deny\":\"0\"}", p2.corpo.?);
     try testing.expect(try pedido(a, .{ .canal = .{ .req = 1, .channel = 3 } }) == null);
     try testing.expect(std.mem.indexOf(u8, erro(403, 50013).en, "Missing permissions") != null);
+}
+
+test "servidor: pedidos de mover canais e sincronizar" {
+    const a = testing.allocator;
+    const p = (try pedido(a, .{ .mover_canais = .{ .req = 1, .guild = 5, .lista = &.{.{ .id = 7, .pos = 2, .muda_pai = true, .pai = 9, .sincronizar = true }} } })).?;
+    defer p.deinit(a);
+    try testing.expectEqualStrings("PATCH", p.metodo);
+    try testing.expectEqualStrings("/guilds/5/channels", p.caminho);
+    try testing.expectEqualStrings("[{\"id\":\"7\",\"position\":2,\"parent_id\":\"9\",\"lock_permissions\":true}]", p.corpo.?);
+    const s = (try pedido(a, .{ .sincronizar = .{ .req = 2, .channel = 7, .excecoes = &.{} } })).?;
+    defer s.deinit(a);
+    try testing.expectEqualStrings("/channels/7", s.caminho);
+    try testing.expectEqualStrings("{\"permission_overwrites\":[]}", s.corpo.?);
 }
 
 test "servidor: pedidos de cargo" {

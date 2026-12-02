@@ -83,7 +83,7 @@ pub fn feito(st: *state.State, f: sv.Feito) ?Id {
     return if (req_tipo == .criar_servidor and f.id != 0) f.id else null;
 }
 
-fn titulo(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, t: []const u8, sub: []const u8) f32 {
+pub fn titulo(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, t: []const u8, sub: []const u8) f32 {
     _ = d.textClipped(dl, ctx.ui.get(.bold), 18, r.x + 20, r.y + 18, ctx.col(.text), t, r.w - 40);
     if (sub.len == 0) return r.y + 54;
     const h = inbox.wrapText(dl, ctx.ui.get(.regular), 13.5, r.x + 20, r.y + 48, r.w - 40, sub, 3, ctx.col(.muted));
@@ -91,7 +91,7 @@ fn titulo(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, t: []const u8, sub: []const
 }
 
 /// Cancelar e o botão principal no pé do diálogo. Devolve 1 = principal, 2 = cancelar.
-fn rodape(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, principal: []const u8, tipo: ui.Botao, on: bool, cancelar: []const u8) u8 {
+pub fn rodape(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, principal: []const u8, tipo: ui.Botao, on: bool, cancelar: []const u8) u8 {
     const bw = @max(d.width(ctx.ui.get(.semibold), 14, principal) + 32, 96);
     const br: d.Rect = .{ .x = r.right() - 20 - bw, .y = r.bottom() - 52, .w = bw, .h = 34 };
     qa.mark(br, "sv-dlg-ok", .{});
@@ -108,6 +108,7 @@ pub fn draw(ctx: *d.Ctx, kind: Tipo, id: Id) void {
         .criar_canal, .criar_categoria => criarCanal(ctx, kind, id),
         .apagar_canal, .apagar_cargo => apagar(ctx, kind, id),
         .criar_servidor => criarServidor(ctx),
+        .mover_canal => @import("canais_mover.zig").dialogo(ctx, id),
     }
 }
 

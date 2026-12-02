@@ -198,6 +198,8 @@ pub const id_criar_canal: u8 = 171;
 pub const id_criar_categoria: u8 = 172;
 pub const id_editar_canal: u8 = 173;
 pub const id_apagar_canal: u8 = 174;
+/// 235…247 (popup.choose manda para `escolheuMais`, antes dos plugins, que são 200 + i).
+pub const id_mover_categoria: u8 = 235;
 
 /// Menu do servidor: as configurações e criar canal ou categoria.
 pub fn guildItems(ctx: *d.Ctx, gid: Id, out: []popup.Item) usize {
@@ -231,7 +233,11 @@ pub fn channelItems(ctx: *d.Ctx, ch: Id, out: []popup.Item) usize {
         out[n] = if (cat) .{ .label = "Editar categoria…", .en = "Edit Category…", .id = id_editar_canal, .sep = n == 0 } else .{ .label = "Editar canal…", .en = "Edit Channel…", .id = id_editar_canal, .sep = true };
         n += 1;
     }
-    if (e.tem(bit.manage_channels)) {
+    if (n < out.len and @import("canais_mover.zig").podeMover(ctx, &cs.info)) {
+        out[n] = .{ .label = "Mover para a categoria…", .en = "Move to Category…", .id = id_mover_categoria, .sep = n == 0 };
+        n += 1;
+    }
+    if (e.tem(bit.manage_channels) and n < out.len) {
         out[n] = if (cat) .{ .label = "Excluir categoria…", .en = "Delete Category…", .id = id_apagar_canal, .danger = true } else .{ .label = "Excluir canal…", .en = "Delete Channel…", .id = id_apagar_canal, .danger = true };
         n += 1;
     }
@@ -246,6 +252,14 @@ pub fn escolheu(ctx: *d.Ctx, id: Id, item: u8) void {
         id_criar_categoria => dialogos.abrir(ctx, .criar_categoria, id),
         id_editar_canal => abrirCanal(ctx, id),
         id_apagar_canal => dialogos.abrir(ctx, .apagar_canal, id),
+        else => {},
+    }
+}
+
+/// As entradas de 235 a 247 (ui/popup.zig `choose`).
+pub fn escolheuMais(ctx: *d.Ctx, id: Id, item: u8) void {
+    switch (item) {
+        id_mover_categoria => @import("canais_mover.zig").abrirMenu(ctx, id),
         else => {},
     }
 }

@@ -47,6 +47,7 @@ test {
     _ = @import("core/store.zig");
     _ = @import("core/moderacao.zig");
     _ = @import("core/servidor.zig");
+    _ = @import("core/canais_ordem.zig");
     _ = @import("core/filtros.zig");
     _ = @import("core/jogos.zig");
     _ = @import("core/detectaveis.zig");

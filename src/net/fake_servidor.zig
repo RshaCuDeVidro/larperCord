@@ -82,47 +82,52 @@ pub fn execute(g: anytype, cmd: servidor.Cmd) void {
             guarda("POST", "/guilds", x.nome);
             emit(g, .{ .feito = .{ .req = x.req, .ok = true, .status = 201, .id = servidor.idDemo(x.req) } });
         },
-        else => {
-            const p = (servidor.pedido(alloc, cmd) catch null) orelse return emit(g, .{ .feito = .{ .req = cmd.reqDe(), .ok = false } });
-            defer p.deinit(alloc);
-            guarda(p.metodo, p.caminho, p.corpo orelse "");
-            var id: Id = 0;
-            switch (cmd) {
-                .criar_canal => |x| {
-                    id = servidor.idDemo(x.req);
-                    anota(x.guild, 10, id, x.nome);
-                },
-                .editar_canal => |x| {
-                    var info = infos.get(x.channel) orelse servidor.CanalInfo{};
-                    if (x.e.nsfw) |v| info.nsfw = v;
-                    if (x.e.bitrate) |v| info.bitrate = v;
-                    if (x.e.limite) |v| info.limite = v;
-                    infos.put(alloc, x.channel, info) catch {};
-                    anota(guildDe(x.channel), 11, x.channel, x.e.nome orelse "");
-                },
-                .apagar_canal => |x| anota(guildDe(x.channel), 12, x.channel, ""),
-                .permissao => |x| anota(guildDe(x.channel), 14, x.channel, ""),
-                .tirar_permissao => |x| anota(guildDe(x.channel), 15, x.channel, ""),
-                .criar_cargo => |x| {
-                    id = servidor.idDemo(x.req);
-                    anota(x.guild, 30, id, x.e.nome orelse "new role");
-                },
-                .editar_cargo => |x| anota(x.guild, 31, x.role, x.e.nome orelse ""),
-                .apagar_cargo => |x| anota(x.guild, 32, x.role, ""),
-                .posicoes => |x| anota(x.guild, 31, if (x.lista.len > 0) x.lista[0].id else 0, ""),
-                .revogar_convite => |x| {
-                    revogados.append(alloc, x.code) catch {};
-                    anota(0, 42, 0, x.code.slice());
-                },
-                .renomear_emoji => |x| anota(x.guild, 61, x.emoji, x.nome),
-                .apagar_emoji => |x| anota(x.guild, 62, x.emoji, ""),
-                .editar_figurinha => |x| anota(x.guild, 91, x.sticker, x.nome),
-                .apagar_figurinha => |x| anota(x.guild, 92, x.sticker, ""),
-                else => {},
-            }
-            emit(g, .{ .feito = .{ .req = cmd.reqDe(), .ok = true, .status = if (p.corpo != null) 200 else 204, .id = id } });
-        },
+        else => comum(g, cmd),
     }
+}
+
+/// Os pedidos que saem prontos de core/servidor.zig (`pedido`), anotados no registro.
+fn comum(g: anytype, cmd: servidor.Cmd) void {
+    const p = (servidor.pedido(alloc, cmd) catch null) orelse return emit(g, .{ .feito = .{ .req = cmd.reqDe(), .ok = false } });
+    defer p.deinit(alloc);
+    guarda(p.metodo, p.caminho, p.corpo orelse "");
+    var id: Id = 0;
+    switch (cmd) {
+        .criar_canal => |x| {
+            id = servidor.idDemo(x.req);
+            anota(x.guild, 10, id, x.nome);
+        },
+        .editar_canal => |x| {
+            var info = infos.get(x.channel) orelse servidor.CanalInfo{};
+            if (x.e.nsfw) |v| info.nsfw = v;
+            if (x.e.bitrate) |v| info.bitrate = v;
+            if (x.e.limite) |v| info.limite = v;
+            infos.put(alloc, x.channel, info) catch {};
+            anota(guildDe(x.channel), 11, x.channel, x.e.nome orelse "");
+        },
+        .apagar_canal => |x| anota(guildDe(x.channel), 12, x.channel, ""),
+        .permissao => |x| anota(guildDe(x.channel), 14, x.channel, ""),
+        .tirar_permissao => |x| anota(guildDe(x.channel), 15, x.channel, ""),
+        .criar_cargo => |x| {
+            id = servidor.idDemo(x.req);
+            anota(x.guild, 30, id, x.e.nome orelse "new role");
+        },
+        .editar_cargo => |x| anota(x.guild, 31, x.role, x.e.nome orelse ""),
+        .apagar_cargo => |x| anota(x.guild, 32, x.role, ""),
+        .posicoes => |x| anota(x.guild, 31, if (x.lista.len > 0) x.lista[0].id else 0, ""),
+        .revogar_convite => |x| {
+            revogados.append(alloc, x.code) catch {};
+            anota(0, 42, 0, x.code.slice());
+        },
+        .renomear_emoji => |x| anota(x.guild, 61, x.emoji, x.nome),
+        .apagar_emoji => |x| anota(x.guild, 62, x.emoji, ""),
+        .editar_figurinha => |x| anota(x.guild, 91, x.sticker, x.nome),
+        .apagar_figurinha => |x| anota(x.guild, 92, x.sticker, ""),
+        .mover_canais => |x| if (x.lista.len > 0) anota(x.guild, 11, x.lista[0].id, ""),
+        .sincronizar => |x| anota(guildDe(x.channel), 14, x.channel, ""),
+        else => {},
+    }
+    emit(g, .{ .feito = .{ .req = cmd.reqDe(), .ok = true, .status = if (p.corpo != null) 200 else 204, .id = id } });
 }
 
 fn revogado(code: []const u8) bool {
