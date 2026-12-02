@@ -12,6 +12,7 @@
 //!  - Segurança (ui/servidor_geral.zig).
 //!  - Membros, com a poda (ui/servidor_membros.zig).
 //!  - Comunidade, a tela de boas-vindas, as regras e as perguntas (ui/servidor_comunidade.zig).
+//!  - widget, link personalizado e modelo do servidor (ui/servidor_widget.zig).
 const std = @import("std");
 const c = @import("c");
 const d = @import("draw.zig");
@@ -39,6 +40,7 @@ const webhooks_ui = @import("servidor_webhooks.zig");
 const geral_ui = @import("servidor_geral.zig");
 const membros_ui = @import("servidor_membros.zig");
 const comunidade_ui = @import("servidor_comunidade.zig");
+const widget_ui = @import("servidor_widget.zig");
 const Id = types.Id;
 
 const ca = std.heap.c_allocator;
@@ -59,6 +61,9 @@ pub const Aba = enum {
     cargos,
     emojis,
     figurinhas,
+    widget,
+    modelo,
+    vanity,
     webhooks,
     integracoes,
     seguranca,
@@ -149,6 +154,7 @@ pub fn pode(store: *const Store, a: Aba) bool {
         // também pedem "Gerenciar cargos".
         .boas_vindas => e.tem(bit.manage_guild) and geral_ui.comunidade(),
         .onboarding => e.tem(bit.manage_guild) and e.tem(bit.manage_roles) and geral_ui.comunidade(),
+        .widget, .modelo, .vanity => e.tem(bit.manage_guild),
         else => false,
     };
 }
@@ -159,6 +165,9 @@ const abas_servidor = [_]Aba{
     .cargos,
     .emojis,
     .figurinhas,
+    .widget,
+    .modelo,
+    .vanity,
     .webhooks,
     .integracoes,
     .seguranca,
@@ -258,6 +267,7 @@ fn limparNovas() void {
     geral_ui.limpar();
     membros_ui.limpar();
     comunidade_ui.limpar();
+    widget_ui.limpar();
 }
 
 fn irPara(ctx: *d.Ctx, a: Aba) void {
@@ -288,6 +298,12 @@ fn abriuAba(ctx: *d.Ctx) void {
         .comunidade => geral_ui.carregar(ctx),
         .boas_vindas => comunidade_ui.carregarTela(ctx),
         .onboarding => comunidade_ui.carregarOnboarding(ctx),
+        .widget => widget_ui.carregarWidget(ctx),
+        .vanity => {
+            geral_ui.carregar(ctx);
+            widget_ui.carregarVanity(ctx);
+        },
+        .modelo => widget_ui.carregarModelos(ctx),
         else => {},
     }
 }
@@ -395,6 +411,7 @@ pub fn delivered(st: *State, store: *Store, e: sv.Event, now_ms: i64) ?Id {
             if (geral_ui.feito(st, f, now_ms)) return null;
             if (membros_ui.feito(st, f, now_ms)) return null;
             if (comunidade_ui.feito(st, f, now_ms)) return null;
+            if (widget_ui.feito(st, f, now_ms)) return null;
         },
         .poda => |x| membros_ui.podaChegou(st, x, now_ms),
         .config => {
@@ -402,6 +419,9 @@ pub fn delivered(st: *State, store: *Store, e: sv.Event, now_ms: i64) ?Id {
         },
         .membros => {
             if (!membros_ui.deliver(e)) sv.freeEvent(ca, e);
+        },
+        .widget, .vanity, .modelos => {
+            if (!widget_ui.deliver(e)) sv.freeEvent(ca, e);
         },
         .tela, .triagem, .onboarding => {
             if (!comunidade_ui.deliver(e)) sv.freeEvent(ca, e);
@@ -656,6 +676,9 @@ fn rotulo(a: Aba) struct { pt: []const u8, en: []const u8 } {
         .emojis => .{ .pt = "Emojis", .en = "Emoji" },
         .figurinhas => .{ .pt = "Figurinhas", .en = "Stickers" },
         .webhooks => .{ .pt = "Webhooks", .en = "Webhooks" },
+        .widget => .{ .pt = "Widget", .en = "Widget" },
+        .modelo => .{ .pt = "Modelo do servidor", .en = "Server Template" },
+        .vanity => .{ .pt = "Link personalizado", .en = "Custom Invite Link" },
         .seguranca => .{ .pt = "Segurança", .en = "Safety Setup" },
         .comunidade => .{ .pt = "Comunidade", .en = "Community" },
         .boas_vindas => .{ .pt = "Boas-vindas e regras", .en = "Welcome Screen & Rules" },
@@ -763,6 +786,9 @@ pub fn draw(ctx: *d.Ctx) void {
         .boas_vindas => rolante(ctx, dl, content, area, comunidade_ui.paginaBoasVindas),
         .onboarding => rolante(ctx, dl, content, area, comunidade_ui.paginaOnboarding),
         .membros => rolante(ctx, dl, content, area, membros_ui.pagina),
+        .widget => rolante(ctx, dl, content, area, widget_ui.paginaWidget),
+        .vanity => rolante(ctx, dl, content, area, widget_ui.paginaVanity),
+        .modelo => rolante(ctx, dl, content, area, widget_ui.paginaModelo),
         .canal_visao => canalPagina(ctx, dl, content, area),
         .convites => rolante(ctx, dl, content, area, listas.convites),
         .auditoria => rolante(ctx, dl, content, area, listas.auditoria),
