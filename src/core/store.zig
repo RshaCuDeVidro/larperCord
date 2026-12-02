@@ -90,6 +90,9 @@ pub const StoredMessage = struct {
 
 pub const History = enum { none, loading, loaded, failed };
 
+/// Uma mensagem que chegou ao vivo (`Store.arrivals`). A nossa, ainda sem ID, vale pelo nonce.
+pub const Arrival = struct { channel: Id = 0, id: Id = 0, nonce: u64 = 0, at_ms: i64 = 0 };
+
 pub const Typing = struct { user: Id, until_ms: i64 };
 
 /// Páginas de threads já buscadas de um canal (ativas ou arquivadas).
@@ -378,6 +381,11 @@ pub const Store = struct {
     /// Até quando cada pessoa conta como "falando" (o gateway de voz manda
     /// curtinho; o anel verde some sozinho se o pacote de parar se perder).
     speaking: std.AutoHashMapUnmanaged(Id, i64) = .empty,
+    /// As últimas mensagens que chegaram ao vivo (pelo gateway ou pela caixa de texto), com a
+    /// hora: a conversa anima a entrada só delas (ui/anim.zig `entering`). O histórico, os
+    /// pulos, as páginas novas e o cache do disco nunca passam por aqui.
+    arrivals: [8]Arrival = @splat(.{}),
+    arrival_next: u8 = 0,
     /// Mudo/surdo de quem está em alguma call.
     voice_flags: std.AutoHashMapUnmanaged(Id, event.VoiceFlags) = .empty,
     /// Amigos desde (ms), das relações.
@@ -2585,7 +2593,6 @@ pub const Store = struct {
             _ = cs.typing.swapRemove(i);
             break;
         };
-        _ = now_ms;
         const prev_last = cs.info.last_message;
         cs.info.last_message = @max(prev_last, m.id);
         // Mensagem nova numa DM, de quem for (a nossa também): vai para o topo da lista.
@@ -2639,8 +2646,25 @@ pub const Store = struct {
             return;
         }
         try cs.messages.append(s.gpa, try s.stored(m));
+        s.noteArrival(m.channel, m.id, m.nonce, now_ms);
         s.trim(cs);
         cs.version +%= 1;
+    }
+
+    fn noteArrival(s: *Store, ch: Id, id: Id, nonce: u64, now_ms: i64) void {
+        s.arrivals[s.arrival_next] = .{ .channel = ch, .id = id, .nonce = nonce, .at_ms = now_ms };
+        s.arrival_next = @intCast((@as(usize, s.arrival_next) + 1) % s.arrivals.len);
+    }
+
+    /// Quando a mensagem chegou ao vivo; 0 = não chegou assim (histórico, cache, pulo) ou
+    /// já saiu da lista das últimas. A nossa confirmada continua valendo pelo nonce.
+    pub fn arrivedAt(s: *const Store, m: *const StoredMessage) i64 {
+        for (s.arrivals) |a| {
+            if (a.at_ms == 0 or a.channel != m.msg.channel) continue;
+            if (m.msg.id != 0 and a.id == m.msg.id) return a.at_ms;
+            if (a.nonce != 0 and a.nonce == m.msg.nonce and m.msg.author == s.me) return a.at_ms;
+        }
+        return 0;
     }
 
     /// Página em volta de uma mensagem: substitui a lista (as pendentes ficam).
@@ -2750,6 +2774,7 @@ pub const Store = struct {
             .spans = try markdown.parse(s.gpa, owned),
             .pending = true,
         });
+        s.noteArrival(channel_id, 0, nonce, now_ms);
         // A DM sobe na hora, como no Discord (a confirmação acerta o lugar).
         if (dm_order.isDm(&cs.info)) s.dmToFront(channel_id);
         s.trim(cs);
@@ -3974,4 +3999,35 @@ test "lista de DMs: o READY de uma reconexão traz a ordem nova" {
     chans[2] = try testDm(11, 3, 300);
     try s.apply(.{ .ready = .{ .me = 1, .users = try c_alloc.alloc(types.User, 0), .guilds = try c_alloc.alloc(types.Guild, 0), .channels = chans, .voice = try c_alloc.alloc([2]Id, 0) } }, 0);
     try std.testing.expectEqualSlices(Id, &.{ 12, 10, 11 }, s.channelsOf(0));
+}
+
+test "chegada ao vivo: só o gateway e a caixa de texto marcam a hora da mensagem" {
+    const c_alloc = std.heap.c_allocator;
+    var s = Store.init(std.testing.allocator);
+    defer s.deinit();
+    const chans = try c_alloc.alloc(types.Channel, 1);
+    chans[0] = .{ .id = 10, .guild = 5, .name = try c_alloc.dupe(u8, "g"), .topic = try c_alloc.dupe(u8, "") };
+    try s.apply(.{ .ready = .{ .me = 1, .users = try c_alloc.alloc(types.User, 0), .guilds = try c_alloc.alloc(types.Guild, 0), .channels = chans, .voice = try c_alloc.alloc([2]Id, 0) } }, 0);
+    const cs = s.channel(10).?;
+    cs.history = .loading;
+    // O histórico (e o que vem do disco ou de um pulo) não tem hora de chegada.
+    try s.apply(.{ .history = .{ .channel = 10, .messages = try testMsgs(&.{ 100, 101 }, 10) } }, 5000);
+    try std.testing.expectEqual(@as(i64, 0), s.arrivedAt(s.find(cs, 101).?));
+    // Ao vivo: a hora em que chegou.
+    try s.apply(.{ .message_create = .{ .id = 102, .channel = 10, .author = 2, .timestamp = 0, .content = try c_alloc.dupe(u8, "oi") } }, 6000);
+    try std.testing.expectEqual(@as(i64, 6000), s.arrivedAt(s.find(cs, 102).?));
+    // A nossa: na hora em que foi para a lista, e a confirmação continua com a mesma hora.
+    try s.addPending(10, "olá", 77, 0, 7000, &.{});
+    const pend = &cs.messages.items[cs.messages.items.len - 1];
+    try std.testing.expect(pend.pending);
+    try std.testing.expectEqual(@as(i64, 7000), s.arrivedAt(pend));
+    try s.apply(.{ .message_create = .{ .id = 103, .channel = 10, .author = 1, .timestamp = 0, .content = try c_alloc.dupe(u8, "olá"), .nonce = 77 } }, 7400);
+    const sent = s.find(cs, 103).?;
+    try std.testing.expect(!sent.pending);
+    try std.testing.expectEqual(@as(i64, 7000), s.arrivedAt(sent));
+    // Só as últimas oito ficam: a mais velha sai da lista.
+    var id: Id = 200;
+    while (id < 208) : (id += 1) try s.apply(.{ .message_create = .{ .id = id, .channel = 10, .author = 2, .timestamp = 0, .content = try c_alloc.dupe(u8, "x") } }, 8000);
+    try std.testing.expectEqual(@as(i64, 0), s.arrivedAt(s.find(cs, 102).?));
+    try std.testing.expectEqual(@as(i64, 8000), s.arrivedAt(s.find(cs, 207).?));
 }

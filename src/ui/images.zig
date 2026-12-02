@@ -64,6 +64,9 @@ pub const Tex = struct {
     h: u16,
     /// Tem mais de um quadro (GIF, WebP ou PNG animado).
     animated: bool = false,
+    /// Quando a textura ficou pronta (relógio do quadro, `anim.now_ms`); 0 = não se sabe.
+    /// Quem desenha esmaece a imagem que acabou de chegar (ui/movimento.zig).
+    ready_ms: i64 = 0,
 };
 
 pub const Lookup = union(enum) { loading, ready: Tex, failed };
@@ -91,6 +94,8 @@ pub const Entry = struct {
     /// Sem renderizador (a janela na bandeja, `Cache.detach`): a imagem parada em pixels
     /// (RGBA, w×h), no lugar da textura, até ser desenhada de novo (`unpark`).
     parked: []u8 = &.{},
+    /// Quando ficou pronta (o relógio real, o de `Tex.ready_ms`).
+    ready_ms: i64 = 0,
 
     fn free(e: *Entry) void {
         for (e.frames) |f| c.SDL_DestroyTexture(f.tex);
@@ -384,7 +389,7 @@ pub const Cache = struct {
             return switch (e.state) {
                 .loading => .loading,
                 .failed => .failed,
-                .ready => .{ .ready = .{ .ref = .{ ._TexData = null, ._TexID = @intFromPtr(cache.frameOf(e, play)) }, .w = e.w, .h = e.h, .animated = e.animated() } },
+                .ready => .{ .ready = .{ .ref = .{ ._TexData = null, ._TexID = @intFromPtr(cache.frameOf(e, play)) }, .w = e.w, .h = e.h, .animated = e.animated(), .ready_ms = e.ready_ms } },
             };
         }
         // Modo economia: nada de rede até a pessoa pedir.
@@ -404,6 +409,19 @@ pub const Cache = struct {
         cache.startWorkers();
         cache.jobs.push(job);
         return .loading;
+    }
+
+    /// `tex` ainda é uma textura do cache (de uma imagem pronta ou do GIF que toca aos
+    /// poucos)? O popup que fecha (ui/fantasma.zig) redesenha a cópia do último quadro e só
+    /// pode usar textura que existe.
+    pub fn hasTexture(cache: *const Cache, tex: *anyopaque) bool {
+        var it = cache.map.valueIterator();
+        while (it.next()) |e| {
+            if (e.state != .ready) continue;
+            for (e.frames) |f| if (@as(*anyopaque, f.tex) == tex) return true;
+            if (e.stream) |st| if (@as(*anyopaque, st.tex) == tex) return true;
+        }
+        return false;
     }
 
     /// A imagem de alguma textura mudou sem o ID dela mudar (o GIF que toca aos poucos
@@ -583,7 +601,7 @@ pub const Cache = struct {
             stream = gif_stream.create(cache.renderer.?, sd, px.w, px.h);
             if (stream) |st| bytes += st.bytes;
         }
-        e.* = .{ .state = .ready, .frames = alloc.realloc(done.frames, done.n) catch done.frames[0..done.n], .w = px.w, .h = px.h, .bytes = bytes, .used_ms = cache.now_ms, .stream = stream, .tint = tintOf(px.frames[0].data, px.w, px.h) };
+        e.* = .{ .state = .ready, .frames = alloc.realloc(done.frames, done.n) catch done.frames[0..done.n], .w = px.w, .h = px.h, .bytes = bytes, .used_ms = cache.now_ms, .stream = stream, .tint = tintOf(px.frames[0].data, px.w, px.h), .ready_ms = cache.now_ms - qa_skew_ms };
         cache.bytes += bytes;
     }
 

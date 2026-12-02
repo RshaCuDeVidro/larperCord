@@ -94,7 +94,7 @@ const Layout = struct {
                 const k = @min(ir.w / tw, ir.h / th);
                 const x0 = ir.x + (ir.w - tw * k) / 2;
                 const y0 = ir.y + (ir.h - th * k) / 2;
-                const a: f32 = if (use == .ok) 1 else 0.35;
+                const a: f32 = (if (use == .ok) @as(f32, 1) else 0.35) * @import("movimento.zig").imageAlpha(t);
                 c.ImDrawList_AddImageEx(dl, t.ref, d.v(x0, y0), d.v(x0 + tw * k, y0 + th * k), d.v(0, 0), d.v(1, 1), d.Rgba.white.col(a));
                 drawn = true;
             },
