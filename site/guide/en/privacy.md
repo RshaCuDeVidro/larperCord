@@ -43,6 +43,7 @@ On Windows there's one more, only when you click it: Settings → Chat → **Dow
 - **Discord**: gateway, REST and media.
 - **External media, only when you ask for it**: animated Tenor and Giphy GIFs are off by default because those sites see your IP. When off, you get a still preview through Discord's proxy.
 - Links open in your browser.
+- **Discord's login page and hCaptcha, only when you ask for it**: **Sign in with email and password**, and the captcha Discord sometimes asks for, open a small window of their own that talks to `discord.com` and `hcaptcha.com` only (see [Your account](page:account)). The captcha page never has your token, and the email sign-in window hands the app nothing but the token.
 
 Media downloads only go to allowed hosts, redirects are checked, images are limited to 8192 pixels per side, and downloads stop at 32 MB for images and 64 MB for video.
 

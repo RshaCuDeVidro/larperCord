@@ -294,7 +294,13 @@ The token is **never** in the code, in a log or in an error message, and it's wi
 exit. On Linux and Windows, the simplest way is the sign-in screen: paste the token and keep "Remember"
 on. Or skip the token: "Sign in with QR code" shows a code to scan with the Discord app on your phone
 (your avatar → Scan QR Code); after you confirm on the phone, the token arrives encrypted to a key made
-for that one attempt and is saved the same way. The app looks in this order:
+for that one attempt and is saved the same way. Or "Sign in with email and password" opens Discord's own
+login page in a small window of its own (email, password, captcha and two-factor code all stay on
+Discord's page); once you're in, it closes and the token is saved the same way. That window needs
+WebKitGTK on Linux (`webkitgtk-6.0` on Arch, `libwebkitgtk-6.0-4` on Debian and Ubuntu, `webkitgtk6.0`
+on Fedora; `webkit2gtk-4.1` also works) and WebView2 on Windows (it comes with Windows 10 and 11). The
+same window shows hCaptcha when Discord asks for one while you use the app (joining a server, a friend
+request), and the request then goes again with the answer. The app looks for the token in this order:
 
 1. The `LARPER_TOKEN` variable, which is never saved.
 2. The accounts saved with "Remember", starting with the last one used. Each has its own entry in the

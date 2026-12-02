@@ -63,6 +63,7 @@ const app_pastas = @import("app_pastas.zig");
 const app_dividir = @import("app_dividir.zig");
 const app_autodestruir = @import("app_autodestruir.zig");
 const app_tempo_fala = @import("app_tempo_fala.zig");
+const app_verificacao = @import("app_verificacao.zig");
 const dividir = @import("core/dividir.zig");
 const msg_cache = @import("net/msg_cache.zig");
 const busca_local = @import("net/busca_local.zig");
@@ -756,6 +757,8 @@ pub const App = struct {
         const keep = !apagar.on();
         // A entrada pelo celular em andamento fica para trás (a thread para sozinha).
         remote_auth.cancel();
+        // A janelinha web (captcha ou entrada com e-mail) fecha junto.
+        if (comptime !sys.web) app_verificacao.encerrar();
         // A janela flutuante primeiro: o lugar dela vai junto com as configurações.
         app_flutuante.fechar(app, false);
         tray.hide();
@@ -1208,6 +1211,20 @@ pub const App = struct {
         lg.setPhase(.connecting);
     }
 
+    /// O token que a janelinha da entrada com e-mail devolveu (app_verificacao.zig): daqui
+    /// em diante, igual a um colado no campo (inclusive o "Lembrar").
+    pub fn loginWebToken(app: *App, t: []const u8) void {
+        const lg = &app.login;
+        lg.web_open = false;
+        // Só com a tela de entrada esperando: um token que chega depois de a pessoa ter
+        // entrado de outro jeito (ou voltado) não troca a conta sozinho.
+        if (lg.phase != .form) return;
+        const owned = std.heap.c_allocator.dupeSentinel(u8, t, 0) catch return lg.fail(i18n.tr("Sem memória.", "Out of memory."));
+        lg.clearToken();
+        app_accounts.abandonStartupLookup();
+        app.useToken(owned);
+    }
+
     /// O que a tela de login pediu.
     fn loginResult(app: *App, r: login_mod.Result) void {
         // Decidiu alguma coisa na tela: a resposta do chaveiro não vale mais.
@@ -1231,7 +1248,14 @@ pub const App = struct {
             // A entrada pelo celular (net/remote_auth.zig): nunca no navegador nem no QA
             // (a tela nem mostra o QR lá).
             .qr_start => if (comptime sys.web) {} else if (!app.opts.qa) remote_auth.start(app.win.wake_type),
-            .qr_cancel => remote_auth.cancel(),
+            .qr_cancel => {
+                remote_auth.cancel();
+                if (comptime !sys.web) app_verificacao.cancelarSe(.qr);
+            },
+            // A entrada com e-mail na página do Discord (app_verificacao.zig): nunca no
+            // navegador, no QA nem na demonstração (a tela nem mostra o link lá).
+            .web_start => if (comptime sys.web) {} else app_verificacao.entrar(app),
+            .web_cancel => if (comptime sys.web) {} else app_verificacao.cancelarSe(.login),
             .qr_token => if (comptime sys.web) {} else {
                 var tb: [256]u8 = undefined;
                 defer std.crypto.secureZero(u8, &tb);
@@ -3149,6 +3173,7 @@ pub const App = struct {
             .moderated => |r| @import("ui/moderacao.zig").delivered(st, &app.store, r, now()),
             .bans => |b| @import("ui/moderacao.zig").bansDelivered(b),
             .entrada => |ee| @import("ui/entrada.zig").deliver(ee),
+            .captcha => |p| if (comptime sys.web) p.deinit(std.heap.c_allocator) else app_verificacao.pedido(app, p),
             .invite_joined => |r| {
                 const invites = @import("ui/invites.zig");
                 invites.joined(r);
@@ -3857,8 +3882,18 @@ pub const App = struct {
                             pending = @max(pending, 2);
                             app_flutuante.marcar(app);
                         },
-                        // A tela de login lê o estado novo no próximo quadro.
-                        .qr => pending = @max(pending, 2),
+                        // A tela de login lê o estado novo no próximo quadro (e a troca do
+                        // ticket pode ter pedido um captcha: abre a janelinha).
+                        .qr => {
+                            if (comptime !sys.web) app_verificacao.qrAcordou(app);
+                            pending = @max(pending, 2);
+                        },
+                        // A janelinha web terminou: o captcha resolvido volta para a rede, o
+                        // token da entrada com e-mail entra como um colado.
+                        .webview => {
+                            if (comptime !sys.web) app_verificacao.pump(app);
+                            pending = @max(pending, 2);
+                        },
                         // O jogo aberto: olhar os processos não pede quadro (se o jogo
                         // mudou, a nossa linha nova chega pelo gateway e desenha).
                         .jogo => if (app_presenca.gameWake(app)) {
@@ -4283,8 +4318,11 @@ pub const App = struct {
                 // O estado da entrada pelo celular (só lido com o QR aberto). O QA nunca
                 // fala com o Discord: lá o QR nem aparece.
                 const qr_snap: remote_auth.Snapshot = if (app.login.qr_open) remote_auth.snapshot() else .{};
+                // A entrada com e-mail: nem no QA nem na demonstração (app_verificacao.zig).
+                const web_snap = app_verificacao.snapshot();
                 const result = login_mod.draw(&app.login, .{
                     .qr = if (app.opts.qa) null else &qr_snap,
+                    .web = if (app_verificacao.disponivel(app)) &web_snap else null,
                     .images = &app.images,
                     .ui = app.uiFamily("Inter"),
                     .io = app.io,
@@ -4300,6 +4338,9 @@ pub const App = struct {
                 _ = th;
                 if (result) |r| login_result = r;
             }
+            // A janela da verificação fechada com a janelinha aberta (Esc, clique fora) a
+            // cancela; e o resultado que chegou sem acordar o laço.
+            if (comptime !sys.web) app_verificacao.quadro(app);
             // Vídeo que não foi desenhado neste quadro pausa.
             @import("ui/video.zig").endFrame(now());
             // Áudio cuja conversa saiu da tela também.
@@ -4526,7 +4567,7 @@ pub const App = struct {
                         wl.pending = @max(wl.pending, 2);
                     },
                     .quit => return false,
-                    .theme, .token, .show, .toggle, .tray_gone, .mascot, .jogo, .ctl, .notificacao, .i18n, .qr => {},
+                    .theme, .token, .show, .toggle, .tray_gone, .mascot, .jogo, .ctl, .notificacao, .i18n, .qr, .webview => {},
                 }
                 continue;
             }

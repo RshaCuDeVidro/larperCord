@@ -26,6 +26,7 @@ const cookies = @import("cookies.zig");
 const enderecos = @import("enderecos.zig");
 const proxy = @import("proxy.zig");
 const debug_log = @import("../platform/debug_log.zig");
+const captcha = @import("../core/captcha.zig");
 
 pub const Stage = enum(u8) {
     idle,
@@ -42,9 +43,14 @@ pub const Stage = enum(u8) {
     cancelled,
     /// Ninguém escaneou a tempo (o Discord fecha o código em uns 2 minutos).
     expired,
+    /// A troca do ticket levou um captcha: a janelinha está aberta (o app pega o
+    /// desafio com `takeDesafio` e devolve a resposta com `responderCaptcha`).
+    captcha,
 };
 
-pub const Why = enum(u8) { none, network, protocol, key, captcha, rate_limited, refused };
+/// `captcha`: não deu para mostrar o captcha (ou a repetição levou outro);
+/// `captcha_cancelado`: a pessoa fechou a janelinha sem resolver.
+pub const Why = enum(u8) { none, network, protocol, key, captcha, captcha_cancelado, rate_limited, refused };
 
 /// O que a tela de login mostra. Cópia: a thread continua mexendo no dela.
 pub const Snapshot = struct {
@@ -77,6 +83,12 @@ var token_len: usize = 0;
 /// A tentativa de agora: a thread de uma tentativa velha vê que mudou e para.
 var session: std.atomic.Value(u32) = .init(0);
 var wake_type: u32 = 0;
+/// O captcha da troca: o desafio até o app pegar, e a resposta (ou a desistência) até a
+/// thread pegar. Tudo sob o `lock`.
+var desafio_pub: ?captcha.Desafio = null;
+var resposta: ?captcha.Segredo = null;
+/// A pessoa desistiu (0 = não; 1 = fechou a janelinha; 2 = a janelinha não existe aqui).
+var desistiu: u8 = 0;
 
 fn enter() void {
     if (lock) |m| c.SDL_LockMutex(m);
@@ -137,7 +149,43 @@ pub fn cancel() void {
     shared = .{};
     std.crypto.secureZero(u8, &token_buf);
     token_len = 0;
+    limparCaptcha();
     leave();
+}
+
+/// (Com o lock.)
+fn limparCaptcha() void {
+    if (desafio_pub) |d| d.deinit(std.heap.c_allocator);
+    desafio_pub = null;
+    if (resposta) |k| k.free(std.heap.c_allocator);
+    resposta = null;
+    desistiu = 0;
+}
+
+/// O desafio do captcha da troca, uma vez (o app abre a janelinha). Quem pega solta.
+pub fn takeDesafio() ?captcha.Desafio {
+    enter();
+    defer leave();
+    const d = desafio_pub orelse return null;
+    desafio_pub = null;
+    return d;
+}
+
+/// A resposta do captcha: a troca sai de novo com ela (a resposta passa a ser daqui).
+pub fn responderCaptcha(chave: captcha.Segredo) void {
+    enter();
+    defer leave();
+    if (shared.stage != .captcha) return chave.free(std.heap.c_allocator);
+    if (resposta) |k| k.free(std.heap.c_allocator);
+    resposta = chave;
+}
+
+/// A pessoa fechou a janelinha, ou ela não abriu (`sem_webview`: este sistema não tem
+/// o WebKitGTK/WebView2): a entrada para com o motivo.
+pub fn desistirCaptcha(sem_webview: bool) void {
+    enter();
+    defer leave();
+    desistiu = if (sem_webview) 2 else 1;
 }
 
 pub fn snapshot() Snapshot {
@@ -169,7 +217,7 @@ fn threadMain(arg: ?*anyopaque) callconv(.c) c_int {
     return 0;
 }
 
-const End = enum { none, expired_code, cancelled_phone, network, protocol, key, captcha, rate_limited, refused };
+const End = enum { none, expired_code, cancelled_phone, network, protocol, key, captcha, captcha_cancelado, rate_limited, refused };
 
 fn whyOf(e: End) Why {
     return switch (e) {
@@ -178,6 +226,7 @@ fn whyOf(e: End) Why {
         .protocol => .protocol,
         .key => .key,
         .captcha => .captcha,
+        .captcha_cancelado => .captcha_cancelado,
         .rate_limited => .rate_limited,
         .refused => .refused,
     };
@@ -312,13 +361,43 @@ fn run(mine: u32) End {
                     @memcpy(tb[0..ticket.len], ticket);
                     var sent: usize = 0;
                     _ = c.curl_ws_send(h, "", 0, &sent, 0, c.CURLWS_CLOSE);
-                    return exchange(mine, key, tb[0..ticket.len], pote, visita);
+                    return exchange(mine, key, tb[0..ticket.len], pote, visita, null);
                 },
                 .heartbeat_ack => acked = true,
                 .cancel, .other => {},
             }
         }
     }
+}
+
+/// Publica o desafio para o app abrir a janelinha e espera a resposta (até 5 minutos, ou
+/// até a pessoa desistir ou a tentativa ser largada). null = sem resposta.
+fn esperarCaptcha(mine: u32, d: *const captcha.Desafio) ?captcha.Segredo {
+    enter();
+    const ok = current(mine);
+    if (ok) {
+        limparCaptcha();
+        desafio_pub = d.clone(std.heap.c_allocator) catch null;
+        shared.stage = .captcha;
+    }
+    const publicado = ok and desafio_pub != null;
+    leave();
+    if (!publicado) return null;
+    platform.Window.wake(wake_type, .qr);
+    const fim = nowMs() + 300_000;
+    while (current(mine) and nowMs() < fim) {
+        enter();
+        if (resposta) |k| {
+            resposta = null;
+            leave();
+            return k;
+        }
+        const off = desistiu != 0;
+        leave();
+        if (off) return null;
+        c.SDL_Delay(100);
+    }
+    return null;
 }
 
 const ShowCode = struct {
@@ -397,7 +476,7 @@ const Linhas = struct {
     tz_valor: [64]u8 = undefined,
 };
 
-fn cabecalhos(l: *Linhas, url: []const u8, pote: *const cookies.Jar, visita: ?[]const u8, post: bool, contexto: ?[*:0]const u8) ?*c.struct_curl_slist {
+fn cabecalhos(l: *Linhas, url: []const u8, pote: *const cookies.Jar, visita: ?[]const u8, post: bool, contexto: ?[*:0]const u8, captcha_hs: ?[]const ?[:0]const u8) ?*c.struct_curl_slist {
     var hs: ?*c.struct_curl_slist = null;
     const super_line = identidade.superPropertiesLine(&l.super, false) orelse return null;
     hs = c.curl_slist_append(hs, super_line.ptr);
@@ -429,6 +508,9 @@ fn cabecalhos(l: *Linhas, url: []const u8, pote: *const cookies.Jar, visita: ?[]
         } else |_| {}
     }
     if (contexto) |ctx| hs = c.curl_slist_append(hs, ctx);
+    if (captcha_hs) |lines| for (lines) |line| if (line) |x| {
+        hs = c.curl_slist_append(hs, x.ptr);
+    };
     identidade.addFrom(&hs, pote, url);
     return hs;
 }
@@ -462,7 +544,7 @@ fn experimentos(pote: *cookies.Jar, out: []u8) ?[]const u8 {
     var url_buf: [256]u8 = undefined;
     const url = std.fmt.bufPrintSentinel(&url_buf, "https://discord.com/api/v9{s}", .{proto.experiments_path}, 0) catch return null;
     var linhas: Linhas = .{};
-    const hs = cabecalhos(&linhas, url, pote, null, false, "X-Context-Properties: " ++ proto.experiments_context) orelse return null;
+    const hs = cabecalhos(&linhas, url, pote, null, false, "X-Context-Properties: " ++ proto.experiments_context, null) orelse return null;
     defer c.curl_slist_free_all(hs);
     var resp: std.ArrayList(u8) = .empty;
     defer resp.deinit(std.heap.c_allocator);
@@ -481,8 +563,9 @@ fn experimentos(pote: *cookies.Jar, out: []u8) ?[]const u8 {
 }
 
 /// POST /users/@me/remote-auth/login com o ticket, sem conta (como a página de login), e
-/// o token que volta cifrado para a nossa chave.
-fn exchange(mine: u32, key: rsa.Key, ticket: []const u8, pote: *cookies.Jar, visita: ?[]const u8) End {
+/// o token que volta cifrado para a nossa chave. `captcha_hs`: a repetição depois do
+/// captcha (uma vez só).
+fn exchange(mine: u32, key: rsa.Key, ticket: []const u8, pote: *cookies.Jar, visita: ?[]const u8, captcha_hs: ?[]const ?[:0]const u8) End {
     if (!current(mine)) return .none;
     var body_buf: [proto.max_ticket + 32]u8 = undefined;
     defer std.crypto.secureZero(u8, &body_buf);
@@ -492,7 +575,7 @@ fn exchange(mine: u32, key: rsa.Key, ticket: []const u8, pote: *cookies.Jar, vis
     var url_buf: [256]u8 = undefined;
     const url = std.fmt.bufPrintSentinel(&url_buf, "https://discord.com/api/v9{s}", .{proto.exchange_path}, 0) catch return .protocol;
     var linhas: Linhas = .{};
-    const hs = cabecalhos(&linhas, url, pote, visita, true, null) orelse return .protocol;
+    const hs = cabecalhos(&linhas, url, pote, visita, true, null, captcha_hs) orelse return .protocol;
     defer c.curl_slist_free_all(hs);
     var resp: std.ArrayList(u8) = .empty;
     defer {
@@ -510,7 +593,23 @@ fn exchange(mine: u32, key: rsa.Key, ticket: []const u8, pote: *cookies.Jar, vis
     var arena = std.heap.ArenaAllocator.init(std.heap.c_allocator);
     defer arena.deinit();
     switch (proto.exchangeResult(arena.allocator(), status, resp.items)) {
-        .captcha => return .captcha,
+        .captcha => {
+            // A repetição levou outro captcha, ou este não dá para mostrar: fica o erro.
+            if (captcha_hs != null) return .captcha;
+            const d = captcha.ler(std.heap.c_allocator, status, resp.items) orelse return .captcha;
+            defer d.deinit(std.heap.c_allocator);
+            const chave = esperarCaptcha(mine, &d) orelse {
+                if (!current(mine)) return .none;
+                enter();
+                defer leave();
+                return if (desistiu == 2) .captcha else .captcha_cancelado;
+            };
+            defer chave.free(std.heap.c_allocator);
+            var cl: captcha.Linhas = .{};
+            defer cl.limpar();
+            const lines = captcha.cabecalhos(&cl, &d, chave.slice()) orelse return .protocol;
+            return exchange(mine, key, ticket, pote, visita, lines);
+        },
         .rate_limited => return .rate_limited,
         .refused => return .refused,
         .encrypted => |enc| {

@@ -248,31 +248,8 @@ pub fn execute(g: anytype, cmd: conta.Cmd) void {
             if (resp.status >= 300) return g.noticeHttp(if (ig.on) i18n.tr("não deu para ignorar", "couldn't ignore") else i18n.tr("não deu para deixar de ignorar", "couldn't unignore"), &resp);
             emit(g, .{ .ignored = .{ .user = ig.user, .on = ig.on } });
         },
-        .friend_request => |fr| {
-            const uid = fr.user;
-            const path = userPath(&pb, "/users/@me/relationships/{d}", uid) orelse return;
-            // Um pedido só: nem o rate limit faz repetir sozinho.
-            g.no_retry = true;
-            defer g.no_retry = false;
-            context(g, fr.from);
-            var resp = g.request("PUT", path, conta.friend_body) orelse return emit(g, .{ .friend_request = .{ .user = uid, .status = .failed } });
-            defer resp.body.deinit(alloc);
-            const status: conta.FriendStatus = if (resp.status < 300) .sent else if (resp.status == 429) .rate_limited else if (hasCaptcha(resp.body.items)) .captcha else .failed;
-            if (status == .failed) g.noticeHttp(i18n.tr("pedido de amizade recusado", "friend request refused"), &resp);
-            emit(g, .{ .friend_request = .{ .user = uid, .status = status } });
-        },
-        .friend_by_name => |body| {
-            // Um pedido só, como o de cima.
-            g.no_retry = true;
-            defer g.no_retry = false;
-            context(g, .add_friend);
-            var resp = g.request("POST", conta.friend_name_path, body) orelse return emit(g, .{ .friend_by_name = .failed });
-            defer resp.body.deinit(alloc);
-            const status = conta.nameStatus(resp.status, errorCode(resp.body.items), hasCaptcha(resp.body.items));
-            // O que a página não sabe explicar vai para o aviso, com o motivo do Discord.
-            if (status == .failed) g.noticeHttp(i18n.tr("pedido de amizade recusado", "friend request refused"), &resp);
-            emit(g, .{ .friend_by_name = status });
-        },
+        .friend_request => |fr| friendRequest(g, fr.user, fr.from, null),
+        .friend_by_name => |body| friendByName(g, body, null),
         .guild_settings => |gs| {
             const path = (if (gs.guild == 0)
                 std.fmt.bufPrint(&pb, "/users/@me/guilds/@me/settings", .{})
@@ -393,6 +370,54 @@ fn refused(g: anytype, what: []const u8, resp: anytype, field: []const u8) conta
     return .{ .ok = false, .why = alloc.dupe(u8, why) catch "" };
 }
 
+/// PUT /users/@me/relationships/{id}. `captcha_hs`: a repetição depois do captcha
+/// (core/captcha.zig); na primeira vez, um captcha abre a janelinha e o erro só aparece
+/// se a pessoa desistir.
+pub fn friendRequest(g: anytype, uid: Id, from: conta.Origin, captcha_hs: ?[]const ?[:0]const u8) void {
+    var pb: [160]u8 = undefined;
+    const path = userPath(&pb, "/users/@me/relationships/{d}", uid) orelse return;
+    // Um pedido só: nem o rate limit faz repetir sozinho.
+    g.no_retry = true;
+    defer g.no_retry = false;
+    context(g, from);
+    g.captcha_proprio = true;
+    g.captcha_linhas = captcha_hs;
+    var resp = g.request("PUT", path, conta.friend_body) orelse return emit(g, .{ .friend_request = .{ .user = uid, .status = .failed } });
+    defer resp.body.deinit(alloc);
+    if (g.takeDesafio()) |d| {
+        if (captcha_hs == null) return g.emit(.{ .captcha = .{ .alvo = .{ .amizade = .{ .user = uid, .from = from } }, .desafio = d } });
+        d.deinit(alloc);
+    }
+    const status: conta.FriendStatus = if (resp.status < 300) .sent else if (resp.status == 429) .rate_limited else if (hasCaptcha(resp.body.items)) .captcha else .failed;
+    if (status == .failed) g.noticeHttp(i18n.tr("pedido de amizade recusado", "friend request refused"), &resp);
+    emit(g, .{ .friend_request = .{ .user = uid, .status = status } });
+}
+
+/// POST do pedido de amizade pelo nome (`body`: o de `friendNameBody`), como o de cima.
+pub fn friendByName(g: anytype, body: []const u8, captcha_hs: ?[]const ?[:0]const u8) void {
+    g.no_retry = true;
+    defer g.no_retry = false;
+    context(g, .add_friend);
+    g.captcha_proprio = true;
+    g.captcha_linhas = captcha_hs;
+    var resp = g.request("POST", conta.friend_name_path, body) orelse return emit(g, .{ .friend_by_name = .failed });
+    defer resp.body.deinit(alloc);
+    if (g.takeDesafio()) |d| {
+        if (captcha_hs == null) {
+            const copia = alloc.dupe(u8, body) catch {
+                d.deinit(alloc);
+                return emit(g, .{ .friend_by_name = .captcha });
+            };
+            return g.emit(.{ .captcha = .{ .alvo = .{ .amizade_nome = copia }, .desafio = d } });
+        }
+        d.deinit(alloc);
+    }
+    const status = conta.nameStatus(resp.status, errorCode(resp.body.items), hasCaptcha(resp.body.items));
+    // O que a página não sabe explicar vai para o aviso, com o motivo do Discord.
+    if (status == .failed) g.noticeHttp(i18n.tr("pedido de amizade recusado", "friend request refused"), &resp);
+    emit(g, .{ .friend_by_name = status });
+}
+
 /// O `code` de um erro da API (null = não veio).
 pub fn errorCode(body: []const u8) ?i64 {
     var arena = std.heap.ArenaAllocator.init(alloc);
@@ -401,7 +426,7 @@ pub fn errorCode(body: []const u8) ?i64 {
     return j.int(j.get(v, "code"));
 }
 
-/// O Discord pediu captcha (não dá para resolver aqui: a pessoa usa o app oficial).
+/// O Discord pediu captcha (e a janelinha não resolveu: fica o erro).
 pub fn hasCaptcha(body: []const u8) bool {
     var arena = std.heap.ArenaAllocator.init(alloc);
     defer arena.deinit();

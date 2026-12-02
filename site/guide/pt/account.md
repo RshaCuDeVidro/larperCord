@@ -39,6 +39,21 @@ Esse caminho é onde o `install.ps1` instala o app; se você descompactou o zip,
 
 Sem token, o app abre a tela de login (`--login` força). Você pode colar um token ou escolher **Explorar o modo demonstração**, e a tela tem o próprio link de ajuda. Com **Lembrar neste computador** ligado, o token só é salvo depois que o Discord o aceita.
 
+**Entrar com o QR code** mostra um código para escanear no app do Discord no celular (a sua foto → Escanear QR code). Depois de confirmar no celular, o token chega cifrado para uma chave feita só para aquela tentativa.
+
+**Entrar com e-mail e senha** abre a página de entrada do próprio Discord numa janelinha só dela. O e-mail, a senha, o captcha e o código de dois fatores ficam todos na página do Discord: o app nunca vê nada disso. Assim que você entra, a janela fecha e o token é usado e guardado como um colado. Essa janela:
+
+- roda num processo à parte, então o motor de navegador nunca fica na memória do app;
+- usa uma sessão privada: nada dela (cookies, cache, histórico) fica no disco;
+- só vai ao `discord.com` e ao `hcaptcha.com` por HTTPS, não abre outras janelas, não baixa nada, não tem ferramentas de desenvolvedor e não pede permissão nenhuma;
+- se apresenta como o mesmo navegador do resto do app e usa o proxy do app quando ele vale também para o Discord (no Windows, sem o usuário e a senha do proxy).
+
+No Linux ela precisa do WebKitGTK, carregado só quando a janela abre: `webkitgtk-6.0` no Arch, `libwebkitgtk-6.0-4` no Debian e no Ubuntu, `webkitgtk6.0` no Fedora (o `webkit2gtk-4.1` também serve). No Windows ela usa o WebView2, que vem com o Windows 10 e 11. Sem eles, a tela de login diz o que instalar.
+
+## Quando o Discord pede um captcha
+
+Às vezes o Discord pede um captcha antes de deixar um pedido passar: entrar num servidor pelo convite, pedido de amizade, abrir uma conversa ou mandar mensagem com uma conta nova, ou a entrada pelo QR code. O app abre então o hCaptcha no mesmo tipo de janelinha. Resolvido, o mesmo pedido sai de novo, uma vez, com a resposta; feche a janela e o pedido fica como estava. A página da verificação é local, só carrega o hCaptcha e nunca vê o seu token. Sem o WebKitGTK ou o WebView2, o convite abre no navegador, como antes.
+
 ## Várias contas
 
 Clique no seu próprio nome para abrir o menu de contas. Ele lista as contas guardadas com nome e foto, e a troca vale na hora. **Adicionar conta** volta à tela de login sem esquecer as outras.

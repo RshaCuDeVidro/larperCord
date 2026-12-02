@@ -2,7 +2,9 @@
 //!
 //! Entrar é sempre um clique de quem usa, com o servidor à vista, e com um intervalo entre uma
 //! entrada e outra: entrar em muitos servidores em pouco tempo pode pesar para a conta. Se o
-//! Discord pedir captcha, o convite abre no navegador; o app não tenta resolver nem contornar.
+//! Discord pedir captcha, a pessoa resolve na janelinha do hCaptcha (app_verificacao.zig) e o
+//! mesmo pedido sai de novo, uma vez; sem a janelinha (sem WebKitGTK/WebView2), o convite abre
+//! no navegador. O app nunca resolve nem contorna o captcha sozinho.
 //!
 //! O Discord não edita um convite: "editar" é pedir um link novo, e o anterior segue valendo
 //! até expirar. É o que o cliente oficial faz.
@@ -28,6 +30,9 @@ var join_buf: [200]u8 = @splat(0);
 /// O link com o `https://` que faltava: o código devolvido por `parseCode` aponta para cá.
 var parse_buf: [220]u8 = undefined;
 pub var join_state: ev.JoinStatus = .idle;
+/// Com `join_state == .captcha`: o convite abriu no navegador (sem a janelinha), ou a
+/// verificação não foi feita (a pessoa fechou a janelinha).
+var captcha_navegador = true;
 var join_last_ms: i64 = -join_gap_ms;
 /// Entrou, e o servidor ainda não chegou pelo gateway: abre assim que chegar.
 pub var pending_guild: Id = 0;
@@ -66,15 +71,29 @@ fn parseCode(text_in: []const u8) ?[]const u8 {
 
 pub fn joined(r: ev.InviteJoined) void {
     join_state = r.status;
-    if (r.status == .captcha) {
-        var b: [64]u8 = undefined;
-        att.openUrl(std.fmt.bufPrint(&b, "https://discord.gg/{s}", .{r.code.slice()}) catch return);
-    }
+    if (r.status == .captcha) abrirNoNavegador(r.code);
+}
+
+fn abrirNoNavegador(code: links.InviteCode) void {
+    captcha_navegador = true;
+    var b: [64]u8 = undefined;
+    att.openUrl(std.fmt.bufPrint(&b, "https://discord.gg/{s}", .{code.slice()}) catch return);
+}
+
+/// O captcha do convite não foi resolvido aqui. `navegador`: sem a janelinha, o convite abre
+/// no navegador (o único jeito de resolver); senão a pessoa só fechou a janelinha.
+pub fn captchaFicou(code: links.InviteCode, navegador: bool) void {
+    join_state = .captcha;
+    if (navegador) return abrirNoNavegador(code);
+    captcha_navegador = false;
 }
 
 fn joinMessage() []const u8 {
     return switch (join_state) {
-        .captcha => i18n.tr("O Discord pediu um captcha, que só dá para resolver lá: abri o convite no navegador.", "Discord asked for a captcha, which can only be solved there: the invite is open in your browser."),
+        .captcha => if (captcha_navegador)
+            i18n.tr("O Discord pediu um captcha, que só dá para resolver lá: abri o convite no navegador.", "Discord asked for a captcha, which can only be solved there: the invite is open in your browser.")
+        else
+            i18n.tr("A verificação do Discord não foi concluída, então você não entrou. Tente de novo.", "Discord's security check wasn't completed, so you didn't join. Try again."),
         .invalid => i18n.tr("Esse convite não existe mais ou expirou.", "This invite no longer exists or has expired."),
         .forbidden => i18n.tr("O Discord não deixou esta conta entrar. Ela pode estar banida do servidor ou precisar de verificação.", "Discord didn't let this account join. It may be banned from the server or need verification."),
         .too_many => i18n.tr("Esta conta já está no máximo de servidores.", "This account is already in the maximum number of servers."),
@@ -124,7 +143,7 @@ pub fn drawJoin(ctx: *d.Ctx) void {
         else if (gap_left > 0)
             i18n.fmt(&tb, "Espere {d} s para entrar em outro: muitas entradas seguidas podem pesar para a conta.", "Wait {d} s to join another one: many joins in a row can count against the account.", .{@divTrunc(gap_left, 1000) + 1})
         else
-            i18n.tr("O Discord pode pedir um captcha. Se pedir, o convite abre no navegador.", "Discord may ask for a captcha. If it does, the invite opens in your browser.");
+            i18n.tr("O Discord pode pedir um captcha. Se pedir, ele abre numa janelinha (ou no navegador).", "Discord may ask for a captcha. If it does, it opens in a small window (or in your browser).");
     }
     if (gap_left > 0) @import("anim.zig").at(ctx.now_ms + 1000);
     wrapped(ctx, dl, r.x + 18, r.y + 200, r.w - 36, 12.5, note_col, note);

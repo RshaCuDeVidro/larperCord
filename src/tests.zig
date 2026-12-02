@@ -8,6 +8,8 @@ const repo_paths = @import("repo_paths");
 
 test {
     _ = @import("net/retry.zig");
+    _ = @import("core/captcha.zig");
+    _ = @import("platform/webview_proto.zig");
     _ = @import("inspect/captura.zig");
     _ = @import("inspect/registros.zig");
     _ = @import("inspect/descreve.zig");

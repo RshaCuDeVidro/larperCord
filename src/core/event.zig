@@ -81,6 +81,9 @@ pub const VoiceStart = struct { channel: Id, start_s: i64 };
 pub const Event = union(enum) {
     ready: Ready,
     invite_joined: InviteJoined,
+    /// Um pedido levou um captcha (core/captcha.zig): a interface abre a janelinha e manda
+    /// a resposta de volta em `captcha_retry`. Alocado; quem recebe solta.
+    captcha: @import("captcha.zig").Pedido,
     invite_created: InviteCreated,
     moderated: Moderated,
     bans: Bans,
@@ -515,6 +518,8 @@ pub const Command = union(enum) {
     pin: struct { channel: Id, id: Id, add: bool },
     fetch_invite: InviteCode,
     join_invite: InviteCode,
+    /// O pedido que levou um captcha sai de novo com a resposta (ou é largado, sem ela).
+    captcha_retry: @import("captcha.zig").Resposta,
     create_invite: CreateInvite,
     /// Regras e boas-vindas de um servidor, sempre de um clique (core/entrada.zig).
     entrada: entrada.Cmd,

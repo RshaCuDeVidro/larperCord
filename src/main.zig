@@ -184,6 +184,12 @@ pub fn main(init: std.process.Init.Minimal) !void {
             // O mascote do ícone (de uma versão sem o argumento: o principal).
             const mascot = it.next() orelse "terminal";
             @import("platform/tray.zig").helperMain(open.ptr, quit.ptr, std.mem.eql(u8, mascot, "classico"));
+        } else if (!sys.web and (std.mem.eql(u8, arg, "--webview-captcha") or std.mem.eql(u8, arg, "--webview-login"))) {
+            // Só o próprio app chama (platform/webview_proc.zig): a janelinha web do captcha
+            // ou da entrada com e-mail, num processo à parte. O pedido vem pela entrada
+            // padrão ("-") ou no argumento; o resultado sai numa linha e o processo acaba.
+            const tipo: @import("platform/webview_proto.zig").Tipo = if (std.mem.eql(u8, arg, "--webview-captcha")) .captcha else .login;
+            @import("platform/webview.zig").main(tipo, it.next() orelse "-");
         } else if (std.mem.eql(u8, arg, "--apagar-resto")) {
             // Só o próprio app chama (platform/apagar.zig): o que o Windows não deixou
             // apagar com o app aberto sai depois que ele fecha.

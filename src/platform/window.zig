@@ -35,6 +35,8 @@ pub const Wake = enum(i32) {
     /// A entrada pelo celular andou: QR novo, alguém escaneou, o token chegou
     /// (net/remote_auth.zig).
     qr = 16,
+    /// A janelinha web (captcha ou entrada com e-mail) terminou (platform/webview_proc.zig).
+    webview = 17,
 };
 
 /// O renderizador que abriu (para Configurações → Desempenho) e se o escolhido nas

@@ -35,6 +35,7 @@ const image_uri = @import("../core/image_uri.zig");
 const media_url = @import("media_url.zig");
 const proxy = @import("proxy.zig");
 const challenge = @import("challenge.zig");
+const captcha = @import("../core/captcha.zig");
 const settings_proto = @import("settings_proto.zig");
 const pastas_net = @import("pastas_net.zig");
 const status_proto = @import("status_proto.zig");
@@ -222,6 +223,17 @@ pub const Gateway = struct {
     /// Envio de mensagem: o 429 volta para quem pediu em vez de esperar e tentar
     /// de novo (vira a contagem do modo lento na caixa de texto).
     pass_429: bool = false,
+    /// O próximo pedido é a repetição de um que deu captcha: leva estas linhas
+    /// (`X-Captcha-Key` e cia., core/captcha.zig), uma vez.
+    captcha_linhas: ?[]const ?[:0]const u8 = null,
+    /// Quem fez o próximo pedido trata o captcha dele (convite, amizade): o desafio fica em
+    /// `desafio` em vez de virar o "repetir" genérico.
+    captcha_proprio: bool = false,
+    /// O desafio do último pedido com `captcha_proprio` que deu captcha (de quem pegar).
+    desafio: ?captcha.Desafio = null,
+    /// O pedido que deu captcha e espera a pessoa resolver para sair de novo (um por vez).
+    repetir: ?Repetir = null,
+    repetir_seq: u32 = 0,
 
     pub fn start(g: *Gateway) !void {
         g.wake = sys.Wake.open();
@@ -264,6 +276,114 @@ pub const Gateway = struct {
         for (g.fav_batch.items) |f| freeCommand(.{ .gif_favorite = f });
         g.fav_batch.deinit(alloc);
         g.settings1.deinit();
+        if (g.desafio) |d| d.deinit(alloc);
+        g.desafio = null;
+        if (g.repetir) |r| r.deinit();
+        g.repetir = null;
+    }
+
+    /// Um pedido guardado para repetir depois do captcha (o método é uma constante).
+    const Repetir = struct {
+        id: u32,
+        method: [:0]const u8,
+        path: []u8,
+        body: ?[]u8,
+        context: ?[:0]const u8,
+
+        fn deinit(r: Repetir) void {
+            alloc.free(r.path);
+            if (r.body) |b| {
+                std.crypto.secureZero(u8, b);
+                alloc.free(b);
+            }
+        }
+    };
+
+    /// O desafio do último pedido com `captcha_proprio` (uma vez).
+    pub fn takeDesafio(g: *Gateway) ?captcha.Desafio {
+        const d = g.desafio orelse return null;
+        g.desafio = null;
+        return d;
+    }
+
+    /// Guarda o desafio de uma resposta: de quem pediu (`proprio`) ou, num pedido que
+    /// muda algo e sai de um clique, o pedido inteiro para repetir quando a pessoa resolver.
+    fn guardarDesafio(g: *Gateway, proprio: bool, repeticao: bool, method: [:0]const u8, path: []const u8, body: ?[]const u8, multipart: bool, context: ?[:0]const u8, resp: *const Response) void {
+        if (resp.status < 400) return;
+        const d = captcha.ler(alloc, resp.status, resp.body.items) orelse return;
+        if (proprio) {
+            if (g.desafio) |old| old.deinit(alloc);
+            g.desafio = d;
+            return;
+        }
+        // A própria repetição que levou outro captcha, arquivo (não dá para mandar de novo
+        // daqui) ou pedido automático: fica o erro de quem pediu.
+        if (repeticao or multipart or !captcha.repetivel(method, path)) return d.deinit(alloc);
+        const path_copy = alloc.dupe(u8, path) catch return d.deinit(alloc);
+        const body_copy: ?[]u8 = if (body) |b| alloc.dupe(u8, b) catch {
+            alloc.free(path_copy);
+            return d.deinit(alloc);
+        } else null;
+        const rota = alloc.dupe(u8, path[0 .. std.mem.indexOfScalar(u8, path, '?') orelse path.len]) catch "";
+        if (g.repetir) |old| old.deinit();
+        g.repetir_seq +%= 1;
+        g.repetir = .{ .id = g.repetir_seq, .method = method, .path = path_copy, .body = body_copy, .context = context };
+        g.emit(.{ .captcha = .{ .alvo = .{ .repetir = g.repetir_seq }, .desafio = d, .rota = rota } });
+    }
+
+    /// A resposta do captcha voltou da interface: o mesmo pedido sai de novo, uma vez, com
+    /// os cabeçalhos dela. Sem resposta (a pessoa cancelou), só larga o que estava guardado.
+    fn captchaRetry(g: *Gateway, r: captcha.Resposta) void {
+        const chave = r.chave orelse {
+            if (r.alvo == .repetir) if (g.repetir) |rp| if (rp.id == r.alvo.repetir) {
+                rp.deinit();
+                g.repetir = null;
+            };
+            return;
+        };
+        var linhas: captcha.Linhas = .{};
+        defer linhas.limpar();
+        const hs = captcha.cabecalhos(&linhas, &r.desafio, chave.slice()) orelse {
+            g.notice("a resposta do captcha não pode ir no pedido", "the captcha answer can't go in the request", .{});
+            return;
+        };
+        switch (r.alvo) {
+            .convite => |code| g.joinInvite(code, hs),
+            .amizade => |a| conta_net.friendRequest(g, a.user, a.from, hs),
+            .amizade_nome => |body| conta_net.friendByName(g, body, hs),
+            .repetir => |id| {
+                const rp = g.repetir orelse return g.notice("o pedido do captcha já tinha sido largado", "the request for that captcha was already dropped", .{});
+                if (rp.id != id) return g.notice("o pedido do captcha já tinha sido largado", "the request for that captcha was already dropped", .{});
+                g.repetir = null;
+                defer rp.deinit();
+                g.captcha_linhas = hs;
+                g.context_props = rp.context;
+                var resp = g.request(rp.method, rp.path, rp.body) orelse return;
+                defer resp.body.deinit(alloc);
+                if (resp.status >= 300) return g.noticeHttp(i18n.tr("o Discord recusou depois da verificação", "Discord refused it after the check"), &resp);
+                g.notice("feito: o Discord aceitou depois da verificação", "done: Discord accepted it after the check", .{});
+            },
+        }
+    }
+
+    /// POST /invites/{code}. `captcha_hs`: a repetição depois do captcha.
+    fn joinInvite(g: *Gateway, code: links.InviteCode, captcha_hs: ?[]const ?[:0]const u8) void {
+        const failed: ev.Event = .{ .invite_joined = .{ .code = code, .status = .failed } };
+        var body_buf: [128]u8 = undefined;
+        var path_buf: [96]u8 = undefined;
+        const body = std.fmt.bufPrint(&body_buf, "{{\"session_id\":\"{s}\"}}", .{std.mem.sliceTo(&g.session_id, 0)}) catch return g.emit(failed);
+        const path = std.fmt.bufPrint(&path_buf, "/v9/invites/{s}", .{code.slice()}) catch return g.emit(failed);
+        g.captcha_proprio = true;
+        g.captcha_linhas = captcha_hs;
+        var resp = g.request("POST", path, body) orelse return g.emit(failed);
+        defer resp.body.deinit(alloc);
+        // Captcha (na primeira vez): a interface abre a janelinha e manda de volta a
+        // resposta; o erro só aparece se a pessoa desistir.
+        if (g.takeDesafio()) |d| {
+            if (captcha_hs == null) return g.emit(.{ .captcha = .{ .alvo = .{ .convite = code }, .desafio = d } });
+            d.deinit(alloc);
+        }
+        g.inviteJoined(code, &resp) catch g.emit(failed);
     }
 
     pub fn settingsCache(g: *Gateway) *pastas_net.Cache {
@@ -3507,6 +3627,10 @@ pub const Gateway = struct {
         g.deadline_ms = 0;
         const context = g.context_props;
         g.context_props = null;
+        const captcha_hs = g.captcha_linhas;
+        g.captcha_linhas = null;
+        const captcha_proprio = g.captcha_proprio;
+        g.captcha_proprio = false;
         const h = g.rest orelse return null;
         if (!validToken(g.token)) {
             g.notice("token inválido", "invalid token", .{});
@@ -3581,6 +3705,10 @@ pub const Gateway = struct {
             }
             if (audit) |line| headers = c.curl_slist_append(headers, line.ptr);
             if (context) |line| headers = c.curl_slist_append(headers, line.ptr);
+            // A repetição de um pedido que deu captcha: a resposta e o resto do desafio.
+            if (captcha_hs) |hs| for (hs) |line| if (line) |l| {
+                headers = c.curl_slist_append(headers, l.ptr);
+            };
             if (attempt > 0) {
                 if (std.fmt.bufPrintSentinel(&failed_buf, "X-Failed-Requests: {d}", .{attempt}, 0)) |line| {
                     headers = c.curl_slist_append(headers, line.ptr);
@@ -3660,6 +3788,8 @@ pub const Gateway = struct {
             applyRate(g, rate);
             // Captcha, verificação ou 401: conta e vai para o registro de depuração.
             challenge.observe(resp.status, method, path, resp.body.items);
+            // Captcha: a interface abre a janelinha (de quem pediu, ou o pedido guardado).
+            g.guardarDesafio(captcha_proprio, captcha_hs != null, method, path, body, mime != null, context, &resp);
             if (debug_log.isOn()) std.log.info("api: {s} {s} -> {d}", .{ method, registro.pathOnly(path), resp.status });
             if (resp.status == 429) {
                 // Rate limit: espera o que o Discord pediu e tenta de novo.
@@ -3804,6 +3934,7 @@ pub const Gateway = struct {
             .create_thread => |m| alloc.free(m.name),
             .edit_thread => |e| if (e.name) |n| alloc.free(n),
             .moderate => |m| if (m.motivo.len > 0) alloc.free(m.motivo),
+            .captcha_retry => |r| r.deinit(alloc),
             .edit_place => |e| freeEdit(e),
             .conta => |cc| cc.deinit(alloc),
             .servidor => |sc| servidor.freeCmd(alloc, sc),
@@ -4496,15 +4627,8 @@ pub const Gateway = struct {
                     .online = @intCast(std.math.clamp(j.int(j.get(v, "approximate_presence_count")) orelse 0, 0, std.math.maxInt(u32))),
                 } } });
             },
-            .join_invite => |code| {
-                const failed: ev.Event = .{ .invite_joined = .{ .code = code, .status = .failed } };
-                var body_buf: [128]u8 = undefined;
-                const body = std.fmt.bufPrint(&body_buf, "{{\"session_id\":\"{s}\"}}", .{std.mem.sliceTo(&g.session_id, 0)}) catch return g.emit(failed);
-                const path = std.fmt.bufPrint(&path_buf, "/v9/invites/{s}", .{code.slice()}) catch return g.emit(failed);
-                var resp = g.request("POST", path, body) orelse return g.emit(failed);
-                defer resp.body.deinit(alloc);
-                g.inviteJoined(code, &resp) catch g.emit(failed);
-            },
+            .join_invite => |code| g.joinInvite(code, null),
+            .captcha_retry => |r| g.captchaRetry(r),
             .entrada => |e| g.entradaCmd(e),
             .create_invite => |ci| {
                 const failed: ev.Event = .{ .invite_created = .{ .req = ci.req, .status = .failed } };
