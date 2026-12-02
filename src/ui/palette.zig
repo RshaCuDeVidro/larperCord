@@ -182,6 +182,7 @@ const toggle_names = [_]struct { field: []const u8, pt: []const u8, en: []const 
     .{ .field = "voice_timer", .pt = "Tempo da call nos canais de voz", .en = "Call timer on voice channels" },
     .{ .field = "show_member_list", .pt = "Lista de membros", .en = "Member list" },
     .{ .field = "show_status_bar", .pt = "Barra de status", .en = "Status bar" },
+    .{ .field = "rail_counters", .pt = "Contadores na barra de servidores", .en = "Counters in the server bar" },
     .{ .field = "reduce_motion", .pt = "Reduzir movimento", .en = "Reduce motion" },
     .{ .field = "role_colors", .pt = "Cores dos cargos", .en = "Role colors" },
     .{ .field = "underline_links", .pt = "Sublinhar links", .en = "Underline links" },

@@ -153,6 +153,9 @@ pub const Settings = struct {
     voice_timer: bool = true,
     voice_timer_format: u8 = 0,
     voice_timer_pattern: Text = .{},
+    /// Os contadores embaixo do botão das mensagens diretas: amigos online e servidores
+    /// (ui/contadores.zig).
+    rail_counters: bool = true,
 
     // Chat
     show_spoilers: bool = false,

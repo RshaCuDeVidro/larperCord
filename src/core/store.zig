@@ -428,6 +428,9 @@ pub const Store = struct {
     /// Muda quando nós, os nossos cargos ou as supressões mudam (invalida `mm`
     /// das mensagens).
     me_rev: u32 = 1,
+    /// Muda quando a presença de alguém ou os amigos mudam (os contadores da barra de
+    /// servidores, core/contadores.zig, só recontam então).
+    people_rev: u32 = 0,
 
     pub fn init(gpa: std.mem.Allocator) Store {
         return .{ .gpa = gpa };
@@ -1247,6 +1250,7 @@ pub const Store = struct {
             .typing_start, .presence_update, .member_face, .voice_state, .voice_member_flags, .voice_speaking, .voice_ping, .voice_audio, .voice_status, .call, .channel_info, .voice_start, .latency, .status, .net_fail, .notice, .member_list, .profile, .relationship, .note, .app_icon, .pins, .pins_changed, .invite, .read, .thread_members, .thread_joined, .thread_open, .threads_page, .conta, .member_search, .servidor => {},
             else => s.rev +%= 1,
         }
+        if (ev == .presence_update or ev == .relationship or ev == .ready) s.people_rev +%= 1;
         switch (ev) {
             // Quem cuida é a busca (ver App.afterEvent).
             .search_results, .invite_joined, .invite_created, .conta, .bans => {},

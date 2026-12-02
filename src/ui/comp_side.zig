@@ -15,6 +15,7 @@ const i18n = @import("i18n.zig");
 const moderacao = @import("moderacao.zig");
 const devices = @import("device_menu.zig");
 const parts = @import("parts.zig");
+const contadores = @import("contadores.zig");
 
 pub fn memberList(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect) void {
     if (ctx.st.friends) return @import("comp_friends.zig").activeNow(ctx, n, r);
@@ -72,6 +73,8 @@ pub fn memberList(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect) void {
     }
     const ml = ctx.store.memberList(cs.info.guild) orelse return loading(&rows);
     if (!ml.synced) return loading(&rows);
+    // Quantos online e quantos ao todo, em cima de tudo (a parte `member.count` do tema).
+    rows.y = contadores.memberHeader(ctx, dl, fam, r.x + (if (tty) @as(f32, 10) else 16), rows.y, r.w - 32, cs.info.guild, tty);
     var offline = false;
     var buf: [96]u8 = undefined;
     for (ml.items.items) |it| switch (it) {
