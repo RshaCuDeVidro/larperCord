@@ -104,6 +104,9 @@ O cliente oficial é um navegador inteiro disfarçado de app. No mesmo PC:
 - **Mensagens que se apagam sozinhas**: **Apagar depois de…** na sua mensagem (de 5 minutos a 7 dias), ou
   nas opções de envio para a próxima. Uma ampulheta mostra o tempo que falta, e o app apaga na hora, mesmo da
   bandeja, ou assim que conectar de novo se estava fechado. A lista fica no seu computador.
+- **O que mudou na edição**: numa mensagem que o app viu antes de ser editada, o "(editado)" mostra as
+  mudanças palavra por palavra (o que saiu em vermelho, o que entrou em verde), com as 3 últimas versões na
+  memória.
 - **Abas de canal**, paleta de comandos com busca aproximada (`Ctrl+K` / `Ctrl+Shift+P`: canais, DMs,
   servidores, temas, status, marcar como lido e as opções liga/desliga), atalhos de teclado e
   navegação estilo vim opcional (`j`/`k`, `gg`/`G`, `J`/`K` troca de canal, `/` busca).

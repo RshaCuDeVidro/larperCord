@@ -10,6 +10,7 @@
  [mute]
  or 
  · not found
+"(edited)" shows what was removed and what was added, word by word. In memory only.
 "Delete after…" in your message's menu and in the box's send options: 5 min, 1 h, 8 h, 24 h or 7 days. The app deletes it on time, open or in the tray; if it was closed, it deletes as soon as it connects again. The list stays on this computer only.
 "Delete after…" on your message, from 5 min to 7 days. Deletes on time, even with the app in the tray.
 "Playing …" from the game open on your computer.
@@ -431,9 +432,11 @@ click to change
 Click to change or turn off
 click to load
 click to load · {s}
+Click to open
 click to reveal
 Click to see attachment
 Click to see message
+Click to see the other versions
 Click to show the spoiler
 Climbs onto the member list, sits on the last message, hangs from the header, peeks out from behind the channel list. When you switch channels, it jumps along.
 Close
@@ -1342,6 +1345,7 @@ larpercord-pasted-{d}-{d}.{s}
 Lashes
 Last 24 hours
 Last 7 days
+Last edit: −{d} +{d}
 Last hour
 Last message
 Latency
@@ -1744,6 +1748,7 @@ Old API
 Oldest
 on
 on a day
+On a message the app saw before it was edited, "(edited)" shows the changes word by word: removed words struck through in red, added words underlined in green. Keeps the last 3 versions, in memory only.
 on now
 on this computer
 On until you turn it off. What arrives in channels shows as unread at the end.
@@ -2268,6 +2273,7 @@ Show results
 Show the game you're running
 Show the password
 Show threads
+Show what changed in edits
 Showing what's on this computer.
 Shows "Delivered ✓✓" under your last message.
 Shows above the box how formatted text will look.
@@ -2816,6 +2822,8 @@ Verbose
 Verification requests
 Verified bot
 Version
+Version {d} → now  ·  −{d} +{d}
+Version {d} → {d}  ·  −{d} +{d}
 Version {s}
 Version {s} is available. Open the app to update.
 Version {s} · voice with E2EE (DAVE), per-person mixer and Opus 48 kHz.
@@ -2884,6 +2892,7 @@ Welcome to {s}
 Went to the screen
 What a plugin never does
 What came from the network
+What changed
 What do you want to ask?
 What people call you
 What the app asked the network
@@ -3006,6 +3015,7 @@ Zoom
 {d} d
 {d} d ago
 {d} days ago
+{d} edits kept, on this computer only
 {d} emoji
 {d} files · {s} unpacked · the zip is {s}
 {d} found

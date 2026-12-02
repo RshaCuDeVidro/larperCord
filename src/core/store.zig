@@ -46,6 +46,9 @@ pub const StoredMessage = struct {
     /// texto de antes da primeira edição (ev_alloc).
     deleted: bool = false,
     original: ?[]const u8 = null,
+    /// As versões de antes das últimas edições que o app viu (`Edicoes`), para o
+    /// "(editado)" mostrar o que mudou. Só existe numa mensagem editada.
+    edicoes: ?*Edicoes = null,
     /// Dia local da mensagem (para os separadores), calculado uma vez pela interface.
     day: i64 = std.math.minInt(i64),
     /// As reações (até `max_reactions`), num bloco próprio que só existe quando a mensagem
@@ -85,6 +88,18 @@ pub const StoredMessage = struct {
         const r = m.reacoes orelse return;
         std.mem.copyForwards(types.Reaction, r[i .. m.n_reactions - 1], r[i + 1 .. m.n_reactions]);
         m.n_reactions -= 1;
+    }
+};
+
+/// O texto de antes de cada edição que o app viu numa mensagem (só na memória): as
+/// últimas `max`, da mais velha para a mais nova. Os textos são do ev_alloc.
+pub const Edicoes = struct {
+    pub const max = 3;
+    textos: [max][]const u8 = undefined,
+    n: u8 = 0,
+
+    pub fn slice(e: *const Edicoes) []const []const u8 {
+        return e.textos[0..e.n];
     }
 };
 
@@ -318,6 +333,9 @@ pub const Store = struct {
     demo: bool = false,
     /// Configurações → Privacidade → Registro de mensagens.
     keep_log: bool = false,
+    /// Guarda o texto de antes de cada edição (`Edicoes`; Configurações → Chat → Ver o
+    /// que mudou na edição).
+    keep_edits: bool = true,
     /// Da nossa conta (Configurações → Minha conta).
     me_username: ?[]const u8 = null,
     me_email: ?[]const u8 = null,
@@ -674,9 +692,33 @@ pub const Store = struct {
         s.gpa.free(m.spans);
         s.freeEmbedSpans(m.embed_spans);
         if (m.original) |o| ev_alloc.free(o);
+        if (m.edicoes) |e| {
+            for (e.slice()) |t| ev_alloc.free(t);
+            s.gpa.destroy(e);
+            m.edicoes = null;
+        }
         if (m.reacoes) |r| s.gpa.destroy(r);
         m.reacoes = null;
         m.n_reactions = 0;
+    }
+
+    /// Guarda uma cópia do texto de antes da edição (as `Edicoes.max` últimas; a mais
+    /// velha sai). Sem memória, fica sem: a mensagem aparece como antes, só "(editado)".
+    fn guardarEdicao(s: *Store, m: *StoredMessage, antes: []const u8) void {
+        const e = m.edicoes orelse blk: {
+            const b = s.gpa.create(Edicoes) catch return;
+            b.* = .{};
+            m.edicoes = b;
+            break :blk b;
+        };
+        const copia = ev_alloc.dupe(u8, antes) catch return;
+        if (e.n == Edicoes.max) {
+            ev_alloc.free(e.textos[0]);
+            std.mem.copyForwards([]const u8, e.textos[0 .. Edicoes.max - 1], e.textos[1..]);
+            e.n -= 1;
+        }
+        e.textos[e.n] = copia;
+        e.n += 1;
     }
 
     /// Põe mais uma reação na mensagem (o bloco delas nasce com a primeira). false = já tem
@@ -1679,6 +1721,7 @@ pub const Store = struct {
                     };
                     // Registro: guarda o texto de antes da primeira edição.
                     const same = std.mem.eql(u8, t, m.msg.content);
+                    if (s.keep_edits and !same and m.msg.id != 0) s.guardarEdicao(m, m.msg.content);
                     if (s.keep_log and !up.local and !same and m.original == null) {
                         m.original = m.msg.content;
                     } else ev_alloc.free(m.msg.content);
@@ -3139,6 +3182,33 @@ test "reações, edição e exclusão" {
 
     try s.apply(.{ .message_delete = .{ .channel = 10, .id = 7 } }, 0);
     try std.testing.expectEqual(@as(usize, 0), s.channel(10).?.messages.items.len);
+}
+
+test "edições: o texto de antes das 3 últimas, sem repetir o mesmo, e desligado não guarda" {
+    const c_alloc = std.heap.c_allocator;
+    var s = Store.init(std.testing.allocator);
+    defer s.deinit();
+    _ = try testStore(&s);
+    try s.apply(.{ .message_create = .{ .id = 7, .channel = 10, .author = 2, .timestamp = 0, .content = try c_alloc.dupe(u8, "v0") } }, 0);
+    const m = s.find(s.channel(10).?, 7).?;
+    try std.testing.expect(m.edicoes == null);
+    const textos = [_][]const u8{ "v1", "v1", "v2", "v3", "v4" };
+    for (textos) |t| try s.apply(.{ .message_update = .{ .channel = 10, .id = 7, .content = try c_alloc.dupe(u8, t) } }, 0);
+    // O "v1" repetido (fixar manda o texto igual) não é edição; das quatro, ficam as três últimas.
+    const e = m.edicoes.?;
+    try std.testing.expectEqual(@as(u8, 3), e.n);
+    try std.testing.expectEqualStrings("v1", e.slice()[0]);
+    try std.testing.expectEqualStrings("v2", e.slice()[1]);
+    try std.testing.expectEqualStrings("v3", e.slice()[2]);
+    try std.testing.expectEqualStrings("v4", m.msg.content);
+    // Desligado: a mensagem nova editada fica como hoje.
+    s.keep_edits = false;
+    try s.apply(.{ .message_create = .{ .id = 8, .channel = 10, .author = 2, .timestamp = 0, .content = try c_alloc.dupe(u8, "a") } }, 0);
+    try s.apply(.{ .message_update = .{ .channel = 10, .id = 8, .content = try c_alloc.dupe(u8, "b") } }, 0);
+    const m8 = s.find(s.channel(10).?, 8).?;
+    try std.testing.expect(m8.edicoes == null and m8.msg.edited);
+    // Apagar solta o bloco (o alocador do teste confere).
+    try s.apply(.{ .message_delete = .{ .channel = 10, .id = 7 } }, 0);
 }
 
 fn pollStore(s: *Store) !void {

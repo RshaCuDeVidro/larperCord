@@ -103,6 +103,8 @@ The official client is a whole browser dressed up as an app. On the same PC:
 - **Messages that delete themselves**: **Delete After…** on your own message (5 minutes to 7 days), or in
   the send options for the next one. An hourglass shows the time left, and the app deletes it on time, even
   from the tray, or as soon as it connects again if it was closed. The list stays on your computer.
+- **What changed in an edit**: on a message the app saw before it was edited, "(edited)" shows the changes
+  word by word (removed in red, added in green), with the last 3 versions kept in memory.
 - **Channel tabs**, a command palette with fuzzy search (`Ctrl+K` / `Ctrl+Shift+P`: channels, DMs,
   servers, themes, status, mark as read and the toggles), keyboard shortcuts and optional
   vim-style navigation (`j`/`k`, `gg`/`G`, `J`/`K` switches channel, `/` searches).

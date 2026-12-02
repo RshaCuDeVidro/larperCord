@@ -47,6 +47,7 @@ const reactors = @import("reactors.zig");
 const destaque = @import("destaque.zig");
 const filtros = @import("../core/filtros.zig");
 const call_grid = @import("call_grid.zig");
+const edicoes = @import("edicoes.zig");
 const autodestruir_ui = @import("autodestruir.zig");
 const parts = @import("parts.zig");
 const bidi = @import("bidi.zig");
@@ -1797,10 +1798,16 @@ fn editedMark(ctx: *d.Ctx, dl: *c.ImDrawList, g: Geo, m: *const StoredMessage, x
         @max(x, if (wraps) x + t.hi - lw else x + t.last_lo - 6 - lw)
     else if (wraps) x else x + t.last_x + 6;
     const ey = y + t.h - g.line_h + (if (wraps) g.line_h else 0);
-    const col = if (m.deleted) ctx.col(.danger) else if (m.original != null) ctx.col(.muted) else ctx.col(.faint);
+    // Com as versões de antes guardadas (ui/edicoes.zig), o rótulo mostra o que mudou.
+    const versoes = edicoes.of(ctx, m);
+    const col = if (m.deleted) ctx.col(.danger) else if (m.original != null or versoes != null) ctx.col(.muted) else ctx.col(.faint);
     const lr: d.Rect = .{ .x = ex, .y = ey, .w = lw, .h = g.line_h };
     qa.mark(lr, "edited:{d}", .{m.msg.id});
     d.text(dl, g.fam.get(.regular), 11, ex, ey + (g.line_h - 13) / 2, col, lbl);
+    if (versoes) |e| {
+        edicoes.mark(ctx, dl, m, e, lr);
+        return lr;
+    }
     if (m.original) |o| if (ctx.hovering(lr)) {
         var buf: [200]u8 = undefined;
         const n = d.utf8Prefix(o, 120).len;

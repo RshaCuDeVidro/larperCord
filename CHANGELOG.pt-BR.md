@@ -49,6 +49,7 @@
 
 **Extras**
 - Mensagens que se apagam sozinhas: **Apagar depois de…** no menu da sua mensagem (5 min, 1 h, 8 h, 24 h ou 7 dias), ou **Apagar depois de** nas opções de envio da caixa, para a próxima mensagem. Uma ampulheta com o tempo que falta aparece na mensagem, e **Cancelar autodestruição** desfaz. O app apaga na hora pelo caminho de sempre, com o rate limit, com a janela aberta, minimizada ou na bandeja; se ele estava fechado nessa hora, apaga assim que conectar de novo. A que já sumiu, ou que não dá mais para apagar, sai calada, com uma linha no registro de depuração. A lista fica por conta, só neste computador. Configurações → Chat → Mensagens que se apagam.
+- O que mudou na edição: quando alguém edita uma mensagem que o app já tinha visto, o "(editado)" mostra as mudanças palavra por palavra. Com o mouse em cima, a última edição, com o que saiu riscado em vermelho e o que entrou sublinhado em verde; com um clique, todas as versões guardadas (as 3 últimas, só na memória). Palavras, pontuação, caracteres japoneses e chineses e emoji são comparados um a um, e uma reescrita enorme aparece inteira em vez de travar alguma coisa. Mensagem que o app não viu antes da edição fica exatamente como antes. Configurações → Chat → Ver o que mudou na edição.
 ## 0.7.0
 
 **Escrever temas**

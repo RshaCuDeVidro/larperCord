@@ -96,6 +96,8 @@ pub const Popup = union(enum) {
     /// Criar canal ou categoria (`id`: o servidor, ou a categoria onde o canal entra),
     /// excluir canal ou cargo, criar servidor (ui/servidor_dialogos.zig).
     servidor: struct { kind: ServidorDialogo, id: Id },
+    /// As versões guardadas de uma mensagem editada, com o que mudou (ui/edicoes.zig).
+    edicoes: struct { message: Id, x: f32, y: f32 },
 };
 
 /// Seleção de texto entre mensagens: âncora e cabeça (mensagem + byte).

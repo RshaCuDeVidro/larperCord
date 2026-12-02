@@ -68,6 +68,7 @@ test {
     _ = @import("core/saved.zig");
     _ = @import("core/lembretes.zig");
     _ = @import("core/autodestruir.zig");
+    _ = @import("core/diff_palavras.zig");
     _ = @import("core/conjuntos.zig");
     _ = @import("core/mentions.zig");
     _ = @import("core/mencao.zig");

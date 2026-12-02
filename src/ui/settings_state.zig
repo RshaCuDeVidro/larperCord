@@ -184,6 +184,9 @@ pub const Settings = struct {
     /// "Apagar depois de…" no menu da nossa mensagem e na caixa (core/autodestruir.zig).
     /// Desligado, nada novo é marcado; as já marcadas continuam até a hora.
     self_destruct: bool = true,
+    /// O "(editado)" mostra o que mudou, palavra por palavra, nas edições que o app viu
+    /// (core/diff_palavras.zig). Desligado, nada é guardado.
+    edit_diff: bool = true,
     /// O botão do microfone na caixa de texto (e o atalho dele): grava um áudio e
     /// manda como um anexo .ogg comum (ui/gravar_audio.zig).
     record_audio: bool = true,

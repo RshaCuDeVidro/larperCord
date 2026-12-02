@@ -4152,6 +4152,7 @@ pub const App = struct {
             plugin_host.frame(app);
             @import("ui/attachments.zig").hide_embeds = !set.show_embeds;
             app.store.keep_log = set.message_log;
+            app.store.keep_edits = set.edit_diff;
             msg_cache.enabled = set.message_cache;
             widgets.hour12 = !set.clock_24h;
             app.images.data_saver = set.data_saver;
@@ -4552,6 +4553,7 @@ pub const App = struct {
         plugin_host.frame(app);
         @import("ui/attachments.zig").hide_embeds = !set.show_embeds;
         app.store.keep_log = set.message_log;
+        app.store.keep_edits = set.edit_diff;
         widgets.hour12 = !set.clock_24h;
         app.images.data_saver = set.data_saver;
         if (app.st.filtros.focus_until != 0 and !app.st.filtros.focusOn(now_ms)) app.st.filtros.endFocus(&app.store);

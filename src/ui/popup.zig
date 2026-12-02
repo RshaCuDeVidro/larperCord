@@ -153,6 +153,7 @@ fn popupKey(p: state.Popup) u64 {
         .poll_create => |t| 41 +% t.channel *% 31,
         .follow_channel => |t| 42 +% t.channel *% 31,
         .servidor => |t| 61 +% t.id *% 31 +% @as(u64, @intFromEnum(t.kind)) *% 7,
+        .edicoes => |t| 73 +% t.message *% 31,
     };
 }
 
@@ -245,6 +246,7 @@ pub fn draw(ctx: *d.Ctx) void {
         .poll_create => |t| @import("poll_form.zig").draw(ctx, t.channel),
         .follow_channel => |t| @import("seguir_canal.zig").draw(ctx, t.channel),
         .servidor => |t| @import("servidor_dialogos.zig").draw(ctx, t.kind, t.id),
+        .edicoes => |t| @import("edicoes.zig").drawPopup(ctx, t.message, t.x, t.y),
         .none => {},
     }
     animateOpen(ctx);
