@@ -20,6 +20,7 @@
 
 **Conexão**
 - O build do Discord que o app diz ser (`client_build_number`, no IDENTIFY do gateway e no `X-Super-Properties` de cada pedido) agora acompanha o do cliente web: uma vez por dia no máximo, por baixo, o app lê o de agora em https://discord.com/app, de onde o cliente web tira o dele, e guarda no disco para a próxima abertura. A abertura nunca espera por isso; até a primeira leitura vale o que vem no app (684317, de 2026-12-02), onde antes ia sempre o 667580.
+- Os cookies do Discord (`__dcfduid`, `__sdcfduid` e os da Cloudflare, `__cfruid`, `_cfuvid` e `cf_clearance`) ficam de uma abertura para outra como um navegador guarda, por conta, num arquivo que só você lê (`cookies/<ID>` na pasta das configurações, `~/.config/larpercord` no Linux), e só voltam para https://discord.com: nunca para o CDN, para o envio de anexos ou para os plugins. Ficam fora do registro de depuração e do Inspetor, e são apagados quando você sai ou remove a conta. Antes, cada abertura parecia um navegador novo, sem história nenhuma.
 
 ## 0.7.0
 

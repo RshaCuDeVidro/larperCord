@@ -10,6 +10,7 @@ const accounts = @import("core/accounts.zig");
 const discord = @import("net/discord.zig");
 const accounts_store = @import("net/accounts_store.zig");
 const msg_cache = @import("net/msg_cache.zig");
+const identidade = @import("net/identidade.zig");
 const gif_clips = @import("ui/gif_clips.zig");
 const i18n = @import("ui/i18n.zig");
 const nowMs = @import("net/fake_gateway.zig").nowMs;
@@ -199,6 +200,8 @@ fn forget(id: types.Id) void {
     _ = accounts_store.list.remove(id);
     accounts_store.save();
     msg_cache.removeAccount(id);
+    // Os cookies do discord.com dessa conta (net/identidade.zig).
+    identidade.esquecerConta(id);
     gif_clips.removeAccount(id);
     if (prev_account == id) prev_account = 0;
 }

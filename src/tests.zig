@@ -151,6 +151,7 @@ test {
     _ = @import("core/interaction.zig");
     _ = @import("net/web_client.zig");
     _ = @import("net/build_web.zig");
+    _ = @import("net/cookies.zig");
     _ = @import("net/read_state_json.zig");
     _ = @import("net/media_url.zig");
     _ = @import("net/proxy.zig");

@@ -20,6 +20,7 @@
 
 **Connection**
 - The Discord build the app reports (`client_build_number`, in the gateway IDENTIFY and in every request's `X-Super-Properties`) now follows the web client's: once a day at most, in the background, the app reads the current one from https://discord.com/app the way the web client gets it, and keeps it on disk for the next launch. Startup never waits for it; until the first read the app uses the one it ships with (684317, from 2026-12-02), where before it always sent 667580.
+- Discord's cookies (`__dcfduid`, `__sdcfduid` and Cloudflare's `__cfruid`, `_cfuvid` and `cf_clearance`) are kept across launches like a browser keeps them, per account, in a file only you can read (`cookies/<ID>` in the settings folder, `~/.config/larpercord` on Linux), and sent back only to https://discord.com: never to the CDN, attachment uploads or plugins. They stay out of the debug log and the Inspector, and they're deleted when you sign out or remove the account. Before, every launch looked like a new browser with no history.
 
 ## 0.7.0
 

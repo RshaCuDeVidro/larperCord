@@ -302,8 +302,8 @@ pub const Gateway = struct {
         // Aqui, não na thread da UI: carregar o OpenSSL leva dezenas de ms.
         @import("../ui/images.zig").curlGlobalInit();
         timeline.mark(.curl);
-        // O build do cliente web desta abertura (o guardado; o de agora vem por baixo).
-        identidade.prepararBuild();
+        // Os cookies desta conta e o build do cliente web desta abertura.
+        identidade.comecar(g.token);
         g.rest = c.curl_easy_init();
         if (g.rest) |r| sys.curlTls(r);
         defer if (g.rest) |h| c.curl_easy_cleanup(h);
@@ -3209,6 +3209,9 @@ pub const Gateway = struct {
         global: bool = false,
         /// Os cabeçalhos da resposta inteiros, para a aba Rede do Inspetor (só gravando).
         insp: ?*std.ArrayList(u8) = null,
+        /// Para os `Set-Cookie`: a URL pedida e a conta (net/identidade.zig).
+        cookie_url: []const u8 = "",
+        cookie_conta: u64 = 0,
     };
 
     /// Configurações → Rede com "em tudo": gateway e API também pelo proxy (o
@@ -3378,6 +3381,8 @@ pub const Gateway = struct {
             rh.retry_after_ms = secondsToMs(value);
         } else if (std.ascii.eqlIgnoreCase(name, "x-ratelimit-global")) {
             rh.global = std.ascii.eqlIgnoreCase(value, "true");
+        } else if (std.ascii.eqlIgnoreCase(name, "set-cookie")) {
+            identidade.takeCookie(rh.cookie_url, rh.cookie_conta, value);
         }
         return total;
     }
@@ -3484,6 +3489,8 @@ pub const Gateway = struct {
         var tz_buf: [64]u8 = undefined;
         var tz_line_buf: [96]u8 = undefined;
         const tz = timezone(&tz_buf);
+        // Os cookies vão só para o discord.com, e só os da conta deste token.
+        const conta = identidade.contaDoToken(g.token);
         var failed_buf: [40]u8 = undefined;
 
         var attempt: u8 = 0;
@@ -3544,8 +3551,9 @@ pub const Gateway = struct {
                     headers = c.curl_slist_append(headers, line.ptr);
                 } else |_| {}
             }
+            identidade.addCookies(&headers, url, conta);
             defer c.curl_slist_free_all(headers);
-            var rate: RateInfo = .{};
+            var rate: RateInfo = .{ .cookie_url = url, .cookie_conta = conta };
             var resp: Response = .{ .status = 0, .body = .empty };
             // A aba Rede do Inspetor: o pedido como saiu (sem o Authorization) e, no fim, a resposta.
             var insp_resp_h: std.ArrayList(u8) = .empty;
