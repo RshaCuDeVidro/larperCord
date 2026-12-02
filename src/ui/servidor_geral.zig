@@ -53,6 +53,7 @@ const Acao = enum {
     alertas,
     pausas,
     convites_fixo,
+    comunidade,
 };
 
 pub fn limpar() void {
@@ -491,4 +492,46 @@ fn pausa(p: *ui.Pg, convites: bool) void {
         const ate_novo = now_s + geral.pausas[i];
         manda(ctx, .pausas, .{ .pausas = .{ .req = ui.novoReq(), .guild = ui.guild, .convites_ate_s = if (convites) ate_novo else outra, .dms_ate_s = if (convites) outra else ate_novo, .agora_s = now_s } });
     }
+}
+
+// --- O que a Comunidade usa ----------------------------------------------------------------
+
+/// O formulário (as abas da Comunidade mexem nos canais de regras e de novidades).
+pub fn editavel() *geral.Config {
+    return &edit;
+}
+
+/// Um recurso que acabou de mudar por outro pedido (a tela de boas-vindas ou a triagem
+/// ligada), sem esperar o servidor vir de novo.
+pub fn recursoLocal(r: geral.Recurso, on: bool) void {
+    if (on) {
+        base.recursos.insert(r);
+        edit.recursos.insert(r);
+    } else {
+        base.recursos.remove(r);
+        edit.recursos.remove(r);
+    }
+}
+
+pub fn salvando() bool {
+    return salvar_req != 0;
+}
+
+/// Um clique da Comunidade (ligar ou desligar), pelo mesmo caminho dos outros.
+pub fn mandaComunidade(ctx: *d.Ctx, cmd: sv.Cmd) void {
+    manda(ctx, .comunidade, cmd);
+}
+
+pub fn ocupado() bool {
+    return acao_req != 0;
+}
+
+pub fn falhaComunidade() ?ui.Falha {
+    return if (acao == .comunidade) acao_falha else null;
+}
+
+/// O servidor aberto é da Comunidade (as abas dela só aparecem com isso).
+pub fn comunidade() bool {
+    const cfg = config() orelse return false;
+    return cfg.tem(.comunidade);
 }

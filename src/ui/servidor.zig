@@ -11,6 +11,7 @@
 //!  - o resto da Visão geral (ui/servidor_geral.zig).
 //!  - Segurança (ui/servidor_geral.zig).
 //!  - Membros, com a poda (ui/servidor_membros.zig).
+//!  - Comunidade, a tela de boas-vindas, as regras e as perguntas (ui/servidor_comunidade.zig).
 const std = @import("std");
 const c = @import("c");
 const d = @import("draw.zig");
@@ -37,6 +38,7 @@ const automod_ui = @import("servidor_automod.zig");
 const webhooks_ui = @import("servidor_webhooks.zig");
 const geral_ui = @import("servidor_geral.zig");
 const membros_ui = @import("servidor_membros.zig");
+const comunidade_ui = @import("servidor_comunidade.zig");
 const Id = types.Id;
 
 const ca = std.heap.c_allocator;
@@ -63,6 +65,9 @@ pub const Aba = enum {
     automod,
     auditoria,
     banimentos,
+    comunidade,
+    boas_vindas,
+    onboarding,
     membros,
     convites,
     canal_visao,
@@ -139,6 +144,11 @@ pub fn pode(store: *const Store, a: Aba) bool {
         .seguranca => e.tem(bit.manage_guild),
         // A busca de membros do Discord pede "Gerenciar servidor".
         .membros => e.tem(bit.manage_guild),
+        .comunidade => e.tem(bit.manage_guild),
+        // Só na Comunidade (o servidor inteiro vem ao abrir a tela); as perguntas
+        // também pedem "Gerenciar cargos".
+        .boas_vindas => e.tem(bit.manage_guild) and geral_ui.comunidade(),
+        .onboarding => e.tem(bit.manage_guild) and e.tem(bit.manage_roles) and geral_ui.comunidade(),
         else => false,
     };
 }
@@ -155,6 +165,9 @@ const abas_servidor = [_]Aba{
     .automod,
     .auditoria,
     .banimentos,
+    .comunidade,
+    .boas_vindas,
+    .onboarding,
     .membros,
     .convites,
 };
@@ -168,6 +181,9 @@ fn grupoDe(a: Aba) u8 {
         .automod => 2,
         .auditoria => 2,
         .banimentos => 2,
+        .comunidade => 3,
+        .boas_vindas => 3,
+        .onboarding => 3,
         .membros => 4,
         .convites => 4,
         .canal_apagar => 5,
@@ -241,6 +257,7 @@ pub fn fechar() void {
 fn limparNovas() void {
     geral_ui.limpar();
     membros_ui.limpar();
+    comunidade_ui.limpar();
 }
 
 fn irPara(ctx: *d.Ctx, a: Aba) void {
@@ -268,6 +285,9 @@ fn abriuAba(ctx: *d.Ctx) void {
         .visao => geral_ui.carregar(ctx),
         .seguranca => geral_ui.carregar(ctx),
         .membros => membros_ui.carregar(ctx),
+        .comunidade => geral_ui.carregar(ctx),
+        .boas_vindas => comunidade_ui.carregarTela(ctx),
+        .onboarding => comunidade_ui.carregarOnboarding(ctx),
         else => {},
     }
 }
@@ -374,6 +394,7 @@ pub fn delivered(st: *State, store: *Store, e: sv.Event, now_ms: i64) ?Id {
             if (webhooks_ui.feito(st, f, now_ms)) return null;
             if (geral_ui.feito(st, f, now_ms)) return null;
             if (membros_ui.feito(st, f, now_ms)) return null;
+            if (comunidade_ui.feito(st, f, now_ms)) return null;
         },
         .poda => |x| membros_ui.podaChegou(st, x, now_ms),
         .config => {
@@ -381,6 +402,9 @@ pub fn delivered(st: *State, store: *Store, e: sv.Event, now_ms: i64) ?Id {
         },
         .membros => {
             if (!membros_ui.deliver(e)) sv.freeEvent(ca, e);
+        },
+        .tela, .triagem, .onboarding => {
+            if (!comunidade_ui.deliver(e)) sv.freeEvent(ca, e);
         },
         .canal => |x| if (x.req == canal_info_req) {
             canal_info_req = 0;
@@ -633,6 +657,9 @@ fn rotulo(a: Aba) struct { pt: []const u8, en: []const u8 } {
         .figurinhas => .{ .pt = "Figurinhas", .en = "Stickers" },
         .webhooks => .{ .pt = "Webhooks", .en = "Webhooks" },
         .seguranca => .{ .pt = "Segurança", .en = "Safety Setup" },
+        .comunidade => .{ .pt = "Comunidade", .en = "Community" },
+        .boas_vindas => .{ .pt = "Boas-vindas e regras", .en = "Welcome Screen & Rules" },
+        .onboarding => .{ .pt = "Perguntas de entrada", .en = "Onboarding" },
         .membros => .{ .pt = "Membros", .en = "Members" },
         .integracoes => .{ .pt = "Integrações", .en = "Integrations" },
         .automod => .{ .pt = "AutoMod", .en = "AutoMod" },
@@ -732,6 +759,9 @@ pub fn draw(ctx: *d.Ctx) void {
         .canal_permissoes => cargos.paginaCanal(ctx, dl, area),
         .visao => geral_ui.pagina(ctx, dl, content, area, visaoGeral),
         .seguranca => geral_ui.pagina(ctx, dl, content, area, geral_ui.seguranca),
+        .comunidade => geral_ui.pagina(ctx, dl, content, area, comunidade_ui.paginaComunidade),
+        .boas_vindas => rolante(ctx, dl, content, area, comunidade_ui.paginaBoasVindas),
+        .onboarding => rolante(ctx, dl, content, area, comunidade_ui.paginaOnboarding),
         .membros => rolante(ctx, dl, content, area, membros_ui.pagina),
         .canal_visao => canalPagina(ctx, dl, content, area),
         .convites => rolante(ctx, dl, content, area, listas.convites),
