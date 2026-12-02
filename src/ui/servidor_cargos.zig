@@ -133,12 +133,12 @@ pub fn feito(st: *State, store: *Store, f: sv.Feito, now_ms: i64) bool {
         if (f.ok) {
             base = edit;
             st.showToast(now_ms, false, "cargo salvo", "role saved", .{});
-        } else falha = .{ .status = f.status, .code = f.code };
+        } else falha = ui.Falha.de(f);
         return true;
     }
     if (f.req == criar_req) {
         criar_req = 0;
-        if (f.ok) novo = f.id else falha = .{ .status = f.status, .code = f.code };
+        if (f.ok) novo = f.id else falha = ui.Falha.de(f);
         if (!f.ok) {
             const e = sv.erro(f.status, f.code);
             st.showToast(now_ms, true, "{s}", "{s}", .{i18n.tr(e.pt, e.en)});
@@ -175,7 +175,7 @@ pub fn feito(st: *State, store: *Store, f: sv.Feito, now_ms: i64) bool {
             ow_falha = null;
             ow_base = ow_edit;
             if (ow_tirando) ow_sel = 0;
-        } else ow_falha = .{ .status = f.status, .code = f.code };
+        } else ow_falha = ui.Falha.de(f);
         ow_tirando = false;
         return true;
     }

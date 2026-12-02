@@ -76,7 +76,7 @@ pub fn feito(st: *state.State, f: sv.Feito) ?Id {
     if (f.req == 0 or f.req != req) return null;
     req = 0;
     if (!f.ok) {
-        falha = .{ .status = f.status, .code = f.code };
+        falha = ui.Falha.de(f);
         return null;
     }
     if (st.popup == .servidor) st.popup = .none;

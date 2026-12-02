@@ -3,7 +3,9 @@
 //! quem tem a permissão dela. As páginas de cargos e de permissões do canal ficam
 //! em ui/servidor_cargos.zig; convites, registro, emojis e figurinhas em
 //! ui/servidor_listas.zig; os diálogos (criar canal, excluir, criar servidor) em
-//! ui/servidor_dialogos.zig. As regras e os pedidos são de core/servidor.zig.
+//! ui/servidor_dialogos.zig; o AutoMod em ui/servidor_automod.zig; webhooks e
+//! integrações em ui/servidor_webhooks.zig. As regras e os pedidos são de
+//! core/servidor.zig.
 const std = @import("std");
 const c = @import("c");
 const d = @import("draw.zig");
@@ -26,6 +28,7 @@ const State = @import("state.zig").State;
 const cargos = @import("servidor_cargos.zig");
 const listas = @import("servidor_listas.zig");
 const dialogos = @import("servidor_dialogos.zig");
+const automod_ui = @import("servidor_automod.zig");
 const Id = types.Id;
 
 const ca = std.heap.c_allocator;
@@ -41,7 +44,19 @@ pub var aba: Aba = .visao;
 /// Havia um popup aberto no quadro anterior: o Esc deste quadro foi dele.
 var popup_antes = false;
 
-pub const Aba = enum { visao, cargos, emojis, figurinhas, convites, auditoria, banimentos, canal_visao, canal_permissoes, canal_apagar };
+pub const Aba = enum {
+    visao,
+    cargos,
+    emojis,
+    figurinhas,
+    convites,
+    automod,
+    auditoria,
+    banimentos,
+    canal_visao,
+    canal_permissoes,
+    canal_apagar,
+};
 
 var next_req: u32 = 0;
 
@@ -51,8 +66,16 @@ pub fn novoReq() u32 {
     return next_req;
 }
 
-/// Como um pedido terminou mal: o status HTTP e o `code` do Discord.
-pub const Falha = struct { status: u16 = 0, code: u32 = 0 };
+/// Como um pedido terminou mal: o status HTTP, o `code` do Discord e o porquê dele.
+pub const Falha = struct {
+    status: u16 = 0,
+    code: u32 = 0,
+    motivo: sv.Motivo = .{},
+
+    pub fn de(f: sv.Feito) Falha {
+        return .{ .status = f.status, .code = f.code, .motivo = f.motivo };
+    }
+};
 
 // --- Quem pode -------------------------------------------------------------------------
 
@@ -96,6 +119,7 @@ pub fn pode(store: *const Store, a: Aba) bool {
         .convites => e.tem(bit.manage_guild),
         .cargos => e.tem(bit.manage_roles),
         .emojis, .figurinhas => sv.podeCriarExpressao(e),
+        .automod => e.tem(bit.manage_guild),
         .auditoria => e.tem(bit.view_audit_log),
         .banimentos => e.tem(bit.ban_members),
         else => false,
@@ -108,6 +132,7 @@ const abas_servidor = [_]Aba{
     .emojis,
     .figurinhas,
     .convites,
+    .automod,
     .auditoria,
     .banimentos,
 };
@@ -155,6 +180,7 @@ fn trocar(gid: Id, ch: Id) void {
     if (gid != guild or ch != canal) {
         listas.limpar();
         cargos.limpar();
+        automod_ui.limpar();
     }
     guild = gid;
     canal = ch;
@@ -164,6 +190,7 @@ pub fn fechar() void {
     aberto = false;
     listas.limpar();
     cargos.limpar();
+    automod_ui.limpar();
     dropdown.close();
 }
 
@@ -186,6 +213,7 @@ fn abriuAba(ctx: *d.Ctx) void {
         .auditoria => listas.carregarAuditoria(ctx, false),
         .emojis => listas.carregarExpressoes(ctx, false),
         .figurinhas => listas.carregarExpressoes(ctx, true),
+        .automod => automod_ui.carregar(ctx),
         else => {},
     }
 }
@@ -277,11 +305,12 @@ pub fn delivered(st: *State, store: *Store, e: sv.Event, now_ms: i64) ?Id {
                     canal_falha = null;
                     canal_base = canal_edit;
                     st.showToast(now_ms, false, "canal salvo", "channel saved", .{});
-                } else canal_falha = .{ .status = f.status, .code = f.code };
+                } else canal_falha = Falha.de(f);
                 return null;
             }
             if (cargos.feito(st, store, f, now_ms)) return null;
             if (listas.feito(st, f, now_ms)) return null;
+            if (automod_ui.feito(st, f, now_ms)) return null;
         },
         .canal => |x| if (x.req == canal_info_req) {
             canal_info_req = 0;
@@ -296,6 +325,9 @@ pub fn delivered(st: *State, store: *Store, e: sv.Event, now_ms: i64) ?Id {
                 canal_edit.limite = x.info.limite;
                 canal_edit.tipo = x.info.tipo;
             }
+        },
+        .regras => {
+            if (!automod_ui.deliver(e)) sv.freeEvent(ca, e);
         },
         else => listas.deliver(e),
     }
@@ -475,8 +507,11 @@ pub fn chave(ctx: *d.Ctx, dl: *c.ImDrawList, sw: d.Rect, value: bool, fade: f32,
 /// Linha vermelha com o porquê da recusa. Devolve a altura usada.
 pub fn falhaLinha(ctx: *d.Ctx, dl: ?*c.ImDrawList, x: f32, y: f32, wd: f32, f: Falha) f32 {
     const e = sv.erro(f.status, f.code);
-    var b: [240]u8 = undefined;
-    const t = if (f.code != 0)
+    var b: [400]u8 = undefined;
+    const t = if (f.motivo.len > 0)
+        // O que o Discord escreveu (em inglês, como ele manda) diz mais que o código.
+        std.fmt.bufPrint(&b, "{s} ({d}): {s}", .{ i18n.tr(e.pt, e.en), f.code, f.motivo.texto() }) catch i18n.tr(e.pt, e.en)
+    else if (f.code != 0)
         std.fmt.bufPrint(&b, "{s} ({d})", .{ i18n.tr(e.pt, e.en), f.code }) catch i18n.tr(e.pt, e.en)
     else if (f.status != 0)
         std.fmt.bufPrint(&b, "{s} (HTTP {d})", .{ i18n.tr(e.pt, e.en), f.status }) catch i18n.tr(e.pt, e.en)
@@ -522,6 +557,7 @@ fn rotulo(a: Aba) struct { pt: []const u8, en: []const u8 } {
         .cargos => .{ .pt = "Cargos", .en = "Roles" },
         .emojis => .{ .pt = "Emojis", .en = "Emoji" },
         .figurinhas => .{ .pt = "Figurinhas", .en = "Stickers" },
+        .automod => .{ .pt = "AutoMod", .en = "AutoMod" },
         .convites => .{ .pt = "Convites", .en = "Invites" },
         .auditoria => .{ .pt = "Registro de auditoria", .en = "Audit Log" },
         .banimentos => .{ .pt = "Banimentos", .en = "Bans" },
@@ -615,6 +651,7 @@ pub fn draw(ctx: *d.Ctx) void {
         .auditoria => rolante(ctx, dl, content, area, listas.auditoria),
         .emojis => rolante(ctx, dl, content, area, listas.emojis),
         .figurinhas => rolante(ctx, dl, content, area, listas.figurinhas),
+        .automod => rolante(ctx, dl, content, area, automod_ui.pagina),
         .banimentos, .canal_apagar => {},
     }
 

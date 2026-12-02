@@ -1,9 +1,11 @@
 //! O JSON do Discord para as configurações do servidor (core/servidor.zig): os
-//! convites, o registro de auditoria, os emojis e figurinhas com quem subiu, e o
-//! que o editor de canal precisa. Separado da rede para testar sem ela.
+//! convites, o registro de auditoria, os emojis e figurinhas com quem subiu, o que o
+//! editor de canal precisa, as regras do AutoMod, os webhooks e as integrações.
+//! Separado da rede para testar sem ela.
 const std = @import("std");
 const types = @import("../core/types.zig");
 const servidor = @import("../core/servidor.zig");
+const automod = servidor.automod;
 const InviteCode = @import("../core/links.zig").InviteCode;
 const j = @import("jsonx.zig");
 const Value = std.json.Value;
@@ -223,6 +225,91 @@ pub fn auditoria(gpa: std.mem.Allocator, v: Value) ![]servidor.Registro {
 
 const t = std.testing;
 
+// --- AutoMod ---------------------------------------------------------------------------------
+
+fn textos(gpa: std.mem.Allocator, v: ?Value, max: usize) ![]const []const u8 {
+    const src = j.array(v);
+    var out: std.ArrayList([]const u8) = .empty;
+    errdefer {
+        for (out.items) |x| gpa.free(x);
+        out.deinit(gpa);
+    }
+    for (src[0..@min(src.len, max)]) |x| if (j.str(x)) |txt| if (txt.len > 0) try out.append(gpa, try gpa.dupe(u8, txt));
+    return out.toOwnedSlice(gpa);
+}
+
+fn idsDe(gpa: std.mem.Allocator, v: ?Value, max: usize) ![]const Id {
+    const src = j.array(v);
+    var out: std.ArrayList(Id) = .empty;
+    errdefer out.deinit(gpa);
+    for (src[0..@min(src.len, max)]) |x| if (j.id(x)) |id| try out.append(gpa, id);
+    return out.toOwnedSlice(gpa);
+}
+
+/// Uma regra; null = um tipo que o app não edita (link perigoso, política do servidor).
+pub fn regra(gpa: std.mem.Allocator, v: Value) !?automod.Regra {
+    const id = j.id(j.get(v, "id")) orelse return null;
+    const tipo = j.int(j.get(v, "trigger_type")) orelse return null;
+    const gatilho: automod.Gatilho = switch (tipo) {
+        1 => .palavras,
+        3 => .spam,
+        4 => .predefinidas,
+        5 => .mencoes,
+        6 => .perfil,
+        else => return null,
+    };
+    var r: automod.Regra = .{ .id = id, .gatilho = gatilho, .criador = j.id(j.get(v, "creator_id")) orelse 0, .ligada = boolOf(j.get(v, "enabled")) };
+    errdefer r.deinit(gpa);
+    r.nome = try gpa.dupe(u8, j.str(j.get(v, "name")) orelse "?");
+    const md = j.get(v, "trigger_metadata");
+    r.palavras = try textos(gpa, if (md) |m| j.get(m, "keyword_filter") else null, automod.max_palavras);
+    r.regex = try textos(gpa, if (md) |m| j.get(m, "regex_patterns") else null, automod.max_regex);
+    r.permitidas = try textos(gpa, if (md) |m| j.get(m, "allow_list") else null, automod.max_permitidas_listas);
+    if (md) |m| {
+        for (j.array(j.get(m, "presets"))) |pv| {
+            const n = j.int(pv) orelse continue;
+            if (n >= 1 and n <= 3) r.listas |= @as(u8, 1) << @intCast(n);
+        }
+        r.limite_mencoes = @intCast(std.math.clamp(j.int(j.get(m, "mention_total_limit")) orelse 0, 0, 255));
+        r.anti_raid = boolOf(j.get(m, "mention_raid_protection_enabled"));
+    }
+    var acoes: std.ArrayList(automod.Acao) = .empty;
+    errdefer {
+        for (acoes.items) |a| if (a.texto.len > 0) gpa.free(a.texto);
+        acoes.deinit(gpa);
+    }
+    for (j.array(j.get(v, "actions"))) |av| {
+        const tp = j.int(j.get(av, "type")) orelse continue;
+        if (tp < 1 or tp > 4) continue;
+        const meta = j.get(av, "metadata");
+        var a: automod.Acao = .{ .tipo = @enumFromInt(@as(u8, @intCast(tp))) };
+        if (meta) |m| {
+            a.canal = j.id(j.get(m, "channel_id")) orelse 0;
+            a.segundos = @intCast(std.math.clamp(j.int(j.get(m, "duration_seconds")) orelse 0, 0, automod.max_castigo));
+            if (j.str(j.get(m, "custom_message"))) |cm| if (cm.len > 0) {
+                a.texto = try gpa.dupe(u8, cm);
+            };
+        }
+        try acoes.append(gpa, a);
+    }
+    r.acoes = try acoes.toOwnedSlice(gpa);
+    r.cargos_isentos = try idsDe(gpa, j.get(v, "exempt_roles"), 64);
+    r.canais_isentos = try idsDe(gpa, j.get(v, "exempt_channels"), 128);
+    return r;
+}
+
+/// GET /guilds/{id}/auto-moderation/rules.
+pub fn regras(gpa: std.mem.Allocator, v: Value) ![]automod.Regra {
+    const src = j.array(v);
+    var out: std.ArrayList(automod.Regra) = .empty;
+    errdefer {
+        for (out.items) |r| r.deinit(gpa);
+        out.deinit(gpa);
+    }
+    for (src[0..@min(src.len, 64)]) |rv| if (try regra(gpa, rv)) |r| try out.append(gpa, r);
+    return out.toOwnedSlice(gpa);
+}
+
 fn parse(a: std.mem.Allocator, s: []const u8) !Value {
     return std.json.parseFromSliceLeaky(Value, a, s, .{});
 }
@@ -330,3 +417,39 @@ test "servidor json: canal e erro" {
     try t.expectEqual(@as(u32, 50013), codeDe("{\"message\":\"Missing Permissions\",\"code\":50013}"));
     try t.expectEqual(@as(u32, 0), codeDe("não é json"));
 }
+
+test "servidor json: regras do AutoMod" {
+    var arena = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena.deinit();
+    const v = try parse(arena.allocator(),
+        \\[{"id":"10","guild_id":"1","name":"golpes","creator_id":"7","event_type":1,"trigger_type":1,
+        \\  "trigger_metadata":{"keyword_filter":["pix","grátis"],"regex_patterns":["p[i1]x"],"allow_list":["pixel"]},
+        \\  "actions":[{"type":1,"metadata":{"custom_message":"não"}},{"type":2,"metadata":{"channel_id":"42"}},{"type":3,"metadata":{"duration_seconds":600}}],
+        \\  "enabled":true,"exempt_roles":["5"],"exempt_channels":["6","8"]},
+        \\ {"id":"11","name":"listas","trigger_type":4,"trigger_metadata":{"presets":[1,3],"allow_list":[]},"actions":[{"type":1,"metadata":{}}],"enabled":false},
+        \\ {"id":"12","name":"menções","trigger_type":5,"trigger_metadata":{"mention_total_limit":20,"mention_raid_protection_enabled":true},"actions":[]},
+        \\ {"id":"13","name":"política","trigger_type":7,"actions":[]}]
+    );
+    const list = try regras(t.allocator, v);
+    defer automod.freeRegras(t.allocator, list);
+    // A de política do servidor (7) não é editável aqui: fica fora.
+    try t.expectEqual(@as(usize, 3), list.len);
+    const r = list[0];
+    try t.expectEqual(@as(Id, 10), r.id);
+    try t.expectEqualStrings("golpes", r.nome);
+    try t.expectEqual(automod.Gatilho.palavras, r.gatilho);
+    try t.expect(r.ligada);
+    try t.expectEqual(@as(usize, 2), r.palavras.len);
+    try t.expectEqualStrings("grátis", r.palavras[1]);
+    try t.expectEqualStrings("p[i1]x", r.regex[0]);
+    try t.expectEqualStrings("pixel", r.permitidas[0]);
+    try t.expectEqual(@as(usize, 3), r.acoes.len);
+    try t.expectEqualStrings("não", r.acoes[0].texto);
+    try t.expectEqual(@as(Id, 42), r.acao(.alerta).?.canal);
+    try t.expectEqual(@as(u32, 600), r.acao(.castigo).?.segundos);
+    try t.expectEqualSlices(Id, &.{ 6, 8 }, r.canais_isentos);
+    try t.expect(list[1].temLista(.palavroes) and list[1].temLista(.ofensas) and !list[1].temLista(.sexual) and !list[1].ligada);
+    try t.expectEqual(@as(u8, 20), list[2].limite_mencoes);
+    try t.expect(list[2].anti_raid);
+}
+

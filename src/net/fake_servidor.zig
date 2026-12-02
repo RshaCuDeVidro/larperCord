@@ -8,6 +8,7 @@ const std = @import("std");
 const sys = @import("../platform/sys.zig");
 const types = @import("../core/types.zig");
 const servidor = @import("../core/servidor.zig");
+const automod = servidor.automod;
 const InviteCode = @import("../core/links.zig").InviteCode;
 const gw = @import("fake_gateway.zig");
 const Id = types.Id;
@@ -82,6 +83,62 @@ pub fn execute(g: anytype, cmd: servidor.Cmd) void {
             guarda("POST", "/guilds", x.nome);
             emit(g, .{ .feito = .{ .req = x.req, .ok = true, .status = 201, .id = servidor.idDemo(x.req) } });
         },
+        .regras => |x| {
+            semeia(x.guild);
+            var out: std.ArrayList(automod.Regra) = .empty;
+            for (regras_demo.items) |rd| if (rd.guild == x.guild) out.append(alloc, automod.copiar(alloc, &rd.r) catch continue) catch {};
+            emit(g, .{ .regras = .{ .req = x.req, .guild = x.guild, .ok = true, .list = out.toOwnedSlice(alloc) catch &.{} } });
+        },
+        .salvar_regra => |x| {
+            const p = (servidor.pedido(alloc, cmd) catch null) orelse return emit(g, .{ .feito = .{ .req = x.req, .ok = false } });
+            defer p.deinit(alloc);
+            guarda(p.metodo, p.caminho, p.corpo orelse "");
+            semeia(x.guild);
+            // Como o Discord: os limites de lá valem aqui também.
+            const outras = blk: {
+                var n: usize = 0;
+                for (regras_demo.items) |rd| {
+                    if (rd.guild == x.guild and rd.r.gatilho == x.regra.gatilho and rd.r.id != x.regra.id) n += 1;
+                }
+                break :blk n;
+            };
+            if (automod.validar(&x.regra, outras) != null) return emit(g, .{ .feito = .{ .req = x.req, .ok = false, .status = 400, .code = 50035 } });
+            var nova = automod.copiar(alloc, &x.regra) catch return emit(g, .{ .feito = .{ .req = x.req, .ok = false } });
+            if (nova.id == 0) {
+                nova.id = servidor.idDemo(x.req);
+                nova.criador = me;
+                regras_demo.append(alloc, .{ .guild = x.guild, .r = nova }) catch return nova.deinit(alloc);
+                anota(x.guild, 140, nova.id, nova.nome);
+            } else {
+                var achou = false;
+                for (regras_demo.items) |*rd| if (rd.r.id == nova.id) {
+                    nova.criador = rd.r.criador;
+                    rd.r.deinit(alloc);
+                    rd.r = nova;
+                    achou = true;
+                    break;
+                };
+                if (!achou) nova.deinit(alloc);
+                anota(x.guild, 141, x.regra.id, x.regra.nome);
+            }
+            emit(g, .{ .feito = .{ .req = x.req, .ok = true, .status = 200, .id = if (x.regra.id == 0) servidor.idDemo(x.req) else x.regra.id } });
+        },
+        .ligar_regra => |x| {
+            for (regras_demo.items) |*rd| if (rd.r.id == x.rule) {
+                rd.r.ligada = x.on;
+            };
+            anota(x.guild, 141, x.rule, "");
+            comum(g, cmd);
+        },
+        .apagar_regra => |x| {
+            for (regras_demo.items, 0..) |rd, i| if (rd.r.id == x.rule) {
+                rd.r.deinit(alloc);
+                _ = regras_demo.orderedRemove(i);
+                break;
+            };
+            anota(x.guild, 142, x.rule, "");
+            comum(g, cmd);
+        },
         // O ícone em imagem (a conta de verdade lê o arquivo): como o Discord, aceita.
         .editar_cargo => |x| if (x.e.icone != null and x.e.icone.? == .imagem) {
             var pb: [96]u8 = undefined;
@@ -135,6 +192,40 @@ fn comum(g: anytype, cmd: servidor.Cmd) void {
         else => {},
     }
     emit(g, .{ .feito = .{ .req = cmd.reqDe(), .ok = true, .status = if (p.corpo != null) 200 else 204, .id = id } });
+}
+
+// --- AutoMod, webhooks e integrações da demonstração ---------------------------------------
+
+const RegraDemo = struct { guild: Id, r: automod.Regra };
+var regras_demo: std.ArrayList(RegraDemo) = .empty;
+/// Os servidores que já ganharam as listas de exemplo (bit por índice do servidor).
+var semeado: u64 = 0;
+
+fn indice(guild: Id) ?u6 {
+    if (guild < gw.guildId(0)) return null;
+    const i = (guild - gw.guildId(0)) / 1000;
+    return if (i < 64) @intCast(i) else null;
+}
+
+fn dupes(l: []const []const u8) []const []const u8 {
+    const out = alloc.alloc([]const u8, l.len) catch return &.{};
+    for (out, l) |*o, x| o.* = alloc.dupe(u8, x) catch "";
+    return out;
+}
+
+/// Duas regras de exemplo: spam (ligada) e uma de palavras de golpe que avisa num canal.
+fn semeia(guild: Id) void {
+    const i = indice(guild) orelse return;
+    if (semeado & (@as(u64, 1) << i) != 0) return;
+    semeado |= @as(u64, 1) << i;
+    const base = types.makeSnowflake(gw.nowMs() - 7 * 86_400_000, 0);
+    const bloq = alloc.alloc(automod.Acao, 1) catch return;
+    bloq[0] = .{ .tipo = .bloquear };
+    regras_demo.append(alloc, .{ .guild = guild, .r = .{ .id = base + 1, .nome = alloc.dupe(u8, "Spam") catch "", .criador = 1001, .gatilho = .spam, .acoes = bloq } }) catch {};
+    const acoes = alloc.alloc(automod.Acao, 2) catch return;
+    acoes[0] = .{ .tipo = .bloquear, .texto = alloc.dupe(u8, "golpe não") catch "" };
+    acoes[1] = .{ .tipo = .alerta, .canal = gw.channelId(i, 1) };
+    regras_demo.append(alloc, .{ .guild = guild, .r = .{ .id = base + 2, .nome = alloc.dupe(u8, "Golpes") catch "", .criador = me, .gatilho = .palavras, .ligada = false, .palavras = dupes(&.{ "nitro de graça", "pix grátis", "steam gift" }), .acoes = acoes } }) catch {};
 }
 
 fn revogado(code: []const u8) bool {

@@ -9,6 +9,7 @@ const types = @import("../core/types.zig");
 const servidor = @import("../core/servidor.zig");
 const image_uri = @import("../core/image_uri.zig");
 const sj = @import("servidor_json.zig");
+const conta_json = @import("conta_json.zig");
 const j = @import("jsonx.zig");
 const Value = std.json.Value;
 const Id = types.Id;
@@ -28,6 +29,10 @@ fn feito(g: anytype, req: u32, resp: anytype) void {
     var f: servidor.Feito = .{ .req = req, .ok = resp.status >= 200 and resp.status < 300, .status = status16(resp.status) };
     if (!f.ok) {
         f.code = sj.codeDe(resp.body.items);
+        // O porquê que o Discord escreveu ("Invalid regex", o campo que faltou).
+        var arena = std.heap.ArenaAllocator.init(alloc);
+        defer arena.deinit();
+        if (conta_json.refusal(arena.allocator(), resp.body.items, "")) |m| f.motivo = servidor.Motivo.de(m);
     } else if (resp.body.items.len > 0) {
         var arena = std.heap.ArenaAllocator.init(alloc);
         defer arena.deinit();
@@ -49,6 +54,7 @@ pub fn dropped(cmd: servidor.Cmd) servidor.Event {
         .convites => |x| .{ .convites = .{ .req = x.req, .guild = x.guild, .ok = false } },
         .auditoria => |x| .{ .auditoria = .{ .req = x.req, .guild = x.guild, .ok = false } },
         .expressoes => |x| .{ .expressoes = .{ .req = x.req, .guild = x.guild, .figurinhas = x.figurinhas, .ok = false } },
+        .regras => |x| .{ .regras = .{ .req = x.req, .guild = x.guild, .ok = false } },
         else => .{ .feito = .{ .req = cmd.reqDe(), .ok = false } },
     };
 }
@@ -115,6 +121,17 @@ pub fn execute(g: anytype, cmd: servidor.Cmd) void {
             for (j.array(v)) |ev| if (j.get(ev, "user")) |u| g.upsert(u);
             const list = sj.expressoes(alloc, v, x.figurinhas) catch return emit(g, dropped(cmd));
             emit(g, .{ .expressoes = .{ .req = x.req, .guild = x.guild, .figurinhas = x.figurinhas, .ok = true, .list = list } });
+        },
+        .regras => |x| {
+            const path = std.fmt.bufPrint(&pb, "/guilds/{d}/auto-moderation/rules", .{x.guild}) catch return emit(g, dropped(cmd));
+            var resp = g.request("GET", path, null) orelse return emit(g, dropped(cmd));
+            defer resp.body.deinit(alloc);
+            if (resp.status != 200) return emit(g, dropped(cmd));
+            var arena = std.heap.ArenaAllocator.init(alloc);
+            defer arena.deinit();
+            const v = std.json.parseFromSliceLeaky(Value, arena.allocator(), resp.body.items, .{}) catch return emit(g, dropped(cmd));
+            const list = sj.regras(alloc, v) catch return emit(g, dropped(cmd));
+            emit(g, .{ .regras = .{ .req = x.req, .guild = x.guild, .ok = true, .list = list } });
         },
         .criar_emoji => |x| {
             const uri = dataUri(x.arquivo, servidor.max_emoji_bytes) catch |err| return emit(g, .{ .feito = .{ .req = x.req, .ok = false, .code = if (err == error.TooBig) 50045 else 50035 } });

@@ -12,6 +12,7 @@ const types = @import("types.zig");
 const conta = @import("conta.zig");
 const InviteCode = @import("links.zig").InviteCode;
 const ordem = @import("canais_ordem.zig");
+pub const automod = @import("automod.zig");
 const Id = types.Id;
 
 // --- Permissões ----------------------------------------------------------------------
@@ -856,6 +857,11 @@ pub const Cmd = union(enum) {
     mover_canais: struct { req: u32, guild: Id, lista: []const ordem.Mudanca },
     /// "Sincronizar agora": o canal fica com as permissões da categoria (`excecoes`).
     sincronizar: struct { req: u32, channel: Id, excecoes: []const types.Overwrite },
+    /// AutoMod (core/automod.zig): a lista, salvar (nova: `id` 0), ligar e apagar.
+    regras: struct { req: u32, guild: Id },
+    salvar_regra: struct { req: u32, guild: Id, regra: automod.Regra },
+    ligar_regra: struct { req: u32, guild: Id, rule: Id, on: bool },
+    apagar_regra: struct { req: u32, guild: Id, rule: Id },
 
     pub fn reqDe(c: Cmd) u32 {
         return switch (c) {
@@ -893,13 +899,33 @@ pub fn freeCmd(gpa: std.mem.Allocator, cmd: Cmd) void {
         },
         .mover_canais => |x| gpa.free(x.lista),
         .sincronizar => |x| if (x.excecoes.len > 0) gpa.free(x.excecoes),
+        .salvar_regra => |x| x.regra.deinit(gpa),
         else => {},
     }
 }
 
+/// O porquê que o Discord escreveu numa recusa (o `_errors` do campo, ou o `message`), em
+/// inglês como ele manda, cortado sem partir caractere.
+pub const Motivo = struct {
+    buf: [120]u8 = undefined,
+    len: u8 = 0,
+
+    pub fn de(s: []const u8) Motivo {
+        var m: Motivo = .{};
+        const t = ateCaracteres(std.mem.trim(u8, s, " \t\r\n"), m.buf.len / 4);
+        @memcpy(m.buf[0..t.len], t);
+        m.len = @intCast(t.len);
+        return m;
+    }
+
+    pub fn texto(m: *const Motivo) []const u8 {
+        return m.buf[0..m.len];
+    }
+};
+
 /// Como um pedido de mudança terminou: `status` HTTP (0 = nem chegou), o `code` do
-/// erro do Discord e o ID do que nasceu (canal, cargo, servidor).
-pub const Feito = struct { req: u32, ok: bool, status: u16 = 0, code: u32 = 0, id: Id = 0 };
+/// erro do Discord, o porquê dele e o ID do que nasceu (canal, cargo, servidor).
+pub const Feito = struct { req: u32, ok: bool, status: u16 = 0, code: u32 = 0, id: Id = 0, motivo: Motivo = .{} };
 
 /// Respostas (rede -> interface). As listas passam para quem recebe.
 pub const Event = union(enum) {
@@ -908,6 +934,7 @@ pub const Event = union(enum) {
     convites: struct { req: u32, guild: Id, ok: bool, list: []Convite = &.{} },
     auditoria: struct { req: u32, guild: Id, ok: bool, list: []Registro = &.{}, more: bool = false },
     expressoes: struct { req: u32, guild: Id, figurinhas: bool, ok: bool, list: []Expressao = &.{} },
+    regras: struct { req: u32, guild: Id, ok: bool, list: []automod.Regra = &.{} },
 };
 
 /// Libera as listas de uma resposta que ninguém quis.
@@ -916,6 +943,7 @@ pub fn freeEvent(gpa: std.mem.Allocator, e: Event) void {
         .convites => |x| if (x.list.len > 0) gpa.free(x.list),
         .auditoria => |x| freeRegistros(gpa, x.list),
         .expressoes => |x| freeExpressoes(gpa, x.list),
+        .regras => |x| automod.freeRegras(gpa, x.list),
         else => {},
     }
 }
@@ -957,6 +985,16 @@ pub fn pedido(gpa: std.mem.Allocator, cmd: Cmd) !?Pedido {
         .apagar_figurinha => |x| .{ .metodo = "DELETE", .caminho = try P(gpa, "/guilds/{d}/stickers/{d}", .{ x.guild, x.sticker }) },
         .mover_canais => |x| .{ .metodo = "PATCH", .caminho = try P(gpa, "/guilds/{d}/channels", .{x.guild}), .corpo = try ordem.corpo(gpa, x.lista) },
         .sincronizar => |x| .{ .metodo = "PATCH", .caminho = try P(gpa, "/channels/{d}", .{x.channel}), .corpo = try ordem.corpoExcecoes(gpa, x.excecoes) },
+        .salvar_regra => |x| if (x.regra.id == 0)
+            .{ .metodo = "POST", .caminho = try P(gpa, "/guilds/{d}/auto-moderation/rules", .{x.guild}), .corpo = try automod.corpo(gpa, &x.regra) }
+        else
+            .{ .metodo = "PATCH", .caminho = try P(gpa, "/guilds/{d}/auto-moderation/rules/{d}", .{ x.guild, x.regra.id }), .corpo = try automod.corpo(gpa, &x.regra) },
+        .ligar_regra => |x| blk: {
+            var b: [32]u8 = undefined;
+            break :blk .{ .metodo = "PATCH", .caminho = try P(gpa, "/guilds/{d}/auto-moderation/rules/{d}", .{ x.guild, x.rule }), .corpo = try gpa.dupe(u8, automod.corpoLigar(&b, x.on)) };
+        },
+        .apagar_regra => |x| .{ .metodo = "DELETE", .caminho = try P(gpa, "/guilds/{d}/auto-moderation/rules/{d}", .{ x.guild, x.rule }) },
+        .regras => null,
         .canal => null,
         .convites => null,
         .auditoria => null,
@@ -1229,6 +1267,26 @@ test "servidor: pedidos de mover canais e sincronizar" {
     defer s.deinit(a);
     try testing.expectEqualStrings("/channels/7", s.caminho);
     try testing.expectEqualStrings("{\"permission_overwrites\":[]}", s.corpo.?);
+}
+
+test "servidor: pedidos do AutoMod" {
+    const a = testing.allocator;
+    const bloq = [_]automod.Acao{.{ .tipo = .bloquear }};
+    const p1 = (try pedido(a, .{ .salvar_regra = .{ .req = 1, .guild = 5, .regra = .{ .nome = "x", .gatilho = .spam, .acoes = &bloq } } })).?;
+    defer p1.deinit(a);
+    try testing.expectEqualStrings("POST", p1.metodo);
+    try testing.expectEqualStrings("/guilds/5/auto-moderation/rules", p1.caminho);
+    const p2 = (try pedido(a, .{ .salvar_regra = .{ .req = 1, .guild = 5, .regra = .{ .id = 9, .nome = "x", .gatilho = .spam, .acoes = &bloq } } })).?;
+    defer p2.deinit(a);
+    try testing.expectEqualStrings("PATCH", p2.metodo);
+    try testing.expectEqualStrings("/guilds/5/auto-moderation/rules/9", p2.caminho);
+    const p3 = (try pedido(a, .{ .ligar_regra = .{ .req = 1, .guild = 5, .rule = 9, .on = true } })).?;
+    defer p3.deinit(a);
+    try testing.expectEqualStrings("{\"enabled\":true}", p3.corpo.?);
+    const p4 = (try pedido(a, .{ .apagar_regra = .{ .req = 1, .guild = 5, .rule = 9 } })).?;
+    defer p4.deinit(a);
+    try testing.expectEqualStrings("DELETE", p4.metodo);
+    try testing.expect(try pedido(a, .{ .regras = .{ .req = 1, .guild = 5 } }) == null);
 }
 
 test "servidor: pedidos de cargo" {
