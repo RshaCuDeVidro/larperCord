@@ -47,6 +47,7 @@ pub fn dropped(cmd: servidor.Cmd) servidor.Event {
     return switch (cmd) {
         .canal => |x| .{ .canal = .{ .req = x.req, .channel = x.channel, .ok = false } },
         .convites => |x| .{ .convites = .{ .req = x.req, .guild = x.guild, .ok = false } },
+        .auditoria => |x| .{ .auditoria = .{ .req = x.req, .guild = x.guild, .ok = false } },
         else => .{ .feito = .{ .req = cmd.reqDe(), .ok = false } },
     };
 }
@@ -77,6 +78,19 @@ pub fn execute(g: anytype, cmd: servidor.Cmd) void {
             for (j.array(v)) |iv| if (j.get(iv, "inviter")) |u| g.upsert(u);
             const list = sj.convites(alloc, v) catch return emit(g, dropped(cmd));
             emit(g, .{ .convites = .{ .req = x.req, .guild = x.guild, .ok = true, .list = list } });
+        },
+        .auditoria => |x| {
+            const path = servidor.caminhoAuditoria(&pb, x.guild, x.before, x.user, x.tipo) catch return emit(g, dropped(cmd));
+            var resp = g.request("GET", path, null) orelse return emit(g, dropped(cmd));
+            defer resp.body.deinit(alloc);
+            if (resp.status != 200) return emit(g, dropped(cmd));
+            var arena = std.heap.ArenaAllocator.init(alloc);
+            defer arena.deinit();
+            const v = std.json.parseFromSliceLeaky(Value, arena.allocator(), resp.body.items, .{}) catch return emit(g, dropped(cmd));
+            for (j.array(j.get(v, "users"))) |u| g.upsert(u);
+            const list = sj.auditoria(alloc, v) catch return emit(g, dropped(cmd));
+            const n = j.array(j.get(v, "audit_log_entries")).len;
+            emit(g, .{ .auditoria = .{ .req = x.req, .guild = x.guild, .ok = true, .list = list, .more = n >= servidor.pagina_auditoria } });
         },
         else => {
             const p = (servidor.pedido(alloc, cmd) catch return falhou(g, cmd.reqDe())) orelse return falhou(g, cmd.reqDe());

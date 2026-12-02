@@ -154,5 +154,6 @@ fn demo(app: *App, cmd: servidor.Cmd) !void {
         },
         .canal => {},
         .convites, .revogar_convite => {},
+        .auditoria => {},
     }
 }

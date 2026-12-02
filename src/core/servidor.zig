@@ -494,6 +494,134 @@ pub fn corDeTexto(s_in: []const u8) ?u32 {
     return std.fmt.parseInt(u32, s, 16) catch null;
 }
 
+// --- Registro de auditoria ----------------------------------------------------------------
+
+/// O que o alvo de uma ação é (para achar o nome dele).
+pub const Alvo = enum { nada, pessoa, canal, cargo, convite, emoji, figurinha, outro };
+
+/// Uma ação do registro como frase: `{s}` é quem fez e, com `alvo` diferente de
+/// `nada`, o segundo `{s}` é o alvo.
+pub const Acao = struct { tipo: u16, alvo: Alvo, pt: []const u8, en: []const u8 };
+
+pub const acoes = [_]Acao{
+    .{ .tipo = 1, .alvo = .nada, .pt = "{s} atualizou o servidor", .en = "{s} updated the server" },
+    .{ .tipo = 10, .alvo = .canal, .pt = "{s} criou o canal {s}", .en = "{s} created the channel {s}" },
+    .{ .tipo = 11, .alvo = .canal, .pt = "{s} editou o canal {s}", .en = "{s} edited the channel {s}" },
+    .{ .tipo = 12, .alvo = .canal, .pt = "{s} apagou o canal {s}", .en = "{s} deleted the channel {s}" },
+    .{ .tipo = 13, .alvo = .canal, .pt = "{s} criou permissões no canal {s}", .en = "{s} added permissions to {s}" },
+    .{ .tipo = 14, .alvo = .canal, .pt = "{s} mudou as permissões do canal {s}", .en = "{s} changed the permissions of {s}" },
+    .{ .tipo = 15, .alvo = .canal, .pt = "{s} tirou permissões do canal {s}", .en = "{s} removed permissions from {s}" },
+    .{ .tipo = 20, .alvo = .pessoa, .pt = "{s} expulsou {s}", .en = "{s} kicked {s}" },
+    .{ .tipo = 21, .alvo = .nada, .pt = "{s} removeu membros inativos", .en = "{s} pruned inactive members" },
+    .{ .tipo = 22, .alvo = .pessoa, .pt = "{s} baniu {s}", .en = "{s} banned {s}" },
+    .{ .tipo = 23, .alvo = .pessoa, .pt = "{s} revogou o banimento de {s}", .en = "{s} unbanned {s}" },
+    .{ .tipo = 24, .alvo = .pessoa, .pt = "{s} atualizou {s}", .en = "{s} updated {s}" },
+    .{ .tipo = 25, .alvo = .pessoa, .pt = "{s} mudou os cargos de {s}", .en = "{s} changed the roles of {s}" },
+    .{ .tipo = 26, .alvo = .nada, .pt = "{s} moveu membros de canal de voz", .en = "{s} moved members between voice channels" },
+    .{ .tipo = 27, .alvo = .nada, .pt = "{s} desconectou membros da call", .en = "{s} disconnected members from voice" },
+    .{ .tipo = 28, .alvo = .pessoa, .pt = "{s} adicionou o bot {s}", .en = "{s} added the bot {s}" },
+    .{ .tipo = 30, .alvo = .cargo, .pt = "{s} criou o cargo {s}", .en = "{s} created the role {s}" },
+    .{ .tipo = 31, .alvo = .cargo, .pt = "{s} editou o cargo {s}", .en = "{s} edited the role {s}" },
+    .{ .tipo = 32, .alvo = .cargo, .pt = "{s} apagou o cargo {s}", .en = "{s} deleted the role {s}" },
+    .{ .tipo = 40, .alvo = .convite, .pt = "{s} criou o convite {s}", .en = "{s} created the invite {s}" },
+    .{ .tipo = 41, .alvo = .convite, .pt = "{s} editou o convite {s}", .en = "{s} edited the invite {s}" },
+    .{ .tipo = 42, .alvo = .convite, .pt = "{s} revogou o convite {s}", .en = "{s} revoked the invite {s}" },
+    .{ .tipo = 50, .alvo = .outro, .pt = "{s} criou o webhook {s}", .en = "{s} created the webhook {s}" },
+    .{ .tipo = 51, .alvo = .outro, .pt = "{s} editou o webhook {s}", .en = "{s} edited the webhook {s}" },
+    .{ .tipo = 52, .alvo = .outro, .pt = "{s} apagou o webhook {s}", .en = "{s} deleted the webhook {s}" },
+    .{ .tipo = 60, .alvo = .emoji, .pt = "{s} criou o emoji {s}", .en = "{s} created the emoji {s}" },
+    .{ .tipo = 61, .alvo = .emoji, .pt = "{s} editou o emoji {s}", .en = "{s} edited the emoji {s}" },
+    .{ .tipo = 62, .alvo = .emoji, .pt = "{s} apagou o emoji {s}", .en = "{s} deleted the emoji {s}" },
+    .{ .tipo = 72, .alvo = .pessoa, .pt = "{s} apagou uma mensagem de {s}", .en = "{s} deleted a message by {s}" },
+    .{ .tipo = 73, .alvo = .canal, .pt = "{s} apagou mensagens em massa em {s}", .en = "{s} bulk deleted messages in {s}" },
+    .{ .tipo = 74, .alvo = .pessoa, .pt = "{s} fixou uma mensagem de {s}", .en = "{s} pinned a message by {s}" },
+    .{ .tipo = 75, .alvo = .pessoa, .pt = "{s} desafixou uma mensagem de {s}", .en = "{s} unpinned a message by {s}" },
+    .{ .tipo = 80, .alvo = .nada, .pt = "{s} adicionou uma integração", .en = "{s} added an integration" },
+    .{ .tipo = 81, .alvo = .nada, .pt = "{s} editou uma integração", .en = "{s} edited an integration" },
+    .{ .tipo = 82, .alvo = .nada, .pt = "{s} removeu uma integração", .en = "{s} removed an integration" },
+    .{ .tipo = 83, .alvo = .nada, .pt = "{s} abriu um palco", .en = "{s} started a stage" },
+    .{ .tipo = 84, .alvo = .nada, .pt = "{s} editou um palco", .en = "{s} edited a stage" },
+    .{ .tipo = 85, .alvo = .nada, .pt = "{s} encerrou um palco", .en = "{s} ended a stage" },
+    .{ .tipo = 90, .alvo = .figurinha, .pt = "{s} criou a figurinha {s}", .en = "{s} created the sticker {s}" },
+    .{ .tipo = 91, .alvo = .figurinha, .pt = "{s} editou a figurinha {s}", .en = "{s} edited the sticker {s}" },
+    .{ .tipo = 92, .alvo = .figurinha, .pt = "{s} apagou a figurinha {s}", .en = "{s} deleted the sticker {s}" },
+    .{ .tipo = 100, .alvo = .outro, .pt = "{s} criou o evento {s}", .en = "{s} created the event {s}" },
+    .{ .tipo = 101, .alvo = .outro, .pt = "{s} editou o evento {s}", .en = "{s} edited the event {s}" },
+    .{ .tipo = 102, .alvo = .outro, .pt = "{s} cancelou o evento {s}", .en = "{s} cancelled the event {s}" },
+    .{ .tipo = 110, .alvo = .canal, .pt = "{s} criou a thread {s}", .en = "{s} created the thread {s}" },
+    .{ .tipo = 111, .alvo = .canal, .pt = "{s} editou a thread {s}", .en = "{s} edited the thread {s}" },
+    .{ .tipo = 112, .alvo = .canal, .pt = "{s} apagou a thread {s}", .en = "{s} deleted the thread {s}" },
+    .{ .tipo = 121, .alvo = .nada, .pt = "{s} mudou as permissões de comandos", .en = "{s} changed command permissions" },
+    .{ .tipo = 130, .alvo = .outro, .pt = "{s} criou o som {s}", .en = "{s} created the sound {s}" },
+    .{ .tipo = 131, .alvo = .outro, .pt = "{s} editou o som {s}", .en = "{s} edited the sound {s}" },
+    .{ .tipo = 132, .alvo = .outro, .pt = "{s} apagou o som {s}", .en = "{s} deleted the sound {s}" },
+    .{ .tipo = 140, .alvo = .outro, .pt = "{s} criou a regra do AutoMod {s}", .en = "{s} created the AutoMod rule {s}" },
+    .{ .tipo = 141, .alvo = .outro, .pt = "{s} editou a regra do AutoMod {s}", .en = "{s} edited the AutoMod rule {s}" },
+    .{ .tipo = 142, .alvo = .outro, .pt = "{s} apagou a regra do AutoMod {s}", .en = "{s} deleted the AutoMod rule {s}" },
+    .{ .tipo = 143, .alvo = .pessoa, .pt = "O AutoMod bloqueou uma mensagem de {s}", .en = "AutoMod blocked a message by {s}" },
+    .{ .tipo = 144, .alvo = .pessoa, .pt = "O AutoMod sinalizou uma mensagem de {s}", .en = "AutoMod flagged a message by {s}" },
+    .{ .tipo = 145, .alvo = .pessoa, .pt = "O AutoMod castigou {s}", .en = "AutoMod timed out {s}" },
+    .{ .tipo = 146, .alvo = .pessoa, .pt = "O AutoMod pôs {s} em quarentena", .en = "AutoMod quarantined {s}" },
+    .{ .tipo = 166, .alvo = .nada, .pt = "{s} criou as boas-vindas", .en = "{s} set up onboarding" },
+    .{ .tipo = 167, .alvo = .nada, .pt = "{s} editou as boas-vindas", .en = "{s} edited onboarding" },
+    .{ .tipo = 192, .alvo = .canal, .pt = "{s} mudou o status do canal {s}", .en = "{s} set the status of {s}" },
+    .{ .tipo = 193, .alvo = .canal, .pt = "{s} limpou o status do canal {s}", .en = "{s} cleared the status of {s}" },
+};
+
+/// As ações do AutoMod não têm quem fez: a frase só cita o alvo (o autor da mensagem).
+pub fn semAutor(tipo: u16) bool {
+    return tipo >= 143 and tipo <= 146;
+}
+
+pub fn acao(tipo: u16) ?*const Acao {
+    for (&acoes) |*a| if (a.tipo == tipo) return a;
+    return null;
+}
+
+/// O filtro "Ação" do registro: as mais procuradas, na ordem do Discord.
+pub const filtro_acoes = [_]u16{ 1, 10, 11, 12, 14, 20, 22, 23, 24, 25, 26, 27, 28, 30, 31, 32, 40, 42, 50, 60, 62, 72, 73, 74, 90, 92, 110, 140, 143 };
+
+/// Uma linha do registro (net/servidor_net.zig lê do JSON). Textos alocados com o
+/// c_allocator; `alvo_nome` é o nome que as mudanças trazem (o canal ou cargo
+/// apagado já não está no Store), ou o `role_name` de uma exceção de canal.
+pub const Registro = struct {
+    id: Id,
+    autor: Id = 0,
+    alvo: Id = 0,
+    tipo: u16,
+    motivo: []const u8 = "",
+    alvo_nome: []const u8 = "",
+    /// "nome: velho → novo; …" das mudanças, curto (até 240 bytes).
+    resumo: []const u8 = "",
+    /// options.count (mensagens apagadas, gente movida) e options.channel_id.
+    quantos: u32 = 0,
+    canal: Id = 0,
+
+    pub fn deinit(r: Registro, gpa: std.mem.Allocator) void {
+        if (r.motivo.len > 0) gpa.free(r.motivo);
+        if (r.alvo_nome.len > 0) gpa.free(r.alvo_nome);
+        if (r.resumo.len > 0) gpa.free(r.resumo);
+    }
+};
+
+pub fn freeRegistros(gpa: std.mem.Allocator, list: []Registro) void {
+    for (list) |r| r.deinit(gpa);
+    if (list.len > 0) gpa.free(list);
+}
+
+/// Uma página tem até 50; com 50, pode haver mais antes da mais velha (`before`).
+pub const pagina_auditoria = 50;
+
+/// O caminho do GET /guilds/{id}/audit-logs com os filtros (0 = sem filtro).
+pub fn caminhoAuditoria(buf: []u8, guild: Id, before: Id, user: Id, tipo: u16) ![]const u8 {
+    var wr = std.Io.Writer.fixed(buf);
+    try wr.print("/guilds/{d}/audit-logs?limit={d}", .{ guild, pagina_auditoria });
+    if (before != 0) try wr.print("&before={d}", .{before});
+    if (user != 0) try wr.print("&user_id={d}", .{user});
+    if (tipo != 0) try wr.print("&action_type={d}", .{tipo});
+    return wr.buffered();
+}
+
 // --- Convites ----------------------------------------------------------------------------
 
 /// Um convite do servidor (GET /guilds/{id}/invites).
@@ -517,6 +645,7 @@ pub const Cmd = union(enum) {
     /// GET /channels/{id}: o que o editor precisa e o Store não guarda.
     canal: struct { req: u32, channel: Id },
     convites: struct { req: u32, guild: Id },
+    auditoria: struct { req: u32, guild: Id, before: Id = 0, user: Id = 0, tipo: u16 = 0 },
     criar_canal: struct { req: u32, guild: Id, parent: Id = 0, tipo: TipoCanal, nome: []const u8 },
     editar_canal: struct { req: u32, channel: Id, e: CanalEdicao },
     apagar_canal: struct { req: u32, channel: Id },
@@ -555,12 +684,14 @@ pub const Event = union(enum) {
     feito: Feito,
     canal: struct { req: u32, channel: Id, ok: bool, info: CanalInfo = .{} },
     convites: struct { req: u32, guild: Id, ok: bool, list: []Convite = &.{} },
+    auditoria: struct { req: u32, guild: Id, ok: bool, list: []Registro = &.{}, more: bool = false },
 };
 
 /// Libera as listas de uma resposta que ninguém quis.
 pub fn freeEvent(gpa: std.mem.Allocator, e: Event) void {
     switch (e) {
         .convites => |x| if (x.list.len > 0) gpa.free(x.list),
+        .auditoria => |x| freeRegistros(gpa, x.list),
         else => {},
     }
 }
@@ -597,6 +728,7 @@ pub fn pedido(gpa: std.mem.Allocator, cmd: Cmd) !?Pedido {
         .revogar_convite => |x| .{ .metodo = "DELETE", .caminho = try P(gpa, "/invites/{s}", .{x.code.slice()}) },
         .canal => null,
         .convites => null,
+        .auditoria => null,
     };
 }
 
@@ -818,4 +950,14 @@ test "servidor: pedidos de convite" {
     try testing.expectEqualStrings("DELETE", p3.metodo);
     try testing.expectEqualStrings("/invites/abc", p3.caminho);
     try testing.expect(try pedido(a, .{ .convites = .{ .req = 1, .guild = 5 } }) == null);
+}
+
+test "servidor: o caminho e as frases do registro" {
+    var b: [160]u8 = undefined;
+    try testing.expectEqualStrings("/guilds/5/audit-logs?limit=50", try caminhoAuditoria(&b, 5, 0, 0, 0));
+    try testing.expectEqualStrings("/guilds/5/audit-logs?limit=50&before=99&user_id=7&action_type=22", try caminhoAuditoria(&b, 5, 99, 7, 22));
+    // Toda ação do filtro tem frase.
+    for (filtro_acoes) |tp| try testing.expect(acao(tp) != null);
+    try testing.expectEqualStrings("{s} banned {s}", acao(22).?.en);
+    try testing.expect(semAutor(143) and !semAutor(22));
 }

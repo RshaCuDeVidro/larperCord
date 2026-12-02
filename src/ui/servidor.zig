@@ -95,6 +95,7 @@ pub fn pode(store: *const Store, a: Aba) bool {
         .visao => e.tem(bit.manage_guild),
         .convites => e.tem(bit.manage_guild),
         .cargos => e.tem(bit.manage_roles),
+        .auditoria => e.tem(bit.view_audit_log),
         .banimentos => e.tem(bit.ban_members),
         else => false,
     };
@@ -104,6 +105,7 @@ const abas_servidor = [_]Aba{
     .visao,
     .cargos,
     .convites,
+    .auditoria,
     .banimentos,
 };
 const abas_canal = [_]Aba{ .canal_visao, .canal_permissoes, .canal_apagar };
@@ -178,6 +180,7 @@ fn irPara(ctx: *d.Ctx, a: Aba) void {
 fn abriuAba(ctx: *d.Ctx) void {
     switch (aba) {
         .convites => listas.carregarConvites(ctx),
+        .auditoria => listas.carregarAuditoria(ctx, false),
         else => {},
     }
 }
@@ -588,7 +591,7 @@ pub fn draw(ctx: *d.Ctx) void {
         .visao => rolante(ctx, dl, content, area, visaoGeral),
         .canal_visao => canalPagina(ctx, dl, content, area),
         .convites => rolante(ctx, dl, content, area, listas.convites),
-        .auditoria => {},
+        .auditoria => rolante(ctx, dl, content, area, listas.auditoria),
         .emojis => {},
         .figurinhas => {},
         .banimentos, .canal_apagar => {},

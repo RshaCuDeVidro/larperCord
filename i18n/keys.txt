@@ -165,11 +165,13 @@ Alert words
 Alerts & Filters
 Aligned stems
 All
+All actions
 All caught up!
 All files
 ALL FRIENDS — {d}
 all marked as read ✓
 All Messages
+All users
 All your friends are already here.
 Allocated / free not returned
 Allow anyone to @mention this role
@@ -232,7 +234,11 @@ Aurora backdrop
 Automatic
 Automatic sensitivity
 Automatically play GIFs
+AutoMod blocked a message by {s}
+AutoMod flagged a message by {s}
 AutoMod quarantined you in this server.
+AutoMod quarantined {s}
+AutoMod timed out {s}
 Avatars
 Average / p95
 Back
@@ -1268,6 +1274,7 @@ Little plant
 LIVE
 Live numbers from this process.
 Lively
+Load More
 Load more
 Load picture
 loading
@@ -1564,6 +1571,7 @@ Nothing found
 Nothing found.
 Nothing here yet. Type help below to see the commands.
 Nothing in spam.
+Nothing in the log with these filters.
 Nothing in this frame matches.
 Nothing matches the filter.
 Nothing on this computer
@@ -1818,6 +1826,7 @@ Real transparency
 Reason
 REASON (OPTIONAL)
 REASON FOR UNBANNING (OPTIONAL)
+Reason: {s}
 Received / sent
 RECENT
 RECENT SEARCHES
@@ -2558,6 +2567,7 @@ User limit
 USER SETTINGS
 User Settings  ({s})
 User Volume
+User: {s}
 USERNAME
 Username, like ana.exe
 Usernames have at most {d} characters.
@@ -2745,6 +2755,7 @@ Zoom
 {d} found
 {d} h ago
 {d} hours ago
+{d} items
 {d} members
 {d} members in total
 {d} mentions
@@ -2783,9 +2794,54 @@ Zoom
 {s}  ·  {s}  ·  {d} KB  ·  slow: skipped {d} messages
 {s} (HTTP {d})
 {s} [sticker: {s}]
+{s} added an integration
+{s} added permissions to {s}
+{s} added the bot {s}
 {s} added to the list
+{s} banned {s}
+{s} bulk deleted messages in {s}
+{s} cancelled the event {s}
+{s} changed command permissions
+{s} changed the permissions of {s}
+{s} changed the roles of {s}
+{s} cleared the status of {s}
 {s} commands · {s} theme
+{s} created the AutoMod rule {s}
+{s} created the channel {s}
+{s} created the emoji {s}
+{s} created the event {s}
+{s} created the invite {s}
+{s} created the role {s}
+{s} created the sound {s}
+{s} created the sticker {s}
+{s} created the thread {s}
+{s} created the webhook {s}
+{s} deleted a message by {s}
+{s} deleted the AutoMod rule {s}
+{s} deleted the channel {s}
+{s} deleted the emoji {s}
+{s} deleted the role {s}
+{s} deleted the sound {s}
+{s} deleted the sticker {s}
+{s} deleted the thread {s}
+{s} deleted the webhook {s}
+{s} did action {d}
+{s} disconnected members from voice
 {s} doesn't have FFmpeg's libraries.
+{s} edited a stage
+{s} edited an integration
+{s} edited onboarding
+{s} edited the AutoMod rule {s}
+{s} edited the channel {s}
+{s} edited the emoji {s}
+{s} edited the event {s}
+{s} edited the invite {s}
+{s} edited the role {s}
+{s} edited the sound {s}
+{s} edited the sticker {s}
+{s} edited the thread {s}
+{s} edited the webhook {s}
+{s} ended a stage
 {s} has FFmpeg {d} (libavformat {d}), and the app only works with FFmpeg {s}.
 {s} has FFmpeg {d}, but it didn't load.
 {s} has part of FFmpeg {d}: {s} is missing.
@@ -2795,12 +2851,26 @@ Zoom
 {s} is thinking
 {s} is timed out
 {s} is typing
+{s} kicked {s}
 {s} left
 {s} member since
+{s} moved members between voice channels
 {s} only has ffmpeg.exe: it's a static build, a single program without the libraries (DLLs) the app loads.
 {s} only has ffmpeg: it's a static build, without the libraries (libavcodec and the others) the app loads.
+{s} pinned a message by {s}
+{s} pruned inactive members
+{s} removed an integration
+{s} removed permissions from {s}
+{s} revoked the invite {s}
 {s} rules
+{s} set the status of {s}
+{s} set up onboarding
+{s} started a stage
 {s} theme options
+{s} unbanned {s}
+{s} unpinned a message by {s}
+{s} updated the server
+{s} updated {s}
 {s} was banned
 {s} was kicked
 {s} was unbanned

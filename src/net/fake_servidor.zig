@@ -65,6 +65,7 @@ pub fn execute(g: anytype, cmd: servidor.Cmd) void {
     switch (cmd) {
         .canal => |x| emit(g, .{ .canal = .{ .req = x.req, .channel = x.channel, .ok = true, .info = infos.get(x.channel) orelse .{} } }),
         .convites => |x| convites(g, x.req, x.guild),
+        .auditoria => |x| auditoria(g, x.req, x.guild, x.before, x.user, x.tipo),
         else => {
             const p = (servidor.pedido(alloc, cmd) catch null) orelse return emit(g, .{ .feito = .{ .req = cmd.reqDe(), .ok = false } });
             defer p.deinit(alloc);
@@ -121,4 +122,43 @@ fn convites(g: anytype, req: u32, guild: Id) void {
     var list: std.ArrayList(servidor.Convite) = .empty;
     for (seeds) |s| if (!revogado(s.code.slice())) list.append(alloc, s) catch {};
     emit(g, .{ .convites = .{ .req = req, .guild = guild, .ok = true, .list = list.toOwnedSlice(alloc) catch &.{} } });
+}
+
+/// O registro: o que foi feito nesta sessão (mais novo primeiro) e algumas linhas
+/// de antes, com os filtros e a página (`before`) como o Discord.
+fn auditoria(g: anytype, req: u32, guild: Id, before: Id, user: Id, tipo: u16) void {
+    var out: std.ArrayList(servidor.Registro) = .empty;
+    const base = types.makeSnowflake(gw.nowMs() - 3 * 86_400_000, 0);
+    const seeds = [_]servidor.Registro{
+        .{ .id = base + 5, .autor = me, .alvo = 1004, .tipo = 20 },
+        .{ .id = base + 4, .autor = 1001, .alvo = 1003, .tipo = 25, .resumo = "+Mod" },
+        .{ .id = base + 3, .autor = me, .alvo = 1011, .tipo = 22, .motivo = "spam" },
+        .{ .id = base + 2, .autor = 1001, .alvo = guild + 902, .tipo = 31, .resumo = "color: 0 → 3447003" },
+        .{ .id = base + 1, .autor = me, .alvo = guild + 1, .tipo = 10 },
+    };
+    var i = feitos.items.len;
+    while (i > 0) {
+        i -= 1;
+        const f = feitos.items[i];
+        if (f.guild != guild and f.guild != 0) continue;
+        if (!passa(f.id, me, f.tipo, before, user, tipo)) continue;
+        if (out.items.len == servidor.pagina_auditoria) break;
+        out.append(alloc, .{ .id = f.id, .autor = me, .alvo = f.alvo, .tipo = f.tipo, .alvo_nome = if (f.nome_len > 0) alloc.dupe(u8, f.nome[0..f.nome_len]) catch "" else "" }) catch {};
+    }
+    for (seeds) |s| {
+        if (out.items.len == servidor.pagina_auditoria) break;
+        if (!passa(s.id, s.autor, s.tipo, before, user, tipo)) continue;
+        var r = s;
+        r.motivo = if (s.motivo.len > 0) alloc.dupe(u8, s.motivo) catch "" else "";
+        r.resumo = if (s.resumo.len > 0) alloc.dupe(u8, s.resumo) catch "" else "";
+        out.append(alloc, r) catch {};
+    }
+    const more = out.items.len == servidor.pagina_auditoria;
+    emit(g, .{ .auditoria = .{ .req = req, .guild = guild, .ok = true, .list = out.toOwnedSlice(alloc) catch &.{}, .more = more } });
+}
+
+fn passa(id: Id, autor: Id, t: u16, before: Id, user: Id, tipo: u16) bool {
+    if (before != 0 and id >= before) return false;
+    if (user != 0 and autor != user) return false;
+    return tipo == 0 or t == tipo;
 }
