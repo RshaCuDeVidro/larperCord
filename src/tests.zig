@@ -51,6 +51,10 @@ test {
     _ = @import("core/servidor.zig");
     _ = @import("core/canais_ordem.zig");
     _ = @import("core/automod.zig");
+    _ = @import("core/servidor_geral.zig");
+    _ = @import("core/membros_admin.zig");
+    _ = @import("core/comunidade.zig");
+    _ = @import("core/sons_servidor.zig");
     _ = @import("core/canais_lista.zig");
     _ = @import("core/filtros.zig");
     _ = @import("core/jogos.zig");
@@ -185,6 +189,7 @@ test {
     _ = @import("net/status_proto.zig");
     _ = @import("net/conta_json.zig");
     _ = @import("net/servidor_json.zig");
+    _ = @import("net/servidor_admin_json.zig");
     _ = @import("net/thread_json.zig");
     _ = @import("net/envio_json.zig");
     _ = @import("core/envio.zig");

@@ -313,5 +313,26 @@ fn demo(app: *App, cmd: servidor.Cmd) !void {
         .regras, .salvar_regra, .ligar_regra, .apagar_regra => {},
         .webhooks, .criar_webhook, .editar_webhook, .apagar_webhook => {},
         .integracoes, .tirar_integracao => {},
+        // Dar ou tirar um cargo: o GUILD_MEMBER_UPDATE que o Discord mandaria.
+        .cargo_membro => |x| if (s.memberInfo(x.guild, x.user)) |mi0| {
+            var mi = mi0;
+            const at = std.mem.indexOfScalar(Id, mi.roleSlice(), x.role);
+            if (x.dar and at == null and mi.n_roles < mi.roles.len) {
+                mi.roles[mi.n_roles] = x.role;
+                mi.n_roles += 1;
+            } else if (!x.dar) if (at) |k| {
+                for (k..mi.n_roles - 1) |q| mi.roles[q] = mi.roles[q + 1];
+                mi.n_roles -= 1;
+            };
+            apply(app, .{ .member_info = .{ .guild = x.guild, .user = x.user, .info = mi } });
+        },
+        // O que o Store não guarda (o servidor inteiro, a Comunidade, os sons): só a tela
+        // e o gateway falso.
+        .config, .salvar_config, .recurso, .comunidade, .mfa, .pausas => {},
+        .widget, .salvar_widget, .vanity, .salvar_vanity => {},
+        .modelos, .criar_modelo, .sincronizar_modelo, .apagar_modelo => {},
+        .membros, .contar_poda, .podar => {},
+        .tela, .triagem, .onboarding, .salvar_tela, .salvar_triagem, .salvar_onboarding => {},
+        .sons, .criar_som, .editar_som, .apagar_som => {},
     }
 }

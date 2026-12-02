@@ -1602,6 +1602,14 @@ pub const Gateway = struct {
         return if (uid == 1001 or (uid == me_id and gi == 0)) 0 else if ((uid + gi) % 3 == 0) 1 else 2;
     }
 
+    /// A busca de membros das configurações do servidor (net/fake_servidor.zig): a
+    /// pessoa `i` da demonstração, se é do servidor `gi`, com o cargo dela.
+    pub fn membroDemo(g: *Gateway, gi: usize, i: usize) ?MembroDemo {
+        if (i >= users.len) return null;
+        const u = users[i];
+        return .{ .id = u.id, .nome = u.name, .rank = g.demoRank(gi, u.id) orelse return null };
+    }
+
     /// A página carregou: os autores que ninguém conhece vão para a fila do op 8, como o
     /// gateway de verdade faz (net/discord.zig, `history` e `queueMembers`).
     fn askMembers(g: *Gateway, guild: Id, msgs: []const types.Message) !void {
@@ -2304,6 +2312,10 @@ pub fn demoUserNamed(name: []const u8) ?struct { id: Id, bot: bool } {
     for (users) |u| if (std.ascii.eqlIgnoreCase(u.name, name)) return .{ .id = u.id, .bot = u.bot };
     return null;
 }
+
+/// Uma pessoa da demonstração num servidor: o cargo (0 fundação, 1 moderação, 2 membro).
+pub const MembroDemo = struct { id: Id, nome: []const u8, rank: u8 };
+pub const n_usuarios_demo = users.len;
 
 /// A DM com o bot verificado (canal 900_011 conversa com users[12]).
 pub const bot_dm: Id = 900_011;

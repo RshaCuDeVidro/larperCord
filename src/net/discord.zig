@@ -1374,7 +1374,7 @@ pub const Gateway = struct {
     }
 
     /// Objeto `member` de uma mensagem/digitando: guarda cor e cargos.
-    fn memberColor(g: *Gateway, gid: Id, uid: Id, m: Value) void {
+    pub fn memberColor(g: *Gateway, gid: Id, uid: Id, m: Value) void {
         if (gid == 0 or uid == 0) return;
         if (uid == g.me) {
             var list: std.ArrayList(Id) = .empty;
