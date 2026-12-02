@@ -6,6 +6,14 @@
 //! ui/servidor_dialogos.zig; o AutoMod em ui/servidor_automod.zig; webhooks e
 //! integrações em ui/servidor_webhooks.zig. As regras e os pedidos são de
 //! core/servidor.zig.
+//!
+//! As abas que vieram depois, cada uma no seu arquivo:
+//!  - o resto da Visão geral (ui/servidor_geral.zig).
+//!  - Segurança (ui/servidor_geral.zig).
+//!  - Membros, com a poda (ui/servidor_membros.zig).
+//!  - Comunidade, a tela de boas-vindas, as regras e as perguntas (ui/servidor_comunidade.zig).
+//!  - widget, link personalizado e modelo do servidor (ui/servidor_widget.zig).
+//!  - a mesa de som (ui/servidor_sons.zig).
 const std = @import("std");
 const c = @import("c");
 const d = @import("draw.zig");
@@ -30,6 +38,11 @@ const listas = @import("servidor_listas.zig");
 const dialogos = @import("servidor_dialogos.zig");
 const automod_ui = @import("servidor_automod.zig");
 const webhooks_ui = @import("servidor_webhooks.zig");
+const geral_ui = @import("servidor_geral.zig");
+const membros_ui = @import("servidor_membros.zig");
+const comunidade_ui = @import("servidor_comunidade.zig");
+const widget_ui = @import("servidor_widget.zig");
+const sons_ui = @import("servidor_sons.zig");
 const Id = types.Id;
 
 const ca = std.heap.c_allocator;
@@ -50,12 +63,21 @@ pub const Aba = enum {
     cargos,
     emojis,
     figurinhas,
+    sons,
+    widget,
+    modelo,
+    vanity,
     webhooks,
     integracoes,
-    convites,
+    seguranca,
     automod,
     auditoria,
     banimentos,
+    comunidade,
+    boas_vindas,
+    onboarding,
+    membros,
+    convites,
     canal_visao,
     canal_permissoes,
     canal_apagar,
@@ -127,22 +149,61 @@ pub fn pode(store: *const Store, a: Aba) bool {
         .automod => e.tem(bit.manage_guild),
         .auditoria => e.tem(bit.view_audit_log),
         .banimentos => e.tem(bit.ban_members),
+        .seguranca => e.tem(bit.manage_guild),
+        // A busca de membros do Discord pede "Gerenciar servidor".
+        .membros => e.tem(bit.manage_guild),
+        .comunidade => e.tem(bit.manage_guild),
+        // Só na Comunidade (o servidor inteiro vem ao abrir a tela); as perguntas
+        // também pedem "Gerenciar cargos".
+        .boas_vindas => e.tem(bit.manage_guild) and geral_ui.comunidade(),
+        .onboarding => e.tem(bit.manage_guild) and e.tem(bit.manage_roles) and geral_ui.comunidade(),
+        .widget, .modelo, .vanity => e.tem(bit.manage_guild),
+        .sons => sv.podeCriarExpressao(e),
         else => false,
     };
 }
 
+/// Na ordem do menu, como o Discord agrupa (cada grupo depois de uma linha; `grupoDe`).
 const abas_servidor = [_]Aba{
     .visao,
     .cargos,
     .emojis,
     .figurinhas,
+    .sons,
+    .widget,
+    .modelo,
+    .vanity,
     .webhooks,
     .integracoes,
-    .convites,
+    .seguranca,
     .automod,
     .auditoria,
     .banimentos,
+    .comunidade,
+    .boas_vindas,
+    .onboarding,
+    .membros,
+    .convites,
 };
+
+/// O grupo de cada aba no menu: o servidor, apps, moderação, Comunidade e gente.
+fn grupoDe(a: Aba) u8 {
+    return switch (a) {
+        .webhooks => 1,
+        .integracoes => 1,
+        .seguranca => 2,
+        .automod => 2,
+        .auditoria => 2,
+        .banimentos => 2,
+        .comunidade => 3,
+        .boas_vindas => 3,
+        .onboarding => 3,
+        .membros => 4,
+        .convites => 4,
+        .canal_apagar => 5,
+        else => 0,
+    };
+}
 const abas_canal = [_]Aba{ .canal_visao, .canal_permissoes, .canal_apagar };
 
 /// Alguma aba do servidor aparece para a gente?
@@ -170,6 +231,8 @@ pub fn abrirServidor(ctx: *d.Ctx, gid: Id) void {
     aberto = true;
     popup.close(ctx);
     abriuAba(ctx);
+    // O servidor inteiro, que algumas abas mostram (e de que outras dependem).
+    geral_ui.carregar(ctx);
 }
 
 pub fn abrirCanal(ctx: *d.Ctx, ch: Id) void {
@@ -189,6 +252,7 @@ fn trocar(gid: Id, ch: Id) void {
         cargos.limpar();
         automod_ui.limpar();
         webhooks_ui.limpar();
+        limparNovas();
     }
     guild = gid;
     canal = ch;
@@ -200,7 +264,16 @@ pub fn fechar() void {
     cargos.limpar();
     automod_ui.limpar();
     webhooks_ui.limpar();
+    limparNovas();
     dropdown.close();
+}
+
+fn limparNovas() void {
+    geral_ui.limpar();
+    membros_ui.limpar();
+    comunidade_ui.limpar();
+    widget_ui.limpar();
+    sons_ui.limpar();
 }
 
 fn irPara(ctx: *d.Ctx, a: Aba) void {
@@ -225,6 +298,19 @@ fn abriuAba(ctx: *d.Ctx) void {
         .automod => automod_ui.carregar(ctx),
         .webhooks => webhooks_ui.carregarWebhooks(ctx),
         .integracoes => webhooks_ui.carregarIntegracoes(ctx),
+        .visao => geral_ui.carregar(ctx),
+        .seguranca => geral_ui.carregar(ctx),
+        .membros => membros_ui.carregar(ctx),
+        .comunidade => geral_ui.carregar(ctx),
+        .boas_vindas => comunidade_ui.carregarTela(ctx),
+        .onboarding => comunidade_ui.carregarOnboarding(ctx),
+        .widget => widget_ui.carregarWidget(ctx),
+        .vanity => {
+            geral_ui.carregar(ctx);
+            widget_ui.carregarVanity(ctx);
+        },
+        .modelo => widget_ui.carregarModelos(ctx),
+        .sons => sons_ui.carregar(ctx),
         else => {},
     }
 }
@@ -329,6 +415,27 @@ pub fn delivered(st: *State, store: *Store, e: sv.Event, now_ms: i64) ?Id {
             if (listas.feito(st, f, now_ms)) return null;
             if (automod_ui.feito(st, f, now_ms)) return null;
             if (webhooks_ui.feito(st, f, now_ms)) return null;
+            if (geral_ui.feito(st, f, now_ms)) return null;
+            if (membros_ui.feito(st, f, now_ms)) return null;
+            if (comunidade_ui.feito(st, f, now_ms)) return null;
+            if (widget_ui.feito(st, f, now_ms)) return null;
+            if (sons_ui.feito(st, f, now_ms)) return null;
+        },
+        .poda => |x| membros_ui.podaChegou(st, x, now_ms),
+        .config => {
+            if (!geral_ui.deliver(e)) sv.freeEvent(ca, e);
+        },
+        .membros => {
+            if (!membros_ui.deliver(e)) sv.freeEvent(ca, e);
+        },
+        .widget, .vanity, .modelos => {
+            if (!widget_ui.deliver(e)) sv.freeEvent(ca, e);
+        },
+        .tela, .triagem, .onboarding => {
+            if (!comunidade_ui.deliver(e)) sv.freeEvent(ca, e);
+        },
+        .sons => {
+            if (!sons_ui.deliver(e)) sv.freeEvent(ca, e);
         },
         .canal => |x| if (x.req == canal_info_req) {
             canal_info_req = 0;
@@ -361,6 +468,7 @@ pub fn takePicked(st: *State, now_ms: i64, path: [:0]const u8) bool {
     if (listas.takePicked(st, now_ms, path)) return true;
     if (cargos.takePicked(st, now_ms, path)) return true;
     if (webhooks_ui.takePicked(st, now_ms, path)) return true;
+    if (sons_ui.takePicked(st, now_ms, path)) return true;
     return false;
 }
 
@@ -580,6 +688,15 @@ fn rotulo(a: Aba) struct { pt: []const u8, en: []const u8 } {
         .emojis => .{ .pt = "Emojis", .en = "Emoji" },
         .figurinhas => .{ .pt = "Figurinhas", .en = "Stickers" },
         .webhooks => .{ .pt = "Webhooks", .en = "Webhooks" },
+        .sons => .{ .pt = "Mesa de som", .en = "Soundboard" },
+        .widget => .{ .pt = "Widget", .en = "Widget" },
+        .modelo => .{ .pt = "Modelo do servidor", .en = "Server Template" },
+        .vanity => .{ .pt = "Link personalizado", .en = "Custom Invite Link" },
+        .seguranca => .{ .pt = "Segurança", .en = "Safety Setup" },
+        .comunidade => .{ .pt = "Comunidade", .en = "Community" },
+        .boas_vindas => .{ .pt = "Boas-vindas e regras", .en = "Welcome Screen & Rules" },
+        .onboarding => .{ .pt = "Perguntas de entrada", .en = "Onboarding" },
+        .membros => .{ .pt = "Membros", .en = "Members" },
         .integracoes => .{ .pt = "Integrações", .en = "Integrations" },
         .automod => .{ .pt = "AutoMod", .en = "AutoMod" },
         .convites => .{ .pt = "Convites", .en = "Invites" },
@@ -639,15 +756,21 @@ pub fn draw(ctx: *d.Ctx) void {
     var up: [160]u8 = undefined;
     _ = d.textClipped(dl, fam.get(.bold), 11.5, mx + 10, y, ctx.col(.faint), d.upper(&up, d.utf8Prefix(head, 60)), 182);
     y += 24;
+    // O menu rola sozinho quando não cabe.
+    const menu_r: d.Rect = .{ .x = side.x, .y = y, .w = side.w, .h = win.bottom() - y };
+    const mdl = d.beginRegion(ctx, "##sv-menu", menu_r, 0);
+    y = c.ImGui_GetCursorScreenPos().y;
     const lista: []const Aba = if (canal != 0) &abas_canal else &abas_servidor;
+    var grupo_antes: ?u8 = null;
     for (lista, 0..) |a, i| {
         if (!pode(ctx.store, a)) continue;
-        // Moderação: a lista de banimentos (ui/moderacao.zig) e o registro, depois de uma linha.
-        if (a == .convites or a == .canal_apagar) {
+        // Cada grupo depois de uma linha.
+        if (grupo_antes != null and grupo_antes.? != grupoDe(a)) {
             y += 6;
-            d.line(dl, mx + 10, y, mx + 192, y, ctx.col(.border), 1);
+            d.line(mdl, mx + 10, y, mx + 192, y, ctx.col(.border), 1);
             y += 10;
         }
+        grupo_antes = grupoDe(a);
         const r: d.Rect = .{ .x = mx, .y = y, .w = 192, .h = 32 };
         const hb = d.hit(ctx, 100 + i, r);
         const t = rotulo(a);
@@ -655,12 +778,13 @@ pub fn draw(ctx: *d.Ctx) void {
         qa.mark(r, "sv-aba:{s}", .{t.pt});
         if (hb.clicked) irPara(ctx, a);
         const sel = aba == a;
-        if (sel) d.rect(dl, r, ctx.col(.selected).mix(ctx.col(.text), 0.04), ctx.th.radius) else if (hb.hovered) d.rect(dl, r, ctx.col(.hover), ctx.th.radius);
+        if (sel) d.rect(mdl, r, ctx.col(.selected).mix(ctx.col(.text), 0.04), ctx.th.radius) else if (hb.hovered) d.rect(mdl, r, ctx.col(.hover), ctx.th.radius);
         const col = if (a == .canal_apagar) ctx.col(.danger) else if (sel) ctx.col(.text) else ctx.col(.muted);
         const fs = settings.fitSize(fam.get(.medium), 15, 11, label, r.w - 20);
-        d.text(dl, fam.get(if (sel) .semibold else .medium), fs, r.x + 10, d.centerY(r, fs), col, label);
+        d.text(mdl, fam.get(if (sel) .semibold else .medium), fs, r.x + 10, d.centerY(r, fs), col, label);
         y += 34;
     }
+    d.endRegion(ctx, y + 20, menu_r.x);
 
     // Conteúdo.
     const content: d.Rect = .{ .x = side.right(), .y = win.y, .w = win.w - side_w, .h = win.h };
@@ -669,7 +793,16 @@ pub fn draw(ctx: *d.Ctx) void {
     switch (aba) {
         .cargos => cargos.pagina(ctx, dl, area),
         .canal_permissoes => cargos.paginaCanal(ctx, dl, area),
-        .visao => rolante(ctx, dl, content, area, visaoGeral),
+        .visao => geral_ui.pagina(ctx, dl, content, area, visaoGeral),
+        .seguranca => geral_ui.pagina(ctx, dl, content, area, geral_ui.seguranca),
+        .comunidade => geral_ui.pagina(ctx, dl, content, area, comunidade_ui.paginaComunidade),
+        .boas_vindas => rolante(ctx, dl, content, area, comunidade_ui.paginaBoasVindas),
+        .onboarding => rolante(ctx, dl, content, area, comunidade_ui.paginaOnboarding),
+        .membros => rolante(ctx, dl, content, area, membros_ui.pagina),
+        .widget => rolante(ctx, dl, content, area, widget_ui.paginaWidget),
+        .vanity => rolante(ctx, dl, content, area, widget_ui.paginaVanity),
+        .modelo => rolante(ctx, dl, content, area, widget_ui.paginaModelo),
+        .sons => rolante(ctx, dl, content, area, sons_ui.pagina),
         .canal_visao => canalPagina(ctx, dl, content, area),
         .convites => rolante(ctx, dl, content, area, listas.convites),
         .auditoria => rolante(ctx, dl, content, area, listas.auditoria),
@@ -748,6 +881,8 @@ fn visaoGeral(p: *Pg) void {
         p.lado();
         if (p.botao(i18n.tr("Criar categoria…", "Create Category…"), .suave, true)) dialogos.abrir(ctx, .criar_categoria, guild);
     }
+    // Notificações, mensagens do sistema, canal inativo e a barra do impulso.
+    geral_ui.secaoVisao(p);
 }
 
 // --- Canal: visão geral --------------------------------------------------------------------------

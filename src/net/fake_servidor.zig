@@ -9,6 +9,10 @@ const sys = @import("../platform/sys.zig");
 const types = @import("../core/types.zig");
 const servidor = @import("../core/servidor.zig");
 const automod = servidor.automod;
+const geral = servidor.geral;
+const com = servidor.comunidade;
+const sons = servidor.sons;
+const aj = @import("servidor_admin_json.zig");
 const InviteCode = @import("../core/links.zig").InviteCode;
 const gw = @import("fake_gateway.zig");
 const Id = types.Id;
@@ -198,6 +202,183 @@ pub fn execute(g: anytype, cmd: servidor.Cmd) void {
             };
             comum(g, cmd);
         },
+        .config => |x| {
+            const cfg = configDe(x.guild) orelse return emit(g, .{ .config = .{ .req = x.req, .guild = x.guild, .ok = false } });
+            emit(g, .{ .config = .{ .req = x.req, .guild = x.guild, .ok = true, .cfg = cfg.* } });
+        },
+        .salvar_config => |x| {
+            if (configDe(x.guild)) |cfg| {
+                var novo = cfg.*;
+                aplica(&novo, x.e);
+                // Como o Discord: o que ele recusaria não muda nada.
+                if (geral.validar(novo) != null) return emit(g, .{ .feito = .{ .req = x.req, .ok = false, .status = 400, .code = 50035 } });
+                cfg.* = novo;
+            }
+            anota(x.guild, 1, x.guild, "");
+            comum(g, cmd);
+        },
+        .recurso => |x| {
+            guarda("PATCH", "/guilds (features)", x.r.nome());
+            if (configDe(x.guild)) |cfg| {
+                if (x.on) cfg.recursos.insert(x.r) else cfg.recursos.remove(x.r);
+            }
+            anota(x.guild, 1, x.guild, "");
+            emit(g, .{ .feito = .{ .req = x.req, .ok = true, .status = 200 } });
+        },
+        .comunidade => |x| {
+            guarda("PATCH", "/guilds (COMMUNITY)", "");
+            if (!geral.falta(x.c).nada()) return emit(g, .{ .feito = .{ .req = x.req, .ok = false, .status = 400, .code = 50035 } });
+            if (configDe(x.guild)) |cfg| {
+                cfg.recursos.insert(.comunidade);
+                cfg.verificacao = x.c.verificacao;
+                cfg.filtro = x.c.filtro;
+                // "Criar um para mim": a demonstração usa os canais que já existem.
+                const i = indice(x.guild) orelse 0;
+                cfg.regras = if (x.c.regras == geral.criar_canal) gw.channelId(i, 1) else x.c.regras;
+                cfg.novidades = if (x.c.novidades == geral.criar_canal) gw.channelId(i, 2) else x.c.novidades;
+                if (x.c.so_mencoes) cfg.notificacoes = 1;
+            }
+            anota(x.guild, 1, x.guild, "");
+            emit(g, .{ .feito = .{ .req = x.req, .ok = true, .status = 200 } });
+        },
+        .mfa => |x| {
+            if (configDe(x.guild)) |cfg| cfg.mfa = x.nivel;
+            anota(x.guild, 1, x.guild, "");
+            comum(g, cmd);
+        },
+        .pausas => |x| {
+            if (configDe(x.guild)) |cfg| {
+                cfg.convites_ate_s = if (x.convites_ate_s > x.agora_s) @min(x.convites_ate_s, x.agora_s + geral.max_pausa_s) else 0;
+                cfg.dms_ate_s = if (x.dms_ate_s > x.agora_s) @min(x.dms_ate_s, x.agora_s + geral.max_pausa_s) else 0;
+            }
+            comum(g, cmd);
+        },
+        .widget => |x| {
+            const wd = widgets.get(x.guild) orelse WidgetDemo{};
+            emit(g, .{ .widget = .{ .req = x.req, .guild = x.guild, .ok = true, .on = wd.on, .canal = wd.canal } });
+        },
+        .salvar_widget => |x| {
+            widgets.put(alloc, x.guild, .{ .on = x.on, .canal = x.canal }) catch {};
+            anota(x.guild, 1, x.guild, "");
+            comum(g, cmd);
+        },
+        .vanity => |x| {
+            const cfg = configDe(x.guild) orelse return emit(g, .{ .vanity = .{ .req = x.req, .guild = x.guild, .ok = false } });
+            if (!cfg.tem(.vanity)) return emit(g, .{ .vanity = .{ .req = x.req, .guild = x.guild, .ok = false } });
+            emit(g, .{ .vanity = .{ .req = x.req, .guild = x.guild, .ok = true, .code = cfg.vanity, .usos = if (cfg.vanity.len > 0) 4 else 0 } });
+        },
+        .salvar_vanity => |x| {
+            const cfg = configDe(x.guild) orelse return emit(g, .{ .feito = .{ .req = x.req, .ok = false } });
+            // Sem o recurso, só dá para tirar.
+            if (!cfg.tem(.vanity) and x.code.len > 0) return emit(g, .{ .feito = .{ .req = x.req, .ok = false, .status = 403, .code = 50013 } });
+            var low: [geral.max_vanity]u8 = undefined;
+            const n = @min(x.code.len, low.len);
+            for (x.code.slice()[0..n], 0..) |ch, k| low[k] = std.ascii.toLower(ch);
+            cfg.vanity = InviteCode.init(low[0..n]);
+            anota(x.guild, 1, x.guild, "");
+            comum(g, cmd);
+        },
+        .modelos => |x| {
+            var out: std.ArrayList(geral.Modelo) = .empty;
+            for (modelos_demo.items) |md| if (md.guild == x.guild) {
+                var m = md.m;
+                m.nome = alloc.dupe(u8, md.m.nome) catch "";
+                m.descricao = if (md.m.descricao.len > 0) alloc.dupe(u8, md.m.descricao) catch "" else "";
+                out.append(alloc, m) catch m.deinit(alloc);
+            };
+            emit(g, .{ .modelos = .{ .req = x.req, .guild = x.guild, .ok = true, .list = out.toOwnedSlice(alloc) catch &.{} } });
+        },
+        .criar_modelo => |x| {
+            for (modelos_demo.items) |md| if (md.guild == x.guild) return emit(g, .{ .feito = .{ .req = x.req, .ok = false, .status = 400, .code = 30031 } });
+            var cb: [16]u8 = undefined;
+            const code = std.fmt.bufPrint(&cb, "demo{d}", .{x.req}) catch "demo";
+            modelos_demo.append(alloc, .{ .guild = x.guild, .m = .{
+                .code = InviteCode.init(code),
+                .nome = alloc.dupe(u8, std.mem.trim(u8, x.nome, " \t\r\n")) catch "",
+                .descricao = if (std.mem.trim(u8, x.descricao, " \t\r\n").len > 0) alloc.dupe(u8, std.mem.trim(u8, x.descricao, " \t\r\n")) catch "" else "",
+                .criador = me,
+                .atualizado_s = @divTrunc(gw.nowMs(), 1000),
+            } }) catch {};
+            comum(g, cmd);
+        },
+        .sincronizar_modelo => |x| {
+            for (modelos_demo.items) |*md| if (md.guild == x.guild and std.mem.eql(u8, md.m.code.slice(), x.code.slice())) {
+                md.m.desatualizado = false;
+                md.m.atualizado_s = @divTrunc(gw.nowMs(), 1000);
+            };
+            comum(g, cmd);
+        },
+        .apagar_modelo => |x| {
+            for (modelos_demo.items, 0..) |md, k| if (md.guild == x.guild and std.mem.eql(u8, md.m.code.slice(), x.code.slice())) {
+                md.m.deinit(alloc);
+                _ = modelos_demo.orderedRemove(k);
+                break;
+            };
+            comum(g, cmd);
+        },
+        .membros => |x| membrosDemo(g, x.req, x.guild, &x.busca),
+        .cargo_membro => |x| {
+            anota(x.guild, 25, x.user, "");
+            comum(g, cmd);
+        },
+        .contar_poda, .podar => {
+            const p = (servidor.pedido(alloc, cmd) catch null) orelse return emit(g, .{ .poda = .{ .f = .{ .req = cmd.reqDe(), .ok = false } } });
+            defer p.deinit(alloc);
+            guarda(p.metodo, p.caminho, p.corpo orelse "");
+            // Ninguém some de verdade na demonstração: a conta cresce com os dias.
+            const dias: u32 = switch (cmd) {
+                inline .contar_poda, .podar => |y| y.dias,
+                else => 0,
+            };
+            if (cmd == .podar) anota(cmd.podar.guild, 21, 0, "");
+            emit(g, .{ .poda = .{ .f = .{ .req = cmd.reqDe(), .ok = true, .status = 200 }, .quantos = if (dias >= 30) 2 else if (dias >= 7) 1 else 0 } });
+        },
+        .tela, .triagem, .onboarding => leCorpo(g, cmd),
+        .salvar_tela => |x| salvaCorpo(g, cmd, x.guild, 0, x.corpo, 1),
+        .salvar_triagem => |x| salvaCorpo(g, cmd, x.guild, 1, x.corpo, 1),
+        .salvar_onboarding => |x| salvaCorpo(g, cmd, x.guild, 2, x.corpo, 167),
+        .sons => |x| {
+            semeiaSons(x.guild);
+            var out: std.ArrayList(sons.Som) = .empty;
+            for (sons_demo.items) |sd| if (sd.guild == x.guild) {
+                var c = sd.s;
+                c.nome = alloc.dupe(u8, sd.s.nome) catch "";
+                c.emoji = if (sd.s.emoji.len > 0) alloc.dupe(u8, sd.s.emoji) catch "" else "";
+                out.append(alloc, c) catch c.deinit(alloc);
+            };
+            emit(g, .{ .sons = .{ .req = x.req, .guild = x.guild, .ok = true, .list = out.toOwnedSlice(alloc) catch &.{} } });
+        },
+        .criar_som => |x| {
+            guarda("POST", "/soundboard-sounds", x.nome);
+            semeiaSons(x.guild);
+            const id = servidor.idDemo(x.req);
+            const em = std.mem.trim(u8, x.emoji, " \t\r\n");
+            sons_demo.append(alloc, .{ .guild = x.guild, .s = .{ .id = id, .nome = alloc.dupe(u8, std.mem.trim(u8, x.nome, " \t\r\n")) catch "", .volume = std.math.clamp(x.volume, 0, 1), .emoji = if (em.len > 0) alloc.dupe(u8, em) catch "" else "", .autor = me } }) catch {};
+            anota(x.guild, 130, id, x.nome);
+            emit(g, .{ .feito = .{ .req = x.req, .ok = true, .status = 201, .id = id } });
+        },
+        .editar_som => |x| {
+            for (sons_demo.items) |*sd| if (sd.s.id == x.som) {
+                if (sd.s.nome.len > 0) alloc.free(sd.s.nome);
+                sd.s.nome = alloc.dupe(u8, std.mem.trim(u8, x.nome, " \t\r\n")) catch "";
+                sd.s.volume = std.math.clamp(x.volume, 0, 1);
+                const em = std.mem.trim(u8, x.emoji, " \t\r\n");
+                if (sd.s.emoji.len > 0) alloc.free(sd.s.emoji);
+                sd.s.emoji = if (em.len > 0) alloc.dupe(u8, em) catch "" else "";
+                if (em.len > 0) sd.s.emoji_id = 0 else sd.s.emoji_id = x.emoji_id;
+            };
+            anota(x.guild, 131, x.som, x.nome);
+            comum(g, cmd);
+        },
+        .apagar_som => |x| {
+            for (sons_demo.items, 0..) |sd, k| if (sd.s.id == x.som) {
+                sd.s.deinit(alloc);
+                _ = sons_demo.orderedRemove(k);
+                break;
+            };
+            anota(x.guild, 132, x.som, "");
+            comum(g, cmd);
+        },
         // O ícone em imagem (a conta de verdade lê o arquivo): como o Discord, aceita.
         .editar_cargo => |x| if (x.e.icone != null and x.e.icone.? == .imagem) {
             var pb: [96]u8 = undefined;
@@ -311,6 +492,162 @@ fn semeiaIntegracoes(guild: Id) void {
     const base = types.makeSnowflake(gw.nowMs() - 60 * 86_400_000, 0);
     integracoes_demo.append(alloc, .{ .guild = guild, .i = .{ .id = base + 20, .nome = alloc.dupe(u8, "zigbot") catch "", .tipo = alloc.dupe(u8, "discord") catch "", .conta = alloc.dupe(u8, "zigbot") catch "", .bot = gw.bot_user, .quem = me } }) catch {};
     integracoes_demo.append(alloc, .{ .guild = guild, .i = .{ .id = base + 21, .nome = alloc.dupe(u8, "larper streams") catch "", .tipo = alloc.dupe(u8, "youtube") catch "", .conta = alloc.dupe(u8, "larper streams") catch "", .ligada = false, .quem = 1001 } }) catch {};
+}
+
+// --- Visão geral, segurança, comunidade, membros e sons da demonstração ------------------
+
+var configs: std.AutoHashMapUnmanaged(Id, geral.Config) = .empty;
+const WidgetDemo = struct { on: bool = false, canal: Id = 0 };
+var widgets: std.AutoHashMapUnmanaged(Id, WidgetDemo) = .empty;
+const ModeloDemo = struct { guild: Id, m: geral.Modelo };
+var modelos_demo: std.ArrayList(ModeloDemo) = .empty;
+/// O último corpo salvo da tela de boas-vindas (0), da triagem (1) e das boas-vindas com
+/// perguntas (2) de cada servidor: o GET devolve e a leitura passa pelo mesmo
+/// net/servidor_admin_json.zig do Discord de verdade.
+var corpos: std.AutoHashMapUnmanaged(u64, []u8) = .empty;
+const SomDemo = struct { guild: Id, s: sons.Som };
+var sons_demo: std.ArrayList(SomDemo) = .empty;
+var semeado_sons: u64 = 0;
+
+/// O servidor como o GET /guilds/{id} da demonstração: o nosso (o primeiro) sem impulso,
+/// os outros no nível do índice; o de nível 3 com link personalizado.
+fn configDe(guild: Id) ?*geral.Config {
+    const gop = configs.getOrPut(alloc, guild) catch return null;
+    if (!gop.found_existing) {
+        const i: usize = indice(guild) orelse 0;
+        var c: geral.Config = .{ .guild = guild, .dono = if (i == 0) me else 1001, .verificacao = 1, .filtro = 1, .sistema = gw.channelId(i, 4), .afk = gw.channelId(i, 15), .afk_s = 300, .nivel = @intCast(i % 4) };
+        if (i % 4 == 3) {
+            c.recursos.insert(.vanity);
+            c.vanity = InviteCode.init("larper");
+        }
+        gop.value_ptr.* = c;
+    }
+    return gop.value_ptr;
+}
+
+fn aplica(c: *geral.Config, e: geral.Edicao) void {
+    if (e.notificacoes) |v| c.notificacoes = v;
+    if (e.sistema) |v| c.sistema = v;
+    if (e.sistema_flags) |v| c.sistema_flags = v;
+    if (e.afk) |v| c.afk = v;
+    if (e.afk_s) |v| c.afk_s = v;
+    if (e.barra_impulso) |v| c.barra_impulso = v;
+    if (e.verificacao) |v| c.verificacao = v;
+    if (e.filtro) |v| c.filtro = v;
+    if (e.regras) |v| c.regras = v;
+    if (e.novidades) |v| c.novidades = v;
+    if (e.alertas) |v| c.alertas = v;
+}
+
+/// A busca de membros: quem é do servidor, pelo nome (pedaço, sem diferenciar maiúsculas)
+/// ou pelo ID, pelo cargo, na ordem de entrada, com as páginas como o Discord.
+fn membrosDemo(g: anytype, req: u32, guild: Id, b: *const servidor.membros.Busca) void {
+    const gi: usize = indice(guild) orelse return emit(g, .{ .membros = .{ .req = req, .guild = guild, .ok = false } });
+    const role_ids = [_]Id{ guild + 901, guild + 902, guild + 903 };
+    var out: std.ArrayList(servidor.membros.Membro) = .empty;
+    const base_ms = gw.nowMs() - 400 * 86_400_000;
+    const tx = b.texto();
+    var achados: [gw.n_usuarios_demo]struct { m: gw.MembroDemo, ms: i64 } = undefined;
+    var n: usize = 0;
+    for (0..gw.n_usuarios_demo) |k| {
+        const md = g.membroDemo(gi, k) orelse continue;
+        // Quem entrou: um por semana, o dono primeiro.
+        const ms = base_ms + @as(i64, @intCast(md.id - me)) * 7 * 86_400_000;
+        if (tx.len > 0) {
+            const por_id = servidor.membros.pareceId(tx);
+            if (por_id) |uid| {
+                if (uid != md.id) continue;
+            } else if (std.ascii.findIgnoreCase(md.nome, tx) == null) continue;
+        }
+        if (b.cargo != 0) {
+            const tem = b.cargo == role_ids[2] or (md.rank < 2 and b.cargo == role_ids[md.rank]);
+            if (!tem) continue;
+        }
+        achados[n] = .{ .m = md, .ms = ms };
+        n += 1;
+    }
+    const total = n;
+    // A ordem (recentes primeiro, ou antigos) e a página depois do cursor.
+    if (b.ordem == .recentes) std.mem.reverse(@TypeOf(achados[0]), achados[0..n]);
+    var veio: usize = 0;
+    for (achados[0..n]) |a| {
+        if (b.depois) |c| {
+            const passou = if (b.ordem == .recentes) a.ms < c.entrou_ms else a.ms > c.entrou_ms;
+            if (!passou) continue;
+        }
+        if (veio == servidor.membros.pagina) break;
+        const cargos = alloc.alloc(Id, if (a.m.rank < 2) 2 else 1) catch continue;
+        if (a.m.rank < 2) {
+            cargos[0] = role_ids[a.m.rank];
+            cargos[1] = role_ids[2];
+        } else cargos[0] = role_ids[2];
+        out.append(alloc, .{ .id = a.m.id, .entrou_ms = a.ms, .cargos = cargos }) catch alloc.free(cargos);
+        veio += 1;
+    }
+    emit(g, .{ .membros = .{ .req = req, .guild = guild, .ok = true, .list = out.toOwnedSlice(alloc) catch &.{}, .veio = veio, .total = @intCast(total) } });
+}
+
+fn leCorpo(g: anytype, cmd: servidor.Cmd) void {
+    var arena = std.heap.ArenaAllocator.init(alloc);
+    defer arena.deinit();
+    switch (cmd) {
+        .tela => |x| {
+            const v = std.json.parseFromSliceLeaky(std.json.Value, arena.allocator(), corpos.get(x.guild * 4 + 0) orelse "{}", .{}) catch return emit(g, .{ .tela = .{ .req = x.req, .guild = x.guild, .ok = false } });
+            const tl = alloc.create(com.Tela) catch return emit(g, .{ .tela = .{ .req = x.req, .guild = x.guild, .ok = false } });
+            tl.* = aj.tela(v);
+            emit(g, .{ .tela = .{ .req = x.req, .guild = x.guild, .ok = true, .tela = tl } });
+        },
+        .triagem => |x| {
+            const v = std.json.parseFromSliceLeaky(std.json.Value, arena.allocator(), corpos.get(x.guild * 4 + 1) orelse "{}", .{}) catch return emit(g, .{ .triagem = .{ .req = x.req, .guild = x.guild, .ok = false } });
+            const ligada = if (configDe(x.guild)) |c| c.tem(.triagem) else false;
+            const f = aj.triagem(alloc, v, ligada) catch return emit(g, .{ .triagem = .{ .req = x.req, .guild = x.guild, .ok = false } });
+            emit(g, .{ .triagem = .{ .req = x.req, .guild = x.guild, .ok = true, .form = f } });
+        },
+        .onboarding => |x| {
+            const v = std.json.parseFromSliceLeaky(std.json.Value, arena.allocator(), corpos.get(x.guild * 4 + 2) orelse "{}", .{}) catch return emit(g, .{ .onboarding = .{ .req = x.req, .guild = x.guild, .ok = false } });
+            const ob = alloc.create(com.Onboarding) catch return emit(g, .{ .onboarding = .{ .req = x.req, .guild = x.guild, .ok = false } });
+            ob.* = aj.onboarding(alloc, v) catch {
+                alloc.destroy(ob);
+                return emit(g, .{ .onboarding = .{ .req = x.req, .guild = x.guild, .ok = false } });
+            };
+            emit(g, .{ .onboarding = .{ .req = x.req, .guild = x.guild, .ok = true, .ob = ob } });
+        },
+        else => {},
+    }
+}
+
+/// Guarda o corpo (para o GET devolver) e, na tela e na triagem, o recurso que o
+/// `enabled` liga no Discord.
+fn salvaCorpo(g: anytype, cmd: servidor.Cmd, guild: Id, tipo: u64, corpo: []const u8, acao: u16) void {
+    const copia = alloc.dupe(u8, corpo) catch return emit(g, .{ .feito = .{ .req = cmd.reqDe(), .ok = false } });
+    const gop = corpos.getOrPut(alloc, guild * 4 + tipo) catch {
+        alloc.free(copia);
+        return emit(g, .{ .feito = .{ .req = cmd.reqDe(), .ok = false } });
+    };
+    if (gop.found_existing) alloc.free(gop.value_ptr.*);
+    gop.value_ptr.* = copia;
+    var arena = std.heap.ArenaAllocator.init(alloc);
+    defer arena.deinit();
+    if (std.json.parseFromSliceLeaky(std.json.Value, arena.allocator(), corpo, .{})) |v| {
+        const on = if (v == .object) if (v.object.get("enabled")) |e| e == .bool and e.bool else false else false;
+        if (configDe(guild)) |c| switch (tipo) {
+            0 => if (on) c.recursos.insert(.tela_boas_vindas) else c.recursos.remove(.tela_boas_vindas),
+            1 => if (on) c.recursos.insert(.triagem) else c.recursos.remove(.triagem),
+            else => if (on) c.recursos.insert(.onboarding) else c.recursos.remove(.onboarding),
+        };
+    } else |_| {}
+    anota(guild, acao, guild, "");
+    comum(g, cmd);
+}
+
+/// Dois sons de exemplo por servidor.
+fn semeiaSons(guild: Id) void {
+    const i = indice(guild) orelse return;
+    if (semeado_sons & (@as(u64, 1) << i) != 0) return;
+    semeado_sons |= @as(u64, 1) << i;
+    const base = types.makeSnowflake(gw.nowMs() - 20 * 86_400_000, 0);
+    sons_demo.append(alloc, .{ .guild = guild, .s = .{ .id = base + 30, .nome = alloc.dupe(u8, "Buzina") catch "", .volume = 0.8, .emoji = alloc.dupe(u8, "📯") catch "", .autor = me } }) catch {};
+    sons_demo.append(alloc, .{ .guild = guild, .s = .{ .id = base + 31, .nome = alloc.dupe(u8, "Palmas") catch "", .volume = 1, .emoji = alloc.dupe(u8, "👏") catch "", .autor = 1001 } }) catch {};
 }
 
 fn revogado(code: []const u8) bool {

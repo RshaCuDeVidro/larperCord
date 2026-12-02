@@ -9,6 +9,9 @@ const types = @import("../core/types.zig");
 const servidor = @import("../core/servidor.zig");
 const image_uri = @import("../core/image_uri.zig");
 const sj = @import("servidor_json.zig");
+const aj = @import("servidor_admin_json.zig");
+const geral = servidor.geral;
+const sons = servidor.sons;
 const conta_json = @import("conta_json.zig");
 const j = @import("jsonx.zig");
 const Value = std.json.Value;
@@ -57,6 +60,16 @@ pub fn dropped(cmd: servidor.Cmd) servidor.Event {
         .regras => |x| .{ .regras = .{ .req = x.req, .guild = x.guild, .ok = false } },
         .webhooks => |x| .{ .webhooks = .{ .req = x.req, .guild = x.guild, .ok = false } },
         .integracoes => |x| .{ .integracoes = .{ .req = x.req, .guild = x.guild, .ok = false } },
+        .config => |x| .{ .config = .{ .req = x.req, .guild = x.guild, .ok = false } },
+        .widget => |x| .{ .widget = .{ .req = x.req, .guild = x.guild, .ok = false } },
+        .vanity => |x| .{ .vanity = .{ .req = x.req, .guild = x.guild, .ok = false } },
+        .modelos => |x| .{ .modelos = .{ .req = x.req, .guild = x.guild, .ok = false } },
+        .membros => |x| .{ .membros = .{ .req = x.req, .guild = x.guild, .ok = false } },
+        .contar_poda, .podar => .{ .poda = .{ .f = .{ .req = cmd.reqDe(), .ok = false } } },
+        .tela => |x| .{ .tela = .{ .req = x.req, .guild = x.guild, .ok = false } },
+        .triagem => |x| .{ .triagem = .{ .req = x.req, .guild = x.guild, .ok = false } },
+        .onboarding => |x| .{ .onboarding = .{ .req = x.req, .guild = x.guild, .ok = false } },
+        .sons => |x| .{ .sons = .{ .req = x.req, .guild = x.guild, .ok = false } },
         else => .{ .feito = .{ .req = cmd.reqDe(), .ok = false } },
     };
 }
@@ -72,10 +85,95 @@ fn dataUri(path: [:0]const u8, max: u64) ![]u8 {
     return image_uri.encode(alloc, mime, bytes[0..size]);
 }
 
+/// Um GET que devolve o JSON (numa arena; os textos copiados, a resposta já foi
+/// liberada), ou null se não deu 200.
+fn getJson(g: anytype, a: std.mem.Allocator, path: []const u8) ?Value {
+    var resp = g.request("GET", path, null) orelse return null;
+    defer resp.body.deinit(alloc);
+    if (resp.status != 200) return null;
+    return std.json.parseFromSliceLeaky(Value, a, resp.body.items, .{ .allocate = .alloc_always }) catch null;
+}
+
 /// Quem libera o pedido é o `freeCommand` do gateway, depois daqui.
 pub fn execute(g: anytype, cmd: servidor.Cmd) void {
     var pb: [256]u8 = undefined;
     switch (cmd) {
+        .config, .widget, .vanity, .modelos, .tela, .triagem, .onboarding, .sons => return ler(g, cmd),
+        .recurso, .comunidade => {
+            // A lista de recursos de agora (o PATCH manda a lista inteira).
+            var arena = std.heap.ArenaAllocator.init(alloc);
+            defer arena.deinit();
+            const gid = switch (cmd) {
+                inline .recurso, .comunidade => |y| y.guild,
+                else => unreachable,
+            };
+            const path = std.fmt.bufPrint(&pb, "/guilds/{d}", .{gid}) catch return falhou(g, cmd.reqDe());
+            const v = getJson(g, arena.allocator(), path) orelse return falhou(g, cmd.reqDe());
+            const atuais = aj.recursos(arena.allocator(), v) catch return falhou(g, cmd.reqDe());
+            const body = switch (cmd) {
+                .recurso => |y| geral.corpoRecurso(alloc, atuais, y.r, y.on),
+                .comunidade => |y| geral.corpoComunidade(alloc, atuais, y.c),
+                else => unreachable,
+            } catch return falhou(g, cmd.reqDe());
+            defer alloc.free(body);
+            var resp = g.request("PATCH", path, body) orelse return falhou(g, cmd.reqDe());
+            defer resp.body.deinit(alloc);
+            feito(g, cmd.reqDe(), &resp);
+        },
+        .membros => |x| {
+            const body = servidor.membros.corpoBusca(alloc, &x.busca) catch return emit(g, dropped(cmd));
+            defer alloc.free(body);
+            const path = std.fmt.bufPrint(&pb, "/guilds/{d}/members-search", .{x.guild}) catch return emit(g, dropped(cmd));
+            var resp = g.request("POST", path, body) orelse return emit(g, dropped(cmd));
+            defer resp.body.deinit(alloc);
+            // 202: o Discord ainda monta o índice do servidor; nada veio.
+            if (resp.status == 202) return emit(g, .{ .membros = .{ .req = x.req, .guild = x.guild, .ok = false, .indexando = true, .status = 202 } });
+            if (resp.status != 200) return emit(g, .{ .membros = .{ .req = x.req, .guild = x.guild, .ok = false, .status = status16(resp.status), .code = sj.codeDe(resp.body.items) } });
+            var arena = std.heap.ArenaAllocator.init(alloc);
+            defer arena.deinit();
+            const v = std.json.parseFromSliceLeaky(Value, arena.allocator(), resp.body.items, .{}) catch return emit(g, dropped(cmd));
+            // Quem veio vai para o Store (nome, foto e os cargos, para a regra de quem modera quem).
+            for (j.array(j.get(v, "members"))) |sm| if (j.get(sm, "member")) |m| if (j.get(m, "user")) |u| {
+                g.upsert(u);
+                g.memberColor(x.guild, j.id(j.get(u, "id")) orelse 0, m);
+            };
+            const p = aj.membros(alloc, v) catch return emit(g, dropped(cmd));
+            emit(g, .{ .membros = .{ .req = x.req, .guild = x.guild, .ok = true, .list = p.list, .veio = p.veio, .total = p.total } });
+        },
+        .contar_poda, .podar => {
+            const p = (servidor.pedido(alloc, cmd) catch return emit(g, dropped(cmd))) orelse return emit(g, dropped(cmd));
+            defer p.deinit(alloc);
+            var resp = g.request(p.metodo, p.caminho, p.corpo) orelse return emit(g, dropped(cmd));
+            defer resp.body.deinit(alloc);
+            var f: servidor.Feito = .{ .req = cmd.reqDe(), .ok = resp.status >= 200 and resp.status < 300, .status = status16(resp.status) };
+            var arena = std.heap.ArenaAllocator.init(alloc);
+            defer arena.deinit();
+            if (!f.ok) {
+                f.code = sj.codeDe(resp.body.items);
+                if (conta_json.refusal(arena.allocator(), resp.body.items, "")) |m| f.motivo = servidor.Motivo.de(m);
+                return emit(g, .{ .poda = .{ .f = f } });
+            }
+            const v = std.json.parseFromSliceLeaky(Value, arena.allocator(), resp.body.items, .{}) catch return emit(g, .{ .poda = .{ .f = f } });
+            emit(g, .{ .poda = .{ .f = f, .quantos = aj.poda(v) } });
+        },
+        .criar_som => |x| {
+            const mime = sons.tipo(x.arquivo) orelse return emit(g, .{ .feito = .{ .req = x.req, .ok = false, .code = 50035 } });
+            var size: usize = 0;
+            const data = c.SDL_LoadFile(x.arquivo.ptr, &size) orelse return falhou(g, x.req);
+            defer c.SDL_free(data);
+            if (size > sons.max_bytes) return emit(g, .{ .feito = .{ .req = x.req, .ok = false, .code = 50045 } });
+            const bytes: [*]const u8 = @ptrCast(data);
+            // A duração é conferida aqui também (a tela já conferiu ao escolher).
+            if (sons.duracaoMs(bytes[0..size])) |ms| if (ms > sons.max_ms) return emit(g, .{ .feito = .{ .req = x.req, .ok = false, .code = 50035, .motivo = servidor.Motivo.de("sound longer than 5.2 seconds") } });
+            const uri = image_uri.encode(alloc, mime, bytes[0..size]) catch return falhou(g, x.req);
+            defer alloc.free(uri);
+            const body = sons.corpo(alloc, x.nome, x.volume, .{ .nome = x.emoji }, uri) catch return falhou(g, x.req);
+            defer alloc.free(body);
+            const path = std.fmt.bufPrint(&pb, "/guilds/{d}/soundboard-sounds", .{x.guild}) catch return falhou(g, x.req);
+            var resp = g.request("POST", path, body) orelse return falhou(g, x.req);
+            defer resp.body.deinit(alloc);
+            feito(g, x.req, &resp);
+        },
         .canal => |x| {
             const path = std.fmt.bufPrint(&pb, "/channels/{d}", .{x.channel}) catch return emit(g, dropped(cmd));
             var resp = g.request("GET", path, null) orelse return emit(g, dropped(cmd));
@@ -247,6 +345,64 @@ pub fn execute(g: anytype, cmd: servidor.Cmd) void {
             feito(g, x.req, &resp);
         },
         else => comum(g, cmd),
+    }
+}
+
+/// As listas e páginas das abas novas: um GET, a resposta para a tela.
+fn ler(g: anytype, cmd: servidor.Cmd) void {
+    var pb: [256]u8 = undefined;
+    var arena = std.heap.ArenaAllocator.init(alloc);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const P = std.fmt.bufPrint;
+    switch (cmd) {
+        .config => |x| {
+            const v = getJson(g, a, P(&pb, "/guilds/{d}", .{x.guild}) catch return emit(g, dropped(cmd))) orelse return emit(g, dropped(cmd));
+            emit(g, .{ .config = .{ .req = x.req, .guild = x.guild, .ok = true, .cfg = aj.config(v) } });
+        },
+        .widget => |x| {
+            const v = getJson(g, a, P(&pb, "/guilds/{d}/widget", .{x.guild}) catch return emit(g, dropped(cmd))) orelse return emit(g, dropped(cmd));
+            const w = aj.widget(v);
+            emit(g, .{ .widget = .{ .req = x.req, .guild = x.guild, .ok = true, .on = w.on, .canal = w.canal } });
+        },
+        .vanity => |x| {
+            const v = getJson(g, a, P(&pb, "/guilds/{d}/vanity-url", .{x.guild}) catch return emit(g, dropped(cmd))) orelse return emit(g, dropped(cmd));
+            const vn = aj.vanity(v);
+            emit(g, .{ .vanity = .{ .req = x.req, .guild = x.guild, .ok = true, .code = vn.code, .usos = vn.usos } });
+        },
+        .modelos => |x| {
+            const v = getJson(g, a, P(&pb, "/guilds/{d}/templates", .{x.guild}) catch return emit(g, dropped(cmd))) orelse return emit(g, dropped(cmd));
+            const list = aj.modelos(alloc, v) catch return emit(g, dropped(cmd));
+            emit(g, .{ .modelos = .{ .req = x.req, .guild = x.guild, .ok = true, .list = list } });
+        },
+        .tela => |x| {
+            const v = getJson(g, a, P(&pb, "/guilds/{d}/welcome-screen", .{x.guild}) catch return emit(g, dropped(cmd))) orelse return emit(g, dropped(cmd));
+            const tl = alloc.create(servidor.comunidade.Tela) catch return emit(g, dropped(cmd));
+            tl.* = aj.tela(v);
+            emit(g, .{ .tela = .{ .req = x.req, .guild = x.guild, .ok = true, .tela = tl } });
+        },
+        .triagem => |x| {
+            const v = getJson(g, a, P(&pb, "/guilds/{d}/member-verification", .{x.guild}) catch return emit(g, dropped(cmd))) orelse return emit(g, dropped(cmd));
+            const f = aj.triagem(alloc, v, x.ligada) catch return emit(g, dropped(cmd));
+            emit(g, .{ .triagem = .{ .req = x.req, .guild = x.guild, .ok = true, .form = f } });
+        },
+        .onboarding => |x| {
+            const v = getJson(g, a, P(&pb, "/guilds/{d}/onboarding", .{x.guild}) catch return emit(g, dropped(cmd))) orelse return emit(g, dropped(cmd));
+            const ob = alloc.create(servidor.comunidade.Onboarding) catch return emit(g, dropped(cmd));
+            ob.* = aj.onboarding(alloc, v) catch {
+                alloc.destroy(ob);
+                return emit(g, dropped(cmd));
+            };
+            emit(g, .{ .onboarding = .{ .req = x.req, .guild = x.guild, .ok = true, .ob = ob } });
+        },
+        .sons => |x| {
+            const v = getJson(g, a, P(&pb, "/guilds/{d}/soundboard-sounds", .{x.guild}) catch return emit(g, dropped(cmd))) orelse return emit(g, dropped(cmd));
+            const items = if (v == .array) j.array(v) else j.array(j.get(v, "items"));
+            for (items) |sv| if (j.get(sv, "user")) |u| g.upsert(u);
+            const list = aj.sonsDe(alloc, v) catch return emit(g, dropped(cmd));
+            emit(g, .{ .sons = .{ .req = x.req, .guild = x.guild, .ok = true, .list = list } });
+        },
+        else => emit(g, dropped(cmd)),
     }
 }
 

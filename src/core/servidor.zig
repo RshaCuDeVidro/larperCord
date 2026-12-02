@@ -13,6 +13,10 @@ const conta = @import("conta.zig");
 const InviteCode = @import("links.zig").InviteCode;
 const ordem = @import("canais_ordem.zig");
 pub const automod = @import("automod.zig");
+pub const geral = @import("servidor_geral.zig");
+pub const membros = @import("membros_admin.zig");
+pub const comunidade = @import("comunidade.zig");
+pub const sons = @import("sons_servidor.zig");
 const Id = types.Id;
 
 // --- Permissões ----------------------------------------------------------------------
@@ -999,6 +1003,45 @@ pub const Cmd = union(enum) {
     /// Integrações: a lista e tirar (o Discord expulsa o bot junto).
     integracoes: struct { req: u32, guild: Id },
     tirar_integracao: struct { req: u32, guild: Id, integration: Id },
+    /// O servidor inteiro (GET /guilds/{id}) e mudar o que as abas Visão geral e
+    /// Segurança mostram (core/servidor_geral.zig).
+    config: struct { req: u32, guild: Id },
+    salvar_config: struct { req: u32, guild: Id, e: geral.Edicao },
+    /// Ligar ou desligar um recurso: a rede lê a lista de agora e manda com ele mudado.
+    recurso: struct { req: u32, guild: Id, r: geral.Recurso, on: bool },
+    /// Ligar a Comunidade com os requisitos (a rede lê os recursos de agora, como acima).
+    comunidade: struct { req: u32, guild: Id, c: geral.Comunidade },
+    /// 2FA da moderação (só o dono) e as pausas de convites e DMs (até 24 h).
+    mfa: struct { req: u32, guild: Id, nivel: u8 },
+    pausas: struct { req: u32, guild: Id, convites_ate_s: i64, dms_ate_s: i64, agora_s: i64 },
+    widget: struct { req: u32, guild: Id },
+    salvar_widget: struct { req: u32, guild: Id, on: bool, canal: Id },
+    vanity: struct { req: u32, guild: Id },
+    salvar_vanity: struct { req: u32, guild: Id, code: InviteCode },
+    modelos: struct { req: u32, guild: Id },
+    criar_modelo: struct { req: u32, guild: Id, nome: []const u8, descricao: []const u8 },
+    sincronizar_modelo: struct { req: u32, guild: Id, code: InviteCode },
+    apagar_modelo: struct { req: u32, guild: Id, code: InviteCode },
+    /// Uma página da busca de membros (core/membros_admin.zig) e dar ou tirar um cargo.
+    membros: struct { req: u32, guild: Id, busca: membros.Busca },
+    cargo_membro: struct { req: u32, guild: Id, user: Id, role: Id, dar: bool },
+    /// A poda: contar (GET) e podar de verdade (POST). `cargos` com o c_allocator.
+    contar_poda: struct { req: u32, guild: Id, dias: u8, cargos: []const Id = &.{} },
+    podar: struct { req: u32, guild: Id, dias: u8, cargos: []const Id = &.{} },
+    /// A Comunidade (core/comunidade.zig): ler a tela de boas-vindas, a triagem de regras
+    /// e as boas-vindas com perguntas; salvar manda o corpo já montado e conferido.
+    tela: struct { req: u32, guild: Id },
+    triagem: struct { req: u32, guild: Id, ligada: bool },
+    onboarding: struct { req: u32, guild: Id },
+    salvar_tela: struct { req: u32, guild: Id, corpo: []const u8 },
+    salvar_triagem: struct { req: u32, guild: Id, corpo: []const u8 },
+    salvar_onboarding: struct { req: u32, guild: Id, corpo: []const u8 },
+    /// Os sons do servidor (core/sons_servidor.zig). Enviar: a rede lê o arquivo, confere
+    /// tamanho e duração e manda como `data:` URI. `emoji` vazio com `emoji_id` 0: sem emoji.
+    sons: struct { req: u32, guild: Id },
+    criar_som: struct { req: u32, guild: Id, nome: []const u8, volume: f32, emoji: []const u8, arquivo: [:0]const u8 },
+    editar_som: struct { req: u32, guild: Id, som: Id, nome: []const u8, volume: f32, emoji: []const u8, emoji_id: Id = 0 },
+    apagar_som: struct { req: u32, guild: Id, som: Id },
 
     pub fn reqDe(c: Cmd) u32 {
         return switch (c) {
@@ -1045,6 +1088,21 @@ pub fn freeCmd(gpa: std.mem.Allocator, cmd: Cmd) void {
             if (x.nome) |t| gpa.free(t);
             if (x.avatar) |p| gpa.free(p);
         },
+        .criar_modelo => |x| {
+            gpa.free(x.nome);
+            gpa.free(x.descricao);
+        },
+        inline .contar_poda, .podar => |x| if (x.cargos.len > 0) gpa.free(x.cargos),
+        inline .salvar_tela, .salvar_triagem, .salvar_onboarding => |x| gpa.free(x.corpo),
+        .criar_som => |x| {
+            gpa.free(x.nome);
+            gpa.free(x.emoji);
+            gpa.free(x.arquivo);
+        },
+        .editar_som => |x| {
+            gpa.free(x.nome);
+            gpa.free(x.emoji);
+        },
         else => {},
     }
 }
@@ -1082,6 +1140,19 @@ pub const Event = union(enum) {
     regras: struct { req: u32, guild: Id, ok: bool, list: []automod.Regra = &.{} },
     webhooks: struct { req: u32, guild: Id, ok: bool, list: []Webhook = &.{} },
     integracoes: struct { req: u32, guild: Id, ok: bool, list: []Integracao = &.{} },
+    config: struct { req: u32, guild: Id, ok: bool, cfg: geral.Config = .{} },
+    widget: struct { req: u32, guild: Id, ok: bool, on: bool = false, canal: Id = 0 },
+    vanity: struct { req: u32, guild: Id, ok: bool, code: InviteCode = .{}, usos: u32 = 0 },
+    modelos: struct { req: u32, guild: Id, ok: bool, list: []geral.Modelo = &.{} },
+    /// Uma página da busca. `veio`: quantos o Discord mandou (para saber se há mais);
+    /// `indexando`: o Discord ainda monta o índice do servidor (HTTP 202).
+    membros: struct { req: u32, guild: Id, ok: bool, list: []membros.Membro = &.{}, veio: usize = 0, total: u32 = 0, indexando: bool = false, status: u16 = 0, code: u32 = 0 },
+    /// A conta (ou o resultado) de uma poda: quantos saem (ou saíram).
+    poda: struct { f: Feito, quantos: ?u32 = null },
+    tela: struct { req: u32, guild: Id, ok: bool, tela: ?*comunidade.Tela = null },
+    triagem: struct { req: u32, guild: Id, ok: bool, form: comunidade.Triagem = .{} },
+    onboarding: struct { req: u32, guild: Id, ok: bool, ob: ?*comunidade.Onboarding = null },
+    sons: struct { req: u32, guild: Id, ok: bool, list: []sons.Som = &.{} },
 };
 
 /// Libera as listas de uma resposta que ninguém quis.
@@ -1093,6 +1164,15 @@ pub fn freeEvent(gpa: std.mem.Allocator, e: Event) void {
         .regras => |x| automod.freeRegras(gpa, x.list),
         .webhooks => |x| freeWebhooks(gpa, x.list),
         .integracoes => |x| freeIntegracoes(gpa, x.list),
+        .modelos => |x| geral.freeModelos(gpa, x.list),
+        .membros => |x| membros.freeMembros(gpa, x.list),
+        .tela => |x| if (x.tela) |p| gpa.destroy(p),
+        .triagem => |x| x.form.deinit(gpa),
+        .onboarding => |x| if (x.ob) |p| {
+            p.deinit(gpa);
+            gpa.destroy(p);
+        },
+        .sons => |x| sons.freeSons(gpa, x.list),
         else => {},
     }
 }
@@ -1148,6 +1228,40 @@ pub fn pedido(gpa: std.mem.Allocator, cmd: Cmd) !?Pedido {
         .editar_webhook => |x| if (x.avatar != null and x.avatar.?.len > 0) null else .{ .metodo = "PATCH", .caminho = try P(gpa, "/webhooks/{d}", .{x.webhook}), .corpo = try corpoWebhook(gpa, x.nome, x.canal, if (x.avatar != null) "" else null) },
         .apagar_webhook => |x| .{ .metodo = "DELETE", .caminho = try P(gpa, "/webhooks/{d}", .{x.webhook}) },
         .tirar_integracao => |x| .{ .metodo = "DELETE", .caminho = try P(gpa, "/guilds/{d}/integrations/{d}", .{ x.guild, x.integration }) },
+        .salvar_config => |x| .{ .metodo = "PATCH", .caminho = try P(gpa, "/guilds/{d}", .{x.guild}), .corpo = try geral.corpoEdicao(gpa, x.e) },
+        .mfa => |x| blk: {
+            var b: [32]u8 = undefined;
+            break :blk .{ .metodo = "POST", .caminho = try P(gpa, "/guilds/{d}/mfa", .{x.guild}), .corpo = try gpa.dupe(u8, try geral.corpoMfa(&b, x.nivel)) };
+        },
+        .pausas => |x| blk: {
+            var b: [160]u8 = undefined;
+            break :blk .{ .metodo = "PUT", .caminho = try P(gpa, "/guilds/{d}/incident-actions", .{x.guild}), .corpo = try gpa.dupe(u8, try geral.corpoIncidentes(&b, x.convites_ate_s, x.dms_ate_s, x.agora_s)) };
+        },
+        .salvar_widget => |x| blk: {
+            var b: [96]u8 = undefined;
+            break :blk .{ .metodo = "PATCH", .caminho = try P(gpa, "/guilds/{d}/widget", .{x.guild}), .corpo = try gpa.dupe(u8, try geral.corpoWidget(&b, x.on, x.canal)) };
+        },
+        .salvar_vanity => |x| blk: {
+            var b: [64]u8 = undefined;
+            break :blk .{ .metodo = "PATCH", .caminho = try P(gpa, "/guilds/{d}/vanity-url", .{x.guild}), .corpo = try gpa.dupe(u8, try geral.corpoVanity(&b, x.code.slice())) };
+        },
+        .criar_modelo => |x| .{ .metodo = "POST", .caminho = try P(gpa, "/guilds/{d}/templates", .{x.guild}), .corpo = try geral.corpoModelo(gpa, x.nome, x.descricao) },
+        .sincronizar_modelo => |x| .{ .metodo = "PUT", .caminho = try P(gpa, "/guilds/{d}/templates/{s}", .{ x.guild, x.code.slice() }) },
+        .apagar_modelo => |x| .{ .metodo = "DELETE", .caminho = try P(gpa, "/guilds/{d}/templates/{s}", .{ x.guild, x.code.slice() }) },
+        .cargo_membro => |x| .{ .metodo = if (x.dar) "PUT" else "DELETE", .caminho = try P(gpa, "/guilds/{d}/members/{d}/roles/{d}", .{ x.guild, x.user, x.role }) },
+        .contar_poda => |x| blk: {
+            var b: [800]u8 = undefined;
+            break :blk .{ .metodo = "GET", .caminho = try gpa.dupe(u8, try geral.caminhoContaPoda(&b, x.guild, x.dias, x.cargos)) };
+        },
+        .podar => |x| .{ .metodo = "POST", .caminho = try P(gpa, "/guilds/{d}/prune", .{x.guild}), .corpo = try geral.corpoPoda(gpa, x.dias, x.cargos) },
+        .salvar_tela => |x| .{ .metodo = "PATCH", .caminho = try P(gpa, "/guilds/{d}/welcome-screen", .{x.guild}), .corpo = try gpa.dupe(u8, x.corpo) },
+        .salvar_triagem => |x| .{ .metodo = "PATCH", .caminho = try P(gpa, "/guilds/{d}/member-verification", .{x.guild}), .corpo = try gpa.dupe(u8, x.corpo) },
+        .salvar_onboarding => |x| .{ .metodo = "PUT", .caminho = try P(gpa, "/guilds/{d}/onboarding", .{x.guild}), .corpo = try gpa.dupe(u8, x.corpo) },
+        .editar_som => |x| .{ .metodo = "PATCH", .caminho = try P(gpa, "/guilds/{d}/soundboard-sounds/{d}", .{ x.guild, x.som }), .corpo = try sons.corpo(gpa, x.nome, x.volume, .{ .id = if (std.mem.trim(u8, x.emoji, " ").len > 0) 0 else x.emoji_id, .nome = x.emoji }, null) },
+        .apagar_som => |x| .{ .metodo = "DELETE", .caminho = try P(gpa, "/guilds/{d}/soundboard-sounds/{d}", .{ x.guild, x.som }) },
+        // Leem uma lista, ou a rede monta à parte (os recursos de agora, o arquivo do som).
+        .config, .widget, .vanity, .modelos, .membros, .tela, .triagem, .onboarding, .sons => null,
+        .recurso, .comunidade, .criar_som => null,
         .regras => null,
         .webhooks, .integracoes => null,
         .canal => null,
@@ -1182,6 +1296,10 @@ pub fn erro(status: u16, code: u32) struct { pt: []const u8, en: []const u8 } {
         10014 => .{ .pt = "Esse emoji não existe mais.", .en = "That emoji no longer exists." },
         10060 => .{ .pt = "Essa figurinha não existe mais.", .en = "That sticker no longer exists." },
         60003 => .{ .pt = "Este servidor pede autenticação em dois fatores para isso.", .en = "This server requires two-factor authentication for this." },
+        10007 => .{ .pt = "Essa pessoa não está mais no servidor.", .en = "That member is no longer in the server." },
+        10057 => .{ .pt = "Esse modelo não existe mais.", .en = "That template no longer exists." },
+        30031 => .{ .pt = "O servidor já tem um modelo.", .en = "The server already has a template." },
+        50074 => .{ .pt = "Esse canal é obrigatório num servidor da Comunidade.", .en = "That channel is required for Community servers." },
         else => switch (status) {
             0 => .{ .pt = "Sem conexão com o Discord.", .en = "No connection to Discord." },
             401 => .{ .pt = "O Discord não aceitou a sessão.", .en = "Discord rejected the session." },
@@ -1502,4 +1620,47 @@ test "servidor: o caminho e as frases do registro" {
     for (filtro_acoes) |tp| try testing.expect(acao(tp) != null);
     try testing.expectEqualStrings("{s} banned {s}", acao(22).?.en);
     try testing.expect(semAutor(143) and !semAutor(22));
+}
+
+test "servidor: pedidos de visão geral, segurança, membros, comunidade e sons" {
+    const a = testing.allocator;
+    var b: [256]u8 = undefined;
+    const P = struct {
+        fn linha(buf: []u8, p: Pedido) []const u8 {
+            return std.fmt.bufPrint(buf, "{s} {s} {s}", .{ p.metodo, p.caminho, p.corpo orelse "" }) catch "";
+        }
+    };
+    const casos = [_]struct { cmd: Cmd, linha: []const u8 }{
+        .{ .cmd = .{ .salvar_config = .{ .req = 1, .guild = 5, .e = .{ .afk_s = 60 } } }, .linha = "PATCH /guilds/5 {\"afk_timeout\":60}" },
+        .{ .cmd = .{ .mfa = .{ .req = 1, .guild = 5, .nivel = 1 } }, .linha = "POST /guilds/5/mfa {\"level\":1}" },
+        .{ .cmd = .{ .pausas = .{ .req = 1, .guild = 5, .convites_ate_s = 0, .dms_ate_s = 0, .agora_s = 100 } }, .linha = "PUT /guilds/5/incident-actions {\"invites_disabled_until\":null,\"dms_disabled_until\":null}" },
+        .{ .cmd = .{ .salvar_widget = .{ .req = 1, .guild = 5, .on = true, .canal = 9 } }, .linha = "PATCH /guilds/5/widget {\"enabled\":true,\"channel_id\":\"9\"}" },
+        .{ .cmd = .{ .salvar_vanity = .{ .req = 1, .guild = 5, .code = InviteCode.init("Larper") } }, .linha = "PATCH /guilds/5/vanity-url {\"code\":\"larper\"}" },
+        .{ .cmd = .{ .sincronizar_modelo = .{ .req = 1, .guild = 5, .code = InviteCode.init("abc") } }, .linha = "PUT /guilds/5/templates/abc " },
+        .{ .cmd = .{ .apagar_modelo = .{ .req = 1, .guild = 5, .code = InviteCode.init("abc") } }, .linha = "DELETE /guilds/5/templates/abc " },
+        .{ .cmd = .{ .cargo_membro = .{ .req = 1, .guild = 5, .user = 7, .role = 8, .dar = true } }, .linha = "PUT /guilds/5/members/7/roles/8 " },
+        .{ .cmd = .{ .cargo_membro = .{ .req = 1, .guild = 5, .user = 7, .role = 8, .dar = false } }, .linha = "DELETE /guilds/5/members/7/roles/8 " },
+        .{ .cmd = .{ .contar_poda = .{ .req = 1, .guild = 5, .dias = 7, .cargos = &.{8} } }, .linha = "GET /guilds/5/prune?days=7&include_roles=8 " },
+        .{ .cmd = .{ .podar = .{ .req = 1, .guild = 5, .dias = 30 } }, .linha = "POST /guilds/5/prune {\"days\":30,\"compute_prune_count\":true,\"include_roles\":[]}" },
+        .{ .cmd = .{ .salvar_tela = .{ .req = 1, .guild = 5, .corpo = "{}" } }, .linha = "PATCH /guilds/5/welcome-screen {}" },
+        .{ .cmd = .{ .salvar_triagem = .{ .req = 1, .guild = 5, .corpo = "{}" } }, .linha = "PATCH /guilds/5/member-verification {}" },
+        .{ .cmd = .{ .salvar_onboarding = .{ .req = 1, .guild = 5, .corpo = "{}" } }, .linha = "PUT /guilds/5/onboarding {}" },
+        .{ .cmd = .{ .editar_som = .{ .req = 1, .guild = 5, .som = 3, .nome = "oi", .volume = 1, .emoji = "", .emoji_id = 77 } }, .linha = "PATCH /guilds/5/soundboard-sounds/3 {\"name\":\"oi\",\"volume\":1.00,\"emoji_id\":\"77\",\"emoji_name\":null}" },
+        .{ .cmd = .{ .apagar_som = .{ .req = 1, .guild = 5, .som = 3 } }, .linha = "DELETE /guilds/5/soundboard-sounds/3 " },
+    };
+    for (casos) |cs| {
+        const p = (try pedido(a, cs.cmd)).?;
+        defer p.deinit(a);
+        try testing.expectEqualStrings(cs.linha, P.linha(&b, p));
+    }
+    // Um emoji comum digitado ganha do emoji do servidor que estava.
+    const e = (try pedido(a, .{ .editar_som = .{ .req = 1, .guild = 5, .som = 3, .nome = "oi", .volume = 0.5, .emoji = "📯", .emoji_id = 77 } })).?;
+    defer e.deinit(a);
+    try testing.expect(std.mem.indexOf(u8, e.corpo.?, "\"emoji_id\":null,\"emoji_name\":\"📯\"") != null);
+    // As leituras e os que leem algo antes (recursos de agora, o arquivo do som) saem da rede.
+    try testing.expect(try pedido(a, .{ .config = .{ .req = 1, .guild = 5 } }) == null);
+    try testing.expect(try pedido(a, .{ .recurso = .{ .req = 1, .guild = 5, .r = .comunidade, .on = true } }) == null);
+    try testing.expect(try pedido(a, .{ .membros = .{ .req = 1, .guild = 5, .busca = .{} } }) == null);
+    try testing.expect(try pedido(a, .{ .criar_som = .{ .req = 1, .guild = 5, .nome = "x", .volume = 1, .emoji = "", .arquivo = "a.mp3" } }) == null);
+    try testing.expect(std.mem.indexOf(u8, erro(400, 50074).en, "Community") != null);
 }

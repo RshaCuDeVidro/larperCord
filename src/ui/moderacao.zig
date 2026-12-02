@@ -158,6 +158,18 @@ fn abrirEm(st: *State, guild: Id, user: Id, dlg: Dialogo, tirar: bool) void {
     st.popup = .{ .moderacao = .{ .guild = guild, .user = user } };
 }
 
+/// Expulsar, banir ou castigar alguém de `guild` pela aba Membros das configurações do
+/// servidor (que não depende do servidor aberto na lista): o mesmo diálogo do menu.
+pub const Qual = enum { kick, ban, timeout };
+
+pub fn abrirPara(ctx: *d.Ctx, guild: Id, user: Id, qual: Qual) void {
+    abrir(ctx, guild, user, switch (qual) {
+        .kick => .kick,
+        .ban => .ban,
+        .timeout => .timeout,
+    });
+}
+
 /// O QA de temas abre o diálogo de expulsar direto (nem todo tema mostra a lista de membros).
 pub fn qaAbrirExpulsar(st: *State, guild: Id, user: Id) void {
     abrirEm(st, guild, user, .kick, false);
