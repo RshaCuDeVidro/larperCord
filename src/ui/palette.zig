@@ -296,7 +296,7 @@ fn rebuild(ctx: *d.Ctx) void {
         for (p.items.items) |it| {
             if (it.kind != .channel) continue;
             const cs = ctx.store.channel(it.id) orelse continue;
-            if (cs.info.kind != .text or !ctx.store.canSend(&cs.info)) continue;
+            if (!cs.info.hasChat() or !ctx.store.canSend(&cs.info)) continue;
             p.items.items[kept] = it;
             kept += 1;
         }

@@ -106,7 +106,7 @@ pub const AckQueue = struct {
 
 /// O que o READY manda sobre um canal.
 fn applyOne(store: *Store, f: *Filtros, gpa: std.mem.Allocator, cs: *store_mod.ChannelState, now_ms: i64) void {
-    if (cs.info.kind != .text) return;
+    if (!cs.info.hasChat()) return;
     var mentions: u16 = 0;
     var unread = false;
     if (store.read_index.get(cs.info.id)) |e| {

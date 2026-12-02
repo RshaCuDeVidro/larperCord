@@ -168,7 +168,7 @@ fn channels(ctx: *d.Ctx, key: []const u8, val: []const u8) void {
     var lb: [68]u8 = undefined;
     for (ctx.store.channelsOf(cs.info.guild)) |id| {
         const other = ctx.store.channel(id) orelse continue;
-        if (other.info.kind != .text) continue;
+        if (!other.info.hasChat()) continue;
         var fb: [64]u8 = undefined;
         const name = sq.foldInto(&fb, other.info.name);
         const score: u8 = if (needle.len == 0) 1 else if (std.mem.startsWith(u8, name, needle)) 3 else if (std.mem.indexOf(u8, name, needle) != null) 2 else 0;

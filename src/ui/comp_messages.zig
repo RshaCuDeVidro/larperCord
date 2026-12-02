@@ -997,6 +997,8 @@ fn topOfChannel(ctx: *d.Ctx, dl: *c.ImDrawList, g: Geo, cs: anytype, r: d.Rect, 
                 i18n.fmt(&buf, "Este é o começo da conversa com {s}.", "This is the beginning of your conversation with {s}.", .{cs.info.name})
             else if (cs.info.thread != null)
                 i18n.fmt(&buf, "Este é o começo da thread {s}", "This is the start of the thread {s}", .{cs.info.name})
+            else if (cs.info.kind == .voice)
+                i18n.fmt(&buf, "Este é o começo do chat de ♪{s}.", "This is the start of the chat of ♪{s}.", .{cs.info.name})
             else
                 i18n.fmt(&buf, "Este é o começo de #{s}.", "This is the start of #{s}.", .{cs.info.name});
             _ = d.textClipped(dl, fam.get(.semibold), 15, x, y + h / 2 - 10, ctx.col(.muted), t, r.w - g.content_x - 16);

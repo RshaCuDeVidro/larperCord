@@ -572,7 +572,7 @@ pub fn contains(id: Id) bool {
 }
 
 /// Procura no índice: quantas casaram, e as `limit` mais novas (ou mais antigas) em `out`.
-/// Só canais de texto que o app conhece (e o "em:"); "menciona:" vale para quem o app já
+/// Só conversas que o app conhece (canais de texto e o chat dos de voz; e o "em:"); "menciona:" vale para quem o app já
 /// carregou com esse nome.
 pub fn find(store: *const Store, q: *const sq.Query, raw: []const u8, oldest: bool, limit: usize, out: *std.ArrayList(bi.Hit)) usize {
     out.clearRetainingCapacity();
@@ -582,7 +582,7 @@ pub fn find(store: *const Store, q: *const sq.Query, raw: []const u8, oldest: bo
     ok.ensureTotalCapacity(alloc, ix.channels.items.len) catch return 0;
     for (ix.channels.items) |ch| {
         const cs = store.channel(ch);
-        ok.appendAssumeCapacity(if (cs) |x| x.info.kind == .text and (q.in_len == 0 or sq.containsFold(x.info.name, q.in())) else false);
+        ok.appendAssumeCapacity(if (cs) |x| x.info.hasChat() and (q.in_len == 0 or sq.containsFold(x.info.name, q.in())) else false);
     }
     var who: std.ArrayList(Id) = .empty;
     defer who.deinit(alloc);

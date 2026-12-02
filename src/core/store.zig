@@ -2329,6 +2329,14 @@ pub const Store = struct {
         for (ch.overwrites) |o| if (o.member and o.id == s.me) {
             p = (p & ~o.deny) | o.allow;
         };
+        return implicitVoice(ch.kind, p);
+    }
+
+    /// Num canal de voz ou de palco, sem "Conectar" o resto também não vale (as
+    /// permissões implícitas do Discord): o chat dele não abre, não lê nem manda.
+    /// Só o "Ver canal" fica, para o canal aparecer trancado na lista.
+    pub fn implicitVoice(kind: types.ChannelKind, p: u64) u64 {
+        if (kind == .voice and p & types.perm.connect == 0) return p & types.perm.view_channel;
         return p;
     }
 
@@ -2829,7 +2837,7 @@ pub const Store = struct {
         g.unread = false;
         for (s.channelsOf(guild_id)) |id| {
             const cs = s.channel(id) orelse continue;
-            if (cs.info.kind != .text or !cs.info.unread) continue;
+            if (!cs.info.hasChat() or !cs.info.unread) continue;
             if (s.muted) |set| if (set.contains(id)) continue;
             g.unread = true;
             return;
@@ -3600,6 +3608,45 @@ test "permissões da thread vêm do pai" {
     ow[0] = .{ .id = 5, .deny = types.perm.view_channel };
     cs.info.overwrites = ow;
     try std.testing.expect(!s.canAccess(th));
+}
+
+test "chat do canal de voz: abrir, ler e mandar seguem o Conectar, e a não lida acende o servidor" {
+    const c_alloc = std.heap.c_allocator;
+    var s = Store.init(std.testing.allocator);
+    defer s.deinit();
+    s.me = 1;
+    _ = try testStore(&s);
+    const g = try c_alloc.alloc(types.Guild, 1);
+    g[0] = .{ .id = 5, .name = try c_alloc.dupe(u8, "g"), .acronym = try c_alloc.dupe(u8, "G"), .owner = 9 };
+    try s.apply(.{ .ready = .{ .me = 1, .users = try c_alloc.alloc(types.User, 0), .guilds = g, .channels = try c_alloc.alloc(types.Channel, 0), .voice = try c_alloc.alloc([2]Id, 0) } }, 0);
+    const roles = try c_alloc.alloc(types.Role, 1);
+    const base = types.perm.view_channel | types.perm.send_messages | types.perm.read_history | types.perm.connect;
+    roles[0] = .{ .id = 5, .guild = 5, .name = try c_alloc.dupe(u8, "@everyone"), .permissions = base };
+    try s.apply(.{ .roles = .{ .guild = 5, .roles = roles } }, 0);
+    try s.apply(.{ .channel_upsert = .{ .id = 20, .guild = 5, .kind = .voice, .name = try c_alloc.dupe(u8, "voz"), .topic = try c_alloc.dupe(u8, "") } }, 0);
+    const vc = s.channel(20).?;
+    try std.testing.expect(vc.info.hasChat());
+    try std.testing.expect(s.canAccess(&vc.info));
+    try std.testing.expect(s.canSend(&vc.info));
+    // Sem "Conectar": o canal aparece (trancado), mas o chat não abre nem manda.
+    const ow = try c_alloc.alloc(types.Overwrite, 1);
+    ow[0] = .{ .id = 5, .deny = types.perm.connect };
+    vc.info.overwrites = ow;
+    try std.testing.expectEqual(types.perm.view_channel, s.channelPermissions(&vc.info));
+    try std.testing.expect(!s.canAccess(&vc.info));
+    try std.testing.expect(!s.canSend(&vc.info));
+    // Num canal de texto o Conectar não muda nada.
+    try std.testing.expectEqual(base & ~types.perm.connect, Store.implicitVoice(.text, base & ~types.perm.connect));
+    // Com Conectar de volta, só o "Enviar mensagens" negado: lê, mas não manda.
+    ow[0] = .{ .id = 5, .deny = types.perm.send_messages };
+    try std.testing.expect(s.canAccess(&vc.info));
+    try std.testing.expect(!s.canSend(&vc.info));
+    // A não lida do chat acende o servidor, como a de um canal de texto.
+    vc.info.unread = true;
+    s.refreshGuildUnread(5);
+    try std.testing.expect(s.guild(5).?.unread);
+    s.markRead(20);
+    try std.testing.expect(!s.guild(5).?.unread);
 }
 
 test "grupo: gente entra e sai (repetido não muda nada) e pedido aceito sai do pedido" {

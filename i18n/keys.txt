@@ -1534,6 +1534,7 @@ Open at the first unread
 Open channel in a new tab
 Open channels as a table of contents above the conversation.
 Open channels as tabs above the conversation.
+Open Chat
 Open conversation
 Open conversation in floating window
 Open discord.com/app in your browser and log in.
@@ -2229,6 +2230,7 @@ this is **really** good 😍
 This is taking longer than usual. Check your connection.
 This is the beginning of your conversation with {s}.
 This is the start of #{s}.
+This is the start of the chat of ♪{s}.
 This is the start of the thread {s}
 This item can only be answered in the official Discord app.
 This key only works while the larperCord window is focused. To use it while another window is focused, pick another one, like a letter, F13 to F24 or a side mouse button.

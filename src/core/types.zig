@@ -303,6 +303,12 @@ pub const Channel = struct {
     request: DmRequest = .none,
     /// Grupo: quem é o dono (só ele tira gente do grupo).
     owner: Id = 0,
+
+    /// Tem conversa: canal de texto, DM, grupo, thread e o chat de um canal de voz ou de
+    /// palco (que tem o mesmo ID do canal e abre sem entrar na call).
+    pub fn hasChat(ch: *const Channel) bool {
+        return ch.kind == .text or ch.kind == .voice;
+    }
 };
 
 /// Pedido de mensagem de quem não é amigo (`is_message_request`) ou o que o

@@ -5,6 +5,7 @@
 **Mensagens**
 - "Copiar texto" copia só o texto da própria mensagem, sem o do cartão que um link traz (#49). Uma mensagem sem texto próprio (só arquivos ou cartões) não mostra mais o item; selecionar o texto continua copiando o que foi selecionado.
 - "Marcar tudo como lido" (#52): botão direito no botão das mensagens diretas, no começo da barra de servidores, ou o botão da caixa de entrada, ou a paleta de comandos, e todos os servidores, threads, DMs e grupos ficam lidos de uma vez. Vai para o Discord em confirmações em lote de 100 canais cada, como o cliente oficial, em vez de um pedido por canal; pedidos de mensagem ficam como estão. O "Marcar tudo como lido" da caixa de entrada agora zera também o contador de menções do servidor inteiro.
+- O chat de texto dos canais de voz e de palco (#53): com o mouse em cima de um canal de voz aparece um balão no fim da linha, e o menu dele tem "Abrir chat"; os dois abrem o chat do canal como uma conversa normal, sem entrar na call. Histórico, envio, respostas, reações, não lidas e menções (o canal acende na lista, o servidor também, e aparece na caixa de entrada), abas, rascunho, busca e exportação funcionam como num canal de texto, e o chat fica marcado na lista de canais enquanto está aberto. Vale a regra de permissões do Discord: sem Conectar num canal de voz, todas as outras permissões lá também ficam negadas, então o chat não abre e nada é enviado; Enviar mensagens e Ver histórico funcionam como nos canais de texto.
 
 **Perfil e conta**
 

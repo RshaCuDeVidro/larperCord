@@ -12,6 +12,6 @@ pub fn open(ctx: *d.Ctx, url: []const u8) void {
         ctx.st.showToast(ctx.now_ms, false, "esse canal não está nesta conta: abrindo no navegador", "that channel isn't on this account: opening in the browser", .{});
         return att.openUrl(url);
     };
-    if (cs.info.kind != .text) return att.openUrl(url);
+    if (!cs.info.hasChat()) return att.openUrl(url);
     ctx.act(.{ .open_message = .{ .channel = l.channel, .id = l.message } });
 }

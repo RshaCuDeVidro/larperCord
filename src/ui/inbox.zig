@@ -152,7 +152,7 @@ pub fn openMessage(ctx: *d.Ctx, channel: Id, id: Id) void {
     popup.close(ctx);
     const cs = ctx.store.channel(channel) orelse
         return ctx.st.showToast(ctx.now_ms, true, "esse canal não está disponível nesta conta", "that channel isn't available on this account", .{});
-    if (cs.info.kind != .text) return;
+    if (!cs.info.hasChat()) return;
     ctx.act(.{ .open_message = .{ .channel = channel, .id = id } });
 }
 

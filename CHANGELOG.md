@@ -5,6 +5,7 @@
 **Messages**
 - "Copy Text" copies only the message's own text, without the text of the card a link brings (#49). A message with no text of its own (only files or cards) no longer shows it; selecting text still copies what was selected.
 - "Mark All as Read" (#52): right-click the Direct Messages button at the top of the server bar, or use the inbox's button or the command palette, and every server, thread, DM and group DM is marked as read in one go. It goes to Discord as bulk acknowledgements of 100 channels each, like the official client, instead of one request per channel; message requests stay as they are. The inbox's "Mark all as read" now clears the mention count of the whole server too.
+- The text chat of voice and stage channels (#53): hovering a voice channel shows a speech bubble at the end of its row, and its menu has "Open Chat"; either one opens the channel's chat as a normal conversation, without joining the call. History, sending, replies, reactions, unreads and mentions (the channel lights up in the list, the server too, and it shows in the inbox), tabs, drafts, search and export work as in a text channel, and the chat is marked in the channel list while it's open. Discord's permission rule applies: without Connect in a voice channel, every other permission there is denied too, so its chat doesn't open and nothing is sent; Send Messages and Read Message History work as in text channels.
 
 **Profile and account**
 

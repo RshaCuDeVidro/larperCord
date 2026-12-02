@@ -1598,7 +1598,8 @@ pub const App = struct {
 
     pub fn openChannel(app: *App, id: types.Id, new_tab: bool) void {
         const cs = app.store.channel(id) orelse return;
-        if (cs.info.kind != .text and cs.info.kind != .forum) return;
+        // O chat de um canal de voz abre como uma conversa, sem entrar na call.
+        if (!cs.info.hasChat() and cs.info.kind != .forum) return;
         app.st.guild = cs.info.guild;
         app.st.friends = false;
         // Um canal de texto aberto sai da tela da call.
@@ -1791,7 +1792,7 @@ pub const App = struct {
             while (ti <= threads.len) : (ti += 1) {
                 const ch = if (ti == 0) parent_ch else threads[ti - 1];
                 const cs = app.store.channel(ch) orelse continue;
-                if (cs.info.kind == .text and cs.info.last_message != 0 and (cs.info.unread or st.filtros.count(ch) > 0)) bulk.append(ca, .{ ch, cs.info.last_message }) catch {};
+                if (cs.info.hasChat() and cs.info.last_message != 0 and (cs.info.unread or st.filtros.count(ch) > 0)) bulk.append(ca, .{ ch, cs.info.last_message }) catch {};
                 cs.divider_after = 0;
                 app.store.markRead(ch);
                 st.filtros.clear(&app.store, ch);
