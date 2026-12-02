@@ -354,6 +354,12 @@ pub const Cache = struct {
         return cache.lookup(url, max_w, max_h, true, true);
     }
 
+    /// Como `getClip`; `play` = false fica no primeiro quadro, sem decodificar os outros
+    /// (o app sem foco, "Reduzir movimento").
+    pub fn getClipEx(cache: *Cache, url: []const u8, max_w: f32, max_h: f32, play: bool) Lookup {
+        return cache.lookup(url, max_w, max_h, play, true);
+    }
+
     /// Esquece `url` em todos os tamanhos (o arquivo do clipe mudou ou saiu). O que ainda
     /// está carregando chega e sai na próxima vez que ninguém pedir.
     pub fn forget(cache: *Cache, url: []const u8) void {

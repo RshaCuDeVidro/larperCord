@@ -26,6 +26,7 @@ test {
     _ = @import("core/pastas.zig");
     _ = @import("core/gif_clipe.zig");
     _ = @import("core/gif_quadros.zig");
+    _ = @import("core/gif_mosaico.zig");
     _ = @import("core/entrada.zig");
     _ = @import("platform/debug_log.zig");
     _ = @import("platform/spotify.zig");

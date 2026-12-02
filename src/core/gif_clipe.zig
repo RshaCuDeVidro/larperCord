@@ -200,6 +200,10 @@ pub const Entry = struct {
     used: i64 = 0,
     /// Saiu pelo teto: não volta sozinho, só quando o seletor mostrar o GIF de novo.
     evicted: bool = false,
+    /// Tamanho original do GIF (0 = não veio): a altura dele no mosaico do seletor antes
+    /// de a lista da conta chegar.
+    width: u16 = 0,
+    height: u16 = 0,
 
     pub fn hasClip(e: *const Entry) bool {
         return e.file.len > 0;
@@ -240,8 +244,8 @@ pub const Index = struct {
         return s.len > 0 and s.len <= 4096 and std.mem.indexOfAny(u8, s, "\t\r\n") == null;
     }
 
-    /// A lista da conta chegou (`favs`: cada um com `url` e `src`, do mais novo para o mais
-    /// velho). Quem não está mais nela sai, e o arquivo do clipe vai em `gone` para apagar;
+    /// A lista da conta chegou (`favs`: cada um com `url` e `src`, e `width` e `height`
+    /// se tiver, do mais novo para o mais velho). Quem não está mais nela sai, e o arquivo do clipe vai em `gone` para apagar;
     /// quem chegou entra sem clipe; a ordem passa a ser a da conta.
     pub fn sync(ix: *Index, gpa: std.mem.Allocator, favs: anytype, gone: *std.ArrayList(File)) !void {
         // Primeiro tudo o que pode faltar memória (a lista fica como estava se faltar);
@@ -252,6 +256,8 @@ pub const Index = struct {
             url: []u8 = &.{},
             /// Mídia nova (nossa) de uma entrada que já existia; vazio = a mesma.
             src: []u8 = &.{},
+            width: u16 = 0,
+            height: u16 = 0,
         };
         var plan: std.ArrayList(Plan) = .empty;
         defer plan.deinit(gpa);
@@ -271,11 +277,13 @@ pub const Index = struct {
                 if (std.mem.eql(u8, u, f.url)) dup = true;
             }
             if (dup) continue;
+            const fw: u16 = if (@hasField(@TypeOf(f), "width")) f.width else 0;
+            const fh: u16 = if (@hasField(@TypeOf(f), "height")) f.height else 0;
             if (ix.find(f.url)) |i| {
                 taken[i] = true;
                 // A mídia mudou (outro aparelho guardou outra versão): o clipe era da antiga.
                 const src: []u8 = if (std.mem.eql(u8, ix.items.items[i].src, f.src)) &.{} else try gpa.dupe(u8, f.src);
-                plan.appendAssumeCapacity(.{ .from = i, .src = src });
+                plan.appendAssumeCapacity(.{ .from = i, .src = src, .width = fw, .height = fh });
                 continue;
             }
             const url = try gpa.dupe(u8, f.url);
@@ -283,17 +291,22 @@ pub const Index = struct {
                 gpa.free(url);
                 return err;
             };
-            plan.appendAssumeCapacity(.{ .from = null, .url = url, .src = src });
+            plan.appendAssumeCapacity(.{ .from = null, .url = url, .src = src, .width = fw, .height = fh });
         }
         var next: std.ArrayList(Entry) = .empty;
         try next.ensureTotalCapacity(gpa, plan.items.len);
         // Daqui em diante nada falha (o que não couber em `gone` sai na faxina da pasta).
         for (plan.items) |p| {
             const i = p.from orelse {
-                next.appendAssumeCapacity(.{ .url = p.url, .src = p.src });
+                next.appendAssumeCapacity(.{ .url = p.url, .src = p.src, .width = p.width, .height = p.height });
                 continue;
             };
             var e = ix.items.items[i];
+            // Sem tamanho na lista da conta, fica o que a pasta já sabia.
+            if (p.width > 0 and p.height > 0) {
+                e.width = p.width;
+                e.height = p.height;
+            }
             if (p.src.len > 0) {
                 gpa.free(e.src);
                 e.src = p.src;
@@ -382,23 +395,27 @@ pub const Index = struct {
         return best;
     }
 
-    const header = "larpercord gif-clips 1\n";
+    const header = "larpercord gif-clips 2\n";
+    /// O de antes (sem o tamanho de cada GIF): ainda lido.
+    const header_v1 = "larpercord gif-clips 1\n";
 
     /// Uma linha por favorito, na ordem: arquivo (ou -), tamanho, quando foi usado, se saiu
-    /// pelo teto, o link e a mídia, separados por tab.
+    /// pelo teto, a largura e a altura do GIF, o link e a mídia, separados por tab.
     pub fn write(ix: *const Index, gpa: std.mem.Allocator, out: *std.ArrayList(u8)) !void {
         try out.appendSlice(gpa, header);
         for (ix.items.items) |*e| {
             const name = if (e.hasClip()) e.file.slice() else "-";
-            try out.print(gpa, "{s}\t{d}\t{d}\t{d}\t{s}\t{s}\n", .{ name, if (e.hasClip()) e.size else 0, e.used, @intFromBool(e.evicted), e.url, e.src });
+            try out.print(gpa, "{s}\t{d}\t{d}\t{d}\t{d}\t{d}\t{s}\t{s}\n", .{ name, if (e.hasClip()) e.size else 0, e.used, @intFromBool(e.evicted), e.width, e.height, e.url, e.src });
         }
     }
 
-    /// O arquivo gravado por `write`. Linha estragada fica de fora; cabeçalho errado, nada.
+    /// O arquivo gravado por `write` (ou o da versão 1). Linha estragada fica de fora;
+    /// cabeçalho errado, nada.
     pub fn read(gpa: std.mem.Allocator, data: []const u8) !Index {
         var ix: Index = .{};
         errdefer ix.deinit(gpa);
-        if (!std.mem.startsWith(u8, data, header)) return ix;
+        const v1 = std.mem.startsWith(u8, data, header_v1);
+        if (!v1 and !std.mem.startsWith(u8, data, header)) return ix;
         var lines = std.mem.splitScalar(u8, data[header.len..], '\n');
         while (lines.next()) |line| {
             if (ix.items.items.len >= max_entries) break;
@@ -407,6 +424,8 @@ pub const Index = struct {
             const size = std.fmt.parseInt(u64, f.next() orelse continue, 10) catch continue;
             const used = std.fmt.parseInt(i64, f.next() orelse continue, 10) catch continue;
             const ev = f.next() orelse continue;
+            const width: u16 = if (v1) 0 else std.fmt.parseInt(u16, f.next() orelse continue, 10) catch continue;
+            const height: u16 = if (v1) 0 else std.fmt.parseInt(u16, f.next() orelse continue, 10) catch continue;
             const url = f.next() orelse continue;
             const src = f.next() orelse continue;
             if (f.next() != null or !storable(url) or !storable(src)) continue;
@@ -418,7 +437,7 @@ pub const Index = struct {
                 gpa.free(u);
                 return err;
             };
-            ix.items.append(gpa, .{ .url = u, .src = s, .file = file, .size = if (file.len > 0) size else 0, .used = used, .evicted = ev[0] == '1' }) catch |err| {
+            ix.items.append(gpa, .{ .url = u, .src = s, .file = file, .size = if (file.len > 0) size else 0, .used = used, .evicted = ev[0] == '1', .width = width, .height = height }) catch |err| {
                 gpa.free(u);
                 gpa.free(s);
                 return err;
@@ -592,6 +611,7 @@ test "nome do arquivo: hash do link, e só nomes que o app faz são lidos" {
 }
 
 const T = struct { url: []const u8, src: []const u8 };
+const S = struct { url: []const u8, src: []const u8, width: u16 = 0, height: u16 = 0 };
 
 test "conta da pasta: teto pelo menos usado, sem tirar o que acabou de entrar" {
     const gpa = std.testing.allocator;
@@ -663,13 +683,27 @@ test "lista da conta: quem saiu dos favoritos leva o clipe junto; mídia trocada
     try std.testing.expectEqual(0, ix.total);
 }
 
+test "lista da conta traz o tamanho de cada GIF; sem tamanho, fica o que a pasta sabia" {
+    const gpa = std.testing.allocator;
+    var ix: Index = .{};
+    defer ix.deinit(gpa);
+    var gone: std.ArrayList(File) = .empty;
+    defer gone.deinit(gpa);
+    try ix.sync(gpa, &[_]S{ .{ .url = "a", .src = "sa", .width = 480, .height = 270 }, .{ .url = "b", .src = "sb" } }, &gone);
+    try std.testing.expectEqual(480, ix.items.items[0].width);
+    try std.testing.expectEqual(0, ix.items.items[1].height);
+    try ix.sync(gpa, &[_]S{ .{ .url = "a", .src = "sa" }, .{ .url = "b", .src = "sb", .width = 300, .height = 400 } }, &gone);
+    try std.testing.expectEqual(270, ix.items.items[0].height);
+    try std.testing.expectEqual(400, ix.items.items[1].height);
+}
+
 test "arquivo da lista: ida e volta, e linha estragada fica de fora" {
     const gpa = std.testing.allocator;
     var ix: Index = .{};
     defer ix.deinit(gpa);
     var gone: std.ArrayList(File) = .empty;
     defer gone.deinit(gpa);
-    try ix.sync(gpa, &[_]T{ .{ .url = "https://tenor.com/view/a", .src = "https://media.tenor.com/aAAAAx/a.webp" }, .{ .url = "https://tenor.com/view/b", .src = "demo:gif" } }, &gone);
+    try ix.sync(gpa, &[_]S{ .{ .url = "https://tenor.com/view/a", .src = "https://media.tenor.com/aAAAAx/a.webp", .width = 498, .height = 280 }, .{ .url = "https://tenor.com/view/b", .src = "demo:gif" } }, &gone);
     _ = try ix.setClip(gpa, "https://tenor.com/view/a", "https://media.tenor.com/aAAAAx/a.webp", File.of("https://tenor.com/view/a", ".webp"), 41234, 1700000000123);
     ix.items.items[1].evicted = true;
     var out: std.ArrayList(u8) = .empty;
@@ -683,8 +717,13 @@ test "arquivo da lista: ida e volta, e linha estragada fica de fora" {
     try std.testing.expectEqual(1700000000123, back.items.items[0].used);
     try std.testing.expect(back.items.items[1].evicted and !back.items.items[1].hasClip());
     try std.testing.expectEqualStrings("demo:gif", back.items.items[1].src);
-    // Linhas estragadas: nome que o app não faz, número torto, campos a mais ou a menos.
-    const bad = Index.header ++
+    // O tamanho de cada GIF vai e volta (sem tamanho, zero).
+    try std.testing.expectEqual(498, back.items.items[0].width);
+    try std.testing.expectEqual(280, back.items.items[0].height);
+    try std.testing.expectEqual(0, back.items.items[1].width);
+    // Linhas estragadas: nome que o app não faz, número torto, campos a mais ou a menos
+    // (no arquivo da versão 1, sem o tamanho, que continua sendo lido).
+    const bad = Index.header_v1 ++
         "../x.webp\t1\t1\t0\tu1\ts\n" ++
         "0123456789abcdef.webp\tx\t1\t0\tu2\ts\n" ++
         "0123456789abcdef.webp\t1\t1\t0\tu3\n" ++
@@ -696,6 +735,13 @@ test "arquivo da lista: ida e volta, e linha estragada fica de fora" {
     try std.testing.expectEqual(1, b2.items.items.len);
     try std.testing.expectEqualStrings("u6", b2.items.items[0].url);
     try std.testing.expectEqual(7, b2.total);
+    try std.testing.expectEqual(0, b2.items.items[0].width);
+    // Versão 2: o tamanho torto ou faltando também tira a linha.
+    var b4 = try Index.read(gpa, Index.header ++ "-\t0\t0\t0\tx\t1\tu1\ts\n" ++ "-\t0\t0\t0\t1\tu2\ts\n" ++ "-\t0\t0\t0\t320\t240\tu3\ts\n");
+    defer b4.deinit(gpa);
+    try std.testing.expectEqual(1, b4.items.items.len);
+    try std.testing.expectEqualStrings("u3", b4.items.items[0].url);
+    try std.testing.expectEqual(240, b4.items.items[0].height);
     // Cabeçalho de outro formato: nada.
     var b3 = try Index.read(gpa, "outra coisa\n-\t0\t0\t0\tu\ts\n");
     defer b3.deinit(gpa);

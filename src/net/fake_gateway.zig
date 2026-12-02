@@ -230,6 +230,9 @@ const gif_favorites = @import("../core/gif_favorites.zig");
 const captcha_body = "{\"captcha_key\":[\"captcha-required\"],\"captcha_sitekey\":\"00000000-0000-0000-0000-000000000000\",\"captcha_service\":\"hcaptcha\"}";
 
 const demo_gifs = [_][]const u8{ "dancing cat", "thumbs up", "good morning", "laughing", "confused", "applause", "typing fast", "shrug" };
+/// O tamanho de cada um, de formatos diferentes como os de verdade: o mosaico do seletor
+/// mostra a altura de cada GIF pela proporção dele.
+const demo_sizes = [_][2]u16{ .{ 480, 270 }, .{ 300, 300 }, .{ 360, 480 }, .{ 480, 360 }, .{ 498, 280 }, .{ 320, 400 }, .{ 480, 200 }, .{ 400, 400 } };
 
 fn demoGifItem(name: []const u8, i: usize) !types.Gif {
     var slug_buf: [32]u8 = undefined;
@@ -240,8 +243,8 @@ fn demoGifItem(name: []const u8, i: usize) !types.Gif {
         .src = try alloc.dupe(u8, "demo:gif"),
         .preview = try std.fmt.allocPrint(alloc, "demo:{d}", .{i % 3 + 1}),
         .title = try alloc.dupe(u8, name),
-        .width = 480,
-        .height = 270,
+        .width = demo_sizes[i % demo_sizes.len][0],
+        .height = demo_sizes[i % demo_sizes.len][1],
     };
 }
 
@@ -395,7 +398,7 @@ pub const Gateway = struct {
             i -= 1;
             const it = try demoGifItem(demo_gifs[i], i);
             defer freeGif(it);
-            const out = (try gif_favorites.edit(alloc, g.frecency.items, .{ .add = .{ .url = it.url, .src = it.src, .width = 480, .height = 270 } })) orelse continue;
+            const out = (try gif_favorites.edit(alloc, g.frecency.items, .{ .add = .{ .url = it.url, .src = it.src, .width = it.width, .height = it.height } })) orelse continue;
             defer alloc.free(out);
             g.frecency.clearRetainingCapacity();
             try g.frecency.appendSlice(alloc, out);

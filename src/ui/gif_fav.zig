@@ -14,6 +14,9 @@ const images = @import("images.zig");
 
 const size: f32 = 28;
 const inset: f32 = 6;
+/// A estrela menor, para o GIF pequeno do seletor com o zoom afastado.
+const small: f32 = 20;
+const small_inset: f32 = 3;
 
 pub const Target = gf.Target;
 
@@ -30,11 +33,12 @@ pub fn targetOf(buf: *Buf, content: []const u8, a: *const types.Attachment) ?Tar
     return gf.target(&buf.url, content, a, tenor_video);
 }
 
-/// O canto de cima, à direita, do GIF em `r`. GIF pequeno não ganha estrela: ela
-/// cobriria o meio, onde o clique abre o GIF.
+/// O canto de cima, à direita, do GIF em `r` (menor num GIF pequeno). GIF pequeno demais
+/// não ganha estrela: ela cobriria o meio, onde o clique abre o GIF.
 pub fn rect(r: d.Rect) ?d.Rect {
-    if (r.w < size * 3 or r.h < size * 2) return null;
-    return .{ .x = r.right() - size - inset, .y = r.y + inset, .w = size, .h = size };
+    if (r.w >= size * 3 and r.h >= size * 2) return .{ .x = r.right() - size - inset, .y = r.y + inset, .w = size, .h = size };
+    if (r.w >= small * 2.5 and r.h >= small * 1.6) return .{ .x = r.right() - small - small_inset, .y = r.y + small_inset, .w = small, .h = small };
+    return null;
 }
 
 /// O mouse está no GIF e nada cobre a janela dele: a estrela aparece. A área clicável
@@ -46,11 +50,11 @@ pub fn shows(ctx: *d.Ctx, r: d.Rect) bool {
 }
 
 pub fn draw(ctx: *d.Ctx, dl: *c.ImDrawList, br: d.Rect, hb: d.Hit, on: bool) void {
-    const radius = @min(@max(ctx.th.radius, 4), size / 2);
+    const radius = @min(@max(ctx.th.radius, 4), br.w / 2);
     d.rect(dl, br, ctx.col(.overlay).alpha(if (hb.hovered) 1 else 0.88), radius);
     d.border(dl, br, ctx.col(.border), radius, 1);
     const col = if (on or hb.hovered) ctx.col(.accent) else ctx.col(.text);
-    icons.star(dl, br.x + size / 2, br.y + size / 2 + 0.5, 8.5, col.u(), on);
+    icons.star(dl, br.x + br.w / 2, br.y + br.h / 2 + 0.5, 8.5 * br.w / size, col.u(), on);
     d.tip(ctx, br, if (on) i18n.tr("Tirar dos favoritos", "Remove from Favorites") else i18n.tr("Adicionar aos favoritos", "Add to Favorites"), hb.hovered);
 }
 

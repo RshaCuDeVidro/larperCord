@@ -5,6 +5,12 @@
 //!
 //! Na aba Favoritos, cada GIF que já tem clipe no disco (ui/gif_clips.zig) toca dele, todos
 //! ao mesmo tempo e sem ir à rede; a lista guardada aparece antes de a da conta chegar.
+//!
+//! Em alta, a busca e os favoritos ficam num mosaico (core/gif_mosaico.zig): colunas da
+//! mesma largura e a altura de cada GIF pela proporção dele, como no app oficial. O mosaico
+//! é montado só quando a lista, a largura ou o zoom mudam, e só os GIFs na tela são
+//! desenhados (e baixados): centenas de favoritos custam o mesmo que poucos. Os GIFs animam
+//! com o app em foco (os da tela; com "Reduzir movimento", só o que está sob o mouse).
 const std = @import("std");
 const c = @import("c");
 const d = @import("draw.zig");
@@ -17,10 +23,15 @@ const gif_clips = @import("gif_clips.zig");
 const media_url = @import("../net/media_url.zig");
 const types = @import("../core/types.zig");
 const store_mod = @import("../core/store.zig");
+const mosaico = @import("../core/gif_mosaico.zig");
 
 const pad: f32 = 10;
 const gap: f32 = 6;
-const cell_h: f32 = 112;
+/// Largura da vista pequena (o zoom guarda quantas colunas cabem nela).
+const small_w: f32 = 420;
+/// Ids das áreas clicáveis dos GIFs e das estrelas, dentro da região com rolagem.
+const cell_id: usize = 0x6A1F_0000;
+const star_id: usize = 0x6A1F_8000;
 /// Espera a pessoa parar de digitar antes de ir ao Discord.
 const type_wait_ms: i64 = 350;
 
@@ -33,6 +44,61 @@ var search_due: i64 = 0;
 var listed: [96]u8 = @splat(0);
 /// A aba de figurinhas acabou de aparecer (volta a rolagem ao topo).
 var sticker_was_open = false;
+
+/// O mosaico desenhado agora e o que ele levou em conta (a lista, a largura, as colunas):
+/// muda essa assinatura, monta de novo.
+var lay: mosaico.Layout = .{};
+var lay_sig: u64 = 0;
+/// A lista do último quadro (cada GIF: os endereços e o tamanho).
+var items_sig: u64 = 0;
+/// Algum GIF da lista vem de fora sem clipe (o aviso das prévias), conferido só quando a
+/// lista ou os clipes mudam.
+var outside: bool = false;
+var outside_sig: u64 = 0;
+
+/// Uma conta rápida da lista: muda quando um GIF entra, sai, muda de lugar, de endereço ou
+/// de tamanho (sem ler os textos, só onde estão).
+fn itemsSig(items: []const types.Gif) u64 {
+    var h = std.hash.Wyhash.init(items.len);
+    for (items) |g| {
+        const k = [_]usize{ @intFromPtr(g.url.ptr), g.url.len, @intFromPtr(g.src.ptr), g.src.len, @intFromPtr(g.preview.ptr), (@as(usize, g.width) << 16) | g.height };
+        h.update(std.mem.asBytes(&k));
+    }
+    return h.final();
+}
+
+/// Monta o mosaico de `items` se algo mudou desde o último.
+fn layout(ctx: *d.Ctx, items: []const types.Gif, cols: u8, width: f32) void {
+    items_sig = itemsSig(items);
+    var h = std.hash.Wyhash.init(cols);
+    h.update(std.mem.asBytes(&width));
+    h.update(std.mem.asBytes(&items_sig));
+    const sig = h.final();
+    if (sig == lay_sig and lay.tiles.items.len == items.len) return;
+    lay.build(ctx.st.gpa, items, cols, width, gap) catch {
+        lay.tiles.clearRetainingCapacity();
+        lay_sig = 0;
+        return;
+    };
+    lay_sig = sig;
+}
+
+/// Sem a permissão das prévias, algum GIF da lista viria do site de fora (o favorito com
+/// clipe não precisa dele). Só confere de novo quando a lista ou os clipes mudam.
+fn needsPreviews(items: []const types.Gif, favorites: bool) bool {
+    const sig = items_sig ^ (@as(u64, gif_clips.changes) << 32) ^ @intFromBool(favorites);
+    if (sig == outside_sig) return outside;
+    outside_sig = sig;
+    outside = false;
+    for (items) |g| {
+        if (favorites and gif_clips.has(g.url)) continue;
+        if (external(if (g.preview.len > 0) g.preview else g.src)) {
+            outside = true;
+            break;
+        }
+    }
+    return outside;
+}
 
 fn stickerAppearing() bool {
     defer sticker_was_open = tab == 2;
@@ -64,8 +130,8 @@ fn nameOf(g: types.Gif) []const u8 {
 fn drawCell(ctx: *d.Ctx, dl: *c.ImDrawList, g: types.Gif, i: usize, r: d.Rect, favorites: bool) bool {
     // A estrela (com o mouse em cima) vem antes: a de cima ganha o clique.
     const star_r: ?d.Rect = if (gif_fav.shows(ctx, r)) gif_fav.rect(r) else null;
-    const star_hb: ?d.Hit = if (star_r) |sr| d.hit(ctx, 9500 + i, sr) else null;
-    const hb = d.hit(ctx, 9000 + i, r);
+    const star_hb: ?d.Hit = if (star_r) |sr| d.hit(ctx, star_id + i, sr) else null;
+    const hb = d.hit(ctx, cell_id + i, r);
     const hovered = hb.hovered or (if (star_hb) |sh| sh.hovered else false);
     qa.mark(r, "gif:{d}", .{i});
     d.rect(dl, r, ctx.col(.elevated), 6);
@@ -77,12 +143,15 @@ fn drawCell(ctx: *d.Ctx, dl: *c.ImDrawList, g: types.Gif, i: usize, r: d.Rect, f
     var sb: [2100]u8 = undefined;
     const still = if (g.preview.len > 0) g.preview else if (video) (media_url.videoStill(&sb, g.src) orelse g.src) else g.src;
     var drawn = false;
+    // Anima com o app em foco; com "Reduzir movimento", só o que está sob o mouse.
+    const focused = ctx.st.window_focused;
+    const play = focused and (hovered or !ctx.st.settings.reduce_motion);
     // Favorito com clipe: toca dele, do disco, sem o mouse em cima e sem baixar nada. Sendo
     // feito: espera (o GIF da rede seria baixado duas vezes).
     var cb: [700]u8 = undefined;
     const clip: gif_clips.Tile = if (favorites) gif_clips.tile(&cb, ctx.images, g.url, g.src, ctx.now_ms) else .none;
     switch (clip) {
-        .clip => |file| switch (ctx.images.getClip(file, r.w * scale, r.h * scale)) {
+        .clip => |file| switch (ctx.images.getClipEx(file, r.w * scale, r.h * scale, play)) {
             .ready => |t| {
                 @import("embeds.zig").imageCover(dl, t, r, 1, 6, 0);
                 drawn = true;
@@ -94,14 +163,14 @@ fn drawCell(ctx: *d.Ctx, dl: *c.ImDrawList, g: types.Gif, i: usize, r: d.Rect, f
         .making => {},
         .none => {
             // Parado economiza memória: só anima o que está sob o mouse.
-            if (hovered and !video and (allowed or !external(g.src))) switch (ctx.images.get(g.src, r.w * scale, r.h * scale)) {
+            if (hovered and focused and !video and (allowed or !external(g.src))) switch (ctx.images.get(g.src, r.w * scale, r.h * scale)) {
                 .ready => |t| {
                     @import("embeds.zig").imageCover(dl, t, r, 1, 6, 0);
                     drawn = true;
                 },
                 else => {},
             };
-            if (!drawn and !media_url.isVideo(still) and (allowed or !external(still))) switch (if (g.preview.len > 0) ctx.images.get(still, r.w * scale, r.h * scale) else ctx.images.getStill(still, r.w * scale, r.h * scale)) {
+            if (!drawn and !media_url.isVideo(still) and (allowed or !external(still))) switch (ctx.images.getEx(still, r.w * scale, r.h * scale, g.preview.len > 0 and play)) {
                 .ready => |t| {
                     @import("embeds.zig").imageCover(dl, t, r, 1, 6, 0);
                     drawn = true;
@@ -137,6 +206,13 @@ fn favoritesList(ctx: *d.Ctx) store_mod.GifList {
     const saved = gif_clips.cachedList();
     if (saved.len == 0) return l;
     return .{ .req = l.req, .state = .ready, .items = saved };
+}
+
+/// Colunas do mosaico numa largura `avail`.
+fn columns(ctx: *d.Ctx, avail: f32) u8 {
+    _ = ctx;
+    _ = avail;
+    return mosaico.min_cols;
 }
 
 fn send(ctx: *d.Ctx, g: types.Gif) void {
@@ -235,17 +311,13 @@ pub fn draw(ctx: *d.Ctx, x: f32, y: f32) void {
     const favorites = tab == 1 and !searching;
     const list: store_mod.GifList = if (favorites) favoritesList(ctx) else ctx.store.gif_results;
 
+    // O mosaico, montado só quando a lista, a largura ou as colunas mudam.
+    const avail = r.w - pad * 2;
+    layout(ctx, list.items, columns(ctx, avail), avail);
+
     // Sem a permissão, não fala com o site de fora: explica e deixa ligar aqui mesmo (o
     // favorito com clipe não precisa do site).
-    var needs_ok = false;
-    if (!ctx.st.settings.gif_hosts) for (list.items) |g| {
-        if (favorites and gif_clips.has(g.url)) continue;
-        if (external(if (g.preview.len > 0) g.preview else g.src)) {
-            needs_ok = true;
-            break;
-        }
-    };
-    if (needs_ok) {
+    if (!ctx.st.settings.gif_hosts and needsPreviews(list.items, favorites)) {
         const br: d.Rect = .{ .x = r.x + pad, .y = ty, .w = r.w - pad * 2, .h = 56 };
         d.rect(dl, br, ctx.col(.elevated), 6);
         const small = ctx.ui.get(.regular);
@@ -262,9 +334,6 @@ pub fn draw(ctx: *d.Ctx, x: f32, y: f32) void {
     }
 
     const body: d.Rect = .{ .x = r.x + pad, .y = ty, .w = r.w - pad - 2, .h = r.bottom() - pad - ty };
-    const col_w = (r.w - pad * 2 - gap) / 2;
-    const rows = (list.items.len + 1) / 2;
-    const total = @as(f32, @floatFromInt(rows)) * (cell_h + gap);
 
     if (pending_scroll) |p| {
         c.ImGui_SetNextWindowScroll(d.v(-1, p));
@@ -272,17 +341,18 @@ pub fn draw(ctx: *d.Ctx, x: f32, y: f32) void {
     }
     const gdl = d.beginRegion(ctx, "##gif-grid", body, 0);
     popup.track(gdl);
-    c.ImGui_Dummy(d.v(body.w - 14, @max(total, 1)));
+    c.ImGui_Dummy(d.v(body.w - 14, @max(lay.height, 1)));
     const scroll = c.ImGui_GetScrollY();
     var chosen: ?types.Gif = null;
-    if (list.state != .loading) for (list.items, 0..) |g, i| {
-        const row: f32 = @floatFromInt(i / 2);
-        const col: f32 = @floatFromInt(i % 2);
-        const cell: d.Rect = .{ .x = body.x + col * (col_w + gap), .y = body.y - scroll + row * (cell_h + gap), .w = col_w, .h = cell_h };
-        // Fora da tela não baixa nada.
-        if (cell.bottom() < body.y or cell.y > body.bottom()) continue;
-        if (drawCell(ctx, gdl, g, i, cell, favorites)) chosen = g;
-    };
+    // Só os GIFs na faixa da rolagem: fora da tela nada é desenhado nem baixado.
+    if (list.state != .loading and lay.tiles.items.len == list.items.len) {
+        const vis = lay.visible(scroll, scroll + body.h);
+        for (lay.tiles.items[vis.start..vis.end], list.items[vis.start..vis.end], vis.start..) |t, g, i| {
+            const cell: d.Rect = .{ .x = body.x + t.x, .y = body.y - scroll + t.y, .w = t.w, .h = t.h };
+            if (cell.bottom() < body.y or cell.y > body.bottom()) continue;
+            if (drawCell(ctx, gdl, g, i, cell, favorites)) chosen = g;
+        }
+    }
     const my = body.y + 40;
     switch (list.state) {
         .none, .loading => centered(ctx, gdl, body, my, i18n.tr("Carregando…", "Loading…")),
