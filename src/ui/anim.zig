@@ -1,5 +1,6 @@
-//! Animações por id: cada valor se aproxima do alvo com easing exponencial.
-//! `active` indica se algo ainda está se movendo, para o loop continuar
+//! Animações por id: cada valor se aproxima do alvo com easing exponencial (`to`) ou na
+//! mola do tema (`glide`), e o que tem hora para começar e acabar anda na curva do tema
+//! (`since`). `active` indica se algo ainda está se movendo, para o loop continuar
 //! desenhando; quando tudo para, o app volta a dormir esperando eventos.
 const std = @import("std");
 
@@ -7,8 +8,23 @@ var values: std.AutoHashMapUnmanaged(u32, f32) = .empty;
 
 pub var dt: f32 = 1.0 / 60.0;
 pub var active: bool = false;
-/// "Reduzir movimento": tudo chega no alvo na hora.
+/// "Reduzir movimento" (ou o tema com `motion-style=none`): tudo chega no alvo na hora.
 pub var instant: bool = false;
+
+/// Como o tema quer o movimento (`metrics motion-style=`, theme/theme.zig): `ease`
+/// assenta sem passar do ponto; `spring` passa um tico (uns 3%) e volta, no que muda de
+/// lugar ou de tamanho; `none` desliga tudo, como o "Reduzir movimento".
+pub const Style = enum { ease, spring, none };
+pub var style: Style = .spring;
+/// `metrics motion-speed=` do tema: multiplica a velocidade de tudo (0,5 a 2).
+pub var speed_mul: f32 = 1;
+
+/// O app chama a cada quadro, com o "Reduzir movimento" e o que o tema pede.
+pub fn configure(reduce_motion: bool, st: Style, speed: f32) void {
+    style = st;
+    speed_mul = std.math.clamp(speed, 0.5, 2);
+    instant = reduce_motion or st == .none;
+}
 /// Relógio do quadro (ms), atualizado pelo app.
 pub var now_ms: i64 = 0;
 /// Próximo redesenho pedido por algo que anda devagar (pontinhos de
@@ -71,7 +87,10 @@ pub fn id(comptime tag: []const u8, n: u64) u32 {
 /// mensagem, canal… acumula numa sessão longa). Só com tudo parado: quem
 /// voltar começa já no alvo, sem pulo visível.
 pub fn trim() void {
-    if (values.count() > 4096 and !active) values.clearRetainingCapacity();
+    if (active) return;
+    if (values.count() > 4096) values.clearRetainingCapacity();
+    if (springs.count() > 1024) springs.clearRetainingCapacity();
+    if (marks.count() > 4096) marks.clearRetainingCapacity();
 }
 
 /// Aproxima o valor `key` de `target`. `speed` maior = mais rápido.
@@ -91,13 +110,203 @@ pub fn step(value: f32, target: f32, speed: f32) f32 {
     // Já no alvo (quase sempre: cada hover da tela passa aqui a cada quadro): sem
     // o `@exp`, que é a parte cara. O resultado é o mesmo do caminho de baixo.
     if (instant or value == target) return target;
-    const k = 1.0 - @exp(-speed * dt);
+    const k = 1.0 - @exp(-speed * speed_mul * dt);
     const v = value + (target - value) * k;
     // `v == value`: o passo ficou menor que a precisão do f32 (rolagem alta com
     // muitos quadros por segundo). Sem isso, nunca chega e o app não dorme mais.
     if (@abs(target - v) < 0.01 or v == value) return target;
     active = true;
     return v;
+}
+
+/// Como `to`, mas na primeira vez o valor parte de `start` (não do alvo): o realce do que
+/// o mouse acabou de achar cresce já no primeiro quadro. Parado em `start` nem fica no
+/// mapa: uma grade inteira de emoji sem o mouse em cima não guarda nada.
+pub fn from(key: u32, start: f32, target: f32, speed: f32) f32 {
+    if (target == start and !values.contains(key)) return target;
+    trim();
+    const gop = values.getOrPut(std.heap.c_allocator, key) catch return target;
+    if (!gop.found_existing) gop.value_ptr.* = start;
+    const v = step(gop.value_ptr.*, target, speed);
+    if (v == start and target == start) {
+        _ = values.remove(key);
+    } else gop.value_ptr.* = v;
+    return v;
+}
+
+// --- Molas e curvas -----------------------------------------------------------
+// O que muda de lugar ou de tamanho (o indicador da aba, a pílula do servidor, o pulinho
+// da reação) anda na mola do tema; o que só aparece e some (esmaecer) anda reto. Tudo
+// pede quadro só enquanto anda e para sozinho: nada aqui fica ligado com o app parado.
+
+/// Uma mola: a posição e a velocidade (por segundo).
+pub const Spring = struct { x: f32, v: f32 = 0 };
+
+var springs: std.AutoHashMapUnmanaged(u32, Spring) = .empty;
+
+/// Amortecimento das molas: 0,75 passa uns 3% do alvo e assenta logo, sem quicar.
+pub const damping: f32 = 0.75;
+/// Frequência da mola para um `speed` do `to`: assenta mais ou menos no mesmo tempo.
+const spring_per_speed: f32 = 1.35;
+/// Frequência da `springCurve`: com ela, a curva assenta em t = 1.
+const curve_omega: f32 = 8;
+
+/// Um passo exato da mola até `target` (a solução fechada do oscilador amortecido, sem
+/// integrar): estável com qualquer `h`, também no quadro longo depois de o app dormir.
+/// `omega` é a frequência natural (rad/s). Devolve se ela ainda anda.
+pub fn springStep(s: *Spring, target: f32, omega: f32, h: f32) bool {
+    const x0 = s.x - target;
+    const v0 = s.v;
+    const a = damping * omega;
+    const b = omega * @sqrt(1 - damping * damping);
+    const e = @exp(-a * h);
+    const cb = @cos(b * h);
+    const sb = @sin(b * h);
+    const x = e * (x0 * cb + (v0 + a * x0) / b * sb);
+    const v = e * (v0 * cb - (a * v0 + omega * omega * x0) / b * sb);
+    // Perto e devagar: no alvo. (`x == x0`: o passo sumiu na precisão do f32.)
+    if ((@abs(x) < 0.01 and @abs(v) < 0.5) or (x == x0 and v == v0)) {
+        s.* = .{ .x = target };
+        return false;
+    }
+    s.* = .{ .x = target + x, .v = v };
+    return true;
+}
+
+/// Como `to`, na mola do tema (`spring`); com `ease` é o próprio `to`. `speed` é a mesma
+/// régua do `to` (maior = mais rápido).
+pub fn glide(key: u32, target: f32, speed: f32) f32 {
+    if (style != .spring or instant) return to(key, target, speed);
+    trim();
+    const gop = springs.getOrPut(std.heap.c_allocator, key) catch return target;
+    if (!gop.found_existing) {
+        gop.value_ptr.* = .{ .x = target };
+        return target;
+    }
+    const s = gop.value_ptr;
+    if (s.x == target and s.v == 0) return target;
+    if (springStep(s, target, speed * spring_per_speed * speed_mul, dt)) active = true;
+    return s.x;
+}
+
+/// Curva de saída (rápido no começo, assenta no fim).
+pub fn easeOut(t: f32) f32 {
+    const u = 1 - std.math.clamp(t, 0, 1);
+    return 1 - u * u * u;
+}
+
+/// Começa devagar e acelera: o que vai embora.
+pub fn easeIn(t: f32) f32 {
+    const u = std.math.clamp(t, 0, 1);
+    return u * u;
+}
+
+/// A resposta da mola (`damping`) a um degrau, no tempo esticado para assentar em t = 1:
+/// sobe tão rápido quanto `easeOut`, passa uns 3% perto de t = 0,6 e volta. Em t = 1 está
+/// a menos de 0,5% do fim, e dali em diante é 1.
+pub fn springCurve(t: f32) f32 {
+    if (t <= 0) return 0;
+    if (t >= 1) return 1;
+    const a = damping * curve_omega;
+    const b = curve_omega * @sqrt(1 - damping * damping);
+    return 1 - @exp(-a * t) * (@cos(b * t) + a / b * @sin(b * t));
+}
+
+/// A curva do tema para t em 0..1.
+pub fn curve(t: f32) f32 {
+    return if (style == .spring) springCurve(t) else easeOut(t);
+}
+
+/// Uma duração (ms) com a velocidade do tema.
+pub fn duration(ms: f32) f32 {
+    return ms / speed_mul;
+}
+
+/// Fração (0..1, linear) de `total_ms` depois de `elapsed_ms`. O relógio que voltou conta
+/// como terminado: nada fica pedindo quadro para sempre.
+pub fn fraction(elapsed_ms: i64, total_ms: f32) f32 {
+    if (elapsed_ms < 0 or total_ms <= 0) return 1;
+    return @min(1, @as(f32, @floatFromInt(elapsed_ms)) / total_ms);
+}
+
+/// Progresso, na curva do tema, do que começou em `t0_ms` e dura `ms` (antes da velocidade
+/// do tema). Pede quadro só enquanto anda; com "reduzir movimento", 1 na hora.
+pub fn since(t0_ms: i64, ms: f32) f32 {
+    const t = sinceLinear(t0_ms, ms);
+    return if (t >= 1) 1 else curve(t);
+}
+
+/// O mesmo, reto (para esmaecer).
+pub fn sinceLinear(t0_ms: i64, ms: f32) f32 {
+    if (instant) return 1;
+    const t = fraction(now_ms - t0_ms, duration(ms));
+    if (t < 1) active = true;
+    return t;
+}
+
+/// Um pulinho de escala ao longo de t (0..1): 1, sobe até 1 + `amount` logo no começo e
+/// volta a 1 no fim.
+pub fn pop(t: f32, amount: f32) f32 {
+    if (t <= 0 or t >= 1) return 1;
+    const u = 1 - (1 - t) * (1 - t);
+    return 1 + amount * @sin(std.math.pi * u);
+}
+
+/// Uma mudança de um valor (a contagem de uma reação, o número de menções de um servidor).
+pub const Change = struct {
+    /// O valor de antes da última mudança.
+    prev: i64,
+    /// 0 = acabou de mudar … 1 = parado (reto: quem chama põe a curva).
+    t: f32,
+};
+
+const Mark = struct { value: i64, prev: i64, t0: ?i64 = null };
+var marks: std.AutoHashMapUnmanaged(u32, Mark) = .empty;
+
+/// O valor `key` mudou há menos de `ms`? A primeira vez que ele aparece não conta: o que
+/// já estava lá quando a mensagem ou o servidor apareceu na tela não anima.
+pub fn changed(key: u32, value: i64, ms: f32) Change {
+    const gop = marks.getOrPut(std.heap.c_allocator, key) catch return .{ .prev = value, .t = 1 };
+    if (!gop.found_existing) {
+        gop.value_ptr.* = .{ .value = value, .prev = value };
+        return .{ .prev = value, .t = 1 };
+    }
+    const m = gop.value_ptr;
+    if (m.value != value) {
+        // (O valor velho antes: `m.* = .{ … .prev = m.value }` leria o novo já escrito.)
+        const old = m.value;
+        m.* = .{ .value = value, .prev = old, .t0 = now_ms };
+    }
+    const t0 = m.t0 orelse return .{ .prev = m.prev, .t = 1 };
+    return .{ .prev = m.prev, .t = sinceLinear(t0, ms) };
+}
+
+/// Uma mensagem entra animada só se chegou ao vivo com a conversa já na tela: `arrived_ms`
+/// é quando o Store a recebeu do gateway ou da caixa de texto (0 = veio do histórico, de um
+/// pulo, de uma página nova ou do cache) e `shown_ms`, desde quando o painel mostra este
+/// canal. Devolve a fração reta da entrada (0..1) enquanto ela dura, ou null.
+pub fn entering(arrived_ms: i64, shown_ms: i64, now: i64, total_ms: f32) ?f32 {
+    if (arrived_ms <= 0 or arrived_ms < shown_ms) return null;
+    // Chegou um tico depois do relógio deste quadro (o evento foi tratado depois de o quadro
+    // ler a hora): começa do zero agora, senão apareceria inteira e piscaria no próximo.
+    if (now < arrived_ms) return if (arrived_ms - now <= late_ms) 0 else null;
+    const t = fraction(now - arrived_ms, total_ms);
+    return if (t >= 1) null else t;
+}
+
+/// Quanto algo pode chegar "no futuro" do relógio do quadro e ainda contar como agora.
+/// Mais que isso é o relógio que voltou: acabou, nada fica pedindo quadro.
+pub const late_ms: i64 = 250;
+
+/// O que fecha (um popup) continua na tela por `total_ms`, desfazendo a abertura: devolve
+/// quanto ainda resta (1 = acabou de fechar … perto de 0 = sumindo) ou null quando acabou.
+/// O relógio que voltou também acaba: nada fica preso pedindo quadro.
+pub fn closing(t0_ms: i64, now: i64, total_ms: f32) ?f32 {
+    const el = now - t0_ms;
+    if (el < 0 or total_ms <= 0) return null;
+    const t = @as(f32, @floatFromInt(el)) / total_ms;
+    if (t >= 1) return null;
+    return 1 - t;
 }
 
 test "prazo longe não acorda o app a cada segundo" {
@@ -152,4 +361,206 @@ test "já no alvo: devolve o alvo sem marcar animação" {
     const v = step(0, 42, 18);
     try std.testing.expect(v > 0 and v < 42);
     try std.testing.expect(active);
+}
+
+/// Os testes de movimento mexem nos globais: cada um começa do mesmo lugar.
+fn resetMotion() void {
+    instant = false;
+    style = .spring;
+    speed_mul = 1;
+    dt = 1.0 / 60.0;
+    active = false;
+    now_ms = 1_000_000;
+}
+
+test "movimento: curva da mola sai do 0, passa pouco do fim e assenta em 1" {
+    resetMotion();
+    try std.testing.expectEqual(@as(f32, 0), springCurve(0));
+    try std.testing.expectEqual(@as(f32, 1), springCurve(1));
+    try std.testing.expectEqual(@as(f32, 1), springCurve(3));
+    // Sobe rápido como a de saída (metade antes de um terço do tempo)…
+    try std.testing.expect(springCurve(0.3) > 0.5);
+    // …passa do fim pouco (entre 2% e 5%) e está a menos de 0,5% dele logo antes de t = 1.
+    var peak: f32 = 0;
+    var t: f32 = 0;
+    while (t < 1) : (t += 0.005) peak = @max(peak, springCurve(t));
+    try std.testing.expect(peak > 1.02 and peak < 1.05);
+    try std.testing.expect(@abs(springCurve(0.999) - 1) < 0.005);
+    // A de saída nunca passa do fim e cresce sempre.
+    var prev: f32 = 0;
+    t = 0;
+    while (t <= 1) : (t += 0.01) {
+        const e = easeOut(t);
+        try std.testing.expect(e >= prev and e <= 1);
+        prev = e;
+    }
+    // A curva do tema: `ease` é a de saída.
+    style = .ease;
+    try std.testing.expectEqual(easeOut(0.4), curve(0.4));
+    style = .spring;
+    try std.testing.expectEqual(springCurve(0.4), curve(0.4));
+}
+
+test "movimento: passo da mola chega, para e não explode com quadro longo" {
+    resetMotion();
+    var s: Spring = .{ .x = 0 };
+    var steps: usize = 0;
+    var max_x: f32 = 0;
+    while (springStep(&s, 100, 18 * spring_per_speed, 1.0 / 60.0)) : (steps += 1) {
+        max_x = @max(max_x, s.x);
+        try std.testing.expect(steps < 120);
+    }
+    try std.testing.expectEqual(@as(f32, 100), s.x);
+    try std.testing.expectEqual(@as(f32, 0), s.v);
+    // Passa pouco do alvo (até ~4%) e assenta (a 0,01 de 100) em menos de 0,7 s.
+    try std.testing.expect(max_x > 100 and max_x < 104);
+    try std.testing.expect(steps < 42);
+    // Frequência alta com o quadro mais longo que o app usa (1/30 s): sem explodir.
+    s = .{ .x = 0 };
+    steps = 0;
+    while (springStep(&s, 1, 2 * 40 * spring_per_speed, 1.0 / 30.0)) : (steps += 1) {
+        try std.testing.expect(@abs(s.x) < 2);
+        try std.testing.expect(steps < 60);
+    }
+    try std.testing.expectEqual(@as(f32, 1), s.x);
+    // O app dormiu muito (um passo de 5 s): chega de uma vez.
+    s = .{ .x = 0, .v = 300 };
+    try std.testing.expect(!springStep(&s, 50, 20, 5));
+    try std.testing.expectEqual(@as(f32, 50), s.x);
+}
+
+test "movimento: glide anda na mola do tema e para sozinho" {
+    resetMotion();
+    const key = id("teste-glide", 1);
+    // Primeira vez: já no alvo, sem pedir quadro.
+    try std.testing.expectEqual(@as(f32, 10), glide(key, 10, 20));
+    try std.testing.expect(!active);
+    var v = glide(key, 50, 20);
+    try std.testing.expect(v > 10 and v < 50);
+    try std.testing.expect(active);
+    var n: usize = 0;
+    while (true) : (n += 1) {
+        active = false;
+        v = glide(key, 50, 20);
+        if (!active) break;
+        try std.testing.expect(n < 200);
+    }
+    try std.testing.expectEqual(@as(f32, 50), v);
+    // Parado no alvo: nada de quadro.
+    active = false;
+    _ = glide(key, 50, 20);
+    try std.testing.expect(!active);
+    // "Reduzir movimento": vai direto.
+    instant = true;
+    try std.testing.expectEqual(@as(f32, 5), glide(key, 5, 20));
+    try std.testing.expect(!active);
+}
+
+test "movimento: from parte do começo e não guarda o que está parado" {
+    resetMotion();
+    const key = id("teste-from", 7);
+    try std.testing.expectEqual(@as(f32, 0), from(key, 0, 0, 20));
+    try std.testing.expect(!values.contains(key));
+    const v = from(key, 0, 1, 20);
+    try std.testing.expect(v > 0 and v < 1);
+    var n: usize = 0;
+    while (from(key, 0, 0, 20) != 0) : (n += 1) try std.testing.expect(n < 200);
+    try std.testing.expect(!values.contains(key));
+}
+
+test "movimento: estilo none e reduzir movimento desligam; velocidade dentro da faixa" {
+    resetMotion();
+    configure(false, .none, 1);
+    try std.testing.expect(instant);
+    configure(true, .spring, 1);
+    try std.testing.expect(instant);
+    configure(false, .ease, 9);
+    try std.testing.expect(!instant);
+    try std.testing.expectEqual(@as(f32, 2), speed_mul);
+    configure(false, .spring, 0.1);
+    try std.testing.expectEqual(@as(f32, 0.5), speed_mul);
+    // Velocidade 2: a mesma animação acaba na metade do tempo.
+    configure(false, .spring, 2);
+    now_ms = 1_000_000 + 60;
+    try std.testing.expectEqual(@as(f32, 1), sinceLinear(1_000_000, 120));
+    configure(false, .spring, 1);
+    try std.testing.expectEqual(@as(f32, 0.5), sinceLinear(1_000_000, 120));
+    resetMotion();
+}
+
+test "movimento: tempo que passou, relógio que volta e reduzir movimento" {
+    resetMotion();
+    try std.testing.expectEqual(@as(f32, 0.5), fraction(50, 100));
+    try std.testing.expectEqual(@as(f32, 1), fraction(500, 100));
+    try std.testing.expectEqual(@as(f32, 1), fraction(-5, 100));
+    try std.testing.expectEqual(@as(f32, 1), fraction(5, 0));
+    // Andando: pede quadro.
+    try std.testing.expect(since(now_ms - 30, 120) < 1);
+    try std.testing.expect(active);
+    // Acabou: não pede.
+    active = false;
+    try std.testing.expectEqual(@as(f32, 1), since(now_ms - 500, 120));
+    try std.testing.expect(!active);
+    // O relógio voltou (começou "no futuro"): acabou, sem ficar pedindo quadro.
+    try std.testing.expectEqual(@as(f32, 1), since(now_ms + 3_600_000, 120));
+    try std.testing.expect(!active);
+    instant = true;
+    try std.testing.expectEqual(@as(f32, 1), sinceLinear(now_ms - 10, 120));
+    try std.testing.expect(!active);
+}
+
+test "movimento: mudança de valor anima só depois da primeira vez" {
+    resetMotion();
+    const key = id("teste-muda", 3);
+    // A primeira vez é o que já estava lá.
+    var ch = changed(key, 4, 200);
+    try std.testing.expectEqual(@as(f32, 1), ch.t);
+    try std.testing.expect(!active);
+    // Igual: parado.
+    ch = changed(key, 4, 200);
+    try std.testing.expectEqual(@as(f32, 1), ch.t);
+    // Mudou agora: começa, com o valor de antes.
+    ch = changed(key, 5, 200);
+    try std.testing.expectEqual(@as(f32, 0), ch.t);
+    try std.testing.expectEqual(@as(i64, 4), ch.prev);
+    try std.testing.expect(active);
+    now_ms += 100;
+    ch = changed(key, 5, 200);
+    try std.testing.expectEqual(@as(f32, 0.5), ch.t);
+    now_ms += 200;
+    active = false;
+    ch = changed(key, 5, 200);
+    try std.testing.expectEqual(@as(f32, 1), ch.t);
+    try std.testing.expect(!active);
+    // O pulinho: 1 nas pontas, maior no meio.
+    try std.testing.expectEqual(@as(f32, 1), pop(0, 0.2));
+    try std.testing.expectEqual(@as(f32, 1), pop(1, 0.2));
+    try std.testing.expect(pop(0.3, 0.2) > 1.15);
+}
+
+test "movimento: só a mensagem que chega ao vivo entra animada" {
+    // Veio do histórico, de um pulo ou do cache (sem hora de chegada): nunca.
+    try std.testing.expectEqual(@as(?f32, null), entering(0, 1000, 1010, 180));
+    // Chegou antes de o canal aparecer no painel (trocou de canal logo depois): não.
+    try std.testing.expectEqual(@as(?f32, null), entering(990, 1000, 1010, 180));
+    // Chegou com a conversa na tela: entra, do começo até o fim.
+    try std.testing.expectEqual(@as(?f32, 0), entering(1000, 1000, 1000, 180));
+    try std.testing.expectEqual(@as(?f32, 0.5), entering(1100, 1000, 1190, 180));
+    // Acabou (ou a janela ficou escondida e a mensagem é velha quando volta): não.
+    try std.testing.expectEqual(@as(?f32, null), entering(1100, 1000, 1280, 180));
+    try std.testing.expectEqual(@as(?f32, null), entering(1100, 1000, 600_000, 180));
+    // O relógio voltou: não fica animando.
+    try std.testing.expectEqual(@as(?f32, null), entering(5000, 1000, 4000, 180));
+    // Chegou uns milissegundos depois da hora deste quadro: começa do zero, sem piscar.
+    try std.testing.expectEqual(@as(?f32, 0), entering(1005, 1000, 1000, 180));
+}
+
+test "movimento: o popup que fecha some no tempo certo e solta a cópia" {
+    try std.testing.expectEqual(@as(?f32, 1), closing(1000, 1000, 100));
+    try std.testing.expectEqual(@as(?f32, 0.5), closing(1000, 1050, 100));
+    try std.testing.expectEqual(@as(?f32, null), closing(1000, 1100, 100));
+    try std.testing.expectEqual(@as(?f32, null), closing(1000, 9000, 100));
+    // Relógio para trás ou sem duração ("reduzir movimento" nem começa): acabou.
+    try std.testing.expectEqual(@as(?f32, null), closing(1000, 900, 100));
+    try std.testing.expectEqual(@as(?f32, null), closing(1000, 1000, 0));
 }

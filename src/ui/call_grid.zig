@@ -30,6 +30,7 @@ const voice_timer = @import("voice_timer.zig");
 const theme_mod = @import("../theme/theme.zig");
 const voz = @import("../core/voz.zig");
 const vt = @import("../core/voice_timer.zig");
+const movimento = @import("movimento.zig");
 const voz_audio = @import("../net/voz_audio.zig");
 const types = @import("../core/types.zig");
 const ChannelState = @import("../core/store.zig").ChannelState;
@@ -102,10 +103,15 @@ fn inkOn(ctx: *const d.Ctx, fill: d.Rgba) d.Rgba {
 }
 
 /// O anel de quem fala em volta da foto, no formato dela.
-fn ring(dl: *c.ImDrawList, shape: w.Shape, cx: f32, cy: f32, av: f32, col: d.Rgba) void {
-    if (shape == .circle) return c.ImDrawList_AddCircleEx(dl, d.v(cx, cy), av / 2 + 4, col.u(), 0, 3, 0);
-    const half = av / 2 + 4;
-    d.border(dl, .{ .x = cx - half, .y = cy - half, .w = half * 2, .h = half * 2 }, col, w.shapeRadius(shape, av) + 4, 3);
+/// O anel de quem fala, crescendo com a voz (`pulse`, ui/movimento.zig).
+fn ring(dl: *c.ImDrawList, shape: w.Shape, cx: f32, cy: f32, av: f32, col: d.Rgba, pulse: f32) void {
+    if (shape == .circle) return movimento.speakingRing(dl, cx, cy, av / 2 + 4, 3, col, pulse);
+    const half = av / 2 + 4 + pulse * 2;
+    if (pulse > 0.02) {
+        const h2 = half + 4 + pulse * 2;
+        d.border(dl, .{ .x = cx - h2, .y = cy - h2, .w = h2 * 2, .h = h2 * 2 }, col.alpha(0.35 * pulse), w.shapeRadius(shape, av) + 8, 3);
+    }
+    d.border(dl, .{ .x = cx - half, .y = cy - half, .w = half * 2, .h = half * 2 }, col, w.shapeRadius(shape, av) + 4, 3 + pulse);
 }
 
 /// O microfone ou o fone com o risco de desligado.
@@ -153,7 +159,7 @@ fn tile(ctx: *d.Ctx, dl: *c.ImDrawList, look: Look, guild: Id, uid: Id, r: d.Rec
     const cy = r.y + r.h * 0.42;
     if (speaking) {
         d.border(dl, r.inset(1, 1), ctx.col(.online), radius, 3);
-        ring(dl, look.shape, cx, cy, av, ctx.col(.online));
+        ring(dl, look.shape, cx, cy, av, ctx.col(.online), movimento.speakingPulse(ctx, uid));
         qa.mark(r, "grid-speaking:{d}", .{uid});
     }
     w.avatarAt(ctx, dl, guild, cx, cy, av, uid, look.shape, null, 1, .{ .animate = false, .request = photo_px });

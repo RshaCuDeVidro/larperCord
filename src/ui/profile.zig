@@ -904,8 +904,8 @@ pub fn full(ctx: *d.Ctx, uid: Id, gid: Id) void {
         tx += tw + 24;
     }
     // O marcador desliza até a aba escolhida.
-    const ux = anim.to(anim.id("pf-tab-x", 0), sel_x - right.x, 22);
-    const uw = anim.to(anim.id("pf-tab-w", 0), sel_w, 22);
+    const ux = anim.glide(anim.id("pf-tab-x", 0), sel_x - right.x, 22);
+    const uw = anim.glide(anim.id("pf-tab-w", 0), sel_w, 22);
     if (uw > 1) d.rect(dl, .{ .x = right.x + ux, .y = right.y + 27, .w = uw, .h = 2 }, ctx.col(.accent), 1);
     d.line(dl, right.x, right.y + 30, right.right(), right.y + 30, ctx.col(.border), 1);
     const content: d.Rect = .{ .x = right.x, .y = right.y + 40, .w = right.w, .h = right.h - 40 };

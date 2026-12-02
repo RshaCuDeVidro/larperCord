@@ -8,6 +8,7 @@
 const std = @import("std");
 const c = @import("c");
 const d = @import("draw.zig");
+const anim = @import("anim.zig");
 const qa = @import("qa.zig");
 const i18n = @import("i18n.zig");
 const icons = @import("icons.zig");
@@ -552,6 +553,10 @@ fn drawCell(ctx: *d.Ctx, dl: *c.ImDrawList, cl: Cell, er: d.Rect, sec: Section, 
         d.rect(dl, er.inset(2, 2), ctx.col(.hover).mix(ctx.col(.text), 0.05), 6);
         hovered = cl;
     }
+    // O emoji sob o mouse cresce um pouco (e volta ao sair).
+    const grow = anim.from(anim.id("emoji-cell", si * 4096 + i), 0, if (hb.hovered) 1 else 0, 24);
+    const glyph_start = dl.*.VtxBuffer.Size;
+    defer if (grow > 0) d.transformVerts(dl, glyph_start, d.v(er.x + er.w / 2, er.y + er.h / 2), 1 + 0.14 * grow, 0, 1);
     const locked = lockedFor(ctx, cl, guild);
     switch (cl) {
         .uni => |u| {

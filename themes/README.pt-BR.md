@@ -68,7 +68,7 @@ layout {
 | `colors { token "expressão" … }` | sobrescreve tokens de cor (lista abaixo) |
 | `roles "cor" …` | até 8 cores de cargo (nomes de usuário, ícones de servidor) |
 | `fonts ui="Inter" mono="JetBrains Mono" size=16` | famílias e tamanho base. No Linux quem resolve é o fontconfig; no Windows, veja [Fontes no Windows](#fontes-no-windows) |
-| `metrics radius=6` | arredondamento padrão de linhas e botões |
+| `metrics radius=6 motion-style=spring motion-speed=1` | arredondamento padrão de linhas e botões, e o movimento da interface ([Movimento](#movimento)) |
 | `window transparent=#true` | fundo da janela transparente. No Linux, o seu compositor (Hyprland, KDE…) pode desfocar o que está atrás. No Windows o app não pede desfoque ao sistema, então não tem blur |
 | `styles { style "nome" … }` | estilos nomeados para usar com `style=nome` |
 | `parts { part "nome:estado" … }` | os pedaços de dentro dos componentes, por estado ([Partes e estados](#partes-e-estados)) |
@@ -83,6 +83,21 @@ Windows ele só procura lá quando a variável `HOME` existe (`%HOME%\.cache\wal
 tema for salvo ou o app abrir. Sem o arquivo, vale a paleta padrão. Para criar o `HOME` no Windows, no PowerShell:
 `[Environment]::SetEnvironmentVariable('HOME', $env:USERPROFILE, 'User')`. Depois feche o larperCord (**Sair** no
 menu do ícone da bandeja) e abra de novo pelo menu Iniciar.
+
+### Movimento
+
+`metrics motion-style=` escolhe como as coisas se movem no app inteiro: `spring` (o padrão) deixa o que anda ou
+cresce passar do ponto uns 3% e voltar, `ease` assenta sem passar, e `none` desliga as animações, igual a
+Configurações → Acessibilidade → Reduzir movimento. `motion-speed=` multiplica a velocidade de todas as
+animações, de `0.5` (metade da rapidez) a `2` (o dobro). As duas aceitam `when=`, então um tema pode oferecer um modo mais calmo como
+opção:
+
+```kdl
+options { option "calmo" label="Calmo" default=#false }
+metrics motion-style=none when=calmo
+```
+
+As animações só rodam enquanto algo está mudando: quando nada se move, o app volta a dormir.
 
 ## Cores
 

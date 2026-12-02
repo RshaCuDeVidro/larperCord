@@ -281,6 +281,21 @@ fn inboxButtons(ctx: *d.Ctx, dl: *c.ImDrawList, right_x: f32, y: f32) void {
 
 // --- tabs -------------------------------------------------------------------
 
+/// Onde ficou a aba ativa no último quadro, por barra de abas do tema: o realce desliza
+/// até lá. (Mais barras que vagas: a que sobra fica sem deslizar.)
+const TabInd = struct { node: usize = 0, rect: ?d.Rect = null };
+var tab_inds: [4]TabInd = @splat(.{});
+
+fn tabIndOf(n: *const kdl.Node) ?*TabInd {
+    const key = @intFromPtr(n);
+    for (&tab_inds) |*t| if (t.node == key) return t;
+    for (&tab_inds) |*t| if (t.node == 0) {
+        t.* = .{ .node = key };
+        return t;
+    };
+    return null;
+}
+
 pub fn tabs(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect) void {
     const fam = ctx.familyFor(n);
     const variant = d.pstr(n, "variant", "pills");
@@ -296,6 +311,28 @@ pub fn tabs(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect) void {
         conjuntos.openMenu(ctx, ctx.mouse.x, ctx.mouse.y, 0);
     // O conjunto em uso, antes das abas.
     x = conjuntos.chip(ctx, fam, if (tty) .tty else if (underline) .underline else .pills, x, r);
+
+    // O realce da aba ativa desliza até a aba escolhida (por baixo dos nomes, então vai antes
+    // delas, no lugar medido no quadro anterior; se o lugar mudou, pede mais um quadro).
+    const ind_slot = if (tty) null else tabIndOf(n);
+    const ind_rect: ?d.Rect = if (ind_slot) |sl| sl.rect else null;
+    var ind_now: ?d.Rect = null;
+    if (ind_rect) |want| {
+        const ik = @as(u32, @truncate(@intFromPtr(n)));
+        const ir: d.Rect = .{
+            .x = anim.glide(anim.id("tab-ind-x", ik), want.x, 22),
+            .y = want.y,
+            .w = anim.glide(anim.id("tab-ind-w", ik), want.w, 22),
+            .h = want.h,
+        };
+        if (underline) {
+            ind_now = ir;
+        } else {
+            d.rect(dl, ir, ctx.col(.selected), ir.h / 2);
+            d.border(dl, ir, ctx.col(.accent).alpha(0.45), ir.h / 2, 1);
+        }
+    }
+    var active_rect: ?d.Rect = null;
 
     for (ctx.st.tabs.items, 0..) |id, i| {
         const cs = ctx.store.channel(id) orelse continue;
@@ -327,11 +364,12 @@ pub fn tabs(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect) void {
             x += tab_w + 2;
             continue;
         }
+        if (active) active_rect = tr;
         if (underline) {
             d.rect(dl, tr, ctx.col(.hover).alpha(k * 0.6), ctx.th.radius);
-            if (k > 0.5) d.rect(dl, .{ .x = tr.x + 10, .y = r.bottom() - 2, .w = tr.w - 20, .h = 2 }, ctx.col(.accent).alpha((k - 0.5) * 2), 1);
-        } else {
-            d.rect(dl, tr, ctx.col(.selected).alpha(k), tr.h / 2);
+        } else if (!active or ind_rect == null) {
+            // A ativa já tem o realce que desliza (desenhado antes das abas).
+            d.rect(dl, tr, ctx.col(.selected).alpha(if (active) 1 else k), tr.h / 2);
             if (active) d.border(dl, tr, ctx.col(.accent).alpha(0.45), tr.h / 2, 1);
         }
         // Sigla do servidor + nome do canal.
@@ -353,6 +391,15 @@ pub fn tabs(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect) void {
             if (over and c.ImGui_IsMouseClicked(0)) ctx.act(.{ .close_tab = i });
         }
         x += tab_w + 6;
+    }
+    // O traço da aba ativa (variante underline) desliza por cima, na beirada de baixo.
+    if (ind_now) |ir| d.rect(dl, .{ .x = ir.x + 10, .y = r.bottom() - 2, .w = @max(ir.w - 20, 0), .h = 2 }, ctx.col(.accent), 1);
+    if (ind_slot) |sl| {
+        const same = if (sl.rect) |a| if (active_rect) |b| a.x == b.x and a.y == b.y and a.w == b.w and a.h == b.h else false else active_rect == null;
+        if (!same) {
+            sl.rect = active_rect;
+            anim.active = true;
+        }
     }
     // Nova aba (abre a paleta).
     const pr: d.Rect = .{ .x = x, .y = r.y + r.h / 2 - 12, .w = 24, .h = 24 };

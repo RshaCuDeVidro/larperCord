@@ -48,6 +48,7 @@ const destaque = @import("destaque.zig");
 const filtros = @import("../core/filtros.zig");
 const call_grid = @import("call_grid.zig");
 const parts = @import("parts.zig");
+const movimento = @import("movimento.zig");
 const bidi = @import("bidi.zig");
 const Id = types.Id;
 const StoredMessage = store_mod.StoredMessage;
@@ -434,6 +435,7 @@ pub fn historyIn(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect, ch_id: Id, region: 
     const cs = ctx.store.channel(ch_id) orelse return;
     // Fórum não tem conversa: a lista de posts entra no lugar.
     if (cs.info.kind == .forum) return forum.page(ctx, n, r, cs, region);
+    const view = viewOf(ctx, region, ch_id);
     var g = geometry(ctx, n, r);
     g.guild = cs.info.guild;
     g.nick_gen = ctx.store.nickGen(cs.info.guild);
@@ -709,7 +711,10 @@ pub fn historyIn(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect, ch_id: Id, region: 
             from = if (i == sr.first) sr.o0 else 0;
             to = if (i == sr.last) sr.o1 else emb.textLen(&msgs[i]);
         };
+        const entry_start = dl.*.VtxBuffer.Size;
         drawMessage(ctx, dl, g, &msgs[i], st.groups.items[i], r, y, under, from, to, if (under) &probe else null);
+        // (Só as do fim podem ter chegado agora: o Store guarda as últimas oito.)
+        if (i + 8 >= msgs.len) messageEntry(ctx, dl, entry_start, &msgs[i], view, r, y);
         qa.mark(.{ .x = r.x, .y = y, .w = r.w, .h = msgs[i].height }, "msg:{d}", .{msgs[i].msg.id});
         // A última mensagem inteira na tela: o mascote do canto pode sentar em cima dela.
         if (y >= r.y and y + msgs[i].height <= r.bottom()) mascote_pet.anchor(.last_msg, .{ .x = r.x, .y = y, .w = r.w, .h = msgs[i].height }, ctx.now_ms);
@@ -766,7 +771,7 @@ pub fn historyIn(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect, ch_id: Id, region: 
     if (!st.selection.empty() and st.selection.channel == ch_id and ctx.io.*.KeyCtrl and c.ImGui_IsKeyPressed(c.ImGuiKey_C) and !ctx.io.*.WantTextInput) {
         if (popup.selectionText(ctx)) |txt| ctx.act(.{ .copy = txt });
     }
-    channelFade(ctx, dl, fade_start, region, ch_id, r);
+    channelFade(dl, fade_start, view, r, ctx.now_ms);
     sc.jump_left = rtl_under_jump;
     // Voltar para o fim: desenhado dentro da própria região (fica por baixo
     // das configurações e de menus) e com o clique direto pelo mouse.
@@ -898,25 +903,61 @@ fn presentBar(ctx: *d.Ctx, dl: *c.ImDrawList, g: Geo, r: d.Rect, ch: Id, hb: d.H
     if (hb.clicked) ctx.act(.{ .jump_present = ch });
 }
 
-/// Trocou de canal (em cada painel): a conversa nova entra com um fade curto
-/// e sobe alguns pixels, em vez de aparecer de supetão.
-var fades: [4]struct { region: usize = 0, ch: Id = 0, t0: i64 = 0 } = @splat(.{});
+/// Cada painel (a conversa, os da tela dividida, a janela flutuante): o canal que ele
+/// mostra, desde quando (só o que chega depois disso entra animado) e o começo da troca de
+/// canal (a conversa nova entra com um esmaecer curto e sobe uns pixels, em vez de
+/// aparecer de supetão).
+const View = struct {
+    region: usize = 0,
+    ch: Id = 0,
+    shown_ms: i64 = 0,
+    /// A troca começa quando a conversa aparece (depois do esqueleto, se ele veio antes).
+    fade_t0: i64 = 0,
+    drawn: bool = false,
+    /// A primeira vez deste painel (o app acabou de abrir): sem troca para animar.
+    first: bool = true,
+};
+var views: [4]View = @splat(.{});
 
-fn channelFade(ctx: *d.Ctx, dl: *c.ImDrawList, start: c_int, region: [*:0]const u8, ch: Id, r: d.Rect) void {
-    if (anim.instant) return;
+fn viewOf(ctx: *const d.Ctx, region: [*:0]const u8, ch: Id) *View {
     const key = @intFromPtr(region);
-    const slot = for (&fades) |*f| {
+    const slot = for (&views) |*f| {
         if (f.region == key or f.region == 0) break f;
-    } else &fades[0];
+    } else &views[0];
     if (slot.region != key or slot.ch != ch) {
-        // Primeira vez deste painel: sem animação (o app acabou de abrir).
-        const first = slot.region != key;
-        slot.* = .{ .region = key, .ch = ch, .t0 = if (first) 0 else ctx.now_ms };
+        slot.* = .{ .region = key, .ch = ch, .shown_ms = ctx.now_ms, .first = slot.region != key };
     }
-    const k = d.easeOut(@as(f32, @floatFromInt(ctx.now_ms - slot.t0)) / 160);
+    return slot;
+}
+
+/// A troca de canal: uns 120 ms (com a velocidade do tema).
+const switch_ms: f32 = 120;
+
+fn channelFade(dl: *c.ImDrawList, start: c_int, view: *View, r: d.Rect, now_ms: i64) void {
+    if (!view.drawn) {
+        view.drawn = true;
+        if (!view.first) view.fade_t0 = now_ms;
+    }
+    if (view.fade_t0 == 0) return;
+    const k = anim.since(view.fade_t0, switch_ms);
     if (k >= 1) return;
+    // (A mola passa um tico do fim: o deslize sim, a opacidade não.)
+    d.transformVerts(dl, start, d.v(r.x, r.y), 1, 8 * (1 - k), @min(1, 0.2 + 0.8 * k));
+}
+
+/// A entrada de uma mensagem que chegou ao vivo: esmaece e sobe uns pixels.
+const entry_ms: f32 = 180;
+const entry_rise: f32 = 6;
+
+/// A mensagem que chegou agora há pouco (do gateway ou da caixa de texto) entra
+/// esmaecendo e subindo; as do histórico, de um pulo, de uma página nova ou do cache
+/// aparecem paradas (anim.zig `entering`).
+fn messageEntry(ctx: *d.Ctx, dl: *c.ImDrawList, start: c_int, m: *const StoredMessage, view: *const View, r: d.Rect, y: f32) void {
+    if (anim.instant) return;
+    const t = anim.entering(ctx.store.arrivedAt(m), view.shown_ms, ctx.now_ms, anim.duration(entry_ms)) orelse return;
     anim.active = true;
-    d.transformVerts(dl, start, d.v(r.x, r.y), 1, 10 * (1 - k), 0.25 + 0.75 * k);
+    const k = anim.curve(t);
+    d.transformVerts(dl, start, d.v(r.x + r.w / 2, y), 1, entry_rise * (1 - k), anim.easeOut(t));
 }
 
 /// Altura de uma mensagem recolhida: só uma linha (e o separador do dia).
@@ -1027,22 +1068,39 @@ fn loadFailed(ctx: *d.Ctx, g: Geo, r: d.Rect, ch_id: Id) void {
 }
 
 fn skeleton(ctx: *d.Ctx, g: Geo, r: d.Rect) void {
-    // Sem conexão a resposta não vem tão cedo: fica parado em vez de animar.
-    if (ctx.store.connection == .ready) anim.every(50);
-    const phase = @as(f32, @floatFromInt(@mod(ctx.now_ms, 1400))) / 1400.0;
+    // Um brilho passa pelas linhas enquanto a conversa chega, a 20 quadros por segundo e só
+    // com ela na tela. Sem conexão a resposta não vem tão cedo: fica parado em vez de animar
+    // (e com "Reduzir movimento" também).
+    const live = ctx.store.connection == .ready and !anim.instant;
+    if (live) anim.every(50);
+    const col = ctx.col(.text).alpha(0.06);
+    var bars: [64]movimento.Bar = undefined;
+    var nb: usize = 0;
     var y = r.bottom() - 40;
     var k: usize = 0;
     while (y > r.y + 20) : (k += 1) {
-        const pulse = 0.05 + 0.04 * @sin((phase + @as(f32, @floatFromInt(k)) * 0.12) * std.math.tau);
-        const col = ctx.col(.text).alpha(pulse);
         const wfrac = 0.35 + @as(f32, @floatFromInt((k * 37) % 50)) / 100.0;
         const x0 = r.x + (if (g.variant == .bubbles) @as(f32, 20) else 16);
-        if (g.avatar > 0 and g.variant == .cozy) d.circle(ctx.dl, x0 + g.avatar / 2, y - 6, g.avatar / 2, col);
         const tx = x0 + (if (g.variant == .cozy and g.avatar > 0) g.avatar + 16 else 0);
-        d.rect(ctx.dl, .{ .x = tx, .y = y - 18, .w = 90, .h = 10 }, col, 5);
-        d.rect(ctx.dl, .{ .x = tx, .y = y - 2, .w = (r.w - tx + r.x - 60) * wfrac, .h = 10 }, col, 5);
+        var row: [3]movimento.Bar = undefined;
+        var nr: usize = 0;
+        if (g.avatar > 0 and g.variant == .cozy) {
+            row[nr] = .{ .r = .{ .x = x0, .y = y - 6 - g.avatar / 2, .w = g.avatar, .h = g.avatar }, .radius = g.avatar / 2 };
+            nr += 1;
+        }
+        row[nr] = .{ .r = .{ .x = tx, .y = y - 18, .w = 90, .h = 10 }, .radius = 5 };
+        row[nr + 1] = .{ .r = .{ .x = tx, .y = y - 2, .w = (r.w - tx + r.x - 60) * wfrac, .h = 10 }, .radius = 5 };
+        nr += 2;
+        for (row[0..nr]) |b| {
+            d.rect(ctx.dl, b.r, col, b.radius);
+            if (nb < bars.len) {
+                bars[nb] = b;
+                nb += 1;
+            }
+        }
         y -= 62;
     }
+    if (live) movimento.shimmer(ctx.dl, r, bars[0..nb], ctx.col(.text).alpha(0.025), ctx.now_ms);
     // O mascote digitando "..." por cima, enquanto as mensagens chegam.
     if (r.h > 200 and r.w > 200) {
         mascote.inApp(ctx, ctx.dl, r.x + r.w / 2, r.y + r.h * 0.42, 92, .loading, .history, if (ctx.store.connection == .ready) 30 else 0);
@@ -1188,6 +1246,10 @@ fn emojiW(ctx: *d.Ctx, rc: *const types.Reaction) f32 {
     return d.width(ctx.ui.get(.medium), 12, colonName(&nb, rc));
 }
 
+/// O pulinho do chip de reação e a rolagem da contagem.
+const react_pop_ms: f32 = 220;
+const react_roll_ms: f32 = 180;
+
 fn reactions(ctx: *d.Ctx, dl: *c.ImDrawList, m: *StoredMessage, x: f32, y: f32, show_add: bool, right_to_left: bool, right: f32) void {
     var buf: [24]u8 = undefined;
     const fam = ctx.ui;
@@ -1200,9 +1262,20 @@ fn reactions(ctx: *d.Ctx, dl: *c.ImDrawList, m: *StoredMessage, x: f32, y: f32, 
         total += widths[i] + 4;
     }
     if (right_to_left) xx = right - total - (if (show_add) @as(f32, 36) else 0);
+    // Reação nova na mensagem (a nossa ou de alguém) e a nossa ligada: o chip dá um
+    // pulinho. A contagem que muda rola para cima (ou para baixo). Nada disso na primeira
+    // vez que a mensagem aparece (anim.zig `changed`).
+    const n_now: i64 = @intCast(m.reactionSlice().len);
+    const grew = anim.changed(anim.id("react-n", m.msg.id), n_now, react_pop_ms);
     for (m.reactionSlice(), 0..) |*rc, i| {
         const cnt = std.fmt.bufPrint(&buf, "{d}", .{rc.count}) catch "";
         const cr: d.Rect = .{ .x = xx, .y = y + 3, .w = widths[i], .h = 24 };
+        const chip_start = dl.*.VtxBuffer.Size;
+        const rkey = m.msg.id *% 31 +% (if (rc.custom != 0) rc.custom else std.hash.Wyhash.hash(0, rc.text()));
+        const mine = anim.changed(anim.id("react-me", rkey), @intFromBool(rc.me), react_pop_ms);
+        const roll = anim.changed(anim.id("react-count", rkey), rc.count, react_roll_ms);
+        const fresh = grew.t < 1 and grew.prev < n_now and @as(i64, @intCast(i)) >= grew.prev;
+        const pop_t: f32 = if (fresh) grew.t else if (rc.me and mine.prev == 0) mine.t else 1;
         const hb = d.hit(ctx, @truncate((m.msg.id *% 31) +% i), cr);
         // Arrastar a reação até o mascote do canto: ele come o emoji.
         mascote_pet.dragTreat(ctx, rc);
@@ -1241,7 +1314,21 @@ fn reactions(ctx: *d.Ctx, dl: *c.ImDrawList, m: *StoredMessage, x: f32, y: f32, 
             }
             d.tip(ctx, cr, i18n.tr("Botão direito: quem reagiu", "Right-click: who reacted"), hb.hovered);
         }
-        d.text(dl, fam.get(.semibold), 13, cr.x + 12 + emojiW(ctx, rc), d.centerY(cr, 13), if (rc.me) ctx.col(.accent).mix(ctx.col(.text), 0.3) else ctx.col(.muted), cnt);
+        const cnt_ink = if (rc.me) ctx.col(.accent).mix(ctx.col(.text), 0.3) else ctx.col(.muted);
+        const cnt_x = cr.x + 12 + emojiW(ctx, rc);
+        const count: i64 = rc.count;
+        if (roll.t < 1 and roll.prev != count) {
+            // O número de antes sai e o novo entra, rolando dentro do chip.
+            const k = @min(1, anim.curve(roll.t));
+            const dir: f32 = if (count > roll.prev) 1 else -1;
+            var pb: [24]u8 = undefined;
+            const old_cnt = std.fmt.bufPrint(&pb, "{d}", .{roll.prev}) catch "";
+            c.ImDrawList_PushClipRect(dl, d.v(cr.x, cr.y + 1), d.v(cr.right(), cr.bottom() - 1), true);
+            d.text(dl, fam.get(.semibold), 13, cnt_x, d.centerY(cr, 13) - 9 * dir * k, cnt_ink.alpha(1 - k), old_cnt);
+            d.text(dl, fam.get(.semibold), 13, cnt_x, d.centerY(cr, 13) + 9 * dir * (1 - k), cnt_ink.alpha(k), cnt);
+            c.ImDrawList_PopClipRect(dl);
+        } else d.text(dl, fam.get(.semibold), 13, cnt_x, d.centerY(cr, 13), cnt_ink, cnt);
+        if (pop_t < 1) d.transformVerts(dl, chip_start, d.v(cr.x + cr.w / 2, cr.y + cr.h / 2), anim.pop(pop_t, 0.16), 0, 1);
         xx += cr.w + 4;
     }
     if (show_add) {
@@ -1471,7 +1558,10 @@ fn drawMessage(ctx: *d.Ctx, dl: *c.ImDrawList, g: Geo, m: *StoredMessage, flags:
     const u = ctx.store.user(m.msg.author);
     const name = ctx.store.nameIn(gid, m.msg.author) orelse "?";
     const role_col = w.nameColor(ctx, gid, m.msg.author);
-    const alpha: f32 = if (m.pending) 0.5 else 1;
+    // Pendente → enviada: o apagado volta ao normal aos poucos quando o servidor confirma.
+    const alpha: f32 = if (m.msg.nonce != 0 and m.msg.author == ctx.store.me)
+        anim.to(anim.id("sent", m.msg.nonce), if (m.pending) 0.5 else 1, 14)
+    else if (m.pending) 0.5 else 1;
     const fam = g.fam;
     const self = m.msg.author == ctx.store.me;
     // Chama a gente (menção direta ou resposta que marca, @everyone/@here que

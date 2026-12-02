@@ -416,7 +416,10 @@ const Worker = struct {
 
     fn cleanup(w: *Worker) void {
         voz_audio.sh.call_level_db.store(voz.db_silence, .monotonic);
-        for (w.sources[0..w.n_sources]) |*s| s.deinit();
+        for (w.sources[0..w.n_sources]) |*s| {
+            voz_audio.sh.setLevel(s.user, voz.db_silence);
+            s.deinit();
+        }
         w.n_sources = 0;
         w.cap.release();
         w.mic.close();
@@ -1208,6 +1211,7 @@ const Worker = struct {
         var i: usize = 0;
         while (i < w.n_sources) {
             if (w.sources[i].user == user) {
+                voz_audio.sh.setLevel(user, voz.db_silence);
                 w.sources[i].deinit();
                 w.sources[i] = w.sources[w.n_sources - 1];
                 w.n_sources -= 1;
@@ -1289,6 +1293,12 @@ const Worker = struct {
         const n = c.opus_decode(src.dec, frame.ptr, @intCast(frame.len), &pcm, 5760, 0);
         if (n <= 0) return;
         if (debugOn()) w.noteLevel(src, pcm[0..@as(usize, @intCast(n)) * channels], since, spurt, plan, frame);
+        // O anel de quem fala pulsa com isto (ui/movimento.zig): sobe na hora, cai devagar.
+        if (src.user != 0) {
+            const db = voz.dbOf(voz.rmsOf(pcm[0..@as(usize, @intCast(n)) * channels]));
+            src.shown_db = @max(db, src.shown_db - 1.5);
+            voz_audio.sh.setLevel(src.user, src.shown_db);
+        }
         if (plan.skip) {
             w.stats.skipped += 1;
             src.seam.dropped();
@@ -1364,6 +1374,8 @@ const Worker = struct {
     fn expireSpeakers(w: *Worker, now: i64) void {
         for (w.sources[0..w.n_sources]) |*s| if (s.speaking and now - s.last_ms > 400) {
             s.speaking = false;
+            s.shown_db = voz.db_silence;
+            voz_audio.sh.setLevel(s.user, voz.db_silence);
             if (s.user != 0) w.v.emit(.{ .voice_speaking = .{ .user = s.user, .speaking = false } });
         };
     }
@@ -1423,6 +1435,8 @@ const Source = struct {
     last_emit_ms: i64 = 0,
     jitter: voz.Jitter = .{},
     seam: voz.Seam = .{},
+    /// O nível da voz para o anel na tela (sobe na hora, cai devagar: o do medidor).
+    shown_db: f32 = voz.db_silence,
     /// Só para o registro de depuração: o pico do último quadro e do último salto avisado.
     peak_prev: i32 = 0,
     jump_ms: i64 = 0,

@@ -99,6 +99,10 @@ pub const Shared = struct {
     /// da call (ui/call_grid.zig): silêncio fora dela, no mudo e com a tecla solta.
     call_level_db: Atomic(f32) = .init(voz.db_silence),
     call_threshold_db: Atomic(f32) = .init(-48.8),
+    /// O nível de cada voz que chega na call (net/voice.zig, a cada pacote, com a mesma
+    /// queda lenta do medidor): o anel de quem fala pulsa com ele (ui/movimento.zig).
+    /// Poucas vagas; quem passa delas fica com o anel parado, como antes.
+    levels: [max_levels]Level = @splat(.{}),
     mic_failed: Atomic(bool) = .init(false),
     /// O microfone escolhido sumiu: o medidor está no padrão do sistema.
     mic_fallback: Atomic(bool) = .init(false),
@@ -121,6 +125,34 @@ pub const Shared = struct {
     mic_opens: Atomic(u32) = .init(0),
     out_opens: Atomic(u32) = .init(0),
 
+    /// O nível guardado de `user` (dB), se ele tem vaga.
+    pub fn levelOf(s: *const Shared, user: u64) ?f32 {
+        if (user == 0) return null;
+        for (&s.levels) |*l| if (l.user.load(.monotonic) == user) return l.db.load(.monotonic);
+        return null;
+    }
+
+    /// Só a thread da voz escreve: a vaga de `user`, ou uma livre. Silêncio solta a vaga.
+    pub fn setLevel(s: *Shared, user: u64, db: f32) void {
+        if (user == 0) return;
+        var free: ?*Level = null;
+        for (&s.levels) |*l| {
+            const u = l.user.load(.monotonic);
+            if (u == user) {
+                if (db <= voz.db_silence) {
+                    l.db.store(voz.db_silence, .monotonic);
+                    l.user.store(0, .monotonic);
+                } else l.db.store(db, .monotonic);
+                return;
+            }
+            if (u == 0 and free == null) free = l;
+        }
+        if (db <= voz.db_silence) return;
+        const l = free orelse return;
+        l.db.store(db, .monotonic);
+        l.user.store(user, .monotonic);
+    }
+
     pub fn captureCfg(s: *const Shared) voz.Cfg {
         return .{
             .gain = s.in_gain.load(.monotonic),
@@ -132,6 +164,9 @@ pub const Shared = struct {
         };
     }
 };
+
+pub const max_levels = 24;
+pub const Level = struct { user: Atomic(u64) = .init(0), db: Atomic(f32) = .init(voz.db_silence) };
 
 pub var sh: Shared = .{};
 

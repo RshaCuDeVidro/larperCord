@@ -27,6 +27,7 @@ const engine = @import("../plugins/engine.zig");
 const exportar_ui = @import("exportar.zig");
 const pastas_ui = @import("pastas.zig");
 const locais_menu = @import("locais_menu.zig");
+const fantasma = @import("fantasma.zig");
 
 const quick = [_][]const u8{ "👍", "😂", "😭", "🔥" };
 
@@ -79,39 +80,68 @@ pub fn dropPip(st: *state.State) void {
 // aqui e transformadas depois de desenhadas, enquanto a animação dura.
 
 var open_t0: i64 = 0;
-var tracked: [6]struct { dl: *c.ImDrawList, start: c_int } = undefined;
+var tracked: [6]struct { dl: *c.ImDrawList, start: c_int, cmd: c_int, idx: c_int } = undefined;
 var n_tracked: usize = 0;
 var anim_rect: d.Rect = .{ .x = 0, .y = 0, .w = 0, .h = 0 };
 
-/// Anota uma lista de desenho para entrar na animação de abertura.
+/// Anota uma lista de desenho para entrar na animação de abertura (e na de fechamento).
 pub fn track(dl: *c.ImDrawList) void {
     if (n_tracked == tracked.len) return;
-    tracked[n_tracked] = .{ .dl = dl, .start = dl.*.VtxBuffer.Size };
+    tracked[n_tracked] = .{ .dl = dl, .start = dl.*.VtxBuffer.Size, .cmd = dl.*.CmdBuffer.Size - 1, .idx = dl.*.IdxBuffer.Size };
     n_tracked += 1;
 }
 
-/// Progresso da abertura (0..1, já com a curva) para quem quiser usar.
+/// Progresso da abertura (0..1, já com a curva do tema) para quem quiser usar.
 pub fn openK(ctx: *const d.Ctx, dur_ms: f32) f32 {
-    if (anim.instant) return 1;
-    return d.easeOut(@as(f32, @floatFromInt(ctx.now_ms - open_t0)) / dur_ms);
+    _ = ctx;
+    return anim.since(open_t0, dur_ms);
 }
 
-fn animateOpen(ctx: *d.Ctx) void {
-    defer n_tracked = 0;
-    const Look = struct { dur: f32, scale: f32, dy: f32, corner: bool };
-    const look: Look = switch (ctx.st.popup) {
+/// Como cada popup entra (e, ao contrário e mais rápido, sai: ui/fantasma.zig).
+fn lookOf(p: state.Popup) fantasma.Look {
+    return switch (p) {
         .menu => .{ .dur = 120, .scale = 0.97, .dy = -6, .corner = true },
         .profile => .{ .dur = 170, .scale = 0.94, .dy = 10, .corner = false },
-        .profile_full => .{ .dur = 220, .scale = 0.96, .dy = 18, .corner = false },
+        .profile_full => .{ .dur = 220, .scale = 0.96, .dy = 18, .corner = false, .dim = true },
         else => .{ .dur = 150, .scale = 0.96, .dy = 8, .corner = false },
     };
+}
+
+/// O que sai dura menos que o que entra: quem fechou já quer ver o que está embaixo.
+fn closeLook(p: state.Popup) fantasma.Look {
+    var l = lookOf(p);
+    l.dur = @min(110, l.dur * 0.7);
+    return l;
+}
+
+/// Os popups que soltam as próprias texturas ao fechar: saem de uma vez (a cópia
+/// apontaria para elas).
+fn ownsTextures(p: state.Popup) bool {
+    return p == .editar_imagem or p == .recorte_foto;
+}
+
+var shown_look: fantasma.Look = .{ .dur = 0, .scale = 1, .dy = 0, .corner = false };
+var shown_owns = false;
+
+fn animateOpen(ctx: *d.Ctx) void {
+    const look = lookOf(ctx.st.popup);
     const k = openK(ctx, look.dur);
     if (k >= 1) return;
-    anim.active = true;
     const r = anim_rect;
     const origin = if (look.corner) d.v(r.x, r.y) else d.v(r.x + r.w / 2, r.y + r.h / 2);
     const scale = look.scale + (1 - look.scale) * k;
-    for (tracked[0..n_tracked]) |t| d.transformVerts(t.dl, t.start, origin, scale, look.dy * (1 - k), k);
+    // (A mola passa um tico do fim: a escala sim, a opacidade não.)
+    for (tracked[0..n_tracked]) |t| d.transformVerts(t.dl, t.start, origin, scale, look.dy * (1 - k), @min(k, 1));
+}
+
+/// Guarda o desenho deste quadro do popup, para ele sair desfazendo a abertura quando fechar.
+fn keepCopy(ctx: *d.Ctx, p: state.Popup) void {
+    shown_look = closeLook(p);
+    shown_owns = ownsTextures(p);
+    if (shown_owns or anim.instant) return;
+    fantasma.begin();
+    for (tracked[0..n_tracked]) |t| fantasma.copy(t.dl, t.cmd, t.idx);
+    fantasma.done(anim_rect, ctx.pip);
 }
 
 fn popupKey(p: state.Popup) u64 {
@@ -184,9 +214,21 @@ pub fn fit(ctx: *const d.Ctx, x: f32, y: f32, wd: f32, h: f32) d.Rect {
 pub fn draw(ctx: *d.Ctx) void {
     const k = popupKey(ctx.st.popup);
     appearing = k != shown_key;
+    // Fechou: o último desenho dele sai devagar. Trocou por outro: o novo entra e o velho some.
+    if (appearing and shown_key != 0) {
+        if (k == 0 and !shown_owns) fantasma.start(ctx.now_ms, shown_look) else fantasma.cancel();
+    } else if (appearing) fantasma.cancel();
     shown_key = k;
     n_tracked = 0;
     if (appearing) open_t0 = ctx.now_ms;
+    fantasma.draw(c.ImGui_GetForegroundDrawList(), ctx.win, ctx.pip, ctx.now_ms, ctx.images);
+    // Fechou no meio do próprio desenho (Esc, clique fora, um item do menu): sai já neste
+    // quadro, sem um quadro vazio antes da saída.
+    defer if (shown_key != 0 and ctx.st.popup == .none) {
+        if (!shown_owns) fantasma.start(ctx.now_ms, shown_look) else fantasma.cancel();
+        shown_key = 0;
+        fantasma.draw(c.ImGui_GetForegroundDrawList(), ctx.win, ctx.pip, ctx.now_ms, ctx.images);
+    };
     if (ctx.st.popup == .none) return;
     // Fundo que captura cliques fora.
     c.ImGui_SetNextWindowPos(d.v(ctx.win.x, ctx.win.y), 0);
@@ -248,7 +290,11 @@ pub fn draw(ctx: *d.Ctx) void {
         .servidor => |t| @import("servidor_dialogos.zig").draw(ctx, t.kind, t.id),
         .none => {},
     }
+    defer n_tracked = 0;
     animateOpen(ctx);
+    // Continua aberto (não fechou no meio do próprio desenho, quando a cópia sairia pela
+    // metade): este quadro é o que sai se ele fechar.
+    if (popupKey(ctx.st.popup) == k) keepCopy(ctx, ctx.st.popup);
 }
 
 // --- Menu de contexto -------------------------------------------------------

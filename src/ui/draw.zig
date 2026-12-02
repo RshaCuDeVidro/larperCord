@@ -445,11 +445,16 @@ pub fn windowToFront() void {
 /// Barato (só mexe nos vértices do quadro) e vale para qualquer coisa
 /// desenhada ali, inclusive os campos de texto do ImGui.
 pub fn transformVerts(dl: *c.ImDrawList, start: c_int, origin: c.ImVec2, scale: f32, dy: f32, alpha: f32) void {
+    transformVertsXY(dl, start, origin, scale, 0, dy, alpha);
+}
+
+/// Como `transformVerts`, deslocando também na horizontal (`dx`).
+pub fn transformVertsXY(dl: *c.ImDrawList, start: c_int, origin: c.ImVec2, scale: f32, dx: f32, dy: f32, alpha: f32) void {
     const vb = &dl.*.VtxBuffer;
     if (start >= vb.Size) return;
     const a_mul = std.math.clamp(alpha, 0, 1);
     for (vb.Data[@intCast(start)..@intCast(vb.Size)]) |*p| {
-        p.pos.x = origin.x + (p.pos.x - origin.x) * scale;
+        p.pos.x = origin.x + (p.pos.x - origin.x) * scale + dx;
         p.pos.y = origin.y + (p.pos.y - origin.y) * scale + dy;
         const a: f32 = @floatFromInt((p.col >> 24) & 0xff);
         p.col = (p.col & 0x00ff_ffff) | (@as(u32, @intFromFloat(a * a_mul)) << 24);

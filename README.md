@@ -197,6 +197,10 @@ The official client is a whole browser dressed up as an app. On the same PC:
   through a proxy") and offers it when it can't reach Discord.
 - Grouped messages, day separators, "pending" sends confirmed by the server,
   a typing indicator, smooth scrolling with a virtualized list.
+- **Motion that costs nothing at rest.** New messages fade in, reactions pop, images fade in as they load,
+  the active tab and the server pill slide on a spring, popups close with the reverse of their opening and
+  the speaking ring pulses with the voice. Each animation runs only while something changes; themes pick
+  the curve and the speed (`metrics motion-style= motion-speed=`), and Reduce motion turns it all off.
 
 <div align="center">
 

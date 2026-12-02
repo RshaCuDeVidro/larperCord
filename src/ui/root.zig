@@ -325,14 +325,17 @@ fn unknown(ctx: *d.Ctx, p: layout.Placed) void {
 
 fn toast(ctx: *d.Ctx) void {
     const t = &ctx.st.toast;
-    const k = anim.to(anim.id("toast", 0), if (ctx.now_ms < t.until_ms) 1 else 0, 14);
+    const on = ctx.now_ms < t.until_ms;
+    // Entra descendo do topo (na mola do tema) e esmaecendo; sai subindo de volta.
+    const k = anim.to(anim.id("toast", 0), if (on) 1 else 0, 16);
+    const slide = anim.glide(anim.id("toast-y", 0), if (on) 0 else 1, 16);
     // Parado na tela não precisa de quadros; só acorda para sumir.
-    if (ctx.now_ms < t.until_ms) anim.at(t.until_ms);
+    if (on) anim.at(t.until_ms);
     if (k < 0.01) return;
     const font = ctx.ui.get(.semibold);
     const fs: f32 = 14;
     const tw = d.width(font, fs, t.text());
-    const r: d.Rect = .{ .x = ctx.win.x + (ctx.win.w - tw - 36) / 2, .y = ctx.win.y + 14 - (1 - k) * 10, .w = tw + 36, .h = 34 };
+    const r: d.Rect = .{ .x = ctx.win.x + (ctx.win.w - tw - 36) / 2, .y = ctx.win.y + 14 - slide * 30, .w = tw + 36, .h = 34 };
     d.shadow(ctx.fg, r, 17, 12, ctx.col(.shadow).alpha(k));
     d.rect(ctx.fg, r, (if (t.is_error) ctx.col(.danger) else ctx.col(.overlay)).alpha(k), 17);
     if (!t.is_error) d.border(ctx.fg, r, ctx.col(.accent).alpha(0.6 * k), 17, 1);

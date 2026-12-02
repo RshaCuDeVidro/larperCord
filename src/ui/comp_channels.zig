@@ -10,6 +10,7 @@ const c = @import("c");
 const kdl = @import("../theme/kdl.zig");
 const d = @import("draw.zig");
 const qa = @import("qa.zig");
+const movimento = @import("movimento.zig");
 const anim = @import("anim.zig");
 const w = @import("widgets.zig");
 const arrastar = @import("arrastar_voz.zig");
@@ -501,7 +502,7 @@ fn row(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, variant: Variant, cs: any
                 else => {
                     const ax = rr.x + 40;
                     const acy = y2 + 13;
-                    if (speaking) c.ImDrawList_AddCircleEx(dl, d.v(ax, acy), 12.5, ctx.col(.online).u(), 0, 2, 0);
+                    if (speaking) movimento.speakingRing(dl, ax, acy, 12.5, 2, ctx.col(.online), movimento.speakingPulse(ctx, uid));
                     w.avatarIn(ctx, dl, ch.guild, ax, acy, 21, uid, .circle, null, 1);
                     const icons_w = voiceFlagIcons(ctx, dl, vf, vr.right() - 6, acy);
                     const vn = d.textClipped(dl, fam.get(parts.weightOr(vl, .medium)), 14, ax + 18, acy - 9, parts.colorOr(ctx, vl.color, if (speaking) ctx.col(.text) else ctx.col(.muted)), name, vr.right() - (ax + 18) - icons_w - 6 - w.botTagSpace(ctx, u, false));

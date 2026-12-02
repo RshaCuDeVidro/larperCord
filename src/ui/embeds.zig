@@ -6,6 +6,7 @@ const salvar = @import("../core/salvar.zig");
 const exportar_ui = @import("exportar.zig");
 const c = @import("c");
 const d = @import("draw.zig");
+const movimento = @import("movimento.zig");
 const qa = @import("qa.zig");
 const bidi = @import("bidi.zig");
 const poll_card = @import("poll_card.zig");
@@ -237,8 +238,10 @@ pub fn hasInvite(m: *const StoredMessage) bool {
     return false;
 }
 
-/// Imagem cobrindo o retângulo sem distorcer (corta o que sobra).
-pub fn imageCover(dl: *c.ImDrawList, t: anytype, r: d.Rect, alpha: f32, radius: f32, flags: c_int) void {
+/// Imagem cobrindo o retângulo sem distorcer (corta o que sobra). A que acabou de ficar
+/// pronta entra esmaecendo (ui/movimento.zig `imageAlpha`).
+pub fn imageCover(dl: *c.ImDrawList, t: anytype, r: d.Rect, alpha_in: f32, radius: f32, flags: c_int) void {
+    const alpha = if (@hasField(@TypeOf(t), "ready_ms")) alpha_in * movimento.imageAlpha(t) else alpha_in;
     const tw: f32 = @floatFromInt(@max(t.w, 1));
     const th: f32 = @floatFromInt(@max(t.h, 1));
     const k = @max(r.w / tw, r.h / th);
@@ -700,7 +703,7 @@ fn card(ctx: *d.Ctx, dl: ?*c.ImDrawList, e: *const types.Embed, spans: []const [
                         const k = @min(tr.w / @as(f32, @floatFromInt(t.w)), tr.h / @as(f32, @floatFromInt(t.h)));
                         const dw = @as(f32, @floatFromInt(t.w)) * k;
                         const dh = @as(f32, @floatFromInt(t.h)) * k;
-                        c.ImDrawList_AddImageRounded(l, t.ref, d.v(tr.right() - dw, tr.y), d.v(tr.right(), tr.y + dh), d.v(0, 0), d.v(1, 1), d.Rgba.white.col(alpha), 4, 0);
+                        c.ImDrawList_AddImageRounded(l, t.ref, d.v(tr.right() - dw, tr.y), d.v(tr.right(), tr.y + dh), d.v(0, 0), d.v(1, 1), d.Rgba.white.col(alpha * movimento.imageAlpha(t)), 4, 0);
                     },
                     else => d.rect(l, tr, ctx.col(.text).alpha(0.05 * alpha), 4),
                 }
@@ -730,7 +733,7 @@ fn image(ctx: *d.Ctx, dl: *c.ImDrawList, e: *const types.Embed, r: d.Rect, alpha
         return;
     }
     switch (look) {
-        .ready => |t| c.ImDrawList_AddImageRounded(dl, t.ref, d.v(r.x, r.y), d.v(r.right(), r.bottom()), d.v(0, 0), d.v(1, 1), d.Rgba.white.col(alpha), 6, 0),
+        .ready => |t| c.ImDrawList_AddImageRounded(dl, t.ref, d.v(r.x, r.y), d.v(r.right(), r.bottom()), d.v(0, 0), d.v(1, 1), d.Rgba.white.col(alpha * movimento.imageAlpha(t)), 6, 0),
         .loading => d.rect(dl, r, ctx.col(.text).alpha(0.05 * alpha), 6),
         .failed => d.rect(dl, r, ctx.col(.text).alpha(0.03 * alpha), 6),
     }

@@ -67,7 +67,7 @@ layout {
 | `colors { token "expression" … }` | overrides color tokens (list below) |
 | `roles "color" …` | up to 8 role colors (usernames, server icons) |
 | `fonts ui="Inter" mono="JetBrains Mono" size=16` | families and base size. On Linux fontconfig resolves them; on Windows see [Fonts on Windows](#fonts-on-windows) |
-| `metrics radius=6` | default rounding of rows and buttons |
+| `metrics radius=6 motion-style=spring motion-speed=1` | default rounding of rows and buttons, and how the interface moves ([Motion](#motion)) |
 | `window transparent=#true` | transparent window background. On Linux your compositor (Hyprland, KDE…) can blur what's behind it. On Windows the app doesn't ask the system for blur, so there's none |
 | `styles { style "name" … }` | named styles to use with `style=name` |
 | `parts { part "name:state" … }` | the pieces inside the components, per state ([Parts and states](#parts-and-states)) |
@@ -82,6 +82,21 @@ to `%USERPROFILE%\.cache\wal`). It doesn't watch the file there: new colors show
 saved or the app opens. Without the file, the default palette is used. To set `HOME` on Windows, in PowerShell:
 `[Environment]::SetEnvironmentVariable('HOME', $env:USERPROFILE, 'User')`. Then quit larperCord (**Quit** in the
 tray icon's menu) and open it again from the Start menu.
+
+### Motion
+
+`metrics motion-style=` picks how things move in the whole app: `spring` (the default) lets what moves or
+grows pass the mark by about 3% and come back, `ease` settles without passing it, and `none` turns the
+animations off, the same as Settings → Accessibility → Reduce motion. `motion-speed=` multiplies the speed of every animation,
+from `0.5` (half as fast) to `2` (twice as fast). Both work with `when=`, so a theme can offer a calmer mode as
+an option:
+
+```kdl
+options { option "calmo" label="Calm" default=#false }
+metrics motion-style=none when=calmo
+```
+
+The animations only run while something is changing: when nothing moves, the app goes back to sleeping.
 
 ## Colors
 
