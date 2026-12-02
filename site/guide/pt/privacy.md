@@ -41,6 +41,7 @@ No Windows há mais uma, só quando você clica: Configurações → Chat → **
 - **Discord**: gateway, REST e mídia.
 - **Mídia externa, só quando você pede**: os GIFs animados do Tenor e do Giphy ficam desligados por padrão porque esses sites veem o seu IP. Desligado, você recebe uma prévia parada pelo proxy do Discord.
 - Os links abrem no seu navegador.
+- **A página de entrada do Discord e o hCaptcha, só quando você pede**: **Entrar com e-mail e senha**, e o captcha que o Discord às vezes pede, abrem uma janelinha só deles, que fala só com `discord.com` e `hcaptcha.com` (veja [Sua conta](page:account)). A página do captcha nunca tem o seu token, e a janelinha da entrada com e-mail só passa o token para o app.
 
 Os downloads de mídia só vão para hosts permitidos, os redirecionamentos são conferidos, as imagens são limitadas a 8192 pixels por lado, e os downloads param em 32 MB para imagens e 64 MB para vídeo.
 

@@ -288,7 +288,14 @@ O token **nunca** fica no código, em log ou em mensagem de erro, e é apagado d
 sair. No Linux e no Windows, o jeito mais simples é a tela de login: cole o token e deixe "Lembrar"
 ligado. Ou pule o token: "Entrar com o QR code" mostra um código para escanear com o app do Discord no
 celular (a sua foto → Escanear QR code); depois de confirmar no celular, o token chega cifrado para uma
-chave feita só para aquela tentativa e é guardado do mesmo jeito. O app procura nesta ordem:
+chave feita só para aquela tentativa e é guardado do mesmo jeito. Ou "Entrar com e-mail e senha" abre a
+página de entrada do próprio Discord numa janelinha só dela (e-mail, senha, captcha e código de dois
+fatores ficam todos na página do Discord); assim que você entra, ela fecha e o token é guardado do
+mesmo jeito. Essa janela precisa do WebKitGTK no Linux (`webkitgtk-6.0` no Arch, `libwebkitgtk-6.0-4`
+no Debian e no Ubuntu, `webkitgtk6.0` no Fedora; o `webkit2gtk-4.1` também serve) e do WebView2 no
+Windows (vem com o Windows 10 e 11). A mesma janela mostra o hCaptcha quando o Discord pede um enquanto
+você usa o app (entrar num servidor, pedido de amizade), e o pedido sai de novo com a resposta. O app
+procura o token nesta ordem:
 
 1. A variável `LARPER_TOKEN`, que nunca é guardada.
 2. As contas guardadas com "Lembrar", começando pela última usada. Cada uma tem a sua entrada no
