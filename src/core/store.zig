@@ -1404,13 +1404,13 @@ pub const Store = struct {
     pub fn apply(s: *Store, ev: Event, now_ms: i64) !void {
         // O que chega o tempo todo e não aparece na caixa de entrada não conta.
         switch (ev) {
-            .typing_start, .presence_update, .member_face, .voice_state, .voice_member_flags, .voice_speaking, .voice_ping, .voice_audio, .voice_status, .call, .channel_info, .voice_start, .latency, .status, .net_fail, .notice, .member_list, .profile, .relationship, .note, .app_icon, .profile_effect, .colecionaveis, .pins, .pins_changed, .invite, .read, .thread_members, .thread_joined, .thread_open, .threads_page, .conta, .member_search, .servidor => {},
+            .typing_start, .presence_update, .member_face, .voice_state, .voice_member_flags, .voice_speaking, .voice_ping, .voice_audio, .voice_status, .call, .channel_info, .voice_start, .latency, .status, .net_fail, .notice, .member_list, .profile, .relationship, .note, .app_icon, .profile_effect, .colecionaveis, .pins, .pins_changed, .invite, .read, .thread_members, .thread_joined, .thread_open, .threads_page, .conta, .seguranca, .member_search, .servidor => {},
             else => s.rev +%= 1,
         }
         if (ev == .presence_update or ev == .relationship or ev == .ready) s.people_rev +%= 1;
         switch (ev) {
             // Quem cuida é a busca (ver App.afterEvent).
-            .search_results, .invite_joined, .invite_created, .conta, .bans => {},
+            .search_results, .invite_joined, .invite_created, .conta, .seguranca, .bans => {},
             // Quem cuida é a janelinha do captcha (app_verificacao.zig, pelo App.afterEvent).
             .captcha => {},
             // Quem cuida é ui/servidor.zig (App.drainEvents); aqui só chega o que sobrou.

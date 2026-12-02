@@ -23,7 +23,12 @@ const max_parse = 8 * 1024;
 /// corpo das que deram certo (mensagens, perfis) nem é lido.
 pub fn classify(status: c_long, body: []const u8) ?Kind {
     if (status < 400) return null;
-    if (status == 401) return .unauthorized;
+    if (status == 401) {
+        // 60003: um pedido sensível pede a autenticação em duas etapas (a janela dela
+        // abre, net/seguranca_net.zig); a sessão continua valendo.
+        if (std.mem.indexOf(u8, body[0..@min(body.len, 4096)], "60003") != null) return null;
+        return .unauthorized;
+    }
     if (body.len <= max_parse) {
         // Sem heap: o JSON de um erro cabe folgado aqui.
         var mem: [24 * 1024]u8 = undefined;
@@ -73,6 +78,8 @@ test "desafios: o resto não conta" {
     // Sucesso não é lido, nem se o texto de uma mensagem falar de captcha.
     try std.testing.expect(classify(200, "{\"content\":\"\\\"captcha_key\\\" 40002\"}") == null);
     try std.testing.expect(classify(204, "") == null);
+    // O pedido de autenticação em duas etapas não é a sessão recusada.
+    try std.testing.expect(classify(401, "{\"message\":\"Two factor is required for this operation\",\"code\":60003,\"mfa\":{\"ticket\":\"t\",\"methods\":[]}}") == null);
     try std.testing.expect(classify(403, "{\"message\": \"Missing Access\", \"code\": 50001}") == null);
     try std.testing.expect(classify(404, "{\"message\": \"Unknown Invite\", \"code\": 10006}") == null);
     try std.testing.expect(classify(429, "{\"message\": \"You are being rate limited.\", \"retry_after\": 1.5, \"global\": false}") == null);

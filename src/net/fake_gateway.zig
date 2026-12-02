@@ -1201,6 +1201,9 @@ pub const Gateway = struct {
                     g.emit(.{ .invite_joined = .{ .code = code, .status = status, .guild = if (status == .ok) guildId(2) else 0 } });
                 },
                 .conta => |cc| @import("fake_conta.zig").execute(g, cc),
+                // A demonstração não tem conta de verdade: as telas da segurança nem
+                // aparecem (ui/settings_seguranca.zig), e nada daqui sai.
+                .seguranca => |sc| sc.deinit(alloc),
                 .servidor => |sc| @import("fake_servidor.zig").execute(g, sc),
                 .folders => |f| {
                     const demo = try demoFolders();

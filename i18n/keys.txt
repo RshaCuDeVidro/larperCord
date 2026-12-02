@@ -51,6 +51,7 @@
 1 hour
 1 new message · jump to the first
 1 week
+1. Scan the code with your authenticator app, or type in the key.
 1.5×
 10 answers at most.
 10 min
@@ -59,7 +60,9 @@
 15 min
 2 to 100 characters
 2 to 30 characters
+2 to 32 characters
 2 weeks
+2. Type the code the app shows and your password.
 24 h
 24 hours
 24-hour clock
@@ -70,11 +73,13 @@
 4 hours
 5 min
 6 hours
+6-digit code
 60 sec
 7 days
 8 accounts saved already; remove one to save this one
 8 h
 8 hours
+8 to 72 characters
 @ OFF
 @ ON
 @everyone (the server's base)
@@ -164,8 +169,12 @@ Accessibility
 Accessories
 account
 account connected
+account disabled
+Account Removal
 account removed
+account scheduled for deletion
 ACCOUNTS
+Accounts from other services linked to your Discord account.
 action
 Actions
 Active
@@ -174,6 +183,7 @@ ACTIVITY
 Activity
 Acts on messages
 Add
+Add a connection
 Add a note
 Add a Server
 Add Account
@@ -204,6 +214,7 @@ after
 after a date
 After a while without using your computer, your status shows as Idle (except in Do Not Disturb and Invisible) and notifications go to your phone, like the Discord desktop app; it comes back as soon as you use it. While the window is hidden in the tray, they always go to your phone.
 After a while without using your computer, your status turns Idle.
+After this, signing in and sensitive actions ask for the app's 6-digit code (Aegis, 2FAS, Google Authenticator, Authy…).
 Age-Restricted Channel
 Alert words
 alerts
@@ -218,7 +229,10 @@ All Messages
 All users
 All your friends are already here.
 Allocated / free not returned
+Allow
 Allow anyone to @mention this role
+Allow Direct Messages
+Allow direct messages from server members
 Allow multiple answers
 Allowed words (comma-separated)
 Also records with the Inspector closed (click to record only while open)
@@ -248,16 +262,19 @@ Antennae
 Anyone with your token has your account. Never share it.
 API
 API guide and examples: docs/plugins.md
+app deauthorized
 app overlay (not from the theme)
 APP SETTINGS
 Appearance
 appearance
+Applies to servers you join from now on. Each server has its own "Allow Direct Messages" check in its menu.
 Applies to the next message only.
 Apply
 Approve this host
 Approved, with credentials: the plugin sends its key here
 Approved: the plugin can talk to the subdomains of this domain
 Approved: the plugin can talk to this address
+Apps and sites you signed in to with Discord. Each one only sees what's listed under its name.
 Apps Permissions
 Arabic
 Archive after inactivity
@@ -289,6 +306,10 @@ audio too large to play here
 Audio visualizer
 Audit Log
 Aurora backdrop
+authentication was cancelled
+Authenticator app
+Authenticator app code
+Authorized Apps
 Automatic
 Automatic sensitivity
 Automatically play GIFs
@@ -316,6 +337,8 @@ Back/forward between tabs, server search and help.
 Back/forward, search and help at the top.
 Background
 Background below
+Backup code
+Backup codes
 Bad connection: voice may drop or lag
 Badges, notes and collapsing, only on your screen
 Ban
@@ -354,6 +377,7 @@ Blocks messages Discord thinks are spam.
 Blocks messages with the words or expressions you choose (up to 6 rules).
 Block…
 Blue
+Blur
 Blush
 Body (bottom)
 Body (top)
@@ -364,6 +388,7 @@ Boot
 BOT
 Bot
 Bot or app
+Both new passwords match
 Bots can't be added as friends.
 Bots, apps and connected accounts in the server. Removing a bot also kicks it, along with its webhooks.
 Bow
@@ -392,6 +417,7 @@ Call {s} so far
 Calm
 Came from cache
 Can't reach Discord — try a proxy?
+Can: {s}
 Cancel
 Cancel a reply or edit
 Cancel Request
@@ -413,14 +439,22 @@ Category “{s}”: not synced (the channel has its own overwrites)
 Category “{s}”: synced (the channel's overwrites are the category's)
 Center
 CHANGE
+Change
 Change avatar
 Change Avatar…
 Change Banner…
+Change Email…
 Change Image
 Change image…
 Change Nickname
+Change password
+Change Password…
 Change Self-Destruct Time…
 Change status
+Change Username…
+Change your email
+Change your password
+Change your username
 Changes apply right away, even in the middle of a call.
 Changes nothing here.
 Changes the opening animation and the app icon: window, taskbar, tray and app menu. On Windows, the app file's own icon stays the Terminal one.
@@ -452,8 +486,10 @@ check <#{d}> and talk to <@1001>; the other channel: https://ptb.discord.com/cha
 Check again
 Check for FFmpeg
 Check for updates
+Check the code
 Check the proxy
 Check when opening
+Checking for an earlier request…
 Checking…
 Chef
 Cherokee
@@ -482,6 +518,9 @@ Clear this color
 Click
 Click a frame to see its content.
 Click again to delete
+Click again to log out all the others
+Click again to remove
+Click again: the old codes stop working
 Click to add a note
 Click to change
 click to change
@@ -512,10 +551,14 @@ Close to tray
 Closes and reopens larperCord. If you're in a call, you'll leave it.
 Closing the window keeps the app in the system tray.
 Code
+code
 Code block
 Code diagnostics
 Code font
+Code sent by SMS to {s}.
 code: letters, digits and -, up to 15 ("ja", "pt-PT")
+codes saved to {s}
+Codes stop going by SMS to {s}. The authenticator app stays.
 Collapse threads
 collapsed message
 Colophon
@@ -538,9 +581,12 @@ Competing
 Competing in 
 Complete the check below to continue.
 Confirm
+Confirm it's you
+Confirm the new password
 Confirm the sign-in on your phone.
 Confirm: kick the bot
 Confirm?
+Confirming…
 Connect
 Connect through a proxy
 Connecting to Discord...
@@ -548,12 +594,14 @@ Connecting to Discord{s}
 Connecting to the call…
 Connecting… you can send once connected
 Connection
+connection removed
 connection, account, call and unread, as JSON
 Connection, ping, RAM and clock (when the theme has one).
 Connection, ping, RAM and clock at the bottom.
 Connection, ping, RAM and clock in the top bar.
 Connection, theme, ping and clock at the bottom of the page.
 CONNECTIONS
+Connections
 Connections (curl)
 Console
 Console scanlines
@@ -568,10 +616,12 @@ Conversation exported: {s} · {d} files stayed as links
 Copied
 copied ✓
 Copy
+Copy all
 Copy as curl
 Copy Channel ID
 Copy Image
 Copy JSON
+Copy key
 Copy Link
 Copy link
 Copy Message ID
@@ -606,6 +656,7 @@ couldn't change the nameplate
 couldn't change the profile colors
 couldn't change the profile effect
 couldn't change the role
+Couldn't check the last request.
 Couldn't connect to Discord.
 couldn't copy the file into larperCord's folder
 couldn't copy the image
@@ -637,6 +688,7 @@ Couldn't find that account's token in the keyring.
 couldn't find the Downloads folder
 couldn't follow the channel
 couldn't forward the message
+Couldn't generate the key here.
 couldn't ignore
 couldn't join the thread
 Couldn't join. Try again in a moment.
@@ -645,7 +697,13 @@ couldn't leave the server
 couldn't leave the thread
 couldn't load more pinned messages
 couldn't load that message
+Couldn't load the apps.
+Couldn't load the apps: {s}
 Couldn't load the bans.
+Couldn't load the connections.
+Couldn't load the connections: {s}
+Couldn't load the devices.
+Couldn't load the devices: {s}
 Couldn't load the GIFs.
 couldn't load the history
 couldn't load the image
@@ -707,10 +765,12 @@ couldn't remove the vote
 couldn't ring
 couldn't save
 couldn't save the audio to send
+couldn't save the codes
 couldn't save the edited image
 couldn't save the favorite GIF
 couldn't save the file
 couldn't save the folders
+couldn't save the new token: sign in again next time
 couldn't save the note
 couldn't save the onboarding answers
 couldn't save the profile
@@ -779,6 +839,9 @@ Ctrl+Alt with a letter, number or symbol is AltGr on many keyboards: it would fi
 Ctrl+Click
 current
 CURRENT ACTIVITY
+Current email: {s}.
+Current password
+current password
 Current version
 Cursor
 Custom
@@ -813,6 +876,7 @@ Deafened
 deafened
 deafens (no sound in or out)
 deafens or undeafens (like Ctrl+Shift+D)
+Deauthorize
 Debugging
 decided at step {d}
 Decline
@@ -821,6 +885,8 @@ decoration saved
 Default
 Default color
 Delete
+Delete account
+Delete Account…
 Delete after
 Delete After…
 Delete all data…
@@ -865,8 +931,11 @@ Detect the local Spotify
 Devanagari
 Developer Mode
 Developer tools: click an element to see which theme line it comes from, what went to and came from the network and the gateway (without your token), the log and the cost of each frame. Stays in memory only.
+device logged out of the account
+Devices
 Devil horns
 did not answer on startup
+Different from the current password
 Dim
 Direct message
 direct message
@@ -874,20 +943,39 @@ DIRECT MESSAGES
 Direct Messages
 Direct messages
 Direct messages and mentions while the window is unfocused.
+Direct messages from friends
+Direct messages from others
 Direct3D 11
 Direct3D 12
 Direct3D 9
 direction: "ltr" or "rtl"
+Disable account
 disable accounts on third-party clients.
+Disable Account…
+Disabled. The account's phone: {s}.
+Disabled. With it on, someone who learns your password still needs your phone to get in.
+Disabling hides the account until you sign in again; deleting erases it for good after a few days.
 Discard
 Disconnect
+Discord also refuses weak or very common passwords: its reason shows here.
+Discord answered without what the app needs to show the codes
 Discord asked for a captcha, which can only be solved there: the invite is open in your browser.
 Discord asked for a captcha, which can't be solved here. Sign in with the token instead.
 Discord asked for a captcha: send the request from the official app or website.
 Discord asked for a captcha: send the request to {s} from the official app or website
+Discord asked for a security check and it wasn't done
 Discord asked for a security check and it wasn't done: the request didn't go through
 Discord asked for a security check: solve the captcha in the window that opened.
 Discord asked us to slow down: waiting {d} ms
+Discord asks for authentication for this request.
+Discord asks for authentication to change the email.
+Discord asks for authentication to change the password.
+Discord asks for authentication to change the username.
+Discord asks for authentication to change two-factor authentication.
+Discord asks for authentication to deauthorize the app.
+Discord asks for authentication to log out a device.
+Discord asks for authentication to remove the account.
+Discord asks for authentication to show the backup codes.
 Discord blocked requests for {d} min; will try again after that
 Discord blocked this friend request.
 Discord challenges
@@ -895,13 +983,19 @@ Discord decides what is spam: there's nothing to set here.
 Discord didn't give the audio a place to upload
 Discord didn't let this account join. It may be banned from the server or need verification.
 Discord didn't let this account search this server or conversation.
+Discord didn't return the authorization
+Discord didn't return the email token
+Discord didn't send an authorization link for that type
+Discord didn't send the codes
 Discord didn't show this server's rules to this account.
 Discord filtered these conversations as spam.
+Discord gathers your messages, servers, purchases and the rest of the account into a file and emails you the link. It can take up to 30 days, and you can ask again after 30 days.
 Discord is preparing search here
 Discord may ask for a captcha. If it does, it opens in a small window (or in your browser).
 Discord member since
 Discord only accepts a banner from Nitro accounts. If it refuses, its reason shows here.
 Discord only accepts a server avatar, banner and about me from Nitro accounts. If it refuses, its reason shows here.
+Discord refused
 Discord refused it after the check
 Discord refused the connection (code {d}).
 Discord refused the last message for sending too fast in this channel.
@@ -909,6 +1003,7 @@ Discord refused the message. It's in the conversation to try again.
 Discord refused the request.
 Discord refused the sign-in (the code may have expired).
 Discord refused the voice session (4004).
+Discord refused.
 Discord refused: forbidden.
 Discord refused: {s}
 Discord rejected one of the fields (name, size or format).
@@ -917,6 +1012,7 @@ Discord rejected the session.
 Discord requires E2EE (DAVE) and negotiation failed ({d}).
 Discord search
 Discord sent something this app doesn't understand. Try again or sign in with the token.
+Discord sent the verification email again
 Discord too: API, images, videos and the gateway (from the next connection). Voice calls always connect directly.
 Discord wants a security check before finishing what you asked for.
 Discord wants a security check before opening this conversation.
@@ -931,8 +1027,11 @@ Discord's security check wasn't completed, so you didn't join. Try again.
 Discord's security check wasn't completed. Generate another code or sign in with the token.
 Dismiss
 Dismiss message
+Display as activity
+Display current activity as a status message
 Display name
 Display Name Style
+Display on profile
 Display role members separately from online members
 Dizzy
 DNS lookup
@@ -944,6 +1043,7 @@ Dock on the right
 Dock to bottom
 Dock to right
 Don't clear
+Don't filter
 Don't ping anyone
 Don't show this again (turn it back on in Privacy)
 DONE
@@ -1027,6 +1127,8 @@ Editing message  ·  Esc to cancel  ·  Enter to save
 Effect
 Elements
 EMAIL
+email changed: confirm it from the link Discord sent to the new address
+Email code
 Embed Links
 EMOJI
 Emoji
@@ -1035,6 +1137,14 @@ emoji_name
 empty = your username
 Empty response.
 en-US
+Enable
+Enable Authenticator App…
+Enable SMS codes
+Enable SMS…
+Enable the authenticator app
+Enabled: codes can also arrive by SMS at {s}.
+Enabled: signing in and sensitive actions ask for your authenticator app's code.
+Enabling…
 encrypted
 Encryption (OpenSSL)
 End Focus Mode
@@ -1054,6 +1164,7 @@ Events Permissions
 every connection
 Every role is already listed.
 Every update is signed; a version without the right signature isn't installed.
+Everyone
 Everyone can send one message every {s} in this channel.
 Everything else (images, avatars) only comes from Discord's servers.
 everything marked as read
@@ -1116,6 +1227,7 @@ Files
 Fill
 Filter
 Filter by name or path
+Filter direct messages that may be spam
 Filter URL or method
 Filtered message — 
 FILTERS
@@ -1123,6 +1235,7 @@ Filters
 Final results
 Find or start a conversation
 Find text inside images
+First, Discord sends a code to your current email, to check it's yours.
 Fit
 Fixed rules applied to the text as you send; the plugin doesn't see what you write
 Flagged by Discord as sensitive. Click to show.
@@ -1167,6 +1280,7 @@ For 8 Hours
 For a while, only direct messages and mentions notify and mark unread.
 For direct messages and mentions, when you're not looking at the conversation.
 For other members the app keeps only their first 6 roles: if this person has more, some may be missing.
+For this, Discord only accepts a security key (WebAuthn), which this app doesn't use. Do it in the official app or website, or turn on another way to confirm on the account.
 Forest
 Forget the folder
 FORMAT
@@ -1188,11 +1302,14 @@ Fri
 friend request refused
 friend request sent to {s}
 Friends
+Friends of friends
 FRIENDS SINCE
 FROM
 From
 from
 From a message in {s}{s}
+From everyone
+From non-friends
 from someone
 From the file
 From the Shop
@@ -1213,6 +1330,7 @@ general
 General Server Permissions
 Generate a New Link
 Generate another code
+Generate new codes
 Generating the code…
 Georgian
 Getting your channels ready
@@ -1310,6 +1428,7 @@ Images
 Images ({d})
 Images and attachments only download when you click.
 Images and GIFs from links posted in chat.
+Images and videos Discord flags as sensitive. With nothing chosen on the account, no button is lit and Discord's default applies.
 Images in cache
 Images in memory
 Images live in video memory, outside the count above; with the software renderer, they are part of SDL.
@@ -1454,7 +1573,11 @@ just you here
 KDL syntax error
 KDL themes that rearrange the whole interface, reloaded on save.
 Keep messages on disk
+Keep these codes somewhere safe: each one works once instead of the app's code, if you lose your phone.
 Keeps secrets
+Key
+key
+Key from the email
 Keybinds
 Keywords (comma-separated)
 Khmer
@@ -1501,6 +1624,8 @@ Last message
 Last message in profiles
 Last message: {s}
 Last message: {s} in #{s}
+Last request {s}: Discord is still preparing it.
+Last request {s}: ready, the link went to your email.
 Latency
 Laughing
 Lava
@@ -1562,6 +1687,9 @@ Load More
 Load more
 Load picture
 loading
+Loading apps…
+Loading connections…
+Loading devices…
 LOADING MEMBERS…
 Loading mentions…
 Loading servers and direct messages
@@ -1577,6 +1705,7 @@ loading…
 Lock Thread
 Locked
 Log Out
+Log Out All Known Devices
 Logging out disconnects and deletes this account's token from this computer (other saved accounts stay).
 Login (optional)
 Look
@@ -1657,14 +1786,17 @@ message not found
 Message notifications get Mark as read and Reply buttons, which work with the window in the tray. Where the notification has a text box (KDE Plasma, Windows), the reply goes out from there; elsewhere, Reply opens the conversation ready to reply.
 message pinned
 Message Requests
+Message requests
 message saved ✓ ({s} shows them)
 message too long to edit here
 message unpinned
 Message {s}{s}
 Messages
 Messages ({d})
+Messages from server members you may not know go to requests instead of straight in.
 messages from someone
 Messages in memory
+Messages in servers
 Messages loaded
 Messages per channel
 Messages per channel (cap)
@@ -1743,6 +1875,7 @@ Native Discord client: Zig + SDL3 + Dear ImGui + FreeType.
 Natural
 Near the limit, shows how much you've written (1850/2000), in red when it's over.
 Needs "Timeout Members" (and Discord only allows it on keyword and mention rules).
+Needs a phone number on the account. Adding a phone isn't available here: use the official app or website.
 Nerd
 Network
 Network log: recent requests ({d})
@@ -1750,21 +1883,27 @@ Never
 never expires
 New
 New Category
+New email
 New Folder
 New larperCord version: {s}
 New line
 New message (DM or mention)
 New message sound
 NEW MESSAGES
+New password
+new password
+new password again
 New Post
 New post in {s}
 new role
 New Rule: {s}
 new sound on the soundboard: {s}
 New sticker
+New username
 New Voice Channel
 New Webhook
 new-channel
+new.name
 Newest
 Next  ›
 Next / previous channel
@@ -1785,6 +1924,7 @@ No answer from Discord
 No archived posts.
 No archived private threads.
 No archived threads.
+No authorized apps.
 No avatar
 No body (the request is just the URL).
 no captured frame to answer with
@@ -1794,6 +1934,7 @@ No channel with that name.
 No color
 No component cost more than 1 µs.
 No connection to Discord
+no connection to Discord
 No connection to Discord.
 no connection to the Discord API
 No connection. Trying again…
@@ -1806,8 +1947,10 @@ no connection: the poll wasn't ended
 no connection: the poll wasn't sent
 no connection: the vote didn't go through
 no connection: you didn't leave the server
+No connections.
 No conversation open.
 No description.
+No devices in the list.
 No ears
 No emoji yet.
 No feature matches "{s}".
@@ -1882,6 +2025,7 @@ None of this conversation's messages are on this computer yet.
 None of your servers have emoji.
 None yet.
 None: click to choose
+None: members of all your servers can send you direct messages.
 Normal
 Not a field, shown as text: {s}
 not a text channel
@@ -1964,6 +2108,7 @@ Only Discord can apply this filter
 Only from its command, keybind, button or menu, or a click on a message; never on its own
 Only games on this list show up; nothing else you have open leaves your computer. With several running, the first on the list wins.
 only GIFs and media from outside Discord
+Only letters, numbers, "_" and "." (no two dots in a row); capitals become lowercase
 Only members who can manage threads can change this tag
 only not pinned
 Only on this computer: none of this goes to Discord.
@@ -2031,6 +2176,7 @@ Origin
 Original message could not be loaded
 Other files
 Others see "typing…" while you write.
+Others see the game or app you're using.
 out of memory for the poll
 out of memory opening the sound
 out of memory playing "{s}"
@@ -2060,7 +2206,11 @@ Panel: {s}
 Parent
 part {d} of {d} wasn't sent; the rest is back in the box
 Party hat
+Password
+password
 Password (optional)
+Password and Authentication
+password changed: this session already uses the new one
 Password without a login: fill in the login too.
 Passwords and API keys in the system keyring, kept apart per plugin
 Paste
@@ -2084,6 +2234,7 @@ Permissions not synced with category: {s}
 Permissions synced with category: {s}
 permissions synced with the category
 Petals
+Phone: {s}
 Pick a channel.
 Pick a channel…
 Pick a date and time
@@ -2168,6 +2319,7 @@ Print magazine: serif masthead, conversation column in the middle and an index o
 Priority Speaker
 Prism
 Privacy
+Privacy & Safety
 Private
 Process CPU
 Profanity
@@ -2249,6 +2401,7 @@ Red margin
 Reduce motion
 Reduces steady noise: fans, hiss, air conditioning. Delays your mic by 20 ms.
 Refresh
+Refreshing…
 Regular expressions (one per line)
 Related emoji or word
 releases push to talk
@@ -2264,6 +2417,8 @@ reminder done ✓
 reminder set for {s} ✓
 Reminders
 Remove
+Remove 2FA
+Remove 2FA…
 Remove Account
 Remove answer
 Remove approval
@@ -2284,17 +2439,21 @@ Remove proxy
 Remove Role
 Remove role
 Remove rumble (high-pass)
+Remove SMS codes
+Remove SMS…
 Remove spoiler
 Remove Style
 Remove this filter
 Remove Timeout
 Remove timeout (ends {s})
 Remove Timeout…
+Remove two-factor authentication
 Remove vote
 Remove {s}'s timeout?
 removed from saved
 Removes hiss and background noise from this person's sound, only here. Uses a little CPU while they talk.
 Removes the wallpaper: yours shows behind the window, blurred by your compositor on Linux.
+Removing a connection also removes you from servers you joined through it.
 Removing…
 Rename
 Rename tab set
@@ -2308,14 +2467,21 @@ Reply not sent
 Reply to {s}…
 Replying to a message
 Replying to {s}
+Request all of my data
+Request All of My Data…
+Request data
 Request headers
 Request Sent
+request sent: Discord emails you a link when your data is ready
 Request to Speak
 Requested by
+Requesting…
 Requests {d}
 Required.
 requires Nitro
 Resend
+Resend the verification email
+Resend Verification Email
 Reset
 Reset panel sizes
 Reset theme
@@ -2443,6 +2609,8 @@ seconds of the minute (0 to 59)
 SECTIONS
 Security check
 Security check · larperCord
+Security key
+Security key: not supported here. Pick another method above.
 See contents
 See releases on GitHub
 See who voted
@@ -2457,6 +2625,7 @@ self-destruct canceled
 Self-destructing messages
 Send
 Send  (Enter)
+Send again
 Send an alert
 Send as an .ogg file  (Enter)
 Send as {d} messages
@@ -2466,6 +2635,9 @@ Send Messages in Threads and Posts
 Send messages, images, GIFs, emoji, opinions, and puns
 Send options
 Send Text-to-Speech Messages
+Send the code
+Send the code by SMS
+Send the key
 Send typing indicator
 Send Voice Messages
 Sending continues for a moment after you release, so the last word isn't cut.
@@ -2475,6 +2647,7 @@ Sending…
 Sends credentials (Authorization, X-API-Key) to {s}. Only approve if you trust it with that account.
 Sends when you ask
 Sensitive content
+Sensitive Media
 SENSITIVITY
 sent something that isn't LSP
 Server
@@ -2488,6 +2661,7 @@ server deafened
 Server deafened: no sound and no mic
 SERVER INVITE
 Server list
+Server members
 Server Mute
 Server muted
 server muted
@@ -2514,6 +2688,8 @@ Servers
 Servers ({d}) and channels ({d})
 Servers / channels / people
 Servers in the Dock, with magnification. Off, they move to the sidebar.
+Servers that require 2FA for moderation stop accepting your moderation actions.
+Servers with direct messages off
 servers, channels and DMs with unread counts, as JSON (for a launcher)
 Session
 Session rejected (401)
@@ -2531,6 +2707,7 @@ Ship console: graphite, mint, system numbering and servers in the bottom strip.
 Short cues when you join, leave, mute, deafen and when someone joins or leaves. The ringtone follows its own choice below.
 SHORTCUT
 Shortcuts work while the window is focused. For a system shortcut, use larpercord ctl sound-play <name>.
+Show
 show
 Show All Channels
 Show avatars
@@ -2538,6 +2715,7 @@ Show images from links
 Show Member List
 Show more
 Show results
+Show the codes
 Show the game you're running
 Show the password
 Show threads
@@ -2595,6 +2773,12 @@ Smaller view (Esc)
 Smile
 Smiling
 Smirk
+SMS
+SMS Backup
+SMS code
+SMS codes enabled
+SMS codes removed
+SMS is less safe than the app: a cloned SIM gets the code.
 Snooze 10 min
 snoozed until {s}
 Snow
@@ -2757,6 +2941,9 @@ That's already the shortcut for "{s}".
 That's your own username.
 That's {d} sets already: delete one to save another.
 The "Index" title at the top of the right margin.
+The account's email isn't verified yet.
+The account's settings haven't arrived yet.
+The account's unique name (the @). Your friends keep you.
 The app hasn't seen this person's roles yet (they come from the member list or one of their messages): the math uses @everyone only.
 the app isn't connected yet
 The app name drawn above the channel list.
@@ -2767,6 +2954,7 @@ the audio didn't upload: the voice message wasn't sent
 the audio output didn't open: you won't hear the call
 The author will be pinged
 The author won't be pinged
+the backup codes request expired: ask again with your password
 The big header with the magazine name and servers.
 The block message is over 150 characters.
 the call didn't answer on UDP (firewall/NAT?)
@@ -2781,7 +2969,9 @@ the channel went back where it was: {s}
 The check didn't load. Close this window and try again.
 The chosen folder
 The chosen renderer didn't open on this computer, so the automatic one is in use.
+The code can also arrive by SMS at {s}, besides the authenticator app.
 The code expired before anyone scanned it.
+The code went to your current email (check spam too).
 The connection dropped before Discord answered.
 the connection keeps dropping right after connecting; retrying more slowly
 The connection to Discord dropped.
@@ -2791,8 +2981,14 @@ The conversation in bubbles, like a messaging app.
 The current one
 The custom look is for the Terminal mascot. Pick the Terminal above to see and use it.
 The data of {s} in the zip doesn't check out (damaged zip?)
+The demo has no Discord account: authorized apps show up with a real account.
+The demo has no Discord account: connections show up with a real account.
+The demo has no Discord account: devices show up with a real account.
+The demo has no Discord account: password, email, two-factor authentication, devices and connections show up with a real account.
+The demo has no Discord account: the account's privacy shows up with a real account.
 The demo has no real gateway: frames show up with an account connected.
 the demo only ends polls created in this session
+The devices signed in to your account right now. Log out the ones you don't recognize and, if one looks odd, change your password too.
 The double margin line, like a school notebook.
 The downloaded file doesn't match what was expected, so nothing was installed.
 the edited image is over 10 MB; crop a smaller part
@@ -2821,6 +3017,7 @@ the image is over 10 MB
 the Inspector: find and click elements, the tree, the network, the log… (inspect help)
 the interaction failed
 The interface language ({s}) isn't installed; text in other languages may come out wrong.
+The key went to your email (check spam too). It works once, for 30 minutes.
 the language name is empty
 The LARPER_RENDERER variable is set and wins over this choice.
 The left strip disappears until the mouse gets close.
@@ -2841,7 +3038,6 @@ the name needs 2 to 32 letters, numbers and _
 The new message sound is turned on and off in Notifications, apart from the call sounds.
 The open tab goes into the set. While it's in use, whatever you open or close is saved in it.
 The orbit diagram in the background.
-The password is changed in the official app or website.
 the pinned rule is this one: https://discord.com/channels/{d}/{d}/{d}
 The plugin {s} asked to attach a file in #{s}.
 The plugin {s} asked to delete the message below. This can't be undone.
@@ -2875,6 +3071,8 @@ The server shows up here before you join.
 the server unmuted you
 The server's roles haven't arrived yet: the app allows everything
 The servers at the top of the sidebar.
+the service's page opened in your browser: finish there, then refresh the list
+The service's page opens in your browser. Finish there while signed in to Discord in that browser, then press Refresh.
 the settings came in a format the app doesn't understand: nothing was changed
 the settings came in a format the app doesn't understand: the status only applies to this session
 the settings changed on another device: try again
@@ -2888,6 +3086,7 @@ the sticker wasn't sent
 The three dots show up as a bubble in the chat.
 The three holes at the edge of the page.
 The timeout is 1 second to 4 weeks.
+the token changed: replace LARPER_TOKEN, the old one no longer works
 The update didn't work.
 The update's signature doesn't match: nothing was installed.
 the voice mode isn't push to talk (Settings → Voice)
@@ -2903,15 +3102,20 @@ Theme part
 theme reloaded: {s}
 theme warnings ({d}): {s}
 theme: {s}
+Then Discord sends a link to confirm the new email.
 There are no pending friend requests.
 There's already a set with that name.
+These live in your Discord account and apply on every device. The app's own ones are on the Privacy page.
 They can talk in {s} again right away.
 They can't message, join voice or react until they change their profile.
 They'll leave {s} and can't come back, even with an invite, until the ban is revoked.
 They'll leave {s} but can come back with an invite.
 This account is already in the maximum number of servers.
 this computer
+This computer is logged out right after, and the token saved here is deleted.
 This deletes from this computer your settings, your themes, mascots, sounds and plugins, drafts and saved messages, the conversation cache, the downloaded FFmpeg, the debug logs and the saved accounts, along with the tokens kept in the keyring. It can't be undone. Your Discord account doesn't change, and the program stays installed.
+This device
+This device · {s}
 This doesn't look like a zip (or its end is damaged).
 This downloads {d} MB from {s}, a third-party project unrelated to larperCord. The app checks the file's SHA-256 and keeps only what it needs, about {d} MB on disk. Once installed, FFmpeg runs inside the app whenever a video plays.
 this emoji is unavailable in its server
@@ -2934,12 +3138,15 @@ This list wins over Discord's: a game here shows up with the name you gave it, a
 This member's own overwrite in this channel
 This message deletes itself in {s}
 This needs Microsoft's WebView2 Runtime (it comes with up-to-date Windows 10 and 11).
+This needs two-factor authentication: confirm with your code, or turn on 2FA in Settings → My Account.
 This needs WebKitGTK: install webkitgtk-6.0 (Arch), libwebkitgtk-6.0-4 (Debian and Ubuntu) or webkitgtk6.0 (Fedora).
+this only works with a real account
 This role is at or above your highest role: you can only look.
 This search got too long.
 This server didn't show onboarding questions to this account.
 This server has no onboarding questions right now.
 This server has no rules to answer right now.
+This server requires two-factor authentication for moderation.
 This server requires two-factor authentication for this.
 This server's active invite links. Revoking one turns it off right away.
 this sound's file isn't in the soundboard folder
@@ -2974,9 +3181,11 @@ Title
 TLS
 tmux + IRC: monospace, channel tree, CRT effect and ASCII logo.
 To
+To confirm, type {s}
 To get more, the Shop is in the official app. Decorations and effects need Nitro, except the free ones.
 To include older messages, scroll up in the conversation before exporting. Nothing is requested from Discord to export.
 To report a problem: turn it on, make the problem happen and send the file. Stays on until you turn it off or close the app.
+To show the codes, Discord checks your password and sends a key to your email.
 To talk here, complete the server's rules.
 Today
 today
@@ -3052,6 +3261,10 @@ Turns off hover, scrolling and transition animations.
 TV
 Two colors that paint your profile card, top to bottom.
 Two-color eyes
+Two-Factor Authentication
+two-factor authentication enabled
+Two-factor authentication is on
+two-factor authentication removed
 Type
 type a word or phrase
 Type part of a name.
@@ -3084,6 +3297,7 @@ unknown
 unknown channel
 unknown command (see larpercord ctl help)
 unknown component: {s} (line {d})
+Unknown device
 unknown expression
 unknown layer (front or back)
 unknown node
@@ -3167,6 +3381,8 @@ User Settings  ({s})
 User Volume
 User: {s}
 USERNAME
+username
+username changed
 Username, like ana.exe
 Usernames have at most {d} characters.
 Users will need to confirm they are of legal age to view the content in this channel.
@@ -3191,6 +3407,7 @@ Video in fullscreen (the one under the mouse or playing)
 video too large to play here
 Videos
 View Audit Log
+View Backup Codes…
 View Banner
 View banner
 View call
@@ -3279,6 +3496,7 @@ Where do I find my token?
 Where the memory goes
 While the window is focused, like Discord. When off, a GIF plays while you hover it.
 Whistle
+Who can send you a friend request
 Whole
 whole number
 Why remember?
@@ -3306,6 +3524,7 @@ With the window unfocused, it waits; if you're gone a long time, it sets up camp
 With {s} from the translations folder on top
 Without a notification server on D-Bus, they go out through notify-send, without buttons.
 Without any field, the text never changes.
+Without it, anyone who learns your password can get in. Discord asks for the code one last time to confirm.
 Wizard
 Word filter
 Words and focus mode stay on this computer: nobody is told.
@@ -3350,6 +3569,7 @@ You don't have permission to send voice messages or files in this channel.
 You found me!
 You have no favorite GIFs yet.
 You haven't blocked anyone.
+You haven't requested your data yet.
 You joined a call
 You joined on {s}
 You left a call
@@ -3364,16 +3584,23 @@ you're muted: the sound wouldn't go out
 You're on the latest version.
 You're timed out in this server: {s} left.
 You're viewing older messages
+you@example.com
 Your account
+Your account disappears for others until you sign in again, and nothing is deleted. Server owners must transfer their servers first.
 Your account doesn't own any of these.
 your account is quarantined: Discord won't let it start new conversations
 Your account's limit: {d} characters
+Your account, DMs and profile go away. Discord keeps the account for a few days before deleting it for good: signing in again within that time cancels it. Server owners must transfer or delete their servers first.
+Your current email isn't verified yet: Discord changes it without the code.
+Your Data
+Your Discord password
 Your file
 Your friends list shows up here.
 Your mic (push to talk). Adjust it in Settings → Voice.
 Your mic: the bar is the level, the mark is the voice detection threshold. Adjust it in Settings → Voice.
 Your name
 Your name, nickname or server tag matched an AutoMod rule. Change it to talk again.
+Your other devices get logged out; this app switches to the new session right away.
 Your own
 Your own colors
 Your own sounds played into your microphone in a call, from the button on the voice bar, shortcuts or larpercord ctl. Playing a sound transmits, even with voice activity idle or the push-to-talk key up; muted, nothing goes out.
@@ -3447,6 +3674,7 @@ Zoom
 {s}  ·  {s}  ·  {d} KB  ·  slow: skipped {d} messages
 {s} (current)
 {s} (HTTP {d})
+{s} (revoked by the service: connect it again)
 {s} [sticker: {s}]
 {s} added an integration
 {s} added permissions to {s}
@@ -3542,6 +3770,7 @@ Zoom
 {s} · this channel doesn't allow external stickers
 {s} · unavailable (the server lost its boost)
 {s} · {d} messages from this computer, {s} to {s}
+{s} ✓
 {s}'s server
 {s}'s timeout was removed
 {s}, from the translations folder

@@ -9,6 +9,9 @@ const repo_paths = @import("repo_paths");
 test {
     _ = @import("net/retry.zig");
     _ = @import("core/captcha.zig");
+    _ = @import("core/seguranca.zig");
+    _ = @import("net/privacidade_proto.zig");
+    _ = @import("net/seguranca_net.zig");
     _ = @import("platform/webview_proto.zig");
     _ = @import("inspect/captura.zig");
     _ = @import("inspect/registros.zig");

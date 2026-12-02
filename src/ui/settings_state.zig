@@ -28,6 +28,12 @@ pub const Page = enum {
     atualizacoes,
     novidades,
     sobre,
+    /// A privacidade da conta no Discord (ui/settings_privacidade_discord.zig).
+    privacidade_discord,
+    /// Os apps autorizados, os aparelhos conectados e as conexões da conta.
+    apps,
+    dispositivos,
+    conexoes,
 };
 
 /// Texto curto salvo nas configurações (o proxy). Tamanho fixo: as

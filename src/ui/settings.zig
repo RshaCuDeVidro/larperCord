@@ -46,6 +46,10 @@ pub const sections = [_]Section{
     .{ .title = "CONFIGURAÇÕES DE USUÁRIO", .title_en = "USER SETTINGS", .items = &.{
         .{ .page = .conta, .label = "Minha conta", .label_en = "My Account" },
         .{ .page = .privacidade, .label = "Privacidade", .label_en = "Privacy" },
+        .{ .page = .privacidade_discord, .label = "Privacidade e segurança", .label_en = "Privacy & Safety" },
+        .{ .page = .apps, .label = "Apps autorizados", .label_en = "Authorized Apps" },
+        .{ .page = .dispositivos, .label = "Dispositivos", .label_en = "Devices" },
+        .{ .page = .conexoes, .label = "Conexões", .label_en = "Connections" },
         .{ .page = .filtros, .label = "Alertas e filtros", .label_en = "Alerts & Filters" },
     } },
     .{ .title = "CONFIGURAÇÕES DO APLICATIVO", .title_en = "APP SETTINGS", .items = &.{
@@ -1362,6 +1366,10 @@ fn page(p: *Page, previews: []const Preview) void {
         .filtros => @import("settings_filtros.zig").page(ctx, p.dl, p.x, &p.y, p.w),
         .voz => @import("settings_voz.zig").draw(p),
         .conta => account(p),
+        .privacidade_discord => @import("settings_privacidade_discord.zig").page(p),
+        .apps => @import("settings_apps.zig").page(p),
+        .dispositivos => @import("settings_dispositivos.zig").page(p),
+        .conexoes => @import("settings_conexoes.zig").page(p),
         .desempenho => performance(p),
         .lsp => @import("settings_lsp.zig").draw(p),
         .plugins => @import("plugins_page.zig").draw(p),
@@ -1544,11 +1552,7 @@ var mask_buf: [64]u8 = undefined;
 
 /// "ab•••••@g••••.com": as duas primeiras letras e o fim do domínio.
 fn maskEmail(buf: []u8, email: []const u8) []const u8 {
-    const at = std.mem.indexOfScalar(u8, email, '@') orelse return "••••••••";
-    const dot = std.mem.lastIndexOfScalar(u8, email, '.') orelse email.len;
-    const head = email[0..@min(2, at)];
-    const tail = if (dot > at) email[dot..] else "";
-    return std.fmt.bufPrint(buf, "{s}••••••@••••••{s}", .{ head, tail }) catch "••••••••";
+    return @import("../core/seguranca.zig").mascararEmail(buf, email);
 }
 
 /// A foto de Minha conta troca com um clique (o lápis no canto avisa): o
@@ -1636,9 +1640,18 @@ fn account(p: *Page) void {
         d.text(p.dl, p.font(.semibold), 13, br.x + 2, d.centerY(br, 13), if (hb.hovered) ctx.col(.text) else ctx.col(.link), lbl);
         if (hb.clicked) show_email = !show_email;
     }
-    d.text(p.dl, p.font(.regular), 12.5, er.x + 14, er.y + 54, ctx.col(.faint), i18n.tr("A senha se muda pelo app oficial ou pelo site.", "The password is changed in the official app or website."));
+    // O telefone, sempre escondido (só os quatro últimos dígitos).
+    {
+        const sg = &ctx.st.seguranca;
+        var pb: [64]u8 = undefined;
+        var lb: [160]u8 = undefined;
+        const fone = if (sg.phone.len == 0) i18n.tr("nenhum", "none") else if (s.streamer_mode) hidden else @import("../core/seguranca.zig").mascararTelefone(&pb, sg.phone.slice());
+        _ = d.textClipped(p.dl, p.font(.regular), 12.5, er.x + 14, er.y + 54, ctx.col(.faint), i18n.fmt(&lb, "Telefone: {s}", "Phone: {s}", .{fone}), er.w - 28);
+    }
     p.y += card.h + 24;
     @import("settings_conta.zig").profile(ctx, p.dl, p.x, &p.y, p.w);
+    // Nome de usuário, e-mail, senha, 2FA, os dados e a remoção da conta.
+    @import("settings_seguranca.zig").section(p);
     p.heading(i18n.tr("Sessão", "Session"));
     p.note(if (ctx.store.demo) i18n.tr("Você está no modo demonstração. Sair leva à tela de login.", "You're in demo mode. Logging out takes you to the sign-in screen.") else i18n.tr("Sair desconecta e apaga o token desta conta neste computador (as outras contas guardadas continuam).", "Logging out disconnects and deletes this account's token from this computer (other saved accounts stay)."));
     if (p.button(i18n.tr("Sair", "Log Out"), true)) ctx.act(.logout);

@@ -104,7 +104,7 @@ pub fn pedido(app: *App, p: captcha.Pedido) void {
     const para: Para = switch (p.alvo) {
         .convite => .convite,
         .amizade, .amizade_nome => .amizade,
-        .repetir => .repetir,
+        .repetir, .seguranca => .repetir,
     };
     // Já tem uma aberta, ou aqui não dá: acontece o de antes.
     if (!disponivel(app) or webview_proc.ativo()) {
@@ -269,6 +269,8 @@ fn desistir(app: *App, alvo: captcha.Alvo, sem_webview: bool) void {
             app.cmd(.{ .captcha_retry = .{ .alvo = .{ .repetir = id }, .desafio = .{}, .chave = null } });
             app.st.showToast(nowMs(), true, "o Discord pediu uma verificação e ela não foi feita: o pedido não saiu", "Discord asked for a security check and it wasn't done: the request didn't go through", .{});
         },
+        // A segurança da conta: a rede larga o pedido e a tela diz por quê.
+        .seguranca => |id| app.cmd(.{ .captcha_retry = .{ .alvo = .{ .seguranca = id }, .desafio = .{}, .chave = null } }),
     }
 }
 

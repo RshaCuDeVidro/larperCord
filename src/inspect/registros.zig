@@ -87,7 +87,31 @@ fn free(s: []u8) void {
 
 /// O valor de `"token":"…"` (onde houver) vira asteriscos, sem mudar o tamanho.
 pub fn hideToken(s: []u8) void {
-    const key = "\"token\":";
+    hideKey(s, "\"token\":");
+}
+
+/// Os campos que levam a senha, um código ou um segredo da conta (core/seguranca.zig):
+/// `"password"`, `"new_password"` e `"email_token"` em qualquer JSON; os nomes genéricos
+/// (`"code"`, `"data"`, `"key"`…) só nos caminhos da conta, onde eles são o código da 2FA,
+/// o do e-mail, um de backup ou o ticket do desafio.
+const sempre = [_][]const u8{ "\"password\":", "\"new_password\":", "\"email_token\":", "\"phone_token\":" };
+const na_conta = [_][]const u8{ "\"code\":", "\"secret\":", "\"ticket\":", "\"data\":", "\"key\":", "\"nonce\":", "\"regenerate_nonce\":" };
+
+/// Um pedido da segurança da conta (a 2FA, os códigos, o e-mail, a senha, desativar).
+pub fn caminhoDaConta(url: []const u8) bool {
+    const path = url[0 .. std.mem.indexOfScalar(u8, url, '?') orelse url.len];
+    const marcas = [_][]const u8{ "/mfa", "/auth/", "/users/@me/email", "/users/@me/phone", "/users/@me/disable", "/users/@me/delete", "/phone-verifications" };
+    for (marcas) |m| if (std.mem.indexOf(u8, path, m) != null) return true;
+    // PATCH /users/@me: a senha nova (e o token novo na resposta).
+    return std.mem.endsWith(u8, path, "/users/@me");
+}
+
+pub fn hideSecrets(url: []const u8, s: []u8) void {
+    for (sempre) |k| hideKey(s, k);
+    if (caminhoDaConta(url)) for (na_conta) |k| hideKey(s, k);
+}
+
+fn hideKey(s: []u8, key: []const u8) void {
     var from: usize = 0;
     while (std.mem.indexOfPos(u8, s, from, key)) |i| {
         var k = i + key.len;
@@ -220,6 +244,7 @@ pub const NetLog = struct {
         if (req_body) |b| {
             s.req_len = b.len;
             s.req_body = dup(b, body_cap);
+            hideSecrets(url, s.req_body);
         }
         s.started_ms = agoraMs();
         s.start_us = ticksUs();
@@ -268,6 +293,7 @@ pub const NetLog = struct {
         s.resp_body = &.{};
         if (e.resp_body) |b| {
             s.resp_body = dup(b, body_cap);
+            hideSecrets(s.url, s.resp_body);
             s.resp_len = b.len;
         }
         if (e.resp_len) |n| s.resp_len = n;
@@ -757,6 +783,33 @@ test "token do IDENTIFY, do RESUME e da voz vira asterisco" {
     var n = "{\"op\":1,\"d\":42}".*;
     hideToken(&n);
     try t.expectEqualStrings("{\"op\":1,\"d\":42}", &n);
+}
+
+test "rede: a senha, os códigos e o token novo da conta não ficam no Inspetor" {
+    gravar(true);
+    defer gravar(false);
+    const id = net.begin(.api, "PATCH", "https://discord.com/api/v9/users/@me", "", "{\"password\":\"SEGREDO1\",\"new_password\":\"SEGREDO2\"}", "rede");
+    net.end(id, .{ .status = 200, .resp_body = "{\"id\":\"5\",\"token\":\"SEGREDO3\"}", .content_type = "application/json" });
+    var got: Net = .{};
+    try t.expect(net.copy(id, &got));
+    defer NetLog.freeCopy(&got);
+    try t.expect(std.mem.indexOf(u8, got.req_body, "SEGREDO") == null);
+    try t.expect(std.mem.indexOf(u8, got.resp_body, "SEGREDO") == null);
+    try t.expect(std.mem.indexOf(u8, got.resp_body, "\"id\":\"5\"") != null);
+    const id2 = net.begin(.api, "POST", "https://discord.com/api/v9/mfa/finish", "", "{\"ticket\":\"SEGREDO4\",\"mfa_type\":\"totp\",\"data\":\"123456\"}", "rede");
+    net.end(id2, .{ .status = 200, .resp_body = "{\"backup_codes\":[{\"code\":\"SEGREDO5\"}]}" });
+    var got2: Net = .{};
+    try t.expect(net.copy(id2, &got2));
+    defer NetLog.freeCopy(&got2);
+    try t.expect(std.mem.indexOf(u8, got2.req_body, "SEGREDO") == null and std.mem.indexOf(u8, got2.req_body, "123456") == null);
+    try t.expect(std.mem.indexOf(u8, got2.req_body, "\"mfa_type\":\"totp\"") != null);
+    try t.expect(std.mem.indexOf(u8, got2.resp_body, "SEGREDO") == null);
+    // Fora da conta, o "code" de um convite continua à vista.
+    var conv = "{\"code\":\"abc123\"}".*;
+    hideSecrets("https://discord.com/api/v9/invites/abc123", &conv);
+    try t.expectEqualStrings("{\"code\":\"abc123\"}", &conv);
+    try t.expect(caminhoDaConta("https://discord.com/api/v9/users/@me?with=1"));
+    try t.expect(!caminhoDaConta("https://discord.com/api/v9/users/@me/guilds"));
 }
 
 test "rede: começo e fim, sem gravar nada parado, e o slot reaproveitado" {

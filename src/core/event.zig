@@ -265,6 +265,8 @@ pub const Event = union(enum) {
     send_cooldown: struct { channel: Id, ms: u32 },
     /// Notificações, ignorar, status personalizado, perfil (core/conta.zig).
     conta: @import("conta.zig").Event,
+    /// Segurança e privacidade da conta: 2FA, aparelhos, apps, conexões (core/seguranca.zig).
+    seguranca: @import("seguranca.zig").Event,
     /// A edição de uma thread valeu (o Store assume o `name`). O Discord
     /// confirma com a thread inteira (`channel_upsert`); a demonstração, com isto.
     thread_edited: ThreadEdit,
@@ -548,6 +550,8 @@ pub const Command = union(enum) {
     fetch_thread_members: Id,
     /// Bloquear, ignorar, amizade, notificações, status, perfil (core/conta.zig).
     conta: @import("conta.zig").Cmd,
+    /// Senha, e-mail, 2FA, aparelhos, apps, conexões, privacidade (core/seguranca.zig).
+    seguranca: @import("seguranca.zig").Cmd,
     /// Pedido de mensagem ou grupo de DM.
     social: Social,
     /// PATCH /channels/{thread}: só o que muda (nome alocado com o c_allocator).
@@ -802,6 +806,8 @@ pub const Action = union(enum) {
     fetch_threads: struct { channel: Id, archived: bool, private: bool = false },
     /// O que mexe na conta no Discord (app_conta.zig).
     conta: @import("conta.zig").Action,
+    /// Segurança e privacidade da conta (app_seguranca.zig; os segredos como `Segredo`).
+    seguranca: @import("seguranca.zig").Cmd,
     /// Conjuntos de abas: salvar, trocar, renomear, excluir, sair (app_conjuntos.zig).
     conjunto: @import("conjuntos.zig").Action,
     /// Editar uma thread (nome alocado com o gpa da interface).

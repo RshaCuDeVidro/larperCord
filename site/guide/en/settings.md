@@ -1,13 +1,17 @@
 # Settings and files
 
-Open settings with `Ctrl+,`. Changes apply right away and are saved in `settings.kdl`, in the larperCord folder: `~/.config/larpercord/` on Linux and `%APPDATA%\larpercord\` on Windows. There are 20 pages, in three groups: your user, the app, and larperCord itself.
+Open settings with `Ctrl+,`. Changes apply right away and are saved in `settings.kdl`, in the larperCord folder: `~/.config/larpercord/` on Linux and `%APPDATA%\larpercord\` on Windows. There are 24 pages, in three groups: your user, the app, and larperCord itself.
 
 ## The pages
 
 | Page | What's there |
 |---|---|
-| **My Account** | Account details, your display name, pronouns and About me, avatar, banner and banner color, profile theme colors, display name style, the avatar decoration, profile effect and nameplate you own, with a live preview of your profile card, and log out |
+| **My Account** | Account details, your display name, pronouns and About me, avatar, banner and banner color, profile theme colors, display name style, the avatar decoration, profile effect and nameplate you own, with a live preview of your profile card; username, email and password; two-factor authentication (authenticator app, backup codes, SMS); requesting your data; disabling or deleting the account; and log out. See [Account security](page:account#account-security) |
 | **Privacy** | Typing indicator, Tenor and Giphy animation, streamer mode, message log, keep messages on disk, clear cache, Rich Presence, the local Spotify, the game you're running (your list and Discord's), the warning before joining a server, text inside images (with Tesseract installed), and a button to the Network page |
+| **Privacy & Safety** | The privacy kept in your Discord account: the spam filter for DMs, sensitive media, DMs from server members, message requests, who can send friend requests and showing your activity |
+| **Authorized Apps** | Apps and sites you signed in to with Discord, what each can see, and **Deauthorize** |
+| **Devices** | Where your account is signed in, with **Log Out** for each and for all the others |
+| **Connections** | Linked accounts (Steam, GitHub, Spotify…) with their visibility, **Remove** and connecting a new one in the browser |
 | **Alerts & Filters** | Alert words, word filter, ignored people (on your account or this computer) and focus mode |
 | **Appearance** | Mode (dark, light, follow the system), theme with thumbnails and its options, text size, interface size (75 to 200%), compact mode, avatars, 24-hour clock, status ring, accent color, corners, custom theme colors, member list, status bar, the counters in the server bar, platform icons, resetting panel sizes, and the call timer on voice channels with its format |
 | **Mascot** | Terminal or Classic, with a live preview, the opening (Terminal has five, or Shuffle) and **Replay the opening**, the corner mascot, how lively it is, its switches and the little plant. See [The mascot](page:mascot) |

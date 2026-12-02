@@ -1,13 +1,17 @@
 # Configurações e arquivos
 
-Abra as configurações com `Ctrl+,`. As mudanças valem na hora e são salvas no `settings.kdl`, na pasta do larperCord: `~/.config/larpercord/` no Linux e `%APPDATA%\larpercord\` no Windows. São 20 páginas, em três grupos: o seu usuário, o app e o próprio larperCord.
+Abra as configurações com `Ctrl+,`. As mudanças valem na hora e são salvas no `settings.kdl`, na pasta do larperCord: `~/.config/larpercord/` no Linux e `%APPDATA%\larpercord\` no Windows. São 24 páginas, em três grupos: o seu usuário, o app e o próprio larperCord.
 
 ## As páginas
 
 | Página | O que tem |
 |---|---|
-| **Minha conta** | Dados da conta, o nome que aparece, os pronomes e o Sobre mim, a foto, o banner e a cor do banner, as cores do tema do perfil, o estilo do nome, a decoração, o efeito e a plaquinha que você tem, com uma prévia ao vivo do seu cartão de perfil, e sair |
+| **Minha conta** | Dados da conta, o nome que aparece, os pronomes e o Sobre mim, a foto, o banner e a cor do banner, as cores do tema do perfil, o estilo do nome, a decoração, o efeito e a plaquinha que você tem, com uma prévia ao vivo do seu cartão de perfil; o nome de usuário, o e-mail e a senha; a autenticação em duas etapas (app autenticador, códigos de backup, SMS); pedir os seus dados; desativar ou excluir a conta; e sair. Veja [A segurança da conta](page:account#a-seguranca-da-conta) |
 | **Privacidade** | Indicador de digitação, animação do Tenor e do Giphy, modo streamer, registro de mensagens, guardar mensagens no disco, limpar o cache, Rich Presence, o Spotify local, o jogo aberto (a sua lista e a do Discord), o aviso antes de entrar num servidor, o texto dentro das imagens (com o Tesseract instalado) e um botão para a página Rede |
+| **Privacidade e segurança** | A privacidade guardada na sua conta do Discord: o filtro de spam nas DMs, a mídia sensível, as DMs de membros de servidores, os pedidos de mensagem, quem pode mandar pedido de amizade e mostrar a atividade |
+| **Apps autorizados** | Apps e sites em que você entrou com o Discord, o que cada um vê, e **Desautorizar** |
+| **Dispositivos** | Onde a sua conta está aberta, com **Sair** em cada um e em todos os outros |
+| **Conexões** | Contas ligadas (Steam, GitHub, Spotify…) com a visibilidade, **Remover** e conectar uma nova pelo navegador |
 | **Alertas e filtros** | Palavras de alerta, filtro de palavras, pessoas ignoradas (na conta ou neste computador) e modo foco |
 | **Aparência** | Modo (escuro, claro, seguir o sistema), tema com miniaturas e as opções dele, tamanho do texto, tamanho da interface (75 a 200%), modo compacto, avatares, relógio de 24 horas, status em anel, cor de destaque, cantos, cores personalizadas do tema, restaurar a largura dos painéis, lista de membros, barra de status, os contadores na barra de servidores, os ícones de plataforma, e o tempo da call nos canais de voz com o formato dele |
 | **Mascote** | Terminal ou Clássico, com a prévia ao vivo, a abertura (o Terminal tem cinco, ou Sortear) e **Ver a abertura de novo**, o mascote no canto, o quanto ele se mexe, as chaves dele e a plantinha. Veja [O mascote](page:mascot) |
