@@ -488,6 +488,7 @@ Compact mode
 Compact with seconds
 Competing
 Competing in 
+Complete the check below to continue.
 Confirm the sign-in on your phone.
 Confirm?
 Connect
@@ -607,10 +608,12 @@ couldn't mark as read
 couldn't mark as unread
 couldn't move the member
 Couldn't open a connection to Discord.
+Couldn't open Discord's page.
 couldn't open that file
 couldn't open that image (PNG, JPEG, WebP or BMP, up to 8192 pixels per side)
 Couldn't open that image: was it deleted or moved?
 couldn't open the call UDP
+Couldn't open the check. The request was left as it was.
 couldn't open the conversation
 couldn't open the floating window
 couldn't open the image
@@ -813,6 +816,8 @@ Discord asked for a captcha, which can only be solved there: the invite is open 
 Discord asked for a captcha, which can't be solved here. Sign in with the token instead.
 Discord asked for a captcha: send the request from the official app or website.
 Discord asked for a captcha: send the request to {s} from the official app or website
+Discord asked for a security check and it wasn't done: the request didn't go through
+Discord asked for a security check: solve the captcha in the window that opened.
 Discord asked us to slow down: waiting {d} ms
 Discord blocked requests for {d} min; will try again after that
 Discord blocked this friend request.
@@ -823,10 +828,11 @@ Discord didn't let this account search this server or conversation.
 Discord didn't show this server's rules to this account.
 Discord filtered these conversations as spam.
 Discord is preparing search here
-Discord may ask for a captcha. If it does, the invite opens in your browser.
+Discord may ask for a captcha. If it does, it opens in a small window (or in your browser).
 Discord member since
 Discord only accepts a banner from Nitro accounts. If it refuses, its reason shows here.
 Discord only accepts a server avatar, banner and about me from Nitro accounts. If it refuses, its reason shows here.
+Discord refused it after the check
 Discord refused the connection (code {d}).
 Discord refused the last message for sending too fast in this channel.
 Discord refused the message. It's in the conversation to try again.
@@ -842,8 +848,16 @@ Discord requires E2EE (DAVE) and negotiation failed ({d}).
 Discord search
 Discord sent something this app doesn't understand. Try again or sign in with the token.
 Discord too: API, images, videos and the gateway (from the next connection). Voice calls always connect directly.
+Discord wants a security check before finishing what you asked for.
+Discord wants a security check before opening this conversation.
+Discord wants a security check before sending this friend request.
+Discord wants a security check before sending this message.
+Discord wants a security check before you join this server.
+Discord wants a security check before you sign in.
 Discord wants you to verify your account (email or phone) first.
 Discord's address couldn't be found (DNS): the network may be blocking Discord.
+Discord's security check wasn't completed, so you didn't join. Try again.
+Discord's security check wasn't completed. Generate another code or sign in with the token.
 Dismiss
 Dismiss message
 Display name
@@ -863,6 +877,8 @@ Don't show this again (turn it back on in Privacy)
 DONE
 Done
 done {s}
+Done. Going back to larperCord…
+done: Discord accepted it after the check
 Done: the rules are answered. You can talk in the server now.
 Done: your choices are saved.
 Dots
@@ -1443,6 +1459,7 @@ LOADING MEMBERS…
 Loading mentions…
 Loading servers and direct messages
 Loading sticker packs…
+Loading the check…
 Loading the image…
 loading the profile…
 loading the questions…
@@ -1832,6 +1849,7 @@ Open channels as tabs above the conversation.
 Open Chat
 Open conversation
 Open conversation in floating window
+Open Discord's page
 Open discord.com/app in your browser and log in.
 Open folder
 Open grin
@@ -2230,6 +2248,8 @@ Searching Discord…
 searching the server…
 seconds of the minute (0 to 59)
 SECTIONS
+Security check
+Security check · larperCord
 See contents
 See releases on GitHub
 See who voted
@@ -2342,6 +2362,9 @@ Shows who's in the server, when the theme has one.
 Shuffle
 Sign in
 Sign in as {s}
+Sign in to Discord · larperCord
+Sign in with email
+Sign in with email and password
 Sign in with QR code
 Sign in with your phone
 Signing in…
@@ -2371,6 +2394,7 @@ Snow
 So the app uses the FFmpeg it found elsewhere.
 Soft
 Software (slow, no graphics card)
+Solve the captcha in the window that opened. It closes by itself when you're done.
 someone
 Someone joined your call
 Someone left your call
@@ -2395,6 +2419,7 @@ Starfield
 Stars
 Stars and moons drift very slowly, at 10 frames per second. Turns itself off with "Reduce motion" and when the window is in the background.
 Start call
+Start the check
 Started
 Starting {s}…
 Startled
@@ -2522,7 +2547,9 @@ the call didn't answer on UDP (firewall/NAT?)
 the call dropped
 the call dropped (code {d}).
 the call dropped and didn't come back
+the captcha answer can't go in the request
 The channel filter only works inside a server.
+The check didn't load. Close this window and try again.
 The chosen folder
 The chosen renderer didn't open on this computer, so the automatic one is in use.
 The code expired before anyone scanned it.
@@ -2587,6 +2614,7 @@ The proxy address is missing.
 The proxy didn't answer or refused the connection. Check the address, port and login.
 The question is over 300 characters.
 the recorded audio disappeared before uploading
+the request for that captcha was already dropped
 The rest (the app, the video driver and the system)
 The rest of the app and libraries
 The saved login and password didn't fit in the fields and are hidden. To change the proxy, type both again.
@@ -2658,6 +2686,8 @@ this list
 This list wins over Discord's: a game here shows up with the name you gave it, and one switched off here doesn't show up. Nothing else you have open leaves your computer.
 This member's own overwrite in this channel
 This message deletes itself in {s}
+This needs Microsoft's WebView2 Runtime (it comes with up-to-date Windows 10 and 11).
+This needs WebKitGTK: install webkitgtk-6.0 (Arch), libwebkitgtk-6.0-4 (Debian and Ubuntu) or webkitgtk6.0 (Fedora).
 This role is at or above your highest role: you can only look.
 This search got too long.
 This server didn't show onboarding questions to this account.
@@ -2933,6 +2963,7 @@ Wait: {s}
 Waited on the rate limit
 Waiting for the response
 Waiting for the response…
+Waiting for you to sign in…
 Waits for you to come back
 Wallpaper
 Wanders around the window
@@ -3048,6 +3079,7 @@ You joined on {s}
 You left a call
 You need Manage Roles in this channel to change these: you can only look.
 You pick the file, and it waits in the message box until you send it. The plugin never learns which one.
+You sign in on Discord's own page, in a separate window: your email, password, captcha and two-factor code stay there. The window closes by itself once you're in.
 you're alone in the call
 You're already friends with that user!
 You're in demo mode. Logging out takes you to the sign-in screen.

@@ -100,6 +100,8 @@ pub const Popup = union(enum) {
     edicoes: struct { message: Id, x: f32, y: f32 },
     /// Quanto cada um falou na call em que estamos (ui/tempo_fala.zig).
     tempo_fala: struct { x: f32, y: f32 },
+    /// O Discord pediu um captcha e a janelinha dele está aberta (ui/verificacao.zig).
+    verificacao,
 };
 
 /// Seleção de texto entre mensagens: âncora e cabeça (mensagem + byte).

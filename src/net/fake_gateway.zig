@@ -1206,6 +1206,9 @@ pub const Gateway = struct {
                         g.emit(.{ .invite_created = .{ .req = ci.req, .status = .ok, .code = links.InviteCode.init(std.fmt.bufPrint(&cb, "qa{d}", .{n}) catch "qa") } });
                     }
                 },
+                // O Discord de mentira nunca pede captcha pelo caminho da janelinha (o
+                // "qacaptcha" responde como antes): não há o que repetir.
+                .captcha_retry => |r| r.deinit(alloc),
                 .join_invite => |code| {
                     _ = sent.invite_joins.fetchAdd(1, .monotonic);
                     const c0 = code.slice();

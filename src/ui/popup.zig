@@ -186,6 +186,7 @@ fn popupKey(p: state.Popup) u64 {
         .servidor => |t| 61 +% t.id *% 31 +% @as(u64, @intFromEnum(t.kind)) *% 7,
         .edicoes => |t| 73 +% t.message *% 31,
         .tempo_fala => 79,
+        .verificacao => 89,
     };
 }
 
@@ -292,6 +293,7 @@ pub fn draw(ctx: *d.Ctx) void {
         .servidor => |t| @import("servidor_dialogos.zig").draw(ctx, t.kind, t.id),
         .edicoes => |t| @import("edicoes.zig").drawPopup(ctx, t.message, t.x, t.y),
         .tempo_fala => |t| @import("tempo_fala.zig").drawPopup(ctx, t.x, t.y),
+        .verificacao => @import("verificacao.zig").draw(ctx),
         .none => {},
     }
     defer n_tracked = 0;

@@ -1,8 +1,9 @@
-//! Tela de entrada: a logo se monta, o fundo respira e o cartão pede o token ou
+//! Tela de entrada: a logo se monta, o fundo respira e o cartão pede o token,
 //! mostra o QR para entrar pelo celular (net/remote_auth.zig faz a parte da rede;
-//! daqui só saem os pedidos `.qr_start`, `.qr_cancel` e `.qr_token`). Também é a
-//! tela de abertura enquanto conecta com um token salvo, e some num esmaecimento
-//! quando o READY chega.
+//! daqui só saem os pedidos `.qr_start`, `.qr_cancel` e `.qr_token`) ou abre a página
+//! de entrada do próprio Discord numa janelinha, com e-mail e senha (`.web_start` e
+//! `.web_cancel`; app_verificacao.zig). Também é a tela de abertura enquanto conecta
+//! com um token salvo, e some num esmaecimento quando o READY chega.
 //!
 //! Tudo é desenhado aqui mesmo (sem tema): é a cara do app, igual em todos
 //! os temas, só respeitando claro/escuro e "reduzir movimento".
@@ -23,6 +24,8 @@ const qr = @import("../core/qr.zig");
 /// Só os tipos (o estado que a rede publica): as funções de lá são chamadas pelo app.
 const remote_auth = @import("../net/remote_auth.zig");
 const images = @import("images.zig");
+/// Só os tipos e o texto do que falta instalar (quem abre a janelinha é o app).
+const verif = @import("../app_verificacao.zig");
 
 const Rgba = d.Rgba;
 const Rect = d.Rect;
@@ -32,7 +35,9 @@ pub const Phase = enum { hidden, form, connecting, leaving };
 /// `back`: "Voltar" (adicionando outra conta, ou depois de sair de uma).
 /// `qr_start`: começar (ou recomeçar) a entrada pelo celular; `qr_cancel`: largar;
 /// `qr_token`: o celular confirmou e o token está esperando (remote_auth.takeToken).
-pub const Result = enum { submit, demo, cancel, back, pick, qr_start, qr_cancel, qr_token };
+/// `web_start`: abrir a página de entrada do Discord (e-mail e senha) numa janelinha;
+/// `web_cancel`: largar ela.
+pub const Result = enum { submit, demo, cancel, back, pick, qr_start, qr_cancel, qr_token, web_start, web_cancel };
 
 /// Contas guardadas que cabem no cartão.
 pub const max_accounts = 4;
@@ -60,6 +65,8 @@ pub const Login = struct {
     proxy_open: bool = false,
     /// O cartão mostra o QR da entrada pelo celular.
     qr_open: bool = false,
+    /// O cartão mostra a entrada com e-mail (a janelinha com a página do Discord).
+    web_open: bool = false,
     /// O QR desenhado e de qual link ele é (refeito só quando o link muda).
     qr_code: qr.Code = .{},
     qr_link: [96]u8 = undefined,
@@ -100,6 +107,7 @@ pub const Login = struct {
         // O motivo fica à vista, não atrás do formulário do proxy nem do QR.
         l.proxy_open = false;
         l.qr_open = false;
+        l.web_open = false;
         const n = @min(msg.len, l.err_buf.len);
         @memcpy(l.err_buf[0..n], msg[0..n]);
         l.err_len = n;
@@ -145,6 +153,9 @@ pub const Env = struct {
     qr: ?*const remote_auth.Snapshot = null,
     /// Para a foto de quem escaneou.
     images: ?*images.Cache = null,
+    /// A entrada com e-mail: o estado da janelinha (null = não existe aqui: no navegador,
+    /// no QA e na demonstração).
+    web: ?*const verif.Estado = null,
 };
 
 /// O formulário do proxy é o das Configurações (ui/settings_rede.zig): quem tem o
@@ -454,7 +465,12 @@ pub fn draw(l: *Login, env: Env) ?Result {
         l.qr_open = false;
         qr_closed = true;
     }
-    const result: ?Result = if (qr_closed) .qr_cancel else if (l.proxy_open) proxyCard(&f, inner_x, cr.y + 30, inner_w) else if (l.qr_open) qrCard(&f, inner_x, cr.y + 30, inner_w) else switch (l.phase) {
+    var web_closed = false;
+    if (l.web_open and (l.phase != .form or env.web == null)) {
+        l.web_open = false;
+        web_closed = true;
+    }
+    const result: ?Result = if (qr_closed) .qr_cancel else if (web_closed) .web_cancel else if (l.proxy_open) proxyCard(&f, inner_x, cr.y + 30, inner_w) else if (l.qr_open) qrCard(&f, inner_x, cr.y + 30, inner_w) else if (l.web_open) webCard(&f, inner_x, cr.y + 30, inner_w) else switch (l.phase) {
         .form, .leaving => form(&f, inner_x, cr.y + 30, inner_w),
         .connecting => connecting(&f, inner_x, cr.y + 30, inner_w),
         .hidden => null,
@@ -710,6 +726,16 @@ fn form(f: *Frame, x: f32, y0: f32, w: f32) ?Result {
         y += 28;
     }
 
+    // Com e-mail e senha, na página do próprio Discord (numa janelinha à parte).
+    if (f.env.web != null) {
+        if (textLink(f, 56, x, y, w, i18n.tr("Entrar com e-mail e senha", "Sign in with email and password"), "login:email")) {
+            l.web_open = true;
+            l.err_len = 0;
+            result = .web_start;
+        }
+        y += 28;
+    }
+
     // Proxy: quem só chega ao Discord por um configura aqui, antes de entrar.
     if (f.env.proxy != null) {
         const label = if (f.env.proxy_on) i18n.tr("Proxy ligado · mudar", "Proxy on · change") else i18n.tr("Conectar por um proxy", "Connect through a proxy");
@@ -894,6 +920,17 @@ fn qrCard(f: *Frame, x: f32, y0: f32, w: f32) ?Result {
                 y += 30;
             }
         },
+        .captcha => {
+            y = spinner(f, cx, y + 30) + 14;
+            const ew = if (f.env.web) |p| p.* else verif.Estado{};
+            const e: verif.Estado = if (ew.para == .qr) ew else .{};
+            const msg = switch (e.fase) {
+                .aberta => i18n.tr("O Discord pediu uma verificação: resolva o captcha na janela que abriu.", "Discord asked for a security check: solve the captcha in the window that opened."),
+                .sem_webview => verif.faltaTexto(),
+                else => i18n.tr("Entrando…", "Signing in…"),
+            };
+            y += inbox.wrapText(dl, f.font(.regular), 14, x, y, w, msg, 4, (if (e.fase == .sem_webview) f.p.danger else f.p.muted).alpha(f.a)) + 14;
+        },
         .failed, .expired, .cancelled => {
             const msg = switch (snap.stage) {
                 .expired => i18n.tr("O código venceu antes de alguém escanear.", "The code expired before anyone scanned it."),
@@ -919,10 +956,77 @@ fn qrCard(f: *Frame, x: f32, y0: f32, w: f32) ?Result {
     return result;
 }
 
+// --- Entrada com e-mail ------------------------------------------------------------------
+
+/// O cartão da entrada com e-mail: a página de entrada do Discord está numa janelinha à
+/// parte (o captcha e o código de dois fatores também são lá); aqui só se espera, ou se
+/// diz por que não abriu. O token que voltar segue como um colado (o "Lembrar" vale).
+fn webCard(f: *Frame, x: f32, y0: f32, w: f32) ?Result {
+    const l = f.l;
+    const dl = f.dl;
+    var result: ?Result = null;
+    var y = y0;
+    {
+        const label = i18n.tr("Voltar", "Back");
+        const lw = f.width(.medium, 13.5, label) + 22;
+        const br: Rect = .{ .x = x - 6, .y = y - 6, .w = lw + 12, .h = 26 };
+        const hb = hit(57, br);
+        qa.mark(br, "login:email-voltar", .{});
+        if (hb.clicked or (c.ImGui_IsKeyPressed(c.ImGuiKey_Escape) and !c.ImGui_IsAnyItemActive())) {
+            l.web_open = false;
+            result = .web_cancel;
+        }
+        if (hb.hovered) d.rect(dl, br, f.p.text.alpha(0.06 * f.a), 6);
+        const col = if (hb.hovered) f.p.text else f.p.muted;
+        const ay = br.y + br.h / 2;
+        d.line(dl, x, ay, x + 9, ay, col.alpha(f.a), 1.6);
+        d.line(dl, x, ay, x + 4, ay - 4, col.alpha(f.a), 1.6);
+        d.line(dl, x, ay, x + 4, ay + 4, col.alpha(f.a), 1.6);
+        f.text(.medium, 13.5, x + 16, d.centerY(br, 13.5), col, label);
+        y += 34;
+    }
+    f.text(.semibold, 24, x, y, f.p.text, i18n.tr("Entrar com e-mail", "Sign in with email"));
+    y += 40;
+    const ew = (f.env.web orelse return .web_cancel).*;
+    // O que está aberto pode ser outra coisa (o captcha do QR): para este cartão, nada.
+    const e: verif.Estado = if (ew.para == .login) ew else .{};
+    const cx = x + w / 2;
+    y += inbox.wrapText(dl, f.font(.regular), 13.5, x, y, w, i18n.tr("A entrada é na página do próprio Discord, numa janela à parte: o e-mail, a senha, o captcha e o código de dois fatores ficam lá. A janela fecha sozinha quando você entrar.", "You sign in on Discord's own page, in a separate window: your email, password, captcha and two-factor code stay there. The window closes by itself once you're in."), 6, f.p.muted.alpha(f.a)) + 16;
+    switch (e.fase) {
+        .aberta => {
+            y = spinner(f, cx, y) + 12;
+            f.centered(.regular, 14, cx, y, f.p.muted, i18n.tr("Esperando você entrar…", "Waiting for you to sign in…"));
+            y += 30;
+        },
+        .sem_webview, .falhou, .cancelada, .nada => {
+            const msg = switch (e.fase) {
+                .sem_webview => verif.faltaTexto(),
+                .falhou => i18n.tr("Não consegui abrir a página do Discord.", "Couldn't open Discord's page."),
+                else => "",
+            };
+            if (msg.len > 0) y += inbox.wrapText(dl, f.font(.regular), 14, x, y, w, msg, 4, f.p.danger.alpha(f.a)) + 14;
+            if (e.fase != .sem_webview) {
+                const br: Rect = .{ .x = x, .y = y, .w = w, .h = 44 };
+                const hb = hit(58, br);
+                qa.mark(br, "login:email-abrir", .{});
+                if (hb.clicked) result = .web_start;
+                const hk = anim.to(anim.id("login-email-abrir", 0), if (hb.hovered) 1 else 0, 18);
+                d.rect(dl, br, f.p.primary.mix(f.p.card, if (hb.held) 0.2 else 0.1 * hk).alpha(f.a), 8);
+                f.centered(.semibold, 15, cx, d.centerY(br, 15), f.p.on_primary, i18n.tr("Abrir a página do Discord", "Open Discord's page"));
+                y += br.h + 18;
+            }
+        },
+    }
+    y = rememberRow(f, 59, x, y, w, "login:email-lembrar") + 18;
+    l.card_h = y - y0 + 30;
+    return result;
+}
+
 /// O motivo de uma entrada pelo celular que não deu certo.
 fn qrWhy(why: remote_auth.Why) []const u8 {
     return switch (why) {
         .captcha => i18n.tr("O Discord pediu um captcha, que aqui não dá para resolver. Entre com o token.", "Discord asked for a captcha, which can't be solved here. Sign in with the token instead."),
+        .captcha_cancelado => i18n.tr("A verificação do Discord não foi concluída. Gere outro código ou entre com o token.", "Discord's security check wasn't completed. Generate another code or sign in with the token."),
         .rate_limited => i18n.tr("Muitas tentativas agora. Espere um pouco e tente de novo.", "Too many attempts right now. Wait a little and try again."),
         .refused => i18n.tr("O Discord recusou a entrada (o código pode ter vencido).", "Discord refused the sign-in (the code may have expired)."),
         .key => i18n.tr("Não consegui criar a chave da entrada pelo celular.", "Couldn't create the key for the phone sign-in."),

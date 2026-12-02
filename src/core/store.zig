@@ -1311,6 +1311,8 @@ pub const Store = struct {
         switch (ev) {
             // Quem cuida é a busca (ver App.afterEvent).
             .search_results, .invite_joined, .invite_created, .conta, .bans => {},
+            // Quem cuida é a janelinha do captcha (app_verificacao.zig, pelo App.afterEvent).
+            .captcha => {},
             // Quem cuida é ui/servidor.zig (App.drainEvents); aqui só chega o que sobrou.
             .servidor => |x| @import("servidor.zig").freeEvent(ev_alloc, x),
             // Quem cuida é o autocompletar (ui/autocomplete.zig): os membros já vieram antes.
