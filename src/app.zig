@@ -42,6 +42,7 @@ const enderecos = @import("net/enderecos.zig");
 const kdl = @import("theme/kdl.zig");
 const custom = @import("theme/custom.zig");
 const guild_color = @import("ui/guild_color.zig");
+const ultima_msg = @import("ui/ultima_msg.zig");
 const theme_mod = @import("theme/theme.zig");
 const plugin_host = @import("plugins/host.zig");
 const mentions = @import("core/mentions.zig");
@@ -3030,13 +3031,16 @@ pub const App = struct {
         switch (e) {
             .message_delete => |x| if (!x.local and x.channel == (st.activeChannel() orelse 0)) @import("ui/mascote_pet.zig").onMessageDeleted(),
             .message_update => |x| if (!x.local and x.content != null and x.channel == (st.activeChannel() orelse 0)) @import("ui/mascote_pet.zig").onMessageEdited(),
+            // A última mensagem de alguém no perfil acompanha o que chega ao vivo.
+            .message_create => |m| ultima_msg.seen(app.store.guildOfChannel(m.channel), m.author, m.channel, m.id),
             else => {},
         }
         switch (e) {
             // A lista dos favoritos que o Store aceitou (a resposta mais nova): os clipes
             // seguem (o que saiu sai, o que falta entra na fila).
             .gifs => |g| if (g.favorites and g.ok and g.req == app.store.gif_favorites.req) gif_clips.sync(app.store.gif_favorites.items, &app.images),
-            .search_results => |r| @import("ui/search.zig").deliver(r),
+            // A última mensagem de alguém no perfil (ui/ultima_msg.zig) tem pedidos à parte.
+            .search_results => |r| if (ultima_msg.owns(r.req)) ultima_msg.deliver(r) else @import("ui/search.zig").deliver(r),
             .invite_created => |r| @import("ui/invites.zig").created(r),
             .moderated => |r| @import("ui/moderacao.zig").delivered(st, &app.store, r, now()),
             .bans => |b| @import("ui/moderacao.zig").bansDelivered(b),

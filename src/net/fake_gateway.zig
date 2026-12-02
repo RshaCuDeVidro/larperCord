@@ -1368,6 +1368,9 @@ pub const Gateway = struct {
         const count = @min(25, total -| offset);
         var id_buf: [24]u8 = undefined;
         const only = std.fmt.parseInt(Id, searchParam(s.params, "channel_id", &id_buf), 10) catch 0;
+        // `author_id` (o "from:" da busca e a última mensagem do perfil): tudo dessa pessoa.
+        var by_buf: [24]u8 = undefined;
+        const by = std.fmt.parseInt(Id, searchParam(s.params, "author_id", &by_buf), 10) catch 0;
         const hits = try alloc.alloc(ev.SearchHit, count);
         // Antigas de verdade: `fetch_around` monta a conversa em volta de cada uma.
         const base_id: Id = @as(Id, @intCast(nowMs() - 30 * 86_400_000 - 1420070400000)) << 22;
@@ -1377,8 +1380,8 @@ pub const Gateway = struct {
             h.* = .{
                 .channel = if (only != 0) only else if (other) channelId(0, 5) else s.channel,
                 .id = base_id - (@as(Id, @intCast(at)) + 1) * (@as(Id, 3_600_000) << 22),
-                .author = 1001 + @as(Id, @intCast(at % 2)),
-                .author_name = try alloc.dupe(u8, if (at % 2 == 0) "ana.exe" else "bruno"),
+                .author = if (by != 0) by else 1001 + @as(Id, @intCast(at % 2)),
+                .author_name = try alloc.dupe(u8, if (by != 0) "" else if (at % 2 == 0) "ana.exe" else "bruno"),
                 .content = try std.fmt.allocPrint(alloc, "resultado {d}: alguém falou de {s} nesta mensagem antiga, e a conversa continuou por um bom tempo depois disso, com mais gente dando opinião", .{ at + 1, if (term.len > 0) term else "isso" }),
                 .files = try alloc.dupe(u8, ""),
             };

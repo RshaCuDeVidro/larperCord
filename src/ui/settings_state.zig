@@ -160,6 +160,9 @@ pub const Settings = struct {
     platform_icons: bool = true,
     /// Os pontinhos de "digitando" nas listas de canais e de DMs.
     channel_typing: bool = true,
+    /// A última mensagem de alguém no servidor, no perfil (ui/ultima_msg.zig, que pergunta
+    /// à busca do Discord quando o perfil abre).
+    profile_last_message: bool = true,
 
     // Chat
     show_spoilers: bool = false,

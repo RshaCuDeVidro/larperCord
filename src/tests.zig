@@ -41,6 +41,7 @@ test {
     _ = @import("core/plataformas.zig");
     _ = @import("core/locais.zig");
     _ = @import("core/contadores.zig");
+    _ = @import("core/ultima_msg.zig");
     _ = @import("core/markdown.zig");
     _ = @import("core/changelog.zig");
     _ = @import("core/store.zig");

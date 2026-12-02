@@ -16,6 +16,8 @@ const icons = @import("icons.zig");
 const dropdown = @import("dropdown.zig");
 const popup = @import("popup.zig");
 const plataformas = @import("plataformas.zig");
+const ultima_msg = @import("ultima_msg.zig");
+const horario = @import("horario.zig");
 const Id = types.Id;
 
 const no_hit: d.Hit = .{ .hovered = false, .clicked = false, .held = false, .middle = false, .right = false, .ctrl = false };
@@ -411,6 +413,37 @@ fn since(col: *Col, uid: Id, pf: ?types.Profile, gid: Id, friends: bool) void {
     };
 }
 
+/// "Última mensagem: há 3 dias em #geral" num servidor (ui/ultima_msg.zig, da busca do
+/// Discord): o clique leva até ela. Nada enquanto não se sabe, nem se a pessoa não
+/// escreveu ali ou o servidor não deixa buscar.
+fn lastMessage(col: *Col, uid: Id, gid: Id) void {
+    const ctx = col.ctx;
+    if (gid == 0 or !ctx.st.settings.profile_last_message) return;
+    const f = ultima_msg.get(gid, uid) orelse return;
+    var rb: [64]u8 = undefined;
+    const rel = horario.relative(&rb, @divTrunc(types.snowflakeTime(f.id) - ctx.now_ms, 1000));
+    var lb: [192]u8 = undefined;
+    const where = if (ctx.store.channel(f.channel)) |cs| cs.info.name else "";
+    const t = if (where.len > 0)
+        i18n.fmt(&lb, "Última mensagem: {s} em #{s}", "Last message: {s} in #{s}", .{ rel, d.utf8Prefix(where, 48) })
+    else
+        i18n.fmt(&lb, "Última mensagem: {s}", "Last message: {s}", .{rel});
+    const font = ctx.ui.get(.regular);
+    const r: d.Rect = .{ .x = col.x, .y = col.y, .w = @min(d.width(font, 13.5, t), col.w), .h = 20 };
+    const hb = col.hit(93, r);
+    if (col.dl) |dl| {
+        qa.mark(r, "profile-last-msg:{d}", .{f.id});
+        _ = d.textClipped(dl, font, 13.5, col.x, col.y, if (hb.hovered) ctx.col(.text) else ctx.col(.muted), t, col.w);
+        if (hb.hovered) d.line(dl, r.x, r.bottom() - 2, r.right(), r.bottom() - 2, ctx.col(.text).alpha(0.5), 1);
+        d.tip(ctx, r, i18n.tr("Ir para a mensagem", "Jump to message"), hb.hovered);
+    }
+    if (hb.clicked) {
+        ctx.act(.{ .open_message = .{ .channel = f.channel, .id = f.id } });
+        popup.close(ctx);
+    }
+    col.y += 26;
+}
+
 /// Cargos no servidor aberto: × tira (com permissão), + abre a lista para dar um.
 const role_key: usize = 0xDA000;
 
@@ -703,6 +736,8 @@ pub fn card(ctx: *d.Ctx, uid: Id, x: f32, y: f32, gid: Id) void {
     if (ctx.store.user(uid) == null) return popup.close(ctx);
     const hook = isWebhook(ctx, uid);
     if (!hook) ctx.act(.{ .want_profile = .{ .user = uid, .guild = gid } });
+    // A última mensagem dela no servidor (ui/ultima_msg.zig): pedida uma vez, ao abrir.
+    if (!hook) ultima_msg.want(ctx, uid, gid);
     const pf = profileFor(ctx, uid, gid);
     const width: f32 = 340;
     const banner_h: f32 = if (pf != null and pf.?.banner.len > 0) 120 else 92;
@@ -779,6 +814,7 @@ fn body(col: *Col, uid: Id, pf: ?types.Profile, gid: Id) void {
     activities(col, uid, false);
     voice(col, uid);
     since(col, uid, pf, gid, false);
+    lastMessage(col, uid, gid);
     roles(col, uid, gid);
 }
 
@@ -789,7 +825,10 @@ var tab_t0: i64 = 0;
 
 pub fn full(ctx: *d.Ctx, uid: Id, gid: Id) void {
     if (ctx.store.user(uid) == null) return popup.close(ctx);
-    if (!isWebhook(ctx, uid)) ctx.act(.{ .want_profile = .{ .user = uid, .guild = gid } });
+    if (!isWebhook(ctx, uid)) {
+        ctx.act(.{ .want_profile = .{ .user = uid, .guild = gid } });
+        ultima_msg.want(ctx, uid, gid);
+    }
     const pf = profileFor(ctx, uid, gid);
     const mw = @min(ctx.win.w - 48, 960);
     const mh = @min(ctx.win.h - 48, 720);
@@ -818,6 +857,7 @@ pub fn full(ctx: *d.Ctx, uid: Id, gid: Id) void {
         buttons(&col, uid);
         bio(&col, uid, pf, false);
         since(&col, uid, pf, gid, true);
+        lastMessage(&col, uid, gid);
         roles(&col, uid, gid);
         connections(&col, pf);
         note(&col, uid);

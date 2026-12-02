@@ -185,6 +185,7 @@ const toggle_names = [_]struct { field: []const u8, pt: []const u8, en: []const 
     .{ .field = "rail_counters", .pt = "Contadores na barra de servidores", .en = "Counters in the server bar" },
     .{ .field = "platform_icons", .pt = "Ícones de plataforma", .en = "Platform icons" },
     .{ .field = "channel_typing", .pt = "Digitando na lista de canais", .en = "Typing in the channel list" },
+    .{ .field = "profile_last_message", .pt = "Última mensagem no perfil", .en = "Last message in profiles" },
     .{ .field = "reduce_motion", .pt = "Reduzir movimento", .en = "Reduce motion" },
     .{ .field = "role_colors", .pt = "Cores dos cargos", .en = "Role colors" },
     .{ .field = "underline_links", .pt = "Sublinhar links", .en = "Underline links" },
