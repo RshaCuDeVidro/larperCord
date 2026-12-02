@@ -11,7 +11,8 @@ pub const Settings = @import("settings_state.zig").Settings;
 /// `folder`: o botão direito numa pasta da barra (id = a pasta); `folder_pick`: as
 /// pastas de "Adicionar à pasta…" (id = o servidor; ui/pastas.zig).
 /// `home`: o botão das mensagens diretas, no começo da barra de servidores.
-pub const MenuKind = enum { message, user, channel, guild, status, voice_move, thread_delete, guild_leave, plugin_choices, notif, block_confirm, group_leave, pet, tabs, folder, folder_pick, home };
+/// `attach`: o "+" da caixa de texto (arquivo ou enquete; `id` é a conversa).
+pub const MenuKind = enum { message, user, channel, guild, status, voice_move, thread_delete, guild_leave, plugin_choices, notif, block_confirm, group_leave, pet, tabs, folder, folder_pick, home, attach };
 
 /// O que o menu rápido de dispositivos mostra (ui/device_menu.zig).
 pub const DeviceMenu = enum { mic, out, both };
@@ -80,6 +81,8 @@ pub const Popup = union(enum) {
     /// Um plugin pediu para apagar uma mensagem ou anexar um arquivo: a pessoa confirma
     /// (o pedido fica em ui/plugin_confirm.zig).
     plugin_confirm,
+    /// "Criar enquete" numa conversa (ui/poll_form.zig).
+    poll_create: struct { channel: Id },
 };
 
 /// Seleção de texto entre mensagens: âncora e cabeça (mensagem + byte).

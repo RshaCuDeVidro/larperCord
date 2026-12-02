@@ -125,6 +125,7 @@ pub const perm = struct {
     pub const create_public_threads: u64 = 1 << 35;
     pub const send_messages_in_threads: u64 = 1 << 38;
     pub const moderate_members: u64 = 1 << 40;
+    pub const send_polls: u64 = 1 << 49;
 };
 
 /// O que só uma thread (ou post de fórum) tem. `Channel.parent` é o canal pai.

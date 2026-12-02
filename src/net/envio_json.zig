@@ -80,6 +80,26 @@ pub fn messageBody(b: *std.ArrayList(u8), a: std.mem.Allocator, p: MessageParams
     try b.append(a, '}');
 }
 
+/// Corpo de POST /channels/{id}/messages com uma enquete, como o cliente oficial: sem
+/// texto, a pergunta e as opções só com texto, o prazo em horas e o layout padrão (1).
+pub fn pollBody(b: *std.ArrayList(u8), a: std.mem.Allocator, dr: *const polls.Draft, nonce: u64) !void {
+    try b.print(a, "{{\"content\":\"\",\"nonce\":\"{d}\",\"tts\":false,\"flags\":0,\"poll\":{{\"question\":{{\"text\":", .{nonce});
+    try j.writeString(b, a, dr.question);
+    try b.appendSlice(a, "},\"answers\":[");
+    for (dr.slice(), 0..) |t, i| {
+        if (i > 0) try b.append(a, ',');
+        try b.appendSlice(a, "{\"poll_media\":{\"text\":");
+        try j.writeString(b, a, t);
+        try b.appendSlice(a, "}}");
+    }
+    try b.print(a, "],\"allow_multiselect\":{s},\"duration\":{d},\"layout_type\":1}}}}", .{ if (dr.multi) "true" else "false", dr.hours });
+}
+
+/// POST /channels/{c}/polls/{m}/expire: acaba a enquete agora (só a de quem criou).
+pub fn pollExpirePath(buf: []u8, ch: Id, msg: Id) []const u8 {
+    return std.fmt.bufPrint(buf, "/channels/{d}/polls/{d}/expire", .{ ch, msg }) catch "";
+}
+
 /// Corpo de PUT /channels/{c}/polls/{m}/answers/@me (lista vazia tira o voto).
 pub fn pollVoteBody(buf: []u8, answers: []const u32) []const u8 {
     var w = std.Io.Writer.fixed(buf);
@@ -282,6 +302,30 @@ test "corpo: texto alternativo longo é cortado em 1024 caracteres" {
     defer parsed.deinit();
     const d = j.str(j.get(j.array(j.get(parsed.value, "attachments"))[0], "description")).?;
     try std.testing.expectEqual(@as(usize, 1024), d.len);
+}
+
+test "criar enquete: o corpo da mensagem" {
+    const gpa = std.testing.allocator;
+    const dr = try polls.dupeDraft(gpa, "Qual \"sabor\"?", &.{ "calabresa", "", "4 queijos\n" }, 72, false);
+    defer polls.freeDraft(gpa, dr);
+    var b: std.ArrayList(u8) = .empty;
+    defer b.deinit(gpa);
+    try pollBody(&b, gpa, dr, 77);
+    try std.testing.expectEqualStrings("{\"content\":\"\",\"nonce\":\"77\",\"tts\":false,\"flags\":0,\"poll\":{\"question\":{\"text\":\"Qual \\\"sabor\\\"?\"},\"answers\":[{\"poll_media\":{\"text\":\"calabresa\"}},{\"poll_media\":{\"text\":\"4 queijos\"}}],\"allow_multiselect\":false,\"duration\":72,\"layout_type\":1}}", b.items);
+    // JSON válido, com as dez opções e várias escolhas.
+    const ten: [10][]const u8 = @splat("ok");
+    const multi = try polls.dupeDraft(gpa, "q", &ten, 1, true);
+    defer polls.freeDraft(gpa, multi);
+    b.clearRetainingCapacity();
+    try pollBody(&b, gpa, multi, 1);
+    const parsed = try std.json.parseFromSlice(Value, gpa, b.items, .{});
+    defer parsed.deinit();
+    const poll = j.get(parsed.value, "poll").?;
+    try std.testing.expectEqual(@as(usize, 10), j.array(j.get(poll, "answers")).len);
+    try std.testing.expect(j.get(poll, "allow_multiselect").?.bool);
+    try std.testing.expectEqual(@as(i64, 1), j.int(j.get(poll, "duration")).?);
+    var pb: [96]u8 = undefined;
+    try std.testing.expectEqualStrings("/channels/5/polls/9/expire", pollExpirePath(&pb, 5, 9));
 }
 
 test "voto na enquete" {

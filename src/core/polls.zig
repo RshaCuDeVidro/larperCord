@@ -103,6 +103,114 @@ pub fn destroy(p: *Poll) void {
     ev_alloc.destroy(p);
 }
 
+// --- Criar uma enquete --------------------------------------------------------
+
+/// Limites do Discord para criar: a pergunta até 300 caracteres, cada opção até 55.
+pub const max_question = 300;
+pub const max_answer = 55;
+
+/// Quanto tempo ela fica aberta, em horas (as escolhas do cliente oficial: 1 h, 4 h,
+/// 8 h, 24 h, 3 dias, 1 semana e 2 semanas). O Discord aceita até 32 dias.
+pub const durations = [_]u16{ 1, 4, 8, 24, 72, 168, 336 };
+pub const default_duration: usize = 3;
+
+/// Uma enquete para mandar, com os textos numa alocação só (`buf`, do alocador de
+/// `dupeDraft`). Vai da interface para a rede e quem manda libera (`freeDraft`).
+pub const Draft = struct {
+    question: []const u8,
+    answers: [max_answers][]const u8 = @splat(""),
+    n: u8 = 0,
+    hours: u16,
+    multi: bool = false,
+    buf: []u8 = &.{},
+
+    pub fn slice(dr: *const Draft) []const []const u8 {
+        return dr.answers[0..dr.n];
+    }
+};
+
+/// O que impede de mandar o que foi escrito no formulário (`ok`: dá).
+pub const Problem = enum { ok, no_question, long_question, no_answers, long_answer, too_many };
+
+/// Confere o formulário: pergunta e opções sem os espaços das pontas; opção vazia é
+/// ignorada (o formulário tem campos sobrando). Conta caracteres, não bytes.
+pub fn check(question: []const u8, answers: []const []const u8) Problem {
+    const q = std.mem.trim(u8, question, " \t\r\n");
+    if (q.len == 0) return .no_question;
+    if (chars(q) > max_question) return .long_question;
+    var n: usize = 0;
+    for (answers) |a| {
+        const t = std.mem.trim(u8, a, " \t\r\n");
+        if (t.len == 0) continue;
+        if (chars(t) > max_answer) return .long_answer;
+        n += 1;
+    }
+    if (n == 0) return .no_answers;
+    if (n > max_answers) return .too_many;
+    return .ok;
+}
+
+/// Caracteres (pontos de código) de um texto UTF-8; inválido conta byte a byte.
+pub fn chars(t: []const u8) usize {
+    return std.unicode.utf8CountCodepoints(t) catch t.len;
+}
+
+/// Copia o formulário já conferido (`check` deu `ok`) para uma enquete a mandar: só
+/// as opções não vazias, na ordem, sem os espaços das pontas. `hours` vira o prazo
+/// válido mais perto (1 h a 32 dias).
+pub fn dupeDraft(a: std.mem.Allocator, question: []const u8, answers: []const []const u8, hours: u16, multi: bool) !*Draft {
+    const q = std.mem.trim(u8, question, " \t\r\n");
+    var len = q.len;
+    for (answers) |t| len += std.mem.trim(u8, t, " \t\r\n").len;
+    const buf = try a.alloc(u8, len);
+    errdefer a.free(buf);
+    const dr = try a.create(Draft);
+    dr.* = .{ .question = "", .hours = std.math.clamp(hours, 1, 32 * 24), .multi = multi, .buf = buf };
+    @memcpy(buf[0..q.len], q);
+    dr.question = buf[0..q.len];
+    var at = q.len;
+    for (answers) |raw| {
+        const t = std.mem.trim(u8, raw, " \t\r\n");
+        if (t.len == 0 or dr.n == max_answers) continue;
+        @memcpy(buf[at..][0..t.len], t);
+        dr.answers[dr.n] = buf[at..][0..t.len];
+        dr.n += 1;
+        at += t.len;
+    }
+    return dr;
+}
+
+pub fn freeDraft(a: std.mem.Allocator, dr: *Draft) void {
+    if (dr.buf.len > 0) a.free(dr.buf);
+    a.destroy(dr);
+}
+
+/// A enquete como ela volta do Discord logo depois de criada: sem votos, opções de 1
+/// a n, acabando daqui a `hours`. A demonstração usa (net/fake_gateway.zig).
+pub fn fromDraft(dr: *const Draft, now_s: i64) !*Poll {
+    const p = try create();
+    errdefer destroy(p);
+    for (dr.slice(), 0..) |_, i| p.answers[i] = .{ .id = @intCast(i + 1) };
+    p.n = dr.n;
+    p.multi = dr.multi;
+    p.known = true;
+    p.expiry = now_s + @as(i64, dr.hours) * 3600;
+    try p.setTexts(dr.question, dr.slice());
+    return p;
+}
+
+/// Uma cópia que não divide nada com `p` (os textos vão para um buffer novo).
+pub fn clone(p: *const Poll) !*Poll {
+    const q = try create();
+    errdefer destroy(q);
+    q.* = p.*;
+    q.text_buf = &.{};
+    var texts: [max_answers][]const u8 = undefined;
+    for (p.slice(), 0..) |a, i| texts[i] = a.text;
+    try q.setTexts(p.question, texts[0..p.n]);
+    return q;
+}
+
 /// As enquetes conhecidas, por mensagem.
 pub const Map = struct {
     items: std.AutoHashMapUnmanaged(Id, *Poll) = .empty,
@@ -232,4 +340,56 @@ test "enquete: o mapa troca a versão e esquece a mais antiga" {
     try std.testing.expect(m.get(10) == null and m.get(5000) != null);
     m.remove(gpa, 5000);
     try std.testing.expect(m.get(5000) == null);
+}
+
+fn repeat(comptime s: []const u8, comptime n: usize) []const u8 {
+    const out = comptime blk: {
+        var t: []const u8 = "";
+        for (0..n) |_| t = t ++ s;
+        break :blk t;
+    };
+    return out;
+}
+
+test "criar enquete: o formulário conferido e copiado" {
+    try std.testing.expectEqual(Problem.no_question, check("   ", &.{"a"}));
+    try std.testing.expectEqual(Problem.no_answers, check("pizza?", &.{ "", "  " }));
+    try std.testing.expectEqual(Problem.ok, check("pizza?", &.{ "", " sim " }));
+    // 55 caracteres (não bytes): "ã" são dois bytes e conta um.
+    const a55 = repeat("ã", 55);
+    const a56 = repeat("ã", 56);
+    try std.testing.expectEqual(Problem.ok, check("q", &.{a55}));
+    try std.testing.expectEqual(Problem.long_answer, check("q", &.{a56}));
+    try std.testing.expectEqual(Problem.long_question, check(repeat("x", 301), &.{"a"}));
+    try std.testing.expectEqual(Problem.ok, check(repeat("x", 300), &.{"a"}));
+    const eleven: [11][]const u8 = @splat("a");
+    try std.testing.expectEqual(Problem.too_many, check("q", &eleven));
+
+    const gpa = std.testing.allocator;
+    const dr = try dupeDraft(gpa, "  qual sabor? ", &.{ " calabresa", "", "marguerita ", " " }, 24, true);
+    defer freeDraft(gpa, dr);
+    try std.testing.expectEqualStrings("qual sabor?", dr.question);
+    try std.testing.expectEqual(@as(u8, 2), dr.n);
+    try std.testing.expectEqualStrings("calabresa", dr.slice()[0]);
+    try std.testing.expectEqualStrings("marguerita", dr.slice()[1]);
+    try std.testing.expect(dr.multi and dr.hours == 24);
+    // Prazo fora do que o Discord aceita vira o mais perto.
+    const longo = try dupeDraft(gpa, "q", &.{"a"}, 9999, false);
+    defer freeDraft(gpa, longo);
+    try std.testing.expectEqual(@as(u16, 768), longo.hours);
+    for (durations) |h| try std.testing.expect(h >= 1 and h <= 768);
+
+    // Como volta do Discord: sem votos, opções de 1 a n, o prazo contado de agora.
+    const p = try fromDraft(dr, 1000);
+    defer destroy(p);
+    try std.testing.expectEqualStrings("qual sabor?", p.question);
+    try std.testing.expectEqual(@as(u8, 2), p.n);
+    try std.testing.expectEqual(@as(u32, 2), p.answers[1].id);
+    try std.testing.expectEqualStrings("marguerita", p.answers[1].text);
+    try std.testing.expect(p.known and p.multi and p.total() == 0 and !p.ended(1000));
+    try std.testing.expectEqual(@as(i64, 1000 + 24 * 3600), p.expiry);
+    const q = try clone(p);
+    defer destroy(q);
+    try std.testing.expect(q.text_buf.ptr != p.text_buf.ptr);
+    try std.testing.expectEqualStrings("calabresa", q.answers[0].text);
 }

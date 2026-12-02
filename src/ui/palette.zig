@@ -28,6 +28,13 @@ fn inTabSet(ctx: *d.Ctx) bool {
     return ctx.st.conjuntos.active != null;
 }
 
+/// A conversa aberta aceita enquete (Store.canSendPoll).
+fn pollHere(ctx: *d.Ctx) bool {
+    const ch = ctx.st.activeChannel() orelse return false;
+    const cs = ctx.store.channel(ch) orelse return false;
+    return ctx.store.canSendPoll(&cs.info);
+}
+
 fn status(comptime s: types.Status) *const fn (*d.Ctx) void {
     return struct {
         fn f(ctx: *d.Ctx) void {
@@ -143,6 +150,11 @@ const commands = [_]Command{
         }
     }.f, .run = simple(.{ .flutuante = .fechar }) },
     .{ .pt = "Anexar arquivo", .en = "Attach file", .run = simple(.pick_files) },
+    .{ .pt = "Criar enquete…", .en = "Create poll…", .when = pollHere, .run = struct {
+        fn f(ctx: *d.Ctx) void {
+            if (ctx.st.activeChannel()) |ch| @import("poll_form.zig").open(ctx, ch);
+        }
+    }.f },
     .{ .pt = "Mutar / desmutar microfone", .en = "Mute / unmute microphone", .run = simple(.toggle_mute) },
     .{ .pt = "Ensurdecer / ouvir", .en = "Deafen / undeafen", .run = simple(.toggle_deafen) },
     .{ .pt = "Sair da call", .en = "Leave call", .run = simple(.leave_voice) },

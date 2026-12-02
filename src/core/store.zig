@@ -2363,6 +2363,13 @@ pub const Store = struct {
         return p & types.perm.send_messages != 0;
     }
 
+    /// Criar uma enquete aqui: poder mandar mensagem e ter "Enviar enquetes" (numa DM
+    /// ou grupo, sempre).
+    pub fn canSendPoll(s: *const Store, ch: *const types.Channel) bool {
+        if (!ch.hasChat() or !s.canSend(ch)) return false;
+        return s.channelPermissions(ch) & types.perm.send_polls != 0;
+    }
+
     /// "Criar thread" a partir de uma mensagem deste canal.
     pub fn canCreateThread(s: *const Store, ch: *const types.Channel) bool {
         if (ch.guild == 0 or ch.thread != null or ch.kind != .text) return false;
@@ -3641,6 +3648,12 @@ test "chat do canal de voz: abrir, ler e mandar seguem o Conectar, e a não lida
     ow[0] = .{ .id = 5, .deny = types.perm.send_messages };
     try std.testing.expect(s.canAccess(&vc.info));
     try std.testing.expect(!s.canSend(&vc.info));
+    // Enquete: "Enviar enquetes" além de poder mandar.
+    try std.testing.expect(!s.canSendPoll(&vc.info));
+    ow[0] = .{ .id = 5, .allow = types.perm.send_polls };
+    try std.testing.expect(s.canSendPoll(&vc.info));
+    ow[0] = .{ .id = 5, .allow = types.perm.send_polls, .deny = types.perm.connect };
+    try std.testing.expect(!s.canSendPoll(&vc.info));
     // A não lida do chat acende o servidor, como a de um canal de texto.
     vc.info.unread = true;
     s.refreshGuildUnread(5);

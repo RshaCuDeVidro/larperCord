@@ -88,8 +88,10 @@ O cliente oficial é um navegador inteiro disfarçado de app. No mesmo PC:
   "Mensagem @fulano"; **mensagens diretas**; menções em destaque pela regra do Discord (você, os seus
   cargos, @everyone e @here, como o servidor permitir).
 - **Opções de envio**: escolha se a resposta menciona o autor, mande em silêncio (`@silent`), sem prévia
-  de links ou sem mencionar ninguém, e marque cada arquivo como spoiler ou dê um texto alternativo. Vote
-  em enquetes e veja quem votou, veja quem reagiu e passe por mais de 50 fixadas.
+  de links ou sem mencionar ninguém, e marque cada arquivo como spoiler ou dê um texto alternativo. Crie
+  enquetes pelo `+` da caixa de texto (a pergunta, de 1 a 10 respostas, quanto tempo fica aberta, uma
+  ou várias respostas; só onde você pode mandar enquetes) e encerre as suas antes da hora, vote em
+  enquetes e veja quem votou, veja quem reagiu e passe por mais de 50 fixadas.
 - **Imagens privadas**: fotos e vídeos vão sem a localização e os dados da câmera (Configurações →
   Privacidade, ligado de começo; o arquivo no seu computador não muda), e uma imagem na bandeja pode ser
   cortada ou ter partes escondidas com blocos grandes ou uma tarja preta antes de ir.

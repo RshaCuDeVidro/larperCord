@@ -87,8 +87,10 @@ The official client is a whole browser dressed up as an app. On the same PC:
   "Message @someone"; **direct messages**; mentions highlighted by Discord's rule (you, your roles,
   @everyone and @here, as the server allows).
 - **Sending options**: choose whether a reply pings its author, send silently (`@silent`), without link
-  previews or without pinging anyone, and mark each file as a spoiler or give it alt text. Vote in
-  polls and see who voted, see who reacted, and page through more than 50 pins.
+  previews or without pinging anyone, and mark each file as a spoiler or give it alt text. Create
+  polls from the `+` in the message box (a question, 1 to 10 answers, how long it stays open, multiple
+  answers or not; only where you may send polls) and end your own early, vote in polls and see who
+  voted, see who reacted, and page through more than 50 pins.
 - **Private pictures**: photos and videos go without their location and camera details (Settings → Privacy,
   on by default; the file on your computer isn't touched), and an image in the tray can be cropped or have
   parts hidden with big pixel blocks or a black bar before it's sent.

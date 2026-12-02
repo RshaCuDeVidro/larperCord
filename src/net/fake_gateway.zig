@@ -315,6 +315,9 @@ pub const Gateway = struct {
     /// Enquetes da demonstração: as mensagens e em que opções votamos (bits).
     poll_ids: [poll_backs.len]Id = @splat(0),
     poll_mine: [poll_backs.len]u16 = @splat(0),
+    /// As enquetes criadas nesta sessão (as últimas), para "Encerrar enquete agora".
+    made_polls: [8]MadePoll = @splat(.{}),
+    made_next: usize = 0,
     party_msg: Id = 0,
     /// Modo lento do lado do "servidor": quando mandamos por último em cada canal.
     slow_sent: std.AutoHashMapUnmanaged(Id, i64) = .empty,
@@ -1114,6 +1117,8 @@ pub const Gateway = struct {
                     try g.pinsPage(mp.channel, std.fmt.parseInt(usize, mp.before.slice(), 10) catch 0);
                 },
                 .poll_vote => |pv| g.demoVote(pv),
+                .send_poll => |sp| try g.demoSendPoll(sp.channel, sp.nonce, sp.draft),
+                .end_poll => |ep| try g.demoEndPoll(ep.channel, ep.id),
                 .fetch_people => |fp| try g.demoPeople(fp.req, fp.q, fp.after),
                 .pin => |p| {
                     _ = sent.pin_ops.fetchAdd(1, .monotonic);
@@ -1890,6 +1895,38 @@ pub const Gateway = struct {
     }
 
     /// Voto: como o Discord, um evento por opção que entrou ou saiu.
+    /// Enquete criada: volta como a do Discord, uma mensagem nossa com o cartão parado
+    /// e a enquete à parte (sem votos). A enquete que veio da interface é liberada aqui.
+    fn demoSendPoll(g: *Gateway, channel: Id, nonce: u64, dr: *polls.Draft) !void {
+        defer polls.freeDraft(alloc, dr);
+        const now_s = @divTrunc(nowMs(), 1000);
+        const p = try polls.fromDraft(dr, now_s);
+        errdefer polls.destroy(p);
+        const id = types.makeSnowflake(nowMs(), g.rng.random().int(u22));
+        const e = try alloc.alloc(types.Embed, 1);
+        e[0] = try envio_json.pollEmbed(p);
+        g.emit(.{ .message_create = .{ .id = id, .channel = channel, .author = me_id, .timestamp = now_s, .content = try alloc.dupe(u8, ""), .nonce = nonce, .embeds = e } });
+        // Uma cópia fica aqui para "Encerrar enquete agora"; a mais antiga sai.
+        const slot = &g.made_polls[g.made_next % g.made_polls.len];
+        g.made_next += 1;
+        if (slot.poll) |old| polls.destroy(old);
+        slot.* = .{ .id = id, .channel = channel, .poll = try polls.clone(p) };
+        g.emit(.{ .poll = .{ .channel = channel, .id = id, .poll = p } });
+    }
+
+    /// "Encerrar enquete agora": como o expire do Discord, a enquete volta encerrada.
+    fn demoEndPoll(g: *Gateway, channel: Id, id: Id) !void {
+        for (&g.made_polls) |*mp| {
+            if (mp.id != id or mp.channel != channel) continue;
+            const kept = mp.poll orelse return;
+            kept.expiry = @divTrunc(nowMs(), 1000);
+            kept.finalized = true;
+            g.emit(.{ .poll = .{ .channel = channel, .id = id, .poll = try polls.clone(kept) } });
+            return;
+        }
+        g.emit(.{ .notice = try i18n.allocPrint(alloc, "a demonstração só encerra as enquetes criadas nesta sessão", "the demo only ends polls created in this session", .{}) });
+    }
+
     fn demoVote(g: *Gateway, pv: ev.PollVote) void {
         var vb: [160]u8 = undefined;
         sent.keep(&sent.vote_body, &sent.vote_len, envio_json.pollVoteBody(&vb, pv.answers[0..@min(pv.n, pv.answers.len)]));
@@ -3387,6 +3424,8 @@ const demo_voter_base: Id = 40_000;
 fn demoVoter(k: usize) Id {
     return demo_voter_base + k;
 }
+
+const MadePoll = struct { id: Id = 0, channel: Id = 0, poll: ?*polls.Poll = null };
 
 /// As duas enquetes do canal delas. `mine`: em que opções votamos (bits).
 fn demoPoll(which: usize, mine: u16, epoch_ms: i64) !*polls.Poll {

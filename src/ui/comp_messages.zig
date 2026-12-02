@@ -1837,6 +1837,17 @@ fn mdWrap(st: *@import("state.zig").State, sel_a: usize, sel_b: usize, marker: [
 pub var composer_extra: f32 = 0;
 const composer_max_lines = 10;
 
+/// O "+" da caixa: onde dá para criar enquete, um menu com "Enviar arquivo" e "Criar
+/// enquete" (aberto para cima, a caixa fica embaixo); senão, o seletor de arquivos direto.
+fn attachClicked(ctx: *d.Ctx, ch: *const types.Channel, r: d.Rect) void {
+    if (!ctx.store.canSendPoll(ch)) return ctx.act(.pick_files);
+    ctx.popup(.{ .menu = .{ .kind = .attach, .id = ch.id, .x = r.x, .y = r.y - 2 * 32 - 16 } });
+}
+
+fn attachTip(ctx: *d.Ctx, ch: *const types.Channel) []const u8 {
+    return if (ctx.store.canSendPoll(ch)) i18n.tr("Enviar arquivo ou criar enquete", "Upload a file or create a poll") else i18n.tr("Anexar arquivo", "Attach File");
+}
+
 pub fn composer(ctx: *d.Ctx, n: *const kdl.Node, r_in: d.Rect) void {
     // O estilo dos botões da tela da call segue o da caixa do tema (também na faixa da DM).
     call_grid.text_buttons = d.is(n, "variant", "prompt", "");
@@ -1978,8 +1989,8 @@ pub fn composer(ctx: *d.Ctx, n: *const kdl.Node, r_in: d.Rect) void {
         const ph = d.hit(ctx, 1, pr);
         qa.mark(pr, "composer-attach", .{});
         d.text(dl, fam.get(.bold), fs, pr.x + 4, d.centerY(pr, fs), if (ph.hovered) ctx.col(.accent) else ctx.col(.muted), "[+]");
-        if (ph.clicked) ctx.act(.pick_files);
-        d.tip(ctx, pr, i18n.tr("Anexar arquivo", "Attach File"), ph.hovered);
+        if (ph.clicked) attachClicked(ctx, &cs.info, pr);
+        d.tip(ctx, pr, attachTip(ctx, &cs.info), ph.hovered);
         const er: d.Rect = .{ .x = r.right() - 36, .y = r.y + r.h / 2 - 13, .w = 26, .h = 26 };
         const eh = d.hit(ctx, 2, er);
         qa.mark(er, "composer-emoji", .{});
@@ -1997,8 +2008,8 @@ pub fn composer(ctx: *d.Ctx, n: *const kdl.Node, r_in: d.Rect) void {
         const ak = anim.to(anim.id("attach", @intFromPtr(n)), if (ah.hovered) 1 else 0, 24);
         d.circle(dl, ar.x + 14, ar.y + 14, 11.5, ctx.col(.muted).mix(ctx.col(.text), ak));
         icons.plus(dl, ar.x + 14, ar.y + 14, 5.5, box_bg.u());
-        if (ah.clicked) ctx.act(.pick_files);
-        d.tip(ctx, ar, i18n.tr("Anexar arquivo", "Attach File"), ah.hovered);
+        if (ah.clicked) attachClicked(ctx, &cs.info, ar);
+        d.tip(ctx, ar, attachTip(ctx, &cs.info), ah.hovered);
         const ex = r.right() - (if (pill) @as(f32, 84) else 40);
         const gr: d.Rect = .{ .x = ex - 36, .y = r.y + r.h / 2 - 11, .w = 32, .h = 22 };
         const gh = d.hit(ctx, 40, gr);

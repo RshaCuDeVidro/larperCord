@@ -148,6 +148,7 @@ fn popupKey(p: state.Popup) u64 {
         .editar_imagem => |t| 28 +% @as(u64, t.index) *% 31,
         .folder_settings => |t| 29 +% t.folder *% 31,
         .plugin_confirm => 30 +% @as(u64, @import("plugin_confirm.zig").key()) *% 31,
+        .poll_create => |t| 41 +% t.channel *% 31,
     };
 }
 
@@ -235,6 +236,7 @@ pub fn draw(ctx: *d.Ctx) void {
         .editar_imagem => |t| @import("editor_imagem.zig").draw(ctx, t.index),
         .folder_settings => |t| pastas_ui.drawSettings(ctx, t.folder),
         .plugin_confirm => @import("plugin_confirm.zig").draw(ctx),
+        .poll_create => |t| @import("poll_form.zig").draw(ctx, t.channel),
         .none => {},
     }
     animateOpen(ctx);
@@ -279,6 +281,10 @@ const id_volume: u8 = 38;
 const id_read_all: u8 = 180;
 /// "Abrir chat" de um canal de voz.
 const id_open_chat: u8 = 181;
+/// Enquetes: "Encerrar enquete agora" (só quem criou) e o "+" da caixa de texto.
+const id_end_poll: u8 = 182;
+const id_upload: u8 = 183;
+const id_new_poll: u8 = 184;
 /// Salvar a mídia clicada e exportar a conversa (ui/exportar.zig).
 const id_save_as: u8 = 18;
 const id_save_downloads: u8 = 19;
@@ -430,6 +436,9 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
             // Fixar pede "gerenciar mensagens" no canal (numa DM, qualquer um).
             if (found.m.msg.id != 0 and found.m.msg.system == .none and ctx.store.channelPermissions(&found.cs.info) & types.perm.manage_messages != 0)
                 add(&items, &n, if (found.m.msg.pinned) .{ .label = "Desafixar mensagem", .en = "Unpin Message", .id = 13 } else .{ .label = "Fixar mensagem", .en = "Pin Message", .id = 13 });
+            // A enquete que criamos, ainda aberta: acabar agora (o Discord só deixa quem criou).
+            if (own) if (ctx.store.polls.get(id)) |p| if (!p.ended(@divTrunc(ctx.now_ms, 1000)))
+                add(&items, &n, .{ .label = "Encerrar enquete agora", .en = "End Poll Now", .id = id_end_poll });
             if (dev) add(&items, &n, .{ .label = "Copiar ID da mensagem", .en = "Copy Message ID", .id = 8 });
             // Dos outros também, para quem pode gerenciar mensagens no servidor.
             const mod = found.m.msg.id != 0 and ctx.store.can(found.cs.info.guild, types.perm.manage_messages);
@@ -575,6 +584,10 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
             if (n == 0) return close(ctx);
         },
         .home => add(&items, &n, .{ .label = "Marcar tudo como lido", .en = "Mark All as Read", .id = id_read_all }),
+        .attach => {
+            add(&items, &n, .{ .label = "Enviar arquivo", .en = "Upload a File", .id = id_upload });
+            if (ctx.store.channel(id)) |pcs| if (ctx.store.canSendPoll(&pcs.info)) add(&items, &n, .{ .label = "Criar enquete", .en = "Create Poll", .id = id_new_poll });
+        },
         .guild => {
             add(&items, &n, .{ .label = "Marcar como lido", .en = "Mark As Read", .id = 60 });
             if (@import("invites.zig").channelFor(ctx, id) != null) add(&items, &n, .{ .label = "Convidar pessoas…", .en = "Invite People…", .id = 69 });
@@ -899,6 +912,9 @@ fn choose(ctx: *d.Ctx, kind: state.MenuKind, id: Id, item: u8, r: d.Rect) void {
         40, 60 => ctx.act(.{ .mark_read = id }),
         id_read_all => ctx.act(.mark_all_read),
         id_open_chat => ctx.act(.{ .select_channel = id }),
+        id_end_poll => ctx.act(.{ .end_poll = id }),
+        id_upload => ctx.act(.pick_files),
+        id_new_poll => @import("poll_form.zig").open(ctx, id),
         41 => {
             st.tabs.append(st.gpa, id) catch {};
             ctx.act(.{ .focus_tab = st.tabs.items.len - 1 });

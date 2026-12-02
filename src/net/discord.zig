@@ -3649,6 +3649,7 @@ pub const Gateway = struct {
             .forward_message => |f| alloc.free(f.text),
             .folders => |f| pastas_net.free(f),
             .ack_bulk => |list| if (list.len > 0) alloc.free(list),
+            .send_poll => |sp| @import("../core/polls.zig").freeDraft(alloc, sp.draft),
             .refresh_urls => |list| {
                 for (list) |u| alloc.free(u);
                 if (list.len > 0) alloc.free(list);
@@ -4165,6 +4166,36 @@ pub const Gateway = struct {
                 defer resp.body.deinit(alloc);
                 // Os votos mudam quando o gateway confirma (MESSAGE_POLL_VOTE_*).
                 if (resp.status >= 300) g.noticeHttp(if (pv.n == 0) i18n.tr("não deu para tirar o voto", "couldn't remove the vote") else i18n.tr("não deu para votar", "couldn't vote"), &resp);
+            },
+            .send_poll => |sp| {
+                var b: std.ArrayList(u8) = .empty;
+                defer b.deinit(alloc);
+                envio_json.pollBody(&b, alloc, sp.draft, sp.nonce) catch return;
+                const path = std.fmt.bufPrint(&path_buf, "/channels/{d}/messages", .{sp.channel}) catch return;
+                // A enquete chega pelo gateway (MESSAGE_CREATE), como as outras mensagens; o
+                // modo lento volta para cá, como no envio de texto.
+                g.pass_429 = true;
+                const got = g.request("POST", path, b.items);
+                g.pass_429 = false;
+                var resp = got orelse return g.notice("sem conexão: a enquete não foi", "no connection: the poll wasn't sent", .{});
+                defer resp.body.deinit(alloc);
+                if (resp.status == 429) {
+                    g.notice("a enquete não foi enviada", "the poll wasn't sent", .{});
+                    return g.emit(.{ .send_cooldown = .{ .channel = sp.channel, .ms = resp.retry_ms } });
+                }
+                if (resp.status >= 300) g.noticeHttp(i18n.tr("não deu para criar a enquete", "couldn't create the poll"), &resp);
+            },
+            .end_poll => |ep| {
+                var pb: [96]u8 = undefined;
+                const path = envio_json.pollExpirePath(&pb, ep.channel, ep.id);
+                var resp = g.request("POST", path, null) orelse return g.notice("sem conexão: a enquete não foi encerrada", "no connection: the poll wasn't ended", .{});
+                defer resp.body.deinit(alloc);
+                if (resp.status >= 300) return g.noticeHttp(i18n.tr("não deu para encerrar a enquete", "couldn't end the poll"), &resp);
+                // A resposta é a mensagem com a enquete já encerrada; o MESSAGE_UPDATE
+                // traz o mesmo, mas assim o cartão muda na hora.
+                const parsed = std.json.parseFromSlice(Value, alloc, resp.body.items, .{}) catch return;
+                defer parsed.deinit();
+                g.emitPoll(parsed.value);
             },
             .fetch_people => |fp| {
                 const failed: ev.Event = .{ .people_page = .{ .req = fp.req, .ok = false } };

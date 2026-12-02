@@ -44,6 +44,7 @@ const theme_mod = @import("theme/theme.zig");
 const plugin_host = @import("plugins/host.zig");
 const mentions = @import("core/mentions.zig");
 const envio = @import("core/envio.zig");
+const polls_mod = @import("core/polls.zig");
 const temporarios = @import("platform/temporarios.zig");
 const autocomplete = @import("ui/autocomplete.zig");
 const ime = @import("ui/ime.zig");
@@ -2147,6 +2148,24 @@ pub const App = struct {
                 app.cmd(.{ .fetch_more_pins = .{ .channel = id, .before = pl.cursor } });
             },
             .poll_vote => |pv| app.cmd(.{ .poll_vote = pv }),
+            .send_poll => |sp| {
+                const ca = std.heap.c_allocator;
+                // Enquete também é mensagem: castigo, permissão e modo lento valem.
+                const cs = app.store.channel(sp.channel) orelse return polls_mod.freeDraft(ca, sp.draft);
+                if (!app.store.canSendPoll(&cs.info)) {
+                    polls_mod.freeDraft(ca, sp.draft);
+                    return st.showToast(now(), true, "você não pode criar enquetes aqui", "you can't create polls here", .{});
+                }
+                if (!app.sendAllowed(sp.channel)) return polls_mod.freeDraft(ca, sp.draft);
+                st.nonce +%= 1;
+                app.cmd(.{ .send_poll = .{ .channel = sp.channel, .nonce = st.nonce, .draft = sp.draft } });
+                send_limits.noteSent(&app.store, sp.channel, now());
+            },
+            .end_poll => |id| {
+                const f = app.store.findAny(id) orelse return;
+                if (f.m.msg.author != app.store.me) return;
+                app.cmd(.{ .end_poll = .{ .channel = f.cs.info.id, .id = id } });
+            },
             .want_people => |wp| {
                 const pl = &app.store.people;
                 if (wp.more and (pl.state != .loaded or !pl.more)) return;

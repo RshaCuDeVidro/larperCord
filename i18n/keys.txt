@@ -27,6 +27,7 @@
 **{s}** started a call.
 **{s}** started a thread: **{s}**
 + Add a note
++ Add answer
 +{d}
 +{d} in Settings → Voice
 +{d} in this block
@@ -39,21 +40,25 @@
 1 new message · jump to the first
 1 week
 1.5×
+10 answers at most.
 10 min
 10 min limit
 12 hours
 15 min
+2 weeks
 24 hours
 24-hour clock
 3 days
 30 days
 30 min
 4 h
+4 hours
 5 min
 6 hours
 60 sec
 7 days
 8 accounts saved already; remove one to save this one
+8 hours
 @ OFF
 @ ON
 @mentions stay in the text, without pinging
@@ -160,10 +165,12 @@ ALL FRIENDS — {d}
 All Messages
 All your friends are already here.
 Allocated / free not returned
+Allow multiple answers
 Also records with the Inspector closed (click to record only while open)
 Also works while another window is focused, and that app still gets the key.
 Alt text
 Always show spoilers
+An answer is over 55 characters.
 an argument can't have a line break
 An export is already running.
 an extra '}'
@@ -173,6 +180,8 @@ Animate Tenor and Giphy GIFs
 animation (not shown)
 Answer the items marked *.
 Answer the questions marked *.
+Answer {d}
+ANSWERS
 Answers sent. The server's moderators still need to approve you.
 Answers sent: the server's moderators still need to approve them.
 Antennae
@@ -445,6 +454,7 @@ couldn't copy the file into larperCord's folder
 couldn't copy the image
 couldn't create the invite
 Couldn't create the invite.
+couldn't create the poll
 couldn't create the thread
 couldn't decline the request
 couldn't decompress the gateway (zlib {d})
@@ -457,6 +467,7 @@ couldn't edit
 couldn't edit the group
 couldn't edit the server
 couldn't edit the thread
+couldn't end the poll
 Couldn't export (no space or no permission in that folder?)
 Couldn't find "{s}" among the people the app has loaded.
 Couldn't find channel "{s}" in this server.
@@ -558,6 +569,8 @@ Covers its ears at ALL CAPS, covers its eyes at a ||spoiler||, puts on glasses t
 Cowboy
 CPU time per frame
 Create
+Create Poll
+Create poll…
 Create Thread
 Creating the link…
 CREW
@@ -754,6 +767,7 @@ Empty response.
 en-US
 Encryption (OpenSSL)
 End Focus Mode
+End Poll Now
 Entries on the right-click menu of messages and people
 error
 error('file larger than 256 KB')
@@ -1014,6 +1028,7 @@ in {d} seconds
 in {d} years
 in {s}
 In {s}, they can't send messages, react or speak in voice until it ends.
+In {s}{s}
 In-app notices and desktop notifications
 Inbox
 Inbox  {s}
@@ -1379,6 +1394,8 @@ No connection. Trying again…
 no connection: not saved
 no connection: nothing changed
 no connection: the message wasn't forwarded
+no connection: the poll wasn't ended
+no connection: the poll wasn't sent
 no connection: the vote didn't go through
 no connection: you didn't leave the server
 No conversation open.
@@ -1575,6 +1592,7 @@ Origin
 Original message could not be loaded
 Other files
 Others see "typing…" while you write.
+out of memory for the poll
 out of memory opening the sound
 Out of memory.
 Outgoing Friend Request
@@ -1689,6 +1707,7 @@ Push to talk
 Push to talk: choose a shortcut
 Puts text in the message box when you ask; never sends it
 QA mark
+QUESTION
 Quit
 Radar backdrop
 Raises a quiet voice and lowers a loud one, close to everyone else's level.
@@ -1745,6 +1764,7 @@ reminder set for {s} ✓
 Reminders
 Remove
 Remove Account
+Remove answer
 Remove approval
 Remove Folder
 Remove from Favorites
@@ -2137,6 +2157,7 @@ The connection to Discord was refused.
 The conversation in bubbles, like a messaging app.
 The custom look is for the Terminal mascot. Pick the Terminal above to see and use it.
 The demo has no real gateway: frames show up with an account connected.
+the demo only ends polls created in this session
 The double margin line, like a school notebook.
 The downloaded file doesn't match what was expected, so nothing was installed.
 the edited image is over 10 MB; crop a smaller part
@@ -2173,10 +2194,12 @@ The orbit diagram in the background.
 the pinned rule is this one: https://discord.com/channels/{d}/{d}/{d}
 The plugin {s} asked to attach a file in #{s}.
 The plugin {s} asked to delete the message below. This can't be undone.
+the poll wasn't sent
 The previous link stays valid.
 The proxy (HTTP, HTTPS, SOCKS5 or Tor) is on the Network page.
 The proxy address is missing.
 The proxy didn't answer or refused the connection. Check the address, port and login.
+The question is over 300 characters.
 The rest (the app, the video driver and the system)
 The rest of the app and libraries
 The saved login and password didn't fit in the fields and are hidden. To change the proxy, type both again.
@@ -2395,6 +2418,8 @@ Update available: {s}
 Update now
 Update to v{s}
 Updates
+Upload a File
+Upload a file or create a poll
 URL
 Use
 Use a proxy
@@ -2480,6 +2505,7 @@ Welcome to {s}
 Went to the screen
 What a plugin never does
 What came from the network
+What do you want to ask?
 What people call you
 What the app asked the network
 What the interface asked the app
@@ -2526,6 +2552,8 @@ Work tool: top bar with search, servers in a list.
 Works with every theme; "T" goes back to the theme's color.
 write
 Write a note… (Enter saves, Esc cancels)
+Write at least one answer.
+Write the question.
 Write your post…
 Writes in the box
 wrong arguments (see larpercord ctl help)
@@ -2542,6 +2570,7 @@ You can reply by DM
 You can wear several. Glasses and neckwear: one at a time.
 you can't create invites here
 You can't create invites in this channel.
+you can't create polls here
 You can't create posts in this channel.
 You can't join this channel
 you can't join {s}
