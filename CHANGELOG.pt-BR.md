@@ -3,6 +3,7 @@
 ## 0.7.1
 
 **Mensagens**
+- "Copiar texto" copia só o texto da própria mensagem, sem o do cartão que um link traz (#49). Uma mensagem sem texto próprio (só arquivos ou cartões) não mostra mais o item; selecionar o texto continua copiando o que foi selecionado.
 
 **Perfil e conta**
 

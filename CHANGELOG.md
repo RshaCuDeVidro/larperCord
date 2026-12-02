@@ -3,6 +3,7 @@
 ## 0.7.1
 
 **Messages**
+- "Copy Text" copies only the message's own text, without the text of the card a link brings (#49). A message with no text of its own (only files or cards) no longer shows it; selecting text still copies what was selected.
 
 **Profile and account**
 

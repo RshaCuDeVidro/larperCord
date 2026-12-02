@@ -396,7 +396,12 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
             // Quem reagiu: buscado só ao abrir (ui/reactors.zig).
             if (found.m.n_reactions > 0 and found.m.msg.id != 0) add(&items, &n, .{ .label = "Ver reações", .en = "View Reactions", .id = 15 });
             if (found.m.msg.id != 0 and found.m.msg.system == .none) add(&items, &n, .{ .label = "Encaminhar", .en = "Forward", .id = 14 });
-            add(&items, &n, .{ .label = if (ctx.st.selection.empty()) "Copiar texto" else "Copiar seleção", .en = if (ctx.st.selection.empty()) "Copy Text" else "Copy Selection", .id = 4 });
+            // "Copiar texto" é só o texto da mensagem (o dos cartões dos links não vai junto):
+            // sem texto (só anexos ou cartões), não aparece. A seleção copia o que pegou.
+            if (!ctx.st.selection.empty())
+                add(&items, &n, .{ .label = "Copiar seleção", .en = "Copy Selection", .id = 4 })
+            else if (found.m.msg.content.len > 0)
+                add(&items, &n, .{ .label = "Copiar texto", .en = "Copy Text", .id = 4 });
             add(&items, &n, .{ .label = "Copiar link da mensagem", .en = "Copy Message Link", .id = 5 });
             // Salvas: só neste computador (ui/saved.zig).
             if (found.m.msg.id != 0) {
@@ -796,10 +801,9 @@ fn choose(ctx: *d.Ctx, kind: state.MenuKind, id: Id, item: u8, r: d.Rect) void {
         4 => if (!st.selection.empty()) {
             if (selectionText(ctx)) |s| ctx.act(.{ .copy = s });
         } else if (ctx.store.findAny(id)) |f| {
-            // A mensagem inteira, com o texto dos cartões.
-            var out: std.ArrayList(u8) = .empty;
-            emb.appendText(ctx, &out, f.m, 0, emb.textLen(f.m));
-            if (out.toOwnedSlice(ctx.st.gpa)) |s| ctx.act(.{ .copy = s }) else |_| {}
+            // Só o texto da própria mensagem, como no Discord: o cartão de um link
+            // (título, descrição) não entra.
+            if (f.m.msg.content.len > 0) if (ctx.st.gpa.dupe(u8, f.m.msg.content)) |s| ctx.act(.{ .copy = s }) else |_| {};
         },
         5 => if (ctx.store.findAny(id)) |f| {
             var gb: [24]u8 = undefined;
