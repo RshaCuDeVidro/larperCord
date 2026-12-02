@@ -10,6 +10,7 @@
 //! As abas que vieram depois, cada uma no seu arquivo:
 //!  - o resto da Visão geral (ui/servidor_geral.zig).
 //!  - Segurança (ui/servidor_geral.zig).
+//!  - Membros, com a poda (ui/servidor_membros.zig).
 const std = @import("std");
 const c = @import("c");
 const d = @import("draw.zig");
@@ -35,6 +36,7 @@ const dialogos = @import("servidor_dialogos.zig");
 const automod_ui = @import("servidor_automod.zig");
 const webhooks_ui = @import("servidor_webhooks.zig");
 const geral_ui = @import("servidor_geral.zig");
+const membros_ui = @import("servidor_membros.zig");
 const Id = types.Id;
 
 const ca = std.heap.c_allocator;
@@ -61,6 +63,7 @@ pub const Aba = enum {
     automod,
     auditoria,
     banimentos,
+    membros,
     convites,
     canal_visao,
     canal_permissoes,
@@ -134,6 +137,8 @@ pub fn pode(store: *const Store, a: Aba) bool {
         .auditoria => e.tem(bit.view_audit_log),
         .banimentos => e.tem(bit.ban_members),
         .seguranca => e.tem(bit.manage_guild),
+        // A busca de membros do Discord pede "Gerenciar servidor".
+        .membros => e.tem(bit.manage_guild),
         else => false,
     };
 }
@@ -150,6 +155,7 @@ const abas_servidor = [_]Aba{
     .automod,
     .auditoria,
     .banimentos,
+    .membros,
     .convites,
 };
 
@@ -162,6 +168,7 @@ fn grupoDe(a: Aba) u8 {
         .automod => 2,
         .auditoria => 2,
         .banimentos => 2,
+        .membros => 4,
         .convites => 4,
         .canal_apagar => 5,
         else => 0,
@@ -233,6 +240,7 @@ pub fn fechar() void {
 
 fn limparNovas() void {
     geral_ui.limpar();
+    membros_ui.limpar();
 }
 
 fn irPara(ctx: *d.Ctx, a: Aba) void {
@@ -259,6 +267,7 @@ fn abriuAba(ctx: *d.Ctx) void {
         .integracoes => webhooks_ui.carregarIntegracoes(ctx),
         .visao => geral_ui.carregar(ctx),
         .seguranca => geral_ui.carregar(ctx),
+        .membros => membros_ui.carregar(ctx),
         else => {},
     }
 }
@@ -364,9 +373,14 @@ pub fn delivered(st: *State, store: *Store, e: sv.Event, now_ms: i64) ?Id {
             if (automod_ui.feito(st, f, now_ms)) return null;
             if (webhooks_ui.feito(st, f, now_ms)) return null;
             if (geral_ui.feito(st, f, now_ms)) return null;
+            if (membros_ui.feito(st, f, now_ms)) return null;
         },
+        .poda => |x| membros_ui.podaChegou(st, x, now_ms),
         .config => {
             if (!geral_ui.deliver(e)) sv.freeEvent(ca, e);
+        },
+        .membros => {
+            if (!membros_ui.deliver(e)) sv.freeEvent(ca, e);
         },
         .canal => |x| if (x.req == canal_info_req) {
             canal_info_req = 0;
@@ -619,6 +633,7 @@ fn rotulo(a: Aba) struct { pt: []const u8, en: []const u8 } {
         .figurinhas => .{ .pt = "Figurinhas", .en = "Stickers" },
         .webhooks => .{ .pt = "Webhooks", .en = "Webhooks" },
         .seguranca => .{ .pt = "Segurança", .en = "Safety Setup" },
+        .membros => .{ .pt = "Membros", .en = "Members" },
         .integracoes => .{ .pt = "Integrações", .en = "Integrations" },
         .automod => .{ .pt = "AutoMod", .en = "AutoMod" },
         .convites => .{ .pt = "Convites", .en = "Invites" },
@@ -717,6 +732,7 @@ pub fn draw(ctx: *d.Ctx) void {
         .canal_permissoes => cargos.paginaCanal(ctx, dl, area),
         .visao => geral_ui.pagina(ctx, dl, content, area, visaoGeral),
         .seguranca => geral_ui.pagina(ctx, dl, content, area, geral_ui.seguranca),
+        .membros => rolante(ctx, dl, content, area, membros_ui.pagina),
         .canal_visao => canalPagina(ctx, dl, content, area),
         .convites => rolante(ctx, dl, content, area, listas.convites),
         .auditoria => rolante(ctx, dl, content, area, listas.auditoria),
