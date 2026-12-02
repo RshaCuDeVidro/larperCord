@@ -164,6 +164,19 @@ pub fn expand(dl: *c.ImDrawList, cx_in: f32, cy_in: f32, col: u32) void {
     line(dl, cx - 5, cy + 5, cx - 5, cy + 1.5, col, th);
 }
 
+/// Duas setas voltando para o centro: voltar ao tamanho menor (o contrário de `expand`).
+pub fn collapse(dl: *c.ImDrawList, cx_in: f32, cy_in: f32, col: u32) void {
+    const cx = @round(cx_in);
+    const cy = @round(cy_in);
+    const th: f32 = 1.5;
+    line(dl, cx + 5, cy - 5, cx + 1, cy - 1, col, th);
+    line(dl, cx + 1, cy - 4.5, cx + 1, cy - 1, col, th);
+    line(dl, cx + 1, cy - 1, cx + 4.5, cy - 1, col, th);
+    line(dl, cx - 5, cy + 5, cx - 1, cy + 1, col, th);
+    line(dl, cx - 1, cy + 4.5, cx - 1, cy + 1, col, th);
+    line(dl, cx - 1, cy + 1, cx - 4.5, cy + 1, col, th);
+}
+
 /// Balão de conversa em traço (mandar mensagem).
 pub fn message(dl: *c.ImDrawList, cx_in: f32, cy_in: f32, col: u32) void {
     const cx = @round(cx_in);

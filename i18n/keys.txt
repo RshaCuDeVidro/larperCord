@@ -336,6 +336,7 @@ before: {s}{s}
 below AA
 Beret
 Bigger GIFs (Ctrl + mouse wheel)
+Bigger view
 Binary
 Binder holes
 Bitrate
@@ -2550,6 +2551,7 @@ Slowmode: {s}
 Slowmode: {s} · you're exempt
 Slurs
 Smaller GIFs (Ctrl + mouse wheel)
+Smaller view (Esc)
 Smile
 Smiling
 Smirk

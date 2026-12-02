@@ -245,11 +245,14 @@ pub fn draw(ctx: *d.Ctx) void {
     const outside = c.ImGui_IsItemClickedEx(0) or c.ImGui_IsItemClickedEx(1);
     // O perfil grande escurece o resto da tela (entrando junto com ele).
     if (ctx.st.popup == .profile_full) d.rect(c.ImGui_GetWindowDrawList(), ctx.win, d.Rgba.black.alpha(0.5 * openK(ctx, 220)), 0);
+    // A vista grande do seletor de GIFs também.
+    if (ctx.st.popup == .gif and @import("gif_picker.zig").isExpanded()) d.rect(c.ImGui_GetWindowDrawList(), ctx.win, d.Rgba.black.alpha(0.45), 0);
     c.ImGui_End();
     if (@import("qa.zig").on() and c.SDL_getenv("QA_DEBUG") != null and (outside or appearing)) std.debug.print("[popup] appearing={} outside={} mouse={d:.0},{d:.0}\n", .{ appearing, outside, ctx.mouse.x, ctx.mouse.y });
     // Esc com uma anotação aberta só cancela a edição (ui/saved.zig).
     const editing_note = ctx.st.popup == .saved and saved_ui.isEditing();
-    const esc = c.ImGui_IsKeyPressed(c.ImGuiKey_Escape) and !editing_note and !@import("dropdown.zig").ownsEsc();
+    // Esc na vista grande do seletor de GIFs volta à pequena (ui/gif_picker.zig).
+    const esc = c.ImGui_IsKeyPressed(c.ImGuiKey_Escape) and !editing_note and !@import("dropdown.zig").ownsEsc() and !@import("gif_picker.zig").ownsEsc(ctx);
     if (outside or esc) return close(ctx);
 
     const saved = ctx.dl;
