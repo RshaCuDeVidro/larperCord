@@ -426,8 +426,7 @@ pub const Gateway = struct {
     /// confere) e a nossa linha na interface. A aplicação tem nome inventado.
     fn setActivity(g: *Gateway, app: Id, act: ?*rpc_proto.Activity) void {
         defer if (act) |a| alloc.destroy(a);
-        // app 0 é a atividade nossa (Spotify): o nome vem dela mesma.
-        if (act != null and app != 0 and !g.presence.known(app)) g.presence.learn(alloc, app, "{\"name\":\"Jogo de Teste\"}", false, "[{\"id\":\"4242\",\"type\":1,\"name\":\"logo\"}]");
+        if (act != null and !g.presence.known(app)) g.presence.learn(alloc, app, "{\"name\":\"Jogo de Teste\"}", false, "[{\"id\":\"4242\",\"type\":1,\"name\":\"logo\"}]");
         g.presence.set(alloc, app, act);
         g.notePresence();
     }
@@ -436,6 +435,13 @@ pub const Gateway = struct {
     fn setGame(g: *Gateway, game: ?*rpc_proto.Game) void {
         defer if (game) |x| alloc.destroy(x);
         g.presence.setGame(alloc, game);
+        g.notePresence();
+    }
+
+    /// A música do Spotify (net/spotify_presenca.zig): o mesmo op 3, no lugar dela.
+    fn setMusic(g: *Gateway, act: ?*rpc_proto.Activity) void {
+        defer if (act) |a| alloc.destroy(a);
+        g.presence.setMusic(alloc, act);
         g.notePresence();
     }
 
@@ -970,6 +976,7 @@ pub const Gateway = struct {
                 },
                 .set_activity => |sa| g.setActivity(sa.app, sa.activity),
                 .set_game => |sg| g.setGame(sg),
+                .set_music => |sm| g.setMusic(sm),
                 .fetch_channel => |id| {
                     _ = sent.fetch_channels.fetchAdd(1, .monotonic);
                     sent.fetch_channel.store(id, .release);

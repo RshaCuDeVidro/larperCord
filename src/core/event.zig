@@ -446,6 +446,10 @@ pub const Command = union(enum) {
     /// atividade do Rich Presence. Alocado com o c_allocator, passa para quem
     /// recebe; null limpa.
     set_game: ?*@import("../net/rpc_proto.zig").Game,
+    /// O que toca no Spotify do computador (net/spotify_presenca.zig): "Ouvindo", ao
+    /// lado das outras atividades. Alocada com o c_allocator, passa para quem
+    /// recebe; null limpa.
+    set_music: ?*@import("../net/rpc_proto.zig").Activity,
     /// Move alguém para outro canal de voz (null = desconecta da call).
     move_member: struct { guild: Id, user: Id, channel: ?Id },
     /// Expulsar, banir, castigar, silenciar… (chega como `moderated`).

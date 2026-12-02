@@ -650,6 +650,7 @@ Description
 Desktop notifications
 Details
 Detect games automatically
+Detect the local Spotify
 Devanagari
 Developer Mode
 Developer tools: click an element to see which theme line it comes from, what went to and came from the network and the gateway (without your token), the log and the cost of each frame. Stays in memory only.
@@ -2540,6 +2541,7 @@ What the server is about
 What you pick changes the channels and roles you get here.
 What's new
 What's on your mind?
+What's playing in Spotify on this computer shows as "Listening to Spotify", with the track and the artist, next to a game or Rich Presence (on Linux through MPRIS, on Windows from the Spotify window). Off: nothing is detected.
 When a friend starts an activity, it'll show up here.
 When a game from the list is running, your status shows "Playing …" with the time played, like the Discord desktop app. Works for games without Rich Presence. Off: nothing looks at your processes.
 When a new version is found, it downloads and installs in the background; it opens the next time the app starts. Only versions with the right signature go in.

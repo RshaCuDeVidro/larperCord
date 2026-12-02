@@ -7,7 +7,7 @@ Abra as configurações com `Ctrl+,`. As mudanças valem na hora e são salvas n
 | Página | O que tem |
 |---|---|
 | **Minha conta** | Dados da conta, o nome que aparece, os pronomes e o Sobre mim, e sair |
-| **Privacidade** | Indicador de digitação, animação do Tenor e do Giphy, modo streamer, registro de mensagens, guardar mensagens no disco, limpar o cache, Rich Presence, o jogo aberto (a sua lista e a do Discord), o aviso antes de entrar num servidor e um botão para a página Rede |
+| **Privacidade** | Indicador de digitação, animação do Tenor e do Giphy, modo streamer, registro de mensagens, guardar mensagens no disco, limpar o cache, Rich Presence, o Spotify local, o jogo aberto (a sua lista e a do Discord), o aviso antes de entrar num servidor e um botão para a página Rede |
 | **Alertas e filtros** | Palavras de alerta, filtro de palavras, pessoas ignoradas (na conta ou neste computador) e modo foco |
 | **Aparência** | Modo (escuro, claro, seguir o sistema), tema com miniaturas e as opções dele, tamanho do texto, tamanho da interface (75 a 200%), modo compacto, avatares, relógio de 24 horas, status em anel, cor de destaque, cantos, cores personalizadas do tema, restaurar a largura dos painéis, lista de membros, barra de status, e o tempo da call nos canais de voz com o formato dele |
 | **Mascote** | Terminal ou Clássico, com a prévia ao vivo, a abertura (o Terminal tem cinco, ou Sortear) e **Ver a abertura de novo**, o mascote no canto, o quanto ele se mexe, as chaves dele e a plantinha. Veja [O mascote](page:mascot) |

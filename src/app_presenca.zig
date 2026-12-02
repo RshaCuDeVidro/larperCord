@@ -39,7 +39,7 @@ pub fn frame(app: *App) void {
             app.st.showToast(nowMs(), true, "Rich Presence: não deu para abrir o discord-ipc (o Discord oficial está usando todos?)", "Rich Presence: couldn't open discord-ipc (is the official Discord using all of them?)", .{});
         }
     }
-    // O Spotify é independente do discord-ipc: tem o quadro dele.
+    // O Spotify é independente do discord-ipc: liga e desliga a detecção dele.
     spotify.frame(app);
 }
 
@@ -57,7 +57,7 @@ fn start(app: *App) bool {
 
 fn stop(app: *App) void {
     rpc.stop();
-    if (showing) _ = sendTo(app, 0, null);
+    if (showing) send(app, 0, null);
 }
 
 /// Ao fechar o app (a sessão do gateway acaba junto, e a atividade com ela).
@@ -75,31 +75,26 @@ fn wake(ctx: *anyopaque) void {
     if (!app.gw_signaled.swap(true, .acq_rel)) platform.Window.wake(app.win.wake_type, .gateway);
 }
 
-/// Junto com os eventos da rede: a atividade nova, se houver.
+/// Junto com os eventos da rede: a atividade nova, se houver (a do Rich Presence e
+/// a faixa do Spotify, que acordam a interface do mesmo jeito).
 pub fn pump(app: *App) void {
+    spotify.pump(app);
     const u = rpc.take() orelse return;
-    showing = sendTo(app, u.app, u.activity) and u.activity != null;
+    send(app, u.app, u.activity);
 }
 
-/// Atividade nossa, sem aplicação (o Spotify, net/spotify_presenca.zig): vai
-/// com app 0 e o nome da própria atividade. Quem manda guarda o estado dela.
-pub fn sendSpotify(app: *App, act: ?*proto.Activity) void {
-    _ = sendTo(app, 0, act);
-}
-
-/// Manda o comando para a conta conectada (limpar é `act` null). true = foi;
-/// falso (sem conta) já consome a atividade que ia.
-fn sendTo(app: *App, client: u64, act: ?*proto.Activity) bool {
+fn send(app: *App, client: u64, act: ?*proto.Activity) void {
     const command: ev.Command = .{ .set_activity = .{ .app = client, .activity = act } };
     switch (app.net) {
         .none => {
             if (act) |a| std.heap.c_allocator.destroy(a);
-            return false;
+            showing = false;
+            return;
         },
         .fake => |*g| g.commands.push(command),
         .real => |*g| g.commands.push(command),
     }
-    return true;
+    showing = act != null;
 }
 
 // --- O jogo aberto ---------------------------------------------------------------

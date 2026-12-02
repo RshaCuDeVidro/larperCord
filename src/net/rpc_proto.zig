@@ -531,6 +531,9 @@ pub const Presence = struct {
     game_name: Text = .{},
     /// A aplicação do jogo aberto, quando ele veio da lista do Discord (0 = não).
     game_app: u64 = 0,
+    /// A música do Spotify do computador (net/spotify_presenca.zig): "Ouvindo",
+    /// sem aplicação, com o nome da própria atividade; null = nenhuma.
+    music: ?[]u8 = null,
     /// As duas juntas, separadas por vírgula, como entram em `"activities":[…]`.
     joined: ?[]u8 = null,
 
@@ -549,6 +552,7 @@ pub const Presence = struct {
         p.apps.deinit(gpa);
         if (p.current) |cur| gpa.free(cur);
         if (p.game) |g| gpa.free(g);
+        if (p.music) |m| gpa.free(m);
         if (p.joined) |x| gpa.free(x);
         p.* = .{};
     }
@@ -610,13 +614,10 @@ pub const Presence = struct {
         p.current = null;
         p.current_app = 0;
         const a = act orelse return;
-        // Sem aplicação (app 0, a atividade do Spotify): o nome é o da própria
-        // atividade, sem imagens e sem application_id (rpc_proto.writeActivity).
-        const info = if (app == 0) null else p.apps.get(app) orelse return;
-        const name = if (info) |i| i.name else a.name.slice();
-        if (name.len == 0) return;
+        const info = p.apps.get(app) orelse return;
+        if (info.name.len == 0) return;
         var out: Out = .empty;
-        writeActivity(&out, gpa, a, app, name, if (info) |i| i.assets else null) catch {
+        writeActivity(&out, gpa, a, app, info.name, info.assets) catch {
             out.deinit(gpa);
             return;
         };
@@ -649,6 +650,23 @@ pub const Presence = struct {
         p.rejoin(gpa);
     }
 
+    /// Troca a música do Spotify (null limpa). As outras atividades ficam: cada uma
+    /// tem o seu lugar na lista, e uma não apaga a outra.
+    pub fn setMusic(p: *Presence, gpa: Allocator, act: ?*const Activity) void {
+        if (p.music) |m| gpa.free(m);
+        p.music = null;
+        if (act) |a| if (a.name.len > 0) {
+            var out: Out = .empty;
+            if (writeActivity(&out, gpa, a, 0, a.name.slice(), null)) {
+                p.music = out.toOwnedSlice(gpa) catch blk: {
+                    out.deinit(gpa);
+                    break :blk null;
+                };
+            } else |_| out.deinit(gpa);
+        };
+        p.rejoin(gpa);
+    }
+
     /// O jogo aberto vai na lista? O mesmo jogo que já manda Rich Presence (com
     /// detalhes e imagens) não aparece duas vezes: o Rich Presence vence, pela
     /// aplicação (o jogo da lista do Discord) ou pelo nome.
@@ -660,13 +678,22 @@ pub const Presence = struct {
         return !sameGameName(info.name, p.game_name.slice());
     }
 
+    /// A lista na ordem: Rich Presence, jogo aberto, música (a primeira é a do
+    /// texto curto, "Jogando …" antes de "Ouvindo …").
     fn rejoin(p: *Presence, gpa: Allocator) void {
         if (p.joined) |x| gpa.free(x);
         p.joined = null;
-        const game = if (p.gameShown()) p.game else null;
-        if (p.current) |cur| {
-            p.joined = if (game) |g| std.fmt.allocPrint(gpa, "{s},{s}", .{ cur, g }) catch null else gpa.dupe(u8, cur) catch null;
-        } else if (game) |g| p.joined = gpa.dupe(u8, g) catch null;
+        const parts = [_]?[]const u8{ p.current, if (p.gameShown()) p.game else null, p.music };
+        var out: Out = .empty;
+        for (parts) |part| if (part) |x| {
+            if (out.items.len > 0) out.append(gpa, ',') catch return out.deinit(gpa);
+            out.appendSlice(gpa, x) catch return out.deinit(gpa);
+        };
+        if (out.items.len == 0) return out.deinit(gpa);
+        p.joined = out.toOwnedSlice(gpa) catch blk: {
+            out.deinit(gpa);
+            break :blk null;
+        };
     }
 
     /// As atividades de agora, separadas por vírgula (null = nenhuma): o que vai
@@ -697,6 +724,7 @@ pub const Presence = struct {
         const parts = [_]struct { json: ?[]const u8, app: u64 }{
             .{ .json = p.current, .app = p.current_app },
             .{ .json = if (p.gameShown()) p.game else null, .app = p.game_app },
+            .{ .json = p.music, .app = 0 },
         };
         var acts: [parts.len]types.Activity = undefined;
         var n: usize = 0;
@@ -1145,7 +1173,7 @@ test "o mesmo jogo pelo processo e pelo Rich Presence aparece uma vez só" {
     try testing.expect(sameGameName("Dota 2", "dota2") and !sameGameName("Dota 2", "Dota") and !sameGameName("!!", "??"));
 }
 
-test "atividade sem aplicação (Spotify): nome da própria atividade e sem application_id" {
+test "música do Spotify: um lugar só dela, sem application_id, e o Rich Presence não a apaga" {
     var p: Presence = .{};
     defer p.deinit(ta);
     var a: Activity = .{};
@@ -1154,26 +1182,39 @@ test "atividade sem aplicação (Spotify): nome da própria atividade e sem appl
     a.details.set("Fase 3", max_text);
     a.state.set("Artista de Teste", max_text);
     a.start_ms = 1_700_000_000_000;
-    // O jogo não passa nome pela atividade: o dele vem sempre da aplicação.
-    p.set(ta, 77, &a);
-    try testing.expect(p.current == null);
-    // app 0: vai com o nome da própria atividade, sem application_id.
-    p.set(ta, 0, &a);
+    p.setMusic(ta, &a);
     var out: Out = .empty;
     defer out.deinit(ta);
     try p.writeOp3(&out, ta, "online");
     try testing.expectEqualStrings("{\"op\":3,\"d\":{\"status\":\"online\",\"since\":0,\"activities\":[{\"type\":2,\"name\":\"Spotify\",\"details\":\"Fase 3\",\"state\":\"Artista de Teste\",\"timestamps\":{\"start\":1700000000000}}],\"afk\":false}}", out.items);
     const e = p.meEvent(ta, 42, .online);
     try testing.expectEqualStrings("Ouvindo Spotify", e.presence_update.activity.?);
-    const list = e.presence_update.activities.?;
-    try testing.expectEqualStrings("Spotify", list[0].name);
-    try testing.expectEqualStrings("", list[0].image);
-    for (list) |x| for ([_][]const u8{ x.name, x.details, x.state, x.image }) |t| if (t.len > 0) ta.free(t);
-    ta.free(list);
-    ta.free(e.presence_update.activity.?);
-    // Limpar funciona igual (o op 3 volta sem atividades).
-    p.set(ta, 0, null);
-    out.clearRetainingCapacity();
-    try p.writeOp3(&out, ta, "online");
-    try testing.expect(std.mem.indexOf(u8, out.items, "\"activities\":[]") != null);
+    try testing.expectEqualStrings("Spotify", e.presence_update.activities.?[0].name);
+    try testing.expectEqualStrings("", e.presence_update.activities.?[0].image);
+    freeEvent(e);
+    // Um jogo com Rich Presence chega e depois sai: a música continua, depois dele.
+    p.learn(ta, 77, "{\"name\":\"Jogo de Teste\"}", false, null);
+    var g: Activity = .{};
+    g.details.set("Fase 5", max_text);
+    p.set(ta, 77, &g);
+    const both = p.activityList().?;
+    try testing.expect(std.mem.indexOf(u8, both, "Jogo de Teste").? < std.mem.indexOf(u8, both, "Spotify").?);
+    const e2 = p.meEvent(ta, 42, .online);
+    try testing.expectEqualStrings("Jogando Jogo de Teste", e2.presence_update.activity.?);
+    try testing.expectEqual(@as(usize, 2), e2.presence_update.activities.?.len);
+    freeEvent(e2);
+    p.set(ta, 77, null);
+    try testing.expect(std.mem.indexOf(u8, p.activityList().?, "\"name\":\"Spotify\"") != null);
+    // A música sai: o jogo do Rich Presence que voltou fica.
+    p.set(ta, 77, &g);
+    p.setMusic(ta, null);
+    try testing.expect(std.mem.indexOf(u8, p.activityList().?, "Spotify") == null);
+    try testing.expect(std.mem.indexOf(u8, p.activityList().?, "Jogo de Teste") != null);
+    // Um cliente do discord-ipc com client_id 0 não vira atividade sem nome.
+    p.set(ta, 0, &a);
+    try testing.expect(p.current == null);
+    // Sem nome, a música também não vai.
+    var blank: Activity = .{ .kind = 2 };
+    p.setMusic(ta, &blank);
+    try testing.expect(p.music == null);
 }

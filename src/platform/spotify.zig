@@ -1,27 +1,34 @@
 //! Detecção do Spotify local: o que está tocando nele vira a faixa para a
 //! presença (net/spotify_presenca.zig). Thread própria (SDL, a interface não
-//! bloqueia) que olha o Spotify de 2 s em 2 s e só entrega quando muda:
-//! faixa nova, tocar↔pausar ou a detecção sumir. Não é Rich Presence
-//! nenhum: a atividade sai daqui mesmo, sem aplicação.
+//! bloqueia) que olha o Spotify de 3 s em 3 s, dormindo num semáforo entre uma
+//! olhada e outra (desligar acorda e encerra na hora, sem a interface esperar), e
+//! só entrega quando muda: faixa nova, tocar↔pausar ou a detecção sumir, acordando
+//! a interface. Não é Rich Presence nenhum: a atividade sai daqui mesmo, sem
+//! aplicação.
 //!
-//! Linux: o Spotify fala MPRIS (org.mpris.MediaPlayer2) pelo D-Bus; a
-//! libdbus-1 é aberta na hora, como no ícone da bandeja (platform/sni.zig).
+//! Linux: o Spotify fala MPRIS (org.mpris.MediaPlayer2) pelo D-Bus, pela libdbus-1
+//! aberta na hora (platform/dbus.zig, a mesma das notificações). Só os players do
+//! Spotify contam (o app oficial, o spotifyd, o spotify-player e o ncspot): o vídeo
+//! do navegador não vira "Ouvindo Spotify". O nome do player no barramento fica
+//! guardado entre uma olhada e outra (o ListNames só quando ele some).
 //! Windows: a janela do Spotify tem o título "Artista - Título" (vale até
 //! fechada na bandeja); parado, ele vira só "Spotify" (e anúncio não entra),
-//! o que a própria comparação descarta.
+//! o que a própria comparação descarta. Só uma janela com título de faixa faz
+//! abrir o processo dela para ver se é o Spotify.
 //!
 //! A parte pura (título da janela, Metadata do MPRIS, mudança, a atividade)
 //! fica fora das chamadas de sistema, testada sem D-Bus nem janela.
 const std = @import("std");
 const c = @import("c");
 const sys = @import("sys.zig");
+const dbus = @import("dbus.zig");
 const proto = @import("../net/rpc_proto.zig");
 
 const windows = sys.windows;
 const alloc = std.heap.c_allocator;
 
 /// De quanto em quanto tempo a detecção olha o Spotify.
-const poll_ms: i64 = 2000;
+const poll_ms: i32 = 3000;
 
 /// Uma faixa tocando (ou pausada) no Spotify.
 pub const Track = struct {
@@ -80,19 +87,36 @@ pub fn buildActivity(t: *const Track, now_ms: i64, act: *proto.Activity) void {
     act.name.set("Spotify", proto.max_text);
     act.details.set(t.title.slice(), proto.max_text);
     act.state.set(t.artist.slice(), proto.max_text);
+    // Como no Rich Presence: texto de menos de 2 caracteres o Discord recusa.
+    if ((std.unicode.utf8CountCodepoints(act.details.slice()) catch 0) < 2) act.details.len = 0;
+    if ((std.unicode.utf8CountCodepoints(act.state.slice()) catch 0) < 2) act.state.len = 0;
     // Tocando, o cronômetro vem de trás (o que já andou da faixa); pausada,
     // sem cronômetro (a posição congelada ia parecer errada depois).
     const pos = if (t.position_ms > 0) t.position_ms else 0;
     act.start_ms = if (t.playing) now_ms - pos else 0;
 }
 
+/// Um player do Spotify no barramento? "org.mpris.MediaPlayer2.spotify" (o app
+/// oficial, às vezes com ".instance…"), "…spotifyd", "…spotify_player", "…ncspot".
+pub fn isSpotifyBus(name: []const u8) bool {
+    if (!std.mem.startsWith(u8, name, mpris_prefix)) return false;
+    const rest = name[mpris_prefix.len..];
+    const id = rest[0 .. std.mem.indexOfScalar(u8, rest, '.') orelse rest.len];
+    return std.ascii.startsWithIgnoreCase(id, "spotify") or std.ascii.eqlIgnoreCase(id, "ncspot");
+}
+
 // --- Thread e entrega ------------------------------------------------------------
 
-var thread: ?*c.SDL_Thread = null;
-var stopping: std.atomic.Value(bool) = .init(false);
+pub const Wake = struct { ctx: *anyopaque, f: *const fn (*anyopaque) void };
 
-/// A faixa que a detecção viu por último (o que já foi entregue).
-var current: ?Track = null;
+/// A vez de agora: uma thread de antes (desligou e ligou de novo) vê que mudou e
+/// sai sem entregar nada.
+var gen = std.atomic.Value(u32).init(0);
+/// A interface ligou a detecção (só ela mexe).
+var on = false;
+/// Onde a thread dorme entre uma olhada e outra; desligar acorda.
+var sleep_sem: ?*c.SDL_Semaphore = null;
+var wake_cb: ?Wake = null;
 
 // Caixa de saída para a interface: só a mais nova importa.
 var out_mutex: ?*c.SDL_Mutex = null;
@@ -100,28 +124,34 @@ var out_ready: std.atomic.Value(bool) = .init(false);
 var out_value: ?Track = null;
 
 pub fn running() bool {
-    return thread != null;
+    return on;
 }
 
-/// Começa a detecção (já rodando, continua: true).
-pub fn start() bool {
-    if (running()) return true;
+/// Começa a detecção (já rodando, continua: true). `wake`: a thread acorda a
+/// interface quando tem faixa nova (ela pode estar dormindo, até na bandeja).
+pub fn start(wake: Wake) bool {
+    if (on) return true;
     out_mutex = out_mutex orelse c.SDL_CreateMutex() orelse return false;
-    stopping.store(false, .release);
-    thread = c.SDL_CreateThread(threadMain, "spotify", null);
-    return thread != null;
+    sleep_sem = sleep_sem orelse c.SDL_CreateSemaphore(0) orelse return false;
+    wake_cb = wake;
+    const mine = gen.fetchAdd(1, .acq_rel) +% 1;
+    // A vez vai como o ponteiro do argumento (começa em 1: nunca é nulo).
+    const t = c.SDL_CreateThread(threadMain, "spotify", @as(?*anyopaque, @ptrFromInt(@as(usize, mine)))) orelse return false;
+    c.SDL_DetachThread(t);
+    on = true;
+    return true;
 }
 
-/// Para a detecção (espera a thread, no máximo um ciclo de sono).
+/// Para a detecção sem esperar a thread: ela acorda, vê que não é mais a vez dela
+/// e sai (uma pergunta ao D-Bus no meio leva no máximo meio segundo).
 pub fn stop() void {
-    const t = thread orelse return;
-    stopping.store(true, .release);
-    c.SDL_WaitThread(t, null);
-    thread = null;
+    if (!on) return;
+    on = false;
+    _ = gen.fetchAdd(1, .acq_rel);
+    if (sleep_sem) |sm| c.SDL_SignalSemaphore(sm);
     // O que não foi entregue fica para trás: quem desliga já manda limpar.
     var resto: ?Track = null;
     _ = take(&resto);
-    current = null;
 }
 
 /// Detecção nova desde a última leva (null = o Spotify sumiu). true = mudou.
@@ -136,7 +166,7 @@ pub fn take(out: *?Track) bool {
     return true;
 }
 
-fn deliver(next: ?Track) void {
+fn put(next: ?Track) void {
     const m = out_mutex orelse return;
     c.SDL_LockMutex(m);
     out_value = next;
@@ -144,51 +174,258 @@ fn deliver(next: ?Track) void {
     c.SDL_UnlockMutex(m);
 }
 
+/// Da thread: entrega se ainda é a vez dela, e acorda a interface.
+fn deliver(mine: u32, next: ?Track) void {
+    if (gen.load(.acquire) != mine) return;
+    put(next);
+    if (wake_cb) |w| w.f(w.ctx);
+}
+
+/// O que a injeção do QA viu por último (o mesmo portão da thread).
+var qa_current: ?Track = null;
+
 /// Cola de QA: a detecção "viu" esta faixa (ou nenhuma), sem thread. No QA
 /// quem manda é a injeção: o Spotify de quem testa não entra no caminho.
 /// Pelo mesmo portão da detecção: só o que muda é entregue.
 pub fn qaInject(t: ?Track) void {
     out_mutex = out_mutex orelse c.SDL_CreateMutex() orelse return;
-    if (changed(current, t)) {
-        current = t;
-        deliver(t);
+    if (changed(qa_current, t)) {
+        qa_current = t;
+        put(t);
     }
 }
 
-fn threadMain(_: ?*anyopaque) callconv(.c) c_int {
-    while (!stopping.load(.acquire)) {
-        pollOnce();
-        // Dorme em fatias: parar não fica atrás de um ciclo inteiro.
-        var slept: i64 = 0;
-        while (slept < poll_ms and !stopping.load(.acquire)) {
-            c.SDL_Delay(100);
-            slept += 100;
+fn threadMain(arg: ?*anyopaque) callconv(.c) c_int {
+    const mine: u32 = @truncate(@intFromPtr(arg orelse return 0));
+    var looker: Looker = .{};
+    defer looker.deinit();
+    var current: ?Track = null;
+    while (gen.load(.acquire) == mine) {
+        var t: Track = .{};
+        const next: ?Track = if (looker.look(&t)) t else null;
+        if (changed(current, next)) {
+            current = next;
+            deliver(mine, next);
         }
+        const sm = sleep_sem orelse break;
+        _ = c.SDL_WaitSemaphoreTimeout(sm, poll_ms);
     }
-    if (!windows) dropConn();
     return 0;
 }
 
-fn pollOnce() void {
-    var t: Track = .{};
-    const got = if (windows) detectWindows(&t) else detectLinux(&t);
-    const next: ?Track = if (got) t else null;
-    if (changed(current, next)) {
-        current = next;
-        deliver(next);
+/// O que a thread guarda entre uma olhada e outra.
+const Looker = struct {
+    /// Linux: a conexão com o barramento da sessão e o nome do player.
+    conn: ?*dbus.Conn = null,
+    name_buf: [128]u8 = undefined,
+    name_len: usize = 0,
+    /// Windows: o processo do Spotify da última vez.
+    pid: u32 = 0,
+
+    fn deinit(l: *Looker) void {
+        if (comptime windows) return;
+        if (l.conn) |cn| {
+            dbus.d.dbus_connection_close(cn);
+            dbus.d.dbus_connection_unref(cn);
+            l.conn = null;
+        }
     }
+
+    fn look(l: *Looker, out: *Track) bool {
+        if (comptime windows) return detectWindows(out, &l.pid);
+        return l.detectLinux(out);
+    }
+
+    // --- Linux: o Spotify falando MPRIS no D-Bus -----------------------------------
+
+    fn ensureConn(l: *Looker) ?*dbus.Conn {
+        const d = &dbus.d;
+        if (l.conn) |cn| {
+            if (d.dbus_connection_get_is_connected(cn) != 0) return cn;
+            l.deinit();
+        }
+        var err: dbus.Err = undefined;
+        d.dbus_error_init(&err);
+        defer d.dbus_error_free(&err);
+        const cn = d.dbus_bus_get_private(dbus.bus_session, &err) orelse return null;
+        // Por padrão a libdbus derruba o processo quando a conexão cai; aqui quem
+        // sai é a olhada, e a próxima refaz a conexão.
+        d.dbus_connection_set_exit_on_disconnect(cn, 0);
+        l.conn = cn;
+        return cn;
+    }
+
+    /// O que a detecção vê no Linux: um player do Spotify tocando ou pausado.
+    fn detectLinux(l: *Looker, out: *Track) bool {
+        if (!dbus.load()) return false;
+        const cn = l.ensureConn() orelse return false;
+        if (l.name_len == 0) {
+            const n = spotifyName(cn, &l.name_buf) orelse return false;
+            l.name_len = n.len;
+        }
+        const name = l.name_buf[0..l.name_len :0];
+        if (readPlayer(cn, name, out)) return true;
+        // Saiu do barramento (fechou): da próxima vez procura de novo.
+        l.name_len = 0;
+        return false;
+    }
+};
+
+/// Os campos de um player: PlaybackStatus, Metadata (xesam:title, o primeiro de
+/// xesam:artist e mpris:length) e Position, em µs.
+fn readPlayer(cn: *dbus.Conn, name: [:0]const u8, out: *Track) bool {
+    const d = &dbus.d;
+    // Sem resposta do Metadata o player sumiu (ou não é um player de verdade).
+    const meta = getProp(cn, name, "Metadata") orelse return false;
+    defer d.dbus_message_unref(meta);
+
+    // Estado de reprodução: "Playing" toca, o resto (Paused, Stopped) não.
+    var playing = true;
+    if (getProp(cn, name, "PlaybackStatus")) |m| {
+        defer d.dbus_message_unref(m);
+        var v: dbus.Iter = undefined;
+        if (variantIter(m, &v)) |vi| if (basicString(vi)) |st| {
+            playing = std.mem.eql(u8, std.mem.span(st), "Playing");
+        };
+    }
+
+    var title: []const u8 = "";
+    var artist: []const u8 = "";
+    var length_us: i64 = 0;
+    var mv: dbus.Iter = undefined;
+    const mi = variantIter(meta, &mv) orelse return false;
+    if (d.dbus_message_iter_get_arg_type(mi) != 'a') return false;
+    var arr: dbus.Iter = undefined;
+    d.dbus_message_iter_recurse(mi, &arr);
+    while (d.dbus_message_iter_get_arg_type(&arr) == 'e') {
+        var entry: dbus.Iter = undefined;
+        d.dbus_message_iter_recurse(&arr, &entry);
+        if (basicString(&entry)) |kp| {
+            _ = d.dbus_message_iter_next(&entry);
+            var val: dbus.Iter = undefined;
+            d.dbus_message_iter_recurse(&entry, &val);
+            const key = std.mem.span(kp);
+            if (std.mem.eql(u8, key, "xesam:title")) {
+                if (basicString(&val)) |x| title = std.mem.span(x);
+            } else if (std.mem.eql(u8, key, "xesam:artist")) {
+                // Array de artistas: o primeiro já basta.
+                if (d.dbus_message_iter_get_arg_type(&val) == 'a') {
+                    var li: dbus.Iter = undefined;
+                    d.dbus_message_iter_recurse(&val, &li);
+                    if (basicString(&li)) |x| artist = std.mem.span(x);
+                }
+            } else if (std.mem.eql(u8, key, "mpris:length")) {
+                if (basicI64(&val)) |x| length_us = x;
+            }
+        }
+        _ = d.dbus_message_iter_next(&arr);
+    }
+    // Aberto sem faixa nenhuma: nada a mostrar (mas o player continua lá).
+    if (title.len == 0) return false;
+
+    // Posição (µs): falta (player sem a propriedade), fica em 0.
+    var pos_us: i64 = 0;
+    if (getProp(cn, name, "Position")) |m| {
+        defer d.dbus_message_unref(m);
+        var v: dbus.Iter = undefined;
+        if (variantIter(m, &v)) |vi| if (basicI64(vi)) |x| {
+            pos_us = x;
+        };
+    }
+    return fromMetadata(out, playing, title, artist, length_us, pos_us);
+}
+
+const dbus_name = "org.freedesktop.DBus";
+const player_path = "/org/mpris/MediaPlayer2";
+const player_iface = "org.mpris.MediaPlayer2.Player";
+const props_iface = "org.freedesktop.DBus.Properties";
+const mpris_prefix = "org.mpris.MediaPlayer2.";
+
+/// Uma chamada com resposta (bloqueia até ela ou o prazo).
+fn call(cn: *dbus.Conn, msg: *dbus.Msg) ?*dbus.Msg {
+    const d = &dbus.d;
+    var err: dbus.Err = undefined;
+    d.dbus_error_init(&err);
+    defer d.dbus_error_free(&err);
+    return d.dbus_connection_send_with_reply_and_block(cn, msg, 500, &err);
+}
+
+/// O nome do player do Spotify no barramento, copiado para `buf`.
+fn spotifyName(cn: *dbus.Conn, buf: []u8) ?[:0]const u8 {
+    const d = &dbus.d;
+    const msg = d.dbus_message_new_method_call(dbus_name, "/", dbus_name, "ListNames") orelse return null;
+    defer d.dbus_message_unref(msg);
+    const reply = call(cn, msg) orelse return null;
+    defer d.dbus_message_unref(reply);
+    var it: dbus.Iter = undefined;
+    if (d.dbus_message_iter_init(reply, &it) == 0) return null;
+    if (d.dbus_message_iter_get_arg_type(&it) != 'a') return null;
+    var sub: dbus.Iter = undefined;
+    d.dbus_message_iter_recurse(&it, &sub);
+    while (d.dbus_message_iter_get_arg_type(&sub) == 's') {
+        var p: [*:0]const u8 = undefined;
+        d.dbus_message_iter_get_basic(&sub, @ptrCast(&p));
+        const s = std.mem.span(p);
+        if (isSpotifyBus(s)) return std.fmt.bufPrintSentinel(buf, "{s}", .{s}, 0) catch null;
+        _ = d.dbus_message_iter_next(&sub);
+    }
+    return null;
+}
+
+/// Propriedade do player como resposta (o corpo é a variante pedida).
+fn getProp(cn: *dbus.Conn, dest: [:0]const u8, prop: [*:0]const u8) ?*dbus.Msg {
+    const d = &dbus.d;
+    const msg = d.dbus_message_new_method_call(dest.ptr, player_path, props_iface, "Get") orelse return null;
+    defer d.dbus_message_unref(msg);
+    var it: dbus.Iter = undefined;
+    d.dbus_message_iter_init_append(msg, &it);
+    var iface: [*:0]const u8 = player_iface;
+    if (d.dbus_message_iter_append_basic(&it, 's', @ptrCast(&iface)) == 0) return null;
+    var p: [*:0]const u8 = prop;
+    if (d.dbus_message_iter_append_basic(&it, 's', @ptrCast(&p)) == 0) return null;
+    return call(cn, msg);
+}
+
+/// O iterador dentro da variante da resposta (o primeiro tipo real).
+fn variantIter(reply: *dbus.Msg, v: *dbus.Iter) ?*dbus.Iter {
+    const d = &dbus.d;
+    var it: dbus.Iter = undefined;
+    if (d.dbus_message_iter_init(reply, &it) == 0) return null;
+    if (d.dbus_message_iter_get_arg_type(&it) != 'v') return null;
+    d.dbus_message_iter_recurse(&it, v);
+    return v;
+}
+
+fn basicString(it: *dbus.Iter) ?[*:0]const u8 {
+    const d = &dbus.d;
+    if (d.dbus_message_iter_get_arg_type(it) != 's') return null;
+    var p: [*:0]const u8 = undefined;
+    d.dbus_message_iter_get_basic(it, @ptrCast(&p));
+    return p;
+}
+
+fn basicI64(it: *dbus.Iter) ?i64 {
+    const d = &dbus.d;
+    if (d.dbus_message_iter_get_arg_type(it) != 'x') return null;
+    var x: i64 = undefined;
+    d.dbus_message_iter_get_basic(it, @ptrCast(&x));
+    return x;
 }
 
 // --- Windows: a janela do Spotify ------------------------------------------------
 
 const ProcessWin = struct {
     out: *Track,
+    /// O processo do Spotify da última vez (0 = não se sabe): não abre de novo.
+    pid: *u32,
     found: bool = false,
 };
 
-fn detectWindows(out: *Track) bool {
-    var w = ProcessWin{ .out = out };
+fn detectWindows(out: *Track, pid: *u32) bool {
+    var w = ProcessWin{ .out = out, .pid = pid };
     _ = c.EnumWindows(windowProc, @intCast(@intFromPtr(&w)));
+    // Sem o Spotify desta vez: o número do processo pode ir para outro programa.
+    if (!w.found) pid.* = 0;
     return w.found;
 }
 
@@ -196,22 +433,27 @@ fn windowProc(hwnd: c.HWND, lparam: c.LPARAM) callconv(.c) c_int {
     const w: *ProcessWin = @ptrFromInt(@as(usize, @intCast(lparam)));
     if (w.found) return 0;
     // A janela nem precisa estar aberta: fechada na bandeja, o título segue
-    // mudando enquanto toca ("Spotify Premium" parado não vira faixa). Só o
-    // que tem título e é do Spotify conta.
+    // mudando enquanto toca ("Spotify Premium" parado não vira faixa).
     var len: c_int = c.GetWindowTextLengthW(hwnd);
     if (len <= 0) return 1;
-    var pid: c.DWORD = 0;
-    _ = c.GetWindowThreadProcessId(hwnd, &pid);
-    if (!spotifyProcess(pid)) return 1;
     var wbuf: [512]u16 = undefined;
     if (len > wbuf.len - 1) len = wbuf.len - 1;
-    _ = c.GetWindowTextW(hwnd, &wbuf, len + 1);
-    const s = std.mem.sliceTo(wbuf[0..@intCast(len)], 0);
+    const got = c.GetWindowTextW(hwnd, &wbuf, len + 1);
+    if (got <= 0) return 1;
     var ubuf: [1024]u8 = undefined;
-    const title = utf16To8(&ubuf, s) orelse return 1;
-    // Parado, o título é só "Spotify" (e anúncio é "Advertisement").
-    if (parseTitle(w.out, title)) w.found = true;
-    return if (w.found) 0 else 1;
+    const title = utf16To8(&ubuf, wbuf[0..@intCast(got)]) orelse return 1;
+    // Só um título com cara de faixa faz valer a pena abrir o processo da janela.
+    var t: Track = .{};
+    if (!parseTitle(&t, title)) return 1;
+    var pid: c.DWORD = 0;
+    _ = c.GetWindowThreadProcessId(hwnd, &pid);
+    if (pid == 0) return 1;
+    const id: u32 = @intCast(pid);
+    if (id != w.pid.* and !spotifyProcess(pid)) return 1;
+    w.pid.* = id;
+    w.out.* = t;
+    w.found = true;
+    return 0;
 }
 
 /// O processo da janela é o Spotify? (Vale o exe dele mesmo, não um navegador.)
@@ -249,241 +491,6 @@ fn utf16To8(buf: []u8, s: []const u16) ?[]const u8 {
         n += m;
     }
     return buf[0..n];
-}
-
-// --- Linux: o Spotify falando MPRIS no D-Bus ---------------------------------------
-
-const Conn = opaque {};
-const Msg = opaque {};
-/// DBusMessageIter tem 72 bytes e DBusError, 32: os dois com folga.
-const Iter = [16]u64;
-const Err = extern struct { name: ?[*:0]const u8, message: ?[*:0]const u8, rest: [6]usize };
-
-/// Os nomes dos campos são os das funções da libdbus.
-const Fns = struct {
-    dbus_error_init: *const fn (*Err) callconv(.c) void,
-    dbus_error_free: *const fn (*Err) callconv(.c) void,
-    dbus_bus_get_private: *const fn (c_int, *Err) callconv(.c) ?*Conn,
-    dbus_connection_set_exit_on_disconnect: *const fn (*Conn, u32) callconv(.c) void,
-    dbus_connection_get_is_connected: *const fn (*Conn) callconv(.c) u32,
-    dbus_connection_close: *const fn (*Conn) callconv(.c) void,
-    dbus_connection_unref: *const fn (*Conn) callconv(.c) void,
-    dbus_message_new_method_call: *const fn ([*:0]const u8, [*:0]const u8, [*:0]const u8, [*:0]const u8) callconv(.c) ?*Msg,
-    dbus_message_unref: *const fn (*Msg) callconv(.c) void,
-    dbus_message_iter_init_append: *const fn (*Msg, *Iter) callconv(.c) u32,
-    dbus_message_iter_append_basic: *const fn (*Iter, c_int, *const anyopaque) callconv(.c) u32,
-    dbus_message_iter_init: *const fn (*Msg, *Iter) callconv(.c) u32,
-    dbus_message_iter_get_arg_type: *const fn (*Iter) callconv(.c) c_int,
-    dbus_message_iter_next: *const fn (*Iter) callconv(.c) u32,
-    dbus_message_iter_recurse: *const fn (*Iter, *Iter) callconv(.c) void,
-    dbus_message_iter_get_basic: *const fn (*Iter, *anyopaque) callconv(.c) void,
-    dbus_connection_send_with_reply_and_block: *const fn (*Conn, *Msg, c_int, *Err) callconv(.c) ?*Msg,
-};
-
-var d: Fns = undefined;
-var lib: ?*c.SDL_SharedObject = null;
-/// Sem libdbus (uma vez que não abriu, não tenta de novo a cada 2 s).
-var lib_failed = false;
-/// Conexão do D-Bus, mantida entre os ciclos (cai: refaz no próximo).
-var conn: ?*Conn = null;
-
-fn ensureLib() bool {
-    if (lib != null) return true;
-    if (lib_failed) return false;
-    const l = c.SDL_LoadObject("libdbus-1.so.3") orelse {
-        lib_failed = true;
-        return false;
-    };
-    inline for (@typeInfo(Fns).@"struct".field_names) |fname| {
-        const sym = c.SDL_LoadFunction(l, fname.ptr) orelse {
-            c.SDL_UnloadObject(l);
-            lib_failed = true;
-            return false;
-        };
-        @field(d, fname) = @ptrCast(sym);
-    }
-    lib = l;
-    return true;
-}
-
-fn ensureConn() bool {
-    if (conn) |cn| return d.dbus_connection_get_is_connected(cn) != 0;
-    var err: Err = undefined;
-    d.dbus_error_init(&err);
-    defer d.dbus_error_free(&err);
-    // 0 = DBUS_BUS_SESSION.
-    const cn = d.dbus_bus_get_private(0, &err) orelse return false;
-    // Por padrão a libdbus derruba o processo quando a conexão cai; aqui quem
-    // sai é o laço, que refaz a conexão no próximo ciclo.
-    d.dbus_connection_set_exit_on_disconnect(cn, 0);
-    conn = cn;
-    return true;
-}
-
-fn dropConn() void {
-    if (conn) |cn| {
-        d.dbus_connection_close(cn);
-        d.dbus_connection_unref(cn);
-        conn = null;
-    }
-}
-
-/// Uma chamada de método com resposta (bloqueia até ela ou o prazo).
-fn call(dest: [*:0]const u8, path: [*:0]const u8, iface: [*:0]const u8, method: [*:0]const u8) ?*Msg {
-    const cn = conn orelse return null;
-    const msg = d.dbus_message_new_method_call(dest, path, iface, method) orelse return null;
-    defer d.dbus_message_unref(msg);
-    var err: Err = undefined;
-    d.dbus_error_init(&err);
-    defer d.dbus_error_free(&err);
-    const reply = d.dbus_connection_send_with_reply_and_block(cn, msg, 500, &err) orelse {
-        // Sessão caiu: fecha, e o próximo ciclo refaz.
-        if (d.dbus_connection_get_is_connected(cn) == 0) dropConn();
-        return null;
-    };
-    return reply;
-}
-
-/// O que a detecção vê no Linux: o Spotify (ou, sem ele, algum player MPRIS).
-fn detectLinux(out: *Track) bool {
-    if (!ensureLib() or !ensureConn()) return false;
-    var name_buf: [128]u8 = undefined;
-    const name = mprisName(&name_buf) orelse return false;
-
-    // Estado de reprodução: "Playing" toca, o resto (Paused, Stopped) não.
-    var playing = true;
-    if (getVariant(name, "PlaybackStatus")) |m| {
-        defer d.dbus_message_unref(m);
-        var v: Iter = undefined;
-        if (variantIter(m, &v)) |vi| if (basicString(vi)) |s| {
-            playing = std.mem.eql(u8, std.mem.span(s), "Playing");
-        };
-    }
-
-    // Metadata: xesam:title, xesam:artist (o primeiro do time) e mpris:length.
-    var title: []const u8 = "";
-    var artist: []const u8 = "";
-    var length_us: i64 = 0;
-    const meta = getVariant(name, "Metadata") orelse return false;
-    defer d.dbus_message_unref(meta);
-    var mv: Iter = undefined;
-    const mi = variantIter(meta, &mv) orelse return false;
-    if (d.dbus_message_iter_get_arg_type(mi) != 'a') return false;
-    var arr: Iter = undefined;
-    d.dbus_message_iter_recurse(mi, &arr);
-    while (d.dbus_message_iter_get_arg_type(&arr) == 'e') {
-        var entry: Iter = undefined;
-        d.dbus_message_iter_recurse(&arr, &entry);
-        if (basicString(&entry)) |kp| {
-            _ = d.dbus_message_iter_next(&entry);
-            var val: Iter = undefined;
-            d.dbus_message_iter_recurse(&entry, &val);
-            const key = std.mem.span(kp);
-            if (std.mem.eql(u8, key, "xesam:title")) {
-                if (basicString(&val)) |s| title = std.mem.span(s);
-            } else if (std.mem.eql(u8, key, "xesam:artist")) {
-                // Array de artistas: o primeiro já basta.
-                if (d.dbus_message_iter_get_arg_type(&val) == 'a') {
-                    var li: Iter = undefined;
-                    d.dbus_message_iter_recurse(&val, &li);
-                    if (basicString(&li)) |s| artist = std.mem.span(s);
-                }
-            } else if (std.mem.eql(u8, key, "mpris:length")) {
-                if (basicI64(&val)) |x| length_us = x;
-            }
-        }
-        _ = d.dbus_message_iter_next(&arr);
-    }
-    if (title.len == 0) return false;
-
-    // Posição (µs): falta (player sem a propriedade), fica em 0.
-    var pos_us: i64 = 0;
-    if (getVariant(name, "Position")) |m| {
-        defer d.dbus_message_unref(m);
-        var v: Iter = undefined;
-        if (variantIter(m, &v)) |vi| if (basicI64(vi)) |x| {
-            pos_us = x;
-        };
-    }
-
-    return fromMetadata(out, playing, title, artist, length_us, pos_us);
-}
-
-const dbus_name = "org.freedesktop.DBus";
-const player_path = "/org/mpris/MediaPlayer2";
-const player_iface = "org.mpris.MediaPlayer2.Player";
-const props_iface = "org.freedesktop.DBus.Properties";
-const mpris_prefix = "org.mpris.MediaPlayer2.";
-
-/// O nome do player de música no barramento (o Spotify ganha). Copiado para
-/// `buf` (o nome do D-Bus vive até a resposta ir embora).
-fn mprisName(buf: []u8) ?[:0]const u8 {
-    const reply = call(dbus_name, "/", dbus_name, "ListNames") orelse return null;
-    defer d.dbus_message_unref(reply);
-    var it: Iter = undefined;
-    if (d.dbus_message_iter_init(reply, &it) == 0) return null;
-    if (d.dbus_message_iter_get_arg_type(&it) != 'a') return null;
-    var sub: Iter = undefined;
-    d.dbus_message_iter_recurse(&it, &sub);
-    var any: ?[:0]const u8 = null;
-    while (d.dbus_message_iter_get_arg_type(&sub) == 's') {
-        var p: [*:0]const u8 = undefined;
-        d.dbus_message_iter_get_basic(&sub, @ptrCast(&p));
-        const s = std.mem.span(p);
-        if (std.mem.startsWith(u8, s, mpris_prefix)) {
-            if (any == null or std.ascii.findIgnoreCase(s, "spotify") != null) {
-                const copy = std.fmt.bufPrintSentinel(buf, "{s}", .{s}, 0) catch return any;
-                if (std.ascii.findIgnoreCase(s, "spotify") != null) return copy;
-                any = copy;
-            }
-        }
-        _ = d.dbus_message_iter_next(&sub);
-    }
-    return any;
-}
-
-/// Propriedade do player como resposta (o corpo é a variante pedida).
-fn getVariant(dest: [:0]const u8, prop: [*:0]const u8) ?*Msg {
-    const cn = conn orelse return null;
-    const msg = d.dbus_message_new_method_call(dest.ptr, player_path, props_iface, "Get") orelse return null;
-    defer d.dbus_message_unref(msg);
-    var it: Iter = undefined;
-    _ = d.dbus_message_iter_init_append(msg, &it);
-    var iface: [*:0]const u8 = player_iface;
-    if (d.dbus_message_iter_append_basic(&it, 's', @ptrCast(&iface)) == 0) return null;
-    var p: [*:0]const u8 = prop;
-    if (d.dbus_message_iter_append_basic(&it, 's', @ptrCast(&p)) == 0) return null;
-    var err: Err = undefined;
-    d.dbus_error_init(&err);
-    defer d.dbus_error_free(&err);
-    const reply = d.dbus_connection_send_with_reply_and_block(cn, msg, 500, &err) orelse {
-        if (d.dbus_connection_get_is_connected(cn) == 0) dropConn();
-        return null;
-    };
-    return reply;
-}
-
-/// O iterador dentro da variante da resposta (o primeiro tipo real).
-fn variantIter(reply: *Msg, v: *Iter) ?*Iter {
-    var it: Iter = undefined;
-    if (d.dbus_message_iter_init(reply, &it) == 0) return null;
-    if (d.dbus_message_iter_get_arg_type(&it) != 'v') return null;
-    d.dbus_message_iter_recurse(&it, v);
-    return v;
-}
-
-fn basicString(it: *Iter) ?[*:0]const u8 {
-    if (d.dbus_message_iter_get_arg_type(it) != 's') return null;
-    var p: [*:0]const u8 = undefined;
-    d.dbus_message_iter_get_basic(it, @ptrCast(&p));
-    return p;
-}
-
-fn basicI64(it: *Iter) ?i64 {
-    if (d.dbus_message_iter_get_arg_type(it) != 'x') return null;
-    var x: i64 = undefined;
-    d.dbus_message_iter_get_basic(it, @ptrCast(&x));
-    return x;
 }
 
 // --- Testes -----------------------------------------------------------------------
@@ -568,5 +575,28 @@ test "a faixa vira atividade Listening to Spotify (pausada, sem cronômetro)" {
     buildActivity(&p, 1_000_000, &act);
     try testing.expectEqual(@as(i64, 0), act.start_ms);
 }
+test "só os players do Spotify no barramento" {
+    try testing.expect(isSpotifyBus("org.mpris.MediaPlayer2.spotify"));
+    try testing.expect(isSpotifyBus("org.mpris.MediaPlayer2.spotify.instance4242"));
+    try testing.expect(isSpotifyBus("org.mpris.MediaPlayer2.spotifyd"));
+    try testing.expect(isSpotifyBus("org.mpris.MediaPlayer2.spotify_player"));
+    try testing.expect(isSpotifyBus("org.mpris.MediaPlayer2.ncspot"));
+    // O vídeo do navegador, o VLC e outro nome que só contém "spotify" não.
+    try testing.expect(!isSpotifyBus("org.mpris.MediaPlayer2.firefox.instance_1_84"));
+    try testing.expect(!isSpotifyBus("org.mpris.MediaPlayer2.vlc"));
+    try testing.expect(!isSpotifyBus("org.mpris.MediaPlayer2.chromium.notspotify"));
+    try testing.expect(!isSpotifyBus("org.freedesktop.spotify"));
+}
+
+test "texto de um caractere não vai na atividade" {
+    var act: proto.Activity = .{};
+    buildActivity(&track("X", "Banda", true, 0), 5, &act);
+    try testing.expectEqualStrings("", act.details.slice());
+    try testing.expectEqualStrings("Banda", act.state.slice());
+    buildActivity(&track("Música", "ゆ", true, 0), 5, &act);
+    try testing.expectEqualStrings("Música", act.details.slice());
+    try testing.expectEqualStrings("", act.state.slice());
+}
+
 // A entrega (take/qaInject) toca o mutex da SDL: fica para a QA, que injeta
 // pelo mesmo caminho (suíte "spotify").

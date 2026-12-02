@@ -3126,7 +3126,7 @@ pub const Gateway = struct {
     /// Comando que é escrito no WebSocket (não passa pelo REST).
     fn usesGateway(cmd: ev.Command) bool {
         return switch (cmd) {
-            .subscribe_guild, .channel_info, .set_status, .set_activity, .set_game, .join_voice, .voice_flags => true,
+            .subscribe_guild, .channel_info, .set_status, .set_activity, .set_game, .set_music, .join_voice, .voice_flags => true,
             // Os eventos da interação vão para a sessão do READY (session_id).
             .interaction => |ic| ic == .send,
             else => false,
@@ -3655,6 +3655,7 @@ pub const Gateway = struct {
             },
             .set_activity => |sa| if (sa.activity) |a| alloc.destroy(a),
             .set_game => |sg| if (sg) |x| alloc.destroy(x),
+            .set_music => |sm| if (sm) |x| alloc.destroy(x),
             .interaction => |ic| interaction.freeCmd(alloc, ic),
             .create_thread => |m| alloc.free(m.name),
             .edit_thread => |e| if (e.name) |n| alloc.free(n),
@@ -4047,7 +4048,7 @@ pub const Gateway = struct {
         if (cmd == .gif_favorite) return g.queueFavorite(cmd.gif_favorite);
         if (!g.ws_ready and usesGateway(cmd)) {
             // Rich Presence e jogo aberto: só o mais novo de cada espera a conexão voltar.
-            if (cmd == .set_activity or cmd == .set_game) g.dropHeld(cmd);
+            if (cmd == .set_activity or cmd == .set_game or cmd == .set_music) g.dropHeld(cmd);
             g.held.append(alloc, cmd) catch freeCommand(cmd);
             return;
         }
@@ -4546,8 +4547,7 @@ pub const Gateway = struct {
             },
             .set_activity => |sa| {
                 // Rich Presence: nome e imagens da aplicação, uma vez por aplicação.
-                // app 0 é a atividade nossa (Spotify): o nome vem dela mesma.
-                if (sa.activity != null and sa.app != 0 and !g.presence.known(sa.app)) g.learnApp(sa.app);
+                if (sa.activity != null and !g.presence.known(sa.app)) g.learnApp(sa.app);
                 g.presence.set(alloc, sa.app, sa.activity);
                 // O op 3 sai pela fila do teto, montado na hora com o status
                 // personalizado e esta atividade (net/conta_net.zig).
@@ -4558,6 +4558,12 @@ pub const Gateway = struct {
             .set_game => |sg| {
                 // O jogo aberto vai ao lado da atividade do Rich Presence, no mesmo op 3.
                 g.presence.setGame(alloc, sg);
+                conta_net.sendPresence(g);
+                g.emit(g.presence.meEvent(alloc, g.me, g.status));
+            },
+            .set_music => |sm| {
+                // A música do Spotify também, no lugar dela.
+                g.presence.setMusic(alloc, sm);
                 conta_net.sendPresence(g);
                 g.emit(g.presence.meEvent(alloc, g.me, g.status));
             },

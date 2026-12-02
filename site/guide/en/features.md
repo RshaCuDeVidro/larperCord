@@ -119,6 +119,7 @@ Search ignores case and accents, so `nao` finds `não`, and while you type the l
 - **Block, unblock and Add Friend** from a person's menu or profile. Settings → My Account edits your display name, pronouns and About me.
 - **Rich Presence** (off by default, in Settings → Privacy): games that support it show what you're playing.
 - **The game you're running** (off by default, in Settings → Privacy): games without Rich Presence show up as "Playing …" by their running program, from a list you pick. **Detect games automatically** adds the games on Discord's own list, like the desktop app, with the game's name and picture: the list (a few MB) is only downloaded while the switch is on, at most once a day, and compared with your running programs on your computer. Your list wins over Discord's, and Rich Presence from the game wins over both.
+- **Spotify** (off by default, Settings → Privacy → Detect the local Spotify): what's playing in Spotify on your computer shows as "Listening to Spotify" with the track and the artist, next to a game. On Linux it reads Spotify's player over MPRIS (the official app, spotifyd, spotify-player or ncspot), on Windows the Spotify window title.
 - **Roles**: member list by role with real colors, and giving or removing roles when you have permission.
 
 ![A profile card in a server: the server nickname, with the global name underneath](shot:f-perfil-servidor)
