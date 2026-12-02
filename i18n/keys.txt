@@ -188,6 +188,7 @@ Also records with the Inspector closed (click to record only while open)
 Also works while another window is focused, and that app still gets the key.
 Alt text
 Always show spoilers
+An @ on the bar that shows when you hover someone else's message: their mention goes in the box, at the cursor.
 An answer is over 55 characters.
 an argument can't have a line break
 An export is already running.
@@ -1431,6 +1432,7 @@ Membership Permissions
 Memory limits
 Mention
 Mention @everyone, @here, and All Roles
+Mention button
 MENTIONING
 Mentions
 mentions

@@ -1258,13 +1258,19 @@ fn reactions(ctx: *d.Ctx, dl: *c.ImDrawList, m: *StoredMessage, x: f32, y: f32, 
 /// A barra de ações sobre a mensagem: termina em `x` ou, com `from_left`, começa nele.
 fn toolbar(ctx: *d.Ctx, dl: *c.ImDrawList, m: *const StoredMessage, x_at: f32, top: f32, from_left: bool) void {
     const own = m.msg.author == ctx.store.me and m.msg.id != 0;
-    const items = [_]struct { glyph: []const u8, emoji: bool, show: bool }{
-        .{ .glyph = "👍", .emoji = true, .show = true },
-        .{ .glyph = "😂", .emoji = true, .show = true },
-        .{ .glyph = "🔥", .emoji = true, .show = true },
-        .{ .glyph = "↩", .emoji = false, .show = true },
-        .{ .glyph = "✎", .emoji = false, .show = own },
-        .{ .glyph = "⋯", .emoji = false, .show = true },
+    // Mencionar (Configurações → Chat): a mensagem de outra pessoa, numa conversa em que
+    // dá para escrever agora.
+    const mention = ctx.st.settings.mention_button and !own and m.msg.author != 0 and m.msg.author != ctx.store.me and m.msg.system == .none and mentionable(ctx, m);
+    // `key` é a marca do QA (tb:<id>:<key>) e o id do clique: o @ veio depois e ficou
+    // com o 6, sem mudar o número dos de antes.
+    const items = [_]struct { glyph: []const u8, emoji: bool, show: bool, key: u8, pt: []const u8 = "", en: []const u8 = "" }{
+        .{ .glyph = "👍", .emoji = true, .show = true, .key = 0 },
+        .{ .glyph = "😂", .emoji = true, .show = true, .key = 1 },
+        .{ .glyph = "🔥", .emoji = true, .show = true, .key = 2 },
+        .{ .glyph = "↩", .emoji = false, .show = true, .key = 3 },
+        .{ .glyph = "@", .emoji = false, .show = mention, .key = 6, .pt = "Mencionar", .en = "Mention" },
+        .{ .glyph = "✎", .emoji = false, .show = own, .key = 4 },
+        .{ .glyph = "⋯", .emoji = false, .show = true, .key = 5 },
     };
     var count: f32 = 0;
     for (items) |it| {
@@ -1285,21 +1291,50 @@ fn toolbar(ctx: *d.Ctx, dl: *c.ImDrawList, m: *const StoredMessage, x_at: f32, t
         // Os dos plugins ficam antes do "mais".
         if (i == items.len - 1 and n_plugin > 0) x = toolbarPlugins(ctx, dl, m, x, tr.y + 2, bw);
         const br: d.Rect = .{ .x = x, .y = tr.y + 2, .w = bw, .h = 32 };
-        const hb = d.hit(ctx, @truncate((m.msg.id *% 7) +% i + 900), br);
-        qa.mark(br, "tb:{d}:{d}", .{ m.msg.id, i });
+        const hb = d.hit(ctx, @truncate((m.msg.id *% 7) +% it.key + 900), br);
+        qa.mark(br, "tb:{d}:{d}", .{ m.msg.id, it.key });
         if (hb.hovered) d.rect(dl, br, ctx.col(.hover).mix(ctx.col(.text), 0.05), 5);
         const fs: f32 = if (it.emoji) 18 else 17;
         const font = ctx.ui.get(if (it.emoji) .regular else .bold);
         const gw = d.width(font, fs, it.glyph);
         d.text(dl, font, fs, br.x + bw / 2 - gw / 2, d.centerY(br, fs), if (it.emoji) d.Rgba.white else (if (hb.hovered) ctx.col(.text) else ctx.col(.muted)), it.glyph);
-        if (hb.clicked) switch (i) {
+        if (it.pt.len > 0) d.tip(ctx, br, i18n.tr(it.pt, it.en), hb.hovered);
+        if (hb.clicked) switch (it.key) {
             0, 1, 2 => ctx.act(.{ .react = .{ .id = m.msg.id, .emoji = types.Reaction.init(it.glyph) } }),
             3 => ctx.act(.{ .reply = m.msg.id }),
             4 => ctx.act(.{ .edit_message = m.msg.id }),
+            6 => mentionAuthor(ctx, m),
             else => ctx.popup(.{ .menu = .{ .kind = .message, .id = m.msg.id, .x = br.x, .y = br.bottom() } }),
         };
         x += bw;
     }
+}
+
+/// A conversa da mensagem é a da caixa e dá para escrever nela agora (a caixa existe).
+fn mentionable(ctx: *const d.Ctx, m: *const StoredMessage) bool {
+    const ch = ctx.st.activeChannel() orelse return false;
+    if (ch != m.msg.channel) return false;
+    const cs = ctx.store.channel(ch) orelse return false;
+    return !send_limits.blockFor(ctx.store, &cs.info, ctx.now_ms).reason.blocksInput() and cs.info.kind != .forum;
+}
+
+/// O @ da barra: `@nome ` na caixa, onde o cursor estava, guardando o ID para virar a
+/// menção de verdade (<@id>) ao enviar, como uma escolha da lista do `@`.
+fn mentionAuthor(ctx: *d.Ctx, m: *const StoredMessage) void {
+    const st = ctx.st;
+    const cs = ctx.store.channel(m.msg.channel) orelse return;
+    const name = ctx.store.nameIn(cs.info.guild, m.msg.author) orelse return;
+    var sb: [136]u8 = undefined;
+    var rb: [32]u8 = undefined;
+    const shown = std.fmt.bufPrint(&sb, "@{s}", .{name}) catch return;
+    // Um espaço antes, se o cursor está colado numa palavra.
+    const len = std.mem.indexOfScalar(u8, &st.input, 0) orelse st.input.len;
+    const at = @min(autocomplete.cursor, len);
+    var ib: [140]u8 = undefined;
+    const lead: []const u8 = if (at > 0 and st.input[at - 1] != ' ' and st.input[at - 1] != '\n') " " else "";
+    const ins = std.fmt.bufPrint(&ib, "{s}{s} ", .{ lead, shown }) catch return;
+    autocomplete.insertAtCursor(st, ins);
+    autocomplete.addToken(shown, std.fmt.bufPrint(&rb, "<@{d}>", .{m.msg.author}) catch return);
 }
 
 /// Botões de plugin que cabem na barra, somando todos os plugins.
