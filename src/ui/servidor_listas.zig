@@ -36,6 +36,15 @@ pub fn limpar() void {
     registros.clearAndFree(ca);
     registro_estado = .nada;
     registro_mais = false;
+    sv.freeExpressoes(ca, exprs);
+    exprs = &.{};
+    exprs_estado = .nada;
+    renomeando = 0;
+    confirmar = 0;
+    picking = .nada;
+    picked_clear();
+    fig_form = false;
+    fig_editando = 0;
 }
 
 // --- Respostas -----------------------------------------------------------------------------
@@ -58,6 +67,12 @@ pub fn deliver(e: sv.Event) void {
                 for (x.list) |r| r.deinit(ca);
             };
         },
+        .expressoes => |x| {
+            if (x.req != exprs_req or x.guild != ui.guild) return sv.freeExpressoes(ca, x.list);
+            sv.freeExpressoes(ca, exprs);
+            exprs = x.list;
+            exprs_estado = if (x.ok) .ok else .falhou;
+        },
         else => {},
     }
 }
@@ -65,7 +80,7 @@ pub fn deliver(e: sv.Event) void {
 /// Resposta de um pedido de mudança daqui (true = era nosso).
 pub fn feito(st: *State, f: sv.Feito, now_ms: i64) bool {
     if (f.req == 0) return false;
-    const mine = f.req == revogar_req;
+    const mine = f.req == revogar_req or f.req == up_req or f.req == ren_req or f.req == del_req or f.req == fig_req;
     if (!mine) return false;
     if (!f.ok) {
         const e = sv.erro(f.status, f.code);
@@ -85,6 +100,30 @@ pub fn feito(st: *State, f: sv.Feito, now_ms: i64) bool {
             };
             st.showToast(now_ms, false, "convite revogado", "invite revoked", .{});
         }
+    }
+    if (f.req == up_req) {
+        up_req = 0;
+        if (f.ok) {
+            st.showToast(now_ms, false, "enviado ✓", "uploaded ✓", .{});
+            fig_form = false;
+            picked_clear();
+            // A lista com quem subiu cada um vem de novo (inclui o novo).
+            refazer_exprs = true;
+        }
+    }
+    if (f.req == ren_req) {
+        ren_req = 0;
+        if (f.ok) {
+            renomeando = 0;
+            fig_editando = 0;
+        }
+    }
+    if (f.req == del_req) {
+        del_req = 0;
+    }
+    if (f.req == fig_req) {
+        fig_req = 0;
+        if (f.ok) fig_editando = 0;
     }
     return true;
 }
@@ -354,4 +393,367 @@ fn caixa(ctx: *d.Ctx, dl: *c.ImDrawList, id: usize, r: d.Rect, label: []const u8
     _ = d.textClipped(dl, ctx.ui.get(.medium), 14, r.x + 10, d.centerY(r, 14), ctx.col(.text), label, r.w - 34);
     @import("icons.zig").chevron(dl, r.right() - 16, r.y + r.h / 2, ctx.col(.muted).u(), 1);
     return hb.clicked;
+}
+
+// --- Emojis e figurinhas ---------------------------------------------------------------------------
+
+var exprs: []sv.Expressao = &.{};
+var exprs_estado: Carga = .nada;
+var exprs_req: u32 = 0;
+var exprs_fig = false;
+var refazer_exprs = false;
+var up_req: u32 = 0;
+var ren_req: u32 = 0;
+var del_req: u32 = 0;
+var fig_req: u32 = 0;
+/// Renomeando um emoji (o campo aparece na linha dele).
+var renomeando: Id = 0;
+var ren_buf: [33]u8 = @splat(0);
+/// O campo de renomear acabou de aparecer: recebe o teclado.
+var ren_focar = false;
+/// Excluir pede um segundo clique (até 4 s depois).
+var confirmar: Id = 0;
+var confirmar_ms: i64 = 0;
+
+/// O que o seletor de arquivos vai trazer, e o arquivo trazido (c_allocator).
+var picking: enum { nada, emoji, figurinha } = .nada;
+var picked: ?[:0]u8 = null;
+var picked_para: enum { nada, emoji, figurinha } = .nada;
+
+fn picked_clear() void {
+    if (picked) |p| ca.free(p);
+    picked = null;
+    picked_para = .nada;
+}
+
+pub fn carregarExpressoes(ctx: *d.Ctx, de_figurinhas: bool) void {
+    exprs_estado = .carregando;
+    exprs_fig = de_figurinhas;
+    exprs_req = ui.novoReq();
+    ctx.act(.{ .servidor = .{ .expressoes = .{ .req = exprs_req, .guild = ui.guild, .figurinhas = de_figurinhas } } });
+}
+
+pub fn takePicked(st: *State, now_ms: i64, path: [:0]const u8) bool {
+    // A tela fechou (ou a aba mudou) desde o clique: o arquivo vai para quem mais quiser.
+    const aba_ok = ui.aberto and ((picking == .emoji and ui.aba == .emojis) or (picking == .figurinha and ui.aba == .figurinhas));
+    if (picking == .nada or !aba_ok) {
+        picking = .nada;
+        return false;
+    }
+    defer picking = .nada;
+    const max: u64 = if (picking == .emoji) sv.max_emoji_bytes else sv.max_figurinha_bytes;
+    const tipo_ok = if (picking == .emoji) image_uri.mimeOf(path) != null else sv.tipoFigurinha(path) != null;
+    if (!tipo_ok) {
+        if (picking == .emoji) st.showToast(now_ms, true, "use PNG, JPG, GIF ou WEBP", "use PNG, JPG, GIF or WEBP", .{}) else st.showToast(now_ms, true, "use PNG, APNG ou GIF", "use PNG, APNG or GIF", .{});
+        return true;
+    }
+    const size = ui.fileSize(path) orelse {
+        st.showToast(now_ms, true, "não consegui ler o arquivo", "couldn't read the file", .{});
+        return true;
+    };
+    if (size > max) {
+        st.showToast(now_ms, true, "o arquivo passa de {d} KB", "the file is over {d} KB", .{max / 1024});
+        return true;
+    }
+    picked_clear();
+    picked = ca.dupeSentinel(u8, path, 0) catch return true;
+    picked_para = if (picking == .emoji) .emoji else .figurinha;
+    return true;
+}
+
+fn autorDe(id: Id) Id {
+    for (exprs) |e| if (e.id == id) return e.autor;
+    return 0;
+}
+
+fn exprDe(id: Id) ?*const sv.Expressao {
+    for (exprs) |*e| if (e.id == id) return e;
+    return null;
+}
+
+/// O botão de excluir com o segundo clique de confirmação.
+fn excluir(ctx: *d.Ctx, p: *ui.Pg, r: d.Rect, id: Id) bool {
+    const pendente = confirmar == id and ctx.now_ms - confirmar_ms < 4000;
+    if (pendente) @import("anim.zig").at(confirmar_ms + 4000);
+    const lbl = if (pendente) i18n.tr("Confirmar?", "Confirm?") else i18n.tr("Excluir", "Delete");
+    const bw = inbox.buttonWidth(ctx, lbl);
+    const br: d.Rect = .{ .x = r.right() - bw, .y = r.y, .w = bw, .h = r.h };
+    qa.mark(br, "sv-excluir:{d}", .{id});
+    if (inbox.button(ctx, p.dl, p.id(), br, lbl, true) and del_req == 0) {
+        if (pendente) {
+            confirmar = 0;
+            return true;
+        }
+        confirmar = id;
+        confirmar_ms = ctx.now_ms;
+    }
+    return false;
+}
+
+pub fn emojis(p: *ui.Pg) void {
+    const ctx = p.ctx;
+    const eu = ui.euEm(ctx.store, ui.guild);
+    if (refazer_exprs) {
+        refazer_exprs = false;
+        carregarExpressoes(ctx, false);
+    }
+    // O arquivo escolhido sobe na hora, com o nome tirado dele (como no Discord).
+    if (picked_para == .emoji and up_req == 0) {
+        var nb: [40]u8 = undefined;
+        var nome = sv.nomeEmoji(&nb, picked.?);
+        if (nome.len < 2) nome = "emoji";
+        const arq = picked.?;
+        picked = null;
+        picked_para = .nada;
+        if (ca.dupe(u8, nome)) |owned| {
+            up_req = ui.novoReq();
+            ctx.act(.{ .servidor = .{ .criar_emoji = .{ .req = up_req, .guild = ui.guild, .nome = owned, .arquivo = arq } } });
+        } else |_| ca.free(arq);
+    }
+    p.titulo(i18n.tr("Emojis", "Emoji"));
+    p.nota(i18n.tr("PNG, JPG, GIF ou WEBP de até 256 KB (128×128 fica melhor). O nome vem do arquivo e pode ter de 2 a 32 letras, números e _.", "PNG, JPG, GIF or WEBP up to 256 KB (128×128 looks best). The name comes from the file and can have 2 to 32 letters, numbers and _."));
+    if (sv.podeCriarExpressao(eu)) {
+        if (p.botao(if (up_req != 0) i18n.tr("Enviando…", "Uploading…") else i18n.tr("Enviar emoji", "Upload Emoji"), .primario, up_req == 0)) {
+            picking = .emoji;
+            ctx.act(.pick_image);
+        }
+    }
+    const lista: []const types.Emoji = ctx.store.guild_emojis.get(ui.guild) orelse &.{};
+    var cb: [64]u8 = undefined;
+    p.cabecalho(i18n.plural(&cb, lista.len, "{d} emoji", "{d} emojis", "{d} emoji", "{d} emoji", .{lista.len}));
+    if (lista.len == 0) p.nota(i18n.tr("Nenhum emoji ainda.", "No emoji yet."));
+    for (lista) |e| {
+        const h: f32 = 48;
+        defer p.y += h + 4;
+        if (!p.visivel(h)) {
+            _ = p.id();
+            _ = p.id();
+            continue;
+        }
+        const r: d.Rect = .{ .x = p.x, .y = p.y, .w = p.w, .h = h };
+        qa.mark(r, "sv-emoji:{d}", .{e.id});
+        if (ctx.hovering(r)) d.rect(p.dl, r, ctx.col(.hover).alpha(0.5), ctx.th.radius);
+        emoji_img.draw(ctx, p.dl, e.id, e.animated, .{ .x = r.x + 8, .y = r.y + 8, .w = 32, .h = 32 }, 1, ctx.hovering(r), false);
+        const autor = autorDe(e.id);
+        const mexe = sv.podeMexerExpressao(eu, autor, ctx.store.me);
+        const bh: f32 = 28;
+        const acoes_w: f32 = if (mexe) 200 else 0;
+        const room = r.w - 56 - acoes_w;
+        if (renomeando == e.id) {
+            const ir: d.Rect = .{ .x = r.x + 52, .y = r.y + 7, .w = @max(room - 8, 80), .h = 34 };
+            if (ren_focar) {
+                c.ImGui_SetKeyboardFocusHere();
+                ren_focar = false;
+            }
+            const enter = forum.textInput(ctx, p.dl, ir, "##sv-emoji-nome", i18n.trZ("nome_do_emoji", "emoji_name").ptr, &ren_buf, c.ImGuiInputTextFlags_EnterReturnsTrue);
+            const novo = std.mem.sliceTo(&ren_buf, 0);
+            const ok_lbl = i18n.tr("Salvar", "Save");
+            const sw = inbox.buttonWidth(ctx, ok_lbl);
+            const sr: d.Rect = .{ .x = r.right() - sw - 90, .y = r.y + (h - bh) / 2, .w = sw, .h = bh };
+            qa.mark(sr, "sv-ren-salvar", .{});
+            const salvar = inbox.button(ctx, p.dl, p.id(), sr, ok_lbl, false) or enter;
+            const cx_lbl = i18n.tr("Cancelar", "Cancel");
+            const xr: d.Rect = .{ .x = sr.right() + 6, .y = sr.y, .w = inbox.buttonWidth(ctx, cx_lbl), .h = bh };
+            if (inbox.button(ctx, p.dl, p.id(), xr, cx_lbl, false)) renomeando = 0;
+            if (salvar and sv.nomeEmojiValido(novo) and ren_req == 0) {
+                if (ca.dupe(u8, novo)) |owned| {
+                    ren_req = ui.novoReq();
+                    ctx.act(.{ .servidor = .{ .renomear_emoji = .{ .req = ren_req, .guild = ui.guild, .emoji = e.id, .nome = owned } } });
+                } else |_| {}
+            } else if (salvar and !sv.nomeEmojiValido(novo)) ctx.st.showToast(ctx.now_ms, true, "o nome precisa de 2 a 32 letras, números e _", "the name needs 2 to 32 letters, numbers and _", .{});
+            continue;
+        }
+        var nb: [80]u8 = undefined;
+        _ = d.textClipped(p.dl, p.font(.semibold), 14, r.x + 52, r.y + 7, ctx.col(.text), std.fmt.bufPrint(&nb, ":{s}:", .{d.utf8Prefix(e.name, 40)}) catch e.name, room);
+        if (autor != 0) {
+            var ab: [96]u8 = undefined;
+            var tb: [160]u8 = undefined;
+            _ = d.textClipped(p.dl, p.font(.regular), 12, r.x + 52, r.y + 27, ctx.col(.faint), i18n.fmt(&tb, "enviado por {s}", "uploaded by {s}", .{nomeDe(ctx, autor, &ab)}), room);
+        }
+        if (!mexe) continue;
+        const ren_lbl = i18n.tr("Renomear", "Rename");
+        const rw = inbox.buttonWidth(ctx, ren_lbl);
+        const rr: d.Rect = .{ .x = r.right() - 196, .y = r.y + (h - bh) / 2, .w = rw, .h = bh };
+        qa.mark(rr, "sv-renomear:{d}", .{e.id});
+        if (inbox.button(ctx, p.dl, p.id(), rr, ren_lbl, false)) {
+            renomeando = e.id;
+            ren_focar = true;
+            @memset(&ren_buf, 0);
+            const head = d.utf8Prefix(e.name, 32);
+            @memcpy(ren_buf[0..head.len], head);
+        }
+        if (excluir(ctx, p, .{ .x = r.right() - 96, .y = rr.y, .w = 92, .h = bh }, e.id)) {
+            del_req = ui.novoReq();
+            ctx.act(.{ .servidor = .{ .apagar_emoji = .{ .req = del_req, .guild = ui.guild, .emoji = e.id } } });
+        }
+    }
+}
+
+var fig_form = false;
+var fig_editando: Id = 0;
+var fig_nome: [31]u8 = @splat(0);
+var fig_desc: [101]u8 = @splat(0);
+var fig_tags: [201]u8 = @splat(0);
+
+fn figCampos(p: *ui.Pg) void {
+    _ = p.campo(i18n.tr("Nome", "Name"), "##sv-fig-nome", i18n.trZ("De 2 a 30 caracteres", "2 to 30 characters").ptr, &fig_nome, true);
+    _ = p.campo(i18n.tr("Emoji ou palavra relacionada", "Related emoji or word"), "##sv-fig-tags", i18n.trZ("Ajuda a achar a figurinha", "Helps people find the sticker").ptr, &fig_tags, true);
+    _ = p.campo(i18n.tr("Descrição (opcional)", "Description (optional)"), "##sv-fig-desc", i18n.trZ("De 2 a 100 caracteres", "2 to 100 characters").ptr, &fig_desc, true);
+}
+
+fn copia(buf: []u8, s: []const u8) void {
+    @memset(buf, 0);
+    const head = d.utf8Prefix(s, buf.len - 1);
+    @memcpy(buf[0..head.len], head);
+}
+
+fn stickerImg(ctx: *d.Ctx, dl: *c.ImDrawList, st: *const stickers.Sticker, r: d.Rect, hovered: bool) void {
+    var ub: [160]u8 = undefined;
+    const animated = st.format == stickers.format_apng or st.format == stickers.format_gif;
+    const url: ?[]const u8 = if (st.format == stickers.format_lottie) null else if (ctx.store.demo)
+        std.fmt.bufPrint(&ub, "demo:sticker:{d}:{d}", .{ st.id, @intFromBool(animated) }) catch null
+    else
+        media_url.stickerUrl(&ub, st.id, st.format);
+    const scale = ctx.io.*.DisplayFramebufferScale.x;
+    if (url) |u| switch (ctx.images.getEx(u, r.w * scale, r.h * scale, hovered)) {
+        .ready => |t| {
+            const tw: f32 = @floatFromInt(@max(t.w, 1));
+            const th: f32 = @floatFromInt(@max(t.h, 1));
+            const k = @min(r.w / tw, r.h / th);
+            const x0 = r.x + (r.w - tw * k) / 2;
+            const y0 = r.y + (r.h - th * k) / 2;
+            c.ImDrawList_AddImageEx(dl, t.ref, d.v(x0, y0), d.v(x0 + tw * k, y0 + th * k), d.v(0, 0), d.v(1, 1), d.Rgba.white.u());
+            return;
+        },
+        else => {},
+    };
+    d.rect(dl, r, ctx.col(.rail).alpha(0.6), 8);
+}
+
+pub fn figurinhas(p: *ui.Pg) void {
+    const ctx = p.ctx;
+    const eu = ui.euEm(ctx.store, ui.guild);
+    if (refazer_exprs) {
+        refazer_exprs = false;
+        carregarExpressoes(ctx, true);
+    }
+    if (picked_para == .figurinha and !fig_form) {
+        fig_form = true;
+        fig_editando = 0;
+        var nb: [40]u8 = undefined;
+        copia(&fig_nome, sv.nomeEmoji(&nb, picked.?));
+        @memset(&fig_desc, 0);
+        copia(&fig_tags, std.mem.sliceTo(&fig_nome, 0));
+    }
+    p.titulo(i18n.tr("Figurinhas", "Stickers"));
+    p.nota(i18n.tr("PNG, APNG ou GIF de até 512 KB, em 320×320. Quantas cabem depende do nível de impulso do servidor.", "PNG, APNG or GIF up to 512 KB, at 320×320. How many fit depends on the server's boost level."));
+    const pode_criar = sv.podeCriarExpressao(eu);
+    if (fig_form and picked != null) {
+        p.cabecalho(i18n.tr("Nova figurinha", "New sticker"));
+        _ = d.textClipped(p.dl, p.font(.regular), 12.5, p.x, p.y, ctx.col(.faint), std.fs.path.basename(picked.?), p.w);
+        p.y += 22;
+        figCampos(p);
+        const nome = std.mem.sliceTo(&fig_nome, 0);
+        const desc = std.mem.sliceTo(&fig_desc, 0);
+        const tags = std.mem.sliceTo(&fig_tags, 0);
+        const ok = sv.figurinhaValida(nome, desc, tags);
+        if (p.botao(if (up_req != 0) i18n.tr("Enviando…", "Uploading…") else i18n.tr("Enviar", "Upload"), .primario, ok and up_req == 0)) {
+            const n_ = ca.dupe(u8, std.mem.trim(u8, nome, " ")) catch return;
+            const d_ = ca.dupe(u8, std.mem.trim(u8, desc, " ")) catch return ca.free(n_);
+            const t_ = ca.dupe(u8, std.mem.trim(u8, tags, " ")) catch {
+                ca.free(n_);
+                return ca.free(d_);
+            };
+            const arq = ca.dupeSentinel(u8, picked.?, 0) catch {
+                ca.free(n_);
+                ca.free(d_);
+                return ca.free(t_);
+            };
+            up_req = ui.novoReq();
+            ctx.act(.{ .servidor = .{ .criar_figurinha = .{ .req = up_req, .guild = ui.guild, .nome = n_, .descricao = d_, .tags = t_, .arquivo = arq } } });
+        }
+        p.lado();
+        if (p.botao(i18n.tr("Cancelar", "Cancel"), .suave, up_req == 0)) {
+            fig_form = false;
+            picked_clear();
+        }
+        if (!ok) p.nota(i18n.tr("O nome precisa de 2 a 30 caracteres, a palavra de 1 a 200 e a descrição, se tiver, de 2 a 100.", "The name needs 2 to 30 characters, the word 1 to 200 and the description, if any, 2 to 100."));
+        p.divisoria();
+    } else if (pode_criar) {
+        if (p.botao(i18n.tr("Enviar figurinha", "Upload Sticker"), .primario, up_req == 0)) {
+            picking = .figurinha;
+            ctx.act(.pick_image);
+        }
+    }
+    const lista: []const stickers.Sticker = ctx.store.stickers.guilds.get(ui.guild) orelse &.{};
+    var cb: [64]u8 = undefined;
+    p.cabecalho(i18n.plural(&cb, lista.len, "{d} figurinha", "{d} figurinhas", "{d} sticker", "{d} stickers", .{lista.len}));
+    if (lista.len == 0) p.nota(i18n.tr("Nenhuma figurinha ainda.", "No stickers yet."));
+    for (lista) |*st| {
+        const ex = exprDe(st.id);
+        const autor: Id = if (ex) |x| x.autor else 0;
+        const mexe = sv.podeMexerExpressao(eu, autor, ctx.store.me);
+        if (fig_editando == st.id) {
+            p.cabecalho(i18n.tr("Editar figurinha", "Edit sticker"));
+            figCampos(p);
+            const nome = std.mem.sliceTo(&fig_nome, 0);
+            const desc = std.mem.sliceTo(&fig_desc, 0);
+            const tags = std.mem.sliceTo(&fig_tags, 0);
+            const ok = sv.figurinhaValida(nome, desc, tags);
+            if (p.botao(i18n.tr("Salvar", "Save"), .primario, ok and fig_req == 0)) {
+                const n_ = ca.dupe(u8, nome) catch return;
+                const d_ = ca.dupe(u8, desc) catch return ca.free(n_);
+                const t_ = ca.dupe(u8, tags) catch {
+                    ca.free(n_);
+                    return ca.free(d_);
+                };
+                fig_req = ui.novoReq();
+                ctx.act(.{ .servidor = .{ .editar_figurinha = .{ .req = fig_req, .guild = ui.guild, .sticker = st.id, .nome = n_, .descricao = d_, .tags = t_ } } });
+            }
+            p.lado();
+            if (p.botao(i18n.tr("Cancelar", "Cancel"), .suave, true)) fig_editando = 0;
+            p.divisoria();
+            continue;
+        }
+        const h: f32 = 72;
+        defer p.y += h + 4;
+        if (!p.visivel(h)) {
+            _ = p.id();
+            _ = p.id();
+            continue;
+        }
+        const r: d.Rect = .{ .x = p.x, .y = p.y, .w = p.w, .h = h };
+        qa.mark(r, "sv-figurinha:{d}", .{st.id});
+        const hov = ctx.hovering(r);
+        if (hov) d.rect(p.dl, r, ctx.col(.hover).alpha(0.5), ctx.th.radius);
+        stickerImg(ctx, p.dl, st, .{ .x = r.x + 6, .y = r.y + 6, .w = 60, .h = 60 }, hov);
+        const room = r.w - 80 - (if (mexe) @as(f32, 200) else 0);
+        _ = d.textClipped(p.dl, p.font(.semibold), 14, r.x + 78, r.y + 10, ctx.col(.text), st.name, room);
+        if (ex) |x| {
+            var lb: [340]u8 = undefined;
+            const l2 = if (x.descricao.len > 0) std.fmt.bufPrint(&lb, "{s}  ·  {s}", .{ x.tags, x.descricao }) catch x.tags else x.tags;
+            _ = d.textClipped(p.dl, p.font(.regular), 12.5, r.x + 78, r.y + 30, ctx.col(.muted), l2, room);
+            if (x.autor != 0) {
+                var ab: [96]u8 = undefined;
+                var tb: [160]u8 = undefined;
+                _ = d.textClipped(p.dl, p.font(.regular), 12, r.x + 78, r.y + 48, ctx.col(.faint), i18n.fmt(&tb, "enviada por {s}", "uploaded by {s}", .{nomeDe(ctx, x.autor, &ab)}), room);
+            }
+        }
+        if (!mexe) continue;
+        const bh: f32 = 28;
+        const ed_lbl = i18n.tr("Editar", "Edit");
+        const er: d.Rect = .{ .x = r.right() - 196, .y = r.y + (h - bh) / 2, .w = inbox.buttonWidth(ctx, ed_lbl), .h = bh };
+        qa.mark(er, "sv-editar-fig:{d}", .{st.id});
+        if (inbox.button(ctx, p.dl, p.id(), er, ed_lbl, false)) {
+            fig_editando = st.id;
+            fig_form = false;
+            copia(&fig_nome, st.name);
+            copia(&fig_desc, if (ex) |x| x.descricao else "");
+            copia(&fig_tags, if (ex) |x| (if (x.tags.len > 0) x.tags else st.name) else st.name);
+        }
+        if (excluir(ctx, p, .{ .x = r.right() - 96, .y = er.y, .w = 92, .h = bh }, st.id)) {
+            del_req = ui.novoReq();
+            ctx.act(.{ .servidor = .{ .apagar_figurinha = .{ .req = del_req, .guild = ui.guild, .sticker = st.id } } });
+        }
+    }
 }

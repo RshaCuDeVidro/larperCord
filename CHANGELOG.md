@@ -11,6 +11,7 @@
 - Roles: the list in Discord's order, with a padlock on the ones at or above your highest role (only the owner changes those); create, rename, color (the presets or #RRGGBB), display separately, mentionable, the permissions grouped like Discord's (general, membership, text, voice, apps, stage, events, advanced), move up or down, and delete after a confirmation. A permission you don't have can't be given or taken away.
 - Invites: every active invite of the server, with who made it, the channel, the uses and the limit, when it expires, and Revoke.
 - Audit Log: readable lines ("ana banned brunão — reason", "kaique created the channel #general") with what changed, filtered by user and by action, 50 at a time with Load More.
+- Emoji and stickers: upload an emoji (PNG, JPG, GIF or WebP up to 256 KB, named after the file) or a sticker (PNG, APNG or GIF up to 512 KB, with a name, a related word and a description), rename or edit, and delete with a second click. Each one shows who uploaded it; with only Create Expressions, you change just your own.
 
 ## 0.7.0
 

@@ -67,6 +67,39 @@ pub fn convites(gpa: std.mem.Allocator, v: Value) ![]servidor.Convite {
     return out.toOwnedSlice(gpa);
 }
 
+/// Emojis ou figurinhas do servidor, com quem subiu (`user`, que o Discord só manda
+/// a quem pode gerenciar). Até 500.
+pub fn expressoes(gpa: std.mem.Allocator, v: Value, figurinhas: bool) ![]servidor.Expressao {
+    const src = j.array(v);
+    var out: std.ArrayList(servidor.Expressao) = .empty;
+    errdefer {
+        for (out.items) |e| e.deinit(gpa);
+        out.deinit(gpa);
+    }
+    for (src[0..@min(src.len, 500)]) |ev| {
+        const id = j.id(j.get(ev, "id")) orelse continue;
+        const nome = try gpa.dupe(u8, j.str(j.get(ev, "name")) orelse "?");
+        var e: servidor.Expressao = .{
+            .id = id,
+            .nome = nome,
+            .autor = if (j.get(ev, "user")) |u| j.id(j.get(u, "id")) orelse 0 else 0,
+            .animado = boolOf(j.get(ev, "animated")),
+        };
+        if (figurinhas) {
+            e.formato = @intCast(std.math.clamp(j.int(j.get(ev, "format_type")) orelse 1, 0, 255));
+            const dsc = j.str(j.get(ev, "description")) orelse "";
+            const tags = j.str(j.get(ev, "tags")) orelse "";
+            e.descricao = if (dsc.len > 0) gpa.dupe(u8, servidor.ateCaracteres(dsc, 100)) catch "" else "";
+            e.tags = if (tags.len > 0) gpa.dupe(u8, servidor.ateCaracteres(tags, 200)) catch "" else "";
+        }
+        out.append(gpa, e) catch |err| {
+            e.deinit(gpa);
+            return err;
+        };
+    }
+    return out.toOwnedSlice(gpa);
+}
+
 // --- Registro de auditoria ------------------------------------------------------------
 
 /// Valores que nunca aparecem no resumo (o Discord não manda, mas por garantia).
@@ -265,6 +298,27 @@ test "servidor json: resumo corta inteiro" {
     var b: [30]u8 = undefined;
     // A segunda não cabe: fica só a primeira, sem pedaço.
     try t.expectEqualStrings("name: aaaa → bbbb", resumo(&b, j.array(v)));
+}
+
+test "servidor json: expressões" {
+    var arena = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena.deinit();
+    const em = try parse(arena.allocator(),
+        \\[{"id":"1","name":"gato","animated":true,"user":{"id":"7"}},{"id":"2","name":"cao"},{"name":"sem-id"}]
+    );
+    const le = try expressoes(t.allocator, em, false);
+    defer servidor.freeExpressoes(t.allocator, le);
+    try t.expectEqual(@as(usize, 2), le.len);
+    try t.expect(le[0].animado and le[0].autor == 7);
+    try t.expectEqual(@as(Id, 0), le[1].autor);
+    const st = try parse(arena.allocator(),
+        \\[{"id":"3","name":"oi","description":"um aceno","tags":"wave","format_type":2,"user":{"id":"8"}}]
+    );
+    const ls = try expressoes(t.allocator, st, true);
+    defer servidor.freeExpressoes(t.allocator, ls);
+    try t.expectEqualStrings("um aceno", ls[0].descricao);
+    try t.expectEqualStrings("wave", ls[0].tags);
+    try t.expectEqual(@as(u8, 2), ls[0].formato);
 }
 
 test "servidor json: canal e erro" {

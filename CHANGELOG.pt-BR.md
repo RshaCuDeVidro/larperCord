@@ -11,6 +11,7 @@
 - Cargos: a lista na ordem do Discord, com um cadeado nos que estão no nível do seu cargo mais alto ou acima (só o dono mexe nesses); criar, renomear, cor (as prontas ou #RRGGBB), mostrar separado, mencionável, as permissões agrupadas como no Discord (gerais, membros, texto, voz, apps, palco, eventos, avançadas), subir ou descer, e excluir depois de confirmar. Uma permissão que você não tem não dá para dar nem tirar.
 - Convites: todos os convites ativos do servidor, com quem fez, o canal, os usos e o limite, quando vence, e Revogar.
 - Registro de auditoria: linhas legíveis ("ana baniu brunão — motivo", "kaique criou o canal #geral") com o que mudou, filtradas por pessoa e por ação, de 50 em 50 com Carregar mais.
+- Emojis e figurinhas: enviar um emoji (PNG, JPG, GIF ou WebP de até 256 KB, com o nome do arquivo) ou uma figurinha (PNG, APNG ou GIF de até 512 KB, com nome, uma palavra relacionada e descrição), renomear ou editar, e excluir com um segundo clique. Cada um mostra quem enviou; só com "Criar expressões", você mexe só nos seus.
 
 ## 0.7.0
 

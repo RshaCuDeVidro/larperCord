@@ -152,8 +152,61 @@ fn demo(app: *App, cmd: servidor.Cmd) !void {
             };
             apply(app, .{ .roles = .{ .guild = x.guild, .roles = try list.toOwnedSlice(ca) } });
         },
+        .criar_emoji, .renomear_emoji, .apagar_emoji => {
+            const guild = switch (cmd) {
+                inline .criar_emoji, .renomear_emoji, .apagar_emoji => |y| y.guild,
+                else => unreachable,
+            };
+            const cur: []const types.Emoji = s.guild_emojis.get(guild) orelse &.{};
+            var list: std.ArrayList(types.Emoji) = .empty;
+            for (cur) |e| {
+                var n = e;
+                switch (cmd) {
+                    .apagar_emoji => |y| if (y.emoji == e.id) continue,
+                    .renomear_emoji => |y| if (y.emoji == e.id) {
+                        n.name = try ca.dupe(u8, y.nome);
+                        try list.append(ca, n);
+                        continue;
+                    },
+                    else => {},
+                }
+                n.name = try ca.dupe(u8, e.name);
+                try list.append(ca, n);
+            }
+            if (cmd == .criar_emoji) try list.append(ca, .{ .id = servidor.idDemo(cmd.criar_emoji.req), .guild = guild, .name = try ca.dupe(u8, cmd.criar_emoji.nome), .animated = std.ascii.endsWithIgnoreCase(cmd.criar_emoji.arquivo, ".gif") });
+            apply(app, .{ .guild_emojis = .{ .guild = guild, .emojis = try list.toOwnedSlice(ca) } });
+        },
+        .criar_figurinha, .editar_figurinha, .apagar_figurinha => {
+            const guild = switch (cmd) {
+                inline .criar_figurinha, .editar_figurinha, .apagar_figurinha => |y| y.guild,
+                else => unreachable,
+            };
+            const cur: []const stickers.Sticker = s.stickers.guilds.get(guild) orelse &.{};
+            var list: std.ArrayList(stickers.Sticker) = .empty;
+            for (cur) |st| {
+                var n = st;
+                switch (cmd) {
+                    .apagar_figurinha => |y| if (y.sticker == st.id) continue,
+                    .editar_figurinha => |y| if (y.sticker == st.id) {
+                        n.name = try ca.dupe(u8, std.mem.trim(u8, y.nome, " "));
+                        try list.append(ca, n);
+                        continue;
+                    },
+                    else => {},
+                }
+                n.name = try ca.dupe(u8, st.name);
+                try list.append(ca, n);
+            }
+            if (cmd == .criar_figurinha) {
+                const y = cmd.criar_figurinha;
+                const gif = std.ascii.endsWithIgnoreCase(y.arquivo, ".gif");
+                try list.append(ca, .{ .id = servidor.idDemo(y.req), .guild = guild, .name = try ca.dupe(u8, std.mem.trim(u8, y.nome, " ")), .format = if (gif) stickers.format_gif else stickers.format_png });
+            }
+            apply(app, .{ .guild_stickers = .{ .guild = guild, .stickers = try list.toOwnedSlice(ca) } });
+        },
         .canal => {},
         .convites, .revogar_convite => {},
         .auditoria => {},
+        .expressoes => {},
     }
 }

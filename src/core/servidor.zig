@@ -494,6 +494,79 @@ pub fn corDeTexto(s_in: []const u8) ?u32 {
     return std.fmt.parseInt(u32, s, 16) catch null;
 }
 
+// --- Emojis e figurinhas -------------------------------------------------------------------
+
+pub const max_emoji_bytes: u64 = 256 * 1024;
+pub const max_figurinha_bytes: u64 = 512 * 1024;
+
+/// Nome de emoji: 2 a 32 de letras, números e "_" (o resto vira "_", como o cliente
+/// oficial faz ao subir um arquivo). `out` com pelo menos 32 bytes.
+pub fn nomeEmoji(out: []u8, nome: []const u8) []const u8 {
+    const base = std.fs.path.stem(std.mem.trim(u8, nome, " \t\r\n"));
+    var n: usize = 0;
+    for (base) |ch| {
+        if (n == out.len or n == 32) break;
+        // Um caractere de vários bytes vira um "_" só.
+        if (ch & 0xC0 == 0x80) continue;
+        out[n] = if (std.ascii.isAlphanumeric(ch) or ch == '_') ch else '_';
+        n += 1;
+    }
+    return out[0..n];
+}
+
+pub fn nomeEmojiValido(nome: []const u8) bool {
+    if (nome.len < 2 or nome.len > 32) return false;
+    for (nome) |ch| if (!std.ascii.isAlphanumeric(ch) and ch != '_') return false;
+    return true;
+}
+
+/// Figurinha: nome de 2 a 30, descrição vazia ou de 2 a 100, tags de 1 a 200.
+pub fn figurinhaValida(nome: []const u8, descricao: []const u8, tags: []const u8) bool {
+    const n = caracteres(std.mem.trim(u8, nome, " "));
+    const dsc = caracteres(std.mem.trim(u8, descricao, " "));
+    const t = caracteres(std.mem.trim(u8, tags, " "));
+    return n >= 2 and n <= 30 and (dsc == 0 or (dsc >= 2 and dsc <= 100)) and t >= 1 and t <= 200;
+}
+
+/// O tipo do arquivo de uma figurinha pela extensão (PNG/APNG e GIF; Lottie só para
+/// servidores verificados ou parceiros, fora daqui).
+pub fn tipoFigurinha(path: []const u8) ?[]const u8 {
+    const ext = std.fs.path.extension(path);
+    if (std.ascii.eqlIgnoreCase(ext, ".png") or std.ascii.eqlIgnoreCase(ext, ".apng")) return "image/png";
+    if (std.ascii.eqlIgnoreCase(ext, ".gif")) return "image/gif";
+    return null;
+}
+
+/// Corpo do POST /guilds/{id}/emojis (`imagem`: o `data:` URI).
+pub fn corpoEmoji(gpa: std.mem.Allocator, nome: []const u8, imagem: []const u8) ![]u8 {
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(gpa);
+    try out.appendSlice(gpa, "{\"name\":");
+    try conta.writeString(&out, gpa, nome);
+    try out.appendSlice(gpa, ",\"image\":");
+    try conta.writeString(&out, gpa, imagem);
+    try out.append(gpa, '}');
+    return out.toOwnedSlice(gpa);
+}
+
+/// Corpo do PATCH de uma figurinha (e o de um emoji, só com o nome).
+pub fn corpoFigurinha(gpa: std.mem.Allocator, nome: []const u8, descricao: ?[]const u8, tags: ?[]const u8) ![]u8 {
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(gpa);
+    try out.appendSlice(gpa, "{\"name\":");
+    try conta.writeString(&out, gpa, std.mem.trim(u8, nome, " "));
+    if (descricao) |v| {
+        try out.appendSlice(gpa, ",\"description\":");
+        try conta.writeString(&out, gpa, std.mem.trim(u8, v, " "));
+    }
+    if (tags) |v| {
+        try out.appendSlice(gpa, ",\"tags\":");
+        try conta.writeString(&out, gpa, std.mem.trim(u8, v, " "));
+    }
+    try out.append(gpa, '}');
+    return out.toOwnedSlice(gpa);
+}
+
 // --- Registro de auditoria ----------------------------------------------------------------
 
 /// O que o alvo de uma ação é (para achar o nome dele).
@@ -637,6 +710,43 @@ pub const Convite = struct {
     temporario: bool = false,
 };
 
+// --- Expressões ----------------------------------------------------------------------------
+
+/// Um emoji ou figurinha, com quem subiu (o `user` que o Discord manda a quem
+/// pode gerenciar). Textos alocados com o c_allocator.
+pub const Expressao = struct {
+    id: Id,
+    nome: []const u8,
+    autor: Id = 0,
+    animado: bool = false,
+    /// Figurinha: formato (core/stickers.zig), descrição e tags.
+    formato: u8 = 0,
+    descricao: []const u8 = "",
+    tags: []const u8 = "",
+
+    pub fn deinit(e: Expressao, gpa: std.mem.Allocator) void {
+        gpa.free(e.nome);
+        if (e.descricao.len > 0) gpa.free(e.descricao);
+        if (e.tags.len > 0) gpa.free(e.tags);
+    }
+};
+
+pub fn freeExpressoes(gpa: std.mem.Allocator, list: []Expressao) void {
+    for (list) |e| e.deinit(gpa);
+    if (list.len > 0) gpa.free(list);
+}
+
+/// Editar ou apagar a expressão: com "Gerenciar expressões", qualquer uma; com
+/// só "Criar expressões", as que a gente subiu.
+pub fn podeMexerExpressao(eu: Eu, autor: Id, me: Id) bool {
+    if (eu.tem(bit.manage_expressions)) return true;
+    return autor != 0 and autor == me and eu.tem(bit.create_expressions);
+}
+
+pub fn podeCriarExpressao(eu: Eu) bool {
+    return eu.tem(bit.create_expressions) or eu.tem(bit.manage_expressions);
+}
+
 // --- Entre a interface e a rede ----------------------------------------------------------------
 
 /// Pedidos (interface -> rede). Textos e caminhos alocados com o c_allocator; a rede
@@ -646,6 +756,8 @@ pub const Cmd = union(enum) {
     canal: struct { req: u32, channel: Id },
     convites: struct { req: u32, guild: Id },
     auditoria: struct { req: u32, guild: Id, before: Id = 0, user: Id = 0, tipo: u16 = 0 },
+    /// GET dos emojis (ou figurinhas) com quem subiu cada um.
+    expressoes: struct { req: u32, guild: Id, figurinhas: bool },
     criar_canal: struct { req: u32, guild: Id, parent: Id = 0, tipo: TipoCanal, nome: []const u8 },
     editar_canal: struct { req: u32, channel: Id, e: CanalEdicao },
     apagar_canal: struct { req: u32, channel: Id },
@@ -656,6 +768,12 @@ pub const Cmd = union(enum) {
     apagar_cargo: struct { req: u32, guild: Id, role: Id },
     posicoes: struct { req: u32, guild: Id, lista: []const Pos },
     revogar_convite: struct { req: u32, code: InviteCode },
+    criar_emoji: struct { req: u32, guild: Id, nome: []const u8, arquivo: [:0]const u8 },
+    renomear_emoji: struct { req: u32, guild: Id, emoji: Id, nome: []const u8 },
+    apagar_emoji: struct { req: u32, guild: Id, emoji: Id },
+    criar_figurinha: struct { req: u32, guild: Id, nome: []const u8, descricao: []const u8, tags: []const u8, arquivo: [:0]const u8 },
+    editar_figurinha: struct { req: u32, guild: Id, sticker: Id, nome: []const u8, descricao: []const u8, tags: []const u8 },
+    apagar_figurinha: struct { req: u32, guild: Id, sticker: Id },
 
     pub fn reqDe(c: Cmd) u32 {
         return switch (c) {
@@ -671,6 +789,22 @@ pub fn freeCmd(gpa: std.mem.Allocator, cmd: Cmd) void {
         .criar_cargo => |x| x.e.deinit(gpa),
         .editar_cargo => |x| x.e.deinit(gpa),
         .posicoes => |x| gpa.free(x.lista),
+        .criar_emoji => |x| {
+            gpa.free(x.nome);
+            gpa.free(x.arquivo);
+        },
+        .renomear_emoji => |x| gpa.free(x.nome),
+        .criar_figurinha => |x| {
+            gpa.free(x.nome);
+            gpa.free(x.descricao);
+            gpa.free(x.tags);
+            gpa.free(x.arquivo);
+        },
+        .editar_figurinha => |x| {
+            gpa.free(x.nome);
+            gpa.free(x.descricao);
+            gpa.free(x.tags);
+        },
         else => {},
     }
 }
@@ -685,6 +819,7 @@ pub const Event = union(enum) {
     canal: struct { req: u32, channel: Id, ok: bool, info: CanalInfo = .{} },
     convites: struct { req: u32, guild: Id, ok: bool, list: []Convite = &.{} },
     auditoria: struct { req: u32, guild: Id, ok: bool, list: []Registro = &.{}, more: bool = false },
+    expressoes: struct { req: u32, guild: Id, figurinhas: bool, ok: bool, list: []Expressao = &.{} },
 };
 
 /// Libera as listas de uma resposta que ninguém quis.
@@ -692,6 +827,7 @@ pub fn freeEvent(gpa: std.mem.Allocator, e: Event) void {
     switch (e) {
         .convites => |x| if (x.list.len > 0) gpa.free(x.list),
         .auditoria => |x| freeRegistros(gpa, x.list),
+        .expressoes => |x| freeExpressoes(gpa, x.list),
         else => {},
     }
 }
@@ -726,9 +862,14 @@ pub fn pedido(gpa: std.mem.Allocator, cmd: Cmd) !?Pedido {
         .apagar_cargo => |x| .{ .metodo = "DELETE", .caminho = try P(gpa, "/guilds/{d}/roles/{d}", .{ x.guild, x.role }) },
         .posicoes => |x| .{ .metodo = "PATCH", .caminho = try P(gpa, "/guilds/{d}/roles", .{x.guild}), .corpo = try corpoPosicoes(gpa, x.lista) },
         .revogar_convite => |x| .{ .metodo = "DELETE", .caminho = try P(gpa, "/invites/{s}", .{x.code.slice()}) },
+        .renomear_emoji => |x| .{ .metodo = "PATCH", .caminho = try P(gpa, "/guilds/{d}/emojis/{d}", .{ x.guild, x.emoji }), .corpo = try corpoFigurinha(gpa, x.nome, null, null) },
+        .apagar_emoji => |x| .{ .metodo = "DELETE", .caminho = try P(gpa, "/guilds/{d}/emojis/{d}", .{ x.guild, x.emoji }) },
+        .editar_figurinha => |x| .{ .metodo = "PATCH", .caminho = try P(gpa, "/guilds/{d}/stickers/{d}", .{ x.guild, x.sticker }), .corpo = try corpoFigurinha(gpa, x.nome, x.descricao, x.tags) },
+        .apagar_figurinha => |x| .{ .metodo = "DELETE", .caminho = try P(gpa, "/guilds/{d}/stickers/{d}", .{ x.guild, x.sticker }) },
         .canal => null,
         .convites => null,
         .auditoria => null,
+        .expressoes, .criar_emoji, .criar_figurinha => null,
     };
 }
 
@@ -921,6 +1062,31 @@ test "servidor: corpos de cargo e de ordem" {
     try testing.expectEqual(@as(?u32, 0xff8800), corDeTexto("ff8800"));
     try testing.expectEqual(@as(?u32, 0xffaa00), corDeTexto("#fa0"));
     try testing.expect(corDeTexto("#12345") == null and corDeTexto("zzzzzz") == null);
+}
+
+test "servidor: emojis e figurinhas" {
+    const a = testing.allocator;
+    var b: [64]u8 = undefined;
+    try testing.expectEqualStrings("gato_feliz", nomeEmoji(&b, "gato feliz.png"));
+    try testing.expectEqualStrings("a__b", nomeEmoji(&b, "a-çb"));
+    try testing.expect(nomeEmojiValido("ok_1") and !nomeEmojiValido("a") and !nomeEmojiValido("tem espaço"));
+    try testing.expect(figurinhaValida("gato", "", "cat") and !figurinhaValida("g", "", "cat") and !figurinhaValida("gato", "x", "cat") and !figurinhaValida("gato", "", ""));
+    try testing.expectEqualStrings("image/png", tipoFigurinha("a.APNG").?);
+    try testing.expect(tipoFigurinha("a.webp") == null);
+    const e = try corpoEmoji(a, "gato", "data:image/png;base64,AA==");
+    defer a.free(e);
+    try testing.expectEqualStrings("{\"name\":\"gato\",\"image\":\"data:image/png;base64,AA==\"}", e);
+    const f = try corpoFigurinha(a, " gato ", "um gato", "cat");
+    defer a.free(f);
+    try testing.expectEqualStrings("{\"name\":\"gato\",\"description\":\"um gato\",\"tags\":\"cat\"}", f);
+    // Só quem pode gerenciar mexe nas dos outros.
+    const criar: Eu = .{ .perms = bit.create_expressions };
+    try testing.expect(podeMexerExpressao(criar, 7, 7) and !podeMexerExpressao(criar, 8, 7) and !podeMexerExpressao(criar, 0, 7));
+    try testing.expect(podeMexerExpressao(.{ .perms = bit.manage_expressions }, 8, 7));
+    try testing.expect(podeCriarExpressao(criar) and !podeCriarExpressao(.{ .perms = bit.send_messages }));
+    const p = (try pedido(a, .{ .apagar_emoji = .{ .req = 1, .guild = 5, .emoji = 7 } })).?;
+    defer p.deinit(a);
+    try testing.expectEqualStrings("DELETE /guilds/5/emojis/7", try std.fmt.bufPrint(&b, "{s} {s}", .{ p.metodo, p.caminho }));
 }
 
 test "servidor: pedidos de canal" {

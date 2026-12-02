@@ -44,6 +44,8 @@
 10 min limit
 12 hours
 15 min
+2 to 100 characters
+2 to 30 characters
 24 hours
 24-hour clock
 3 days
@@ -425,6 +427,7 @@ Compact mode
 Compact with seconds
 Competing
 Competing in 
+Confirm?
 Connect
 Connect through a proxy
 Connecting to Discord...
@@ -688,6 +691,7 @@ Demo mode
 demo video (no FFmpeg)
 Describes the file for people using screen readers.
 Description
+Description (optional)
 Desktop notifications
 Details
 Devanagari
@@ -808,6 +812,7 @@ Edit Reminder…
 Edit Role — {s}
 Edit Server
 Edit Server…
+Edit sticker
 Edit Thread
 Edit Thread…
 Edit your last message (empty box)
@@ -818,6 +823,7 @@ Embed Links
 EMOJI
 Emoji
 Emoji and text
+emoji_name
 empty = your username
 Empty response.
 en-US
@@ -1011,6 +1017,7 @@ Heartbeat latency
 Heartbeats
 Hearts
 Hebrew
+Helps people find the sticker
 here I look after larperCord's **themes** 🎨
 Here the proxy is used for everything, including signing in to Discord. You can change it later in Settings → Network.
 hi! I'm **{s}** 👋\ninto zig, ricing and coffee.
@@ -1452,6 +1459,7 @@ NEW MESSAGES
 New Post
 New post in {s}
 new role
+New sticker
 New Voice Channel
 new-channel
 Newest
@@ -1488,6 +1496,7 @@ no connection: you didn't leave the server
 No conversation open.
 No description.
 No ears
+No emoji yet.
 no FFmpeg, opened in the browser. To play here: Settings → Chat → Videos
 no file
 No files yet. "Save as file" makes the first one.
@@ -1527,6 +1536,7 @@ No running process matches that.
 No saved messages yet.
 No sound from the microphone.
 No stickers here.
+No stickers yet.
 no tab sets saved
 No timings (the request didn't finish or failed before connecting).
 No transparency: solid cards (lighter). The best look on Windows, which has no blur.
@@ -1757,6 +1767,8 @@ Plugins
 Plugins (Lua)
 Plugins can also propose a server, with larper.lsp. Guide: docs/lsp.md
 plurals: a language code the app knows
+PNG, APNG or GIF up to 512 KB, at 320×320. How many fit depends on the server's boost level.
+PNG, JPG, GIF or WEBP up to 256 KB (128×128 looks best). The name comes from the file and can have 2 to 32 letters, numbers and _.
 Pointy
 Poll
 Poll closed
@@ -1844,6 +1856,7 @@ Red margin
 Reduce motion
 Reduces steady noise: fans, hiss, air conditioning. Delays your mic by 20 ms.
 Refresh
+Related emoji or word
 releases push to talk
 Relevant
 Reload
@@ -2287,6 +2300,7 @@ The file didn't open: playing the classic one
 the file has no sound
 the file is damaged or incomplete
 the file is over 2 MB
+the file is over {d} KB
 The file is too large.
 The fine oscilloscope grid behind the text.
 the floating window isn't available in the browser
@@ -2308,6 +2322,8 @@ the microphone didn't open: nobody can hear you
 the microphone isn't sending any sound (see Settings → Voice)
 The microphone next to the options records with the microphone from the Voice page, with its noise suppression, and sends it as a regular .ogg file. {s} starts and sends too.
 The most recent ones, from every server.
+The name needs 2 to 30 characters, the word 1 to 200 and the description, if any, 2 to 100.
+the name needs 2 to 32 letters, numbers and _
 The new message sound is turned on and off in Notifications, apart from the call sounds.
 The open tab goes into the set. While it's in use, whatever you open or close is saved in it.
 The orbit diagram in the background.
@@ -2543,6 +2559,12 @@ Update available: {s}
 Update now
 Update to v{s}
 Updates
+Upload
+Upload Emoji
+Upload Sticker
+uploaded by {s}
+uploaded ✓
+Uploading…
 URL
 Use
 Use a proxy
@@ -2554,6 +2576,7 @@ Use External Apps
 Use External Emoji
 Use External Sounds
 Use External Stickers
+use PNG, APNG or GIF
 use PNG, JPG, GIF or WEBP
 Use roles to group your server members and assign permissions. You can only change roles below your highest one.
 Use Soundboard
@@ -2752,6 +2775,7 @@ Zoom
 {1s} {0d}, {2d}
 {d} d ago
 {d} days ago
+{d} emoji
 {d} found
 {d} h ago
 {d} hours ago
@@ -2780,6 +2804,7 @@ Zoom
 {d} requests · {d} to the API · {s} received · {d} ms waiting on the rate limit
 {d} results
 {d} seconds ago
+{d} stickers
 {d} tabs
 {d} threads
 {d} unread

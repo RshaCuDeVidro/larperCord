@@ -66,6 +66,18 @@ pub fn execute(g: anytype, cmd: servidor.Cmd) void {
         .canal => |x| emit(g, .{ .canal = .{ .req = x.req, .channel = x.channel, .ok = true, .info = infos.get(x.channel) orelse .{} } }),
         .convites => |x| convites(g, x.req, x.guild),
         .auditoria => |x| auditoria(g, x.req, x.guild, x.before, x.user, x.tipo),
+        // Quem subiu cada emoji: a demonstração não sabe (só quem gerencia mexe em todos).
+        .expressoes => |x| emit(g, .{ .expressoes = .{ .req = x.req, .guild = x.guild, .figurinhas = x.figurinhas, .ok = true } }),
+        .criar_emoji => |x| {
+            guarda("POST", "/emojis", x.nome);
+            anota(x.guild, 60, servidor.idDemo(x.req), x.nome);
+            emit(g, .{ .feito = .{ .req = x.req, .ok = true, .status = 201, .id = servidor.idDemo(x.req) } });
+        },
+        .criar_figurinha => |x| {
+            guarda("POST", "/stickers", x.nome);
+            anota(x.guild, 90, servidor.idDemo(x.req), x.nome);
+            emit(g, .{ .feito = .{ .req = x.req, .ok = true, .status = 201, .id = servidor.idDemo(x.req) } });
+        },
         else => {
             const p = (servidor.pedido(alloc, cmd) catch null) orelse return emit(g, .{ .feito = .{ .req = cmd.reqDe(), .ok = false } });
             defer p.deinit(alloc);
@@ -98,6 +110,10 @@ pub fn execute(g: anytype, cmd: servidor.Cmd) void {
                     revogados.append(alloc, x.code) catch {};
                     anota(0, 42, 0, x.code.slice());
                 },
+                .renomear_emoji => |x| anota(x.guild, 61, x.emoji, x.nome),
+                .apagar_emoji => |x| anota(x.guild, 62, x.emoji, ""),
+                .editar_figurinha => |x| anota(x.guild, 91, x.sticker, x.nome),
+                .apagar_figurinha => |x| anota(x.guild, 92, x.sticker, ""),
                 else => {},
             }
             emit(g, .{ .feito = .{ .req = cmd.reqDe(), .ok = true, .status = if (p.corpo != null) 200 else 204, .id = id } });

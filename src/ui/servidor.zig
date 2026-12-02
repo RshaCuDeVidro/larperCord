@@ -95,6 +95,7 @@ pub fn pode(store: *const Store, a: Aba) bool {
         .visao => e.tem(bit.manage_guild),
         .convites => e.tem(bit.manage_guild),
         .cargos => e.tem(bit.manage_roles),
+        .emojis, .figurinhas => sv.podeCriarExpressao(e),
         .auditoria => e.tem(bit.view_audit_log),
         .banimentos => e.tem(bit.ban_members),
         else => false,
@@ -104,6 +105,8 @@ pub fn pode(store: *const Store, a: Aba) bool {
 const abas_servidor = [_]Aba{
     .visao,
     .cargos,
+    .emojis,
+    .figurinhas,
     .convites,
     .auditoria,
     .banimentos,
@@ -181,6 +184,8 @@ fn abriuAba(ctx: *d.Ctx) void {
     switch (aba) {
         .convites => listas.carregarConvites(ctx),
         .auditoria => listas.carregarAuditoria(ctx, false),
+        .emojis => listas.carregarExpressoes(ctx, false),
+        .figurinhas => listas.carregarExpressoes(ctx, true),
         else => {},
     }
 }
@@ -285,7 +290,7 @@ pub fn delivered(st: *State, store: *Store, e: sv.Event, now_ms: i64) ?Id {
 
 /// O seletor de arquivos devolveu `path`: é para cá? (emoji, figurinha, ícone do servidor novo)
 pub fn takePicked(st: *State, now_ms: i64, path: [:0]const u8) bool {
-    _ = .{ st, now_ms, path };
+    if (listas.takePicked(st, now_ms, path)) return true;
     return false;
 }
 
@@ -592,8 +597,8 @@ pub fn draw(ctx: *d.Ctx) void {
         .canal_visao => canalPagina(ctx, dl, content, area),
         .convites => rolante(ctx, dl, content, area, listas.convites),
         .auditoria => rolante(ctx, dl, content, area, listas.auditoria),
-        .emojis => {},
-        .figurinhas => {},
+        .emojis => rolante(ctx, dl, content, area, listas.emojis),
+        .figurinhas => rolante(ctx, dl, content, area, listas.figurinhas),
         .banimentos, .canal_apagar => {},
     }
 
