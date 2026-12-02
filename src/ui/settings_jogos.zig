@@ -1,7 +1,8 @@
-//! Configurações → Privacidade → "Mostrar o jogo aberto": a opção e a lista de
-//! jogos (core/jogos.zig), com os dois jeitos de acrescentar um: escolher entre
-//! os processos abertos agora (platform/processos.zig) ou o arquivo do
-//! executável. Quem olha os processos de tempos em tempos é app_presenca.zig.
+//! Configurações → Privacidade → "Mostrar o jogo aberto": a opção, "Detectar jogos
+//! sozinho" (a lista do Discord, core/detectaveis.zig, com o estado dela) e a lista
+//! de jogos da pessoa (core/jogos.zig), com os dois jeitos de acrescentar um:
+//! escolher entre os processos abertos agora (platform/processos.zig) ou o arquivo
+//! do executável. Quem olha os processos de tempos em tempos é app_presenca.zig.
 const std = @import("std");
 const c = @import("c");
 const d = @import("draw.zig");
@@ -12,6 +13,7 @@ const dropdown = @import("dropdown.zig");
 const jogos = @import("../core/jogos.zig");
 const processos = @import("../platform/processos.zig");
 const sys = @import("../platform/sys.zig");
+const detect = @import("../net/detectaveis_net.zig");
 
 const gpa = std.heap.c_allocator;
 const picker_key: usize = 0x9600;
@@ -40,8 +42,15 @@ pub fn section(p: anytype) void {
         release();
         return;
     }
+    p.toggle(i18n.tr("Detectar jogos sozinho", "Detect games automatically"), i18n.tr(
+        "Como no Discord do computador: os jogos que o Discord conhece aparecem com o nome e a imagem deles, sem você pôr na lista. A lista do Discord (alguns MB) é baixada só com isto ligado, no máximo uma vez por dia, e a comparação com o que está aberto é feita aqui.",
+        "Like the Discord desktop app: games Discord knows show up with their name and picture, without adding them here. Discord's list (a few MB) is only downloaded while this is on, at most once a day, and it's compared with what you have open on this computer.",
+    ), &s.detect_games);
+    if (s.detect_games) detectStatus(p);
     p.heading(i18n.tr("Jogos", "Games"));
-    p.note(i18n.tr("Só os jogos desta lista aparecem; o resto do que está aberto não sai do computador. Com vários abertos, vale o primeiro da lista.", "Only games on this list show up; nothing else you have open leaves your computer. With several running, the first on the list wins."));
+    if (s.detect_games) {
+        p.note(i18n.tr("Esta lista vence a do Discord: um jogo daqui aparece com o nome que você deu, e um desligado aqui não aparece. O resto do que está aberto não sai do computador.", "This list wins over Discord's: a game here shows up with the name you gave it, and one switched off here doesn't show up. Nothing else you have open leaves your computer."));
+    } else p.note(i18n.tr("Só os jogos desta lista aparecem; o resto do que está aberto não sai do computador. Com vários abertos, vale o primeiro da lista.", "Only games on this list show up; nothing else you have open leaves your computer. With several running, the first on the list wins."));
     const list = &ctx.st.jogos;
     var remove: ?usize = null;
     for (list.slice(), 0..) |*e, i| row(p, e, i, &remove);
@@ -59,6 +68,22 @@ pub fn section(p: anytype) void {
     // Um respiro antes da próxima opção da página.
     p.y += 10;
     picker(p, anchor);
+}
+
+/// Como está a lista do Discord: lendo, baixando, quantos jogos, ou que não veio.
+fn detectStatus(p: anytype) void {
+    const st = detect.status();
+    var b: [200]u8 = undefined;
+    const t = switch (st.phase) {
+        .off, .loading => i18n.tr("Lendo a lista de jogos do Discord…", "Reading Discord's game list…"),
+        .downloading => i18n.tr("Baixando a lista de jogos do Discord…", "Downloading Discord's game list…"),
+        .ready => if (st.refreshing)
+            i18n.fmt(&b, "Jogos na lista do Discord: {d} (procurando uma mais nova…)", "Games on Discord's list: {d} (checking for a newer one…)", .{st.games})
+        else
+            i18n.fmt(&b, "Jogos na lista do Discord: {d}", "Games on Discord's list: {d}", .{st.games}),
+        .failed => i18n.tr("Não deu para baixar a lista de jogos do Discord; tenta de novo daqui a uma hora. A sua lista, aqui embaixo, continua valendo.", "Couldn't download Discord's game list; trying again in an hour. Your list below still works."),
+    };
+    p.note(t);
 }
 
 /// Uma linha da lista: o nome (dá para mudar), ligado ou não, tirar, e embaixo o

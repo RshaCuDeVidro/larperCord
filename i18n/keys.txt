@@ -168,6 +168,7 @@ Advanced
 Advanced Permissions
 after
 after a date
+After a while without using your computer, your status shows as Idle (except in Do Not Disturb and Invisible) and notifications go to your phone, like the Discord desktop app; it comes back as soon as you use it. While the window is hidden in the tray, they always go to your phone.
 Age-Restricted Channel
 Alert words
 Alerts & Filters
@@ -522,6 +523,7 @@ couldn't decline the request
 couldn't decompress the gateway (zlib {d})
 couldn't delete
 couldn't delete the thread
+Couldn't download Discord's game list; trying again in an hour. Your list below still works.
 Couldn't download FFmpeg. Check your connection and try again.
 couldn't download the audio
 couldn't download the video
@@ -737,6 +739,8 @@ Description
 Description (optional)
 Desktop notifications
 Details
+Detect games automatically
+Detect the local Spotify
 Devanagari
 Developer Mode
 Developer tools: click an element to see which theme line it comes from, what went to and came from the network and the gateway (without your token), the log and the cost of each frame. Stays in memory only.
@@ -818,6 +822,7 @@ Download and install
 Download FFmpeg
 Download now
 Downloading
+Downloading Discord's game list…
 Downloading FFmpeg: {d}%
 Downloading {s}… {d}%
 Downloads from their site, which sees your IP (the official app does too). Off: still preview via Discord.
@@ -1031,6 +1036,8 @@ Fullscreen (F)
 Fullscreen video volume
 Games
 Games and apps with Rich Presence show what you're doing, like the Discord desktop app. Off: nothing listens.
+Games on Discord's list: {d}
+Games on Discord's list: {d} (checking for a newer one…)
 Garden
 Gateway
 General
@@ -1046,6 +1053,7 @@ Give it a name and an icon. You can always change them later.
 Glass cards over the wallpaper, with a sheen. On Linux your compositor blurs what's behind.
 Glasses
 Glyphs (FreeType)
+Go idle automatically
 Go to a channel, server, DM, theme, action or option…
 Go to server
 Go to tab N
@@ -1329,6 +1337,7 @@ light
 Light mode
 Light/dark: follow system
 lightweight client · zig
+Like the Discord desktop app: games Discord knows show up with their name and picture, without adding them here. Discord's list (a few MB) is only downloaded while this is on, at most once a day, and it's compared with what you have open on this computer.
 Lime
 limit of {d} reminders
 limit of {d} saved messages
@@ -1910,6 +1919,7 @@ Read Message History
 Read the rules
 Read up to
 Reading
+Reading Discord's game list…
 Reads messages
 Reads messages, sends when you ask, shows notices and proposes programs
 Reads your messages and opens addresses when you click. Only turn it on if you trust who made it.
@@ -2501,6 +2511,7 @@ This is the start of the thread {s}
 This item can only be answered in the official Discord app.
 This key only works while the larperCord window is focused. To use it while another window is focused, pick another one, like a letter, F13 to F24 or a side mouse button.
 this list
+This list wins over Discord's: a game here shows up with the name you gave it, and one switched off here doesn't show up. Nothing else you have open leaves your computer.
 This role is at or above your highest role: you can only look.
 This search got too long.
 This server didn't show onboarding questions to this account.
@@ -2788,6 +2799,7 @@ What the server is about
 What you pick changes the channels and roles you get here.
 What's new
 What's on your mind?
+What's playing in Spotify on this computer shows as "Listening to Spotify", with the track and the artist, next to a game or Rich Presence (on Linux through MPRIS, on Windows from the Spotify window). Off: nothing is detected.
 When a friend starts an activity, it'll show up here.
 When a game from the list is running, your status shows "Playing …" with the time played, like the Discord desktop app. Works for games without Rich Presence. Off: nothing looks at your processes.
 When a new version is found, it downloads and installs in the background; it opens the next time the app starts. Only versions with the right signature go in.

@@ -226,10 +226,24 @@ pub const Settings = struct {
     /// conferida de tempos em tempos (app_presenca.zig). Desligado, nada olha os
     /// processos. Começa desligado: mostra o que a pessoa tem aberto.
     show_game: bool = false,
+    /// Com `show_game`: os jogos da lista do Discord (core/detectaveis.zig) também
+    /// aparecem, sem estar na lista da pessoa. A lista (uns MB) só é baixada com isto
+    /// ligado, no máximo uma vez por dia (net/detectaveis_net.zig).
+    detect_games: bool = false,
+    /// Spotify local: o que está tocando nele vira a atividade (Listening to
+    /// …), sem aplicação nenhuma (net/spotify_presenca.zig). Desligado, nada
+    /// é detectado.
+    spotify_presence: bool = false,
 
     /// Nosso status: 0 online, 1 ausente, 2 não perturbe, 3 invisível.
     /// Reaplicado ao conectar.
     my_status: u8 = 0,
+    /// "Ausente" sozinho (app_ausente.zig): depois de `idle_minutes` sem mexer, o
+    /// status que vai para o Discord vira ausente (não com "não perturbe" nem
+    /// "invisível") e o celular passa a receber as notificações. Desligado, nunca
+    /// (a bandeja continua mandando as notificações para o celular).
+    auto_idle: bool = true,
+    idle_minutes: u8 = 10,
 
     // Notificações (DMs e menções)
     desktop_notifs: bool = true,

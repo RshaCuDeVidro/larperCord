@@ -442,6 +442,10 @@ pub const Command = union(enum) {
     /// mudar; `auto`: o prazo passou e ele volta sozinho a online (sem aviso
     /// se outro aparelho gravou antes).
     set_status: struct { status: types.Status, expires_ms: i64 = 0, auto: bool = false },
+    /// Sem mexer no computador ou com a janela na bandeja (app_ausente.zig): o op 3
+    /// vai com "ausente" no lugar do "online" e com `afk`/`since`. O status
+    /// escolhido não muda.
+    set_away: @import("ausente.zig").Away,
     /// Guarda a nota sobre alguém (PUT /users/@me/notes/{id}).
     set_note: struct { user: Id, text: []const u8 },
     /// Ícone de uma aplicação (GET /applications/{id}/rpc).
@@ -453,6 +457,10 @@ pub const Command = union(enum) {
     /// atividade do Rich Presence. Alocado com o c_allocator, passa para quem
     /// recebe; null limpa.
     set_game: ?*@import("../net/rpc_proto.zig").Game,
+    /// O que toca no Spotify do computador (net/spotify_presenca.zig): "Ouvindo", ao
+    /// lado das outras atividades. Alocada com o c_allocator, passa para quem
+    /// recebe; null limpa.
+    set_music: ?*@import("../net/rpc_proto.zig").Activity,
     /// Move alguém para outro canal de voz (null = desconecta da call).
     move_member: struct { guild: Id, user: Id, channel: ?Id },
     /// Expulsar, banir, castigar, silenciar… (chega como `moderated`).

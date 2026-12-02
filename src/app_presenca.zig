@@ -4,8 +4,10 @@
 //!
 //! E o "Jogando …" pelo processo aberto (a outra opção, `show_game`): de 15 em 15 s
 //! olha os processos (platform/processos.zig) atrás dos jogos da lista
-//! (core/jogos.zig) e manda o jogo aberto, no mesmo ritmo do Rich Presence e ao
-//! lado da atividade dele no op 3. Desligada, não há timer nem varredura.
+//! (core/jogos.zig) e, com "Detectar jogos sozinho" (`detect_games`), dos da lista
+//! do Discord (core/detectaveis.zig, que net/detectaveis_net.zig traz), e manda o
+//! jogo aberto, no mesmo ritmo do Rich Presence e ao lado da atividade dele no op 3.
+//! A lista da pessoa vence a do Discord. Desligada, não há timer nem varredura.
 const std = @import("std");
 const c = @import("c");
 const App = @import("app.zig").App;
@@ -15,6 +17,8 @@ const rpc = @import("net/rpc_ipc.zig");
 const proto = @import("net/rpc_proto.zig");
 const jogos = @import("core/jogos.zig");
 const processos = @import("platform/processos.zig");
+const detect = @import("net/detectaveis_net.zig");
+const spotify = @import("net/spotify_presenca.zig");
 const nowMs = @import("net/fake_gateway.zig").nowMs;
 
 /// O último comando mandado tinha atividade (ao desligar, manda limpar).
@@ -29,13 +33,14 @@ pub fn frame(app: *App) void {
     if (!want) {
         failed = false;
         if (rpc.running()) stop(app);
-        return;
+    } else if (!rpc.running() and !failed) {
+        if (!start(app)) {
+            failed = true;
+            app.st.showToast(nowMs(), true, "Rich Presence: não deu para abrir o discord-ipc (o Discord oficial está usando todos?)", "Rich Presence: couldn't open discord-ipc (is the official Discord using all of them?)", .{});
+        }
     }
-    if (rpc.running() or failed) return;
-    if (!start(app)) {
-        failed = true;
-        app.st.showToast(nowMs(), true, "Rich Presence: não deu para abrir o discord-ipc (o Discord oficial está usando todos?)", "Rich Presence: couldn't open discord-ipc (is the official Discord using all of them?)", .{});
-    }
+    // O Spotify é independente do discord-ipc: liga e desliga a detecção dele.
+    spotify.frame(app);
 }
 
 fn start(app: *App) bool {
@@ -59,7 +64,9 @@ fn stop(app: *App) void {
 pub fn shutdown() void {
     rpc.stop();
     stopTimers();
+    detect.stop();
     procs.deinit(std.heap.c_allocator);
+    spotify.shutdown();
 }
 
 /// Thread do servidor: acorda a interface, que passa a atividade adiante.
@@ -68,8 +75,10 @@ fn wake(ctx: *anyopaque) void {
     if (!app.gw_signaled.swap(true, .acq_rel)) platform.Window.wake(app.win.wake_type, .gateway);
 }
 
-/// Junto com os eventos da rede: a atividade nova, se houver.
+/// Junto com os eventos da rede: a atividade nova, se houver (a do Rich Presence e
+/// a faixa do Spotify, que acordam a interface do mesmo jeito).
 pub fn pump(app: *App) void {
+    spotify.pump(app);
     const u = rpc.take() orelse return;
     send(app, u.app, u.activity);
 }
@@ -114,6 +123,10 @@ var pace: jogos.Pace = .{ .throttle = .{ .interval_ms = 15_000 } };
 var game_showing = false;
 /// Quem os timers acordam.
 var timer_app: ?*App = null;
+/// "Detectar jogos sozinho" na última varredura (mudou: olha de novo).
+var seen_detect = false;
+/// Para a thread da lista do Discord acordar a interface.
+var wake_type: u32 = 0;
 
 /// O timer está de pé (a opção ligada, com a conta aberta).
 pub fn gameActive() bool {
@@ -127,12 +140,32 @@ fn gameFrame(app: *App) void {
         return;
     }
     if (scan_timer == 0) return startGame(app);
-    // Mexeu na lista: olha de novo daqui a pouco (digitar o nome não vira uma
-    // varredura por tecla).
-    if (app.st.jogos.gen != seen_gen and !rescan) {
+    syncDetect(app);
+    // Mexeu na lista (ou ligou e desligou a do Discord): olha de novo daqui a pouco
+    // (digitar o nome não vira uma varredura por tecla).
+    if ((app.st.jogos.gen != seen_gen or app.st.settings.detect_games != seen_detect) and !rescan) {
         rescan = true;
         kick(settle_ms);
     }
+}
+
+/// A lista do Discord existe só com as duas opções ligadas: carrega, pergunta ao
+/// Discord uma vez por dia no máximo, e some da memória ao desligar.
+fn syncDetect(app: *App) void {
+    if (!app.st.settings.detect_games) return detect.stop();
+    // O que a thread trouxe entra antes de decidir se precisa de outra (lista nova:
+    // olha de novo daqui a pouco).
+    if (detect.pump(nowMs()) and !rescan) {
+        rescan = true;
+        kick(settle_ms);
+    }
+    wake_type = app.win.wake_type;
+    detect.ensure(nowMs(), app.net == .real, wakeDetect);
+}
+
+/// A thread da lista do Discord terminou (lista nova, "não mudou" ou falha).
+fn wakeDetect() void {
+    platform.Window.wake(wake_type, .jogo);
 }
 
 fn startGame(app: *App) void {
@@ -144,6 +177,7 @@ fn startGame(app: *App) void {
     pace = .{ .throttle = .{ .interval_ms = rpc.throttle_ms } };
     tracker.reset();
     timer_app = app;
+    syncDetect(app);
     scan_timer = c.SDL_AddTimer(scan_ms, scanTick, app);
     // Ligou: olha agora, sem esperar os primeiros 15 s.
     scanNow(app);
@@ -159,6 +193,7 @@ fn stopTimers() void {
 
 fn stopGame(app: *App) void {
     stopTimers();
+    detect.stop();
     tracker.reset();
     pace.reset();
     // Desligar limpa na hora (como o Rich Presence ao desligar), sem esperar a vez.
@@ -190,29 +225,49 @@ fn kick(ms: i64) void {
 }
 
 /// O laço principal acordou pelo `.jogo` (sem pedir quadro: se o jogo mudar, a
-/// nossa linha nova chega pelo gateway e desenha).
-pub fn gameWake(app: *App) void {
-    if (scan_timer == 0) return;
+/// nossa linha nova chega pelo gateway e desenha). true = o estado da lista do
+/// Discord mudou com as Configurações abertas (a linha dela embaixo da opção).
+pub fn gameWake(app: *App) bool {
+    if (scan_timer == 0) return false;
+    const before = detect.status();
+    // A lista do Discord chegou (do disco ou da rede): olha com ela agora.
+    syncDetect(app);
     if (scan_due.swap(false, .acq_rel) or rescan) scanNow(app);
     flush(app);
+    return app.st.settings.open and !std.meta.eql(before, detect.status());
 }
 
 fn scanNow(app: *App) void {
     rescan = false;
     const list = &app.st.jogos;
     seen_gen = list.gen;
+    seen_detect = app.st.settings.detect_games;
+    const cat = if (seen_detect) detect.catalog() else null;
     const t0 = c.SDL_GetTicksNS();
-    processos.scan(&procs, std.heap.c_allocator, .{ .games = list.constSlice() });
+    const want: processos.Want = if (cat) |k| .{ .detect = .{ .games = list.constSlice(), .cat = k } } else .{ .games = list.constSlice() };
+    processos.scan(&procs, std.heap.c_allocator, want);
     last_scan_us = (c.SDL_GetTicksNS() - t0) / 1000;
     scans +%= 1;
-    const i = jogos.firstRunning(list.constSlice(), procs.items(), jogos.native);
+    var nb: [jogos.name_max]u8 = undefined;
+    const found = choose(list.constSlice(), cat, &nb);
     const before = if (tracker.now) |p| p.id else 0;
-    const playing = tracker.update(if (i) |k| &list.items[k] else null, nowMs());
+    const playing = tracker.see(found, nowMs());
     const after = if (playing) |p| p.id else 0;
     if (before != after) {
         if (playing) |p| std.log.info("jogo aberto: {s} (varredura em {d} µs)", .{ p.name.slice(), last_scan_us }) else std.log.info("jogo fechado (varredura em {d} µs)", .{last_scan_us});
     }
     pace.set(playing);
+}
+
+/// O jogo aberto: o primeiro ligado da lista da pessoa; sem nenhum, um da lista do
+/// Discord (o de antes, se ele continua aberto), com a aplicação dele.
+fn choose(list: []const jogos.Entry, cat: ?*const @import("core/detectaveis.zig").Catalog, nb: *[jogos.name_max]u8) ?jogos.Found {
+    if (jogos.firstRunning(list, procs.items(), jogos.native)) |i| return .{ .id = list[i].id, .name = jogos.shownName(&list[i], nb) };
+    const k = cat orelse return null;
+    const prev = if (tracker.now) |p| p.app else 0;
+    const a = @import("core/detectaveis.zig").pick(k, procs.items(), list, prev, jogos.native) orelse return null;
+    const id = k.apps[a].id;
+    return .{ .id = jogos.found_bit | id, .name = k.appName(a), .app = id };
 }
 
 /// Manda o que mudou, se o ritmo deixa; senão, volta na hora em que deixar.
@@ -226,7 +281,7 @@ fn sendGame(app: *App, game: ?*const jogos.Playing) void {
     var copy: ?*proto.Game = null;
     if (game) |g| {
         copy = std.heap.c_allocator.create(proto.Game) catch return;
-        copy.?.* = .{ .start_ms = g.start_ms };
+        copy.?.* = .{ .start_ms = g.start_ms, .app = g.app };
         copy.?.name.set(g.name.slice(), proto.max_text);
     }
     const command: ev.Command = .{ .set_game = copy };

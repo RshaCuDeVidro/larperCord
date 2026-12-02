@@ -91,6 +91,9 @@ pub const Proc = struct {
     name: []const u8,
     /// O caminho inteiro ("" = não deu para ler).
     path: []const u8 = "",
+    /// A linha de comando, com espaços entre os argumentos: só quando a lista do
+    /// Discord precisa dela para saber o jogo (core/detectaveis.zig); "" = não leu.
+    args: []const u8 = "",
 };
 
 // --- Achar o jogo -----------------------------------------------------------------
@@ -403,15 +406,30 @@ pub const Lista = struct {
 
 // --- Quando começa, muda e acaba ----------------------------------------------------
 
-/// O que está sendo mostrado: o jogo da lista, o nome e desde quando (ms Unix).
+/// O que está sendo mostrado: o jogo, o nome e desde quando (ms Unix).
 pub const Playing = struct {
-    id: u32,
+    /// Quem é: um jogo da lista da pessoa (`Entry.id`) ou um da lista do Discord
+    /// (`found_bit` com o id da aplicação).
+    id: u64,
+    /// A aplicação do Discord (0 = nenhuma): vai como `application_id`.
+    app: u64 = 0,
     name: Buf(name_max) = .{},
     start_ms: i64,
 
     pub fn eql(a: *const Playing, b: *const Playing) bool {
-        return a.id == b.id and a.start_ms == b.start_ms and std.mem.eql(u8, a.name.slice(), b.name.slice());
+        return a.id == b.id and a.app == b.app and a.start_ms == b.start_ms and std.mem.eql(u8, a.name.slice(), b.name.slice());
     }
+};
+
+/// Um jogo da lista do Discord: o id da aplicação com este bit, para não cruzar
+/// com o número de uma entrada da lista da pessoa.
+pub const found_bit: u64 = 1 << 63;
+
+/// O jogo achado numa varredura.
+pub const Found = struct {
+    id: u64,
+    name: []const u8,
+    app: u64 = 0,
 };
 
 /// Acompanha o jogo aberto entre uma varredura e outra: o mesmo jogo continua
@@ -420,20 +438,26 @@ pub const Playing = struct {
 pub const Tracker = struct {
     now: ?Playing = null,
 
-    /// `e`: o jogo aberto agora (null = nenhum); `now_ms`: hora Unix.
+    /// `e`: o jogo da lista aberto agora (null = nenhum); `now_ms`: hora Unix.
     pub fn update(t: *Tracker, e: ?*const Entry, now_ms: i64) ?*const Playing {
-        const entry = e orelse {
+        const entry = e orelse return t.see(null, now_ms);
+        var nb: [name_max]u8 = undefined;
+        return t.see(.{ .id = entry.id, .name = shownName(entry, &nb) }, now_ms);
+    }
+
+    /// O mesmo, para qualquer jogo achado (da lista da pessoa ou da do Discord).
+    pub fn see(t: *Tracker, f: ?Found, now_ms: i64) ?*const Playing {
+        const found = f orelse {
             t.now = null;
             return null;
         };
-        var nb: [name_max]u8 = undefined;
-        const name = shownName(entry, &nb);
-        if (t.now) |*p| if (p.id == entry.id) {
-            p.name.set(name);
+        if (t.now) |*p| if (p.id == found.id) {
+            p.name.set(found.name);
+            p.app = found.app;
             return p;
         };
-        t.now = .{ .id = entry.id, .start_ms = now_ms };
-        t.now.?.name.set(name);
+        t.now = .{ .id = found.id, .app = found.app, .start_ms = now_ms };
+        t.now.?.name.set(found.name);
         return &t.now.?;
     }
 
@@ -652,6 +676,31 @@ test "tempo de jogo: o mesmo jogo continua, outro recomeça, nenhum limpa" {
     // Fechou: limpa, e abrir de novo começa outra vez.
     try testing.expect(t.update(null, 60_000) == null);
     try testing.expectEqual(@as(i64, 70_000), t.update(&l.items[1], 70_000).?.start_ms);
+}
+
+test "jogo da lista do Discord: conta o tempo pelo id da aplicação, sem cruzar com a lista" {
+    var l: Lista = .{};
+    _ = l.add("alpha", "", .linux);
+    var t: Tracker = .{};
+    const cs: Found = .{ .id = found_bit | 1158877933042143272, .name = "Counter-Strike 2", .app = 1158877933042143272 };
+    const a = t.see(cs, 1000).?;
+    try testing.expectEqual(@as(u64, 1158877933042143272), a.app);
+    try testing.expectEqualStrings("Counter-Strike 2", a.name.slice());
+    try testing.expectEqual(@as(i64, 1000), t.see(cs, 16_000).?.start_ms);
+    // A lista da pessoa achou outro jogo: recomeça, sem aplicação.
+    const mine = t.update(&l.items[0], 20_000).?;
+    try testing.expectEqual(@as(i64, 20_000), mine.start_ms);
+    try testing.expectEqual(@as(u64, 0), mine.app);
+    // A entrada 1 da lista nunca é a aplicação 1.
+    try testing.expectEqual(@as(i64, 30_000), t.see(.{ .id = found_bit | l.items[0].id, .name = "X", .app = l.items[0].id }, 30_000).?.start_ms);
+    // O ritmo vê a troca de aplicação como mudança.
+    var p: Pace = .{ .throttle = .{ .interval_ms = 15_000 } };
+    var x = t.see(cs, 40_000).?.*;
+    p.set(&x);
+    _ = p.take(0).?;
+    x.app = 0;
+    p.set(&x);
+    try testing.expect(p.throttle.dirty);
 }
 
 test "ritmo: o primeiro vai na hora, o resto espera a vez, repetir não gasta" {

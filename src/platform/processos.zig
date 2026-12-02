@@ -7,11 +7,15 @@
 //!  - Windows: a lista do Toolhelp32 (o nome vem nela), só da nossa sessão (o
 //!    jogo de outro usuário do computador não é nosso). O caminho inteiro custa
 //!    abrir o processo: só para quem a varredura pede.
+//! Com a lista de jogos do Discord (core/detectaveis.zig), entra também quem tem o
+//! nome de um executável dela, com o caminho; a linha de comando só é lida quando
+//! a lista precisa dela para saber o jogo (o Java de um jogo).
 //! Sem SDL: os testes rodam a varredura de verdade (ela acha o próprio teste). O QA
 //! troca a lista por uma de mentira (`fake`).
 const std = @import("std");
 const builtin = @import("builtin");
 const jogos = @import("../core/jogos.zig");
+const Catalog = @import("../core/detectaveis.zig").Catalog;
 const Proc = jogos.Proc;
 
 const windows = builtin.os.tag == .windows;
@@ -25,7 +29,7 @@ pub const List = struct {
     raw: std.ArrayList(Raw) = .empty,
     text: std.ArrayList(u8) = .empty,
 
-    const Raw = struct { pid: u32, name: [2]u32, path: [2]u32 };
+    const Raw = struct { pid: u32, name: [2]u32, path: [2]u32, args: [2]u32 };
 
     pub fn items(l: *const List) []const Proc {
         return l.procs.items;
@@ -50,10 +54,11 @@ pub const List = struct {
         return .{ off, @intCast(s.len) };
     }
 
-    fn add(l: *List, gpa: std.mem.Allocator, pid: u32, name: []const u8, path: []const u8) void {
+    fn add(l: *List, gpa: std.mem.Allocator, pid: u32, name: []const u8, path: []const u8, args: []const u8) void {
         const n = l.put(gpa, name) catch return;
         const p = l.put(gpa, path) catch return;
-        l.raw.append(gpa, .{ .pid = pid, .name = n, .path = p }) catch return;
+        const a = l.put(gpa, args) catch return;
+        l.raw.append(gpa, .{ .pid = pid, .name = n, .path = p, .args = a }) catch return;
     }
 
     /// Os textos só param de mudar de lugar no fim: os `Proc` apontam para eles agora.
@@ -64,16 +69,51 @@ pub const List = struct {
             .pid = r.pid,
             .name = t[r.name[0]..][0..r.name[1]],
             .path = t[r.path[0]..][0..r.path[1]],
+            .args = t[r.args[0]..][0..r.args[1]],
         });
     }
 };
 
 /// O que a varredura precisa: tudo, com o caminho (a lista para escolher um
-/// processo aberto), ou só os candidatos aos jogos ligados (a de 15 em 15 s).
+/// processo aberto), ou só os candidatos aos jogos ligados (a de 15 em 15 s), e
+/// também aos da lista do Discord quando ela está ligada.
 pub const Want = union(enum) {
     all,
     games: []const jogos.Entry,
+    detect: struct { games: []const jogos.Entry, cat: *const Catalog },
+
+    fn entries(w: Want) []const jogos.Entry {
+        return switch (w) {
+            .all => &.{},
+            .games => |g| g,
+            .detect => |d| d.games,
+        };
+    }
+
+    /// Um executável da lista do Discord tem este nome?
+    fn listed(w: Want, name: []const u8) bool {
+        return w == .detect and w.detect.cat.hasBase(name);
+    }
+
+    /// Fica na lista desta varredura?
+    fn keeps(w: Want, name: []const u8, os: jogos.Os) bool {
+        return w == .all or jogos.wanted(w.entries(), name, os) or w.listed(name);
+    }
+
+    /// Precisa do caminho inteiro (a opção "só este arquivo", ou achar o jogo do Discord pela pasta)?
+    fn wantsPath(w: Want, name: []const u8, os: jogos.Os) bool {
+        return w == .all or jogos.wantsPath(w.entries(), name, os) or w.listed(name);
+    }
+
+    /// E da linha de comando?
+    fn wantsArgs(w: Want, name: []const u8) bool {
+        return w == .detect and w.detect.cat.needsArgs(name);
+    }
 };
+
+/// A linha de comando lida (uma de cada vez, na thread da interface): a de um Java
+/// passa fácil de 1 KB com o classpath, e o nome do jogo vem depois dele.
+var args_buf: [64 * 1024]u8 = undefined;
 
 /// QA: no lugar dos processos de verdade (os do computador variam de uma máquina para
 /// a outra e não são da conta de ninguém).
@@ -82,7 +122,7 @@ pub var fake: ?[]const Proc = null;
 pub fn scan(l: *List, gpa: std.mem.Allocator, want: Want) void {
     l.clear();
     if (fake) |list| {
-        for (list) |p| if (want == .all or jogos.wanted(want.games, p.name, jogos.native)) l.add(gpa, p.pid, p.name, p.path);
+        for (list) |p| if (want.keeps(p.name, jogos.native)) l.add(gpa, p.pid, p.name, p.path, if (want.wantsArgs(p.name)) p.args else "");
     } else if (comptime windows) {
         scanWindows(l, gpa, want);
     } else if (comptime supported) {
@@ -145,9 +185,24 @@ fn scanLinux(l: *List, gpa: std.mem.Allocator, want: Want) void {
                 name = jogos.baseName(argv0);
             }
         }
-        if (want == .games and !jogos.wanted(want.games, name, .linux)) continue;
-        l.add(gpa, pid, name, path);
+        if (!want.keeps(name, .linux)) continue;
+        var args: []const u8 = "";
+        if (want.wantsArgs(name)) {
+            const cp = std.fmt.bufPrintSentinel(&pb, "/proc/{s}/cmdline", .{dname}, 0) catch continue;
+            args = spaced(readSmall(cp.ptr, &args_buf));
+        }
+        l.add(gpa, pid, name, path, args);
     }
+}
+
+/// Os argumentos separados por zero (o /proc/<pid>/cmdline) com espaço no lugar.
+fn spaced(raw: []const u8) []const u8 {
+    const buf: []u8 = @constCast(raw);
+    const end = std.mem.trimEnd(u8, raw, "\x00").len;
+    for (buf[0..end]) |*ch| {
+        if (ch.* == 0) ch.* = ' ';
+    }
+    return raw[0..end];
 }
 
 // --- Windows -------------------------------------------------------------------
@@ -184,11 +239,34 @@ const k32 = struct {
     extern "kernel32" fn CloseHandle(h: HANDLE) callconv(.winapi) BOOL;
 };
 
+/// O começo da resposta do NtQueryInformationProcess(ProcessCommandLineInformation):
+/// um UNICODE_STRING apontando para o texto, que vem logo depois, no mesmo buffer.
+const UnicodeString = extern struct { len: u16, max: u16, buf: ?[*]const u16 };
+var cmd_raw: [32 * 1024]u8 align(8) = undefined;
+
 /// UTF-16 do Windows para UTF-8 (um surrogate solto vira o "?" de sempre do WTF-8).
 fn utf8(buf: []u8, w: []const u16) []const u8 {
     // No pior caso cada unidade vira 3 bytes.
     const max = @min(w.len, buf.len / 3);
     return buf[0..std.unicode.wtf16LeToWtf8(buf, w[0..max])];
+}
+
+/// A linha de comando de outro processo da sessão (Windows 8.1 ou mais novo; antes
+/// disso, ou comprida demais, fica "" e o jogo que precisa dela não aparece).
+fn commandLine(buf: []u8, pid: DWORD) []const u8 {
+    const h = k32.OpenProcess(process_query_limited_information, 0, pid) orelse return "";
+    defer _ = k32.CloseHandle(h);
+    const nt = std.os.windows.ntdll;
+    var got: u32 = 0;
+    if (nt.NtQueryInformationProcess(h, .CommandLineInformation, &cmd_raw, cmd_raw.len, &got) != .SUCCESS) return "";
+    if (got < @sizeOf(UnicodeString)) return "";
+    const us: *const UnicodeString = @ptrCast(&cmd_raw);
+    const p = us.buf orelse return "";
+    // O texto tem de estar dentro do que foi escrito (ele aponta para o nosso buffer).
+    const start = @intFromPtr(p);
+    const base = @intFromPtr(&cmd_raw);
+    if (start < base or start + us.len > base + @min(got, cmd_raw.len)) return "";
+    return utf8(buf, p[0 .. us.len / 2]);
 }
 
 fn fullPath(buf: []u8, pid: DWORD) []const u8 {
@@ -217,13 +295,14 @@ fn scanWindows(l: *List, gpa: std.mem.Allocator, want: Want) void {
         if (pid == 0 or pid == 4) continue;
         const name = utf8(&nb, std.mem.sliceTo(&pe.szExeFile, 0));
         if (name.len == 0) continue;
-        if (want == .games and !jogos.wanted(want.games, name, .windows)) continue;
+        if (!want.keeps(name, .windows)) continue;
         if (by_session) {
             var s: DWORD = 0;
             if (k32.ProcessIdToSessionId(pid, &s) == 0 or s != mine) continue;
         }
-        const path = if (want == .all or jogos.wantsPath(want.games, name, .windows)) fullPath(&pb, pid) else "";
-        l.add(gpa, pid, name, path);
+        const path = if (want.wantsPath(name, .windows)) fullPath(&pb, pid) else "";
+        const args = if (want.wantsArgs(name)) commandLine(&args_buf, pid) else "";
+        l.add(gpa, pid, name, path, args);
     }
 }
 

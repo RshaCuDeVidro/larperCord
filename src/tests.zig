@@ -26,6 +26,7 @@ test {
     _ = @import("core/gif_quadros.zig");
     _ = @import("core/entrada.zig");
     _ = @import("platform/debug_log.zig");
+    _ = @import("platform/spotify.zig");
     _ = @import("platform/ffmpeg_busca.zig");
     _ = @import("core/types.zig");
     _ = @import("core/ritmo.zig");
@@ -44,6 +45,8 @@ test {
     _ = @import("core/servidor.zig");
     _ = @import("core/filtros.zig");
     _ = @import("core/jogos.zig");
+    _ = @import("core/detectaveis.zig");
+    _ = @import("core/ausente.zig");
     _ = @import("platform/processos.zig");
     _ = @import("core/volumes.zig");
     _ = @import("core/leitura.zig");
