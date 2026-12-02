@@ -84,6 +84,10 @@ pub const LoadOptions = struct {
 /// Cor sobrescrita num pedaço do layout (`c-text="#fff"` num nó).
 pub const Override = struct { tok: Token, color: Rgba };
 
+/// `metrics motion-style=`: `ease` assenta sem passar do ponto, `spring` passa um tico e
+/// volta, `none` desliga as animações (ui/anim.zig `Style`).
+pub const MotionStyle = enum { ease, spring, none };
+
 pub const Theme = struct {
     arena: std.heap.ArenaAllocator,
     name: []const u8 = "sem nome",
@@ -98,6 +102,10 @@ pub const Theme = struct {
     font_mono: [:0]const u8 = "JetBrains Mono",
     font_size: f32 = 16,
     radius: f32 = 6,
+    /// O movimento da interface (`metrics motion-style= motion-speed=`): a curva do que
+    /// anda e a velocidade de tudo. `none` desliga as animações, como "Reduzir movimento".
+    motion_style: MotionStyle = .spring,
+    motion_speed: f32 = 1,
     /// Fundo da janela tem transparência (o compositor pode aplicar blur).
     transparent: bool = false,
     styles: std.StringHashMapUnmanaged(Style) = .empty,
@@ -370,6 +378,8 @@ pub fn loadWith(gpa: std.mem.Allocator, src: []const u8, lo: LoadOptions, diag: 
             if (n.num("size")) |v| t.font_size = @floatCast(std.math.clamp(v, 6, 72));
         } else if (std.mem.eql(u8, n.name, "metrics")) {
             if (n.num("radius")) |v| t.radius = @floatCast(std.math.clamp(v, 0, 64));
+            if (n.str("motion-style")) |v| t.motion_style = std.meta.stringToEnum(MotionStyle, v) orelse t.motion_style;
+            if (n.num("motion-speed")) |v| t.motion_speed = @floatCast(std.math.clamp(v, 0.5, 2));
         } else if (std.mem.eql(u8, n.name, "window")) {
             if (n.flag("transparent")) |v| t.transparent = v;
         } else if (std.mem.eql(u8, n.name, "styles")) {
@@ -678,4 +688,36 @@ test "modo vale como condição" {
     try std.testing.expect(t.option("modo-claro").?);
     try std.testing.expect(!t.option("modo-escuro").?);
     try std.testing.expectEqual(@as(usize, 0), t.options.len);
+}
+
+test "movimento do tema: estilo, velocidade, faixa e opção" {
+    // Sem dizer nada: a mola, na velocidade normal.
+    var plain = try load(std.testing.allocator, "layout { messages }", null, null);
+    defer plain.deinit();
+    try std.testing.expectEqual(MotionStyle.spring, plain.motion_style);
+    try std.testing.expectEqual(@as(f32, 1), plain.motion_speed);
+
+    var t = try load(std.testing.allocator, "metrics radius=4 motion-style=ease motion-speed=1.5\nlayout { messages }", null, null);
+    defer t.deinit();
+    try std.testing.expectEqual(MotionStyle.ease, t.motion_style);
+    try std.testing.expectEqual(@as(f32, 1.5), t.motion_speed);
+    try std.testing.expectEqual(@as(f32, 4), t.radius);
+
+    // Fora da faixa: limitado. Valor que não existe: fica o padrão, e o esquema avisa.
+    var r: schema.Report = .{ .gpa = std.testing.allocator };
+    defer r.deinit();
+    var odd = try loadWith(std.testing.allocator, "metrics motion-style=quica motion-speed=9\nlayout { messages }", .{ .report = &r }, null);
+    defer odd.deinit();
+    try std.testing.expectEqual(MotionStyle.spring, odd.motion_style);
+    try std.testing.expectEqual(@as(f32, 2), odd.motion_speed);
+    try std.testing.expect(odd.warnings.len >= 1);
+
+    // Um tema desliga o movimento com uma opção dele (`when=`).
+    var calm = try load(std.testing.allocator,
+        \\options { option "calmo" label="Calmo" default=#true }
+        \\metrics motion-style=none when=calmo
+        \\layout { messages }
+    , null, null);
+    defer calm.deinit();
+    try std.testing.expectEqual(MotionStyle.none, calm.motion_style);
 }

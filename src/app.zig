@@ -1422,6 +1422,18 @@ pub const App = struct {
     }
 
     /// O idioma das configurações mudou (ou a pasta de traduções foi relida)? Aplica.
+    /// "Reduzir movimento" e o movimento do tema (`metrics motion-style= motion-speed=`),
+    /// a cada quadro: as animações (ui/anim.zig) seguem os dois.
+    fn syncMotion(app: *App) void {
+        const th = app.themes.theme_();
+        const st: anim.Style = switch (th.motion_style) {
+            .ease => .ease,
+            .spring => .spring,
+            .none => .none,
+        };
+        anim.configure(app.st.settings.reduce_motion, st, th.motion_speed);
+    }
+
     fn syncLang(app: *App, seen: *u64) void {
         const key = std.hash.Wyhash.hash(@intFromBool(app.qa_lang_settings), app.st.settings.language_code.slice());
         if (key == seen.* and !app.lang_recheck) return;
@@ -4067,7 +4079,7 @@ pub const App = struct {
             }
             // Idioma: o QA roda em português (as marcações usam os rótulos), salvo com --lang.
             app.syncLang(&lang_setting);
-            anim.instant = set.reduce_motion;
+            app.syncMotion();
             @import("net/media_url.zig").allow_gif_hosts.store(set.gif_hosts, .release);
             proxy.set(set.proxy.slice(), set.proxy_all);
             // Proxy novo (o da tela de entrada): o erro de rede era da tentativa sem ele.
@@ -4325,7 +4337,9 @@ pub const App = struct {
                     running = false;
                 }
             } else {
-                const ready = app.store.ready and !app.images.busy() and if (app.st.activeChannel()) |ch| (app.store.channel(ch).?.history == .loaded and app.store.channel(ch).?.around != .loading) else false;
+                // (`anim.active`: uma imagem que acabou de chegar ainda esmaecendo, um popup
+                // saindo… o print espera o movimento parar, ou o prazo de baixo.)
+                const ready = app.store.ready and !app.images.busy() and !anim.active and if (app.st.activeChannel()) |ch| (app.store.channel(ch).?.history == .loaded and app.store.channel(ch).?.around != .loading) else false;
                 settled_frames = if (ready) settled_frames + 1 else 0;
                 // Conta real: a rede pode demorar mais que a demonstração.
                 const limit: u64 = if (app.store.demo) 6 else 20;
@@ -4478,7 +4492,7 @@ pub const App = struct {
         @import("ui/images.zig").gif_limit_bytes.store(@as(usize, @intFromFloat(std.math.clamp(set.gif_limit_mb, 4, 32))) * 1024 * 1024, .monotonic);
         app.store.message_budget = @intFromFloat(std.math.clamp(set.message_budget, 500, 5000));
         app.syncLang(&wl.lang_setting);
-        anim.instant = set.reduce_motion;
+        app.syncMotion();
         mascote.sync(set.mascot_look.slice(), set.mascot_tweaks.slice(), set.mascot_name.slice(), set.mascot_file.slice(), app.themes.theme_().c(.accent));
         plugin_host.frame(app);
         @import("ui/attachments.zig").hide_embeds = !set.show_embeds;

@@ -380,10 +380,14 @@ pub const top = [_]NodeSpec{
     .{
         .name = "metrics",
         .role = .top,
-        .desc = "Default rounding of rows and buttons.",
-        .pt = "Arredondamento padrão de linhas e botões.",
+        .desc = "Default rounding of rows and buttons, and how the interface moves.",
+        .pt = "Arredondamento padrão de linhas e botões, e o movimento da interface.",
         .sets = cond,
-        .props = &.{num("radius", "Default corner radius.", .{ .min = 0, .max = 64, .range = .{ 0, 24, 1 }, .def = .{ .num = 6 } })},
+        .props = &.{
+            num("radius", "Default corner radius.", .{ .min = 0, .max = 64, .range = .{ 0, 24, 1 }, .def = .{ .num = 6 } }),
+            pick("motion-style", &.{ "ease", "spring", "none" }, "How the interface moves: ease settles without passing the mark, spring passes it a little (about 3%) and comes back, none turns the animations off like Reduce motion.", .{ .def = .{ .text = "spring" }, .pt = "Como a interface se move: ease assenta sem passar do ponto, spring passa um pouco (uns 3%) e volta, none desliga as animações como \"Reduzir movimento\"." }),
+            num("motion-speed", "Speed of every animation: 2 is twice as fast, 0.5 half as fast.", .{ .min = 0.5, .max = 2, .range = .{ 0.5, 2, 0.1 }, .def = .{ .num = 1 }, .pt = "Velocidade de todas as animações: 2 é o dobro da rapidez, 0,5 a metade." }),
+        },
     },
     .{
         .name = "window",
