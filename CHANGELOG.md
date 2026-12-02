@@ -18,6 +18,9 @@
 
 **Server settings**
 
+**Connection**
+- The Discord build the app reports (`client_build_number`, in the gateway IDENTIFY and in every request's `X-Super-Properties`) now follows the web client's: once a day at most, in the background, the app reads the current one from https://discord.com/app the way the web client gets it, and keeps it on disk for the next launch. Startup never waits for it; until the first read the app uses the one it ships with (684317, from 2026-12-02), where before it always sent 667580.
+
 ## 0.7.0
 
 **Writing themes**

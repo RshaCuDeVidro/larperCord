@@ -17,6 +17,7 @@ const builtin = @import("builtin");
 const sys = @import("../platform/sys.zig");
 const c = @import("c");
 const web = @import("web_client.zig");
+const identidade = @import("identidade.zig");
 const types = @import("../core/types.zig");
 const ev = @import("../core/event.zig");
 const Queue = @import("queue.zig").Queue;
@@ -78,10 +79,9 @@ const entrada = @import("../core/entrada.zig");
 const enderecos = @import("enderecos.zig");
 /// Query do gateway: JSON + compressão zlib-stream (a mesma do cliente oficial).
 const gateway_query = "v=10&encoding=json&compress=zlib-stream";
-/// Identifica-se como o cliente web do Discord (as três constantes saem do
-/// mesmo lugar: UA, IDENTIFY e `X-Super-Properties`).
+/// Identifica-se como o cliente web do Discord (UA, IDENTIFY e `X-Super-Properties`
+/// saem do mesmo lugar: net/web_client.zig e net/identidade.zig).
 const web_user_agent = web.user_agent;
-const identity_props = web.super_properties;
 const client_state_json =
     \\{"guild_hashes":{},"highest_last_message_id":"0","read_state_version":0,"user_guild_settings_version":-1,"user_settings_version":-1}
 ;
@@ -302,6 +302,8 @@ pub const Gateway = struct {
         // Aqui, não na thread da UI: carregar o OpenSSL leva dezenas de ms.
         @import("../ui/images.zig").curlGlobalInit();
         timeline.mark(.curl);
+        // O build do cliente web desta abertura (o guardado; o de agora vem por baixo).
+        identidade.prepararBuild();
         g.rest = c.curl_easy_init();
         if (g.rest) |r| sys.curlTls(r);
         defer if (g.rest) |h| c.curl_easy_cleanup(h);
@@ -891,10 +893,12 @@ pub const Gateway = struct {
             std.crypto.secureZero(u8, out.items);
             out.deinit(alloc);
         }
+        var props_buf: [1024]u8 = undefined;
+        const props = identidade.identifyProperties(&props_buf) orelse return;
         out.appendSlice(alloc, "{\"op\":2,\"d\":{\"token\":") catch return;
         j.writeString(&out, alloc, g.token) catch return;
         out.print(alloc, ",\"capabilities\":4605,\"properties\":", .{}) catch return;
-        out.appendSlice(alloc, identity_props) catch return;
+        out.appendSlice(alloc, props) catch return;
         // A mesma lista do op 3: status personalizado e Rich Presence (net/conta_net.zig).
         out.appendSlice(alloc, ",\"presence\":{") catch return;
         conta_net.writeActivities(g, &out) catch return;
@@ -943,11 +947,6 @@ pub const Gateway = struct {
 
     fn beginSession(g: *Gateway) void {
         if (g.canResume()) g.sendResume() else g.identify();
-    }
-
-    /// `X-Super-Properties` é o base64 das mesmas propriedades do IDENTIFY.
-    fn superProperties(buf: []u8) []const u8 {
-        return std.base64.standard.Encoder.encode(buf, identity_props);
     }
 
     /// Trata um payload do gateway. Retorna como encerrar, se for o caso.
@@ -3480,10 +3479,8 @@ pub const Gateway = struct {
         defer std.crypto.secureZero(u8, &auth_buf);
         const auth = std.fmt.bufPrintSentinel(&auth_buf, "Authorization: {s}", .{g.token}, 0) catch return null;
         // Os cabeçalhos do cliente web.
-        var props_buf: [1024]u8 = undefined;
-        const props = superProperties(&props_buf);
-        var super_buf: [1200]u8 = undefined;
-        const super_line = std.fmt.bufPrintSentinel(&super_buf, "X-Super-Properties: {s}", .{props}, 0) catch return null;
+        var super_buf: [1600]u8 = undefined;
+        const super_line = identidade.superPropertiesLine(&super_buf) orelse return null;
         var tz_buf: [64]u8 = undefined;
         var tz_line_buf: [96]u8 = undefined;
         const tz = timezone(&tz_buf);

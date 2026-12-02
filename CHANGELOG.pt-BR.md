@@ -18,6 +18,9 @@
 
 **Configurações do servidor**
 
+**Conexão**
+- O build do Discord que o app diz ser (`client_build_number`, no IDENTIFY do gateway e no `X-Super-Properties` de cada pedido) agora acompanha o do cliente web: uma vez por dia no máximo, por baixo, o app lê o de agora em https://discord.com/app, de onde o cliente web tira o dele, e guarda no disco para a próxima abertura. A abertura nunca espera por isso; até a primeira leitura vale o que vem no app (684317, de 2026-12-02), onde antes ia sempre o 667580.
+
 ## 0.7.0
 
 **Escrever temas**

@@ -16,6 +16,7 @@ const platform = @import("../platform/window.zig");
 const proto = @import("remote_auth_proto.zig");
 const rsa = @import("rsa_oaep.zig");
 const web = @import("web_client.zig");
+const identidade = @import("identidade.zig");
 const enderecos = @import("enderecos.zig");
 const proxy = @import("proxy.zig");
 const debug_log = @import("../platform/debug_log.zig");
@@ -184,6 +185,7 @@ fn nowMs() i64 {
 fn run(mine: u32) End {
     // O Discord de mentira do QA é local: esta entrada nunca vai ao de verdade nele.
     if (enderecos.local()) return .network;
+    identidade.prepararBuild();
     const key = rsa.Key.generate() orelse return .key;
     defer key.deinit();
     var spki_buf: [600]u8 = undefined;
@@ -381,10 +383,8 @@ fn exchange(mine: u32, key: rsa.Key, ticket: []const u8) End {
     sys.curlTls(h);
     var url_buf: [256]u8 = undefined;
     const url = std.fmt.bufPrintSentinel(&url_buf, "https://discord.com/api/v9{s}", .{proto.exchange_path}, 0) catch return .protocol;
-    var props_buf: [1024]u8 = undefined;
-    const props = std.base64.standard.Encoder.encode(&props_buf, web.super_properties);
-    var super_buf: [1200]u8 = undefined;
-    const super_line = std.fmt.bufPrintSentinel(&super_buf, "X-Super-Properties: {s}", .{props}, 0) catch return .protocol;
+    var super_buf: [1600]u8 = undefined;
+    const super_line = identidade.superPropertiesLine(&super_buf) orelse return .protocol;
     var hs: ?*c.struct_curl_slist = null;
     for ([_][*:0]const u8{
         super_line.ptr,
