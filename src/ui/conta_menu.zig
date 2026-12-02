@@ -32,7 +32,8 @@ const lv_inherit = 78;
 const channel_mute = 42;
 const status_set = 91;
 const status_clear = 92;
-const avatar_set = 96;
+/// Fora dos 96 e 97 do menu do servidor (ui/pastas.zig) e dos 100+ das listas.
+const avatar_set = 177;
 
 /// O próximo arquivo do seletor é a foto da conta.
 var picking_avatar = false;
@@ -259,9 +260,7 @@ pub fn choose(ctx: *d.Ctx, kind: state.MenuKind, id: Id, item: u8, r: d.Rect) bo
         },
         status_set => st.popup = .{ .custom_status = .{ .x = r.x, .y = r.y } },
         status_clear => ctx.act(.{ .conta = .clear_custom_status }),
-        avatar_set => {
-            if (kind == .status) pickAvatar(ctx);
-        },
+        avatar_set => if (kind == .status) pickAvatar(ctx) else return false,
         else => return false,
     }
     return true;

@@ -32,8 +32,15 @@ const lado_saida: u32 = 1024;
 const lado_previa: u32 = 1024;
 /// Zoom máximo: o quadrado chega a 1/8 do lado menor da imagem.
 const zoom_max: f32 = 8;
-/// O lado do quadrado de recorte na tela.
-const lado_tela: f32 = 320;
+/// O lado do quadrado de recorte na tela: até 320, menos numa janela pequena (ou com a
+/// interface grande), para o painel caber inteiro. Medido a cada quadro (`medir`).
+var lado_tela: f32 = 320;
+
+/// O quadrado que cabe na janela com a moldura do painel (60 de cada lado, 190 de
+/// título, zoom e botões).
+fn medir(win: d.Rect) f32 {
+    return std.math.clamp(@min(win.w - 24 - 120, win.h - 24 - 190), 120, 320);
+}
 
 const Recorte = struct {
     px: []u8,
@@ -218,6 +225,7 @@ pub fn draw(ctx: *d.Ctx) void {
     }
     const r: *Recorte = &rec.?;
     const fam = ctx.ui;
+    lado_tela = medir(ctx.win);
     const pw: f32 = lado_tela + 120;
     const ph: f32 = lado_tela + 190;
     const painel = forum.dialogRect(ctx, pw, ph);
@@ -334,7 +342,14 @@ pub fn draw(ctx: *d.Ctx) void {
     if (ok or (r.arrasto == null and (c.ImGui_IsKeyPressed(c.ImGuiKey_Enter) or c.ImGui_IsKeyPressed(c.ImGuiKey_KeypadEnter)))) concluir(ctx, r);
 }
 
-test "o quadrado fica dentro da imagem" {
+test "recorte: o quadrado cabe na janela" {
+    try std.testing.expectEqual(@as(f32, 320), medir(.{ .x = 0, .y = 0, .w = 1280, .h = 800 }));
+    // 1366×768 a 200%: 683×384 lógicos.
+    try std.testing.expectEqual(@as(f32, 384 - 24 - 190), medir(.{ .x = 0, .y = 0, .w = 683, .h = 384 }));
+    try std.testing.expectEqual(@as(f32, 120), medir(.{ .x = 0, .y = 0, .w = 200, .h = 200 }));
+}
+
+test "recorte: o quadrado fica dentro da imagem" {
     var r: Recorte = .{ .px = &.{}, .w = 400, .h = 200, .prev = &.{}, .pw = 0, .ph = 0, .tex = null, .cx = 0, .cy = 0 };
     r.prender();
     try std.testing.expect(ie.Ret.eql(r.ret(), .{ .x = 0, .y = 0, .w = 200, .h = 200 }));
