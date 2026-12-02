@@ -107,6 +107,7 @@ A list in the message box; what you pick goes in the box and is never sent on it
 A little pot next to it that it waters and that grows a bit each day you use the app. Stay away too long and it wilts, until it waters it again.
 A MAGAZINE OF TALK
 A message with the whole word (any case) counts as a mention.
+A monitor, phone, globe or gamepad next to the name: where each person is connected from.
 A name is required.
 A picture from your computer behind the theme. It stays here: nothing goes online.
 a plural form is a text in quotes
@@ -302,6 +303,7 @@ Blush
 Body (bottom)
 Body (top)
 Body width
+Boost level {d} · {d} boosts
 Boot
 BOT
 Bot
@@ -634,6 +636,7 @@ couldn't update the friendship
 couldn't vote
 Couldn't write FFmpeg to disk.
 Couldn't write the update files.
+Counters in the server bar
 Covers its ears at ALL CAPS, covers its eyes at a ||spoiler||, puts on glasses to review a code block, holds a scroll for a long message (and pulls back worried near the limit), points at the lists for @ and #, opens a tiny terminal for / at the start and offers tea when you delete a lot. And it has a few secrets. All worked out from the text on your computer.
 Cowboy
 CPU time per frame
@@ -656,6 +659,7 @@ Create Public Threads
 Create Role
 Create Thread
 Create your own, with you as the owner, or join one that already exists with an invite.
+Created on {s}
 Creating the link…
 Creating…
 CREW
@@ -737,6 +741,7 @@ demo video (no FFmpeg)
 Describes the file for people using screen readers.
 Description
 Description (optional)
+Desktop
 Desktop notifications
 Details
 Detect games automatically
@@ -816,6 +821,7 @@ done {s}
 Done: the rules are answered. You can talk in the server now.
 Done: your choices are saved.
 Dots
+Dots on the channel or DM where someone is typing.
 Doubling the letter always gives two digits: 07 instead of 7. Everything else shows as you typed it.
 Download (opens in the browser)
 Download and install
@@ -1096,6 +1102,7 @@ Hide
 Hide for 1 Hour
 Hide help
 Hide Member List
+Hide Muted Channels
 Hide network log
 Hide servers
 Hide the password
@@ -1111,6 +1118,7 @@ hours of the day (0 to 23)
 Hours only
 Hover to see the name
 How letters fit the pixel grid. Natural keeps the font's design. The others make strokes harder, and text may get wider.
+How many friends are online and how many servers you're in, under the Direct Messages button.
 How to update
 How to write a mascot
 HTTP, HTTPS, SOCKS5 or SOCKS5h proxy, with a login and password if it asks for one. Tor: SOCKS5h, 127.0.0.1, port 9050. Pasting the full URL into the address fills in every field.
@@ -1148,6 +1156,7 @@ in a channel
 In a folder next to it: profile pictures and images the app already downloaded. Nothing is downloaded now; the rest stays as links.
 In call: {s}
 in Credential Manager
+In someone's profile in a server, when they last wrote there, with a click that jumps to it. Asks Discord's search when the profile opens.
 In the demo, only with LARPER_CTL=1 (for testing).
 IN THE GROUP — {d}
 In the preview
@@ -1304,6 +1313,9 @@ Last 24 hours
 Last 7 days
 Last hour
 Last message
+Last message in profiles
+Last message: {s}
+Last message: {s} in #{s}
 Latency
 Laughing
 Lava
@@ -1475,6 +1487,7 @@ Missing access.
 missing or invalid number
 Missing permissions (or the role is above yours).
 Missing permissions: their role may be above yours.
+Mobile
 Mode
 Mon
 Monocle
@@ -1790,6 +1803,8 @@ Overdue reminder
 Overview
 Overwrites per role or member: each permission inherits the server's (/), or is allowed (✓) or denied (✗) just here.
 owner
+Owner: you
+Owner: {s}
 Page {d} of {d}
 Palette, actions first
 Panel
@@ -1827,6 +1842,7 @@ Pick up to 2 colors
 Piece
 Pin Message
 Pin Messages
+Pin to Top
 PINNED
 pinned
 Pinned messages
@@ -1835,6 +1851,7 @@ Pirate
 Pixel
 Pixelate
 Pixels
+Platform icons
 Play audio
 Play or pause the audio under the mouse
 Play or pause the fullscreen video
@@ -2619,6 +2636,7 @@ type the {s} command before turning it on
 Type to see suggestions
 Typing and bangs may get through, other voices stay and yours may get a bit muffled.
 Typing bubble
+Typing in the channel list
 Ultraviolet
 Unarchive Thread
 unavailable
@@ -2786,6 +2804,7 @@ watch takes --waybar or --format json|waybar|text
 Watching
 Watching 
 Wavy
+Web
 Wed
 Welcome to {s}
 Went to the screen
@@ -2877,6 +2896,7 @@ You found me!
 You have no favorite GIFs yet.
 You haven't blocked anyone.
 You joined a call
+You joined on {s}
 You left a call
 You need Manage Roles in this channel to change these: you can only look.
 You pick the file, and it waits in the message box until you send it. The plugin never learns which one.
@@ -2904,6 +2924,7 @@ Zoom
 {1d:0>2}/{0d:0>2} {2s}
 {1d:0>2}/{0d:0>2}/{2d} {3s}
 {1s} {0d}, {2d}
+{d} boosts
 {d} d ago
 {d} days ago
 {d} emoji
@@ -2931,6 +2952,7 @@ Zoom
 {d} on this computer
 {d} online
 {d} online · {d} members
+{d} people typing
 {d} reminders
 {d} requests · {d} to the API · {s} received · {d} ms waiting on the rate limit
 {d} results
@@ -2998,6 +3020,7 @@ Zoom
 {s} edited the thread {s}
 {s} edited the webhook {s}
 {s} ended a stage
+{s} friends online
 {s} has FFmpeg {d} (libavformat {d}), and the app only works with FFmpeg {s}.
 {s} has FFmpeg {d}, but it didn't load.
 {s} has part of FFmpeg {d}: {s} is missing.
@@ -3010,7 +3033,9 @@ Zoom
 {s} kicked {s}
 {s} left
 {s} member since
+{s} members
 {s} moved members between voice channels
+{s} online · {s} members
 {s} only has ffmpeg.exe: it's a static build, a single program without the libraries (DLLs) the app loads.
 {s} only has ffmpeg: it's a static build, without the libraries (libavcodec and the others) the app loads.
 {s} pinned a message by {s}
@@ -3019,6 +3044,7 @@ Zoom
 {s} removed permissions from {s}
 {s} revoked the invite {s}
 {s} rules
+{s} servers
 {s} set the status of {s}
 {s} set up onboarding
 {s} started a stage
@@ -3067,6 +3093,8 @@ Zoom
 − to the left · + to the right
 ⊘  Do Not Disturb
 ─ friends ─
+│ conversations
+│ pinned
 ┌ direct messages
 ├ ☺ friends
 ├ ✉ message requests

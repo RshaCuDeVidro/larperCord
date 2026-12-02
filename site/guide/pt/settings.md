@@ -9,10 +9,10 @@ Abra as configurações com `Ctrl+,`. As mudanças valem na hora e são salvas n
 | **Minha conta** | Dados da conta, o nome que aparece, os pronomes e o Sobre mim, e sair |
 | **Privacidade** | Indicador de digitação, animação do Tenor e do Giphy, modo streamer, registro de mensagens, guardar mensagens no disco, limpar o cache, Rich Presence, o Spotify local, o jogo aberto (a sua lista e a do Discord), o aviso antes de entrar num servidor e um botão para a página Rede |
 | **Alertas e filtros** | Palavras de alerta, filtro de palavras, pessoas ignoradas (na conta ou neste computador) e modo foco |
-| **Aparência** | Modo (escuro, claro, seguir o sistema), tema com miniaturas e as opções dele, tamanho do texto, tamanho da interface (75 a 200%), modo compacto, avatares, relógio de 24 horas, status em anel, cor de destaque, cantos, cores personalizadas do tema, restaurar a largura dos painéis, lista de membros, barra de status, e o tempo da call nos canais de voz com o formato dele |
+| **Aparência** | Modo (escuro, claro, seguir o sistema), tema com miniaturas e as opções dele, tamanho do texto, tamanho da interface (75 a 200%), modo compacto, avatares, relógio de 24 horas, status em anel, cor de destaque, cantos, cores personalizadas do tema, restaurar a largura dos painéis, lista de membros, barra de status, os contadores na barra de servidores, os ícones de plataforma, e o tempo da call nos canais de voz com o formato dele |
 | **Mascote** | Terminal ou Clássico, com a prévia ao vivo, a abertura (o Terminal tem cinco, ou Sortear) e **Ver a abertura de novo**, o mascote no canto, o quanto ele se mexe, as chaves dele e a plantinha. Veja [O mascote](page:mascot) |
 | **Acessibilidade** | Reduzir movimento, cores dos cargos, sublinhar links |
-| **Chat** | Reproduzir GIFs automaticamente, imagens de links, modo economia, vídeo, sempre mostrar spoilers, prévia do markdown, abrir na primeira não lida. **Escolher a pasta do FFmpeg…** aponta o app para um FFmpeg 7, 8 ou 9 "shared" que você já tem. Sem o FFmpeg, a parte de vídeo diz por que ele não foi encontrado, qual pacote instalar no Linux, e tem um botão **Baixar FFmpeg** no Windows |
+| **Chat** | Reproduzir GIFs automaticamente, imagens de links, modo economia, vídeo, sempre mostrar spoilers, prévia do markdown, abrir na primeira não lida, digitando na lista de canais, a última mensagem no perfil. **Escolher a pasta do FFmpeg…** aponta o app para um FFmpeg 7, 8 ou 9 "shared" que você já tem. Sem o FFmpeg, a parte de vídeo diz por que ele não foi encontrado, qual pacote instalar no Linux, e tem um botão **Baixar FFmpeg** no Windows |
 | **Voz** | Microfone e saída, volumes, detecção de voz ou aperte para falar, teste do microfone, filtros, supressão de ruído e um som para cada evento da call. Veja [Chamadas de voz](page:voice) |
 | **Notificações** | Notificações na área de trabalho e piscar na barra de tarefas, e ficar ausente sozinho (desligado, ou depois de 5, 10, 15 ou 30 minutos) |
 | **Atalhos de teclado** | A navegação estilo vim e a lista de atalhos. Clique num atalho que dá para trocar e aperte as teclas novas; **Padrão** volta. Veja [Trocar um atalho](page:shortcuts#trocar-um-atalho) |
@@ -39,6 +39,7 @@ O **Renderizador**, em Configurações → Desempenho, é **Automático** ou um 
 | Opção | Padrão | Efeito |
 |---|---|---|
 | Enviar indicador de digitação | ligado | Os outros veem "digitando…" enquanto você escreve |
+| Última mensagem no perfil | ligado | Abrir o perfil de alguém num servidor pergunta à busca do Discord pela última mensagem dela ali, uma vez por pessoa e servidor |
 | Animar GIFs do Tenor e do Giphy | desligado | Baixa do site deles, que vê o seu IP. Desligado, você recebe uma prévia parada pelo Discord |
 | Modo streamer | desligado | Esconde o seu e-mail e o seu nome de usuário nas configurações |
 | Registro de mensagens | desligado | As mensagens apagadas continuam visíveis, marcadas, e as edições guardam o original. Só local |
@@ -59,7 +60,7 @@ Na pasta de configurações:
 
 | Arquivo | O que é |
 |---|---|
-| `settings.kdl` | Configurações, incluindo as opções e cores de cada tema, os atalhos que você trocou (linhas `keybind`), o renderizador, e o volume, o Silenciar para mim, o Tirar ruído e o Igualar volume de cada pessoa na call (pelo ID dela) |
+| `settings.kdl` | Configurações, incluindo as opções e cores de cada tema, os atalhos que você trocou (linhas `keybind`), o renderizador, o volume, o Silenciar para mim, o Tirar ruído e o Igualar volume de cada pessoa na call (pelo ID dela), e as DMs fixadas no topo e os servidores que escondem os canais silenciados |
 | `themes/*.kdl` | Seus temas. Crie a pasta antes de abrir o app, ou reinicie ele uma vez (Configurações → Atualizações → Reiniciar o larperCord) |
 | `plugins/*.lua` | Seus plugins |
 | `plugins.kdl` | Quais plugins estão desligados, os hosts aprovados e o painel lateral |

@@ -9,10 +9,10 @@ Open settings with `Ctrl+,`. Changes apply right away and are saved in `settings
 | **My Account** | Account details, your display name, pronouns and About me, and log out |
 | **Privacy** | Typing indicator, Tenor and Giphy animation, streamer mode, message log, keep messages on disk, clear cache, Rich Presence, the local Spotify, the game you're running (your list and Discord's), the warning before joining a server, and a button to the Network page |
 | **Alerts & Filters** | Alert words, word filter, ignored people (on your account or this computer) and focus mode |
-| **Appearance** | Mode (dark, light, follow the system), theme with thumbnails and its options, text size, interface size (75 to 200%), compact mode, avatars, 24-hour clock, status ring, accent color, corners, custom theme colors, member list, status bar, resetting panel sizes, and the call timer on voice channels with its format |
+| **Appearance** | Mode (dark, light, follow the system), theme with thumbnails and its options, text size, interface size (75 to 200%), compact mode, avatars, 24-hour clock, status ring, accent color, corners, custom theme colors, member list, status bar, the counters in the server bar, platform icons, resetting panel sizes, and the call timer on voice channels with its format |
 | **Mascot** | Terminal or Classic, with a live preview, the opening (Terminal has five, or Shuffle) and **Replay the opening**, the corner mascot, how lively it is, its switches and the little plant. See [The mascot](page:mascot) |
 | **Accessibility** | Reduce motion, role colors, underline links |
-| **Chat** | Autoplay GIFs, images from links, data saver, video, always show spoilers, markdown preview, open at the first unread. **Choose FFmpeg folder…** points the app at a "shared" FFmpeg 7, 8 or 9 you already have. Without FFmpeg, the video section says why it wasn't found, which package to install on Linux, and has a **Download FFmpeg** button on Windows |
+| **Chat** | Autoplay GIFs, images from links, data saver, video, always show spoilers, markdown preview, open at the first unread, typing in the channel list, the last message in profiles. **Choose FFmpeg folder…** points the app at a "shared" FFmpeg 7, 8 or 9 you already have. Without FFmpeg, the video section says why it wasn't found, which package to install on Linux, and has a **Download FFmpeg** button on Windows |
 | **Voice** | Microphone and output, volumes, voice activity or push-to-talk, microphone test, filters, noise suppression and a sound for each call event. See [Voice calls](page:voice) |
 | **Notifications** | Desktop notifications and taskbar flashing, and going idle on your own (off, or after 5, 10, 15 or 30 minutes) |
 | **Keybinds** | Vim navigation and the shortcut list. Click a changeable shortcut and press the new keys; **Default** puts it back. See [Changing a shortcut](page:shortcuts#changing-a-shortcut) |
@@ -39,6 +39,7 @@ Open settings with `Ctrl+,`. Changes apply right away and are saved in `settings
 | Option | Default | Effect |
 |---|---|---|
 | Send typing indicator | on | Others see "typing…" while you write |
+| Last message in profiles | on | Opening someone's profile in a server asks Discord's search for their latest message there, once per person and server |
 | Animate Tenor and Giphy GIFs | off | Downloads from their site, which sees your IP. When off, you get a still preview through Discord |
 | Streamer mode | off | Hides your email and username in settings |
 | Message log | off | Deleted messages stay visible, marked, and edits keep the original. Local only |
@@ -59,7 +60,7 @@ In the settings folder:
 
 | File | What it is |
 |---|---|
-| `settings.kdl` | Settings, including per-theme options and colors, the shortcuts you changed (`keybind` lines), the renderer, and each person's call volume, Mute for Me, Remove noise and Even out volume (by user ID) |
+| `settings.kdl` | Settings, including per-theme options and colors, the shortcuts you changed (`keybind` lines), the renderer, each person's call volume, Mute for Me, Remove noise and Even out volume (by user ID), and the DMs you pinned to the top and the servers that hide muted channels |
 | `themes/*.kdl` | Your themes. Create the folder before opening the app, or restart it once (Settings → Updates → Restart larperCord) |
 | `plugins/*.lua` | Your plugins |
 | `plugins.kdl` | Which plugins are off, the hosts you approved, and the side panel |
