@@ -136,7 +136,11 @@ O app calcula as exceções de permissão de cada canal do jeito que o Discord f
 
 ## Servidores e grupos
 
-Com a permissão de gerenciar o servidor, clique com o botão direito nele para editar nome, descrição, ícone e banner. Qualquer membro pode renomear um grupo de DM e trocar o ícone. Excluir uma thread pede confirmação e exige a permissão de gerenciar threads. O banner do servidor aparece no topo da lista de canais e nos cartões de convite.
+Com a permissão de gerenciar o servidor, clique com o botão direito nele para editar nome, descrição, ícone e banner.
+
+**Configurações do servidor…**, no menu do servidor, abre uma tela como a das Configurações, só com as abas que o seu cargo permite: Visão geral, Cargos, Emojis, Figurinhas, Convites, Registro de auditoria e Banimentos. Cargos mostra a lista na ordem do Discord, com as permissões agrupadas do mesmo jeito; os cargos no nível do seu mais alto ou acima têm um cadeado, e uma permissão que você não tem não dá para dar nem tirar. As mudanças esperam na barra de "mudanças não salvas" até você salvar. Convites lista os links ativos com usos e validade, e revoga; o Registro de auditoria se lê como "ana baniu brunão — motivo", filtrado por pessoa ou ação. Emojis e Figurinhas enviam, renomeiam e excluem (um segundo clique confirma).
+
+**Criar canal…** e **Criar categoria…** ficam no menu do servidor, e **Criar canal…** no botão direito de uma categoria. Botão direito num canal → **Editar canal…** para nome, tópico, modo lento, restrição de idade, taxa de bits e limite de pessoas, e a aba Permissões para permitir, herdar ou negar por cargo ou pessoa. **Excluir canal…** pergunta antes. O "+" no fim da barra de servidores cria um servidor seu ou entra num com convite. Qualquer membro pode renomear um grupo de DM e trocar o ícone. Excluir uma thread pede confirmação e exige a permissão de gerenciar threads. O banner do servidor aparece no topo da lista de canais e nos cartões de convite.
 
 **Moderação**: expulsar, banir, castigar, e silenciar ou ensurdecer no servidor pelo menu da pessoa, ou pelo ⋯ do cartão de perfil, só quando o seu cargo permite. Expulsar, banir e castigar pedem confirmação e aceitam um motivo para o registro de auditoria, e quem está de castigo aparece com um reloginho. **Banimentos**, no menu do servidor, lista quem está banido e revoga.
 

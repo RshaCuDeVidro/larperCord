@@ -60,6 +60,8 @@ const insp_curl = @import("../inspect/curl_insp.zig");
 const limits_json = @import("limits_json.zig");
 const debug_log = @import("../platform/debug_log.zig");
 const conta_net = @import("conta_net.zig");
+const servidor_net = @import("servidor_net.zig");
+const servidor = @import("../core/servidor.zig");
 const social = @import("social.zig");
 const dm_order = @import("../core/dm_order.zig");
 const media_flags = @import("../core/media_flags.zig");
@@ -437,6 +439,7 @@ pub const Gateway = struct {
             .fetch_bans => |fb| g.emit(.{ .bans = .{ .req = fb.req, .guild = fb.guild, .ok = false } }),
             .fetch_threads => |ft| g.emit(.{ .threads_page = .{ .channel = ft.channel, .archived = ft.archived, .private = ft.private, .failed = true } }),
             .entrada => |e| g.emit(.{ .entrada = entrada.dropped(e) }),
+            .servidor => |sc| g.emit(.{ .servidor = servidor_net.dropped(sc) }),
             .search_members => |q| if (q.len > 0) g.emit(.{ .member_search = .{ .q = q, .result = .dropped } }),
             .interaction => |ic| switch (ic) {
                 .send => |s| g.emit(.{ .interaction = .{ .failed = .{ .nonce = s.nonce } } }),
@@ -1083,6 +1086,7 @@ pub const Gateway = struct {
             const perms = std.fmt.parseInt(u64, j.str(j.get(rv, "permissions")) orelse "0", 10) catch 0;
             const managed = if (j.get(rv, "managed")) |mv| mv == .bool and mv.bool else false;
             const mentionable = if (j.get(rv, "mentionable")) |mv| mv == .bool and mv.bool else false;
+            const hoist = if (j.get(rv, "hoist")) |hv| hv == .bool and hv.bool else false;
             out.append(alloc, .{
                 .id = rid,
                 .guild = gid,
@@ -1092,6 +1096,7 @@ pub const Gateway = struct {
                 .permissions = perms,
                 .managed = managed,
                 .mentionable = mentionable,
+                .hoist = hoist,
             }) catch {};
         }
         g.emit(.{ .roles = .{ .guild = gid, .roles = out.toOwnedSlice(alloc) catch return } });
@@ -1832,7 +1837,7 @@ pub const Gateway = struct {
         return types.Reaction.initCustom(name, j.id(j.get(e, "id")) orelse 0, animated);
     }
 
-    fn upsert(g: *Gateway, u: Value) void {
+    pub fn upsert(g: *Gateway, u: Value) void {
         const uid = j.id(j.get(u, "id")) orelse return;
         g.emit(.{ .user_upsert = .{ .id = uid, .name = dupe(userName(u)), .role = roleFor(uid), .status = .offline, .avatar = avatarOf(u), .decoration = decorationOf(u), .bot = user_json.isBot(u), .verified_bot = user_json.isVerifiedBot(u) } });
     }
@@ -3460,7 +3465,7 @@ pub const Gateway = struct {
     }
 
     /// `mime`: corpo multipart (envio de arquivos) no lugar do JSON.
-    fn requestEx(g: *Gateway, method: [:0]const u8, path: []const u8, body: ?[]const u8, mime: ?*c.curl_mime) ?Response {
+    pub fn requestEx(g: *Gateway, method: [:0]const u8, path: []const u8, body: ?[]const u8, mime: ?*c.curl_mime) ?Response {
         // O motivo, o prazo e o lugar são só deste pedido: um pedido feito durante uma
         // espera não os herda.
         const audit = g.audit_reason;
@@ -3765,6 +3770,7 @@ pub const Gateway = struct {
             .moderate => |m| if (m.motivo.len > 0) alloc.free(m.motivo),
             .edit_place => |e| freeEdit(e),
             .conta => |cc| cc.deinit(alloc),
+            .servidor => |sc| servidor.freeCmd(alloc, sc),
             .create_post => |m| {
                 alloc.free(m.name);
                 alloc.free(m.content);
@@ -4579,10 +4585,8 @@ pub const Gateway = struct {
                 defer resp.body.deinit(alloc);
                 if (resp.status >= 300) g.noticeHttp(i18n.tr("não foi possível editar", "couldn't edit"), &resp);
             },
-            .edit_place => |e| {
-                defer freeEdit(e);
-                g.editPlace(e);
-            },
+            // (Quem solta o nome e o caminho da imagem é o `freeCommand` do fim.)
+            .edit_place => |e| g.editPlace(e),
             .leave_guild => |id| {
                 const path = std.fmt.bufPrint(&path_buf, "/users/@me/guilds/{d}", .{id}) catch return;
                 var resp = g.request("DELETE", path, "{\"lease\":false}") orelse return g.notice("sem conexão: você não saiu do servidor", "no connection: you didn't leave the server", .{});
@@ -4712,6 +4716,7 @@ pub const Gateway = struct {
                 g.emit(g.presence.meEvent(alloc, g.me, g.status));
             },
             .conta => |cc| conta_net.execute(g, cc),
+            .servidor => |sc| servidor_net.execute(g, sc),
             .moderate => |m| g.moderate(m),
             .fetch_bans => |fb| g.fetchBans(fb.req, fb.guild),
             .member_role => |mr| {

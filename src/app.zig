@@ -2215,6 +2215,7 @@ pub const App = struct {
             .search_members => |q| app.cmd(.{ .search_members = q }),
             // Sem rede (antes do login): o pedido não vai a lugar nenhum.
             .interaction => |ic| if (app.net == .none) @import("core/interaction.zig").freeCmd(std.heap.c_allocator, ic) else app.cmd(.{ .interaction = ic }),
+            .servidor => |sc| @import("app_servidor.zig").handle(app, sc),
             .join_invite => |code| app.cmd(.{ .join_invite = code }),
             .entrada => |e| if (app.net == .none) @import("core/entrada.zig").freeCmd(std.heap.c_allocator, e) else app.cmd(.{ .entrada = e }),
             .create_invite => |ci| app.cmd(.{ .create_invite = ci }),
@@ -2852,6 +2853,11 @@ pub const App = struct {
             // Botões, menus, modais e comandos: o estado é da interface.
             if (e == .interaction) {
                 interact.onEvent(&app.st, &app.store, e.interaction);
+                continue;
+            }
+            // Configurações do servidor: listas e respostas são da tela (ui/servidor.zig).
+            if (e == .servidor) {
+                @import("app_servidor.zig").onEvent(app, e.servidor);
                 continue;
             }
             if (e == .status and e.status == .ready) reconnected = true;
@@ -3917,6 +3923,7 @@ pub const App = struct {
                         },
                     }
                     if (@import("ui/edit_place.zig").takePicked(&app.st, now(), p)) continue;
+                    if (@import("ui/servidor.zig").takePicked(&app.st, now(), p)) continue;
                     if (interact.takePicked(&app.st, now(), p)) continue;
                     if (app.store.ready) app.attachFile(p);
                 }

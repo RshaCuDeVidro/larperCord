@@ -152,6 +152,7 @@ fn popupKey(p: state.Popup) u64 {
         .plugin_confirm => 30 +% @as(u64, @import("plugin_confirm.zig").key()) *% 31,
         .poll_create => |t| 41 +% t.channel *% 31,
         .follow_channel => |t| 42 +% t.channel *% 31,
+        .servidor => |t| 61 +% t.id *% 31 +% @as(u64, @intFromEnum(t.kind)) *% 7,
     };
 }
 
@@ -243,6 +244,7 @@ pub fn draw(ctx: *d.Ctx) void {
         .plugin_confirm => @import("plugin_confirm.zig").draw(ctx),
         .poll_create => |t| @import("poll_form.zig").draw(ctx, t.channel),
         .follow_channel => |t| @import("seguir_canal.zig").draw(ctx, t.channel),
+        .servidor => |t| @import("servidor_dialogos.zig").draw(ctx, t.kind, t.id),
         .none => {},
     }
     animateOpen(ctx);
@@ -525,6 +527,8 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
                 add(&items, &n, .{ .label = "Pessoas do grupo…", .en = "Group Members…", .id = 57 });
                 if (gcs.info.icon != null) add(&items, &n, .{ .label = "Ver ícone", .en = "View Icon", .id = 54 });
             };
+            // Editar e excluir o canal (ui/servidor.zig).
+            n += @import("servidor.zig").channelItems(ctx, id, items[n..]);
             add(&items, &n, .{ .label = "Copiar link", .en = "Copy Link", .id = 43, .sep = true });
             // Canal de voz em que estamos (mesmo que o app tenha perdido a
             // conexão e o Discord ainda nos mostre lá).
@@ -532,6 +536,12 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
                 add(&items, &n, .{ .label = "Sair da call", .en = "Leave Call", .id = 46, .danger = true, .sep = true });
             if (dev) add(&items, &n, .{ .label = "Copiar ID do canal", .en = "Copy Channel ID", .id = 44 });
             if (ctx.store.channel(id)) |gcs| if (gcs.info.group) add(&items, &n, .{ .label = "Sair do grupo", .en = "Leave Group", .id = 58, .danger = true, .sep = true });
+        },
+        .category => {
+            // Criar canal dentro dela, editar e excluir (ui/servidor.zig).
+            n += @import("servidor.zig").channelItems(ctx, id, items[n..]);
+            if (dev) add(&items, &n, .{ .label = "Copiar ID do canal", .en = "Copy Channel ID", .id = 44, .sep = n > 0 });
+            if (n == 0) return close(ctx);
         },
         .thread_delete => {
             const name = if (ctx.store.channel(id)) |tcs| tcs.info.name else "?";
@@ -609,6 +619,8 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
             if (@import("invites.zig").channelFor(ctx, id) != null) add(&items, &n, .{ .label = "Convidar pessoas…", .en = "Invite People…", .id = 69 });
             if (ctx.store.can(id, types.perm.manage_guild)) add(&items, &n, .{ .label = "Editar servidor…", .en = "Edit Server…", .id = 64 });
             add(&items, &n, .{ .label = "Editar perfil do servidor…", .en = "Edit Server Profile…", .id = id_server_profile });
+            // Configurações do servidor, criar canal e categoria (ui/servidor.zig).
+            n += @import("servidor.zig").guildItems(ctx, id, items[n..]);
             if (ctx.store.isPending(id)) add(&items, &n, .{ .label = "Regras do servidor…", .en = "Server Rules…", .id = 94 });
             if (ctx.store.guild(id)) |vg| if (vg.onboarding) add(&items, &n, .{ .label = "Boas-vindas do servidor…", .en = "Server Onboarding…", .id = 93 });
             if (ctx.store.guild(id)) |vg| {
@@ -879,6 +891,7 @@ fn choose(ctx: *d.Ctx, kind: state.MenuKind, id: Id, item: u8, r: d.Rect) void {
         94 => st.popup = .{ .server_rules = .{ .guild = id } },
         27 => @import("profile.zig").viewAvatarIn(ctx, ctx.st.guild, id),
         160...166 => @import("moderacao.zig").escolheu(ctx, id, item),
+        170...174 => @import("servidor.zig").escolheu(ctx, id, item),
         54 => if (ctx.store.channel(id)) |cs| if (cs.info.icon) |h| {
             var ub: [192]u8 = undefined;
             att.openOriginal(ctx, w.cdnFull(&ub, .group, id, h), cs.info.name, 1024, 1024);

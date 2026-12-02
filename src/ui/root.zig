@@ -227,6 +227,10 @@ pub fn frame(ctx: *d.Ctx, placed: *std.ArrayList(layout.Placed), previews: []con
     sc = insp.scope("settings", ctx.win, null, 0, false);
     settings.draw(ctx, previews);
     insp.endScope(sc, 0);
+    // Configurações do servidor ou de um canal (ui/servidor.zig).
+    sc = insp.scope("server-settings", ctx.win, null, 0, false);
+    @import("servidor.zig").draw(ctx);
+    insp.endScope(sc, 0);
     if (profile) profAdd("overlays", (c.SDL_GetTicksNS() - t1) / 1000);
     sc = insp.scope("viewer", ctx.win, null, 0, false);
     @import("attachments.zig").viewer(ctx);

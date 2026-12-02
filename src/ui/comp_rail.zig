@@ -181,8 +181,9 @@ fn verticalBar(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect, shape: w.Shape) void 
     qa.mark(add_r, "guild-join", .{});
     d.rect(dl, add_r, if (add_h.hovered) ctx.col(.accent) else ctx.col(.text).alpha(0.07), w.shapeRadius(shape, size));
     icons.plus(dl, cx, y + size / 2, size * 0.2, (if (add_h.hovered) ctx.col(.accent_text) else ctx.col(.muted)).u());
-    tooltip(ctx, 0x7f01, add_r.right() + 14, y + size / 2, i18n.tr("Entrar em um servidor", "Join a server"), add_h.hovered);
-    if (add_h.clicked) @import("invites.zig").openJoin(ctx, "");
+    tooltip(ctx, 0x7f01, add_r.right() + 14, y + size / 2, i18n.tr("Adicionar um servidor", "Add a Server"), add_h.hovered);
+    // Criar o seu ou entrar por convite (ui/servidor_dialogos.zig).
+    if (add_h.clicked) @import("servidor_dialogos.zig").abrir(ctx, .criar_servidor, 0);
     y += step;
     dragGhost(ctx, size, shape);
     pastas_ui.end(ctx);

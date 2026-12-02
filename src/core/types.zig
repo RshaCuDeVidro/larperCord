@@ -177,6 +177,8 @@ pub const Role = struct {
     managed: bool = false,
     /// Qualquer um pode mencionar (`<@&id>`).
     mentionable: bool = false,
+    /// Aparece separado na lista de membros (`hoist`).
+    hoist: bool = false,
 };
 
 /// Emoji personalizado de um servidor. `name` é alocado.

@@ -12,7 +12,10 @@ pub const Settings = @import("settings_state.zig").Settings;
 /// pastas de "Adicionar à pasta…" (id = o servidor; ui/pastas.zig).
 /// `home`: o botão das mensagens diretas, no começo da barra de servidores.
 /// `attach`: o "+" da caixa de texto (arquivo ou enquete; `id` é a conversa).
-pub const MenuKind = enum { message, user, channel, guild, status, voice_move, thread_delete, guild_leave, plugin_choices, notif, block_confirm, group_leave, pet, tabs, folder, folder_pick, home, attach };
+pub const MenuKind = enum { message, user, channel, guild, status, voice_move, thread_delete, guild_leave, plugin_choices, notif, block_confirm, group_leave, pet, tabs, folder, folder_pick, home, attach, category };
+
+/// Os diálogos das configurações do servidor (ui/servidor_dialogos.zig).
+pub const ServidorDialogo = enum(u8) { criar_canal, criar_categoria, apagar_canal, apagar_cargo, criar_servidor };
 
 /// O que o menu rápido de dispositivos mostra (ui/device_menu.zig).
 pub const DeviceMenu = enum { mic, out, both };
@@ -90,6 +93,9 @@ pub const Popup = union(enum) {
     poll_create: struct { channel: Id },
     /// "Seguir canal…" de um canal de anúncios: para onde (ui/seguir_canal.zig).
     follow_channel: struct { channel: Id },
+    /// Criar canal ou categoria (`id`: o servidor, ou a categoria onde o canal entra),
+    /// excluir canal ou cargo, criar servidor (ui/servidor_dialogos.zig).
+    servidor: struct { kind: ServidorDialogo, id: Id },
 };
 
 /// Seleção de texto entre mensagens: âncora e cabeça (mensagem + byte).

@@ -422,6 +422,7 @@ gateway falso pelo real não toca na interface.
 - [x] Rich Presence: mostrar o jogo que você está jogando, desligado por padrão
 - [x] "Jogando …" para jogos sem Rich Presence, achados pelo programa aberto, desligado por padrão
 - [x] Moderação: expulsar, banir, castigo, e silenciar e ensurdecer no servidor
+- [x] Configurar servidor e cargos
 - [x] Botões, menus, formulários e comandos de barra dos bots
 - [x] Árabe e hebraico, e fontes para qualquer escrita
 - [ ] Backend por software (`wl_shm`, sem GPU) para ficar em ~15–20 MB
@@ -430,7 +431,6 @@ gateway falso pelo real não toca na interface.
 **A seguir**
 
 - [ ] Atlas de texturas para avatares e emojis
-- [ ] Configurar servidor e cargos
 - [ ] Um editor de temas melhor
 - [ ] Plugins mais versáteis e com mais poder
 - [ ] Windows em um `.exe` só (uma opção experimental de build, `-Dsingle-exe=true`, já gera um)
