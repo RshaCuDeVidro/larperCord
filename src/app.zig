@@ -3623,8 +3623,9 @@ pub const App = struct {
                         .qr => pending = @max(pending, 2),
                         // O jogo aberto: olhar os processos não pede quadro (se o jogo
                         // mudou, a nossa linha nova chega pelo gateway e desenha).
-                        .jogo => {
-                            app_presenca.gameWake(app);
+                        .jogo => if (app_presenca.gameWake(app)) {
+                            pending = @max(pending, 1);
+                        } else {
                             tick_seen = true;
                         },
                         // Pedidos do `larpercord ctl`: rodam aqui, fora do quadro (valem com

@@ -225,13 +225,16 @@ fn kick(ms: i64) void {
 }
 
 /// O laço principal acordou pelo `.jogo` (sem pedir quadro: se o jogo mudar, a
-/// nossa linha nova chega pelo gateway e desenha).
-pub fn gameWake(app: *App) void {
-    if (scan_timer == 0) return;
+/// nossa linha nova chega pelo gateway e desenha). true = o estado da lista do
+/// Discord mudou com as Configurações abertas (a linha dela embaixo da opção).
+pub fn gameWake(app: *App) bool {
+    if (scan_timer == 0) return false;
+    const before = detect.status();
     // A lista do Discord chegou (do disco ou da rede): olha com ela agora.
     syncDetect(app);
     if (scan_due.swap(false, .acq_rel) or rescan) scanNow(app);
     flush(app);
+    return app.st.settings.open and !std.meta.eql(before, detect.status());
 }
 
 fn scanNow(app: *App) void {
