@@ -632,6 +632,8 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
                 if (vg.banner != null) add(&items, &n, .{ .label = "Ver banner", .en = "View Banner", .id = 66 });
             }
             n += conta_menu.guildItems(ctx, id, items[n..]);
+            // Só neste computador, como no app oficial (core/locais.zig).
+            add(&items, &n, locais_menu.guildItem(ctx, id));
             n += pastas_ui.guildItems(ctx, id, items[n..]);
             if (@import("moderacao.zig").podeVerBans(ctx, id)) add(&items, &n, .{ .label = "Banimentos", .en = "Bans", .id = @import("moderacao.zig").id_bans });
             if (dev) add(&items, &n, .{ .label = "Copiar ID do servidor", .en = "Copy Server ID", .id = 63 });
