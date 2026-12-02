@@ -472,19 +472,24 @@ pub const Hub = struct {
     }
 };
 
-/// O jogo aberto, achado pelo processo (core/jogos.zig): só o nome e desde quando.
-/// Alocado com o c_allocator pela interface, passa para o gateway (`set_game`).
+/// O jogo aberto, achado pelo processo (core/jogos.zig): o nome, desde quando e,
+/// se veio da lista do Discord (core/detectaveis.zig), a aplicação dele. Alocado
+/// com o c_allocator pela interface, passa para o gateway (`set_game`).
 pub const Game = struct {
     name: Text = .{},
     /// ms Unix (0 = não diz).
     start_ms: i64 = 0,
+    /// A aplicação do Discord (0 = um jogo da lista da pessoa, sem aplicação).
+    app: u64 = 0,
 };
 
-/// O jogo como o gateway espera, numa atividade "Jogando" sem aplicação (como os
-/// jogos que a pessoa acrescenta à mão no Discord do computador).
+/// O jogo como o gateway espera, numa atividade "Jogando": com a aplicação quando o
+/// Discord conhece o jogo (como o Discord do computador manda um jogo que ele achou
+/// sozinho), sem ela quando é um da lista da pessoa (como os que ela acrescenta à mão lá).
 pub fn writeGame(out: *Out, gpa: Allocator, g: *const Game) !void {
     try out.appendSlice(gpa, "{\"type\":0,\"name\":");
     try j.writeString(out, gpa, g.name.slice());
+    if (g.app != 0) try out.print(gpa, ",\"application_id\":\"{d}\"", .{g.app});
     if (g.start_ms != 0) try out.print(gpa, ",\"timestamps\":{{\"start\":{d}}}", .{g.start_ms});
     try out.append(gpa, '}');
 }
@@ -517,6 +522,8 @@ pub const Presence = struct {
     /// A do jogo aberto (core/jogos.zig); null = nenhum.
     game: ?[]u8 = null,
     game_name: Text = .{},
+    /// A aplicação do jogo aberto, quando ele veio da lista do Discord (0 = não).
+    game_app: u64 = 0,
     /// As duas juntas, separadas por vírgula, como entram em `"activities":[…]`.
     joined: ?[]u8 = null,
 
@@ -615,6 +622,7 @@ pub const Presence = struct {
         if (p.game) |g| gpa.free(g);
         p.game = null;
         p.game_name = .{};
+        p.game_app = 0;
         if (game) |g| if (g.name.len > 0) {
             var out: Out = .empty;
             if (writeGame(&out, gpa, g)) {
@@ -622,17 +630,22 @@ pub const Presence = struct {
                     out.deinit(gpa);
                     break :blk null;
                 };
-                if (p.game != null) p.game_name = g.name;
+                if (p.game != null) {
+                    p.game_name = g.name;
+                    p.game_app = g.app;
+                }
             } else |_| out.deinit(gpa);
         };
         p.rejoin(gpa);
     }
 
     /// O jogo aberto vai na lista? O mesmo jogo que já manda Rich Presence (com
-    /// detalhes e imagens) não aparece duas vezes.
+    /// detalhes e imagens) não aparece duas vezes: o Rich Presence vence, pela
+    /// aplicação (o jogo da lista do Discord) ou pelo nome.
     fn gameShown(p: *const Presence) bool {
         if (p.game == null) return false;
         if (p.current == null) return true;
+        if (p.game_app != 0 and p.game_app == p.current_app) return false;
         const info = p.apps.get(p.current_app) orelse return true;
         return !sameGameName(info.name, p.game_name.slice());
     }
@@ -673,7 +686,7 @@ pub const Presence = struct {
         const empty: ev.Event = .{ .presence_update = .{ .user = me, .status = status, .activity = "", .activities = ea.alloc(types.Activity, 0) catch null } };
         const parts = [_]struct { json: ?[]const u8, app: u64 }{
             .{ .json = p.current, .app = p.current_app },
-            .{ .json = if (p.gameShown()) p.game else null, .app = 0 },
+            .{ .json = if (p.gameShown()) p.game else null, .app = p.game_app },
         };
         var acts: [parts.len]types.Activity = undefined;
         var n: usize = 0;
@@ -1071,6 +1084,34 @@ test "jogo aberto e Rich Presence juntos no op 3, sem um apagar o outro" {
     var blank: Game = .{};
     p.setGame(ta, &blank);
     try testing.expect(p.activityList() == null);
+}
+
+test "jogo da lista do Discord: com a aplicação, e o Rich Presence dela vence" {
+    var p: Presence = .{};
+    defer p.deinit(ta);
+    var g: Game = .{ .start_ms = 1_700_000_000_000, .app = 1158877933042143272 };
+    g.name.set("Counter-Strike 2", max_text);
+    p.setGame(ta, &g);
+    var out: Out = .empty;
+    defer out.deinit(ta);
+    try p.writeOp3(&out, ta, "online");
+    try testing.expect(std.mem.indexOf(u8, out.items, "{\"type\":0,\"name\":\"Counter-Strike 2\",\"application_id\":\"1158877933042143272\",\"timestamps\":{\"start\":1700000000000}}") != null);
+    // O próprio jogo manda Rich Presence com outro nome de aplicação: aparece uma vez só.
+    p.learn(ta, 1158877933042143272, "{\"name\":\"CS2\"}", false, null);
+    var a: Activity = .{};
+    a.details.set("Competitivo", max_text);
+    p.set(ta, 1158877933042143272, &a);
+    out.clearRetainingCapacity();
+    try p.writeOp3(&out, ta, "online");
+    try testing.expect(std.mem.indexOf(u8, out.items, "Counter-Strike 2") == null);
+    try testing.expect(std.mem.indexOf(u8, out.items, "\"name\":\"CS2\"") != null);
+    // Um jogo da lista da pessoa continua sem aplicação.
+    var mine: Game = .{ .start_ms = 5 };
+    mine.name.set("Meu Jogo", max_text);
+    p.setGame(ta, &mine);
+    out.clearRetainingCapacity();
+    try p.writeOp3(&out, ta, "online");
+    try testing.expect(std.mem.indexOf(u8, out.items, "{\"type\":0,\"name\":\"Meu Jogo\",\"timestamps\":{\"start\":5}}") != null);
 }
 
 test "o mesmo jogo pelo processo e pelo Rich Presence aparece uma vez só" {

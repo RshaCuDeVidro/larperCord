@@ -7,7 +7,7 @@ Open settings with `Ctrl+,`. Changes apply right away and are saved in `settings
 | Page | What's there |
 |---|---|
 | **My Account** | Account details, your display name, pronouns and About me, and log out |
-| **Privacy** | Typing indicator, Tenor and Giphy animation, streamer mode, message log, keep messages on disk, clear cache, Rich Presence, the warning before joining a server, and a button to the Network page |
+| **Privacy** | Typing indicator, Tenor and Giphy animation, streamer mode, message log, keep messages on disk, clear cache, Rich Presence, the game you're running (your list and Discord's), the warning before joining a server, and a button to the Network page |
 | **Alerts & Filters** | Alert words, word filter, ignored people (on your account or this computer) and focus mode |
 | **Appearance** | Mode (dark, light, follow the system), theme with thumbnails and its options, text size, interface size (75 to 200%), compact mode, avatars, 24-hour clock, status ring, accent color, corners, custom theme colors, member list, status bar, resetting panel sizes, and the call timer on voice channels with its format |
 | **Mascot** | Terminal or Classic, with a live preview, the opening (Terminal has five, or Shuffle) and **Replay the opening**, the corner mascot, how lively it is, its switches and the little plant. See [The mascot](page:mascot) |

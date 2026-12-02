@@ -12,6 +12,9 @@
 
 **Server settings**
 
+**Presence and games**
+- Games Discord knows show up on their own, like in the Discord desktop app (#50): Settings → Privacy → Show the game you're running → "Detect games automatically" (off by default) downloads Discord's list of detectable games and shows "Playing <name>" with the game's application, so other people see its name and picture. The list is a few MB: it only comes while the switch is on, is kept on disk reduced to what matching needs and asks Discord again at most once a day, sending the ETag so an unchanged list doesn't come again; off, it leaves memory. A process matches by the end of its path (`win64/cs2.exe` and not any `cs2.exe`), by the command line when the list asks for it (a game that runs on Java), and Proton/Wine games count on Linux. A file name that two games share picks neither. Your own list still wins (a game switched off there doesn't show up from Discord's list either), and Rich Presence from the game itself wins over both. The scan is the same one as before, every 15 s, and only looks closer at programs whose file name is on one of the lists. Japanese follows the new texts; the new Russian ones are in English for now.
+
 ## 0.7.0
 
 **Writing themes**

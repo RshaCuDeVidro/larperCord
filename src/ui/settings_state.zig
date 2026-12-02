@@ -226,6 +226,10 @@ pub const Settings = struct {
     /// conferida de tempos em tempos (app_presenca.zig). Desligado, nada olha os
     /// processos. Começa desligado: mostra o que a pessoa tem aberto.
     show_game: bool = false,
+    /// Com `show_game`: os jogos da lista do Discord (core/detectaveis.zig) também
+    /// aparecem, sem estar na lista da pessoa. A lista (uns MB) só é baixada com isto
+    /// ligado, no máximo uma vez por dia (net/detectaveis_net.zig).
+    detect_games: bool = false,
 
     /// Nosso status: 0 online, 1 ausente, 2 não perturbe, 3 invisível.
     /// Reaplicado ao conectar.

@@ -12,6 +12,9 @@
 
 **Configurações do servidor**
 
+**Presença e jogos**
+- Os jogos que o Discord conhece aparecem sozinhos, como no Discord do computador (#50): Configurações → Privacidade → Mostrar o jogo aberto → "Detectar jogos sozinho" (desligado de início) baixa a lista de jogos detectáveis do Discord e mostra "Jogando <nome>" com a aplicação do jogo, e quem vê enxerga o nome e a imagem dele. A lista tem alguns MB: só vem com a opção ligada, fica no disco reduzida ao que a comparação precisa e pergunta ao Discord de novo no máximo uma vez por dia, mandando a ETag para a lista que não mudou não vir de novo; desligada, sai da memória. Um processo vale pelo fim do caminho (`win64/cs2.exe`, e não qualquer `cs2.exe`), pela linha de comando quando a lista pede (um jogo que roda no Java), e os jogos do Proton e do Wine contam no Linux. Um nome de arquivo que dois jogos têm não escolhe nenhum. A sua lista continua vencendo (um jogo desligado nela também não aparece pela do Discord), e o Rich Presence do próprio jogo vence as duas. A varredura é a mesma de antes, de 15 em 15 s, e só olha mais de perto os programas com o nome de um arquivo de uma das listas. O japonês segue os textos novos; os novos em russo ficam em inglês por enquanto.
+
 ## 0.7.0
 
 **Escrever temas**

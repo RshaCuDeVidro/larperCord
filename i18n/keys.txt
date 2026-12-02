@@ -468,6 +468,7 @@ couldn't decline the request
 couldn't decompress the gateway (zlib {d})
 couldn't delete
 couldn't delete the thread
+Couldn't download Discord's game list; trying again in an hour. Your list below still works.
 Couldn't download FFmpeg. Check your connection and try again.
 couldn't download the audio
 couldn't download the video
@@ -648,6 +649,7 @@ Describes the file for people using screen readers.
 Description
 Desktop notifications
 Details
+Detect games automatically
 Devanagari
 Developer Mode
 Developer tools: click an element to see which theme line it comes from, what went to and came from the network and the gateway (without your token), the log and the cost of each frame. Stays in memory only.
@@ -726,6 +728,7 @@ Download and install
 Download FFmpeg
 Download now
 Downloading
+Downloading Discord's game list…
 Downloading FFmpeg: {d}%
 Downloading {s}… {d}%
 Downloads from their site, which sees your IP (the official app does too). Off: still preview via Discord.
@@ -923,6 +926,8 @@ Fullscreen (F)
 Fullscreen video volume
 Games
 Games and apps with Rich Presence show what you're doing, like the Discord desktop app. Off: nothing listens.
+Games on Discord's list: {d}
+Games on Discord's list: {d} (checking for a newer one…)
 Garden
 Gateway
 General
@@ -1208,6 +1213,7 @@ light
 Light mode
 Light/dark: follow system
 lightweight client · zig
+Like the Discord desktop app: games Discord knows show up with their name and picture, without adding them here. Discord's list (a few MB) is only downloaded while this is on, at most once a day, and it's compared with what you have open on this computer.
 Lime
 limit of {d} reminders
 limit of {d} saved messages
@@ -1734,6 +1740,7 @@ Read and answer each item. Nothing is filled in for you.
 Read the rules
 Read up to
 Reading
+Reading Discord's game list…
 Reads messages
 Reads messages, sends when you ask, shows notices and proposes programs
 Reads your messages and opens addresses when you click. Only turn it on if you trust who made it.
@@ -2277,6 +2284,7 @@ This is the start of the thread {s}
 This item can only be answered in the official Discord app.
 This key only works while the larperCord window is focused. To use it while another window is focused, pick another one, like a letter, F13 to F24 or a side mouse button.
 this list
+This list wins over Discord's: a game here shows up with the name you gave it, and one switched off here doesn't show up. Nothing else you have open leaves your computer.
 This search got too long.
 This server didn't show onboarding questions to this account.
 This server has no onboarding questions right now.

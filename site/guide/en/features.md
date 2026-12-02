@@ -118,6 +118,7 @@ Search ignores case and accents, so `nao` finds `não`, and while you type the l
 - **Status picker**: online, idle, do not disturb, invisible, for 15 minutes up to 3 days or until you change it, saved to your account. Click your name for a **custom status** with an emoji and when it clears.
 - **Block, unblock and Add Friend** from a person's menu or profile. Settings → My Account edits your display name, pronouns and About me.
 - **Rich Presence** (off by default, in Settings → Privacy): games that support it show what you're playing.
+- **The game you're running** (off by default, in Settings → Privacy): games without Rich Presence show up as "Playing …" by their running program, from a list you pick. **Detect games automatically** adds the games on Discord's own list, like the desktop app, with the game's name and picture: the list (a few MB) is only downloaded while the switch is on, at most once a day, and compared with your running programs on your computer. Your list wins over Discord's, and Rich Presence from the game wins over both.
 - **Roles**: member list by role with real colors, and giving or removing roles when you have permission.
 
 ![A profile card in a server: the server nickname, with the global name underneath](shot:f-perfil-servidor)

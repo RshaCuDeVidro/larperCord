@@ -118,6 +118,7 @@ A busca ignora maiúsculas e acentos, então `nao` encontra `não`, e enquanto v
 - **Seletor de status**: online, ausente, não perturbe, invisível, de 15 minutos a 3 dias ou até você mudar, gravado na sua conta. Clique no seu nome para um **status personalizado** com emoji e quando ele some.
 - **Bloquear, desbloquear e Adicionar amigo** pelo menu ou pelo perfil da pessoa. Configurações → Minha conta edita o nome que aparece, os pronomes e o Sobre mim.
 - **Rich Presence** (desligado por padrão, em Configurações → Privacidade): jogos com suporte mostram o que você está jogando.
+- **O jogo aberto** (desligado por padrão, em Configurações → Privacidade): jogos sem Rich Presence aparecem como "Jogando …" pelo programa aberto, de uma lista que você monta. **Detectar jogos sozinho** soma os jogos da própria lista do Discord, como no app do computador, com o nome e a imagem do jogo: a lista (alguns MB) só é baixada com a opção ligada, no máximo uma vez por dia, e comparada com os programas abertos no seu computador. A sua lista vence a do Discord, e o Rich Presence do jogo vence as duas.
 - **Cargos**: lista de membros por cargo com as cores reais, e dar ou tirar cargos quando você tem permissão.
 
 ![Um cartão de perfil num servidor: o apelido do servidor, com o nome global embaixo](shot:f-perfil-servidor)
