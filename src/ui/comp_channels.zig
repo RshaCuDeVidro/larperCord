@@ -24,6 +24,8 @@ const dm_requests = @import("dm_requests.zig");
 const devices = @import("device_menu.zig");
 const voice_timer = @import("voice_timer.zig");
 const parts = @import("parts.zig");
+const locais = @import("../core/locais.zig");
+const conta = @import("../core/conta.zig");
 const dm_order = @import("../core/dm_order.zig");
 const plataformas = @import("plataformas.zig");
 const Id = types.Id;
@@ -139,7 +141,10 @@ pub fn channelList(ctx: *d.Ctx, n: *const kdl.Node, r_in: d.Rect) void {
     // Passou do que aparece e nada mudou desde o último quadro inteiro: a altura
     // total já é conhecida. Sem isso, cada quadro consulta os canais que nem
     // estão na tela (são centenas num servidor grande).
-    const height_key: ListKey = .{ .node = n, .guild = g.id, .rev = ctx.store.rev, .threads = ctx.store.threads_rev, .collapsed = ctx.st.collapsed.count(), .active = active orelse 0, .voice = ctx.st.voice orelse 0, .theme = ctx.st.theme_gen };
+    // "Esconder canais silenciados" (core/locais.zig): o canal silenciado sem menção não
+    // lida sai da lista, e a categoria silenciada sai junto quando nenhum canal dela ficou.
+    const hide_on = ctx.st.locais.hidesMuted(g.id);
+    const height_key: ListKey = .{ .node = n, .guild = g.id, .rev = ctx.store.rev, .threads = ctx.store.threads_rev, .collapsed = ctx.st.collapsed.count(), .active = active orelse 0, .voice = ctx.st.voice orelse 0, .theme = ctx.st.theme_gen, .hide = hide_on, .muted = if (hide_on) ctx.st.muted_channels.count() +% ctx.st.filtros.mentions.count() else 0 };
     const known_h: ?f32 = if (std.meta.eql(list_key, height_key)) list_h else null;
     for (ids, 0..) |id, idx| {
         if (known_h) |h| if (y > vis_bottom) {
@@ -151,6 +156,7 @@ pub fn channelList(ctx: *d.Ctx, n: *const kdl.Node, r_in: d.Rect) void {
         if (ch.kind == .category) {
             cat_id = id;
             collapsed_cat = ctx.st.collapsed.contains(id);
+            if (hide_on and hiddenCategory(ctx, ids, idx, ch, active, open_parent)) continue;
             const cat_h: f32 = if (variant == .tree) 30 else 40;
             if (y + cat_h < vis_top or y > vis_bottom) {
                 y += cat_h;
@@ -163,6 +169,7 @@ pub fn channelList(ctx: *d.Ctx, n: *const kdl.Node, r_in: d.Rect) void {
         const in_voice = ctx.st.voice == id;
         // Thread aberta dentro de uma categoria recolhida: o pai fica à vista.
         if (collapsed_cat and !selected and !in_voice and open_parent != id) continue;
+        if (hide_on and hiddenChannel(ctx, ch, active, open_parent)) continue;
         const row_h = rowHeight(ctx, variant, cs);
         if (y + row_h < vis_top or y > vis_bottom) {
             y += row_h;
@@ -209,7 +216,43 @@ pub fn viewBanner(ctx: *d.Ctx, g: *const types.Guild) void {
 }
 
 /// O que muda a altura da lista de canais.
-const ListKey = struct { node: ?*const kdl.Node = null, guild: Id = 0, rev: u32 = 0, threads: u32 = 0, collapsed: u32 = 0, active: Id = 0, voice: Id = 0, theme: u32 = 0 };
+const ListKey = struct { node: ?*const kdl.Node = null, guild: Id = 0, rev: u32 = 0, threads: u32 = 0, collapsed: u32 = 0, active: Id = 0, voice: Id = 0, theme: u32 = 0, hide: bool = false, muted: u32 = 0 };
+
+/// O canal conta como silenciado para "Esconder canais silenciados": com o servidor
+/// inteiro silenciado, só o que foi silenciado no canal ou na categoria.
+fn mutedForHiding(ctx: *const d.Ctx, ch: *const types.Channel) bool {
+    const listed = ctx.st.muted_channels.contains(ch.id);
+    if (!listed) return false;
+    const gs = ctx.st.conta.settings(ch.guild) orelse return true;
+    const now = ctx.now_ms;
+    const own = if (gs.override(ch.id)) |o| conta.mutedAt(o.muted, o.mute_end_ms, now) else false;
+    const cat = if (ch.parent) |p| (if (gs.override(p)) |o| conta.mutedAt(o.muted, o.mute_end_ms, now) else false) else false;
+    return locais.mutedForHiding(listed, conta.mutedAt(gs.muted, gs.mute_end_ms, now), own, cat);
+}
+
+/// O canal some: silenciado e sem menção não lida. O aberto, o da call e o pai da
+/// thread aberta ficam.
+fn hiddenChannel(ctx: *const d.Ctx, ch: *const types.Channel, active: ?Id, open_parent: Id) bool {
+    const keep = active == ch.id or ctx.st.voice == ch.id or open_parent == ch.id;
+    if (keep) return false;
+    return locais.hidesChannel(true, mutedForHiding(ctx, ch), ctx.st.filtros.count(ch.id), keep);
+}
+
+/// A categoria some quando está silenciada e nenhum canal dela ficou à vista.
+fn hiddenCategory(ctx: *const d.Ctx, ids: []const Id, idx: usize, cat: *const types.Channel, active: ?Id, open_parent: Id) bool {
+    if (!mutedForHiding(ctx, cat)) return false;
+    var any = false;
+    for (ids[idx + 1 ..]) |cid| {
+        const cs = ctx.store.channel(cid) orelse continue;
+        if (cs.info.kind == .category) break;
+        if (cs.info.parent != cat.id) continue;
+        if (!hiddenChannel(ctx, &cs.info, active, open_parent)) {
+            any = true;
+            break;
+        }
+    }
+    return locais.hidesCategory(true, true, any);
+}
 var list_key: ListKey = .{};
 var list_h: f32 = 0;
 
@@ -319,6 +362,8 @@ fn row(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, variant: Variant, cs: any
     // sem lugar nem para o começo do nome, ele não aparece.
     var tb: [96]u8 = undefined;
     const timer = voice_timer.measure(ctx, cs, &tb, if (variant == .tree) fs - 2 else @max(fs - 3, 10));
+    // Alguém digitando ali: os pontinhos no fim da linha (o nome encolhe para caber).
+    const typing_w = typingWidth(ctx, cs);
     // As partes do tema (theme/parts.zig): a linha, o sinal de não lida e o selo das menções.
     const pst: parts.States = .{ .hover = hb.hovered, .selected = selected, .unread = lit, .mention = pings > 0, .muted = muted_ch };
     const il = parts.look(ctx, .channel_item, pst);
@@ -348,7 +393,8 @@ fn row(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, variant: Variant, cs: any
             }
             const nf = fam.get(parts.weightOr(il, if (lit and !selected) .semibold else .medium));
             const name_x = rr.x + 34;
-            const name_w = timerBeside(ctx, dl, timer, rr, r, ch.id, name_x, rr.w - 42, rr.right() - 8 - (if (pings > 0) badgeWidth(fam, pings) + 6 else 0), 30);
+            const badge_w: f32 = if (pings > 0) badgeWidth(fam, pings) + 6 else 0;
+            const name_w = timerBeside(ctx, dl, timer, rr, r, ch.id, name_x, rr.w - 42 - typing_w, rr.right() - 8 - badge_w - typing_w, 30);
             const nw = d.textClipped(dl, nf, fs, name_x, d.centerY(rr, fs), name_ink, ch.name, name_w);
             if (timer != null) qa.mark(.{ .x = name_x, .y = rr.y + 2, .w = nw, .h = rr.h - 4 }, "vt-name:{d}", .{ch.id});
             if (lit and !selected) {
@@ -357,6 +403,7 @@ fn row(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, variant: Variant, cs: any
                 parts.mark(ur, .channel_unread, .{});
             }
             if (pings > 0) badge(ctx, dl, fam, rr.right() - 6, rr.y + rr.h / 2, pings, bl);
+            _ = typingDots(ctx, dl, cs, rr.right() - 6 - badge_w, rr.y + rr.h / 2, hb.hovered);
         },
         .pills => {
             const pr = rr;
@@ -376,7 +423,7 @@ fn row(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, variant: Variant, cs: any
                 },
             }
             const ind: f32 = if (pings > 0) badgeWidth(fam, pings) + 4 else if (lit and !on) 14 else 0;
-            const name_w = timerBeside(ctx, dl, timer, pr, r, ch.id, pr.x + 42, pr.w - 60, pr.right() - 14 - ind, 30);
+            const name_w = timerBeside(ctx, dl, timer, pr, r, ch.id, pr.x + 42, pr.w - 60 - typing_w, pr.right() - 14 - ind - typing_w, 30);
             const nw = d.textClipped(dl, fam.get(parts.weightOr(il, if (lit or on) .semibold else .medium)), fs - 1, pr.x + 42, d.centerY(pr, fs - 1), name_ink, ch.name, name_w);
             if (timer != null) qa.mark(.{ .x = pr.x + 42, .y = pr.y + 2, .w = nw, .h = pr.h - 4 }, "vt-name:{d}", .{ch.id});
             if (pings > 0) {
@@ -385,6 +432,7 @@ fn row(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, variant: Variant, cs: any
                 d.circle(dl, pr.right() - 14, pr.y + pr.h / 2, 4, parts.colorOr(ctx, ul.color, ctx.col(.accent)));
                 parts.mark(.{ .x = pr.right() - 18, .y = pr.y + pr.h / 2 - 4, .w = 8, .h = 8 }, .channel_unread, .{});
             }
+            _ = typingDots(ctx, dl, cs, pr.right() - 10 - ind, pr.y + pr.h / 2, hb.hovered);
         },
         .tree => {
             if (!custom_bg) {
@@ -399,7 +447,7 @@ fn row(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, variant: Variant, cs: any
             var pb: [12]u8 = undefined;
             const pt = std.fmt.bufPrint(&pb, "({d})", .{pings}) catch "";
             const ind: f32 = if (pings > 0) d.width(fam.get(.bold), fs - 1, pt) + 6 else if (lit and !selected) 16 else 0;
-            const name_w = timerBeside(ctx, dl, timer, rr, r, ch.id, rr.x + 4, rr.w - 24, rr.right() - 6 - ind, 56);
+            const name_w = timerBeside(ctx, dl, timer, rr, r, ch.id, rr.x + 4, rr.w - 24 - typing_w, rr.right() - 6 - ind - typing_w, 56);
             const nw = d.textClipped(dl, fam.get(parts.weightOr(il, if (lit or selected) .bold else .regular)), fs - 1, rr.x + 4, d.centerY(rr, fs - 1), name_ink, t, name_w);
             if (timer != null) qa.mark(.{ .x = rr.x + 4, .y = rr.y + 2, .w = nw, .h = rr.h - 4 }, "vt-name:{d}", .{ch.id});
             if (pings > 0) {
@@ -411,6 +459,7 @@ fn row(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, variant: Variant, cs: any
                 d.text(dl, fam.get(.bold), fs - 1, rr.right() - 14, d.centerY(rr, fs - 1), parts.colorOr(ctx, ul.color, ctx.col(.accent)), "●");
                 parts.mark(.{ .x = rr.right() - 14, .y = rr.y, .w = 10, .h = rr.h }, .channel_unread, .{});
             }
+            _ = typingDots(ctx, dl, cs, rr.right() - 4 - ind, rr.y + rr.h / 2, hb.hovered);
         },
     }
     fade.end();
@@ -497,6 +546,56 @@ fn chatButton(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, h: d.Hit, variant: Vari
         icons.message(dl, r.x + r.w / 2, r.y + r.h / 2 - 1, ink.u());
     }
     d.tip(ctx, r, i18n.tr("Abrir chat", "Open Chat"), h.hovered);
+}
+
+// --- Digitando na lista -----------------------------------------------------------
+
+/// Largura dos pontinhos de "digitando" (com o espaço antes): 0 quando não há.
+const typing_space: f32 = 22;
+
+/// Alguém além de nós digita na conversa e os pontinhos aparecem (Configurações → Chat
+/// → "Digitando na lista de canais" e a parte `channel.typing` do tema, que esconde com
+/// `opacity=0`).
+fn typingWidth(ctx: *const d.Ctx, cs: anytype) f32 {
+    if (!ctx.st.settings.channel_typing or cs.typing.items.len == 0) return 0;
+    if (parts.look(ctx, .channel_typing, .{}).opacity <= 0.01) return 0;
+    return typing_space;
+}
+
+/// Os três pontinhos encostados em `right`, na altura `cy`. Só quem está na tela anda,
+/// a uns 8 quadros por segundo; com "Reduzir movimento" ficam parados e o app só acorda
+/// na hora de tirá-los. Com o mouse em cima, quem está digitando. Devolve a largura.
+fn typingDots(ctx: *d.Ctx, dl: *c.ImDrawList, cs: anytype, right: f32, cy: f32, hovered: bool) f32 {
+    const tw = typingWidth(ctx, cs);
+    if (tw == 0) return 0;
+    const look = parts.look(ctx, .channel_typing, .{});
+    const col = parts.colorOr(ctx, look.color, ctx.col(.muted)).alpha(look.opacity);
+    const x = right - tw + 4;
+    const r: d.Rect = .{ .x = x - 2, .y = cy - 8, .w = tw - 2, .h = 16 };
+    if (anim.instant) {
+        // Parados: o app acorda quando o primeiro "digitando" vence (o laço tira e redesenha).
+        var until: i64 = std.math.maxInt(i64);
+        for (cs.typing.items) |t| until = @min(until, t.until_ms);
+        anim.at(until);
+        for (0..3) |i| d.circle(dl, x + 2 + @as(f32, @floatFromInt(i)) * 6, cy, 2, col.alpha(0.85));
+    } else {
+        anim.every(125);
+        for (0..3) |i| {
+            const phase = @as(f32, @floatFromInt(@mod(ctx.now_ms, 1200))) / 1200.0 * std.math.tau - @as(f32, @floatFromInt(i)) * 0.9;
+            const k = (std.math.sin(phase) + 1) / 2;
+            d.circle(dl, x + 2 + @as(f32, @floatFromInt(i)) * 6, cy - k * 1.8, 2, col.alpha(0.4 + 0.6 * k));
+        }
+    }
+    parts.mark(r, .channel_typing, .{});
+    qa.mark(r, "row-typing:{d}", .{cs.info.id});
+    if (hovered and ctx.hovering(r)) {
+        var tb: [160]u8 = undefined;
+        const n = cs.typing.items.len;
+        const first = cs.typing.items[0].user;
+        const who = ctx.store.nameIn(cs.info.guild, first) orelse if (ctx.store.user(first)) |u| u.name else i18n.tr("alguém", "someone");
+        d.tip(ctx, r, if (n == 1) i18n.fmt(&tb, "{s} está digitando", "{s} is typing", .{d.utf8Prefix(who, 64)}) else i18n.plural(&tb, n, "{d} pessoa digitando", "{d} pessoas digitando", "{d} person typing", "{d} people typing", .{n}), true);
+    }
+    return tw;
 }
 
 /// O tempo da call encostado em `right`, se sobrar para o nome pelo menos
@@ -1067,6 +1166,8 @@ fn dmList(ctx: *d.Ctx, n: *const kdl.Node, fam: *d.Family, variant: Variant, r_i
         const k = anim.to(anim.id("dm", id), if (selected) 1 else if (hb.hovered) 0.5 else 0, 24);
         const name_col = if (selected or cs.info.unread) ctx.col(.text) else ctx.col(.muted).mix(ctx.col(.text), k * 0.5);
         const name = if (group) cs.info.name else u.?.name;
+        // Alguém digitando na conversa: os pontinhos no fim da linha.
+        const typing_w = typingWidth(ctx, cs);
         if (tree) {
             if (selected) d.rect(dl, rr, ctx.col(.accent), 0) else if (hb.hovered) d.rect(dl, rr, ctx.col(.hover), 0);
             var buf: [96]u8 = undefined;
@@ -1076,7 +1177,8 @@ fn dmList(ctx: *d.Ctx, n: *const kdl.Node, fam: *d.Family, variant: Variant, r_i
             else
                 std.fmt.bufPrint(&buf, "{s} {s} @{s}{s}", .{ branch, w.statusGlyph(u.?.status), name, w.botSuffix(u) }) catch name;
             if (u != null and u.?.bot) qa.mark(rr, "bot-tag:{d}", .{u.?.id});
-            d.text(dl, fam.get(if (cs.info.unread) .bold else .regular), fs - 1, rr.x + 4, d.centerY(rr, fs - 1), if (selected) ctx.col(.accent_text) else name_col, t);
+            _ = d.textClipped(dl, fam.get(if (cs.info.unread) .bold else .regular), fs - 1, rr.x + 4, d.centerY(rr, fs - 1), if (selected) ctx.col(.accent_text) else name_col, t, rr.w - 8 - typing_w);
+            _ = typingDots(ctx, dl, cs, rr.right() - 4, rr.y + rr.h / 2, hb.hovered);
         } else {
             const radius = if (variant == .pills) rr.h / 2 else ctx.th.radius;
             if (k > 0.01) d.rect(dl, rr, if (variant == .pills and selected) ctx.col(.accent) else ctx.col(.selected).alpha(k), radius);
@@ -1094,15 +1196,16 @@ fn dmList(ctx: *d.Ctx, n: *const kdl.Node, fam: *d.Family, variant: Variant, r_i
             const right_w: f32 = if (dm_pings > 0) badgeWidth(fam, dm_pings) + 4 else if (dot) 14 else 0;
             // De onde a pessoa está conectada (ui/plataformas.zig), depois do nome.
             const plat_w: f32 = if (tagged) |pu| plataformas.width(ctx, pu) else 0;
-            const name_room = rr.w - 60 - w.botTagSpace(ctx, tagged, false) - plat_w - right_w;
+            const name_room = rr.w - 60 - w.botTagSpace(ctx, tagged, false) - plat_w - typing_w - right_w;
             const name_cy = if (sub != null) rr.y + 12 else rr.y + rr.h / 2;
             const nw = d.textClipped(dl, fam.get(if (cs.info.unread) .semibold else .medium), fs - 1, rr.x + 46, if (sub != null) rr.y + 3 else d.centerY(rr, fs - 1), tc, name, name_room);
             const tag_w = w.botTag(ctx, dl, rr.x + 46 + nw, name_cy, tagged, false, 1);
             if (tagged) |pu| _ = plataformas.draw(ctx, dl, rr.x + 46 + nw + tag_w + 2, name_cy, pu, hb.hovered);
-            if (sub) |a| _ = d.textClipped(dl, fam.get(.regular), 12, rr.x + 46, rr.y + 22, if (on) tc.alpha(0.8) else ctx.col(.faint), a, rr.w - 60 - right_w);
+            if (sub) |a| _ = d.textClipped(dl, fam.get(.regular), 12, rr.x + 46, rr.y + 22, if (on) tc.alpha(0.8) else ctx.col(.faint), a, rr.w - 60 - typing_w - right_w);
             if (dm_pings > 0) {
                 badgeAt(ctx, dl, fam, rr.right() - 6, rr.y + rr.h / 2, dm_pings);
             } else if (dot) d.circle(dl, rr.right() - 12, rr.y + rr.h / 2, 4, ctx.col(.danger));
+            _ = typingDots(ctx, dl, cs, rr.right() - 6 - right_w, rr.y + rr.h / 2, hb.hovered);
         }
         y += row_h;
     }

@@ -158,6 +158,8 @@ pub const Settings = struct {
     rail_counters: bool = true,
     /// Os ícones de onde cada pessoa está conectada (ui/plataformas.zig).
     platform_icons: bool = true,
+    /// Os pontinhos de "digitando" nas listas de canais e de DMs.
+    channel_typing: bool = true,
 
     // Chat
     show_spoilers: bool = false,

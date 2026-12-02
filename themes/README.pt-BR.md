@@ -246,6 +246,7 @@ O [`community/studio-ink.kdl`](community/studio-ink.kdl) usa quase toda a lista 
 | `composer.placeholder` | | `color` `weight` | a dica na caixa de mensagem vazia |
 | `member.platform` | | `color` `opacity` | os ícones de onde a pessoa está conectada (computador, celular, navegador, console) ao lado do nome; `opacity=0` esconde |
 | `member.count` | | `color` `opacity` `weight` | quantos online e quantos membros ao todo, no topo da lista de membros de um servidor |
+| `channel.typing` | | `color` `opacity` | os pontinhos na linha de um canal ou DM enquanto outra pessoa digita ali |
 | `guild-bar.counter` | `hover` | `color` `opacity` `weight` | os contadores de amigos online e de servidores embaixo do botão das mensagens diretas |
 
 Toda parte funciona em todas as variantes do componente dela (`messages`: cozy, irc, bubbles; `channel-list`: discord,
@@ -273,6 +274,7 @@ tree, pills; `member-list`: discord, tty; `composer`: box, pill, prompt), com es
 - `member.platform`: na lista de membros (discord e tty), na lista de DMs, no painel de perfil de uma DM e embaixo da
   foto nos perfis. Sem `color`, os ícones ficam na cor do status da pessoa.
 - `member.count`: só a lista de membros de um servidor (o grupo mostra o título dele).
+- `channel.typing`: os canais do servidor e a lista de DMs, em todas as variantes de `channel-list`.
 - `guild-bar.counter`: o `guild-bar` na barra vertical e com `variant=list`; a bolinha verde dos amigos continua com o
   token `online`. Configurações → Aparência → "Contadores na barra de servidores" desliga para todo mundo.
 
