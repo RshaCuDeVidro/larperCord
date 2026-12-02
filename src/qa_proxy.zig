@@ -131,6 +131,8 @@ pub const ops = [_]Op{
     run(noteChallenges),
     run(resetGap),
     click("guild-join"),
+    // O + oferece criar ou entrar (ui/servidor_dialogos.zig).
+    click("sv-entrar"),
     .{ .text = "discord.gg/qacaptcha" },
     .{ .wait = 300 },
     click("join-go"),

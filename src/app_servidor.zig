@@ -204,6 +204,30 @@ fn demo(app: *App, cmd: servidor.Cmd) !void {
             }
             apply(app, .{ .guild_stickers = .{ .guild = guild, .stickers = try list.toOwnedSlice(ca) } });
         },
+        .criar_servidor => |x| {
+            // Os canais do modelo "Criar o meu": texto e voz, cada um na sua categoria.
+            const id = servidor.idDemo(x.req);
+            // Os IDs dos canais não batem com os que outros pedidos vão gerar (só os 32 bits de baixo).
+            const k: Id = 1 << 32;
+            const nome = std.mem.trim(u8, x.nome, " \t\r\n");
+            const chs = try ca.alloc(types.Channel, 4);
+            chs[0] = .{ .id = id + k, .guild = id, .kind = .category, .name = try ca.dupe(u8, i18n.tr("Canais de texto", "Text Channels")), .position = 0 };
+            chs[1] = .{ .id = id + 2 * k, .guild = id, .kind = .category, .name = try ca.dupe(u8, i18n.tr("Canais de voz", "Voice Channels")), .position = 1 };
+            chs[2] = .{ .id = id + 3 * k, .guild = id, .parent = id + k, .kind = .text, .name = try ca.dupe(u8, i18n.tr("geral", "general")), .position = 0 };
+            chs[3] = .{ .id = id + 4 * k, .guild = id, .parent = id + 2 * k, .kind = .voice, .name = try ca.dupe(u8, i18n.tr("Geral", "General")), .position = 0 };
+            apply(app, .{ .guild_create = .{
+                .guild = .{
+                    .id = id,
+                    .name = try ca.dupe(u8, nome),
+                    .acronym = try @import("net/jsonx.zig").acronym(ca, nome),
+                    .color = @intCast((id >> 22) % 8),
+                    .owner = s.me,
+                    .joined_id = id,
+                },
+                .channels = chs,
+                .voice = try ca.alloc([2]Id, 0),
+            } });
+        },
         .canal => {},
         .convites, .revogar_convite => {},
         .auditoria => {},

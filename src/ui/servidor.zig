@@ -290,6 +290,7 @@ pub fn delivered(st: *State, store: *Store, e: sv.Event, now_ms: i64) ?Id {
 
 /// O seletor de arquivos devolveu `path`: é para cá? (emoji, figurinha, ícone do servidor novo)
 pub fn takePicked(st: *State, now_ms: i64, path: [:0]const u8) bool {
+    if (dialogos.takePicked(st, now_ms, path)) return true;
     if (listas.takePicked(st, now_ms, path)) return true;
     return false;
 }

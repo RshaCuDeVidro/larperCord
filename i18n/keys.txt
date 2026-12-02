@@ -141,6 +141,7 @@ Activity
 Acts on messages
 Add
 Add a note
+Add a Server
 Add Account
 Add alert
 Add Ctrl or Alt (or use an F key): a letter alone would fire while typing.
@@ -608,11 +609,13 @@ Create Channel…
 Create Events
 Create Expressions
 Create Invite
+Create My Own
 Create Polls
 Create Private Threads
 Create Public Threads
 Create Role
 Create Thread
+Create your own, with you as the owner, or join one that already exists with an invite.
 Creating the link…
 Creating…
 CREW
@@ -631,6 +634,7 @@ Custom
 Custom colors take priority over the accent color.
 Custom status
 Customize
+Customize Your Server
 Cutie
 Cuts lows below 90 Hz: wind, fans, mains hum.
 Cyclops
@@ -976,11 +980,13 @@ Games and apps with Rich Presence show what you're doing, like the Discord deskt
 Garden
 Gateway
 General
+general
 General Server Permissions
 Generate a New Link
 Georgian
 Getting your channels ready
 GIFs
+Give it a name and an icon. You can always change them later.
 Glass cards over the wallpaper, with a sheen. On Linux your compositor blurs what's behind.
 Glasses
 Glyphs (FreeType)
@@ -1011,6 +1017,7 @@ HAS
 has
 has a link, image, file…
 Hat
+Have an invite already?
 Headers
 Heap in use (malloc)
 Heartbeat latency
@@ -1168,6 +1175,7 @@ Its options show up on this card
 Its own side panel
 Javanese
 Join
+Join a Server
 Join a server
 Join a server with an invite
 Join anyway
@@ -2059,6 +2067,7 @@ Server Mute
 Server muted
 server muted
 Server muted: nobody can hear you
+SERVER NAME
 Server name
 Server names
 Server Onboarding…
@@ -2231,6 +2240,7 @@ Test microphone
 Text
 Text box
 Text Channel Permissions
+Text Channels
 Text inside
 Text is required.
 Text size
@@ -2634,6 +2644,7 @@ Visual
 Voice
 Voice activity
 Voice Channel Permissions
+Voice Channels
 Voice channels
 Voice Connected
 Voice message
@@ -2904,6 +2915,7 @@ Zoom
 {s} · this channel doesn't allow external stickers
 {s} · unavailable (the server lost its boost)
 {s} · {d} messages from this computer, {s} to {s}
+{s}'s server
 {s}'s timeout was removed
 {s}, from the translations folder
 {s}, {s} at {s}

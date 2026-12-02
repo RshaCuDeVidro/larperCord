@@ -121,6 +121,8 @@ pub const ops = [_]Op{
     s("entrada: aviso antes de entrar"),
     run(start),
     click("guild-join"),
+    // O + oferece criar ou entrar (ui/servidor_dialogos.zig).
+    click("sv-entrar"),
     expect("o + da barra abre a entrada por convite", joinOpen),
     .{ .text = "discord.gg/qaregras" },
     expect("o servidor aparece antes de entrar", previewShown),

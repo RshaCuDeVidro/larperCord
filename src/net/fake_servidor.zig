@@ -78,6 +78,10 @@ pub fn execute(g: anytype, cmd: servidor.Cmd) void {
             anota(x.guild, 90, servidor.idDemo(x.req), x.nome);
             emit(g, .{ .feito = .{ .req = x.req, .ok = true, .status = 201, .id = servidor.idDemo(x.req) } });
         },
+        .criar_servidor => |x| {
+            guarda("POST", "/guilds", x.nome);
+            emit(g, .{ .feito = .{ .req = x.req, .ok = true, .status = 201, .id = servidor.idDemo(x.req) } });
+        },
         else => {
             const p = (servidor.pedido(alloc, cmd) catch null) orelse return emit(g, .{ .feito = .{ .req = cmd.reqDe(), .ok = false } });
             defer p.deinit(alloc);

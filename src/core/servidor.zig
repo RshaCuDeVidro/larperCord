@@ -567,6 +567,29 @@ pub fn corpoFigurinha(gpa: std.mem.Allocator, nome: []const u8, descricao: ?[]co
     return out.toOwnedSlice(gpa);
 }
 
+// --- Criar servidor --------------------------------------------------------------------
+
+/// O modelo "Criar o meu" do cliente oficial (os canais padrão de um servidor novo).
+pub const modelo_padrao = "2TffvPucqHkN";
+
+/// Corpo do POST /guilds. Nome de 2 a 100 (sem os espaços das pontas); `icone`:
+/// o `data:` URI, ou null.
+pub fn corpoCriarServidor(gpa: std.mem.Allocator, nome: []const u8, icone: ?[]const u8) ![]u8 {
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(gpa);
+    try out.appendSlice(gpa, "{\"name\":");
+    try conta.writeString(&out, gpa, ateCaracteres(std.mem.trim(u8, nome, " \t\r\n"), max_nome));
+    try out.appendSlice(gpa, ",\"icon\":");
+    if (icone) |u| try conta.writeString(&out, gpa, u) else try out.appendSlice(gpa, "null");
+    try out.appendSlice(gpa, ",\"channels\":[],\"system_channel_id\":null,\"guild_template_code\":\"" ++ modelo_padrao ++ "\"}");
+    return out.toOwnedSlice(gpa);
+}
+
+pub fn nomeServidorValido(nome: []const u8) bool {
+    const n = caracteres(std.mem.trim(u8, nome, " \t\r\n"));
+    return n >= 2 and n <= max_nome;
+}
+
 // --- Registro de auditoria ----------------------------------------------------------------
 
 /// O que o alvo de uma ação é (para achar o nome dele).
@@ -774,6 +797,7 @@ pub const Cmd = union(enum) {
     criar_figurinha: struct { req: u32, guild: Id, nome: []const u8, descricao: []const u8, tags: []const u8, arquivo: [:0]const u8 },
     editar_figurinha: struct { req: u32, guild: Id, sticker: Id, nome: []const u8, descricao: []const u8, tags: []const u8 },
     apagar_figurinha: struct { req: u32, guild: Id, sticker: Id },
+    criar_servidor: struct { req: u32, nome: []const u8, icone: ?[:0]const u8 = null },
 
     pub fn reqDe(c: Cmd) u32 {
         return switch (c) {
@@ -804,6 +828,10 @@ pub fn freeCmd(gpa: std.mem.Allocator, cmd: Cmd) void {
             gpa.free(x.nome);
             gpa.free(x.descricao);
             gpa.free(x.tags);
+        },
+        .criar_servidor => |x| {
+            gpa.free(x.nome);
+            if (x.icone) |p| gpa.free(p);
         },
         else => {},
     }
@@ -870,6 +898,7 @@ pub fn pedido(gpa: std.mem.Allocator, cmd: Cmd) !?Pedido {
         .convites => null,
         .auditoria => null,
         .expressoes, .criar_emoji, .criar_figurinha => null,
+        .criar_servidor => null,
     };
 }
 
@@ -1087,6 +1116,14 @@ test "servidor: emojis e figurinhas" {
     const p = (try pedido(a, .{ .apagar_emoji = .{ .req = 1, .guild = 5, .emoji = 7 } })).?;
     defer p.deinit(a);
     try testing.expectEqualStrings("DELETE /guilds/5/emojis/7", try std.fmt.bufPrint(&b, "{s} {s}", .{ p.metodo, p.caminho }));
+}
+
+test "servidor: servidor novo" {
+    const a = testing.allocator;
+    const s = try corpoCriarServidor(a, "  Meu servidor ", null);
+    defer a.free(s);
+    try testing.expectEqualStrings("{\"name\":\"Meu servidor\",\"icon\":null,\"channels\":[],\"system_channel_id\":null,\"guild_template_code\":\"2TffvPucqHkN\"}", s);
+    try testing.expect(nomeServidorValido("ab") and !nomeServidorValido(" a "));
 }
 
 test "servidor: pedidos de canal" {

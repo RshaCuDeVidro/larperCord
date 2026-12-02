@@ -27,13 +27,47 @@ var tipo_canal: sv.TipoCanal = .texto;
 var req: u32 = 0;
 var req_tipo: Tipo = .criar_canal;
 var falha: ?ui.Falha = null;
+/// Criar servidor: 0 = escolher (criar ou entrar), 1 = nome e ícone.
+var passo: u8 = 0;
+var icone: ?[:0]u8 = null;
+var picking = false;
 
 pub fn abrir(ctx: *d.Ctx, kind: Tipo, id: Id) void {
     @memset(&nome_buf, 0);
     tipo_canal = .texto;
     req = 0;
     falha = null;
+    passo = 0;
+    picking = false;
+    if (icone) |p| ca.free(p);
+    icone = null;
+    if (kind == .criar_servidor) {
+        const me = ctx.store.user(ctx.store.me);
+        var b: [120]u8 = undefined;
+        const nome = i18n.fmt(&b, "Servidor de {s}", "{s}'s server", .{if (me) |u| d.utf8Prefix(u.name, 60) else "?"});
+        const head = d.utf8Prefix(nome, nome_buf.len - 1);
+        @memcpy(nome_buf[0..head.len], head);
+    }
     ctx.st.popup = .{ .servidor = .{ .kind = kind, .id = id } };
+}
+
+/// O ícone do servidor novo.
+pub fn takePicked(st: *state.State, now_ms: i64, path: [:0]const u8) bool {
+    if (!picking) return false;
+    picking = false;
+    // O diálogo fechou desde o clique: o arquivo vai para quem mais quiser.
+    if (st.popup != .servidor or st.popup.servidor.kind != .criar_servidor) return false;
+    if (image_uri.mimeOf(path) == null) {
+        st.showToast(now_ms, true, "use PNG, JPG, GIF ou WEBP", "use PNG, JPG, GIF or WEBP", .{});
+        return true;
+    }
+    if ((ui.fileSize(path) orelse std.math.maxInt(u64)) > image_uri.max_bytes) {
+        st.showToast(now_ms, true, "a imagem passa de 10 MB", "the image is over 10 MB", .{});
+        return true;
+    }
+    if (icone) |p| ca.free(p);
+    icone = ca.dupeSentinel(u8, path, 0) catch null;
+    return true;
 }
 
 /// A resposta do pedido do diálogo: fecha (deu certo) ou mostra o porquê. Devolve o
@@ -46,7 +80,7 @@ pub fn feito(st: *state.State, f: sv.Feito) ?Id {
         return null;
     }
     if (st.popup == .servidor) st.popup = .none;
-    return null;
+    return if (req_tipo == .criar_servidor and f.id != 0) f.id else null;
 }
 
 fn titulo(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, t: []const u8, sub: []const u8) f32 {
@@ -73,6 +107,7 @@ pub fn draw(ctx: *d.Ctx, kind: Tipo, id: Id) void {
     switch (kind) {
         .criar_canal, .criar_categoria => criarCanal(ctx, kind, id),
         .apagar_canal, .apagar_cargo => apagar(ctx, kind, id),
+        .criar_servidor => criarServidor(ctx),
     }
 }
 
@@ -199,5 +234,94 @@ fn apagar(ctx: *d.Ctx, kind: Tipo, id: Id) void {
         },
         2 => popup.close(ctx),
         else => {},
+    }
+}
+
+// --- Criar servidor -------------------------------------------------------------------------------
+
+fn criarServidor(ctx: *d.Ctx) void {
+    const r = forum.dialogRect(ctx, 460, if (passo == 0) 330 else 380);
+    const dl = popup.beginWindow("##sv-dialogo", r);
+    defer c.ImGui_End();
+    ctx.dl = dl;
+    inbox.panelFrame(ctx, dl, r);
+    qa.mark(r, "sv-dlg-servidor", .{});
+    const x = r.x + 20;
+    const iw = r.w - 40;
+    if (passo == 0) {
+        var y = titulo(ctx, dl, r, i18n.tr("Adicionar um servidor", "Add a Server"), i18n.tr("Crie o seu, com você de dono, ou entre num que já existe com um convite.", "Create your own, with you as the owner, or join one that already exists with an invite."));
+        const cr: d.Rect = .{ .x = x, .y = y + 6, .w = iw, .h = 52 };
+        const hb = d.hit(ctx, 0x5a20, cr);
+        qa.mark(cr, "sv-criar-meu", .{});
+        d.rect(dl, cr, if (hb.hovered) ctx.col(.hover) else ctx.col(.rail).alpha(0.5), ctx.th.radius);
+        d.border(dl, cr, ctx.col(.border), ctx.th.radius, 1);
+        icons.plus(dl, cr.x + 24, cr.y + cr.h / 2, 7, ctx.col(.accent).u());
+        _ = d.textClipped(dl, ctx.ui.get(.semibold), 15, cr.x + 46, d.centerY(cr, 15), ctx.col(.text), i18n.tr("Criar o meu", "Create My Own"), cr.w - 56);
+        if (hb.clicked) passo = 1;
+        y = cr.bottom() + 24;
+        d.line(dl, x, y, x + iw, y, ctx.col(.border), 1);
+        y += 18;
+        _ = d.textClipped(dl, ctx.ui.get(.semibold), 15, x, y, ctx.col(.text), i18n.tr("Já tem um convite?", "Have an invite already?"), iw);
+        y += 30;
+        const jr: d.Rect = .{ .x = x, .y = y, .w = iw, .h = 38 };
+        qa.mark(jr, "sv-entrar", .{});
+        if (ui.botaoEm(ctx, dl, 0x5a21, jr, i18n.tr("Entrar num servidor", "Join a Server"), .suave, true)) return @import("invites.zig").openJoin(ctx, "");
+        return;
+    }
+    var y = titulo(ctx, dl, r, i18n.tr("Personalize o seu servidor", "Customize Your Server"), i18n.tr("Dê um nome e um ícone. Dá para trocar depois.", "Give it a name and an icon. You can always change them later."));
+    // O ícone: um círculo que abre o seletor.
+    const cx = r.x + r.w / 2;
+    const ir: d.Rect = .{ .x = cx - 40, .y = y, .w = 80, .h = 80 };
+    const hb = d.hit(ctx, 0x5a22, ir);
+    qa.mark(ir, "sv-icone", .{});
+    var shown = false;
+    if (icone) |p| {
+        var fb: [1100]u8 = undefined;
+        const url = std.fmt.bufPrint(&fb, "file://{s}", .{p}) catch "";
+        const scale = ctx.io.*.DisplayFramebufferScale.x;
+        switch (ctx.images.getStill(url, 80 * scale, 80 * scale)) {
+            .ready => |t| {
+                @import("embeds.zig").imageCover(dl, t, ir, 1, 40, 0);
+                shown = true;
+            },
+            else => {},
+        }
+    }
+    if (!shown) {
+        c.ImDrawList_AddCircleEx(dl, d.v(cx, ir.y + 40), 39, (if (hb.hovered) ctx.col(.accent) else ctx.col(.muted)).u(), 0, 2, 0);
+        icons.plus(dl, cx, ir.y + 32, 7, ctx.col(.muted).u());
+        const t = i18n.tr("Ícone", "Icon");
+        const tw = d.width(ctx.ui.get(.semibold), 11.5, t);
+        d.text(dl, ctx.ui.get(.semibold), 11.5, cx - tw / 2, ir.y + 48, ctx.col(.muted), t);
+    }
+    if (hb.clicked) {
+        picking = true;
+        ctx.act(.pick_image);
+    }
+    y = ir.bottom() + 16;
+    d.text(dl, ctx.ui.get(.semibold), 11.5, x, y, ctx.col(.faint), i18n.tr("NOME DO SERVIDOR", "SERVER NAME"));
+    y += 20;
+    const nr: d.Rect = .{ .x = x, .y = y, .w = iw, .h = 38 };
+    qa.mark(nr, "sv-dlg-nome", .{});
+    if (popup.appearing) c.ImGui_SetKeyboardFocusHere();
+    const enter = forum.textInput(ctx, dl, nr, "##sv-dlg-servidor", i18n.trZ("Nome do servidor", "Server name").ptr, &nome_buf, c.ImGuiInputTextFlags_EnterReturnsTrue);
+    y = nr.bottom() + 8;
+    if (falha) |f| _ = ui.falhaLinha(ctx, dl, x, y, iw, f);
+    const nome = std.mem.sliceTo(&nome_buf, 0);
+    const valido = sv.nomeServidorValido(nome) and req == 0;
+    const ok_lbl = if (req != 0) i18n.tr("Criando…", "Creating…") else i18n.tr("Criar", "Create");
+    const acao = rodape(ctx, dl, r, ok_lbl, .primario, valido, i18n.tr("Voltar", "Back"));
+    if (acao == 2) {
+        passo = 0;
+        return;
+    }
+    if (acao == 1 or (enter and valido)) {
+        if (!valido) return;
+        const owned = ca.dupe(u8, std.mem.trim(u8, nome, " \t\r\n")) catch return;
+        const ic: ?[:0]const u8 = if (icone) |p| ca.dupeSentinel(u8, p, 0) catch null else null;
+        falha = null;
+        req = ui.novoReq();
+        req_tipo = .criar_servidor;
+        ctx.act(.{ .servidor = .{ .criar_servidor = .{ .req = req, .nome = owned, .icone = ic } } });
     }
 }

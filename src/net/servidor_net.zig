@@ -148,6 +148,15 @@ pub fn execute(g: anytype, cmd: servidor.Cmd) void {
             defer resp.body.deinit(alloc);
             feito(g, x.req, &resp);
         },
+        .criar_servidor => |x| {
+            const uri: ?[]u8 = if (x.icone) |p| (dataUri(p, image_uri.max_bytes) catch return emit(g, .{ .feito = .{ .req = x.req, .ok = false, .code = 50035 } })) else null;
+            defer if (uri) |u| alloc.free(u);
+            const body = servidor.corpoCriarServidor(alloc, x.nome, uri) catch return falhou(g, x.req);
+            defer alloc.free(body);
+            var resp = g.request("POST", "/guilds", body) orelse return falhou(g, x.req);
+            defer resp.body.deinit(alloc);
+            feito(g, x.req, &resp);
+        },
         else => {
             const p = (servidor.pedido(alloc, cmd) catch return falhou(g, cmd.reqDe())) orelse return falhou(g, cmd.reqDe());
             defer p.deinit(alloc);
