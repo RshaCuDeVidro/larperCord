@@ -810,6 +810,10 @@ pub const Store = struct {
             old.description = g.description;
             if (g.owner != 0) old.owner = g.owner;
             if (g.joined_id != 0) old.joined_id = g.joined_id;
+            // O GUILD_UPDATE não traz quantos membros: fica o do READY.
+            if (g.member_count != 0) old.member_count = g.member_count;
+            old.boost_tier = g.boost_tier;
+            old.boosts = g.boosts;
             return;
         }
         try s.guilds.append(s.gpa, g);

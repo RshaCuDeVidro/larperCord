@@ -107,13 +107,14 @@ fn entry(ctx: *d.Ctx, dl: *c.ImDrawList, kind: Kind, r: d.Rect, cx: ?f32, bar: d
     }
 }
 
-/// "34 online · 1.234 membros" no topo da lista de membros de um servidor (o que a
-/// lista do Discord diz). Devolve o y depois da linha.
+/// "34 online · 1.234 membros" no topo da lista de membros de um servidor (o que se
+/// sabe: a lista do Discord ou o READY). Devolve o y depois da linha.
 pub fn memberHeader(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, x: f32, y: f32, w: f32, guild: types.Id, tty: bool) f32 {
     const look = parts.look(ctx, .member_count, .{});
     if (look.opacity <= 0.01) return y;
     const ml = ctx.store.memberList(guild);
-    const m = core.members(if (ml) |l| l.online else 0, if (ml) |l| l.total else 0, 0) orelse return y;
+    const g = ctx.store.guild(guild);
+    const m = core.members(if (ml) |l| l.online else 0, if (ml) |l| l.total else 0, if (g) |gg| gg.member_count else 0) orelse return y;
     var tb: [32]u8 = undefined;
     var ob: [32]u8 = undefined;
     var lb: [128]u8 = undefined;

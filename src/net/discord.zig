@@ -1065,6 +1065,20 @@ pub const Gateway = struct {
         return false;
     }
 
+    /// Nível de impulso (0 a 3) e quantos impulsos (no READY, dentro de `properties`).
+    fn boostTier(v: Value) u8 {
+        return @intCast(std.math.clamp(j.int(guildField(v, "premium_tier")) orelse 0, 0, 3));
+    }
+
+    fn boostCount(v: Value) u16 {
+        return @intCast(std.math.clamp(j.int(guildField(v, "premium_subscription_count")) orelse 0, 0, std.math.maxInt(u16)));
+    }
+
+    /// Quantos membros (READY e GUILD_CREATE; 0 = não veio).
+    fn memberCount(v: Value) u32 {
+        return @intCast(std.math.clamp(j.int(guildField(v, "member_count")) orelse 0, 0, std.math.maxInt(u32)));
+    }
+
     fn guildDescription(v: Value) []const u8 {
         return dupeOpt(if (guildField(v, "description")) |x| j.str(x) orelse "" else "") catch "";
     }
@@ -1540,6 +1554,8 @@ pub const Gateway = struct {
                     .can_banner = canBanner(d),
                     .description = guildDescription(d),
                     .onboarding = hasFeature(d, "GUILD_ONBOARDING"),
+                    .boost_tier = boostTier(d),
+                    .boosts = boostCount(d),
                 },
                 .channels = try alloc.alloc(types.Channel, 0),
                 .voice = try alloc.alloc([2]Id, 0),
@@ -2263,6 +2279,9 @@ pub const Gateway = struct {
                 .onboarding = hasFeature(d, "GUILD_ONBOARDING"),
                 .owner = ownerOf(d),
                 .joined_id = read_json.joinedId(d),
+                .boost_tier = boostTier(d),
+                .boosts = boostCount(d),
+                .member_count = memberCount(d),
             },
             .channels = try channels.toOwnedSlice(alloc),
             .voice = try voice.toOwnedSlice(alloc),
@@ -3029,7 +3048,7 @@ pub const Gateway = struct {
             const gid = j.id(j.get(gv, "id")) orelse continue;
             const props = j.get(gv, "properties");
             const name = j.str(j.get(gv, "name")) orelse (if (props) |p| j.str(j.get(p, "name")) else null) orelse i18n.tr("servidor", "server");
-            try guilds.append(alloc, .{ .id = gid, .name = dupe(name), .acronym = try j.acronym(alloc, name), .color = @intCast((gid >> 22) % 8), .icon = guildIcon(gv), .banner = guildBanner(gv), .can_banner = canBanner(gv), .description = guildDescription(gv), .onboarding = hasFeature(gv, "GUILD_ONBOARDING"), .owner = ownerOf(gv), .joined_id = read_json.joinedId(gv) });
+            try guilds.append(alloc, .{ .id = gid, .name = dupe(name), .acronym = try j.acronym(alloc, name), .color = @intCast((gid >> 22) % 8), .icon = guildIcon(gv), .banner = guildBanner(gv), .can_banner = canBanner(gv), .description = guildDescription(gv), .onboarding = hasFeature(gv, "GUILD_ONBOARDING"), .owner = ownerOf(gv), .joined_id = read_json.joinedId(gv), .boost_tier = boostTier(gv), .boosts = boostCount(gv), .member_count = memberCount(gv) });
             g.ingestRoles(gid, j.array(j.get(gv, "roles")));
             g.ingestEmojis(gid, j.array(j.get(gv, "emojis")));
             g.ingestStickers(gid, j.array(j.get(gv, "stickers")));

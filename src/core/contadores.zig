@@ -1,6 +1,6 @@
 //! Contas de pessoas e servidores: os amigos online e os servidores no topo da barra
-//! de servidores e os membros (online / total) no topo da lista de membros. Só as
-//! contas: quem desenha fica em ui/.
+//! de servidores, os membros (online / total) no topo da lista de membros e no cartão
+//! do servidor, e quando um servidor foi criado. Só as contas: quem desenha fica em ui/.
 const std = @import("std");
 const types = @import("types.zig");
 const store_mod = @import("store.zig");
@@ -47,6 +47,13 @@ pub fn members(list_online: u32, list_total: u32, member_count: u32) ?Members {
     return null;
 }
 
+/// Quando o servidor foi criado (ms): está no próprio ID. Os IDs pequenos da
+/// demonstração dariam 1º de janeiro de 2015 para todos: ganham uma data por ID.
+pub fn createdMs(id: Id) i64 {
+    if (id < 1 << 32) return (1_450_000_000 + @as(i64, @intCast(id % 997)) * 86400 * 3) * 1000;
+    return types.snowflakeTime(id);
+}
+
 /// O número com o separador de milhar do idioma ("12.345", "12,345", "12 345").
 pub fn grouped(buf: []u8, n: u64, sep: []const u8) []const u8 {
     var digits: [20]u8 = undefined;
@@ -60,6 +67,15 @@ pub fn grouped(buf: []u8, n: u64, sep: []const u8) []const u8 {
 }
 
 // --- Testes ---------------------------------------------------------------------------
+
+test "contadores: data de criação no ID, com a demonstração à parte" {
+    // Um ID de verdade: o mesmo instante do snowflake.
+    const id = types.makeSnowflake(1_600_000_000_000, 5);
+    try std.testing.expectEqual(@as(i64, 1_600_000_000_000), createdMs(id));
+    // Os da demonstração: cada servidor com a sua data, depois de 2015.
+    try std.testing.expect(createdMs(500_000) != createdMs(501_000));
+    try std.testing.expect(createdMs(500_000) > 1_420_070_400_000);
+}
 
 test "contadores: membros do que se sabe, e o separador de milhar" {
     try std.testing.expectEqual(@as(?Members, null), members(0, 0, 0));

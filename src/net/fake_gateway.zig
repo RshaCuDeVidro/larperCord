@@ -2711,6 +2711,11 @@ fn buildReady() !ev.Ready {
         .onboarding = i == entrada_guild,
         // O primeiro servidor é nosso (dá para mexer em cargos e mensagens).
         .owner = if (i == 0) me_id else 1001,
+        // O cartão do servidor na barra: impulsos e membros (a lista de membros aberta
+        // sabe melhor).
+        .boost_tier = @intCast(i % 4),
+        .boosts = ([_]u16{ 0, 3, 9, 21 })[i % 4],
+        .member_count = 12 + @as(u32, @intCast(i)) * 157,
     };
     const chs = try alloc.alloc(types.Channel, guilds.len * channel_tree.len + 8 + 3 + 2);
     var n: usize = 0;

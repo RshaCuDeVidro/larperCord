@@ -272,6 +272,12 @@ pub const Guild = struct {
     description: []const u8 = "",
     /// O servidor tem perguntas de boas-vindas (recurso GUILD_ONBOARDING).
     onboarding: bool = false,
+    /// Nível de impulso (`premium_tier`, 0 a 3) e quantos impulsos tem.
+    boost_tier: u8 = 0,
+    boosts: u16 = 0,
+    /// Quantos membros, pelo READY ou GUILD_CREATE (0 = não veio). A lista de membros
+    /// aberta sabe melhor (e quantos estão online): core/contadores.zig escolhe.
+    member_count: u32 = 0,
 };
 
 pub const Channel = struct {

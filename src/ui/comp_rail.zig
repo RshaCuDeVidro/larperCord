@@ -18,6 +18,7 @@ const i18n = @import("i18n.zig");
 const icons = @import("icons.zig");
 const pastas_ui = @import("pastas.zig");
 const contadores = @import("contadores.zig");
+const cartao_servidor = @import("cartao_servidor.zig");
 
 pub fn draw(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect) void {
     icon_style = std.meta.stringToEnum(IconStyle, d.pstr(n, "icon-style", "fill")) orelse .fill;
@@ -467,7 +468,8 @@ fn icon(ctx: *d.Ctx, dl: *c.ImDrawList, ref: ?GuildRef, cx: f32, y: f32, size: f
             .left => d.rectFlags(dl, .{ .x = bar.x, .y = y + size / 2 - pill / 2, .w = 4, .h = pill }, ctx.col(.text), 4, c.ImDrawFlags_RoundRight),
             .bottom => d.rectFlags(dl, .{ .x = cx - pill / 2, .y = bar.bottom() - 4, .w = pill, .h = 3 }, ctx.col(.accent), 3, c.ImDrawFlags_RoundTop),
         };
-        if (ind == .left) tooltip(ctx, n, ir.right() + 14, y + size / 2, g.name, hb.hovered and pastas_ui.dragged() == null);
+        // O cartão com o dono, a data, os membros e o impulso (ui/cartao_servidor.zig).
+        if (ind == .left) cartao_servidor.tip(ctx, n, ir.right() + 14, y + size / 2, g, hb.hovered and pastas_ui.dragged() == null);
     } else {
         // Logo: balão de conversa.
         const bg = ctx.col(.elevated).mix(ctx.col(.accent), fill);
