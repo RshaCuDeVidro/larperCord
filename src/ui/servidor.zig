@@ -6,6 +6,9 @@
 //! ui/servidor_dialogos.zig; o AutoMod em ui/servidor_automod.zig; webhooks e
 //! integrações em ui/servidor_webhooks.zig. As regras e os pedidos são de
 //! core/servidor.zig.
+//!
+//! As abas que vieram depois, cada uma no seu arquivo:
+//!  - o resto da Visão geral (ui/servidor_geral.zig).
 const std = @import("std");
 const c = @import("c");
 const d = @import("draw.zig");
@@ -30,6 +33,7 @@ const listas = @import("servidor_listas.zig");
 const dialogos = @import("servidor_dialogos.zig");
 const automod_ui = @import("servidor_automod.zig");
 const webhooks_ui = @import("servidor_webhooks.zig");
+const geral_ui = @import("servidor_geral.zig");
 const Id = types.Id;
 
 const ca = std.heap.c_allocator;
@@ -52,10 +56,10 @@ pub const Aba = enum {
     figurinhas,
     webhooks,
     integracoes,
-    convites,
     automod,
     auditoria,
     banimentos,
+    convites,
     canal_visao,
     canal_permissoes,
     canal_apagar,
@@ -131,6 +135,7 @@ pub fn pode(store: *const Store, a: Aba) bool {
     };
 }
 
+/// Na ordem do menu, como o Discord agrupa (cada grupo depois de uma linha; `grupoDe`).
 const abas_servidor = [_]Aba{
     .visao,
     .cargos,
@@ -138,11 +143,25 @@ const abas_servidor = [_]Aba{
     .figurinhas,
     .webhooks,
     .integracoes,
-    .convites,
     .automod,
     .auditoria,
     .banimentos,
+    .convites,
 };
+
+/// O grupo de cada aba no menu: o servidor, apps, moderação, Comunidade e gente.
+fn grupoDe(a: Aba) u8 {
+    return switch (a) {
+        .webhooks => 1,
+        .integracoes => 1,
+        .automod => 2,
+        .auditoria => 2,
+        .banimentos => 2,
+        .convites => 4,
+        .canal_apagar => 5,
+        else => 0,
+    };
+}
 const abas_canal = [_]Aba{ .canal_visao, .canal_permissoes, .canal_apagar };
 
 /// Alguma aba do servidor aparece para a gente?
@@ -170,6 +189,8 @@ pub fn abrirServidor(ctx: *d.Ctx, gid: Id) void {
     aberto = true;
     popup.close(ctx);
     abriuAba(ctx);
+    // O servidor inteiro, que algumas abas mostram (e de que outras dependem).
+    geral_ui.carregar(ctx);
 }
 
 pub fn abrirCanal(ctx: *d.Ctx, ch: Id) void {
@@ -189,6 +210,7 @@ fn trocar(gid: Id, ch: Id) void {
         cargos.limpar();
         automod_ui.limpar();
         webhooks_ui.limpar();
+        limparNovas();
     }
     guild = gid;
     canal = ch;
@@ -200,7 +222,12 @@ pub fn fechar() void {
     cargos.limpar();
     automod_ui.limpar();
     webhooks_ui.limpar();
+    limparNovas();
     dropdown.close();
+}
+
+fn limparNovas() void {
+    geral_ui.limpar();
 }
 
 fn irPara(ctx: *d.Ctx, a: Aba) void {
@@ -225,6 +252,7 @@ fn abriuAba(ctx: *d.Ctx) void {
         .automod => automod_ui.carregar(ctx),
         .webhooks => webhooks_ui.carregarWebhooks(ctx),
         .integracoes => webhooks_ui.carregarIntegracoes(ctx),
+        .visao => geral_ui.carregar(ctx),
         else => {},
     }
 }
@@ -329,6 +357,10 @@ pub fn delivered(st: *State, store: *Store, e: sv.Event, now_ms: i64) ?Id {
             if (listas.feito(st, f, now_ms)) return null;
             if (automod_ui.feito(st, f, now_ms)) return null;
             if (webhooks_ui.feito(st, f, now_ms)) return null;
+            if (geral_ui.feito(st, f, now_ms)) return null;
+        },
+        .config => {
+            if (!geral_ui.deliver(e)) sv.freeEvent(ca, e);
         },
         .canal => |x| if (x.req == canal_info_req) {
             canal_info_req = 0;
@@ -639,15 +671,21 @@ pub fn draw(ctx: *d.Ctx) void {
     var up: [160]u8 = undefined;
     _ = d.textClipped(dl, fam.get(.bold), 11.5, mx + 10, y, ctx.col(.faint), d.upper(&up, d.utf8Prefix(head, 60)), 182);
     y += 24;
+    // O menu rola sozinho quando não cabe.
+    const menu_r: d.Rect = .{ .x = side.x, .y = y, .w = side.w, .h = win.bottom() - y };
+    const mdl = d.beginRegion(ctx, "##sv-menu", menu_r, 0);
+    y = c.ImGui_GetCursorScreenPos().y;
     const lista: []const Aba = if (canal != 0) &abas_canal else &abas_servidor;
+    var grupo_antes: ?u8 = null;
     for (lista, 0..) |a, i| {
         if (!pode(ctx.store, a)) continue;
-        // Moderação: a lista de banimentos (ui/moderacao.zig) e o registro, depois de uma linha.
-        if (a == .convites or a == .canal_apagar) {
+        // Cada grupo depois de uma linha.
+        if (grupo_antes != null and grupo_antes.? != grupoDe(a)) {
             y += 6;
-            d.line(dl, mx + 10, y, mx + 192, y, ctx.col(.border), 1);
+            d.line(mdl, mx + 10, y, mx + 192, y, ctx.col(.border), 1);
             y += 10;
         }
+        grupo_antes = grupoDe(a);
         const r: d.Rect = .{ .x = mx, .y = y, .w = 192, .h = 32 };
         const hb = d.hit(ctx, 100 + i, r);
         const t = rotulo(a);
@@ -655,12 +693,13 @@ pub fn draw(ctx: *d.Ctx) void {
         qa.mark(r, "sv-aba:{s}", .{t.pt});
         if (hb.clicked) irPara(ctx, a);
         const sel = aba == a;
-        if (sel) d.rect(dl, r, ctx.col(.selected).mix(ctx.col(.text), 0.04), ctx.th.radius) else if (hb.hovered) d.rect(dl, r, ctx.col(.hover), ctx.th.radius);
+        if (sel) d.rect(mdl, r, ctx.col(.selected).mix(ctx.col(.text), 0.04), ctx.th.radius) else if (hb.hovered) d.rect(mdl, r, ctx.col(.hover), ctx.th.radius);
         const col = if (a == .canal_apagar) ctx.col(.danger) else if (sel) ctx.col(.text) else ctx.col(.muted);
         const fs = settings.fitSize(fam.get(.medium), 15, 11, label, r.w - 20);
-        d.text(dl, fam.get(if (sel) .semibold else .medium), fs, r.x + 10, d.centerY(r, fs), col, label);
+        d.text(mdl, fam.get(if (sel) .semibold else .medium), fs, r.x + 10, d.centerY(r, fs), col, label);
         y += 34;
     }
+    d.endRegion(ctx, y + 20, menu_r.x);
 
     // Conteúdo.
     const content: d.Rect = .{ .x = side.right(), .y = win.y, .w = win.w - side_w, .h = win.h };
@@ -669,7 +708,7 @@ pub fn draw(ctx: *d.Ctx) void {
     switch (aba) {
         .cargos => cargos.pagina(ctx, dl, area),
         .canal_permissoes => cargos.paginaCanal(ctx, dl, area),
-        .visao => rolante(ctx, dl, content, area, visaoGeral),
+        .visao => geral_ui.pagina(ctx, dl, content, area, visaoGeral),
         .canal_visao => canalPagina(ctx, dl, content, area),
         .convites => rolante(ctx, dl, content, area, listas.convites),
         .auditoria => rolante(ctx, dl, content, area, listas.auditoria),
@@ -748,6 +787,8 @@ fn visaoGeral(p: *Pg) void {
         p.lado();
         if (p.botao(i18n.tr("Criar categoria…", "Create Category…"), .suave, true)) dialogos.abrir(ctx, .criar_categoria, guild);
     }
+    // Notificações, mensagens do sistema, canal inativo e a barra do impulso.
+    geral_ui.secaoVisao(p);
 }
 
 // --- Canal: visão geral --------------------------------------------------------------------------
