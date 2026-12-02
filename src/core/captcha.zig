@@ -192,6 +192,8 @@ pub const Alvo = union(enum) {
     amizade_nome: []const u8,
     /// Outro pedido que a rede guardou para repetir (o número dele, em net/discord.zig).
     repetir: u32,
+    /// Um pedido da segurança da conta guardado pela rede (net/seguranca_net.zig).
+    seguranca: u32,
 
     pub fn deinit(a: Alvo, gpa: std.mem.Allocator) void {
         switch (a) {

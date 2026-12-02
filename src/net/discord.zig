@@ -63,6 +63,8 @@ const insp_curl = @import("../inspect/curl_insp.zig");
 const limits_json = @import("limits_json.zig");
 const debug_log = @import("../platform/debug_log.zig");
 const conta_net = @import("conta_net.zig");
+const seguranca_net = @import("seguranca_net.zig");
+const seguranca = @import("../core/seguranca.zig");
 const servidor_net = @import("servidor_net.zig");
 const servidor = @import("../core/servidor.zig");
 const social = @import("social.zig");
@@ -234,6 +236,11 @@ pub const Gateway = struct {
     /// O pedido que deu captcha e espera a pessoa resolver para sair de novo (um por vez).
     repetir: ?Repetir = null,
     repetir_seq: u32 = 0,
+    /// Segurança da conta (net/seguranca_net.zig): o pedido que espera a autenticação.
+    seguranca: seguranca_net.NetState = .{},
+    /// O próximo pedido é a repetição de um que pediu autenticação: leva esta linha
+    /// (`X-Discord-MFA-Authorization`, core/seguranca.zig), uma vez.
+    mfa_linha: ?[:0]const u8 = null,
 
     pub fn start(g: *Gateway) !void {
         g.wake = sys.Wake.open();
@@ -280,6 +287,7 @@ pub const Gateway = struct {
         g.desafio = null;
         if (g.repetir) |r| r.deinit();
         g.repetir = null;
+        g.seguranca.deinit();
     }
 
     /// Um pedido guardado para repetir depois do captcha (o método é uma constante).
@@ -339,6 +347,7 @@ pub const Gateway = struct {
                 rp.deinit();
                 g.repetir = null;
             };
+            if (r.alvo == .seguranca) seguranca_net.captchaCancel(g, r.alvo.seguranca);
             return;
         };
         var linhas: captcha.Linhas = .{};
@@ -351,6 +360,7 @@ pub const Gateway = struct {
             .convite => |code| g.joinInvite(code, hs),
             .amizade => |a| conta_net.friendRequest(g, a.user, a.from, hs),
             .amizade_nome => |body| conta_net.friendByName(g, body, hs),
+            .seguranca => |id| seguranca_net.captchaRetry(g, id, hs),
             .repetir => |id| {
                 const rp = g.repetir orelse return g.notice("o pedido do captcha já tinha sido largado", "the request for that captcha was already dropped", .{});
                 if (rp.id != id) return g.notice("o pedido do captcha já tinha sido largado", "the request for that captcha was already dropped", .{});
@@ -563,6 +573,7 @@ pub const Gateway = struct {
             .fetch_threads => |ft| g.emit(.{ .threads_page = .{ .channel = ft.channel, .archived = ft.archived, .private = ft.private, .failed = true } }),
             .entrada => |e| g.emit(.{ .entrada = entrada.dropped(e) }),
             .servidor => |sc| g.emit(.{ .servidor = servidor_net.dropped(sc) }),
+            .seguranca => |sc| g.emit(.{ .seguranca = .{ .feito = .{ .op = sc.op(), .ok = false } } }),
             .search_members => |q| if (q.len > 0) g.emit(.{ .member_search = .{ .q = q, .result = .dropped } }),
             .interaction => |ic| switch (ic) {
                 .send => |s| g.emit(.{ .interaction = .{ .failed = .{ .nonce = s.nonce } } }),
@@ -809,6 +820,9 @@ pub const Gateway = struct {
     fn onClose(g: *Gateway, code: u16) End {
         switch (code) {
             4004 => {
+                // A senha (ou a 2FA) acabou de mudar aqui: o token de antes deixou de valer e
+                // a conexão volta com o novo (net/seguranca_net.zig).
+                if (g.seguranca.tokenNovo(nowMs())) return .new_session;
                 g.emit(.{ .status = .rejected });
                 g.notice("token inválido ou expirado (4004). Atualize o token e reinicie.", "invalid or expired token (4004). Update the token and restart.", .{});
                 return .fatal;
@@ -1749,6 +1763,7 @@ pub const Gateway = struct {
             if (uid == g.me and std.mem.eql(u8, t, "USER_UPDATE")) {
                 if (j.int(j.get(u, "premium_type"))) |p| g.emit(.{ .premium = @intCast(std.math.clamp(p, 0, 255)) });
                 if (limits_json.userFlagsOf(u)) |f| g.emit(.{ .account_flags = f });
+                seguranca_net.onUserUpdate(g, u);
             }
             g.emit(.{ .user_update = .{ .id = uid, .name = dupe(userName(u)), .role = roleFor(uid), .status = .offline, .avatar = avatarOf(u), .decoration = decorationOf(u), .bot = user_json.isBot(u), .verified_bot = user_json.isVerifiedBot(u) } });
             if (j.id(j.get(d, "guild_id"))) |gid| g.memberColor(gid, uid, d);
@@ -1768,6 +1783,7 @@ pub const Gateway = struct {
             const partial = if (j.get(d, "partial")) |pv| pv == .bool and pv.bool else false;
             g.settings1.update(b64, partial);
             conta_net.onProtoUpdate(g, b64, partial);
+            seguranca_net.emitirPrivacidade(g);
             if (settings_proto.fromProtoBase64(alloc, b64)) |layout| g.emitFolders(layout) else |_| {}
             return;
         }
@@ -3297,6 +3313,7 @@ pub const Gateway = struct {
             if (settings_proto.fromJson(alloc, gf)) |layout| g.emitFolders(layout) else |_| {}
         };
         conta_net.onReady(g, d);
+        seguranca_net.onReady(g, d);
         g.emit(.{ .status = .ready });
         g.gatewayReady();
         // Sessão aberta: a sessão de uso dela, se o app está em uso (op 41).
@@ -3631,6 +3648,8 @@ pub const Gateway = struct {
         g.captcha_linhas = null;
         const captcha_proprio = g.captcha_proprio;
         g.captcha_proprio = false;
+        const mfa_linha = g.mfa_linha;
+        g.mfa_linha = null;
         const h = g.rest orelse return null;
         if (!validToken(g.token)) {
             g.notice("token inválido", "invalid token", .{});
@@ -3709,6 +3728,8 @@ pub const Gateway = struct {
             if (captcha_hs) |hs| for (hs) |line| if (line) |l| {
                 headers = c.curl_slist_append(headers, l.ptr);
             };
+            // A repetição de um pedido que pediu autenticação (core/seguranca.zig).
+            if (mfa_linha) |l| headers = c.curl_slist_append(headers, l.ptr);
             if (attempt > 0) {
                 if (std.fmt.bufPrintSentinel(&failed_buf, "X-Failed-Requests: {d}", .{attempt}, 0)) |line| {
                     headers = c.curl_slist_append(headers, line.ptr);
@@ -3849,16 +3870,30 @@ pub const Gateway = struct {
     /// Moderação (core/moderacao.zig monta o pedido). A resposta volta como
     /// `moderated`; a saída da lista vem pelo gateway (GUILD_MEMBER_REMOVE).
     fn moderate(g: *Gateway, m: ev.Moderate) void {
+        g.moderateEx(m, null);
+    }
+
+    /// `mfa`: a repetição depois da autenticação (o servidor exige 2FA para moderar); na
+    /// primeira vez, o desafio guarda o pedido e abre a janela (net/seguranca_net.zig).
+    pub fn moderateEx(g: *Gateway, m: ev.Moderate, mfa: ?[:0]const u8) void {
         var done: ev.Moderated = .{ .req = m.req, .guild = m.guild, .user = m.user, .acao = m.acao, .ok = false, .ate_s = m.ate_s };
-        defer g.emit(.{ .moderated = done });
+        var esperando = false;
+        defer if (!esperando) g.emit(.{ .moderated = done });
         var pb: [96]u8 = undefined;
         var bb: [96]u8 = undefined;
         const path = moderacao.caminho(&pb, m.acao, m.guild, m.user) catch return;
         const body = moderacao.corpo(&bb, m.acao, m.apagar_s, m.ate_s) catch return;
         var rb: [moderacao.motivo_buf_len]u8 = undefined;
         g.audit_reason = moderacao.cabecalhoMotivo(&rb, m.motivo);
+        g.mfa_linha = mfa;
         var resp = g.request(moderacao.metodo(m.acao), path, body) orelse return;
         defer resp.body.deinit(alloc);
+        if (mfa == null) if (seguranca.lerMfa(alloc, resp.status, resp.body.items)) |dm| {
+            if (seguranca_net.guardarModeracao(g, m, dm)) {
+                esperando = true;
+                return;
+            }
+        };
         done.status = @intCast(std.math.clamp(resp.status, 0, std.math.maxInt(u16)));
         if (resp.status >= 200 and resp.status < 300) {
             done.ok = true;
@@ -3937,6 +3972,7 @@ pub const Gateway = struct {
             .captcha_retry => |r| r.deinit(alloc),
             .edit_place => |e| freeEdit(e),
             .conta => |cc| cc.deinit(alloc),
+            .seguranca => |sc| sc.deinit(alloc),
             .servidor => |sc| servidor.freeCmd(alloc, sc),
             .create_post => |m| {
                 alloc.free(m.name);
@@ -4892,6 +4928,7 @@ pub const Gateway = struct {
                 g.emit(g.presence.meEvent(alloc, g.me, conta_net.shownStatus(g)));
             },
             .conta => |cc| conta_net.execute(g, cc),
+            .seguranca => |sc| seguranca_net.execute(g, sc),
             .servidor => |sc| servidor_net.execute(g, sc),
             .moderate => |m| g.moderate(m),
             .fetch_bans => |fb| g.fetchBans(fb.req, fb.guild),

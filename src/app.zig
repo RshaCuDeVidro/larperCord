@@ -786,6 +786,7 @@ pub const App = struct {
         app.st.volumes.deinit(app.gpa);
         app.st.locais.deinit(app.gpa);
         app.st.conta.deinit();
+        app.st.seguranca.deinit();
         app.asked_profiles.deinit(app.gpa);
         app.profile_asks.deinit(app.gpa);
         var colors_it = app.theme_colors.iterator();
@@ -1138,6 +1139,7 @@ pub const App = struct {
         const st = &app.st;
         st.muted_channels.clearRetainingCapacity();
         st.conta.reset();
+        st.seguranca.reset();
         st.jump = 0;
         st.jump_asked = 0;
         st.tabs.clearRetainingCapacity();
@@ -2529,6 +2531,7 @@ pub const App = struct {
             .set_setting => |ss| if (settings_state.setByte(&st.settings, ss.index, ss.value)) app.saveSettings(),
             .accept_friend => |rel| app.cmd(.{ .relationship = .{ .user = rel.user, .accept = true, .from = rel.from } }),
             .conta => |ca| @import("app_conta.zig").handle(app, ca),
+            .seguranca => |sc| @import("app_seguranca.zig").handle(app, sc),
             .conjunto => |cj| app_conjuntos.handle(app, cj),
             .remove_relationship => |rel| app.cmd(.{ .relationship = .{ .user = rel.user, .accept = false, .from = rel.from } }),
             .select_channel => |ch| {
@@ -3235,6 +3238,7 @@ pub const App = struct {
             .account_flags => |f| send_limits.state.user_flags = f,
             .send_cooldown => |sc| send_limits.holdFor(sc.channel, sc.ms, now()),
             .conta => |ce| @import("app_conta.zig").onEvent(app, ce),
+            .seguranca => |se| @import("app_seguranca.zig").onEvent(app, se),
             else => {},
         }
     }

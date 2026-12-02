@@ -217,6 +217,33 @@ pub fn others(buf: []*const accounts.Account) []const *const accounts.Account {
     return buf[0..n];
 }
 
+/// A senha mudou (ou a autenticação em duas etapas foi ligada ou desligada): o Discord
+/// deu outro token e o de antes deixou de valer. A conexão já usa o novo
+/// (net/seguranca_net.zig); aqui ele vai para onde o de antes estava guardado (o chaveiro,
+/// o Gerenciador de Credenciais ou o arquivo), senão a próxima abertura entraria com o
+/// velho e seria recusada. O LARPER_TOKEN nunca é guardado: o aviso diz para trocá-lo.
+pub fn tokenNovo(app: *App, token: []const u8) void {
+    const me = app.store.me;
+    switch (token_source) {
+        .env => return app.st.showToast(nowMs(), true, "o token mudou: troque o LARPER_TOKEN, o antigo não vale mais", "the token changed: replace LARPER_TOKEN, the old one no longer works", .{}),
+        .none => return,
+        .legacy, .saved, .typed => {},
+    }
+    const list = &accounts_store.list;
+    // Sem o "Lembrar": não estava guardado, e o novo também só vale nesta sessão.
+    const acc = list.find(me) orelse return;
+    const was_legacy = acc.legacy;
+    if (accounts_store.storeToken(me, token) == .failed)
+        return app.st.showToast(nowMs(), true, "não consegui guardar o token novo: na próxima abertura, entre de novo", "couldn't save the new token: sign in again next time", .{});
+    // A entrada antiga (de antes das várias contas) era desta conta: a nova substitui.
+    if (was_legacy) {
+        discord.forgetToken();
+        acc.legacy = false;
+    }
+    token_source = .{ .saved = me };
+    accounts_store.save();
+}
+
 /// O Discord encerrou a sessão de vez. `token_dead`: recusou o token, que não volta
 /// a valer. Guardado, o app só tentaria de novo a cada abertura: outro login recusado
 /// à toa para uma conta que acabou de chamar atenção.

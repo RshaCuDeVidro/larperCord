@@ -188,6 +188,7 @@ fn popupKey(p: state.Popup) u64 {
         .edicoes => |t| 73 +% t.message *% 31,
         .tempo_fala => 79,
         .verificacao => 89,
+        .seguranca => |t| 97 +% @as(u64, @intFromEnum(t.kind)) *% 7,
     };
 }
 
@@ -216,6 +217,9 @@ pub fn fit(ctx: *const d.Ctx, x: f32, y: f32, wd: f32, h: f32) d.Rect {
 }
 
 pub fn draw(ctx: *d.Ctx) void {
+    // A autenticação que ficou sem janela é cancelada; senhas e códigos digitados saem da
+    // memória quando a janela deles fecha (ui/seguranca_dialogos.zig).
+    @import("seguranca_dialogos.zig").vigiar(ctx);
     const k = popupKey(ctx.st.popup);
     appearing = k != shown_key;
     // Fechou: o último desenho dele sai devagar. Trocou por outro: o novo entra e o velho some.
@@ -296,6 +300,7 @@ pub fn draw(ctx: *d.Ctx) void {
         .edicoes => |t| @import("edicoes.zig").drawPopup(ctx, t.message, t.x, t.y),
         .tempo_fala => |t| @import("tempo_fala.zig").drawPopup(ctx, t.x, t.y),
         .verificacao => @import("verificacao.zig").draw(ctx),
+        .seguranca => |t| @import("seguranca_dialogos.zig").draw(ctx, t.kind),
         .none => {},
     }
     defer n_tracked = 0;

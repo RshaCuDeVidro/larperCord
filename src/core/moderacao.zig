@@ -180,6 +180,9 @@ pub fn erro(status: u16, code: u32) struct { pt: []const u8, en: []const u8 } {
         10007 => .{ .pt = "Essa pessoa não está mais no servidor.", .en = "That member is no longer in the server." },
         10013 => .{ .pt = "Essa conta não existe mais.", .en = "That user no longer exists." },
         10026 => .{ .pt = "Esse banimento não existe mais.", .en = "That ban no longer exists." },
+        // O servidor exige a autenticação em duas etapas para moderar: confirmada pela janela
+        // (net/seguranca_net.zig), ou a conta ainda não tem.
+        60003 => .{ .pt = "Isto pede a autenticação em duas etapas: confirme com o código, ou ative a 2FA em Configurações → Minha conta.", .en = "This needs two-factor authentication: confirm with your code, or turn on 2FA in Settings → My Account." },
         else => switch (status) {
             0 => .{ .pt = "Sem conexão com o Discord.", .en = "No connection to Discord." },
             401 => .{ .pt = "O Discord não aceitou a sessão.", .en = "Discord rejected the session." },

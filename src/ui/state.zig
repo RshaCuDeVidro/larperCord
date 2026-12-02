@@ -14,6 +14,9 @@ pub const Settings = @import("settings_state.zig").Settings;
 /// `attach`: o "+" da caixa de texto (arquivo ou enquete; `id` é a conversa).
 pub const MenuKind = enum { message, user, channel, guild, status, voice_move, thread_delete, guild_leave, plugin_choices, notif, block_confirm, group_leave, pet, tabs, folder, folder_pick, home, attach, category, autodestruir };
 
+/// As janelas da segurança da conta (ui/seguranca_dialogos.zig).
+pub const SegurancaDialogo = enum(u8) { mfa, nome, email, senha, totp_ativar, totp_desativar, codigos, sms_ligar, sms_desligar, desativar, excluir, dados };
+
 /// Os diálogos das configurações do servidor (ui/servidor_dialogos.zig).
 pub const ServidorDialogo = enum(u8) {
     criar_canal,
@@ -112,6 +115,9 @@ pub const Popup = union(enum) {
     tempo_fala: struct { x: f32, y: f32 },
     /// O Discord pediu um captcha e a janelinha dele está aberta (ui/verificacao.zig).
     verificacao,
+    /// Senha, e-mail, nome, 2FA, desativar e excluir a conta, e a autenticação que o
+    /// Discord pede num pedido sensível (ui/seguranca_dialogos.zig).
+    seguranca: struct { kind: SegurancaDialogo },
 };
 
 /// Seleção de texto entre mensagens: âncora e cabeça (mensagem + byte).
@@ -314,6 +320,8 @@ pub const State = struct {
     jogos: @import("../core/jogos.zig").Lista = .{},
     /// Notificações, status personalizado e o resto da conta no Discord.
     conta: @import("../core/conta.zig").State = .{},
+    /// Segurança e privacidade da conta no Discord (core/seguranca.zig).
+    seguranca: @import("../core/seguranca.zig").State = .{},
     /// Rascunho de cada canal (ui/rascunhos.zig).
     drafts: @import("rascunhos.zig").Drafts = .{},
     toast: Toast = .{},

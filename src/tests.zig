@@ -11,6 +11,7 @@ test {
     _ = @import("core/captcha.zig");
     _ = @import("core/seguranca.zig");
     _ = @import("net/privacidade_proto.zig");
+    _ = @import("net/seguranca_net.zig");
     _ = @import("platform/webview_proto.zig");
     _ = @import("inspect/captura.zig");
     _ = @import("inspect/registros.zig");
