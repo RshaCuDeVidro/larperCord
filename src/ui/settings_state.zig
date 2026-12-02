@@ -165,6 +165,9 @@ pub const Settings = struct {
     md_preview: bool = true,
     /// Balança de Markdown: com texto selecionado na caixa, B e I colocam ** / * nas pontas.
     md_bar: bool = true,
+    /// Mensagem maior que o limite da conta: a caixa oferece mandar em várias, cortadas
+    /// entre parágrafos e frases (core/dividir.zig, app_dividir.zig).
+    split_long: bool = true,
     /// O botão do microfone na caixa de texto (e o atalho dele): grava um áudio e
     /// manda como um anexo .ogg comum (ui/gravar_audio.zig).
     record_audio: bool = true,

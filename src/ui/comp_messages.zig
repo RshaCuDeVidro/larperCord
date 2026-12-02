@@ -34,6 +34,7 @@ const sigil = @import("comp_chat.zig").sigil;
 const threads = @import("comp_threads.zig");
 const forum = @import("forum.zig");
 const send_limits = @import("composer_limits.zig");
+const dividir = @import("../core/dividir.zig");
 const store_mod = @import("../core/store.zig");
 const types = @import("../core/types.zig");
 const reply_preview = @import("../core/reply_preview.zig");
@@ -1837,6 +1838,88 @@ fn mdWrap(st: *@import("state.zig").State, sel_a: usize, sel_b: usize, marker: [
 pub var composer_extra: f32 = 0;
 const composer_max_lines = 10;
 
+/// A caixa perto do limite da conta (core/dividir.zig): quanto tem, o limite, se o
+/// contador aparece (de 80% em diante) e se passou.
+const Counter = struct { chars: usize = 0, limit: usize = 2000, shown: bool = false, over: bool = false };
+
+fn counterState(ctx: *const d.Ctx) Counter {
+    const st = ctx.st;
+    const limit = dividir.limitFor(ctx.store.premium_type);
+    const len = std.mem.indexOfScalar(u8, &st.input, 0) orelse st.input.len;
+    // Cada caractere tem pelo menos um byte: com menos bytes que 80% do limite, nem conta.
+    if (len * 5 < limit * 4 and !st.split_offer) return .{ .limit = limit };
+    const chars = dividir.countChars(st.input[0..len]);
+    return .{ .chars = chars, .limit = limit, .shown = chars * 5 >= limit * 4 or st.split_offer, .over = chars > limit };
+}
+
+/// Na linha do "digitando", à direita (até `right`): "Enviando em partes: 2 de 4",
+/// "Enviar em N mensagens" quando passou do limite e o contador.
+fn counterRow(ctx: *d.Ctx, fam: *d.Family, ch: Id, cnt: Counter, right: f32, y: f32) void {
+    const st = ctx.st;
+    var x = right;
+    var buf: [96]u8 = undefined;
+    if (cnt.shown) {
+        const t = std.fmt.bufPrint(&buf, "{d}/{d}", .{ cnt.chars, cnt.limit }) catch "";
+        // A parte `composer.counter` do tema; passou do limite, sempre a cor de perigo.
+        const cl = parts.look(ctx, .composer_counter, .{});
+        const font = fam.get(parts.weightOr(cl, if (cnt.over) .bold else .semibold));
+        const col = if (cnt.over) ctx.col(.danger) else if (cnt.chars * 20 >= cnt.limit * 19) ctx.col(.idle) else parts.colorOr(ctx, cl.color, ctx.col(.faint));
+        const tw = d.width(font, 12.5, t);
+        x -= tw;
+        d.text(ctx.dl, font, 12.5, x, y + 1, col, t);
+        const cr: d.Rect = .{ .x = x, .y = y, .w = tw, .h = 18 };
+        parts.mark(cr, .composer_counter, .{});
+        qa.mark(cr, "composer-counter", .{});
+        var tb: [160]u8 = undefined;
+        d.tip(ctx, cr, i18n.fmt(&tb, "Limite da sua conta: {d} caracteres", "Your account's limit: {d} characters", .{cnt.limit}), ctx.hovering(cr));
+        x -= 12;
+        if ((cnt.over or st.split_offer) and st.editing == 0 and st.settings.split_long) {
+            const len = std.mem.indexOfScalar(u8, &st.input, 0) orelse st.input.len;
+            const parts_n = @max(dividir.count(st.input[0..len], cnt.limit), 2);
+            if (parts_n <= dividir.max_parts) {
+                var lb: [96]u8 = undefined;
+                const label = i18n.plural(&lb, parts_n, "Enviar em {d} mensagem", "Enviar em {d} mensagens", "Send as {d} message", "Send as {d} messages", .{parts_n});
+                const bw = d.width(fam.get(.semibold), 12, label) + 18;
+                const br: d.Rect = .{ .x = x - bw, .y = y - 1, .w = bw, .h = 20 };
+                // Id só deste botão (0x0B10): fora da faixa da barra de formatação.
+                const hb = d.hit(ctx, 0x0B10, br);
+                qa.mark(br, "composer-split", .{});
+                d.rect(ctx.dl, br, ctx.col(.accent).mix(d.Rgba.black, if (hb.hovered) @as(f32, 0.12) else 0), 10);
+                d.text(ctx.dl, fam.get(.semibold), 12, br.x + 9, d.centerY(br, 12), ctx.col(.accent_text), label);
+                d.tip(ctx, br, i18n.tr("Corta entre parágrafos, frases ou palavras e manda na ordem, esperando o modo lento", "Cuts between paragraphs, sentences or words and sends them in order, waiting out slowmode"), hb.hovered);
+                if (hb.clicked) submitSplit(ctx);
+                x = br.x - 12;
+            } else {
+                const t2 = i18n.tr("longo demais até para dividir", "too long even to split");
+                const w2 = d.width(fam.get(.medium), 12, t2);
+                x -= w2;
+                d.text(ctx.dl, fam.get(.medium), 12, x, y + 1, ctx.col(.danger), t2);
+                x -= 12;
+            }
+        }
+    }
+    if (st.split_status) |ss| if (ss.channel == ch) {
+        const t = i18n.fmt(&buf, "Enviando em partes: {d} de {d}", "Sending in parts: {d} of {d}", .{ ss.sent, ss.total });
+        const tw = d.width(fam.get(.medium), 12.5, t);
+        x -= tw;
+        d.text(ctx.dl, fam.get(.medium), 12.5, x, y + 1, ctx.col(.muted), t);
+        qa.mark(.{ .x = x, .y = y, .w = tw, .h = 18 }, "composer-split-sending", .{});
+    };
+}
+
+/// "Enviar em N mensagens": o texto da caixa vai em pedaços (app_dividir.zig).
+fn submitSplit(ctx: *d.Ctx) void {
+    const st = ctx.st;
+    const len = std.mem.indexOfScalar(u8, &st.input, 0) orelse st.input.len;
+    const s = std.mem.trim(u8, st.input[0..len], " \t\r\n");
+    if (s.len == 0) return;
+    const owned = st.gpa.dupe(u8, s) catch return;
+    ctx.act(.{ .send_split = owned });
+    @memset(&st.input, 0);
+    st.input_sync = true;
+    st.focus_input = true;
+}
+
 /// O "+" da caixa: onde dá para criar enquete, um menu com "Enviar arquivo" e "Criar
 /// enquete" (aberto para cima, a caixa fica embaixo); senão, o seletor de arquivos direto.
 fn attachClicked(ctx: *d.Ctx, ch: *const types.Channel, r: d.Rect) void {
@@ -1933,9 +2016,13 @@ pub fn composer(ctx: *d.Ctx, n: *const kdl.Node, r_in: d.Rect) void {
         top = bar.y;
     }
 
+    // O contador de caracteres perto do limite e "Enviando em partes" ocupam a linha do
+    // "digitando" (core/dividir.zig).
+    const cnt = counterState(ctx);
+    const sending = if (st.split_status) |ss| ss.channel == ch_id else false;
     // Prévia do markdown, acima de tudo que fica preso na caixa.
     {
-        const typing_gap: f32 = if ((d.pflag(n, "typing", true) and cs.typing.items.len > 0) or limit.slowmode_s > 0 or limit.reason.cooling()) 22 else 6;
+        const typing_gap: f32 = if ((d.pflag(n, "typing", true) and cs.typing.items.len > 0) or limit.slowmode_s > 0 or limit.reason.cooling() or cnt.shown or sending) 22 else 6;
         const inset: f32 = if (pill) 18 else 0;
         md_preview.draw(ctx, dl, fam, r.x + inset, top - tray_h - typing_gap, r.w - inset * 2, typing_gap);
         const preview_h = md_preview.height(st);
@@ -1943,8 +2030,9 @@ pub fn composer(ctx: *d.Ctx, n: *const kdl.Node, r_in: d.Rect) void {
     }
 
     if (d.pflag(n, "typing", true)) typingLine(ctx, dl, fam, cs, r.x + (if (prompt) @as(f32, 10) else 6), top - 19);
-    // Modo lento: na mesma linha, à direita.
-    send_limits.slowmodeLabel(ctx, fam, limit, r.right() - (if (pill) @as(f32, 24) else 6), top - 19);
+    // Modo lento: na mesma linha, à direita. O contador, à esquerda dele.
+    const counter_right = send_limits.slowmodeLabel(ctx, fam, limit, r.right() - (if (pill) @as(f32, 24) else 6), top - 19);
+    if (cnt.shown or sending) counterRow(ctx, fam, ch_id, cnt, counter_right - (if (counter_right < r.right() - 30) @as(f32, 14) else 0), top - 19);
 
     // Gravando áudio: a barra da gravação no lugar da caixa e dos botões. O texto
     // escrito fica guardado e volta quando ela acaba.
@@ -2136,6 +2224,7 @@ pub fn composer(ctx: *d.Ctx, n: *const kdl.Node, r_in: d.Rect) void {
     }
     // Avisa o Discord quando o texto muda (o app limita a um a cada 8 s).
     if (c.ImGui_IsItemEdited() and st.input[0] != 0 and !ime.isComposing()) ctx.act(.{ .typing = ch_id });
+    if (c.ImGui_IsItemEdited()) st.split_offer = false;
     const active = c.ImGui_IsItemActive();
     // O sublinhado do texto em conversão, por cima do que o ImGui desenhou.
     if (active) ime.underline(ctx.col(.text).u(), 1);
@@ -2245,6 +2334,23 @@ fn submit(ctx: *d.Ctx) void {
     const st = ctx.st;
     const len = std.mem.indexOfScalar(u8, &st.input, 0) orelse st.input.len;
     const s = std.mem.trim(u8, st.input[0..len], " \t\r\n");
+    // Passou do limite da conta: o Discord recusaria. O texto fica, e a caixa oferece
+    // dividir (o botão em cima dela, `counterRow`).
+    const limit = dividir.limitFor(ctx.store.premium_type);
+    if (s.len > limit) {
+        const chars = dividir.countChars(s);
+        if (chars > limit) {
+            if (st.editing != 0) {
+                st.showToast(ctx.now_ms, true, "a mensagem editada passou do limite ({d}/{d})", "the edited message is over the limit ({d}/{d})", .{ chars, limit });
+            } else if (st.settings.split_long) {
+                st.showToast(ctx.now_ms, false, "{d}/{d} caracteres: use \"Enviar em {d} mensagens\", em cima da caixa", "{d}/{d} characters: use \"Send as {d} messages\", above the box", .{ chars, limit, @max(dividir.count(s, limit), 2) });
+            } else {
+                st.showToast(ctx.now_ms, true, "passou do limite da sua conta ({d}/{d})", "over your account's limit ({d}/{d})", .{ chars, limit });
+            }
+            st.focus_input = true;
+            return;
+        }
+    }
     if (s.len > 0 or (st.uploads.items.len > 0 and st.editing == 0)) {
         const owned = st.gpa.dupe(u8, s) catch return;
         ctx.act(if (st.editing != 0) .{ .save_edit = owned } else .{ .send_message = owned });

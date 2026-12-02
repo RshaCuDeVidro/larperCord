@@ -242,6 +242,7 @@ Theme section: it shows the name with the states it has right now, ready to past
 | `member.role-header` | | `color` `weight` | a group heading of the member list (ONLINE — 3) |
 | `composer.box` | | `bg` `border` `border-width` `radius` | the message box |
 | `composer.placeholder` | | `color` `weight` | the hint in the empty message box |
+| `composer.counter` | | `color` `weight` | the character count above the message box near the limit (over it, always the danger color) |
 
 Every part works in every variant of its component (`messages`: cozy, irc, bubbles; `channel-list`: discord, tree,
 pills; `member-list`: discord, tty; `composer`: box, pill, prompt), with these details:
@@ -264,6 +265,8 @@ pills; `member-list`: discord, tty; `composer`: box, pill, prompt), with these d
 - `composer.box`: with `variant=prompt`, `bg` fills the line and `border` takes the place of the rule above it. The
   text you type keeps `text`.
 - `composer.placeholder`: box and pill (prompt shows the prompt, not a hint).
+- `composer.counter`: shows from 80% of the account's limit (2000 characters, 4000 with Nitro); from 95% it turns
+  `idle` and over the limit `danger`, whatever the part says.
 
 ### States
 

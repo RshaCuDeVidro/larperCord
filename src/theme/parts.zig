@@ -89,6 +89,7 @@ pub const Part = enum(u4) {
     member_role_header,
     composer_box,
     composer_placeholder,
+    composer_counter,
 };
 
 /// `states` e `props`: nomes separados por espaço (uma entrada por linha: o
@@ -111,6 +112,7 @@ pub const partes = [_]PartSpec{
     .{ .name = "member.role-header", .states = "", .props = "color weight", .desc = "a group heading of the member list (ONLINE — 3)" },
     .{ .name = "composer.box", .states = "", .props = "bg border border-width radius", .desc = "the message box" },
     .{ .name = "composer.placeholder", .states = "", .props = "color weight", .desc = "the hint in the empty message box" },
+    .{ .name = "composer.counter", .states = "", .props = "color weight", .desc = "the character count above the message box near the limit (over it, always the danger color)" },
 };
 
 pub const n_parts = partes.len;

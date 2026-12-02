@@ -677,6 +677,7 @@ Custom status
 Customize
 Customize Your Server
 Cutie
+Cuts between paragraphs, sentences or words and sends them in order, waiting out slowmode
 Cuts lows below 90 Hz: wind, fans, mains hum.
 Cyclops
 Cyrillic
@@ -1786,6 +1787,8 @@ Output device and volume
 Output volume
 Outside malloc (video driver and libraries)
 Ovals
+Over your account's limit (2000 characters, or 4000 with Nitro): the box offers to send it as several messages, cut between paragraphs, sentences or words without breaking a code block, in order, waiting out slowmode.
+over your account's limit ({d}/{d})
 Overdue reminder
 Overview
 Overwrites per role or member: each permission inherits the server's (/), or is allowed (✓) or denied (✗) just here.
@@ -1795,6 +1798,7 @@ Palette, actions first
 Panel
 Panel: {s}
 Parent
+part {d} of {d} wasn't sent; the rest is back in the box
 Party hat
 Password (optional)
 Password without a login: fill in the login too.
@@ -2127,6 +2131,7 @@ Select one or more answers
 Send
 Send  (Enter)
 Send as an .ogg file  (Enter)
+Send as {d} messages
 Send Friend Request
 Send Messages and Create Posts
 Send Messages in Threads and Posts
@@ -2136,6 +2141,7 @@ Send Text-to-Speech Messages
 Send typing indicator
 Send Voice Messages
 Sending continues for a moment after you release, so the last word isn't cut.
+Sending in parts: {d} of {d}
 Sending too fast: Discord asks for {s} before the next one.
 Sending…
 Sends credentials (Authorization, X-API-Key) to {s}. Only approve if you trust it with that account.
@@ -2259,6 +2265,7 @@ Sparkly
 Speak
 speaking
 Speed
+Split long messages
 Spoiler
 spoiler
 Sprout
@@ -2403,6 +2410,7 @@ the demo only ends polls created in this session
 The double margin line, like a school notebook.
 The downloaded file doesn't match what was expected, so nothing was installed.
 the edited image is over 10 MB; crop a smaller part
+the edited message is over the limit ({d}/{d})
 The familiar layout, in your wallpaper's colors, with a server banner.
 The ffmpeg in {s} is a static build: a single program without the libraries (libavcodec and the others) the app loads.
 The ffmpeg.exe in {s} is a static build: a single program without the libraries (DLLs) the app loads. winget, choco and gyan.dev's "essentials" and "full" builds install it this way. Use Download FFmpeg below, or choose the folder of a "shared" build, which comes with avcodec and the other DLLs.
@@ -2562,6 +2570,8 @@ tomorrow {s}
 Tongue out
 too large to play here
 Too large.
+too long even to split
+too long to split (more than {d} messages)
 Too long.
 Too long: the proxy URL goes over 255 characters.
 Too many actions in a row: try again shortly.
@@ -2888,6 +2898,7 @@ You're timed out in this server: {s} left.
 You're viewing older messages
 Your account
 your account is quarantined: Discord won't let it start new conversations
+Your account's limit: {d} characters
 Your file
 Your friends list shows up here.
 Your mic (push to talk). Adjust it in Settings → Voice.
@@ -2904,6 +2915,7 @@ Zoom
 {1d:0>2}/{0d:0>2} {2s}
 {1d:0>2}/{0d:0>2}/{2d} {3s}
 {1s} {0d}, {2d}
+{d} characters: your account's limit is {d}
 {d} d ago
 {d} days ago
 {d} emoji
@@ -2941,6 +2953,7 @@ Zoom
 {d} unread
 {d} votes
 {d} years ago
+{d}/{d} characters: use "Send as {d} messages", above the box
 {d}d left
 {d}h left
 {d}{s} new messages · jump to the first

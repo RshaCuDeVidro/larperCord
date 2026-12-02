@@ -123,9 +123,10 @@ pub fn band(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect, b: limites.Block) void {
 }
 
 /// O modo lento acima da caixa, à direita, na linha do "fulano está
-/// digitando": o tempo do canal ou, depois de enviar, quanto falta.
-pub fn slowmodeLabel(ctx: *d.Ctx, fam: *d.Family, b: limites.Block, right: f32, y: f32) void {
-    if (b.slowmode_s == 0 and b.reason != .rate_limited) return;
+/// digitando": o tempo do canal ou, depois de enviar, quanto falta. Devolve onde o
+/// que desenhou começa (`right` sem nada), para o contador vir à esquerda.
+pub fn slowmodeLabel(ctx: *d.Ctx, fam: *d.Family, b: limites.Block, right: f32, y: f32) f32 {
+    if (b.slowmode_s == 0 and b.reason != .rate_limited) return right;
     var buf: [96]u8 = undefined;
     var tb: [32]u8 = undefined;
     const cooling = b.reason.cooling();
@@ -156,6 +157,7 @@ pub fn slowmodeLabel(ctx: *d.Ctx, fam: *d.Family, b: limites.Block, right: f32, 
         i18n.fmt(&tip_buf, "Cada pessoa pode enviar uma mensagem a cada {s} neste canal.", "Everyone can send one message every {s} in this channel.", .{limites.fmtSlowmode(&sb, b.slowmode_s)});
     d.tip(ctx, hr, tip, ctx.hovering(hr));
     if (cooling) anim.at(limites.nextChange(b.until_ms, ctx.now_ms));
+    return hr.x;
 }
 
 /// Cronômetro pequeno (~12 px): o aro, o botão em cima e o ponteiro.
