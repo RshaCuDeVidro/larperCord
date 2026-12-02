@@ -13,6 +13,7 @@
 - Registro de auditoria: linhas legíveis ("ana baniu brunão — motivo", "kaique criou o canal #geral") com o que mudou, filtradas por pessoa e por ação, de 50 em 50 com Carregar mais.
 - Emojis e figurinhas: enviar um emoji (PNG, JPG, GIF ou WebP de até 256 KB, com o nome do arquivo) ou uma figurinha (PNG, APNG ou GIF de até 512 KB, com nome, uma palavra relacionada e descrição), renomear ou editar, e excluir com um segundo clique. Cada um mostra quem enviou; só com "Criar expressões", você mexe só nos seus.
 - O "+" no fim da barra de servidores agora oferece as duas coisas: criar o seu servidor (um nome e um ícone opcional, e ele abre assim que o Discord cria) ou entrar num com um convite. O japonês acompanha os textos novos; os novos em russo estão em inglês por enquanto.
+- Salvar **Editar servidor…** ou **Editar grupo…** numa conta de verdade soltava a edição duas vezes depois de enviar, o que podia fechar o app.
 
 ## 0.7.0
 

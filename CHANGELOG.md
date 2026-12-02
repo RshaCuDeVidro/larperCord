@@ -13,6 +13,7 @@
 - Audit Log: readable lines ("ana banned brunão — reason", "kaique created the channel #general") with what changed, filtered by user and by action, 50 at a time with Load More.
 - Emoji and stickers: upload an emoji (PNG, JPG, GIF or WebP up to 256 KB, named after the file) or a sticker (PNG, APNG or GIF up to 512 KB, with a name, a related word and a description), rename or edit, and delete with a second click. Each one shows who uploaded it; with only Create Expressions, you change just your own.
 - The "+" at the end of the server bar now offers both: create your own server (a name and an optional icon, and it opens as soon as Discord makes it) or join one with an invite. Japanese follows the new texts; the new Russian ones are in English for now.
+- Saving **Edit Server…** or **Edit Group…** on a real account freed the edit twice when it was sent, which could close the app.
 
 ## 0.7.0
 

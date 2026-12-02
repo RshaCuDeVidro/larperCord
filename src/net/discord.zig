@@ -4434,10 +4434,8 @@ pub const Gateway = struct {
                 defer resp.body.deinit(alloc);
                 if (resp.status >= 300) g.noticeHttp(i18n.tr("não foi possível editar", "couldn't edit"), &resp);
             },
-            .edit_place => |e| {
-                defer freeEdit(e);
-                g.editPlace(e);
-            },
+            // (Quem solta o nome e o caminho da imagem é o `freeCommand` do fim.)
+            .edit_place => |e| g.editPlace(e),
             .leave_guild => |id| {
                 const path = std.fmt.bufPrint(&path_buf, "/users/@me/guilds/{d}", .{id}) catch return;
                 var resp = g.request("DELETE", path, "{\"lease\":false}") orelse return g.notice("sem conexão: você não saiu do servidor", "no connection: you didn't leave the server", .{});
