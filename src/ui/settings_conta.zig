@@ -1,14 +1,19 @@
 //! Configurações → Minha conta → Perfil: nome que aparece, pronomes e
-//! "sobre mim", gravados na conta (PATCH /users/@me e /users/@me/profile).
-//! A foto troca pelo menu do painel do usuário (ui/conta_menu.zig); o banner
-//! continua pelo app oficial. Mesmo visual das outras
-//! páginas (ui/settings.zig).
+//! "sobre mim", gravados na conta (PATCH /users/@me e /users/@me/profile), e
+//! a foto, o banner e a cor do banner: trocar e tirar. A foto também troca pelo
+//! menu do painel do usuário (ui/conta_menu.zig). O banner o Discord só aceita
+//! de quem tem Nitro: a recusa aparece com o motivo dele. Mesmo visual das
+//! outras páginas (ui/settings.zig).
 const std = @import("std");
 const c = @import("c");
 const d = @import("draw.zig");
 const qa = @import("qa.zig");
 const i18n = @import("i18n.zig");
 const conta = @import("../core/conta.zig");
+const inbox = @import("inbox.zig");
+const forum = @import("forum.zig");
+const conta_menu = @import("conta_menu.zig");
+const pastas = @import("../core/pastas.zig");
 const Id = @import("../core/types.zig").Id;
 
 var name_buf: [conta.max_global_name * 4 + 1]u8 = @splat(0);
@@ -142,4 +147,153 @@ pub fn profile(ctx: *d.Ctx, dl: *c.ImDrawList, x: f32, y: *f32, wd: f32) void {
     }
     yy += 52;
     y.* = yy;
+    images(ctx, dl, x, y, fw);
+}
+
+// --- Foto, banner e cor -------------------------------------------------------------
+
+/// A cor do banner nas caixas (0 = sem), a salva da última vez que olhamos e de quem.
+var accent_pick: u32 = 0;
+var accent_hex: [8]u8 = @splat(0);
+var accent_seen: u32 = 0;
+var accent_seeded_user: Id = 0;
+var accent_seeded = false;
+
+fn writeHex(col: u32) void {
+    accent_hex = @splat(0);
+    if (col == 0) return;
+    _ = std.fmt.bufPrint(&accent_hex, "{X:0>6}", .{col}) catch {};
+}
+
+/// Botão do tamanho do texto, como o "Salvar perfil": `primary` com a cor de destaque.
+/// Desligado: apagado e sem clique. Devolve a largura usada.
+fn button(ctx: *d.Ctx, dl: *c.ImDrawList, id: usize, x: f32, y: f32, caption: []const u8, on: bool, primary: bool, comptime mark: []const u8) struct { w: f32, clicked: bool } {
+    const fam = ctx.ui;
+    const r: d.Rect = .{ .x = x, .y = y, .w = d.width(fam.get(.semibold), 13.5, caption) + 28, .h = 32 };
+    const hb = d.hit(ctx, id, r);
+    qa.mark(r, mark, .{});
+    const radius = ctx.th.radius;
+    const base = if (primary) ctx.col(.accent) else ctx.col(.hover);
+    d.rect(dl, r, if (!on) ctx.col(.hover).alpha(0.5) else if (hb.hovered) base.mix(if (primary) d.Rgba.black else ctx.col(.text), 0.12) else base, radius);
+    const tc = if (!on) ctx.col(.faint) else if (primary) ctx.col(.accent_text) else ctx.col(.text);
+    d.text(dl, fam.get(.semibold), 13.5, r.x + 14, d.centerY(r, 13.5), tc, caption);
+    return .{ .w = r.w, .clicked = on and hb.clicked };
+}
+
+/// A foto e o banner da conta (trocar e tirar) e a cor do banner. Cada clique, um
+/// pedido; enquanto uma imagem vai, os botões de imagem ficam apagados.
+fn images(ctx: *d.Ctx, dl: *c.ImDrawList, x: f32, y: *f32, fw: f32) void {
+    const me = ctx.store.me;
+    const u = ctx.store.user(me) orelse return;
+    const pf = ctx.store.profile(me, 0);
+    const fam = ctx.ui;
+    const cs = &ctx.st.conta;
+    var yy = y.*;
+    var up: [64]u8 = undefined;
+    d.text(dl, fam.get(.bold), 12, x, yy + 8, ctx.col(.muted), d.upper(&up, i18n.tr("Foto e banner", "Avatar and banner")));
+    yy += 34;
+
+    const going = cs.image_busy;
+    const av: conta.Imagem = .{ .kind = .avatar };
+    const bn: conta.Imagem = .{ .kind = .banner };
+    // A foto.
+    {
+        const sending = going and cs.image_going.eql(av);
+        const lbl = if (sending) i18n.tr("Enviando…", "Sending…") else i18n.tr("Trocar foto…", "Change Avatar…");
+        var bx = x;
+        const b1 = button(ctx, dl, 0x5E101, bx, yy, lbl, !going, false, "account-avatar-change");
+        if (b1.clicked) conta_menu.pickImage(ctx, av);
+        bx += b1.w + 10;
+        if (u.avatar != null) {
+            const b2 = button(ctx, dl, 0x5E102, bx, yy, i18n.tr("Tirar foto", "Remove Avatar"), !going, false, "account-avatar-remove");
+            if (b2.clicked) ctx.act(.{ .conta = .{ .remove_image = av } });
+        }
+        yy += 44;
+    }
+    // O banner.
+    {
+        const sending = going and cs.image_going.eql(bn);
+        const lbl = if (sending) i18n.tr("Enviando…", "Sending…") else i18n.tr("Trocar banner…", "Change Banner…");
+        var bx = x;
+        const b1 = button(ctx, dl, 0x5E103, bx, yy, lbl, !going, false, "account-banner-change");
+        if (b1.clicked) conta_menu.pickImage(ctx, bn);
+        bx += b1.w + 10;
+        if (pf) |p| if (p.banner.len > 0) {
+            const b2 = button(ctx, dl, 0x5E104, bx, yy, i18n.tr("Tirar banner", "Remove Banner"), !going, false, "account-banner-remove");
+            if (b2.clicked) ctx.act(.{ .conta = .{ .remove_image = bn } });
+        };
+        yy += 40;
+        yy += inbox.wrapText(dl, fam.get(.regular), 12.5, x, yy, fw, i18n.tr("O Discord só aceita banner de quem tem Nitro. Se ele recusar, o motivo aparece aqui.", "Discord only accepts a banner from Nitro accounts. If it refuses, its reason shows here."), 3, ctx.col(.faint)) + 14;
+    }
+
+    // A cor do banner (aparece quando não há imagem).
+    if (accent_seeded_user != me) {
+        accent_seeded_user = me;
+        accent_seeded = false;
+    }
+    // A salva mudou (veio o perfil, ou salvou): a caixa segue, se a pessoa não mexeu.
+    if (pf) |p| if (!accent_seeded or p.accent != accent_seen) {
+        if (!accent_seeded or accent_pick == accent_seen) {
+            accent_pick = p.accent;
+            writeHex(p.accent);
+        }
+        accent_seen = p.accent;
+        accent_seeded = true;
+    };
+    d.text(dl, fam.get(.bold), 12, x, yy, ctx.col(.muted), d.upper(&up, i18n.tr("Cor do banner", "Banner color")));
+    yy += 22;
+    const palette = &@import("../app.zig").App.accents;
+    const sw: f32 = 26;
+    var sx = x;
+    for (palette, 0..) |val, i| {
+        const sr: d.Rect = .{ .x = sx, .y = yy, .w = sw, .h = sw };
+        const h = d.hit(ctx, 0x5E110 + i, sr);
+        qa.mark(sr, "account-accent:{d}", .{i});
+        d.circle(dl, sx + sw / 2, yy + sw / 2, 10, d.Rgba.hex(val));
+        if (accent_pick == val or h.hovered) c.ImDrawList_AddCircleEx(dl, d.v(sx + sw / 2, yy + sw / 2), 13, (if (accent_pick == val) ctx.col(.text) else ctx.col(.muted)).u(), 0, 1.5, 0);
+        if (h.clicked) {
+            accent_pick = val;
+            writeHex(val);
+        }
+        sx += sw + 8;
+    }
+    yy += sw + 10;
+    // Qualquer cor: o código em hexadecimal, com a amostra ao lado.
+    const hr: d.Rect = .{ .x = x, .y = yy, .w = 120, .h = 32 };
+    qa.mark(hr, "account-accent-hex", .{});
+    d.text(dl, fam.get(.medium), 14, hr.x + 1, d.centerY(hr, 14), ctx.col(.muted), "#");
+    const hex_in: d.Rect = .{ .x = hr.x + 14, .y = hr.y, .w = hr.w - 14, .h = hr.h };
+    if (forum.textInput(ctx, dl, hex_in, "##acc-accent-hex", "RRGGBB", accent_hex[0..7], c.ImGuiInputTextFlags_CharsHexadecimal | c.ImGuiInputTextFlags_CharsUppercase)) {
+        const typed = std.mem.sliceTo(&accent_hex, 0);
+        // 0 é "sem cor" aqui: o preto puro vira o quase preto.
+        if (pastas.parseHex(typed)) |v| accent_pick = @max(v, 1) else if (typed.len == 0) accent_pick = 0;
+    }
+    const pr: d.Rect = .{ .x = hr.right() + 10, .y = hr.y + 4, .w = 24, .h = 24 };
+    if (accent_pick != 0) d.rect(dl, pr, d.Rgba.hex(accent_pick), 6) else d.border(dl, pr, ctx.col(.faint), 6, 1.5);
+    const saved_accent: u32 = if (pf) |p| p.accent else 0;
+    {
+        var bx = pr.right() + 14;
+        const busy = cs.accent_busy;
+        const changed = accent_pick != saved_accent and accent_pick != 0;
+        const b1 = button(ctx, dl, 0x5E105, bx, yy, if (busy) i18n.tr("Salvando…", "Saving…") else i18n.tr("Salvar cor", "Save Color"), changed and !busy and pf != null, true, "account-accent-save");
+        if (b1.clicked) ctx.act(.{ .conta = .{ .accent = accent_pick } });
+        bx += b1.w + 10;
+        if (saved_accent != 0) {
+            const b2 = button(ctx, dl, 0x5E106, bx, yy, i18n.tr("Tirar cor", "Remove Color"), !busy, false, "account-accent-remove");
+            if (b2.clicked) {
+                accent_pick = 0;
+                writeHex(0);
+                ctx.act(.{ .conta = .{ .accent = null } });
+            }
+        }
+    }
+    yy += 44;
+
+    // O último "não" do Discord, com o motivo dele.
+    if (cs.refused.about(0)) |why| {
+        var wb: [256]u8 = undefined;
+        const line = i18n.fmt(&wb, "O Discord recusou: {s}", "Discord refused: {s}", .{why});
+        yy += inbox.wrapText(dl, fam.get(.medium), 13, x, yy, fw, line, 4, ctx.col(.danger)) + 12;
+    }
+    y.* = yy + 8;
 }

@@ -1016,7 +1016,7 @@ pub const App = struct {
         c.SDL_ShowOpenFileDialog(pickedCb, app, app.win.window, &filters, filters.len, null, false);
     }
 
-    /// A foto da conta (ui/conta_menu.zig). Cancelar avisa, para o próximo
+    /// Uma imagem do perfil (ui/conta_menu.zig). Cancelar avisa, para o próximo
     /// arquivo anexado não virar foto.
     fn pickAvatar(app: *App) void {
         if (app.opts.qa) return;
@@ -3767,9 +3767,10 @@ pub const App = struct {
                     switch (conta_menu.takePicked(&app.st, now(), p)) {
                         .not_mine => {},
                         .rejected => continue,
-                        // Recorta antes (o GIF vai inteiro, para não perder a animação).
-                        .ok => {
-                            if (!@import("ui/recorte_foto.zig").pedir(&app.st, p)) @import("app_conta.zig").setAvatar(app, p);
+                        // A foto passa pelo recorte (o GIF vai inteiro, para não perder a
+                        // animação); o banner vai como está (o Discord mostra cortado).
+                        .ok => |img| {
+                            if (img.kind == .banner or !@import("ui/recorte_foto.zig").pedir(&app.st, p, img)) @import("app_conta.zig").setImage(app, img, p);
                             continue;
                         },
                     }

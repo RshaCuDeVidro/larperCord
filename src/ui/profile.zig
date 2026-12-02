@@ -53,7 +53,7 @@ fn isWebhook(ctx: *const d.Ctx, uid: Id) bool {
     return if (ctx.store.user(uid)) |u| u.webhook else false;
 }
 
-fn bannerUrl(buf: []u8, uid: Id, hash: []const u8) []const u8 {
+pub fn bannerUrl(buf: []u8, uid: Id, hash: []const u8) []const u8 {
     if (std.mem.startsWith(u8, hash, "demo:")) return hash;
     // O banner do perfil de um servidor já vem com o caminho (guilds/…/banners/…).
     if (std.mem.startsWith(u8, hash, "guilds/")) return std.fmt.bufPrint(buf, "https://cdn.discordapp.com/{s}.png?size=600", .{hash}) catch "";

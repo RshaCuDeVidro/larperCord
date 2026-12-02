@@ -395,12 +395,104 @@ pub fn profileBody(gpa: std.mem.Allocator, pronouns: []const u8, bio: []const u8
     return out.toOwnedSlice(gpa);
 }
 
-/// PATCH /users/@me: a foto nova, já como `data:` URI (core/image_uri.zig).
-pub fn avatarBody(gpa: std.mem.Allocator, data_uri: []const u8) ![]u8 {
+// --- Foto, banner e o perfil de cada servidor ---------------------------------------
+
+/// Uma imagem do perfil: a foto ou o banner, da conta (`guild` 0) ou do perfil de um
+/// servidor.
+pub const Imagem = struct {
+    kind: Kind,
+    guild: Id = 0,
+
+    pub const Kind = enum { avatar, banner };
+
+    pub fn eql(a: Imagem, b: Imagem) bool {
+        return a.kind == b.kind and a.guild == b.guild;
+    }
+
+    /// O campo do JSON.
+    pub fn field(img: Imagem) []const u8 {
+        return @tagName(img.kind);
+    }
+
+    /// Para onde vai o PATCH: a foto da conta em /users/@me, o banner da conta em
+    /// /users/@me/profile (junto com a cor e a bio, como no app oficial), as duas do
+    /// servidor em /guilds/{id}/members/@me.
+    pub fn path(img: Imagem, buf: []u8) ![]const u8 {
+        if (img.guild != 0) return std.fmt.bufPrint(buf, "/guilds/{d}/members/@me", .{img.guild});
+        return switch (img.kind) {
+            .avatar => "/users/@me",
+            .banner => "/users/@me/profile",
+        };
+    }
+};
+
+/// A imagem nova, já como `data:` URI (core/image_uri.zig), ou `null` para tirar:
+/// `{"avatar":"data:…"}`, `{"banner":null}`.
+pub fn imageBody(gpa: std.mem.Allocator, img: Imagem, data_uri: ?[]const u8) ![]u8 {
     var out: std.ArrayList(u8) = .empty;
     errdefer out.deinit(gpa);
-    try out.appendSlice(gpa, "{\"avatar\":");
-    try writeString(&out, gpa, data_uri);
+    try out.append(gpa, '{');
+    try writeString(&out, gpa, img.field());
+    try out.append(gpa, ':');
+    if (data_uri) |u| try writeString(&out, gpa, u) else try out.appendSlice(gpa, "null");
+    try out.append(gpa, '}');
+    return out.toOwnedSlice(gpa);
+}
+
+/// PATCH /users/@me/profile: a cor do banner (a que aparece sem imagem), 0xRRGGBB;
+/// `null` tira.
+pub fn accentBody(gpa: std.mem.Allocator, color: ?u32) ![]u8 {
+    if (color) |v| return std.fmt.allocPrint(gpa, "{{\"accent_color\":{d}}}", .{v & 0xFFFFFF});
+    return gpa.dupe(u8, "{\"accent_color\":null}");
+}
+
+/// Apelido no servidor (o Discord corta em 32).
+pub const max_nick = 32;
+
+/// O que muda no perfil de um servidor (null = não muda). Apelido vazio volta ao nome
+/// de sempre.
+pub const MemberChange = struct {
+    nick: ?[]const u8 = null,
+    pronouns: ?[]const u8 = null,
+    bio: ?[]const u8 = null,
+
+    pub fn empty(m: MemberChange) bool {
+        return m.nick == null and m.pronouns == null and m.bio == null;
+    }
+};
+
+/// PATCH /guilds/{id}/members/@me: só os campos que mudaram. O apelido pede a
+/// permissão de mudar apelido; a bio, o Nitro (quem decide é o Discord).
+pub fn memberBody(gpa: std.mem.Allocator, m: MemberChange) ProfileError![]u8 {
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(gpa);
+    try out.append(gpa, '{');
+    var first = true;
+    if (m.nick) |raw| {
+        const t = std.mem.trim(u8, raw, " \t\r\n");
+        if (!std.unicode.utf8ValidateSlice(t)) return error.InvalidUtf8;
+        if (chars(t) > max_nick) return error.TooLong;
+        try out.appendSlice(gpa, "\"nick\":");
+        if (t.len == 0) try out.appendSlice(gpa, "null") else try writeString(&out, gpa, t);
+        first = false;
+    }
+    if (m.pronouns) |raw| {
+        const t = std.mem.trim(u8, raw, " \t\r\n");
+        if (!std.unicode.utf8ValidateSlice(t)) return error.InvalidUtf8;
+        if (chars(t) > max_pronouns) return error.TooLong;
+        if (!first) try out.append(gpa, ',');
+        try out.appendSlice(gpa, "\"pronouns\":");
+        try writeString(&out, gpa, t);
+        first = false;
+    }
+    if (m.bio) |raw| {
+        const t = std.mem.trimEnd(u8, raw, " \t\r\n");
+        if (!std.unicode.utf8ValidateSlice(t)) return error.InvalidUtf8;
+        if (chars(t) > max_bio) return error.TooLong;
+        if (!first) try out.append(gpa, ',');
+        try out.appendSlice(gpa, "\"bio\":");
+        try writeString(&out, gpa, t);
+    }
     try out.append(gpa, '}');
     return out.toOwnedSlice(gpa);
 }
@@ -512,8 +604,13 @@ pub const Cmd = union(enum) {
     custom_status: CustomStatus,
     /// Corpos de `globalNameBody` e `profileBody` (null = não muda).
     profile: struct { user_body: ?[]const u8 = null, profile_body: ?[]const u8 = null },
-    /// A foto nova: o caminho do arquivo (a rede lê e manda como `data:` URI).
-    avatar: [:0]const u8,
+    /// Foto ou banner novo: o caminho do arquivo (a rede lê, manda como `data:` URI e
+    /// apaga se for um temporário nosso); null = tirar.
+    image: struct { img: Imagem, path: ?[:0]const u8 },
+    /// Corpo de `accentBody`.
+    accent: []const u8,
+    /// Perfil de um servidor: corpo de `memberBody`.
+    member: struct { guild: Id, body: []const u8 },
 
     pub fn deinit(cmd: Cmd, gpa: std.mem.Allocator) void {
         switch (cmd) {
@@ -527,10 +624,19 @@ pub const Cmd = union(enum) {
                 if (p.user_body) |b| gpa.free(b);
                 if (p.profile_body) |b| gpa.free(b);
             },
-            .avatar => |path| gpa.free(path),
+            .image => |im| if (im.path) |p| gpa.free(p),
+            .accent => |b| gpa.free(b),
+            .member => |m| gpa.free(m.body),
             else => {},
         }
     }
+};
+
+/// Imagem, cor ou perfil do servidor salvo ou recusado: `why` é o motivo que o Discord
+/// deu (alocado; vazio = sem motivo). O mesmo motivo vai no aviso.
+pub const Saved = struct {
+    ok: bool,
+    why: []const u8 = "",
 };
 
 pub const FriendStatus = enum { sent, captcha, rate_limited, failed };
@@ -556,8 +662,13 @@ pub const Event = union(enum) {
     friend_by_name: NameStatus,
     /// Perfil salvo (`ok`) ou não.
     profile_saved: bool,
-    /// Foto trocada (`ok`) ou não; a imagem nova chega pelo USER_UPDATE.
-    avatar_saved: bool,
+    /// Foto ou banner trocado ou tirado; a imagem nova chega pelo USER_UPDATE (a da
+    /// conta) ou pelo GUILD_MEMBER_UPDATE (a do servidor).
+    image_saved: struct { img: Imagem, r: Saved },
+    /// Cor do banner.
+    accent_saved: Saved,
+    /// Perfil do servidor (apelido, pronomes, bio).
+    member_saved: struct { guild: Id, r: Saved },
 
     pub fn deinit(e: Event, gpa: std.mem.Allocator) void {
         switch (e) {
@@ -565,6 +676,9 @@ pub const Event = union(enum) {
             .guild_settings_one => |g| if (g.overrides.len > 0) gpa.free(g.overrides),
             .ignored_list => |l| gpa.free(l),
             .custom_status => |s| s.deinit(gpa),
+            .image_saved => |s| if (s.r.why.len > 0) gpa.free(s.r.why),
+            .accent_saved => |s| if (s.why.len > 0) gpa.free(s.why),
+            .member_saved => |s| if (s.r.why.len > 0) gpa.free(s.r.why),
             else => {},
         }
     }
@@ -585,14 +699,60 @@ pub const Action = union(enum) {
     custom_status: struct { text: []const u8, emoji: []const u8, choice: u8 },
     clear_custom_status,
     save_profile: struct { name: []const u8, pronouns: []const u8, bio: []const u8 },
-    /// A foto recortada (ui/recorte_foto.zig): o PNG na pasta temporária, com o c_allocator.
-    avatar: [:0]const u8,
+    /// A imagem escolhida para `img` (a foto já recortada por ui/recorte_foto.zig, um PNG
+    /// na pasta temporária): o caminho, com o c_allocator.
+    image: struct { img: Imagem, path: [:0]const u8 },
+    /// Tirar a foto ou o banner.
+    remove_image: Imagem,
+    /// Cor do banner nova (null = tirar).
+    accent: ?u32,
+    /// Perfil de um servidor: textos com o gpa da interface (null = não muda).
+    save_member: struct { guild: Id, nick: ?[]const u8 = null, pronouns: ?[]const u8 = null, bio: ?[]const u8 = null },
 };
 
 // --- Estado do lado da interface -------------------------------------------------------
 
 /// Pedido de amizade desta sessão, para o botão do perfil.
 pub const FriendState = enum { sending, sent, captcha, rate_limited, failed };
+
+/// O último "não" do Discord ao perfil: numa imagem, na cor do banner ou no perfil de
+/// um servidor, com o motivo (cortado no tamanho do buffer, sem partir um caractere).
+pub const Refused = struct {
+    what: What = .none,
+    img: Imagem = .{ .kind = .avatar },
+    /// O servidor (com `.member`).
+    guild: Id = 0,
+    buf: [200]u8 = undefined,
+    len: u8 = 0,
+
+    pub const What = enum { none, image, accent, member };
+
+    pub fn set(r: *Refused, what: What, img: Imagem, guild: Id, why: []const u8) void {
+        var n = @min(why.len, r.buf.len);
+        // Não corta um caractere no meio.
+        while (n < why.len and n > 0 and why[n] & 0xC0 == 0x80) n -= 1;
+        @memcpy(r.buf[0..n], why[0..n]);
+        r.* = .{ .what = what, .img = img, .guild = guild, .buf = r.buf, .len = @intCast(n) };
+    }
+
+    /// Saiu (outro pedido deu certo, ou a tela começou de novo).
+    pub fn clear(r: *Refused) void {
+        r.what = .none;
+        r.len = 0;
+    }
+
+    /// O motivo, se o último "não" foi no perfil da conta (`guild` 0: foto, banner ou
+    /// cor) ou no de um servidor (as imagens de lá ou o apelido, os pronomes e a bio).
+    pub fn about(r: *const Refused, guild: Id) ?[]const u8 {
+        const mine = switch (r.what) {
+            .none => false,
+            .image => r.img.guild == guild,
+            .accent => guild == 0,
+            .member => guild != 0 and r.guild == guild,
+        };
+        return if (mine) r.buf[0..r.len] else null;
+    }
+};
 
 /// O que a interface sabe da conta. Tudo com o c_allocator (o mesmo dos
 /// eventos, que entregam a posse).
@@ -607,8 +767,17 @@ pub const State = struct {
     /// Salvando o status personalizado / o perfil.
     status_busy: bool = false,
     profile_busy: bool = false,
-    /// Mandando a foto nova.
-    avatar_busy: bool = false,
+    /// Mandando (ou tirando) uma foto ou um banner: um de cada vez.
+    image_busy: bool = false,
+    /// Qual imagem está indo (vale com `image_busy`) e se é para tirar.
+    image_going: Imagem = .{ .kind = .avatar },
+    image_removing: bool = false,
+    /// Mandando a cor do banner / o perfil de um servidor.
+    accent_busy: bool = false,
+    member_busy: bool = false,
+    /// O último "não" do Discord numa imagem, na cor ou no perfil de um servidor, com o
+    /// motivo, para a tela mostrar ao lado do botão (o aviso também sai).
+    refused: Refused = .{},
     /// Pedidos de amizade feitos nesta sessão.
     friends: std.AutoHashMapUnmanaged(Id, FriendState) = .empty,
     /// Pedido pelo nome de usuário: indo, no que deu o último e para quem.
@@ -674,7 +843,10 @@ pub const State = struct {
         s.status_expires_ms = 0;
         s.status_busy = false;
         s.profile_busy = false;
-        s.avatar_busy = false;
+        s.image_busy = false;
+        s.accent_busy = false;
+        s.member_busy = false;
+        s.refused = .{};
         s.friends.clearRetainingCapacity();
         s.name_busy = false;
         s.name_status = null;
@@ -918,9 +1090,84 @@ test "prazo do status e a atividade do op 3" {
     try std.testing.expectEqualStrings("[]", out.items);
 }
 
-test "corpo da foto nova" {
+test "perfil: corpo da foto nova" {
     const gpa = std.testing.allocator;
-    const b = try avatarBody(gpa, "data:image/png;base64,b2k=");
+    const b = try imageBody(gpa, .{ .kind = .avatar }, "data:image/png;base64,b2k=");
     defer gpa.free(b);
     try std.testing.expectEqualStrings("{\"avatar\":\"data:image/png;base64,b2k=\"}", b);
+}
+
+test "perfil: banner, tirar, caminhos e cor" {
+    const gpa = std.testing.allocator;
+    const cases = [_]struct { img: Imagem, uri: ?[]const u8, body: []const u8, path: []const u8 }{
+        .{ .img = .{ .kind = .banner }, .uri = "data:image/gif;base64,R0k=", .body = "{\"banner\":\"data:image/gif;base64,R0k=\"}", .path = "/users/@me/profile" },
+        .{ .img = .{ .kind = .avatar }, .uri = null, .body = "{\"avatar\":null}", .path = "/users/@me" },
+        .{ .img = .{ .kind = .banner }, .uri = null, .body = "{\"banner\":null}", .path = "/users/@me/profile" },
+        .{ .img = .{ .kind = .avatar, .guild = 81 }, .uri = "data:image/png;base64,b2k=", .body = "{\"avatar\":\"data:image/png;base64,b2k=\"}", .path = "/guilds/81/members/@me" },
+        .{ .img = .{ .kind = .banner, .guild = 81 }, .uri = null, .body = "{\"banner\":null}", .path = "/guilds/81/members/@me" },
+    };
+    for (cases) |cs| {
+        const b = try imageBody(gpa, cs.img, cs.uri);
+        defer gpa.free(b);
+        try std.testing.expectEqualStrings(cs.body, b);
+        var pb: [64]u8 = undefined;
+        try std.testing.expectEqualStrings(cs.path, try cs.img.path(&pb));
+    }
+    const a = try accentBody(gpa, 0x5865F2);
+    defer gpa.free(a);
+    try std.testing.expectEqualStrings("{\"accent_color\":5793266}", a);
+    const n = try accentBody(gpa, null);
+    defer gpa.free(n);
+    try std.testing.expectEqualStrings("{\"accent_color\":null}", n);
+    try std.testing.expect(Imagem.eql(.{ .kind = .banner, .guild = 3 }, .{ .kind = .banner, .guild = 3 }));
+    try std.testing.expect(!Imagem.eql(.{ .kind = .banner, .guild = 3 }, .{ .kind = .avatar, .guild = 3 }));
+}
+
+test "perfil do servidor: só o que muda" {
+    const gpa = std.testing.allocator;
+    const cases = [_]struct { m: MemberChange, want: []const u8 }{
+        .{ .m = .{ .nick = "  Ana do \"Zig\" " }, .want = "{\"nick\":\"Ana do \\\"Zig\\\"\"}" },
+        // Vazio volta ao nome de sempre.
+        .{ .m = .{ .nick = "  " }, .want = "{\"nick\":null}" },
+        .{ .m = .{ .pronouns = "ela/dela", .bio = "oi\n\n" }, .want = "{\"pronouns\":\"ela/dela\",\"bio\":\"oi\"}" },
+        .{ .m = .{ .nick = "", .bio = "" }, .want = "{\"nick\":null,\"bio\":\"\"}" },
+        .{ .m = .{}, .want = "{}" },
+    };
+    for (cases) |cs| {
+        const b = try memberBody(gpa, cs.m);
+        defer gpa.free(b);
+        try std.testing.expectEqualStrings(cs.want, b);
+    }
+    try std.testing.expect((MemberChange{}).empty() and !(MemberChange{ .bio = "" }).empty());
+    try std.testing.expectError(error.TooLong, memberBody(gpa, .{ .nick = &@as([max_nick + 1]u8, @splat('a')) }));
+    try std.testing.expectError(error.TooLong, memberBody(gpa, .{ .bio = &@as([max_bio + 1]u8, @splat('b')) }));
+    // 32 caracteres de 2 bytes cabem: conta caractere, não byte.
+    var e32: [max_nick * 2]u8 = undefined;
+    for (0..max_nick) |i| @memcpy(e32[i * 2 ..][0..2], "é");
+    const ok = try memberBody(gpa, .{ .nick = &e32 });
+    gpa.free(ok);
+    try std.testing.expectError(error.InvalidUtf8, memberBody(gpa, .{ .pronouns = "\xff" }));
+}
+
+test "perfil: o último não do Discord e de quem ele é" {
+    var r: Refused = .{};
+    try std.testing.expect(r.about(0) == null);
+    r.set(.image, .{ .kind = .banner }, 0, "Você precisa do Nitro");
+    try std.testing.expectEqualStrings("Você precisa do Nitro", r.about(0).?);
+    try std.testing.expect(r.about(7) == null);
+    r.set(.member, .{ .kind = .avatar }, 7, "nope");
+    try std.testing.expect(r.about(0) == null and r.about(8) == null);
+    try std.testing.expectEqualStrings("nope", r.about(7).?);
+    r.set(.image, .{ .kind = .avatar, .guild = 7 }, 0, "x");
+    try std.testing.expect(r.about(7) != null and r.about(0) == null);
+    r.set(.accent, .{ .kind = .avatar }, 0, "y");
+    try std.testing.expect(r.about(0) != null and r.about(7) == null);
+    // Longo: corta sem partir o "é" que cai na borda.
+    var long: [201]u8 = @splat('a');
+    @memcpy(long[199..201], "é");
+    r.set(.accent, .{ .kind = .avatar }, 0, &long);
+    try std.testing.expectEqual(@as(usize, 199), r.about(0).?.len);
+    try std.testing.expect(std.unicode.utf8ValidateSlice(r.about(0).?));
+    r.clear();
+    try std.testing.expect(r.about(0) == null);
 }

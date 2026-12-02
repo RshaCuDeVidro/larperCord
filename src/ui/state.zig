@@ -60,6 +60,9 @@ pub const Popup = union(enum) {
     editar_imagem: struct { index: u8 },
     /// Recortar a foto da conta antes de mandar (ui/recorte_foto.zig).
     recorte_foto,
+    /// "Editar perfil do servidor": apelido, pronomes, bio, foto e banner de lá
+    /// (ui/perfil_servidor.zig).
+    perfil_servidor: struct { guild: Id },
     /// Status personalizado: texto, emoji e até quando (ui/custom_status.zig).
     custom_status: struct { x: f32, y: f32 },
     /// Pessoas de um grupo de DM: tirar e pôr gente (ui/group_dm.zig).

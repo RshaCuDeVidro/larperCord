@@ -37,6 +37,11 @@ pub const sent = struct {
     pub var statuses: A = .init(0);
     pub var profiles: A = .init(0);
     pub var avatars: A = .init(0);
+    /// Fotos e banners (da conta e dos servidores, trocar e tirar), cores do banner e
+    /// perfis de servidor.
+    pub var images: A = .init(0);
+    pub var accents: A = .init(0);
+    pub var members: A = .init(0);
     /// O último corpo de PATCH (notificações ou perfil), para o QA ler
     /// depois que o contador mudou.
     pub var last_body: [512]u8 = undefined;
@@ -161,12 +166,38 @@ pub fn execute(g: anytype, cmd: conta.Cmd) void {
             _ = sent.profiles.fetchAdd(1, .release);
             g.emit(.{ .conta = .{ .profile_saved = true } });
         },
-        .avatar => |path| {
-            keep(path);
-            _ = sent.avatars.fetchAdd(1, .release);
-            g.emit(.{ .conta = .{ .avatar_saved = true } });
+        // A demonstração não tem CDN para mostrar a imagem nova: só conta e responde.
+        .image => |im| {
+            if (im.path) |path| keep(path) else keep("");
+            if (im.img.kind == .avatar and im.img.guild == 0 and im.path != null) _ = sent.avatars.fetchAdd(1, .release);
+            _ = sent.images.fetchAdd(1, .release);
+            g.emit(.{ .conta = .{ .image_saved = .{ .img = im.img, .r = .{ .ok = true } } } });
+        },
+        .accent => |body| {
+            keep(body);
+            _ = sent.accents.fetchAdd(1, .release);
+            g.emit(.{ .conta = .{ .accent_saved = .{ .ok = true } } });
+        },
+        .member => |m| {
+            keep(m.body);
+            _ = sent.members.fetchAdd(1, .release);
+            nicked(g, m.guild, m.body);
+            g.emit(.{ .conta = .{ .member_saved = .{ .guild = m.guild, .r = .{ .ok = true } } } });
         },
     }
+}
+
+/// O apelido novo na demonstração, como o GUILD_MEMBER_UPDATE do Discord traria.
+fn nicked(g: anytype, guild: types.Id, body: []const u8) void {
+    var arena = std.heap.ArenaAllocator.init(alloc);
+    defer arena.deinit();
+    const v = std.json.parseFromSliceLeaky(std.json.Value, arena.allocator(), body, .{}) catch return;
+    if (v != .object) return;
+    const nick: ?[]const u8 = switch (v.object.get("nick") orelse return) {
+        .string => |t| alloc.dupe(u8, t) catch return,
+        else => null,
+    };
+    g.emit(.{ .member_face = .{ .guild = guild, .user = 1000, .face = .{ .nick = nick }, .keep_avatar = true } });
 }
 
 /// O que o Discord responde ao pedido pelo nome, com os códigos da API (ver

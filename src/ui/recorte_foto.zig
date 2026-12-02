@@ -1,9 +1,9 @@
-//! Recortar a foto da conta antes de mandar: a imagem escolhida (pelo menu do painel ou
-//! pela foto de Configurações → Minha conta) abre aqui num quadrado com o círculo de como
-//! o Discord vai mostrar. Arrastar move, a roda do mouse e a barra de baixo dão zoom.
+//! Recortar a foto antes de mandar: a imagem escolhida (pelo menu do painel, pela foto de
+//! Configurações → Minha conta ou em "Editar perfil do servidor", para a foto de lá) abre
+//! aqui num quadrado com o círculo de como o Discord vai mostrar. Arrastar move, a roda do mouse e a barra de baixo dão zoom.
 //! Pronto recorta o quadrado, reduz para até `lado_saida` pixels, grava um PNG na pasta
-//! temporária nossa (platform/temporarios.zig) e manda (app_conta.zig `setAvatar`). O
-//! arquivo da pessoa não muda.
+//! temporária nossa (platform/temporarios.zig) e manda (app_conta.zig `setImage`; a rede
+//! apaga o PNG depois de ler). O arquivo da pessoa não muda.
 //!
 //! GIF não passa por aqui: recortar perderia a animação, então vai inteiro, como antes.
 //! A imagem fica na memória só enquanto a janela está aberta. Enter = Pronto, Esc =
@@ -23,6 +23,8 @@ const metadados = @import("../core/metadados.zig");
 const png_escrita = @import("../core/png_escrita.zig");
 const temporarios = @import("../platform/temporarios.zig");
 const editor = @import("editor_imagem.zig");
+const conta = @import("../core/conta.zig");
+const conta_recorte = @import("../core/recorte.zig");
 
 const alloc = std.heap.c_allocator;
 
@@ -33,14 +35,9 @@ const lado_previa: u32 = 1024;
 /// Zoom máximo: o quadrado chega a 1/8 do lado menor da imagem.
 const zoom_max: f32 = 8;
 /// O lado do quadrado de recorte na tela: até 320, menos numa janela pequena (ou com a
-/// interface grande), para o painel caber inteiro. Medido a cada quadro (`medir`).
+/// interface grande), para o painel caber inteiro. Medido a cada quadro
+/// (core/recorte.zig `ladoTela`).
 var lado_tela: f32 = 320;
-
-/// O quadrado que cabe na janela com a moldura do painel (60 de cada lado, 190 de
-/// título, zoom e botões).
-fn medir(win: d.Rect) f32 {
-    return std.math.clamp(@min(win.w - 24 - 120, win.h - 24 - 190), 120, 320);
-}
 
 const Recorte = struct {
     px: []u8,
@@ -58,37 +55,41 @@ const Recorte = struct {
     /// Arrastando: onde o mouse e o centro estavam quando começou.
     arrasto: ?struct { mx: f32, my: f32, cx: f32, cy: f32 } = null,
 
-    /// O lado do quadrado em pixels da imagem.
+    /// A conta fica em core/recorte.zig (testada sem janela).
     fn lado(r: *const Recorte) f32 {
-        return @as(f32, @floatFromInt(@min(r.w, r.h))) / r.zoom;
+        return conta_recorte.lado(r.w, r.h, r.zoom);
     }
-    /// O centro dentro da imagem (o quadrado nunca sai dela).
     fn prender(r: *Recorte) void {
-        const meio = r.lado() / 2;
-        r.cx = std.math.clamp(r.cx, meio, @as(f32, @floatFromInt(r.w)) - meio);
-        r.cy = std.math.clamp(r.cy, meio, @as(f32, @floatFromInt(r.h)) - meio);
+        conta_recorte.prender(r.w, r.h, r.zoom, &r.cx, &r.cy);
     }
-    /// O quadrado em pixels inteiros da imagem.
     fn ret(r: *const Recorte) ie.Ret {
-        const l: u32 = @max(1, @min(@min(r.w, r.h), @as(u32, @intFromFloat(@round(r.lado())))));
-        const x: u32 = @intFromFloat(std.math.clamp(@round(r.cx - r.lado() / 2), 0, @as(f32, @floatFromInt(r.w - l))));
-        const y: u32 = @intFromFloat(std.math.clamp(@round(r.cy - r.lado() / 2), 0, @as(f32, @floatFromInt(r.h - l))));
-        return .{ .x = x, .y = y, .w = l, .h = l };
+        return conta_recorte.ret(r.w, r.h, r.zoom, r.cx, r.cy);
     }
 };
 
 var rec: ?Recorte = null;
 /// O arquivo escolhido, até a janela abrir (no próximo quadro, que tem o renderizador).
 var pendente: ?[:0]u8 = null;
+/// De quem é a foto: da conta ou do perfil de um servidor.
+var alvo: conta.Imagem = .{ .kind = .avatar };
 
-/// O seletor devolveu uma imagem para a foto: abre o recorte no próximo quadro. false =
-/// não dá para recortar (GIF): quem chamou manda o arquivo inteiro.
-pub fn pedir(st: *state.State, path: [:0]const u8) bool {
+/// O seletor devolveu uma imagem para a foto `img`: abre o recorte no próximo quadro.
+/// false = não dá para recortar (GIF): quem chamou manda o arquivo inteiro.
+pub fn pedir(st: *state.State, path: [:0]const u8, img: conta.Imagem) bool {
     if (std.ascii.endsWithIgnoreCase(path, ".gif")) return false;
     if (pendente) |p| alloc.free(p);
     pendente = alloc.dupeSentinel(u8, path, 0) catch return false;
+    alvo = img;
     st.popup = .recorte_foto;
     return true;
+}
+
+/// Fecha a janela. A foto de um servidor veio da janela do perfil de lá: ela volta,
+/// com o que já estava escrito.
+fn sair(ctx: *d.Ctx) void {
+    if (alvo.guild != 0) {
+        ctx.st.popup = .{ .perfil_servidor = .{ .guild = alvo.guild } };
+    } else popup.close(ctx);
 }
 
 /// Solta tudo (a textura também). Só fora do desenho da janela.
@@ -192,8 +193,8 @@ fn concluir(ctx: *d.Ctx, r: *Recorte) void {
         return salvarFalhou(ctx);
     }
     const owned = alloc.dupeSentinel(u8, path, 0) catch return semMemoria(ctx);
-    ctx.act(.{ .conta = .{ .avatar = owned } });
-    popup.close(ctx);
+    ctx.act(.{ .conta = .{ .image = .{ .img = alvo, .path = owned } } });
+    sair(ctx);
 }
 
 fn semMemoria(ctx: *d.Ctx) void {
@@ -217,15 +218,15 @@ fn zoomEm(r: *Recorte, z: f32, area: d.Rect, fx: f32, fy: f32) void {
 
 pub fn draw(ctx: *d.Ctx) void {
     if (rec == null) {
-        const p = pendente orelse return popup.close(ctx);
+        const p = pendente orelse return sair(ctx);
         pendente = null;
         defer alloc.free(p);
         if (!carregar(ctx, p)) falha(ctx);
-        if (rec == null) return popup.close(ctx);
+        if (rec == null) return sair(ctx);
     }
     const r: *Recorte = &rec.?;
     const fam = ctx.ui;
-    lado_tela = medir(ctx.win);
+    lado_tela = conta_recorte.ladoTela(ctx.win.w, ctx.win.h);
     const pw: f32 = lado_tela + 120;
     const ph: f32 = lado_tela + 190;
     const painel = forum.dialogRect(ctx, pw, ph);
@@ -336,25 +337,8 @@ pub fn draw(ctx: *d.Ctx) void {
     const cr: d.Rect = .{ .x = pr.x - 10 - cw, .y = by + 3, .w = cw, .h = 28 };
     qa.mark(cr, "foto:Cancelar", .{});
     _ = d.textClipped(dl, fam.get(.regular), 12.5, painel.x + 18, by + 10, ctx.col(.muted), i18n.tr("Arraste para mover; roda do mouse dá zoom.", "Drag to move; scroll to zoom."), cr.x - painel.x - 28);
-    if (inbox.button(ctx, dl, 0x7703, cr, cancelar, false)) return popup.close(ctx);
+    if (inbox.button(ctx, dl, 0x7703, cr, cancelar, false)) return sair(ctx);
     const ok = forum.primary(ctx, dl, fam, 0x7704, pr, pronto, true);
-    if (c.ImGui_IsKeyPressed(c.ImGuiKey_Escape)) return popup.close(ctx);
+    if (c.ImGui_IsKeyPressed(c.ImGuiKey_Escape)) return sair(ctx);
     if (ok or (r.arrasto == null and (c.ImGui_IsKeyPressed(c.ImGuiKey_Enter) or c.ImGui_IsKeyPressed(c.ImGuiKey_KeypadEnter)))) concluir(ctx, r);
-}
-
-test "recorte: o quadrado cabe na janela" {
-    try std.testing.expectEqual(@as(f32, 320), medir(.{ .x = 0, .y = 0, .w = 1280, .h = 800 }));
-    // 1366×768 a 200%: 683×384 lógicos.
-    try std.testing.expectEqual(@as(f32, 384 - 24 - 190), medir(.{ .x = 0, .y = 0, .w = 683, .h = 384 }));
-    try std.testing.expectEqual(@as(f32, 120), medir(.{ .x = 0, .y = 0, .w = 200, .h = 200 }));
-}
-
-test "recorte: o quadrado fica dentro da imagem" {
-    var r: Recorte = .{ .px = &.{}, .w = 400, .h = 200, .prev = &.{}, .pw = 0, .ph = 0, .tex = null, .cx = 0, .cy = 0 };
-    r.prender();
-    try std.testing.expect(ie.Ret.eql(r.ret(), .{ .x = 0, .y = 0, .w = 200, .h = 200 }));
-    r.cx = 1000;
-    r.zoom = 2;
-    r.prender();
-    try std.testing.expect(ie.Ret.eql(r.ret(), .{ .x = 300, .y = 50, .w = 100, .h = 100 }));
 }

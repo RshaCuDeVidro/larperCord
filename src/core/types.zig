@@ -120,6 +120,7 @@ pub const perm = struct {
     pub const mute_members: u64 = 1 << 22;
     pub const deafen_members: u64 = 1 << 23;
     pub const move_members: u64 = 1 << 24;
+    pub const change_nickname: u64 = 1 << 26;
     pub const manage_roles: u64 = 1 << 28;
     pub const manage_threads: u64 = 1 << 34;
     pub const create_public_threads: u64 = 1 << 35;

@@ -147,6 +147,7 @@ fn popupKey(p: state.Popup) u64 {
         .exportar => |t| 31 +% t.channel *% 31,
         .editar_imagem => |t| 28 +% @as(u64, t.index) *% 31,
         .recorte_foto => 33,
+        .perfil_servidor => |t| 47 +% t.guild *% 31,
         .folder_settings => |t| 29 +% t.folder *% 31,
         .plugin_confirm => 30 +% @as(u64, @import("plugin_confirm.zig").key()) *% 31,
     };
@@ -235,6 +236,7 @@ pub fn draw(ctx: *d.Ctx) void {
         .exportar => |t| exportar_ui.drawDialog(ctx, t.channel),
         .editar_imagem => |t| @import("editor_imagem.zig").draw(ctx, t.index),
         .recorte_foto => @import("recorte_foto.zig").draw(ctx),
+        .perfil_servidor => |t| @import("perfil_servidor.zig").draw(ctx, t.guild),
         .folder_settings => |t| pastas_ui.drawSettings(ctx, t.folder),
         .plugin_confirm => @import("plugin_confirm.zig").draw(ctx),
         .none => {},
@@ -289,6 +291,9 @@ fn dmWith(ctx: *d.Ctx, uid: Id) ?Id {
     return null;
 }
 const id_mute_local: u8 = 39;
+/// "Editar perfil do servidor…" (ui/perfil_servidor.zig): longe dos 96 e 97 das pastas,
+/// dos 100+ das listas e dos 160+ da moderação.
+const id_server_profile: u8 = 178;
 const volume_row_h: f32 = 54;
 
 /// A pessoa está na call em que estamos (e não somos nós): como no Discord, o menu
@@ -569,6 +574,7 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
             add(&items, &n, .{ .label = "Marcar como lido", .en = "Mark As Read", .id = 60 });
             if (@import("invites.zig").channelFor(ctx, id) != null) add(&items, &n, .{ .label = "Convidar pessoas…", .en = "Invite People…", .id = 69 });
             if (ctx.store.can(id, types.perm.manage_guild)) add(&items, &n, .{ .label = "Editar servidor…", .en = "Edit Server…", .id = 64 });
+            add(&items, &n, .{ .label = "Editar perfil do servidor…", .en = "Edit Server Profile…", .id = id_server_profile });
             if (ctx.store.isPending(id)) add(&items, &n, .{ .label = "Regras do servidor…", .en = "Server Rules…", .id = 94 });
             if (ctx.store.guild(id)) |vg| if (vg.onboarding) add(&items, &n, .{ .label = "Boas-vindas do servidor…", .en = "Server Onboarding…", .id = 93 });
             if (ctx.store.guild(id)) |vg| {
@@ -832,6 +838,7 @@ fn choose(ctx: *d.Ctx, kind: state.MenuKind, id: Id, item: u8, r: d.Rect) void {
         58 => st.popup = .{ .menu = .{ .kind = .group_leave, .id = id, .x = r.x, .y = r.y } },
         59 => ctx.act(.{ .social = .{ .leave_group = id } }),
         64 => @import("edit_place.zig").open(ctx, id, false),
+        id_server_profile => @import("perfil_servidor.zig").open(ctx, id),
         56 => @import("invites.zig").openCreate(ctx, id),
         69 => if (@import("invites.zig").channelFor(ctx, id)) |ch| @import("invites.zig").openCreate(ctx, ch),
         // 77 e 78 são do ui/conta_menu.zig (notificações).

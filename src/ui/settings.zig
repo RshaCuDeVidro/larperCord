@@ -24,6 +24,7 @@ const sys = @import("../platform/sys.zig");
 const mascote = @import("mascote.zig");
 const i18n_pasta = @import("i18n_pasta.zig");
 const attachments = @import("attachments.zig");
+const types = @import("../core/types.zig");
 
 // O `label` (português) é também a marca do QA (settings:…); os outros idiomas
 // saem de `label_en` pelo i18n/<idioma>.kdl.
@@ -1444,7 +1445,7 @@ fn avatarEdit(p: *Page, cx: f32, cy: f32) void {
     const ar: d.Rect = .{ .x = cx - 40, .y = cy - 40, .w = 80, .h = 80 };
     const hb = d.hit(ctx, p.id(), ar);
     qa.mark(ar, "account-avatar", .{});
-    const busy = ctx.st.conta.avatar_busy;
+    const busy = ctx.st.conta.image_busy and ctx.st.conta.image_going.eql(.{ .kind = .avatar });
     if (hb.hovered or busy) {
         d.circle(p.dl, cx, cy, 40, d.Rgba.black.alpha(0.45));
         const t = if (busy) i18n.tr("ENVIANDO…", "UPLOADING…") else i18n.tr("TROCAR", "CHANGE");
@@ -1460,6 +1461,27 @@ fn avatarEdit(p: *Page, cx: f32, cy: f32) void {
     if (hb.clicked and !busy) @import("conta_menu.zig").pickAvatar(ctx);
 }
 
+/// A imagem do banner da conta na faixa do cartão, cortando o excesso (como no perfil).
+/// false = sem banner, ou ainda baixando.
+fn accountBanner(ctx: *d.Ctx, dl: *c.ImDrawList, br: d.Rect, uid: types.Id, pf: ?types.Profile) bool {
+    const prof = pf orelse return false;
+    if (prof.banner.len == 0) return false;
+    var ub: [192]u8 = undefined;
+    const url = @import("profile.zig").bannerUrl(&ub, uid, prof.banner);
+    const scale = ctx.io.*.DisplayFramebufferScale.x;
+    switch (ctx.images.getEx(url, br.w * scale, br.w * scale, ctx.st.window_focused)) {
+        .ready => |t| {
+            const iw: f32 = @floatFromInt(t.w);
+            const ih: f32 = @floatFromInt(t.h);
+            const vh = @min(1.0, br.h / br.w * iw / ih);
+            const v0 = (1 - vh) / 2;
+            c.ImDrawList_AddImageRounded(dl, t.ref, d.v(br.x, br.y), d.v(br.right(), br.bottom()), d.v(0, v0), d.v(1, v0 + vh), d.Rgba.white.col(1), 10, c.ImDrawFlags_RoundCornersTop);
+            return true;
+        },
+        else => return false,
+    }
+}
+
 fn account(p: *Page) void {
     const ctx = p.ctx;
     const s = &ctx.st.settings;
@@ -1468,8 +1490,14 @@ fn account(p: *Page) void {
     const card: d.Rect = .{ .x = p.x, .y = p.y, .w = p.w, .h = 250 };
     d.rect(p.dl, card, ctx.col(.rail), 10);
     const banner: d.Rect = .{ .x = card.x, .y = card.y, .w = card.w, .h = 100 };
-    const col = ctx.th.role(me.role);
-    c.ImDrawList_AddRectFilledMultiColor(p.dl, d.v(banner.x, banner.y), d.v(banner.right(), banner.bottom()), col.u(), ctx.col(.accent).u(), ctx.col(.accent).mix(d.Rgba.black, 0.3).u(), col.mix(d.Rgba.black, 0.3).u());
+    // O banner de verdade; sem ele, a cor do banner; sem ela, a do cargo.
+    const pf = ctx.store.profile(me.id, 0);
+    if (!accountBanner(ctx, p.dl, banner, me.id, pf)) {
+        const accent = if (pf) |x| x.accent else 0;
+        const col = if (accent != 0) d.Rgba.hex(accent) else ctx.th.role(me.role);
+        const tint = if (accent != 0) col.mix(ctx.col(.accent), 0.15) else ctx.col(.accent);
+        c.ImDrawList_AddRectFilledMultiColor(p.dl, d.v(banner.x, banner.y), d.v(banner.right(), banner.bottom()), col.u(), tint.u(), tint.mix(d.Rgba.black, 0.3).u(), col.mix(d.Rgba.black, 0.3).u());
+    }
     d.circle(p.dl, card.x + 64, banner.bottom(), 46, ctx.col(.rail));
     w.avatar(ctx, p.dl, card.x + 64, banner.bottom(), 80, me.id, .circle, ctx.col(.rail), 1);
     avatarEdit(p, card.x + 64, banner.bottom());
@@ -1495,7 +1523,7 @@ fn account(p: *Page) void {
         d.text(p.dl, p.font(.semibold), 13, br.x + 2, d.centerY(br, 13), if (hb.hovered) ctx.col(.text) else ctx.col(.link), lbl);
         if (hb.clicked) show_email = !show_email;
     }
-    d.text(p.dl, p.font(.regular), 12.5, er.x + 14, er.y + 54, ctx.col(.faint), i18n.tr("Banner e senha se mudam pelo app oficial ou pelo site.", "Banner and password are changed in the official app or website."));
+    d.text(p.dl, p.font(.regular), 12.5, er.x + 14, er.y + 54, ctx.col(.faint), i18n.tr("A senha se muda pelo app oficial ou pelo site.", "The password is changed in the official app or website."));
     p.y += card.h + 24;
     @import("settings_conta.zig").profile(ctx, p.dl, p.x, &p.y, p.w);
     p.heading(i18n.tr("Sessão", "Session"));

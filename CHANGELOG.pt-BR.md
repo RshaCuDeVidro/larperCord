@@ -5,6 +5,9 @@
 **Mensagens**
 
 **Perfil e conta**
+- Trocar a foto pelo menu do painel do usuário (Alterar foto…) ou clicando na foto em Configurações → Minha conta: a imagem abre numa janela de recorte com o círculo de como o Discord vai mostrar, onde arrastar move e a roda do mouse, os botões + e − ou a barra dão zoom, e Aplicar manda um quadrado de até 1024 pixels. GIF vai inteiro, para não perder a animação. O recorte cabe em janela pequena e com a interface grande. De ErnstBecker (#51).
+- Configurações → Minha conta agora troca e tira a foto e o banner, e põe ou tira a cor do banner (a paleta ou qualquer código hexadecimal), com o cartão da conta mostrando o banner e a cor de verdade. O Discord só aceita banner de quem tem Nitro: quando ele recusa, o motivo dele aparece embaixo dos botões e no aviso, em vez de um "Invalid Form Body" seco. Vai uma imagem de cada vez, e o arquivo temporário do recorte é apagado depois de lido.
+- "Editar perfil do servidor…" no menu do servidor: o seu apelido lá (o campo só aparece com a permissão de mudar apelido), os pronomes e o "sobre mim", e a foto e o banner do servidor, trocados ou tirados. O apelido novo aparece na hora onde os nomes já são os do servidor. A foto, o banner e o "sobre mim" do servidor o Discord só aceita de quem tem Nitro, e a recusa mostra o motivo dele na janela.
 
 **Configurações do servidor**
 

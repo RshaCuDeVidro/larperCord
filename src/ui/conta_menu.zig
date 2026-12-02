@@ -1,7 +1,8 @@
 //! Entradas dos menus de contexto que mexem na conta no Discord (core/conta.zig):
 //! bloquear, ignorar, pedir amizade, silenciar e notificações, status
-//! personalizado, foto da conta. ui/popup.zig desenha; aqui fica o que entra e o que cada
-//! uma faz. Toda entrada é um clique, um pedido.
+//! personalizado, foto da conta (e o seletor das imagens do perfil). ui/popup.zig
+//! desenha; aqui fica o que entra e o que cada uma faz. Toda entrada é um clique, um
+//! pedido.
 const std = @import("std");
 const d = @import("draw.zig");
 const i18n = @import("i18n.zig");
@@ -35,20 +36,21 @@ const status_clear = 92;
 /// Fora dos 96 e 97 do menu do servidor (ui/pastas.zig) e dos 100+ das listas.
 const avatar_set = 177;
 
-/// O próximo arquivo do seletor é a foto da conta.
-var picking_avatar = false;
+/// O próximo arquivo do seletor é esta imagem do perfil (foto ou banner, da conta ou
+/// de um servidor).
+var picking: ?conta.Imagem = null;
 /// O seletor fechou sem arquivo (o aviso vem da thread do diálogo).
 var pick_cancelled = std.atomic.Value(bool).init(false);
 
-/// O que o seletor devolveu: não é a foto (segue para os outros, vira anexo),
-/// é a foto mas não serve (o aviso já saiu) ou é a foto e pode ir.
-pub const Picked = enum { not_mine, rejected, ok };
+/// O que o seletor devolveu: não é uma imagem do perfil (segue para os outros, vira
+/// anexo), é mas não serve (o aviso já saiu) ou é e pode ir, para esta imagem.
+pub const Picked = union(enum) { not_mine, rejected, ok: conta.Imagem };
 
-/// O seletor devolveu `path`: é a foto? `ok`: quem chamou manda
-/// (app_conta.zig `setAvatar`).
+/// O seletor devolveu `path`: é uma imagem do perfil? `ok`: quem chamou manda
+/// (app_conta.zig `setImage`, a foto passando antes pelo recorte).
 pub fn takePicked(st: anytype, now_ms: i64, path: [:0]const u8) Picked {
-    if (!picking_avatar) return .not_mine;
-    picking_avatar = false;
+    const img = picking orelse return .not_mine;
+    picking = null;
     if (image_uri.mimeOf(path) == null) {
         st.showToast(now_ms, true, "use PNG, JPG, GIF ou WEBP", "use PNG, JPG, GIF or WEBP", .{});
         return .rejected;
@@ -62,14 +64,20 @@ pub fn takePicked(st: anytype, now_ms: i64, path: [:0]const u8) Picked {
         st.showToast(now_ms, true, "a imagem passa de 10 MB", "the image is over 10 MB", .{});
         return .rejected;
     }
-    return .ok;
+    return .{ .ok = img };
 }
 
 /// Abre o seletor para a foto da conta (o menu do painel e a foto de
-/// Configurações → Minha conta). Enquanto uma vai, outra não começa.
+/// Configurações → Minha conta).
 pub fn pickAvatar(ctx: *d.Ctx) void {
-    if (ctx.st.conta.avatar_busy) return;
-    picking_avatar = true;
+    pickImage(ctx, .{ .kind = .avatar });
+}
+
+/// Abre o seletor para uma imagem do perfil (Minha conta e "Editar perfil do
+/// servidor"). Enquanto uma vai, outra não começa.
+pub fn pickImage(ctx: *d.Ctx, img: conta.Imagem) void {
+    if (ctx.st.conta.image_busy) return;
+    picking = img;
     pick_cancelled.store(false, .release);
     ctx.act(.pick_avatar);
 }
@@ -82,7 +90,7 @@ pub fn cancelPick() void {
 /// A cada volta do laço: o seletor cancelado não deixa o próximo arquivo (um
 /// anexo) virar foto.
 pub fn pollCancel() void {
-    if (pick_cancelled.swap(false, .acq_rel)) picking_avatar = false;
+    if (pick_cancelled.swap(false, .acq_rel)) picking = null;
 }
 
 /// Texto do botão de confirmar o bloqueio (leva o nome).
@@ -173,7 +181,7 @@ pub fn statusItems(ctx: *d.Ctx, out: []Item) usize {
         l.add(.{ .label = "Editar status personalizado…", .en = "Edit Custom Status…", .id = status_set, .sep = true });
         l.add(.{ .label = "Limpar status personalizado", .en = "Clear Custom Status", .id = status_clear });
     } else l.add(.{ .label = "Definir status personalizado…", .en = "Set Custom Status…", .id = status_set, .sep = true });
-    l.add(if (ctx.st.conta.avatar_busy)
+    l.add(if (ctx.st.conta.image_busy)
         .{ .label = "Trocando a foto…", .en = "Changing Avatar…", .id = avatar_set }
     else
         .{ .label = "Alterar foto…", .en = "Change Avatar…", .id = avatar_set });

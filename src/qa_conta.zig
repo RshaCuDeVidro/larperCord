@@ -460,7 +460,7 @@ fn cropMoved(_: *App) bool {
 }
 /// Foi o PNG recortado (quadrado), não o arquivo escolhido.
 fn avatarCropped(app: *App) bool {
-    if (load(&fc.sent.avatars) != avatars0 + 1 or app.st.conta.avatar_busy or app.st.popup == .recorte_foto) return false;
+    if (load(&fc.sent.avatars) != avatars0 + 1 or app.st.conta.image_busy or app.st.popup == .recorte_foto) return false;
     const path = body();
     if (!std.mem.endsWith(u8, path, "larpercord-foto.png")) return false;
     var b: [1100]u8 = undefined;
@@ -474,7 +474,7 @@ fn avatarCropped(app: *App) bool {
     return c.stbi_info_from_memory(@ptrCast(data), @intCast(size), &w, &h, &comp) != 0 and w == h and w > 0 and w < 200;
 }
 fn avatarSentAgain(app: *App) bool {
-    return load(&fc.sent.avatars) == avatars0 + 1 and std.mem.endsWith(u8, body(), "larpercord-foto.png") and !app.st.conta.avatar_busy;
+    return load(&fc.sent.avatars) == avatars0 + 1 and std.mem.endsWith(u8, body(), "larpercord-foto.png") and !app.st.conta.image_busy;
 }
 
 // --- Perfil -----------------------------------------------------------------------

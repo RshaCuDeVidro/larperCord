@@ -1226,7 +1226,7 @@ pub const Gateway = struct {
     /// Apelido e foto do servidor de um objeto `member` (perfil do servidor). Sozinho
     /// (menção, perfil, os `merged_members`) não marca a pessoa como conhecida para o
     /// op 8: a cor do cargo não veio junto.
-    fn memberFace(g: *Gateway, gid: Id, uid: Id, m: Value) void {
+    pub fn memberFace(g: *Gateway, gid: Id, uid: Id, m: Value) void {
         var pb: [128]u8 = undefined;
         const read = face_json.read(&pb, gid, uid, m) orelse return;
         const ch = g.faces.filter(alloc, gid, uid, read) orelse return;

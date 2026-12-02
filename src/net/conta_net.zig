@@ -1,5 +1,6 @@
 //! A conta no Discord de verdade (core/conta.zig): bloquear, ignorar, pedido
-//! de amizade, notificações, status personalizado e perfil, mais o que chega
+//! de amizade, notificações, status personalizado e perfil (com a foto, o banner,
+//! a cor e o perfil de cada servidor), mais o que chega
 //! pelo gateway sobre eles. Roda na thread da rede, chamado pelo gateway de
 //! net/discord.zig (`g` é o `Gateway` de lá). Cada comando é um clique da
 //! pessoa: um pedido só, sem repetir sozinho.
@@ -9,6 +10,7 @@ const types = @import("../core/types.zig");
 const conta = @import("../core/conta.zig");
 const conta_json = @import("conta_json.zig");
 const image_uri = @import("../core/image_uri.zig");
+const temporarios = @import("../platform/temporarios.zig");
 const status_proto = @import("status_proto.zig");
 const j = @import("jsonx.zig");
 const i18n = @import("../ui/i18n.zig");
@@ -279,29 +281,47 @@ pub fn execute(g: anytype, cmd: conta.Cmd) void {
             }
             emit(g, .{ .profile_saved = ok });
         },
-        .avatar => |path| avatar(g, path),
+        .image => |im| image(g, im.img, im.path),
+        .accent => |body| {
+            var resp = g.request("PATCH", "/users/@me/profile", body) orelse return emit(g, .{ .accent_saved = .{ .ok = false } });
+            defer resp.body.deinit(alloc);
+            if (resp.status >= 300) return emit(g, .{ .accent_saved = refused(g, i18n.tr("não deu para mudar a cor do banner", "couldn't change the banner color"), &resp, "accent_color") });
+            emit(g, .{ .accent_saved = .{ .ok = true } });
+        },
+        .member => |m| member(g, m.guild, m.body),
     }
 }
 
-/// PATCH /users/@me com a foto nova. A tela muda quando o USER_UPDATE chega,
-/// como em outro cliente.
-fn avatar(g: anytype, path: [:0]const u8) void {
-    const body = avatarBody(path) catch {
+/// Foto ou banner, da conta ou de um servidor: o arquivo vira `data:` URI (ou `null`,
+/// para tirar) e vai num PATCH. A tela muda quando o USER_UPDATE (ou o
+/// GUILD_MEMBER_UPDATE) chega, como em outro cliente. O PNG do recorte (um temporário
+/// nosso) é apagado depois de lido, como os anexos.
+fn image(g: anytype, img: conta.Imagem, file: ?[:0]const u8) void {
+    const body = imageBody(img, file) catch {
         g.notice("não consegui ler a imagem", "couldn't read the image", .{});
-        return emit(g, .{ .avatar_saved = false });
+        return emit(g, .{ .image_saved = .{ .img = img, .r = .{ .ok = false } } });
     };
     defer alloc.free(body);
-    var resp = g.request("PATCH", "/users/@me", body) orelse return emit(g, .{ .avatar_saved = false });
+    var pb: [64]u8 = undefined;
+    const path = img.path(&pb) catch return emit(g, .{ .image_saved = .{ .img = img, .r = .{ .ok = false } } });
+    var resp = g.request("PATCH", path, body) orelse return emit(g, .{ .image_saved = .{ .img = img, .r = .{ .ok = false } } });
     defer resp.body.deinit(alloc);
     if (resp.status >= 300) {
-        g.noticeHttp(i18n.tr("não deu para trocar a foto", "couldn't change the avatar"), &resp);
-        return emit(g, .{ .avatar_saved = false });
+        const what = switch (img.kind) {
+            .avatar => i18n.tr("não deu para trocar a foto", "couldn't change the avatar"),
+            .banner => i18n.tr("não deu para trocar o banner", "couldn't change the banner"),
+        };
+        return emit(g, .{ .image_saved = .{ .img = img, .r = refused(g, what, &resp, img.field()) } });
     }
-    emit(g, .{ .avatar_saved = true });
+    // A do servidor já vale pela resposta (o membro inteiro), sem esperar o gateway.
+    if (img.guild != 0) faceFrom(g, img.guild, resp.body.items);
+    emit(g, .{ .image_saved = .{ .img = img, .r = .{ .ok = true } } });
 }
 
-/// O arquivo -> `data:` URI -> o corpo do PATCH.
-fn avatarBody(path: [:0]const u8) ![]u8 {
+/// O arquivo -> `data:` URI -> o corpo do PATCH (sem arquivo: tirar).
+fn imageBody(img: conta.Imagem, file: ?[:0]const u8) ![]u8 {
+    const path = file orelse return conta.imageBody(alloc, img, null);
+    defer if (types.isPrivateFile(path)) temporarios.apagar(path);
     const mime = image_uri.mimeOf(path) orelse return error.BadImage;
     var size: usize = 0;
     const data = c.SDL_LoadFile(path.ptr, &size) orelse return error.ReadFailed;
@@ -309,7 +329,41 @@ fn avatarBody(path: [:0]const u8) ![]u8 {
     if (size == 0 or size > image_uri.max_bytes) return error.BadImage;
     const uri = try image_uri.encode(alloc, mime, @as([*]const u8, @ptrCast(data))[0..size]);
     defer alloc.free(uri);
-    return conta.avatarBody(alloc, uri);
+    return conta.imageBody(alloc, img, uri);
+}
+
+/// "Editar perfil do servidor": apelido, pronomes e bio num PATCH. A resposta é o membro
+/// inteiro: o apelido novo já aparece nos nomes.
+fn member(g: anytype, guild: Id, body: []const u8) void {
+    var pb: [64]u8 = undefined;
+    const path = (conta.Imagem{ .kind = .avatar, .guild = guild }).path(&pb) catch return emit(g, .{ .member_saved = .{ .guild = guild, .r = .{ .ok = false } } });
+    var resp = g.request("PATCH", path, body) orelse return emit(g, .{ .member_saved = .{ .guild = guild, .r = .{ .ok = false } } });
+    defer resp.body.deinit(alloc);
+    if (resp.status >= 300) return emit(g, .{ .member_saved = .{ .guild = guild, .r = refused(g, i18n.tr("não deu para salvar o perfil do servidor", "couldn't save the server profile"), &resp, "") } });
+    faceFrom(g, guild, resp.body.items);
+    emit(g, .{ .member_saved = .{ .guild = guild, .r = .{ .ok = true } } });
+}
+
+/// O apelido e a foto do membro que a resposta trouxe, para o Store.
+fn faceFrom(g: anytype, guild: Id, body: []const u8) void {
+    var arena = std.heap.ArenaAllocator.init(alloc);
+    defer arena.deinit();
+    const v = std.json.parseFromSliceLeaky(Value, arena.allocator(), body, .{}) catch return;
+    if (v != .object) return;
+    g.memberFace(guild, g.me, v);
+}
+
+/// Recusado: o aviso com o motivo do Discord (o erro do campo, que diz quando falta o
+/// Nitro) e o mesmo motivo para a tela mostrar ao lado do botão.
+fn refused(g: anytype, what: []const u8, resp: anytype, field: []const u8) conta.Saved {
+    var arena = std.heap.ArenaAllocator.init(alloc);
+    defer arena.deinit();
+    const why = conta_json.refusal(arena.allocator(), resp.body.items, field) orelse {
+        g.notice("{s} (HTTP {d})", "{s} (HTTP {d})", .{ what, resp.status });
+        return .{ .ok = false, .why = std.fmt.allocPrint(alloc, "HTTP {d}", .{resp.status}) catch "" };
+    };
+    g.notice("{s}: {s}", "{s}: {s}", .{ what, why });
+    return .{ .ok = false, .why = alloc.dupe(u8, why) catch "" };
 }
 
 /// O `code` de um erro da API (null = não veio).

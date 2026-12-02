@@ -89,9 +89,25 @@ pub fn handle(app: *App, a: conta.Action) void {
             defer st.gpa.free(p.bio);
             saveProfile(app, p.name, p.pronouns, p.bio);
         },
-        .avatar => |path| {
-            defer ca.free(path);
-            setAvatar(app, path);
+        .image => |im| {
+            defer ca.free(im.path);
+            setImage(app, im.img, im.path);
+        },
+        .remove_image => |img| {
+            if (st.conta.image_busy) return st.showToast(nowMs(), false, "espere: outra imagem ainda está indo", "wait: another image is still being sent", .{});
+            startImage(app, img, true);
+            app.cmd(.{ .conta = .{ .image = .{ .img = img, .path = null } } });
+        },
+        .accent => |color| {
+            if (st.conta.accent_busy) return;
+            const body = conta.accentBody(ca, color) catch return;
+            st.conta.accent_busy = true;
+            st.conta.refused.clear();
+            app.cmd(.{ .conta = .{ .accent = body } });
+        },
+        .save_member => |m| {
+            defer for ([_]?[]const u8{ m.nick, m.pronouns, m.bio }) |t| if (t) |x| st.gpa.free(x);
+            saveMember(app, m.guild, .{ .nick = m.nick, .pronouns = m.pronouns, .bio = m.bio });
         },
     }
 }
@@ -154,15 +170,60 @@ fn saveProfile(app: *App, name: []const u8, pronouns: []const u8, bio: []const u
     app.cmd(.{ .conta = .{ .profile = .{ .user_body = ub, .profile_body = pb } } });
 }
 
-/// A foto nova escolhida no menu do painel (ui/conta_menu.zig já conferiu o
-/// formato e o tamanho). Um clique, um pedido: enquanto vai, outra não sai.
-pub fn setAvatar(app: *App, path: [:0]const u8) void {
+/// A foto ou o banner novo escolhido no seletor (ui/conta_menu.zig já conferiu o
+/// formato e o tamanho; a foto já passou pelo recorte). Um clique, um pedido:
+/// enquanto uma imagem vai, outra não sai.
+pub fn setImage(app: *App, img: conta.Imagem, path: [:0]const u8) void {
     const st = &app.st;
-    if (st.conta.avatar_busy) return st.showToast(nowMs(), false, "a foto anterior ainda está indo", "the previous avatar is still uploading", .{});
+    if (st.conta.image_busy) return st.showToast(nowMs(), false, "espere: outra imagem ainda está indo", "wait: another image is still being sent", .{});
     const owned = ca.dupeSentinel(u8, path, 0) catch return;
-    st.conta.avatar_busy = true;
-    st.showToast(nowMs(), false, "trocando a foto…", "changing the avatar…", .{});
-    app.cmd(.{ .conta = .{ .avatar = owned } });
+    startImage(app, img, false);
+    switch (img.kind) {
+        .avatar => st.showToast(nowMs(), false, "trocando a foto…", "changing the avatar…", .{}),
+        .banner => st.showToast(nowMs(), false, "trocando o banner…", "changing the banner…", .{}),
+    }
+    app.cmd(.{ .conta = .{ .image = .{ .img = img, .path = owned } } });
+}
+
+fn startImage(app: *App, img: conta.Imagem, removing: bool) void {
+    app.st.conta.image_busy = true;
+    app.st.conta.image_going = img;
+    app.st.conta.image_removing = removing;
+    app.st.conta.refused.clear();
+}
+
+/// O perfil (banner, cor, o do servidor) vem de novo depois de salvo.
+fn refetchProfile(app: *App, guild: Id) void {
+    if (!app.store.demo) app.cmd(.{ .fetch_profile = .{ .user = app.store.me, .guild = guild } });
+}
+
+/// "Editar perfil do servidor": só o que mudou vai. O apelido só com a permissão de
+/// mudar apelido (a tela nem mostra o campo sem ela).
+fn saveMember(app: *App, guild: Id, want: conta.MemberChange) void {
+    const st = &app.st;
+    if (st.conta.member_busy or guild == 0) return;
+    const me = app.store.me;
+    const face = app.store.face(guild, me);
+    const pf = app.store.profile(me, guild);
+    var m: conta.MemberChange = .{};
+    if (want.nick) |n| if (app.store.can(guild, types.perm.change_nickname) and
+        !std.mem.eql(u8, std.mem.trim(u8, n, " \t\r\n"), if (face) |f| f.nick orelse "" else "")) {
+        m.nick = n;
+    };
+    if (want.pronouns) |p| if (!std.mem.eql(u8, std.mem.trim(u8, p, " \t\r\n"), if (pf) |x| x.guild_pronouns else "")) {
+        m.pronouns = p;
+    };
+    if (want.bio) |b| if (!std.mem.eql(u8, std.mem.trimEnd(u8, b, " \t\r\n"), if (pf) |x| x.guild_bio else "")) {
+        m.bio = b;
+    };
+    if (m.empty()) return st.showToast(nowMs(), false, "nada mudou", "nothing changed", .{});
+    const body = conta.memberBody(ca, m) catch |err| return switch (err) {
+        error.TooLong => st.showToast(nowMs(), true, "texto longo demais (apelido 32, pronomes 40, sobre mim 190)", "text too long (nickname 32, pronouns 40, about me 190)", .{}),
+        else => st.showToast(nowMs(), true, "texto inválido", "invalid text", .{}),
+    };
+    st.conta.member_busy = true;
+    st.conta.refused.clear();
+    app.cmd(.{ .conta = .{ .member = .{ .guild = guild, .body = body } } });
 }
 
 fn tooLong(app: *App, err: conta.ProfileError) void {
@@ -245,10 +306,34 @@ pub fn onEvent(app: *App, e: conta.Event) void {
             // Pronomes e "sobre mim" novos no cartão: o perfil vem de novo.
             if (!app.store.demo) app.cmd(.{ .fetch_profile = .{ .user = app.store.me, .guild = 0 } });
         },
-        // Deu errado, o motivo já apareceu no aviso da rede.
-        .avatar_saved => |ok| {
-            st.conta.avatar_busy = false;
-            if (ok) st.showToast(nowMs(), false, "foto trocada", "avatar changed", .{});
+        // Deu errado: o motivo do Discord fica ao lado do botão (o aviso da rede também
+        // saiu). Deu certo: a foto da conta chega pelo USER_UPDATE; o banner e o perfil
+        // do servidor vêm de novo com o perfil.
+        .image_saved => |s| {
+            defer if (s.r.why.len > 0) ca.free(s.r.why);
+            st.conta.image_busy = false;
+            // Sem motivo: nem chegou ao Discord (o aviso da rede já disse o porquê).
+            if (!s.r.ok) return if (s.r.why.len > 0) st.conta.refused.set(.image, s.img, 0, s.r.why);
+            const removed = st.conta.image_going.eql(s.img) and st.conta.image_removing;
+            switch (s.img.kind) {
+                .avatar => if (removed) st.showToast(nowMs(), false, "foto tirada", "avatar removed", .{}) else st.showToast(nowMs(), false, "foto trocada", "avatar changed", .{}),
+                .banner => if (removed) st.showToast(nowMs(), false, "banner tirado", "banner removed", .{}) else st.showToast(nowMs(), false, "banner trocado", "banner changed", .{}),
+            }
+            if (s.img.kind == .banner or s.img.guild != 0) refetchProfile(app, s.img.guild);
+        },
+        .accent_saved => |s| {
+            defer if (s.why.len > 0) ca.free(s.why);
+            st.conta.accent_busy = false;
+            if (!s.ok) return if (s.why.len > 0) st.conta.refused.set(.accent, .{ .kind = .banner }, 0, s.why);
+            st.showToast(nowMs(), false, "cor do banner salva", "banner color saved", .{});
+            refetchProfile(app, 0);
+        },
+        .member_saved => |s| {
+            defer if (s.r.why.len > 0) ca.free(s.r.why);
+            st.conta.member_busy = false;
+            if (!s.r.ok) return if (s.r.why.len > 0) st.conta.refused.set(.member, .{ .kind = .avatar }, s.guild, s.r.why);
+            st.showToast(nowMs(), false, "perfil do servidor salvo", "server profile saved", .{});
+            refetchProfile(app, s.guild);
         },
     }
 }

@@ -1,6 +1,7 @@
 //! O JSON do Discord para core/conta.zig: `user_guild_settings` (READY, com
-//! ou sem o formato versionado `{entries}`, e USER_GUILD_SETTINGS_UPDATE) e
-//! o `user_ignored` das relações. Separado do gateway para testar sem rede.
+//! ou sem o formato versionado `{entries}`, e USER_GUILD_SETTINGS_UPDATE), o
+//! `user_ignored` das relações e o motivo de uma recusa no perfil. Separado do
+//! gateway para testar sem rede.
 const std = @import("std");
 const types = @import("../core/types.zig");
 const conta = @import("../core/conta.zig");
@@ -123,6 +124,37 @@ fn parse(arena: std.mem.Allocator, text: []const u8) !Value {
     return std.json.parseFromSliceLeaky(Value, arena, text, .{});
 }
 
+/// O primeiro `_errors[].message` de um erro de formulário, procurando primeiro no campo
+/// `prefer` (o banner, a foto...) e depois nos outros, até 4 níveis: é onde o Discord diz
+/// por que recusou ("precisa do Nitro"), enquanto o `message` de cima só diz "Invalid
+/// Form Body". null = não tem.
+fn fieldMessage(errors: Value, prefer: []const u8, depth: u8) ?[]const u8 {
+    if (errors != .object) return null;
+    if (j.get(errors, "_errors")) |errs| if (errs == .array) for (errs.array.items) |e| {
+        if (j.str(j.get(e, "message"))) |m| if (m.len > 0) return m;
+    };
+    if (depth >= 4) return null;
+    if (prefer.len > 0) if (j.get(errors, prefer)) |f| if (fieldMessage(f, "", depth + 1)) |m| return m;
+    var it = errors.object.iterator();
+    var n: usize = 0;
+    while (it.next()) |e| : (n += 1) {
+        if (n >= 16) break;
+        if (std.mem.eql(u8, e.key_ptr.*, "_errors")) continue;
+        if (fieldMessage(e.value_ptr.*, "", depth + 1)) |m| return m;
+    }
+    return null;
+}
+
+/// Por que o Discord recusou um pedido do perfil: o erro do campo (`prefer` primeiro) ou,
+/// sem ele, o `message` de cima. Os textos vivem na `arena`. null = a resposta não diz.
+pub fn refusal(arena: std.mem.Allocator, body: []const u8, prefer: []const u8) ?[]const u8 {
+    const v = std.json.parseFromSliceLeaky(Value, arena, body, .{}) catch return null;
+    if (v != .object) return null;
+    if (j.get(v, "errors")) |e| if (fieldMessage(e, prefer, 0)) |m| return m;
+    const top = j.str(j.get(v, "message")) orelse return null;
+    return if (top.len > 0) top else null;
+}
+
 test "user_guild_settings: servidor, DMs, prazos e exceções" {
     var a = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer a.deinit();
@@ -170,4 +202,31 @@ test "user_ignored nas relações" {
     try std.testing.expectEqualSlices(Id, &.{ 2, 3 }, ids);
     try std.testing.expectEqual(@as(?bool, null), ignored(j.array(v)[3]));
     try std.testing.expectEqual(@as(?bool, false), ignored(j.array(v)[0]));
+}
+
+test "perfil: o motivo da recusa" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    // O erro do campo vale mais que o "Invalid Form Body" de cima.
+    const banner =
+        \\{"message":"Invalid Form Body","code":50035,"errors":{"banner":{"_errors":[{"code":"BANNER_NEEDS_PREMIUM","message":"Precisa do Nitro para usar banner."}]}}}
+    ;
+    try std.testing.expectEqualStrings("Precisa do Nitro para usar banner.", refusal(a, banner, "banner").?);
+    // Dois campos com erro: o pedido primeiro.
+    const two =
+        \\{"message":"Invalid Form Body","errors":{"bio":{"_errors":[{"message":"bio longa"}]},"avatar":{"_errors":[{"message":"foto ruim"}]}}}
+    ;
+    try std.testing.expectEqualStrings("foto ruim", refusal(a, two, "avatar").?);
+    try std.testing.expectEqualStrings("bio longa", refusal(a, two, "bio").?);
+    // Aninhado (um campo dentro de outro) e sem preferência.
+    const deep =
+        \\{"message":"Invalid Form Body","errors":{"collectibles":{"nameplate":{"_errors":[{"message":"fundo"}]}}}}
+    ;
+    try std.testing.expectEqualStrings("fundo", refusal(a, deep, "").?);
+    // Sem erro de campo: o de cima.
+    try std.testing.expectEqualStrings("Missing Permissions", refusal(a, "{\"message\":\"Missing Permissions\",\"code\":50013}", "nick").?);
+    try std.testing.expect(refusal(a, "<html>rate limited</html>", "banner") == null);
+    try std.testing.expect(refusal(a, "{\"code\":0}", "banner") == null);
+    try std.testing.expect(refusal(a, "", "banner") == null);
 }

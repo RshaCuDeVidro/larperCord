@@ -5,6 +5,9 @@
 **Messages**
 
 **Profile and account**
+- Change your avatar from the user panel menu (Change Avatar…) or by clicking the picture in Settings → My Account: the picture opens in a crop window with the circle Discord will show, where dragging moves it and the wheel, the + and − buttons or the bar zoom in, and Apply sends a square of up to 1024 pixels. GIFs go whole, so they keep the animation. The crop fits small windows and large interface sizes. By ErnstBecker (#51).
+- Settings → My Account now changes and removes the avatar and the banner, and sets or removes the banner color (the palette or any hex code), with the account card showing the real banner and color. Discord only accepts a banner from Nitro accounts: when it refuses, its own reason shows under the buttons and in the notice, instead of a bare "Invalid Form Body". One image goes at a time, and the crop's temporary file is deleted once it's read.
+- "Edit Server Profile…" in the server menu: your nickname there (the field only shows when you have the Change Nickname permission), pronouns and about me, and the server avatar and banner, changed or removed. The new nickname shows right away wherever names are the server's ones. The server avatar, banner and about me are Nitro-only on Discord's side, and a refusal shows Discord's reason in the window.
 
 **Server settings**
 
