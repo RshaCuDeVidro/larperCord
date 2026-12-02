@@ -302,7 +302,7 @@ pub const Gateway = struct {
         // Aqui, não na thread da UI: carregar o OpenSSL leva dezenas de ms.
         @import("../ui/images.zig").curlGlobalInit();
         timeline.mark(.curl);
-        // Os cookies desta conta e o build do cliente web desta abertura.
+        // Os cookies desta conta, o build do cliente web e uma sessão de uso nova.
         identidade.comecar(g.token);
         g.rest = c.curl_easy_init();
         if (g.rest) |r| sys.curlTls(r);
@@ -500,6 +500,7 @@ pub const Gateway = struct {
             }
             g.heartbeat();
         }
+        g.usoTick();
         // O que esperava o teto de envio e já tem vez.
         g.flushOutbox();
     }
@@ -870,13 +871,35 @@ pub const Gateway = struct {
     }
 
     fn heartbeat(g: *Gateway) void {
-        var b: [64]u8 = undefined;
-        const p = if (g.seq) |s| std.fmt.bufPrint(&b, "{{\"op\":1,\"d\":{d}}}", .{s}) catch return else "{\"op\":1,\"d\":null}";
-        g.send(p);
+        g.beat(null);
         g.acked = false;
         g.hb_sent_at = nowMs();
         g.next_hb = g.hb_sent_at + g.hb_interval;
         conta_net.tick(g);
+    }
+
+    /// O heartbeat do cliente web: op 40, com o uso do app (net/identidade.zig). Os de
+    /// fora do intervalo (o que acompanha o op 41 e o de quando o app volta a ser usado)
+    /// não mexem no relógio nem na espera do ACK: o ACK deles só confirma que a conexão vive.
+    fn beat(g: *Gateway, agora: ?web.Motivos) void {
+        var b: [160]u8 = undefined;
+        g.send(identidade.heartbeat(&b, g.seq, agora) orelse return);
+    }
+
+    /// Foco, call e a sessão de uso a cada volta do laço, como o cliente web: um
+    /// heartbeat na hora quando o app volta a ser usado e o op 41 quando nasce outra sessão.
+    fn usoTick(g: *Gateway) void {
+        if (g.ws == null or !g.ws_live) return;
+        const t = identidade.tick(g.voice != null, g.ws_ready);
+        if (t.beat) |m| g.beat(m);
+        if (t.op41) g.anunciarUso();
+    }
+
+    /// Op 41 (a sessão de uso) e o heartbeat que o cliente web manda junto.
+    fn anunciarUso(g: *Gateway) void {
+        var b: [256]u8 = undefined;
+        g.send(identidade.op41(&b) orelse return);
+        g.beat(null);
     }
 
     /// Primeiro heartbeat com atraso aleatório, como manda a documentação.
@@ -893,7 +916,7 @@ pub const Gateway = struct {
             std.crypto.secureZero(u8, out.items);
             out.deinit(alloc);
         }
-        var props_buf: [1024]u8 = undefined;
+        var props_buf: [1600]u8 = undefined;
         const props = identidade.identifyProperties(&props_buf) orelse return;
         out.appendSlice(alloc, "{\"op\":2,\"d\":{\"token\":") catch return;
         j.writeString(&out, alloc, g.token) catch return;
@@ -3114,6 +3137,8 @@ pub const Gateway = struct {
         conta_net.onReady(g, d);
         g.emit(.{ .status = .ready });
         g.gatewayReady();
+        // Sessão aberta: a sessão de uso dela, se o app está em uso (op 41).
+        if (identidade.conectou()) g.anunciarUso();
         // Sessão nova: a lista de membros que estava aberta precisa ser pedida de novo.
         if (g.sub_guild != 0) g.subscribe(g.sub_guild, g.sub_channel, g.sub_thread);
     }
@@ -3430,39 +3455,6 @@ pub const Gateway = struct {
         return true;
     }
 
-    /// Fuso IANA para o `X-Discord-Timezone`, como o navegador manda. Se não
-    /// der para descobrir, omite o cabeçalho: melhor faltar do que mentir.
-    fn timezone(buf: []u8) ?[]const u8 {
-        if (c.SDL_getenv("TZ")) |v| {
-            const raw = std.mem.span(v);
-            const tz = if (raw.len > 0 and raw[0] == ':') raw[1..] else raw;
-            if (validTimezone(tz)) return std.fmt.bufPrint(buf, "{s}", .{tz}) catch null;
-        }
-        // Windows não expõe o nome IANA; sem TZ definido, não inventa.
-        switch (builtin.os.tag) {
-            .windows => return null,
-            else => {
-                var link_buf: [4096]u8 = undefined;
-                const n = c.readlink("/etc/localtime", &link_buf, link_buf.len);
-                if (n > 0) {
-                    const path = link_buf[0..@intCast(n)];
-                    if (std.mem.indexOf(u8, path, "/zoneinfo/")) |i| {
-                        const tz = path[i + "/zoneinfo/".len ..];
-                        if (validTimezone(tz)) return std.fmt.bufPrint(buf, "{s}", .{tz}) catch null;
-                    }
-                }
-                return null;
-            },
-        }
-    }
-
-    fn validTimezone(tz: []const u8) bool {
-        if (tz.len == 0 or tz.len > 64) return false;
-        if (tz[0] == '/' or std.mem.indexOf(u8, tz, "..") != null) return false;
-        for (tz) |ch| if (!(std.ascii.isAlphanumeric(ch) or ch == '/' or ch == '_' or ch == '-' or ch == '+')) return false;
-        return std.mem.eql(u8, tz, "UTC") or std.mem.indexOfScalar(u8, tz, '/') != null;
-    }
-
     /// `mime`: corpo multipart (envio de arquivos) no lugar do JSON.
     fn requestEx(g: *Gateway, method: [:0]const u8, path: []const u8, body: ?[]const u8, mime: ?*c.curl_mime) ?Response {
         // O motivo, o prazo e o lugar são só deste pedido: um pedido feito durante uma
@@ -3484,11 +3476,11 @@ pub const Gateway = struct {
         defer std.crypto.secureZero(u8, &auth_buf);
         const auth = std.fmt.bufPrintSentinel(&auth_buf, "Authorization: {s}", .{g.token}, 0) catch return null;
         // Os cabeçalhos do cliente web.
-        var super_buf: [1600]u8 = undefined;
-        const super_line = identidade.superPropertiesLine(&super_buf) orelse return null;
+        var super_buf: [2200]u8 = undefined;
+        const super_line = identidade.superPropertiesLine(&super_buf, true) orelse return null;
         var tz_buf: [64]u8 = undefined;
         var tz_line_buf: [96]u8 = undefined;
-        const tz = timezone(&tz_buf);
+        const tz = identidade.timezone(&tz_buf);
         // Os cookies vão só para o discord.com, e só os da conta deste token.
         const conta = identidade.contaDoToken(g.token);
         var failed_buf: [40]u8 = undefined;
@@ -3531,14 +3523,15 @@ pub const Gateway = struct {
             headers = c.curl_slist_append(headers, "Sec-CH-UA: " ++ web.sec_ch_ua);
             headers = c.curl_slist_append(headers, "Sec-CH-UA-Mobile: ?0");
             headers = c.curl_slist_append(headers, "Sec-CH-UA-Platform: \"Windows\"");
-            headers = c.curl_slist_append(headers, "Origin: https://discord.com");
+            // Pedido da mesma origem: o Chrome só manda o Origin quando não é GET nem HEAD.
+            if (!std.mem.eql(u8, method, "GET") and !std.mem.eql(u8, method, "HEAD")) headers = c.curl_slist_append(headers, "Origin: https://discord.com");
             headers = c.curl_slist_append(headers, "Referer: https://discord.com/channels/@me");
             headers = c.curl_slist_append(headers, "Sec-Fetch-Dest: empty");
             headers = c.curl_slist_append(headers, "Sec-Fetch-Mode: cors");
             headers = c.curl_slist_append(headers, "Sec-Fetch-Site: same-origin");
             headers = c.curl_slist_append(headers, "X-Debug-Options: bugReporterEnabled");
-            headers = c.curl_slist_append(headers, "X-Discord-Locale: en-US");
-            headers = c.curl_slist_append(headers, "Accept-Language: en-US,en;q=0.9");
+            headers = c.curl_slist_append(headers, "X-Discord-Locale: " ++ web.locale);
+            headers = c.curl_slist_append(headers, "Accept-Language: " ++ web.accept_language);
             if (tz) |z| {
                 if (std.fmt.bufPrintSentinel(&tz_line_buf, "X-Discord-Timezone: {s}", .{z}, 0)) |line| {
                     headers = c.curl_slist_append(headers, line.ptr);

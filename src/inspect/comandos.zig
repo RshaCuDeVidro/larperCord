@@ -545,7 +545,7 @@ fn listGw(rest: []const u8, w: *std.Io.Writer) Fim {
     defer col.ids.deinit(std.heap.c_allocator);
     reg.gw.each(&col, struct {
         fn f(cc: *Coleta, g: *const reg.Gw) void {
-            if (!cc.hb and g.conn == .main and (g.op == 1 or g.op == 11)) return;
+            if (!cc.hb and g.conn == .main and (g.op == 1 or g.op == 40 or g.op == 11)) return;
             if (cc.q.len > 0) {
                 var nb: [48]u8 = undefined;
                 if (!kit.has(g.name(), cc.q) and !kit.has(@import("aba_gateway.zig").opName(g, &nb), cc.q)) return;

@@ -5,12 +5,17 @@
 //!    abertura inteira; uma vez por dia, no máximo, uma thread solta lê o de agora na
 //!    página https://discord.com/app e guarda para a próxima. Ninguém espera essa
 //!    busca: a primeira abertura usa o do executável;
+//!  - o `client_launch_id` e o `launch_signature` desta abertura;
+//!  - a sessão de uso (`client_heartbeat_session_id`, op 41) e o heartbeat de QoS
+//!    (op 40), que dependem da janela em foco e de estar numa call;
 //!  - os cookies do discord.com, por conta, guardados em ~/.config/larpercord/cookies/<ID>
 //!    (pasta 700, arquivo 600), que só vão para https://discord.com (nunca para o CDN,
-//!    o armazenamento dos anexos ou os plugins) e somem com a conta.
+//!    o armazenamento dos anexos ou os plugins) e somem com a conta;
+//!  - o fuso do `X-Discord-Timezone`.
 //!
 //! Nada daqui vai para o registro de depuração além do número do build.
 const std = @import("std");
+const builtin = @import("builtin");
 const c = @import("c");
 const sys = @import("../platform/sys.zig");
 const fsutil = @import("../platform/fsutil.zig");
@@ -22,6 +27,8 @@ const enderecos = @import("enderecos.zig");
 const proxy = @import("proxy.zig");
 
 const alloc = std.heap.c_allocator;
+
+extern fn RAND_bytes(buf: [*]u8, num: c_int) c_int;
 
 /// Trava curta (nada de disco nem rede dentro dela, fora a gravação rara dos cookies).
 const Trava = struct {
@@ -43,6 +50,36 @@ fn nowMs() i64 {
 
 fn nowS() i64 {
     return @divTrunc(nowMs(), 1000);
+}
+
+/// 16 bytes sorteados: os do OpenSSL (que o app já liga); sem ele, os do SDL.
+fn sorteio() [16]u8 {
+    var b: [16]u8 = undefined;
+    if (comptime !sys.web) if (RAND_bytes(&b, b.len) == 1) return b;
+    var i: usize = 0;
+    while (i < b.len) : (i += 4) std.mem.writeInt(u32, b[i..][0..4], c.SDL_rand_bits() ^ @as(u32, @truncate(c.SDL_GetPerformanceCounter() >> @intCast(i))), .little);
+    return b;
+}
+
+// --- Esta abertura -------------------------------------------------------------------
+
+var launch_pronto = false;
+var launch_id: [36]u8 = undefined;
+var launch_sig: [36]u8 = undefined;
+
+/// Com a trava.
+fn launch() void {
+    if (launch_pronto) return;
+    launch_id = web.uuid(sorteio(), web.sem_mascara);
+    launch_sig = web.uuid(sorteio(), web.assinatura_limpa);
+    launch_pronto = true;
+}
+
+var focado: std.atomic.Value(bool) = .init(true);
+
+/// A janela está em foco (a interface avisa a cada quadro).
+pub fn setFocused(f: bool) void {
+    focado.store(f, .monotonic);
 }
 
 // --- O build do cliente web ----------------------------------------------------------
@@ -199,10 +236,30 @@ fn buscarBuild() ?u32 {
 
 // --- Propriedades --------------------------------------------------------------------
 
-/// "X-Super-Properties: <base64>", com o zero no fim.
-pub fn superPropertiesLine(buf: []u8) ?[:0]const u8 {
-    var json: [1024]u8 = undefined;
-    const props = web.properties(&json, buildNumber()) catch return null;
+/// Sessão de uso e QoS do gateway (só a thread dele mexe; a trava é para a troca de
+/// conta, quando a thread velha ainda pode estar terminando).
+var sessao: web.SessaoTempo = .{};
+var qos: web.Qos = .{};
+var motivos: web.Motivos = .{};
+/// Já houve um IDENTIFY nesta abertura (o primeiro é "COLD_START").
+var identificou = false;
+
+/// "X-Super-Properties: <base64>", com o zero no fim. `logado`: com a sessão de uso
+/// (a tela de login não tem uma, como o cliente web sem conta).
+pub fn superPropertiesLine(buf: []u8, logado: bool) ?[:0]const u8 {
+    var json: [1536]u8 = undefined;
+    const props = blk: {
+        trava.lock();
+        defer trava.unlock();
+        launch();
+        break :blk web.properties(&json, .{
+            .build = buildNumber(),
+            .launch_id = &launch_id,
+            .launch_signature = &launch_sig,
+            .heartbeat_session = if (logado) sessao.atual(nowMs()) else null,
+            .focused = focado.load(.monotonic),
+        }, null) catch return null;
+    };
     const prefix = "X-Super-Properties: ";
     const n = std.base64.standard.Encoder.calcSize(props.len);
     if (prefix.len + n + 1 > buf.len) return null;
@@ -212,17 +269,89 @@ pub fn superPropertiesLine(buf: []u8) ?[:0]const u8 {
     return buf[0 .. prefix.len + n :0];
 }
 
-/// O `properties` do IDENTIFY (o mesmo JSON do `X-Super-Properties`).
+/// O `properties` do IDENTIFY.
 pub fn identifyProperties(buf: []u8) ?[]const u8 {
-    return web.properties(buf, buildNumber()) catch null;
+    trava.lock();
+    defer trava.unlock();
+    launch();
+    const cold = !identificou;
+    identificou = true;
+    return web.properties(buf, .{
+        .build = buildNumber(),
+        .launch_id = &launch_id,
+        .launch_signature = &launch_sig,
+        .heartbeat_session = sessao.atual(nowMs()),
+        .focused = focado.load(.monotonic),
+    }, .{ .cold_start = cold }) catch null;
 }
+
 // --- O gateway -----------------------------------------------------------------------
 
-/// A thread do gateway começou com este token: os cookies da conta dele e o build desta
-/// abertura.
+/// A thread do gateway começou com este token: os cookies da conta dele, o build desta
+/// abertura e uma sessão de uso nova (o cliente web também começa outra ao trocar de conta).
 pub fn comecar(token: []const u8) void {
     vincular(cookies.contaDoToken(token) orelse 0);
     prepararBuild();
+    trava.lock();
+    defer trava.unlock();
+    launch();
+    sessao = .{};
+    qos = .{};
+    motivos = .{ .foco = focado.load(.monotonic) };
+    _ = qos.mudou(motivos, false);
+}
+
+pub const Tick = struct {
+    /// Mandar o op 41 (nasceu outra sessão de uso) e o heartbeat que vai junto.
+    op41: bool = false,
+    /// O app acabou de ficar em uso: um heartbeat na hora, com estes motivos.
+    beat: ?web.Motivos = null,
+};
+
+fn tickSessao(ativo: bool) bool {
+    const now = nowMs();
+    const raw: [16]u8 = if (ativo and sessao.atual(now) == null) sorteio() else @splat(0);
+    return sessao.tick(now, ativo, raw);
+}
+
+/// A cada volta do laço do gateway. `em_call`: numa call agora. `aberta`: o READY (ou o
+/// RESUMED) já veio.
+pub fn tick(em_call: bool, aberta: bool) Tick {
+    trava.lock();
+    defer trava.unlock();
+    const m: web.Motivos = .{ .foco = focado.load(.monotonic), .call = em_call };
+    var out: Tick = .{};
+    if (m.foco != motivos.foco or m.call != motivos.call) {
+        motivos = m;
+        out.beat = qos.mudou(m, aberta);
+    }
+    if (tickSessao(m.ativo()) and aberta) out.op41 = true;
+    return out;
+}
+
+/// READY: true = há uma sessão de uso para anunciar nesta conexão (op 41).
+pub fn conectou() bool {
+    trava.lock();
+    defer trava.unlock();
+    _ = tickSessao(motivos.ativo());
+    return sessao.atual(nowMs()) != null;
+}
+
+/// O op 41 da sessão de uso de agora.
+pub fn op41(buf: []u8) ?[]const u8 {
+    trava.lock();
+    defer trava.unlock();
+    launch();
+    return web.sessaoTempoOp(buf, &sessao, &launch_id) catch null;
+}
+
+/// O heartbeat (op 40). `agora`: os motivos de um heartbeat fora de hora que já foram
+/// tirados do estado; null = os acumulados desde o anterior.
+pub fn heartbeat(buf: []u8, seq: ?i64, agora: ?web.Motivos) ?[]const u8 {
+    trava.lock();
+    defer trava.unlock();
+    const m = agora orelse qos.consumir();
+    return web.qosHeartbeat(buf, seq, m) catch null;
 }
 
 // --- Cookies -------------------------------------------------------------------------
@@ -355,4 +484,56 @@ pub fn esquecerConta(conta: u64) void {
     trava.unlock();
     var pb: [512]u8 = undefined;
     if (cookiePath(&pb, conta)) |p| _ = c.unlink(p.ptr);
+}
+
+/// Entrou pelo QR: os cookies da página de login viram os da conta (por cima dos que
+/// ela já tinha guardados), como no navegador onde a pessoa entrou.
+pub fn guardarDoLogin(login: *const cookies.Jar, conta: u64) void {
+    if (conta == 0 or enderecos.local()) return;
+    const j = alloc.create(cookies.Jar) catch return;
+    defer alloc.destroy(j);
+    j.* = .{};
+    defer j.clear();
+    lerArquivo(conta, j);
+    j.merge(login, nowS());
+    trava.lock();
+    defer trava.unlock();
+    escrever(conta, j);
+    if (jar_ativo and jar_conta == conta) jar.merge(login, nowS());
+}
+
+// --- Fuso ----------------------------------------------------------------------------
+
+/// Fuso IANA para o `X-Discord-Timezone`, como o navegador manda (o mesmo nos pedidos
+/// da conta e nos da tela de login). Se não der para descobrir, null: melhor faltar do
+/// que mentir.
+pub fn timezone(buf: []u8) ?[]const u8 {
+    if (c.SDL_getenv("TZ")) |v| {
+        const raw = std.mem.span(v);
+        const tz = if (raw.len > 0 and raw[0] == ':') raw[1..] else raw;
+        if (validTimezone(tz)) return std.fmt.bufPrint(buf, "{s}", .{tz}) catch null;
+    }
+    switch (builtin.os.tag) {
+        // Windows não expõe o nome IANA; sem TZ definido, não inventa.
+        .windows => return null,
+        else => {
+            var link_buf: [4096]u8 = undefined;
+            const n = c.readlink("/etc/localtime", &link_buf, link_buf.len);
+            if (n > 0) {
+                const path = link_buf[0..@intCast(n)];
+                if (std.mem.indexOf(u8, path, "/zoneinfo/")) |i| {
+                    const tz = path[i + "/zoneinfo/".len ..];
+                    if (validTimezone(tz)) return std.fmt.bufPrint(buf, "{s}", .{tz}) catch null;
+                }
+            }
+            return null;
+        },
+    }
+}
+
+fn validTimezone(tz: []const u8) bool {
+    if (tz.len == 0 or tz.len > 64) return false;
+    if (tz[0] == '/' or std.mem.indexOf(u8, tz, "..") != null) return false;
+    for (tz) |ch| if (!(std.ascii.isAlphanumeric(ch) or ch == '/' or ch == '_' or ch == '-' or ch == '+')) return false;
+    return std.mem.eql(u8, tz, "UTC") or std.mem.indexOfScalar(u8, tz, '/') != null;
 }

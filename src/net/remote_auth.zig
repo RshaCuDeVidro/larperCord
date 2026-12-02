@@ -5,6 +5,11 @@
 //! campo: a tela de login segue o mesmo caminho (app.zig `loginResult`), inclusive o
 //! "Lembrar neste computador" (chaveiro / Gerenciador de Credenciais).
 //!
+//! Antes do socket, como a página de login do navegador, a thread pede os experimentos
+//! sem conta: a resposta traz a "impressão digital" desta visita, que vai no
+//! `X-Fingerprint` da troca do ticket, e os primeiros cookies do discord.com, que vão
+//! nela também e, se der certo, viram os da conta (net/identidade.zig).
+//!
 //! As mensagens e a ordem delas estão em net/remote_auth_proto.zig; a chave RSA, em
 //! net/rsa_oaep.zig. A interface só lê `snapshot` e pega o token com `takeToken`. Uma
 //! tentativa nova (ou `cancel`) deixa a anterior para trás: ela para no próximo passo
@@ -17,6 +22,7 @@ const proto = @import("remote_auth_proto.zig");
 const rsa = @import("rsa_oaep.zig");
 const web = @import("web_client.zig");
 const identidade = @import("identidade.zig");
+const cookies = @import("cookies.zig");
 const enderecos = @import("enderecos.zig");
 const proxy = @import("proxy.zig");
 const debug_log = @import("../platform/debug_log.zig");
@@ -185,7 +191,18 @@ fn nowMs() i64 {
 fn run(mine: u32) End {
     // O Discord de mentira do QA é local: esta entrada nunca vai ao de verdade nele.
     if (enderecos.local()) return .network;
+    @import("../ui/images.zig").curlGlobalInit();
     identidade.prepararBuild();
+    // Os cookies desta visita à página de login (só na memória até a pessoa entrar).
+    const pote = std.heap.c_allocator.create(cookies.Jar) catch return .network;
+    pote.* = .{};
+    defer {
+        pote.clear();
+        std.heap.c_allocator.destroy(pote);
+    }
+    var visita_buf: [128]u8 = undefined;
+    const visita = experimentos(pote, &visita_buf);
+    if (!current(mine)) return .none;
     const key = rsa.Key.generate() orelse return .key;
     defer key.deinit();
     var spki_buf: [600]u8 = undefined;
@@ -295,7 +312,7 @@ fn run(mine: u32) End {
                     @memcpy(tb[0..ticket.len], ticket);
                     var sent: usize = 0;
                     _ = c.curl_ws_send(h, "", 0, &sent, 0, c.CURLWS_CLOSE);
-                    return exchange(mine, key, tb[0..ticket.len]);
+                    return exchange(mine, key, tb[0..ticket.len], pote, visita);
                 },
                 .heartbeat_ack => acked = true,
                 .cancel, .other => {},
@@ -371,42 +388,55 @@ fn writeCb(ptr: [*c]u8, size: usize, n: usize, user: ?*anyopaque) callconv(.c) u
     return size * n;
 }
 
-/// POST /users/@me/remote-auth/login com o ticket, sem conta (como a página de login), e
-/// o token que volta cifrado para a nossa chave.
-fn exchange(mine: u32, key: rsa.Key, ticket: []const u8) End {
-    if (!current(mine)) return .none;
-    var body_buf: [proto.max_ticket + 32]u8 = undefined;
-    defer std.crypto.secureZero(u8, &body_buf);
-    const body = proto.exchangeBody(&body_buf, ticket) catch return .protocol;
-    const h = c.curl_easy_init() orelse return .network;
-    defer c.curl_easy_cleanup(h);
-    sys.curlTls(h);
-    var url_buf: [256]u8 = undefined;
-    const url = std.fmt.bufPrintSentinel(&url_buf, "https://discord.com/api/v9{s}", .{proto.exchange_path}, 0) catch return .protocol;
-    var super_buf: [1600]u8 = undefined;
-    const super_line = identidade.superPropertiesLine(&super_buf) orelse return .protocol;
+/// Os cabeçalhos da página de login: os mesmos dos pedidos da conta (net/discord.zig),
+/// sem o token e sem a sessão de uso, com a impressão digital da visita e os cookies dela.
+const Linhas = struct {
+    super: [2200]u8 = undefined,
+    fp: [160]u8 = undefined,
+    tz: [96]u8 = undefined,
+    tz_valor: [64]u8 = undefined,
+};
+
+fn cabecalhos(l: *Linhas, url: []const u8, pote: *const cookies.Jar, visita: ?[]const u8, post: bool, contexto: ?[*:0]const u8) ?*c.struct_curl_slist {
     var hs: ?*c.struct_curl_slist = null;
+    const super_line = identidade.superPropertiesLine(&l.super, false) orelse return null;
+    hs = c.curl_slist_append(hs, super_line.ptr);
+    if (visita) |f| {
+        if (std.fmt.bufPrintSentinel(&l.fp, "X-Fingerprint: {s}", .{f}, 0)) |line| {
+            hs = c.curl_slist_append(hs, line.ptr);
+        } else |_| {}
+    }
+    if (post) hs = c.curl_slist_append(hs, "Content-Type: application/json");
+    hs = c.curl_slist_append(hs, "Accept: */*");
+    hs = c.curl_slist_append(hs, "Priority: u=1, i");
+    hs = c.curl_slist_append(hs, "Sec-CH-UA: " ++ web.sec_ch_ua);
+    hs = c.curl_slist_append(hs, "Sec-CH-UA-Mobile: ?0");
+    hs = c.curl_slist_append(hs, "Sec-CH-UA-Platform: \"Windows\"");
+    // O Chrome só manda Origin num pedido da mesma origem quando não é GET.
+    if (post) hs = c.curl_slist_append(hs, "Origin: https://discord.com");
     for ([_][*:0]const u8{
-        super_line.ptr,
-        "Content-Type: application/json",
-        "Accept: */*",
-        "Sec-CH-UA: " ++ web.sec_ch_ua,
-        "Sec-CH-UA-Mobile: ?0",
-        "Sec-CH-UA-Platform: \"Windows\"",
-        "Origin: https://discord.com",
         "Referer: https://discord.com/login",
         "Sec-Fetch-Dest: empty",
         "Sec-Fetch-Mode: cors",
         "Sec-Fetch-Site: same-origin",
-        "X-Discord-Locale: en-US",
-        "Accept-Language: en-US,en;q=0.9",
+        "X-Debug-Options: bugReporterEnabled",
+        "X-Discord-Locale: " ++ web.locale,
+        "Accept-Language: " ++ web.accept_language,
     }) |line| hs = c.curl_slist_append(hs, line);
-    defer if (hs) |l| c.curl_slist_free_all(l);
-    var resp: std.ArrayList(u8) = .empty;
-    defer {
-        std.crypto.secureZero(u8, resp.items);
-        resp.deinit(std.heap.c_allocator);
+    if (identidade.timezone(&l.tz_valor)) |z| {
+        if (std.fmt.bufPrintSentinel(&l.tz, "X-Discord-Timezone: {s}", .{z}, 0)) |line| {
+            hs = c.curl_slist_append(hs, line.ptr);
+        } else |_| {}
     }
+    if (contexto) |ctx| hs = c.curl_slist_append(hs, ctx);
+    identidade.addFrom(&hs, pote, url);
+    return hs;
+}
+
+/// O comum aos dois pedidos da página de login (HTTPS só para o discord.com, o proxy do
+/// Discord, os cookies que voltam para o pote).
+fn preparar(h: *c.CURL, url: [:0]const u8, hs: ?*c.struct_curl_slist, recebe: *identidade.Recebe, resp: *std.ArrayList(u8)) void {
+    sys.curlTls(h);
     _ = c.curl_easy_setopt(h, c.CURLOPT_URL, url.ptr);
     _ = c.curl_easy_setopt(h, c.CURLOPT_PROTOCOLS_STR, "https");
     _ = c.curl_easy_setopt(h, c.CURLOPT_REDIR_PROTOCOLS_STR, "https");
@@ -414,13 +444,65 @@ fn exchange(mine: u32, key: rsa.Key, ticket: []const u8) End {
     _ = c.curl_easy_setopt(h, c.CURLOPT_USERAGENT, web.user_agent.ptr);
     _ = c.curl_easy_setopt(h, c.CURLOPT_ACCEPT_ENCODING, sys.acceptEncoding());
     _ = c.curl_easy_setopt(h, c.CURLOPT_NOSIGNAL, @as(c_long, 1));
+    _ = c.curl_easy_setopt(h, c.CURLOPT_CONNECTTIMEOUT, @as(c_long, 15));
     _ = c.curl_easy_setopt(h, c.CURLOPT_TIMEOUT, @as(c_long, 20));
-    _ = c.curl_easy_setopt(h, c.CURLOPT_POSTFIELDS, body.ptr);
-    _ = c.curl_easy_setopt(h, c.CURLOPT_POSTFIELDSIZE, @as(c_long, @intCast(body.len)));
     _ = c.curl_easy_setopt(h, c.CURLOPT_WRITEFUNCTION, writeCb);
-    _ = c.curl_easy_setopt(h, c.CURLOPT_WRITEDATA, &resp);
+    _ = c.curl_easy_setopt(h, c.CURLOPT_WRITEDATA, resp);
+    _ = c.curl_easy_setopt(h, c.CURLOPT_HEADERFUNCTION, identidade.cabecalhoCb);
+    _ = c.curl_easy_setopt(h, c.CURLOPT_HEADERDATA, recebe);
     var pb: proxy.Buf = undefined;
     if (proxy.forDiscord(&pb)) |p| _ = c.curl_easy_setopt(h, c.CURLOPT_PROXY, p.ptr);
+}
+
+/// GET /experiments sem conta, como a página de login faz ao abrir: a impressão digital
+/// desta visita (null se não veio; a entrada segue sem ela).
+fn experimentos(pote: *cookies.Jar, out: []u8) ?[]const u8 {
+    const h = c.curl_easy_init() orelse return null;
+    defer c.curl_easy_cleanup(h);
+    var url_buf: [256]u8 = undefined;
+    const url = std.fmt.bufPrintSentinel(&url_buf, "https://discord.com/api/v9{s}", .{proto.experiments_path}, 0) catch return null;
+    var linhas: Linhas = .{};
+    const hs = cabecalhos(&linhas, url, pote, null, false, "X-Context-Properties: " ++ proto.experiments_context) orelse return null;
+    defer c.curl_slist_free_all(hs);
+    var resp: std.ArrayList(u8) = .empty;
+    defer resp.deinit(std.heap.c_allocator);
+    var recebe: identidade.Recebe = .{ .url = url, .pote = pote };
+    preparar(h, url, hs, &recebe, &resp);
+    if (c.curl_easy_perform(h) != c.CURLE_OK) return null;
+    var status: c_long = 0;
+    _ = c.curl_easy_getinfo(h, c.CURLINFO_RESPONSE_CODE, &status);
+    if (status != 200) return null;
+    var arena = std.heap.ArenaAllocator.init(std.heap.c_allocator);
+    defer arena.deinit();
+    const fp = proto.experimentsFingerprint(arena.allocator(), resp.items) orelse return null;
+    if (fp.len > out.len) return null;
+    @memcpy(out[0..fp.len], fp);
+    return out[0..fp.len];
+}
+
+/// POST /users/@me/remote-auth/login com o ticket, sem conta (como a página de login), e
+/// o token que volta cifrado para a nossa chave.
+fn exchange(mine: u32, key: rsa.Key, ticket: []const u8, pote: *cookies.Jar, visita: ?[]const u8) End {
+    if (!current(mine)) return .none;
+    var body_buf: [proto.max_ticket + 32]u8 = undefined;
+    defer std.crypto.secureZero(u8, &body_buf);
+    const body = proto.exchangeBody(&body_buf, ticket) catch return .protocol;
+    const h = c.curl_easy_init() orelse return .network;
+    defer c.curl_easy_cleanup(h);
+    var url_buf: [256]u8 = undefined;
+    const url = std.fmt.bufPrintSentinel(&url_buf, "https://discord.com/api/v9{s}", .{proto.exchange_path}, 0) catch return .protocol;
+    var linhas: Linhas = .{};
+    const hs = cabecalhos(&linhas, url, pote, visita, true, null) orelse return .protocol;
+    defer c.curl_slist_free_all(hs);
+    var resp: std.ArrayList(u8) = .empty;
+    defer {
+        std.crypto.secureZero(u8, resp.items);
+        resp.deinit(std.heap.c_allocator);
+    }
+    var recebe: identidade.Recebe = .{ .url = url, .pote = pote };
+    preparar(h, url, hs, &recebe, &resp);
+    _ = c.curl_easy_setopt(h, c.CURLOPT_POSTFIELDS, body.ptr);
+    _ = c.curl_easy_setopt(h, c.CURLOPT_POSTFIELDSIZE, @as(c_long, @intCast(body.len)));
     if (c.curl_easy_perform(h) != c.CURLE_OK) return .network;
     var status: c_long = 0;
     _ = c.curl_easy_getinfo(h, c.CURLINFO_RESPONSE_CODE, &status);
@@ -445,7 +527,11 @@ fn exchange(mine: u32, key: rsa.Key, ticket: []const u8) End {
                 Done.apply(.{}, &shared);
             }
             leave();
-            if (ok) platform.Window.wake(wake_type, .qr);
+            if (ok) {
+                // Os cookies da página de login seguem com a conta, como no navegador.
+                identidade.guardarDoLogin(pote, cookies.contaDoToken(t) orelse 0);
+                platform.Window.wake(wake_type, .qr);
+            }
             return .none;
         },
     }

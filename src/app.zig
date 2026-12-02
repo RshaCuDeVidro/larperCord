@@ -26,6 +26,7 @@ const anim = @import("ui/anim.zig");
 const root = @import("ui/root.zig");
 const login_mod = @import("ui/login.zig");
 const remote_auth = @import("net/remote_auth.zig");
+const identidade = @import("net/identidade.zig");
 const debug_log = @import("platform/debug_log.zig");
 const qa_mod = @import("ui/qa.zig");
 const images = @import("ui/images.zig");
@@ -526,6 +527,7 @@ pub const App = struct {
         // Ninguém está olhando: confirmar leitura e o medidor do microfone param,
         // e o vídeo (a imagem também parou) pausa em vez de cortar o som depois de 1 s.
         app.st.window_focused = false;
+        identidade.setFocused(false);
         voz_audio.setPageOpen(false);
         @import("ui/video.zig").pause();
         @import("ui/audio_player.zig").pause();
@@ -4027,6 +4029,8 @@ pub const App = struct {
             // Janela em foco? (Confirmar leitura depende disso; o QA e os prints
             // rodam fora da tela, sem foco de verdade.)
             app.st.window_focused = if (app.opts.qa or app.opts.shot != null) !app.qa_blur else app.win.flags() & c.SDL_WINDOW_INPUT_FOCUS != 0;
+            // O `client_app_state` e o heartbeat de QoS do gateway contam com o foco.
+            identidade.setFocused(app.st.window_focused);
             // Configurações que valem para o quadro inteiro.
             const set = &app.st.settings;
             // Claro/escuro (inclusive quando o sistema troca, no modo "seguir").
@@ -4445,6 +4449,7 @@ pub const App = struct {
         app.io.*.DisplayFramebufferScale.y *= ui_scale;
         app.fonts.setDensity(app.io.*.DisplayFramebufferScale.x);
         app.st.window_focused = wl.shot != null or app.win.flags() & c.SDL_WINDOW_INPUT_FOCUS != 0;
+        identidade.setFocused(app.st.window_focused);
         const set = &app.st.settings;
         const mode = app.wantedMode();
         if (mode != app.themes.mode) {
