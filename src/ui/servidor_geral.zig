@@ -6,6 +6,11 @@
 //! sistema e o que ele manda (boas-vindas, figurinha de resposta, impulsos, dicas), o
 //! canal inativo com o prazo e a barra de progresso do impulso.
 //!
+//! Segurança: nível de verificação, filtro de conteúdo, 2FA da moderação (só o dono,
+//! POST /guilds/{id}/mfa), alertas de raid com o canal deles e as pausas de convites e
+//! de DMs (até 24 h, PUT /guilds/{id}/incident-actions; convites também sem prazo, pelo
+//! recurso INVITES_DISABLED). 2FA, alertas e pausas saem no clique, um pedido por vez.
+//!
 //! Aqui ficam também os seletores de canal e as fichas que as outras abas novas usam.
 const std = @import("std");
 const c = @import("c");
@@ -39,9 +44,15 @@ var falha: ?ui.Falha = null;
 var acao_req: u32 = 0;
 var acao: Acao = .nada;
 var acao_falha: ?ui.Falha = null;
+/// O Discord pediu o código de dois fatores do dono para mudar o 2FA.
+var mfa_pede_codigo = false;
 
 const Acao = enum {
     nada,
+    mfa,
+    alertas,
+    pausas,
+    convites_fixo,
 };
 
 pub fn limpar() void {
@@ -56,6 +67,7 @@ pub fn limpar() void {
     acao_req = 0;
     acao = .nada;
     acao_falha = null;
+    mfa_pede_codigo = false;
 }
 
 /// Pede o servidor inteiro (ao abrir a tela; de novo ao entrar numa aba que mostra
@@ -116,10 +128,13 @@ pub fn feito(st: *State, f: sv.Feito, now_ms: i64) bool {
         acao_req = 0;
         if (f.ok) {
             acao_falha = null;
+            mfa_pede_codigo = false;
             recarregar = true;
             st.showToast(now_ms, false, "feito", "done", .{});
         } else {
             acao_falha = ui.Falha.de(f);
+            // O Discord pede o código do autenticador do dono (60003): o app não manda.
+            mfa_pede_codigo = acao == .mfa and f.code == 60003;
             const er = sv.erro(f.status, f.code);
             st.showToast(now_ms, true, "{s}", "{s}", .{i18n.tr(er.pt, er.en)});
         }
@@ -130,6 +145,13 @@ pub fn feito(st: *State, f: sv.Feito, now_ms: i64) bool {
 
 /// Depois de uma mudança que deu certo, o servidor vem de novo do Discord.
 var recarregar = false;
+
+fn manda(ctx: *d.Ctx, a: Acao, cmd: sv.Cmd) void {
+    acao = a;
+    acao_req = cmd.reqDe();
+    acao_falha = null;
+    ctx.act(.{ .servidor = cmd });
+}
 
 // --- Peças que as outras abas usam -----------------------------------------------------------
 
@@ -357,4 +379,116 @@ pub fn secaoVisao(p: *ui.Pg) void {
 
     // A barra do impulso.
     _ = p.interruptor(i18n.tr("Mostrar a barra de progresso do impulso", "Show Boost Progress Bar"), i18n.tr("Uma barra no topo da lista de canais com quanto falta para o próximo nível.", "A bar at the top of the channel list showing how close the server is to the next level."), &edit.barra_impulso, salvar_req == 0);
+}
+
+// --- Segurança ---------------------------------------------------------------------------------
+
+var alertas_key: u8 = 0;
+
+pub fn seguranca(p: *ui.Pg) void {
+    const ctx = p.ctx;
+    p.titulo(i18n.tr("Configuração de segurança", "Safety Setup"));
+    if (!esperaConfig(p)) return;
+    const e = ui.euEm(ctx.store, ui.guild);
+    const ocup = acao_req != 0;
+    problemaLinha(p);
+
+    // Verificação.
+    p.cabecalho(i18n.tr("Nível de verificação", "Verification Level"));
+    p.nota(i18n.tr("O que alguém precisa ter antes de mandar mensagens ou falar com as pessoas do servidor. Quem tem cargo não passa por isso.", "What members must meet before they can send messages or DM people in this server. Members with a role skip it."));
+    for (geral.niveis_verificacao, 0..) |nv, i| {
+        // Na Comunidade, "Nenhum" não vale.
+        const pode = salvar_req == 0 and !(edit.tem(.comunidade) and i == 0);
+        var mb: [32]u8 = undefined;
+        if (opcao(p, 0x4120 + i, std.fmt.bufPrint(&mb, "sv-verificacao:{d}", .{i}) catch "", i18n.tr(nv.t.pt, nv.t.en), i18n.tr(nv.d.pt, nv.d.en), edit.verificacao == i, pode)) edit.verificacao = @intCast(i);
+    }
+    p.divisoria();
+
+    // Filtro de conteúdo.
+    p.cabecalho(i18n.tr("Filtro de mídia explícita", "Explicit Media Content Filter"));
+    p.nota(i18n.tr("O Discord analisa e apaga imagens e vídeos explícitos de quem o filtro pega.", "Discord scans and deletes explicit images and videos from the members it covers."));
+    for (geral.filtros, 0..) |fl, i| {
+        const pode = salvar_req == 0 and !(edit.tem(.comunidade) and i != 2);
+        var mb: [32]u8 = undefined;
+        if (opcao(p, 0x4128 + i, std.fmt.bufPrint(&mb, "sv-filtro:{d}", .{i}) catch "", i18n.tr(fl.t.pt, fl.t.en), i18n.tr(fl.d.pt, fl.d.en), edit.filtro == i, pode)) edit.filtro = @intCast(i);
+    }
+    if (edit.tem(.comunidade)) p.nota(i18n.tr("Num servidor da Comunidade o filtro vale para todo mundo e a verificação é ao menos \"Baixo\".", "In a Community server the filter covers everyone and verification is at least \"Low\"."));
+    p.divisoria();
+
+    // 2FA da moderação.
+    p.cabecalho(i18n.tr("2FA para moderar", "2FA Requirement for Moderation"));
+    p.nota(i18n.tr("Quem modera (expulsar, banir, apagar mensagens, mexer em canais e cargos) precisa ter a autenticação em dois fatores ligada na conta.", "Moderators (kick, ban, delete messages, manage channels and roles) must have two-factor authentication on their account."));
+    var mfa_on = base.mfa == 1;
+    const dono = e.dono;
+    if (p.interruptor(i18n.tr("Exigir 2FA para moderar", "Require 2FA for moderator actions"), if (dono) "" else i18n.tr("Só o dono do servidor muda isso.", "Only the server owner can change this."), &mfa_on, dono and !ocup and geral.podeMfa(dono))) {
+        manda(ctx, .mfa, .{ .mfa = .{ .req = ui.novoReq(), .guild = ui.guild, .nivel = @intFromBool(mfa_on) } });
+    }
+    if (acao == .mfa) {
+        if (mfa_pede_codigo) {
+            const t = i18n.tr("O Discord pede o código de dois fatores da sua conta para mudar isso, e o larperCord ainda não manda esse código. Mude pelo site ou pelo aplicativo do Discord.", "Discord asks for your account's two-factor code to change this, and larperCord can't send that code yet. Change it on the Discord website or app.");
+            const h = inbox.wrapText(p.dl, p.font(.medium), 13.5, p.x, p.y, p.w, t, 4, ctx.col(.danger));
+            qa.mark(.{ .x = p.x, .y = p.y, .w = p.w, .h = h }, "sv-mfa-codigo", .{});
+            p.y += h + 10;
+        } else if (acao_falha) |f| p.y += ui.falhaLinha(ctx, p.dl, p.x, p.y, p.w, f) + 8;
+    }
+    p.divisoria();
+
+    // Alertas de raid e o canal deles.
+    p.cabecalho(i18n.tr("Alertas de atividade", "Activity Alerts"));
+    var alertas = base.alertasLigados();
+    if (p.interruptor(i18n.tr("Alertas de raid", "Raid alerts"), i18n.tr("Um aviso quando entra gente demais de uma vez ou chega spam por DM.", "A notice when an unusual number of people join at once or DM spam shows up."), &alertas, !ocup)) {
+        const r = geral.recursoAlertas(base.tem(.comunidade), alertas);
+        manda(ctx, .alertas, .{ .recurso = .{ .req = ui.novoReq(), .guild = ui.guild, .r = r.r, .on = r.on } });
+    }
+    if (acao == .alertas) if (acao_falha) |f| {
+        p.y += ui.falhaLinha(ctx, p.dl, p.x, p.y, p.w, f) + 8;
+    };
+    p.cabecalho(i18n.tr("Canal dos alertas de segurança", "Safety Notifications Channel"));
+    if (seletorCanal(p, &alertas_key, 0x4102, "sv-alertas-canal", edit.alertas, .texto, i18n.tr("Nenhum", "None"), false, salvar_req == 0)) |id| edit.alertas = id;
+    if (base.raid_s != 0 or base.spam_dm_s != 0) {
+        var tb: [64]u8 = undefined;
+        var sb: [200]u8 = undefined;
+        const now_s = @divTrunc(ctx.now_ms, 1000);
+        if (base.raid_s != 0) p.nota(i18n.fmt(&sb, "Último raid detectado: {s}", "Last raid detected: {s}", .{w.stamp(&tb, base.raid_s, now_s)}));
+        if (base.spam_dm_s != 0) p.nota(i18n.fmt(&sb, "Último spam por DM detectado: {s}", "Last DM spam detected: {s}", .{w.stamp(&tb, base.spam_dm_s, now_s)}));
+    }
+    p.divisoria();
+
+    // Pausas.
+    p.cabecalho(i18n.tr("Pausar atividade", "Pause Activity"));
+    p.nota(i18n.tr("Durante um raid: ninguém novo entra por convite, ou quem não é amigo não manda DM para as pessoas daqui. No máximo 24 horas.", "During a raid: nobody new joins with an invite, or non-friends can't DM people here. Up to 24 hours."));
+    pausa(p, true);
+    pausa(p, false);
+    var fixo = base.tem(.convites_pausados);
+    if (p.interruptor(i18n.tr("Pausar convites sem prazo", "Pause invites indefinitely"), i18n.tr("Até alguém desligar. Os convites que existem param de funcionar.", "Until someone turns it off. Existing invites stop working."), &fixo, !ocup)) {
+        manda(ctx, .convites_fixo, .{ .recurso = .{ .req = ui.novoReq(), .guild = ui.guild, .r = .convites_pausados, .on = fixo } });
+    }
+    if ((acao == .pausas or acao == .convites_fixo) and acao_falha != null) p.y += ui.falhaLinha(ctx, p.dl, p.x, p.y, p.w, acao_falha.?) + 8;
+}
+
+/// Uma das pausas: se vale, até quando e "Retomar"; se não, os prazos.
+fn pausa(p: *ui.Pg, convites: bool) void {
+    const ctx = p.ctx;
+    const now_s = @divTrunc(ctx.now_ms, 1000);
+    const ate = if (convites) base.convites_ate_s else base.dms_ate_s;
+    const outra = if (convites) base.dms_ate_s else base.convites_ate_s;
+    const ocup = acao_req != 0;
+    _ = d.textClipped(p.dl, p.font(.semibold), 14.5, p.x, p.y, ctx.col(.text), if (convites) i18n.tr("Convites", "Invites") else i18n.tr("Mensagens diretas", "Direct Messages"), p.w);
+    p.y += 26;
+    if (ate > now_s) {
+        var tb: [64]u8 = undefined;
+        var sb: [160]u8 = undefined;
+        p.nota(i18n.fmt(&sb, "Pausado até {s}.", "Paused until {s}.", .{w.stamp(&tb, ate, now_s)}));
+        if (p.botao(if (convites) i18n.tr("Retomar convites", "Resume Invites") else i18n.tr("Retomar DMs", "Resume DMs"), .suave, !ocup)) {
+            manda(ctx, .pausas, .{ .pausas = .{ .req = ui.novoReq(), .guild = ui.guild, .convites_ate_s = if (convites) 0 else outra, .dms_ate_s = if (convites) outra else 0, .agora_s = now_s } });
+        }
+        return;
+    }
+    var lb: [geral.pausas.len][]const u8 = undefined;
+    var bufs: [geral.pausas.len][24]u8 = undefined;
+    for (geral.pausas, 0..) |s, i| lb[i] = i18n.fmt(&bufs[i], "{d} h", "{d} h", .{s / 3600});
+    if (fichas(p, if (convites) 0x4130 else 0x4138, if (convites) "sv-pausa-convites" else "sv-pausa-dms", &lb, null, !ocup)) |i| {
+        const ate_novo = now_s + geral.pausas[i];
+        manda(ctx, .pausas, .{ .pausas = .{ .req = ui.novoReq(), .guild = ui.guild, .convites_ate_s = if (convites) ate_novo else outra, .dms_ate_s = if (convites) outra else ate_novo, .agora_s = now_s } });
+    }
 }

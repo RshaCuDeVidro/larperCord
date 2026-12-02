@@ -9,6 +9,7 @@
 //!
 //! As abas que vieram depois, cada uma no seu arquivo:
 //!  - o resto da Visão geral (ui/servidor_geral.zig).
+//!  - Segurança (ui/servidor_geral.zig).
 const std = @import("std");
 const c = @import("c");
 const d = @import("draw.zig");
@@ -56,6 +57,7 @@ pub const Aba = enum {
     figurinhas,
     webhooks,
     integracoes,
+    seguranca,
     automod,
     auditoria,
     banimentos,
@@ -131,6 +133,7 @@ pub fn pode(store: *const Store, a: Aba) bool {
         .automod => e.tem(bit.manage_guild),
         .auditoria => e.tem(bit.view_audit_log),
         .banimentos => e.tem(bit.ban_members),
+        .seguranca => e.tem(bit.manage_guild),
         else => false,
     };
 }
@@ -143,6 +146,7 @@ const abas_servidor = [_]Aba{
     .figurinhas,
     .webhooks,
     .integracoes,
+    .seguranca,
     .automod,
     .auditoria,
     .banimentos,
@@ -154,6 +158,7 @@ fn grupoDe(a: Aba) u8 {
     return switch (a) {
         .webhooks => 1,
         .integracoes => 1,
+        .seguranca => 2,
         .automod => 2,
         .auditoria => 2,
         .banimentos => 2,
@@ -253,6 +258,7 @@ fn abriuAba(ctx: *d.Ctx) void {
         .webhooks => webhooks_ui.carregarWebhooks(ctx),
         .integracoes => webhooks_ui.carregarIntegracoes(ctx),
         .visao => geral_ui.carregar(ctx),
+        .seguranca => geral_ui.carregar(ctx),
         else => {},
     }
 }
@@ -612,6 +618,7 @@ fn rotulo(a: Aba) struct { pt: []const u8, en: []const u8 } {
         .emojis => .{ .pt = "Emojis", .en = "Emoji" },
         .figurinhas => .{ .pt = "Figurinhas", .en = "Stickers" },
         .webhooks => .{ .pt = "Webhooks", .en = "Webhooks" },
+        .seguranca => .{ .pt = "Segurança", .en = "Safety Setup" },
         .integracoes => .{ .pt = "Integrações", .en = "Integrations" },
         .automod => .{ .pt = "AutoMod", .en = "AutoMod" },
         .convites => .{ .pt = "Convites", .en = "Invites" },
@@ -709,6 +716,7 @@ pub fn draw(ctx: *d.Ctx) void {
         .cargos => cargos.pagina(ctx, dl, area),
         .canal_permissoes => cargos.paginaCanal(ctx, dl, area),
         .visao => geral_ui.pagina(ctx, dl, content, area, visaoGeral),
+        .seguranca => geral_ui.pagina(ctx, dl, content, area, geral_ui.seguranca),
         .canal_visao => canalPagina(ctx, dl, content, area),
         .convites => rolante(ctx, dl, content, area, listas.convites),
         .auditoria => rolante(ctx, dl, content, area, listas.auditoria),
