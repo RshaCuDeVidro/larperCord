@@ -22,6 +22,7 @@ pub const ServidorDialogo = enum(u8) {
     apagar_cargo,
     criar_servidor,
     mover_canal,
+    explorar_canais,
 };
 
 /// O que o menu rápido de dispositivos mostra (ui/device_menu.zig).

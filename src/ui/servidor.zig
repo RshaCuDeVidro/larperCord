@@ -239,11 +239,16 @@ pub const id_editar_canal: u8 = 173;
 pub const id_apagar_canal: u8 = 174;
 /// 235…247 (popup.choose manda para `escolheuMais`, antes dos plugins, que são 200 + i).
 pub const id_mover_categoria: u8 = 235;
+pub const id_explorar_canais: u8 = 236;
 
-/// Menu do servidor: as configurações e criar canal ou categoria.
+/// Menu do servidor: as configurações, criar canal ou categoria e "Explorar canais".
 pub fn guildItems(ctx: *d.Ctx, gid: Id, out: []popup.Item) usize {
     var n: usize = 0;
-    if (out.len < 3) return 0;
+    if (out.len < 4) return 0;
+    if (@import("explorar_canais.zig").disponivel(ctx, gid)) {
+        out[n] = .{ .label = "Explorar canais…", .en = "Browse Channels…", .id = id_explorar_canais };
+        n += 1;
+    }
     if (temAlgo(ctx.store, gid)) {
         out[n] = .{ .label = "Configurações do servidor…", .en = "Server Settings…", .id = id_config };
         n += 1;
@@ -299,6 +304,7 @@ pub fn escolheu(ctx: *d.Ctx, id: Id, item: u8) void {
 pub fn escolheuMais(ctx: *d.Ctx, id: Id, item: u8) void {
     switch (item) {
         id_mover_categoria => @import("canais_mover.zig").abrirMenu(ctx, id),
+        id_explorar_canais => @import("explorar_canais.zig").abrir(ctx, id),
         else => {},
     }
 }

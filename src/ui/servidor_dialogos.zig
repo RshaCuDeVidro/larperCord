@@ -109,6 +109,7 @@ pub fn draw(ctx: *d.Ctx, kind: Tipo, id: Id) void {
         .apagar_canal, .apagar_cargo => apagar(ctx, kind, id),
         .criar_servidor => criarServidor(ctx),
         .mover_canal => @import("canais_mover.zig").dialogo(ctx, id),
+        .explorar_canais => @import("explorar_canais.zig").dialogo(ctx, id),
     }
 }
 

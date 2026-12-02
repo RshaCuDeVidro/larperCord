@@ -51,6 +51,7 @@ pub fn one(gpa: std.mem.Allocator, v: Value) !?conta.GuildSettings {
         .level = if (lv) |l| (if (l == .inherit) null else l) else null,
         .suppress_everyone = boolOf(j.get(v, "suppress_everyone")),
         .suppress_roles = boolOf(j.get(v, "suppress_roles")),
+        .flags = flagsOf(j.get(v, "flags")),
     };
     // No objeto completo é uma lista; aceita também o mapa da forma parcial.
     const ov = j.get(v, "channel_overrides");
@@ -86,7 +87,13 @@ fn override(e: Value, key: ?Id) ?conta.Override {
         .mute_window = mc.window,
         .level = level(j.get(e, "message_notifications")) orelse .inherit,
         .collapsed = boolOf(j.get(e, "collapsed")),
+        .flags = flagsOf(j.get(e, "flags")),
     };
+}
+
+/// `flags` (sem o campo, ou null: 0, como o Discord faz com o padrão).
+fn flagsOf(v: ?Value) u32 {
+    return @intCast(std.math.clamp(j.int(v) orelse 0, 0, std.math.maxInt(u32)));
 }
 
 /// `user_guild_settings` inteiro (lista ou `{entries}`).
@@ -153,6 +160,18 @@ pub fn refusal(arena: std.mem.Allocator, body: []const u8, prefer: []const u8) ?
     if (j.get(v, "errors")) |e| if (fieldMessage(e, prefer, 0)) |m| return m;
     const top = j.str(j.get(v, "message")) orelse return null;
     return if (top.len > 0) top else null;
+}
+
+test "user_guild_settings: os bits de \"Explorar canais\"" {
+    var a = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer a.deinit();
+    const ar = a.allocator();
+    const gs = (try one(ar, try parse(ar,
+        \\{"guild_id":"7","flags":18432,"channel_overrides":[{"channel_id":"70","flags":4096},{"channel_id":"71","muted":true,"flags":null}]}
+    ))).?;
+    try std.testing.expectEqual(@as(u32, 18432), gs.flags);
+    try std.testing.expectEqual(@as(u32, 4096), gs.override(70).?.flags);
+    try std.testing.expectEqual(@as(u32, 0), gs.override(71).?.flags);
 }
 
 test "user_guild_settings: servidor, DMs, prazos e exceções" {
