@@ -13,6 +13,7 @@
 //!  - Membros, com a poda (ui/servidor_membros.zig).
 //!  - Comunidade, a tela de boas-vindas, as regras e as perguntas (ui/servidor_comunidade.zig).
 //!  - widget, link personalizado e modelo do servidor (ui/servidor_widget.zig).
+//!  - a mesa de som (ui/servidor_sons.zig).
 const std = @import("std");
 const c = @import("c");
 const d = @import("draw.zig");
@@ -41,6 +42,7 @@ const geral_ui = @import("servidor_geral.zig");
 const membros_ui = @import("servidor_membros.zig");
 const comunidade_ui = @import("servidor_comunidade.zig");
 const widget_ui = @import("servidor_widget.zig");
+const sons_ui = @import("servidor_sons.zig");
 const Id = types.Id;
 
 const ca = std.heap.c_allocator;
@@ -61,6 +63,7 @@ pub const Aba = enum {
     cargos,
     emojis,
     figurinhas,
+    sons,
     widget,
     modelo,
     vanity,
@@ -155,6 +158,7 @@ pub fn pode(store: *const Store, a: Aba) bool {
         .boas_vindas => e.tem(bit.manage_guild) and geral_ui.comunidade(),
         .onboarding => e.tem(bit.manage_guild) and e.tem(bit.manage_roles) and geral_ui.comunidade(),
         .widget, .modelo, .vanity => e.tem(bit.manage_guild),
+        .sons => sv.podeCriarExpressao(e),
         else => false,
     };
 }
@@ -165,6 +169,7 @@ const abas_servidor = [_]Aba{
     .cargos,
     .emojis,
     .figurinhas,
+    .sons,
     .widget,
     .modelo,
     .vanity,
@@ -268,6 +273,7 @@ fn limparNovas() void {
     membros_ui.limpar();
     comunidade_ui.limpar();
     widget_ui.limpar();
+    sons_ui.limpar();
 }
 
 fn irPara(ctx: *d.Ctx, a: Aba) void {
@@ -304,6 +310,7 @@ fn abriuAba(ctx: *d.Ctx) void {
             widget_ui.carregarVanity(ctx);
         },
         .modelo => widget_ui.carregarModelos(ctx),
+        .sons => sons_ui.carregar(ctx),
         else => {},
     }
 }
@@ -412,6 +419,7 @@ pub fn delivered(st: *State, store: *Store, e: sv.Event, now_ms: i64) ?Id {
             if (membros_ui.feito(st, f, now_ms)) return null;
             if (comunidade_ui.feito(st, f, now_ms)) return null;
             if (widget_ui.feito(st, f, now_ms)) return null;
+            if (sons_ui.feito(st, f, now_ms)) return null;
         },
         .poda => |x| membros_ui.podaChegou(st, x, now_ms),
         .config => {
@@ -425,6 +433,9 @@ pub fn delivered(st: *State, store: *Store, e: sv.Event, now_ms: i64) ?Id {
         },
         .tela, .triagem, .onboarding => {
             if (!comunidade_ui.deliver(e)) sv.freeEvent(ca, e);
+        },
+        .sons => {
+            if (!sons_ui.deliver(e)) sv.freeEvent(ca, e);
         },
         .canal => |x| if (x.req == canal_info_req) {
             canal_info_req = 0;
@@ -457,6 +468,7 @@ pub fn takePicked(st: *State, now_ms: i64, path: [:0]const u8) bool {
     if (listas.takePicked(st, now_ms, path)) return true;
     if (cargos.takePicked(st, now_ms, path)) return true;
     if (webhooks_ui.takePicked(st, now_ms, path)) return true;
+    if (sons_ui.takePicked(st, now_ms, path)) return true;
     return false;
 }
 
@@ -676,6 +688,7 @@ fn rotulo(a: Aba) struct { pt: []const u8, en: []const u8 } {
         .emojis => .{ .pt = "Emojis", .en = "Emoji" },
         .figurinhas => .{ .pt = "Figurinhas", .en = "Stickers" },
         .webhooks => .{ .pt = "Webhooks", .en = "Webhooks" },
+        .sons => .{ .pt = "Mesa de som", .en = "Soundboard" },
         .widget => .{ .pt = "Widget", .en = "Widget" },
         .modelo => .{ .pt = "Modelo do servidor", .en = "Server Template" },
         .vanity => .{ .pt = "Link personalizado", .en = "Custom Invite Link" },
@@ -789,6 +802,7 @@ pub fn draw(ctx: *d.Ctx) void {
         .widget => rolante(ctx, dl, content, area, widget_ui.paginaWidget),
         .vanity => rolante(ctx, dl, content, area, widget_ui.paginaVanity),
         .modelo => rolante(ctx, dl, content, area, widget_ui.paginaModelo),
+        .sons => rolante(ctx, dl, content, area, sons_ui.pagina),
         .canal_visao => canalPagina(ctx, dl, content, area),
         .convites => rolante(ctx, dl, content, area, listas.convites),
         .auditoria => rolante(ctx, dl, content, area, listas.auditoria),
