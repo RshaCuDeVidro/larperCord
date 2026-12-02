@@ -335,6 +335,7 @@ Before you join
 before: {s}{s}
 below AA
 Beret
+Bigger GIFs (Ctrl + mouse wheel)
 Binary
 Binder holes
 Bitrate
@@ -2548,6 +2549,7 @@ Slowmode: you can send again in {s}.
 Slowmode: {s}
 Slowmode: {s} · you're exempt
 Slurs
+Smaller GIFs (Ctrl + mouse wheel)
 Smile
 Smiling
 Smirk

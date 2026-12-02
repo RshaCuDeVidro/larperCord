@@ -36,6 +36,13 @@ pub fn zoomCols(saved: u8) u8 {
     return std.math.clamp(saved, min_cols, max_cols);
 }
 
+/// Um passo do zoom a partir do guardado: `delta` > 0 é mais colunas (GIFs menores), sempre
+/// dentro da faixa.
+pub fn zoomStep(saved: u8, delta: i8) u8 {
+    const next = std.math.clamp(@as(i16, zoomCols(saved)) + delta, min_cols, max_cols);
+    return @intCast(next);
+}
+
 /// Colunas numa largura `width` com GIFs do mesmo tamanho dos da vista pequena (`cols`
 /// colunas em `small_w`): a vista grande mostra mais, sem aumentar cada um.
 pub fn colsFor(width: f32, small_w: f32, cols: u8, gap: f32) u8 {
@@ -194,6 +201,12 @@ test "mosaico: zoom de 2 a 6 colunas, e a vista grande com mais colunas do mesmo
     try std.testing.expectEqual(2, zoomCols(0));
     try std.testing.expectEqual(4, zoomCols(4));
     try std.testing.expectEqual(6, zoomCols(200));
+    // Os botões e a roda andam de um em um, sem sair da faixa.
+    try std.testing.expectEqual(3, zoomStep(2, 1));
+    try std.testing.expectEqual(2, zoomStep(2, -1));
+    try std.testing.expectEqual(6, zoomStep(6, 1));
+    try std.testing.expectEqual(5, zoomStep(6, -1));
+    try std.testing.expectEqual(6, zoomStep(250, 1));
     // Vista pequena de 400 com 2 colunas (197 cada): numa de 1200 cabem 5 (de 235).
     try std.testing.expectEqual(5, colsFor(1200, 400, 2, 6));
     // Com 4 na pequena (95 cada), 11 na mesma largura.

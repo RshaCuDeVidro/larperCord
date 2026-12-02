@@ -11,6 +11,9 @@
 //! é montado só quando a lista, a largura ou o zoom mudam, e só os GIFs na tela são
 //! desenhados (e baixados): centenas de favoritos custam o mesmo que poucos. Os GIFs animam
 //! com o app em foco (os da tela; com "Reduzir movimento", só o que está sob o mouse).
+//!
+//! O zoom (Ctrl+roda em cima do seletor, ou − e + ao lado da busca) escolhe de 2 a 6
+//! colunas e fica nas configurações (`gif_columns`); o GIF que estava no topo continua lá.
 const std = @import("std");
 const c = @import("c");
 const d = @import("draw.zig");
@@ -32,6 +35,10 @@ const small_w: f32 = 420;
 /// Ids das áreas clicáveis dos GIFs e das estrelas, dentro da região com rolagem.
 const cell_id: usize = 0x6A1F_0000;
 const star_id: usize = 0x6A1F_8000;
+/// Os botões ao lado da busca: menos e mais zoom, e a vista grande.
+const zoom_out_id: usize = 8952;
+const zoom_in_id: usize = 8953;
+const head_btn: f32 = 30;
 /// Espera a pessoa parar de digitar antes de ir ao Discord.
 const type_wait_ms: i64 = 350;
 
@@ -51,6 +58,10 @@ var lay: mosaico.Layout = .{};
 var lay_sig: u64 = 0;
 /// A lista do último quadro (cada GIF: os endereços e o tamanho).
 var items_sig: u64 = 0;
+/// A rolagem do último quadro e o GIF que estava no topo quando o zoom mudou: depois de
+/// montar de novo, a rolagem volta para ele.
+var last_scroll: f32 = 0;
+var anchor: ?usize = null;
 /// Algum GIF da lista vem de fora sem clipe (o aviso das prévias), conferido só quando a
 /// lista ou os clipes mudam.
 var outside: bool = false;
@@ -81,6 +92,42 @@ fn layout(ctx: *d.Ctx, items: []const types.Gif, cols: u8, width: f32) void {
         return;
     };
     lay_sig = sig;
+    if (anchor) |i| if (i < lay.tiles.items.len) {
+        pending_scroll = lay.tiles.items[i].y;
+    };
+    anchor = null;
+}
+
+/// O primeiro GIF que aparece no topo agora (o que o zoom mantém no lugar).
+fn topTile() ?usize {
+    const vis = lay.visible(last_scroll, last_scroll + 1);
+    for (lay.tiles.items[vis.start..vis.end], vis.start..) |t, i| if (t.y + t.h > last_scroll) return i;
+    return null;
+}
+
+/// Mais (`delta` < 0: menos colunas, GIFs maiores) ou menos zoom, de 2 a 6 colunas.
+fn zoom(ctx: *d.Ctx, delta: i8) void {
+    const cur = mosaico.zoomCols(ctx.st.settings.gif_columns);
+    const next = mosaico.zoomStep(cur, delta);
+    if (next == cur) return;
+    ctx.st.settings.gif_columns = next;
+    anchor = topTile();
+}
+
+/// Um botão quadrado ao lado da busca (o ícone é de quem chama). Desligado: apagado e sem
+/// clique (o zoom no fim da faixa).
+fn headButton(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, id: usize, mark: []const u8, tip: []const u8, enabled: bool) bool {
+    const hb = d.hit(ctx, id, r);
+    qa.mark(r, "{s}", .{mark});
+    const bg = if (hb.hovered and enabled) ctx.col(.hover) else ctx.col(.elevated);
+    d.rect(dl, r, bg, @max(ctx.th.radius, 4));
+    d.tip(ctx, r, tip, hb.hovered);
+    return hb.clicked and enabled;
+}
+
+/// O traço do "−" (o "+" é icons.plus).
+fn minus(dl: *c.ImDrawList, cx: f32, cy: f32, col: d.Rgba) void {
+    d.line(dl, cx - 5, cy, cx + 5, cy, col, 2);
 }
 
 /// Sem a permissão das prévias, algum GIF da lista viria do site de fora (o favorito com
@@ -208,11 +255,10 @@ fn favoritesList(ctx: *d.Ctx) store_mod.GifList {
     return .{ .req = l.req, .state = .ready, .items = saved };
 }
 
-/// Colunas do mosaico numa largura `avail`.
+/// Colunas do mosaico numa largura `avail`: as do zoom.
 fn columns(ctx: *d.Ctx, avail: f32) u8 {
-    _ = ctx;
     _ = avail;
-    return mosaico.min_cols;
+    return mosaico.zoomCols(ctx.st.settings.gif_columns);
 }
 
 fn send(ctx: *d.Ctx, g: types.Gif) void {
@@ -254,8 +300,10 @@ pub fn draw(ctx: *d.Ctx, x: f32, y: f32) void {
     d.border(dl, r, ctx.col(.border), radius, 1);
     qa.mark(r, "gif-picker", .{});
 
-    // Busca.
-    const sb: d.Rect = .{ .x = r.x + pad, .y = r.y + pad, .w = r.w - pad * 2, .h = 32 };
+    // Busca, e ao lado dela o zoom (só nos GIFs: as figurinhas têm o tamanho delas).
+    const stickers_tab = tab == 2;
+    const n_btn: f32 = if (stickers_tab) 0 else 2;
+    const sb: d.Rect = .{ .x = r.x + pad, .y = r.y + pad, .w = r.w - pad * 2 - n_btn * (head_btn + 4), .h = 32 };
     qa.mark(sb, "gif-search", .{});
     const fs: f32 = 14;
     d.rect(dl, sb, ctx.col(.elevated), @max(ctx.th.radius, 4));
@@ -265,7 +313,6 @@ pub fn draw(ctx: *d.Ctx, x: f32, y: f32) void {
     c.ImGui_SetCursorScreenPos(d.v(sb.x + 28, sb.y + 5));
     c.ImGui_SetNextItemWidth(sb.w - 34);
     if (popup.appearing) c.ImGui_SetKeyboardFocusHere();
-    const stickers_tab = tab == 2;
     const hint = if (stickers_tab) i18n.trZ("Buscar figurinhas", "Search stickers") else i18n.trZ("Buscar GIFs", "Search GIFs");
     const enter = c.ImGui_InputTextWithHint("##gif-q", hint.ptr, &query, query.len, c.ImGuiInputTextFlags_EnterReturnsTrue);
     c.ImGui_PopStyleColor();
@@ -280,6 +327,23 @@ pub fn draw(ctx: *d.Ctx, x: f32, y: f32) void {
     if (search_due != 0 and (enter or ctx.now_ms >= search_due)) request(ctx, q);
     // O app dorme sem entrada: acorda quando a espera acabar.
     if (search_due != 0) @import("anim.zig").at(search_due);
+
+    if (!stickers_tab) {
+        const cols = mosaico.zoomCols(ctx.st.settings.gif_columns);
+        var bx = sb.right() + 4;
+        const out_r: d.Rect = .{ .x = bx, .y = sb.y, .w = head_btn, .h = sb.h };
+        const can_out = cols < mosaico.max_cols;
+        if (headButton(ctx, dl, out_r, zoom_out_id, "gif-zoom-out", i18n.tr("GIFs menores (Ctrl + roda do mouse)", "Smaller GIFs (Ctrl + mouse wheel)"), can_out)) zoom(ctx, 1);
+        minus(dl, out_r.x + out_r.w / 2, out_r.y + out_r.h / 2, if (can_out) ctx.col(.text) else ctx.col(.faint));
+        bx += head_btn + 4;
+        const in_r: d.Rect = .{ .x = bx, .y = sb.y, .w = head_btn, .h = sb.h };
+        const can_in = cols > mosaico.min_cols;
+        if (headButton(ctx, dl, in_r, zoom_in_id, "gif-zoom-in", i18n.tr("GIFs maiores (Ctrl + roda do mouse)", "Bigger GIFs (Ctrl + mouse wheel)"), can_in)) zoom(ctx, -1);
+        icons.plus(dl, in_r.x + in_r.w / 2, in_r.y + in_r.h / 2, 5, (if (can_in) ctx.col(.text) else ctx.col(.faint)).u());
+        // Ctrl+roda em cima do seletor: para cima aproxima (menos colunas).
+        const wheel = ctx.io.*.MouseWheel;
+        if (ctx.io.*.KeyCtrl and wheel != 0 and ctx.hovering(r)) zoom(ctx, if (wheel > 0) -1 else 1);
+    }
     const searching = q.len > 0 and !stickers_tab;
 
     var ty = sb.bottom() + 8;
@@ -339,10 +403,12 @@ pub fn draw(ctx: *d.Ctx, x: f32, y: f32) void {
         c.ImGui_SetNextWindowScroll(d.v(-1, p));
         pending_scroll = null;
     }
-    const gdl = d.beginRegion(ctx, "##gif-grid", body, 0);
+    // Com o Ctrl apertado a roda é o zoom: a lista não rola.
+    const gdl = d.beginRegion(ctx, "##gif-grid", body, if (ctx.io.*.KeyCtrl) c.ImGuiWindowFlags_NoScrollWithMouse else 0);
     popup.track(gdl);
     c.ImGui_Dummy(d.v(body.w - 14, @max(lay.height, 1)));
     const scroll = c.ImGui_GetScrollY();
+    last_scroll = scroll;
     var chosen: ?types.Gif = null;
     // Só os GIFs na faixa da rolagem: fora da tela nada é desenhado nem baixado.
     if (list.state != .loading and lay.tiles.items.len == list.items.len) {
