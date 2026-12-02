@@ -1745,6 +1745,31 @@ pub const App = struct {
         app.sendBulk(&bulk);
     }
 
+    /// "Marcar tudo como lido": todos os servidores e todas as DMs e grupos, num ack-bulk
+    /// só (a thread de rede divide de 100 em 100). Pedido de mensagem fica de fora: ele
+    /// não conta como não lido.
+    fn markAllRead(app: *App) void {
+        const st = &app.st;
+        const ca = std.heap.c_allocator;
+        var bulk: std.ArrayList([2]types.Id) = .empty;
+        for (app.store.guilds.items) |g| app.markGuildRead(g.id, &bulk);
+        for (app.store.channelsOf(0)) |ch| {
+            const cs = app.store.channel(ch) orelse continue;
+            if (cs.info.request != .none) continue;
+            if (cs.info.last_message != 0 and (cs.info.unread or st.filtros.count(ch) > 0)) bulk.append(ca, .{ ch, cs.info.last_message }) catch {};
+            cs.divider_after = 0;
+            app.store.markRead(ch);
+            st.filtros.clear(&app.store, ch);
+            app_notificacao.lida(ch);
+        }
+        const n = bulk.items.len;
+        app.sendBulk(&bulk);
+        if (n == 0)
+            st.showToast(now(), false, "nada para marcar: tudo já estava lido", "nothing to mark: everything was already read", .{})
+        else
+            st.showToast(now(), false, "tudo marcado como lido", "everything marked as read", .{});
+    }
+
     fn sendBulk(app: *App, bulk: *std.ArrayList([2]types.Id)) void {
         const ca = std.heap.c_allocator;
         if (bulk.items.len == 0) return bulk.deinit(ca);
@@ -2406,6 +2431,7 @@ pub const App = struct {
             },
             .mark_read => |id| app.markReadAction(id),
             .mark_folder_read => |id| app.markFolderRead(id),
+            .mark_all_read => app.markAllRead(),
             .channel_seen => |id| app.readChannel(id, false),
             .deco_dismiss => |dd| app.plugins.dismissDeco(dd.run, dd.id),
             .mark_unread => |id| app.markUnreadAction(id),

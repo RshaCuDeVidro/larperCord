@@ -599,6 +599,8 @@ pub const Action = union(enum) {
     mark_read: Id,
     /// "Marcar pasta como lida": os servidores da pasta `id` (core/pastas.zig).
     mark_folder_read: u64,
+    /// "Marcar tudo como lido": todos os servidores e DMs num ack-bulk só.
+    mark_all_read,
     /// A conversa está no fim e a janela em foco: lida de verdade.
     channel_seen: Id,
     /// O "×" numa nota de plugin embaixo da mensagem.

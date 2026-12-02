@@ -275,6 +275,8 @@ pub fn floats(ctx: *const d.Ctx, ch: Id) bool {
 }
 
 const id_volume: u8 = 38;
+/// "Marcar tudo como lido", no menu do botão das mensagens diretas.
+const id_read_all: u8 = 180;
 /// Salvar a mídia clicada e exportar a conversa (ui/exportar.zig).
 const id_save_as: u8 = 18;
 const id_save_downloads: u8 = 19;
@@ -568,6 +570,7 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
             }
             if (n == 0) return close(ctx);
         },
+        .home => add(&items, &n, .{ .label = "Marcar tudo como lido", .en = "Mark All as Read", .id = id_read_all }),
         .guild => {
             add(&items, &n, .{ .label = "Marcar como lido", .en = "Mark As Read", .id = 60 });
             if (@import("invites.zig").channelFor(ctx, id) != null) add(&items, &n, .{ .label = "Convidar pessoas…", .en = "Invite People…", .id = 69 });
@@ -890,6 +893,7 @@ fn choose(ctx: *d.Ctx, kind: state.MenuKind, id: Id, item: u8, r: d.Rect) void {
         28 => st.popup = .{ .menu = .{ .kind = .voice_move, .id = id, .x = r.x + r.w - 8, .y = r.y + r.h - 70 } },
         29 => if (movable(ctx, id)) |cs| ctx.act(.{ .move_member = .{ .guild = cs.info.guild, .user = id, .channel = null } }),
         40, 60 => ctx.act(.{ .mark_read = id }),
+        id_read_all => ctx.act(.mark_all_read),
         41 => {
             st.tabs.append(st.gpa, id) catch {};
             ctx.act(.{ .focus_tab = st.tabs.items.len - 1 });

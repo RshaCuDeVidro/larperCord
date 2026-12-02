@@ -71,12 +71,7 @@ const commands = [_]Command{
             if (ctx.st.guild != 0) ctx.act(.{ .mark_read = ctx.st.guild });
         }
     }.f },
-    .{ .pt = "Marcar tudo como lido", .en = "Mark everything as read", .run = struct {
-        fn f(ctx: *d.Ctx) void {
-            for (ctx.store.guilds.items) |g| ctx.act(.{ .mark_read = g.id });
-            for (ctx.store.channelsOf(0)) |id| ctx.act(.{ .mark_read = id });
-        }
-    }.f },
+    .{ .pt = "Marcar tudo como lido", .en = "Mark everything as read", .run = simple(.mark_all_read) },
     .{ .pt = "Inspetor (ferramentas de desenvolvedor)", .en = "Inspector (developer tools)", .run = struct {
         fn f(_: *d.Ctx) void {
             @import("../inspect/ui.zig").open();

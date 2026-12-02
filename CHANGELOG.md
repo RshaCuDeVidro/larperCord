@@ -4,6 +4,7 @@
 
 **Messages**
 - "Copy Text" copies only the message's own text, without the text of the card a link brings (#49). A message with no text of its own (only files or cards) no longer shows it; selecting text still copies what was selected.
+- "Mark All as Read" (#52): right-click the Direct Messages button at the top of the server bar, or use the inbox's button or the command palette, and every server, thread, DM and group DM is marked as read in one go. It goes to Discord as bulk acknowledgements of 100 channels each, like the official client, instead of one request per channel; message requests stay as they are. The inbox's "Mark all as read" now clears the mention count of the whole server too.
 
 **Profile and account**
 

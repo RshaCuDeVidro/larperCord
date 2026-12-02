@@ -157,7 +157,6 @@ All
 All caught up!
 All files
 ALL FRIENDS — {d}
-all marked as read ✓
 All Messages
 All your friends are already here.
 Allocated / free not returned
@@ -422,7 +421,9 @@ Copy Link
 Copy link
 Copy Message ID
 Copy Message Link
+Copy Selection
 Copy Server ID
+Copy Text
 Copy the file path
 Copy the text selected in messages
 Copy User ID
@@ -767,6 +768,7 @@ every connection
 Every update is signed; a version without the right signature isn't installed.
 Everyone can send one message every {s} in this channel.
 Everything else (images, avatars) only comes from Discord's servers.
+everything marked as read
 Exit fullscreen (Esc)
 exited by itself (code {d})
 expected "English" "translation"
@@ -1222,6 +1224,7 @@ Mac-style desktop: wallpaper, floating window with traffic lights, translucent s
 Make a selection
 Make the interface bigger or smaller
 Makes everything bigger, not just the text. Applies when you let go of the mouse.
+Mark All as Read
 Mark all as read
 Mark As Read
 Mark as read
@@ -1466,6 +1469,7 @@ Nothing in this frame matches.
 Nothing matches the filter.
 Nothing on this computer
 Nothing pinned in this channel.
+nothing to mark: everything was already read
 Nothing to undo
 Nothing yet: use the app (open a channel, send a message) and the events show up here.
 Notifications

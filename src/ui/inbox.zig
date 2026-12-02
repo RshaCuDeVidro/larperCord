@@ -366,13 +366,9 @@ pub fn draw(ctx: *d.Ctx, tab: u8) void {
     ctx.dl = dl;
 }
 
-/// Tudo o que está na aba "Não lidas" vira lido (a mesma ação do menu
-/// "Marcar como lido"). O contador de menções que o Discord manda é do
-/// servidor inteiro: para ele zerar, o servidor todo vira lido.
+/// "Marcar tudo como lido": todos os servidores e DMs, como o botão das mensagens
+/// diretas, num ack-bulk só (app.zig `markAllRead`). O contador de menções que o
+/// Discord manda é do servidor inteiro, então marcar só o que está na lista não o zerava.
 fn markAll(ctx: *d.Ctx) void {
-    for (model.slice()) |g| {
-        ctx.act(.{ .mark_read = if (g.channel != 0) g.channel else g.guild });
-        if (g.channel != 0 and g.guild != 0) if (ctx.store.guild(g.guild)) |gd| if (gd.mentions > 0) ctx.act(.{ .mark_read = g.guild });
-    }
-    ctx.st.showToast(ctx.now_ms, false, "tudo marcado como lido ✓", "all marked as read ✓", .{});
+    ctx.act(.mark_all_read);
 }

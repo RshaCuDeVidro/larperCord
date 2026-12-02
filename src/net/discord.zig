@@ -4125,21 +4125,15 @@ pub const Gateway = struct {
             },
             .ack_bulk => |list| {
                 for (list) |e| g.acks.cancel(alloc, e[0], nowMs());
-                // O cliente oficial manda de 100 em 100.
-                var i: usize = 0;
-                while (i < list.len) : (i += 100) {
+                // O cliente oficial manda de 100 em 100 (net/read_state_json.zig).
+                for (0..read_json.ackBulkRequests(list.len)) |k| {
                     var b: std.ArrayList(u8) = .empty;
                     defer b.deinit(alloc);
-                    b.appendSlice(alloc, "{\"read_states\":[") catch return;
-                    for (list[i..@min(i + 100, list.len)], 0..) |e, k| {
-                        if (k > 0) b.append(alloc, ',') catch return;
-                        b.print(alloc, "{{\"channel_id\":\"{d}\",\"message_id\":\"{d}\",\"read_state_type\":0}}", .{ e[0], e[1] }) catch return;
-                    }
-                    b.appendSlice(alloc, "]}") catch return;
+                    read_json.ackBulkBody(&b, alloc, list, k) catch return;
                     var resp = g.request("POST", "/read-states/ack-bulk", b.items) orelse return;
                     defer resp.body.deinit(alloc);
-                    if (@import("../core/store.zig").read_debug) std.log.info("leitura: ack-bulk de {d} canais respondeu HTTP {d}", .{ @min(100, list.len - i), resp.status });
-                    if (resp.status >= 300) g.noticeHttp(i18n.tr("não deu para marcar como lido", "couldn't mark as read"), &resp);
+                    if (@import("../core/store.zig").read_debug) std.log.info("leitura: ack-bulk de {d} canais respondeu HTTP {d}", .{ @min(read_json.ack_bulk_chunk, list.len - k * read_json.ack_bulk_chunk), resp.status });
+                    if (resp.status >= 300) return g.noticeHttp(i18n.tr("não deu para marcar como lido", "couldn't mark as read"), &resp);
                     if (g.stopping) return;
                 }
             },
