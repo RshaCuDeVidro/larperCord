@@ -193,7 +193,11 @@ fn deliver(g: u32, cat: ?*det.Catalog, mt: ?det.Meta, failed: bool) void {
         if (cat) |x| free(x);
         return;
     }
-    if (inbox.gen != g) inbox = .{ .gen = g };
+    if (inbox.gen != g) {
+        // O que sobrou de uma vez anterior, que a interface nunca pegou.
+        if (inbox.cat) |old| free(old);
+        inbox = .{ .gen = g };
+    }
     if (cat) |x| {
         if (inbox.cat) |old| free(old);
         inbox.cat = x;

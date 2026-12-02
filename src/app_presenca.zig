@@ -153,6 +153,12 @@ fn gameFrame(app: *App) void {
 /// Discord uma vez por dia no máximo, e some da memória ao desligar.
 fn syncDetect(app: *App) void {
     if (!app.st.settings.detect_games) return detect.stop();
+    // O que a thread trouxe entra antes de decidir se precisa de outra (lista nova:
+    // olha de novo daqui a pouco).
+    if (detect.pump(nowMs()) and !rescan) {
+        rescan = true;
+        kick(settle_ms);
+    }
     wake_type = app.win.wake_type;
     detect.ensure(nowMs(), app.net == .real, wakeDetect);
 }
@@ -223,7 +229,6 @@ fn kick(ms: i64) void {
 pub fn gameWake(app: *App) void {
     if (scan_timer == 0) return;
     // A lista do Discord chegou (do disco ou da rede): olha com ela agora.
-    if (detect.pump(nowMs())) rescan = true;
     syncDetect(app);
     if (scan_due.swap(false, .acq_rel) or rescan) scanNow(app);
     flush(app);
