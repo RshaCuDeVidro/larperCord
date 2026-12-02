@@ -1,6 +1,7 @@
-//! A estrela dos GIFs: em cima do GIF na conversa (com o mouse) e em cada GIF do
-//! seletor. Liga e desliga nos favoritos da conta (net/discord.zig grava, só mexendo
-//! nos favoritos; core/gif_favorites.zig). A lista muda na hora e a resposta confirma.
+//! A estrela dos favoritos: em cima de um GIF, vídeo ou imagem da conversa (com o mouse) e
+//! em cada GIF do seletor. Liga e desliga nos favoritos da conta (net/discord.zig grava,
+//! só mexendo nos favoritos; core/gif_favorites.zig). A lista muda na hora e a resposta
+//! confirma.
 const std = @import("std");
 const c = @import("c");
 const d = @import("draw.zig");
@@ -8,15 +9,25 @@ const i18n = @import("i18n.zig");
 const icons = @import("icons.zig");
 const types = @import("../core/types.zig");
 const media_url = @import("../net/media_url.zig");
+const gf = @import("../core/gif_favorites.zig");
+const images = @import("images.zig");
 
 const size: f32 = 28;
 const inset: f32 = 6;
 
-/// A chave de um GIF da conversa nos favoritos (core/gif_favorites.zig). Vazio = sem estrela.
-pub fn keyOf(content: []const u8, a: *const types.Attachment) []const u8 {
-    // GIF antigo do Tenor (só a página): não há endereço da mídia para guardar.
-    if (std.mem.startsWith(u8, a.url, media_url.tenor_page)) return "";
-    return @import("../core/gif_favorites.zig").attachmentKey(content, a);
+pub const Target = gf.Target;
+
+/// Onde `targetOf` monta os endereços.
+pub const Buf = struct {
+    url: [2048]u8 = undefined,
+    video: [256]u8 = undefined,
+};
+
+/// O que a estrela de uma mídia da conversa guarda; null = sem estrela. O GIF antigo do
+/// Tenor (só a página) ganha estrela quando a página já disse o vídeo dele.
+pub fn targetOf(buf: *Buf, content: []const u8, a: *const types.Attachment) ?Target {
+    const tenor_video = if (std.mem.startsWith(u8, a.url, media_url.tenor_page)) images.tenorVideoOf(&buf.video, a.url[media_url.tenor_page.len..]) else null;
+    return gf.target(&buf.url, content, a, tenor_video);
 }
 
 /// O canto de cima, à direita, do GIF em `r`. GIF pequeno não ganha estrela: ela
@@ -52,16 +63,15 @@ pub fn isOn(ctx: *d.Ctx, key: []const u8) bool {
     return ctx.store.gif_favorites.has(key);
 }
 
-/// Liga (`on` = false) ou desliga. `shown` é o que a tela desenha (o WebP do Tenor,
-/// o GIF anexado); nos favoritos vai o MP4 dele quando existe, como no app oficial.
-pub fn toggle(ctx: *d.Ctx, key: []const u8, shown: []const u8, w: u16, h: u16, on: bool) void {
-    var vb: [600]u8 = undefined;
-    const video = media_url.videoFromGif(&vb, shown);
+/// Liga (`on` = false) ou desliga `t`. `shown` é o que a tela desenhou (o WebP do Tenor, o
+/// GIF anexado, o vídeo): o clipe dos favoritos sai dele (ui/gif_clips.zig). `w`×`h` é o
+/// tamanho original, que vai junto e dá a altura do GIF no seletor.
+pub fn toggle(ctx: *d.Ctx, t: Target, shown: []const u8, w: u16, h: u16, on: bool) void {
     // O clipe que a estrela faz sai no tamanho desta tela (ui/gif_clips.zig).
     @import("gif_clips.zig").scale = ctx.io.*.DisplayFramebufferScale.x;
     const gpa = ctx.st.gpa;
-    const url = gpa.dupe(u8, key) catch return;
-    const src = gpa.dupe(u8, video orelse shown) catch {
+    const url = gpa.dupe(u8, t.url) catch return;
+    const src = gpa.dupe(u8, t.src) catch {
         gpa.free(url);
         return;
     };
@@ -70,5 +80,12 @@ pub fn toggle(ctx: *d.Ctx, key: []const u8, shown: []const u8, w: u16, h: u16, o
         gpa.free(src);
         return;
     };
-    ctx.act(.{ .gif_favorite = .{ .add = !on, .url = url, .src = src, .shown = sh, .width = w, .height = h, .video = video != null } });
+    ctx.act(.{ .gif_favorite = .{ .add = !on, .url = url, .src = src, .shown = sh, .width = w, .height = h, .video = t.format == .video } });
+}
+
+/// Um GIF do seletor (em alta, busca): nos favoritos vai o MP4 dele quando existe, como
+/// no app oficial; `src` é o WebP que o seletor desenha.
+pub fn pickerTarget(buf: []u8, url: []const u8, src: []const u8) Target {
+    if (media_url.videoFromGif(buf, src)) |mp4| return .{ .url = url, .src = mp4, .format = .video };
+    return .{ .url = url, .src = src, .format = if (media_url.isVideo(src)) .video else .image };
 }

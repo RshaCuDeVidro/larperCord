@@ -18,6 +18,9 @@ pub const duration_cap_ms: u32 = 6000;
 pub const size_target: usize = 40 * 1024;
 /// Original desse tamanho ou menor (GIF ou WebP) fica como veio: recodificar não ganha nada.
 pub const keep_original_max: usize = 64 * 1024;
+/// Vídeo anexado maior que isso, com a estrela, vira clipe do quadro parado (não baixa o
+/// vídeo inteiro para os primeiros 6 s).
+pub const video_source_max: u64 = 16 * 1024 * 1024;
 /// Teto da pasta de clipes de uma conta.
 pub const default_cap: u64 = 50 * 1024 * 1024;
 /// Mais que isso na lista guardada é arquivo estragado (ou feito para gastar memória).
@@ -140,14 +143,18 @@ pub fn keepOriginal(data: []const u8) bool {
     return data.len > 0 and data.len <= keep_original_max and (isGif(data) or isWebp(data));
 }
 
-/// GIF do Tenor que só existe em MP4 (media.tenor.co/videos/…, ou o MP4 de um favorito
-/// guardado como vídeo que não deu para trocar pelo WebP): vira clipe pelo FFmpeg, se tiver.
-pub fn tenorVideo(url: []const u8) bool {
+/// Favorito que é vídeo e vira clipe pelo FFmpeg, se tiver: o GIF do Tenor que só existe
+/// em MP4 (media.tenor.co/videos/…, ou o MP4 de um favorito guardado como vídeo que não deu
+/// para trocar pelo WebP) e o vídeo anexado guardado com a estrela (o arquivo no CDN do
+/// Discord). Vídeo de qualquer outro lugar não passa pelos decodificadores do sistema.
+pub fn clipVideo(url: []const u8) bool {
+    const path = url[0 .. std.mem.indexOfAny(u8, url, "?#") orelse url.len];
     const hosts = [_][]const u8{ "https://media.tenor.co/", "https://media.tenor.com/" };
     for (hosts) |h| if (std.mem.startsWith(u8, url, h)) {
-        const path = url[0 .. std.mem.indexOfAny(u8, url, "?#") orelse url.len];
         return std.ascii.endsWithIgnoreCase(path, ".mp4") or std.mem.endsWith(u8, path, "/mp4");
     };
+    if (!std.mem.startsWith(u8, url, "https://cdn.discordapp.com/attachments/")) return false;
+    for ([_][]const u8{ ".mp4", ".webm", ".mov" }) |ext| if (std.ascii.endsWithIgnoreCase(path, ext)) return true;
     return false;
 }
 
@@ -557,12 +564,18 @@ test "original pequeno fica como veio; o resto e o que não abre, não" {
     try std.testing.expect(keepOriginal(big[0..keep_original_max]));
 }
 
-test "mp4 do tenor vira clipe pelo FFmpeg; o resto não" {
-    try std.testing.expect(tenorVideo("https://media.tenor.co/videos/ab12/mp4"));
-    try std.testing.expect(tenorVideo("https://media.tenor.com/XhYqu5fu4LgAAAPo/cat.mp4?x=1"));
-    try std.testing.expect(!tenorVideo("https://media.tenor.com/XhYqu5fu4LgAAAAx/cat.webp"));
-    try std.testing.expect(!tenorVideo("https://evil.com/media.tenor.com/a.mp4"));
-    try std.testing.expect(!tenorVideo("https://cdn.discordapp.com/attachments/1/2/a.mp4"));
+test "mp4 do tenor e vídeo anexado viram clipe pelo FFmpeg; o resto não" {
+    try std.testing.expect(clipVideo("https://media.tenor.co/videos/ab12/mp4"));
+    try std.testing.expect(clipVideo("https://media.tenor.com/XhYqu5fu4LgAAAPo/cat.mp4?x=1"));
+    try std.testing.expect(!clipVideo("https://media.tenor.com/XhYqu5fu4LgAAAAx/cat.webp"));
+    try std.testing.expect(!clipVideo("https://evil.com/media.tenor.com/a.mp4"));
+    // O vídeo anexado (a estrela num vídeo da conversa guarda o arquivo no CDN).
+    try std.testing.expect(clipVideo("https://cdn.discordapp.com/attachments/1/2/a.mp4?ex=1&is=2"));
+    try std.testing.expect(clipVideo("https://cdn.discordapp.com/attachments/1/2/a.WEBM"));
+    try std.testing.expect(!clipVideo("https://cdn.discordapp.com/attachments/1/2/a.gif?x=.mp4"));
+    try std.testing.expect(!clipVideo("https://media.discordapp.net/attachments/1/2/a.mp4"));
+    try std.testing.expect(!clipVideo("https://cdn.discordapp.com.evil.com/attachments/1/2/a.mp4"));
+    try std.testing.expect(!clipVideo("https://example.com/a.mp4"));
 }
 
 test "nome do arquivo: hash do link, e só nomes que o app faz são lidos" {

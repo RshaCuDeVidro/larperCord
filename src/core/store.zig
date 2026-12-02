@@ -238,10 +238,11 @@ pub const GifList = struct {
         return false;
     }
 
-    /// A estrela muda a lista na hora (o novo vai na frente, como o mais novo); a
-    /// resposta do Discord, com o mesmo `req`, substitui depois. Respostas mais
-    /// velhas (de antes do clique) não valem mais.
-    pub fn toggleLocal(list: *GifList, url: []const u8, shown: []const u8, add: bool) void {
+    /// A estrela muda a lista na hora (o novo vai na frente, como o mais novo, com o
+    /// tamanho `w`×`h` que dá a altura dele no seletor); a resposta do Discord, com o
+    /// mesmo `req`, substitui depois. Respostas mais velhas (de antes do clique) não
+    /// valem mais.
+    pub fn toggleLocal(list: *GifList, url: []const u8, shown: []const u8, w: u16, h: u16, add: bool) void {
         list.req +%= 1;
         if (list.state != .ready) return;
         if (add) {
@@ -256,7 +257,7 @@ pub const GifList = struct {
                 ev_alloc.free(items);
                 return;
             };
-            items[0] = .{ .url = u, .src = s };
+            items[0] = .{ .url = u, .src = s, .width = w, .height = h };
             @memcpy(items[1..], list.items);
             if (list.items.len > 0) ev_alloc.free(list.items);
             list.items = items;
@@ -285,21 +286,23 @@ pub const GifList = struct {
 test "a estrela muda a lista de favoritos na hora" {
     var l: GifList = .{ .state = .ready };
     defer freeGifs(l.items);
-    l.toggleLocal("a", "sa", true);
-    l.toggleLocal("b", "sb", true);
-    l.toggleLocal("a", "sa", true);
+    l.toggleLocal("a", "sa", 480, 270, true);
+    l.toggleLocal("b", "sb", 0, 0, true);
+    l.toggleLocal("a", "sa", 1, 1, true);
     try std.testing.expectEqual(2, l.items.len);
     try std.testing.expectEqualStrings("b", l.items[0].url);
     try std.testing.expectEqualStrings("sa", l.items[1].src);
+    try std.testing.expectEqual(480, l.items[1].width);
+    try std.testing.expectEqual(270, l.items[1].height);
     try std.testing.expectEqual(3, l.req);
-    l.toggleLocal("a", "", false);
+    l.toggleLocal("a", "", 0, 0, false);
     try std.testing.expectEqual(1, l.items.len);
     try std.testing.expect(!l.has("a") and l.has("b"));
-    l.toggleLocal("b", "", false);
+    l.toggleLocal("b", "", 0, 0, false);
     try std.testing.expectEqual(0, l.items.len);
     // Lista ainda não carregada: só deixa velhas as respostas pendentes.
     var none: GifList = .{};
-    none.toggleLocal("a", "sa", true);
+    none.toggleLocal("a", "sa", 0, 0, true);
     try std.testing.expectEqual(0, none.items.len);
     try std.testing.expectEqual(1, none.req);
 }

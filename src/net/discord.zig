@@ -2682,9 +2682,9 @@ pub const Gateway = struct {
                 .embed = true,
                 .spoiler = media_flags.urlInSpoiler(j.str(j.get(m, "content")) orelse "", j.str(j.get(e, "url")) orelse ""),
                 .sensitive = media_flags.sensitive(media_flags.flagsValue(j.int(j.get(e, "flags")))),
-                // GIF do Tenor/Giphy: a página é a chave dele nos favoritos (`link` só
-                // vale como vídeo quando `video`).
-                .link = if (std.mem.eql(u8, kind, "gifv")) if (j.str(j.get(e, "url"))) |page| (if (isHttp(page)) try alloc.dupe(u8, page) else "") else "" else "",
+                // O link da mensagem (a página do GIF do Tenor/Giphy, o endereço da imagem) é a
+                // chave dela nos favoritos (`link` só vale como vídeo quando `video`).
+                .link = if (j.str(j.get(e, "url"))) |page| (if (isHttp(page)) try alloc.dupe(u8, page) else "") else "",
             });
         }
     }
@@ -4035,9 +4035,15 @@ pub const Gateway = struct {
         defer alloc.free(favs);
         const items = alloc.alloc(types.Gif, favs.len) catch return g.emit(failed);
         for (favs, items) |f, *it| {
-            // Vídeo do Tenor: o app desenha a versão WebP dele.
+            // Vídeo do Tenor: o app desenha a versão WebP dele. O tamanho dá a altura do GIF
+            // no seletor.
             var wb: [512]u8 = undefined;
-            it.* = .{ .url = dupe(f.url), .src = dupe(media_url.gifFromVideo(&wb, f.src) orelse f.src) };
+            it.* = .{
+                .url = dupe(f.url),
+                .src = dupe(media_url.gifFromVideo(&wb, f.src) orelse f.src),
+                .width = @intCast(@min(f.width, 65535)),
+                .height = @intCast(@min(f.height, 65535)),
+            };
         }
         g.emit(.{ .gifs = .{ .req = req, .favorites = true, .items = items } });
     }

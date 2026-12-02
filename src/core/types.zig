@@ -390,7 +390,8 @@ pub const Attachment = struct {
     /// Configurações → Chat → Mostrar imagens de links desligado.
     embed: bool = false,
     /// Vídeo: `url` é a prévia (um quadro, pelo proxy) e `link` o vídeo,
-    /// que abre no navegador.
+    /// que abre no navegador. Numa imagem de link (embed), `link` é o link da
+    /// mensagem (a página do GIF, o endereço da imagem): a chave dela nos favoritos.
     video: bool = false,
     link: []const u8 = "",
     /// Spoiler (nome SPOILER_ ou a marca do Discord) e conteúdo sensível

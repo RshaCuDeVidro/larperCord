@@ -406,7 +406,7 @@ pub const Gateway = struct {
         const favs = try gif_favorites.parse(alloc, g.frecency.items);
         defer alloc.free(favs);
         const items = try alloc.alloc(types.Gif, favs.len);
-        for (favs, items) |f, *it| it.* = .{ .url = try alloc.dupe(u8, f.url), .src = try alloc.dupe(u8, f.src) };
+        for (favs, items) |f, *it| it.* = .{ .url = try alloc.dupe(u8, f.url), .src = try alloc.dupe(u8, f.src), .width = @intCast(@min(f.width, 65535)), .height = @intCast(@min(f.height, 65535)) };
         g.emit(.{ .gifs = .{ .req = req, .favorites = true, .items = items } });
     }
 

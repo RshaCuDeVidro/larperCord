@@ -118,6 +118,36 @@ pub fn videoFromGif(buf: []u8, url: []const u8) ?[]const u8 {
     return null;
 }
 
+/// Um vídeo (pelo caminho, sem a query): .mp4, .webm, .mov, ou o MP4 do Tenor antigo
+/// (media.tenor.co/videos/…/mp4). As imagens não abrem vídeo: quem desenha um favorito
+/// assim mostra um quadro dele (`videoStill`) ou o clipe.
+pub fn isVideo(url: []const u8) bool {
+    const path = url[0 .. std.mem.indexOfAny(u8, url, "?#") orelse url.len];
+    for ([_][]const u8{ ".mp4", ".webm", ".mov" }) |ext| if (std.ascii.endsWithIgnoreCase(path, ext)) return true;
+    return std.mem.startsWith(u8, path, "https://media.tenor.co/") and std.mem.endsWith(u8, path, "/mp4");
+}
+
+/// Um quadro parado de um vídeo anexado guardado nos favoritos: o mesmo arquivo pelo proxy
+/// de mídia, que devolve a prévia em WebP (`proxiedUrl`). null = não é vídeo do CDN.
+///   cdn.discordapp.com/attachments/… .mp4 -> media.discordapp.net/attachments/… .mp4
+pub fn videoStill(buf: []u8, url: []const u8) ?[]const u8 {
+    const cdn = "https://cdn.discordapp.com/attachments/";
+    if (!std.mem.startsWith(u8, url, cdn) or !isVideo(url)) return null;
+    return std.fmt.bufPrint(buf, "https://media.discordapp.net/attachments/{s}", .{url[cdn.len..]}) catch null;
+}
+
+test "vídeo e o quadro parado de um vídeo anexado" {
+    try std.testing.expect(isVideo("https://cdn.discordapp.com/attachments/1/2/v.MP4?ex=1"));
+    try std.testing.expect(isVideo("https://media.tenor.co/videos/ab12/mp4"));
+    try std.testing.expect(isVideo("https://media.tenor.com/H5y5Fk9VdKcAAAPo/cat.mp4"));
+    try std.testing.expect(!isVideo("https://media.tenor.com/H5y5Fk9VdKcAAAAx/cat.webp"));
+    try std.testing.expect(!isVideo("https://cdn.discordapp.com/attachments/1/2/a.gif?x=.mp4"));
+    var b: [256]u8 = undefined;
+    try std.testing.expectEqualStrings("https://media.discordapp.net/attachments/1/2/v.mp4?ex=1", videoStill(&b, "https://cdn.discordapp.com/attachments/1/2/v.mp4?ex=1").?);
+    try std.testing.expect(videoStill(&b, "https://cdn.discordapp.com/attachments/1/2/p.png") == null);
+    try std.testing.expect(videoStill(&b, "https://media.tenor.com/H5y5Fk9VdKcAAAPo/cat.mp4") == null);
+}
+
 /// O GIF de verdade de um GIF do Tenor/Giphy, a partir de qualquer formato dele (a
 /// miniatura WebP que a conversa mostra, o MP4), para salvar no disco:
 ///   media.tenor.com/<id><5 letras>/nome.<ext> -> media.tenor.com/<id>AAAAC/nome.gif

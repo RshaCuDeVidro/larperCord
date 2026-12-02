@@ -801,7 +801,9 @@ fn makeClip(j: *const Job) Result {
         defer if (curl) |h| c.curl_easy_cleanup(h);
         var bytes: std.ArrayList(u8) = .empty;
         defer bytes.deinit(alloc);
-        var allow_video = clipe.tenorVideo(j.src);
+        var allow_video = clipe.clipVideo(j.src);
+        // Vídeo sem o FFmpeg: nem baixa (a célula mostra um quadro parado dele).
+        if (allow_video and @import("../platform/ffmpeg.zig").get() == null) return .{};
         if (!images.cachedSource(j.src, &bytes)) {
             bytes.clearRetainingCapacity();
             if (!images.downloadSource(&curl, j.src, j.side, &bytes, &stopping, &allow_video)) return .{};

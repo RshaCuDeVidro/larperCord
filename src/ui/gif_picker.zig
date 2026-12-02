@@ -71,7 +71,11 @@ fn drawCell(ctx: *d.Ctx, dl: *c.ImDrawList, g: types.Gif, i: usize, r: d.Rect, f
     d.rect(dl, r, ctx.col(.elevated), 6);
     const scale = ctx.io.*.DisplayFramebufferScale.x;
     const allowed = ctx.st.settings.gif_hosts;
-    const still = if (g.preview.len > 0) g.preview else g.src;
+    // Vídeo guardado nos favoritos (um anexo): as imagens não abrem vídeo, então o parado
+    // é um quadro dele pelo proxy e só o clipe anima.
+    const video = media_url.isVideo(g.src);
+    var sb: [2100]u8 = undefined;
+    const still = if (g.preview.len > 0) g.preview else if (video) (media_url.videoStill(&sb, g.src) orelse g.src) else g.src;
     var drawn = false;
     // Favorito com clipe: toca dele, do disco, sem o mouse em cima e sem baixar nada. Sendo
     // feito: espera (o GIF da rede seria baixado duas vezes).
@@ -90,14 +94,14 @@ fn drawCell(ctx: *d.Ctx, dl: *c.ImDrawList, g: types.Gif, i: usize, r: d.Rect, f
         .making => {},
         .none => {
             // Parado economiza memória: só anima o que está sob o mouse.
-            if (hovered and (allowed or !external(g.src))) switch (ctx.images.get(g.src, r.w * scale, r.h * scale)) {
+            if (hovered and !video and (allowed or !external(g.src))) switch (ctx.images.get(g.src, r.w * scale, r.h * scale)) {
                 .ready => |t| {
                     @import("embeds.zig").imageCover(dl, t, r, 1, 6, 0);
                     drawn = true;
                 },
                 else => {},
             };
-            if (!drawn and (allowed or !external(still))) switch (if (g.preview.len > 0) ctx.images.get(still, r.w * scale, r.h * scale) else ctx.images.getStill(still, r.w * scale, r.h * scale)) {
+            if (!drawn and !media_url.isVideo(still) and (allowed or !external(still))) switch (if (g.preview.len > 0) ctx.images.get(still, r.w * scale, r.h * scale) else ctx.images.getStill(still, r.w * scale, r.h * scale)) {
                 .ready => |t| {
                     @import("embeds.zig").imageCover(dl, t, r, 1, 6, 0);
                     drawn = true;
@@ -117,7 +121,10 @@ fn drawCell(ctx: *d.Ctx, dl: *c.ImDrawList, g: types.Gif, i: usize, r: d.Rect, f
         const on = favorites or gif_fav.isOn(ctx, g.url);
         qa.mark(sr, "gif-star:{d}", .{i});
         gif_fav.draw(ctx, dl, sr, star_hb.?, on);
-        if (star_hb.?.clicked) gif_fav.toggle(ctx, g.url, g.src, g.width, g.height, on);
+        if (star_hb.?.clicked) {
+            var vb: [600]u8 = undefined;
+            gif_fav.toggle(ctx, gif_fav.pickerTarget(&vb, g.url, g.src), g.src, g.width, g.height, on);
+        }
     }
     return hb.clicked;
 }
