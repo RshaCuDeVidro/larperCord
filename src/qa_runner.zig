@@ -3905,6 +3905,10 @@ pub const Runner = struct {
             // A janela do `gg` é tempo de relógio, como os limites das etapas.
             @import("ui/vim.zig").gg_ms = slowed(@import("ui/vim.zig").gg_ms);
             std.debug.print("\nlarperCord — QA automático\n", .{});
+            // O tempo de fala começa desligado: o cartão do resumo, depois de cada call,
+            // ficaria por cima do que os passos seguintes clicam. A parte dele, na tela da
+            // call (qa_call.zig), liga, confere e desliga.
+            app.st.settings.talk_time = false;
         }
         const list = script();
         if (r.index >= list.len) return r.finish();

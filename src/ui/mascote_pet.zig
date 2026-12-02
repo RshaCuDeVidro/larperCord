@@ -283,6 +283,15 @@ pub fn slot(r: d.Rect, now: i64) void {
     slot_ms = now;
 }
 
+/// Outra coisa tomou o lugar da caixa de mensagem em `r` (os botões da tela da call): o
+/// lugar dele ali acaba já, em vez de ele ficar mais 250 ms em cima dos botões (um
+/// clique logo depois de abrir a tela ia nele, não no botão de sair).
+pub fn slotTaken(r: d.Rect) void {
+    const h = home_slot;
+    if (h.w <= 0 or h.right() <= r.x or h.x >= r.right() or h.bottom() <= r.y or h.y >= r.bottom()) return;
+    slot_ms = -100_000;
+}
+
 /// A largura do lugar dele na barra (com a plantinha, um pouco mais).
 pub fn slotWidth(plant_on: bool) f32 {
     return if (plant_on) 46 + plant_w else 46;

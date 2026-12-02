@@ -1,7 +1,8 @@
 //! Tempo de fala (core/tempo_fala.zig, app_tempo_fala.zig): o cartão com o resumo quando
 //! saímos da call ("Call 47 min", e cada um com a barra e o tempo, de quem falou mais
 //! para quem falou menos), e o mesmo, ao vivo, no botão da barra da call
-//! (ui/call_grid.zig). Só na memória; o cartão some no X.
+//! (ui/call_grid.zig). Só na memória; o cartão some no X, numa call nova ou depois de
+//! 2 minutos, e espera embaixo enquanto um menu ou uma janela está aberta.
 //! Configurações → Voz → Tempo de fala.
 const std = @import("std");
 const c = @import("c");
@@ -72,10 +73,33 @@ fn lista(ctx: *d.Ctx, dl: ?*c.ImDrawList, t: *const core.Contagem, now: i64, x: 
 
 // --- O resumo ao sair -------------------------------------------------------------------
 
-/// O cartão com o resumo da call que acabou, no canto de baixo à esquerda, até o X.
+/// Quanto o cartão fica na tela (contando de quando apareceu), se ninguém fechar antes.
+pub const resumo_ms: i64 = 2 * 60_000;
+
+/// Tem outra coisa aberta por cima da tela (um menu, um popup, as Configurações, o
+/// visualizador, uma janela, a chamada chegando): o cartão espera ela fechar, em vez de
+/// ficar por cima dela.
+fn encoberto(ctx: *const d.Ctx) bool {
+    const st = ctx.st;
+    return st.popup != .none or st.settings.open or st.viewer != null or st.palette.open or
+        @import("search.zig").open or @import("interact.zig").anyOpen() or
+        @import("servidor.zig").aberto or @import("permissoes_ver.zig").aberto or @import("zip_ver.zig").isOpen() or
+        @import("chamada.zig").ring_channel != 0;
+}
+
+/// O cartão com o resumo da call que acabou, no canto de baixo à esquerda: some no X,
+/// ao entrar em outra call ou `resumo_ms` depois de aparecer.
 pub fn card(ctx: *d.Ctx) void {
     const st = ctx.st;
-    if (!st.tempo_fala_resumo or st.settings.open) return;
+    if (!st.tempo_fala_resumo or ctx.pip) return;
+    if (st.tempo_fala_resumo_ms != 0 and ctx.now_ms - st.tempo_fala_resumo_ms >= resumo_ms) {
+        st.tempo_fala_resumo = false;
+        return;
+    }
+    if (encoberto(ctx)) return;
+    // O prazo conta de quando ele aparece de fato (na bandeja, ninguém viu ainda).
+    if (st.tempo_fala_resumo_ms == 0) st.tempo_fala_resumo_ms = ctx.now_ms;
+    anim.atClock(st.tempo_fala_resumo_ms + resumo_ms);
     const t = &st.tempo_fala_ultimo;
     const win = ctx.win;
     const fam = ctx.ui;

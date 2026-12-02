@@ -38,6 +38,9 @@ fn key(k: c_int) Op {
 fn shot(name: []const u8) Op {
     return .{ .shot = name };
 }
+fn expectLong(name: []const u8, f: *const fn (*App) bool) Op {
+    return .{ .expect = .{ .name = name, .check = f, .timeout_ms = 4000 } };
+}
 
 const g0: Id = gw.guildId(0);
 const call0: Id = gw.channelId(0, 13);
@@ -97,6 +100,35 @@ fn speakDuda(app: *App) void {
 fn speaking(_: *App) bool {
     return inTile("grid-speaking:{d}", duda) and !inTile("grid-speaking:{d}", ana);
 }
+// --- Tempo de fala (ui/tempo_fala.zig): o QA começa com ele desligado (o cartão do
+// resumo ficaria por cima do que os outros passos clicam); aqui ele liga e desliga.
+fn talkOn(app: *App) void {
+    app.st.settings.talk_time = true;
+}
+fn talkOff(app: *App) void {
+    app.st.settings.talk_time = false;
+    app.st.tempo_fala_resumo = false;
+}
+fn talkButton(_: *App) bool {
+    const bar = qa.find("grid-bar") orelse return false;
+    const t = qa.find("grid-talk") orelse return false;
+    return t.x >= bar.x - 0.5 and t.right() <= bar.right() + 0.5 and qa.overlapping(&.{ "grid-talk", "grid-mixer", "grid-leave", "pip-call" }) == null;
+}
+/// A lista ao vivo: a duda, que falou, com a barra; ninguém mais.
+fn talkPopup(app: *App) bool {
+    return app.st.popup == .tempo_fala and qa.find("talk-popup") != null and find("talk-row:{d}", .{duda}) != null and find("talk-row:{d}", .{ana}) == null;
+}
+fn speakMe(app: *App) void {
+    push(app, .{ .voice_speaking = .{ .user = me, .speaking = true } });
+}
+/// Saiu da call: o cartão com o resumo, e a gente nele.
+fn talkSummary(_: *App) bool {
+    return qa.find("talk-summary") != null and find("talk-row:{d}", .{me}) != null and qa.find("talk-summary-close") != null;
+}
+fn talkSummaryGone(app: *App) bool {
+    return !app.st.tempo_fala_resumo and qa.find("talk-summary") == null;
+}
+
 fn controlsShown(_: *App) bool {
     for ([_][]const u8{ "grid-mic", "grid-deaf", "grid-mixer", "grid-leave", "grid-back" }) |k| if (qa.find(k) == null) return false;
     // A caixa de mensagem dá lugar aos botões.
@@ -355,12 +387,19 @@ pub const ops = [_]Op{
     s("tela da call"),
     run(openGuild0),
     expect("abre o primeiro servidor", inGuild0),
+    run(talkOn),
     click("channel:500014"),
     expect("clicar no canal de voz entra na call e abre a tela dela", viewOpen),
     expect("um quadro para cada um, com o apelido e a foto do servidor, sem sobrepor", tilesShown),
     expect("mudo, surdo, a atividade e o AO VIVO de quem transmite", flagsShown),
     run(speakDuda),
     expect("quem fala ganha o anel verde", speaking),
+    expect("o botão do tempo de fala fica na barra, sem cobrir os outros", talkButton),
+    click("grid-talk"),
+    expectLong("o botão abre quanto cada um falou: a duda, que falou", talkPopup),
+    shot("call-tempo-fala"),
+    key(c.ImGuiKey_Escape),
+    expect("Esc fecha a lista e a tela da call continua", menuClosedStillView),
     expect("os botões da faixa de voz no lugar da caixa, e o de voltar no cabeçalho", controlsShown),
     expect("numa barra, com o tempo da call, sem sobrepor", barShown),
     expect("o fundo do quadro é o do tema, com só um toque da cor da foto", themeFill),
@@ -461,11 +500,20 @@ pub const ops = [_]Op{
     expect("quem saiu some da grade", crowdGone),
     run(switchCall),
     expect("na tela, ir para outro canal de voz troca de call e continua na tela", onGames),
+    // Falamos um pouco nesta, para o resumo dela ter alguém.
+    run(speakMe),
+    .{ .wait = 1300 },
     key(c.ImGuiKey_Escape),
     expect("Esc depois de trocar de call ainda volta para o segundo servidor", backToGuild1Again),
     click("voice-view"),
+    expect("\"ver a call\" abre a tela da outra call", onGames),
     click("grid-leave"),
     expect("sair pelo vermelho da tela sai da call e volta para o segundo servidor, de onde ela abriu", leftCall),
+    expect("ao sair, o cartão com o tempo de fala de cada um", talkSummary),
+    shot("call-resumo-fala"),
+    click("talk-summary-close"),
+    expect("o X fecha o cartão", talkSummaryGone),
+    run(talkOff),
 
     s("tela da call: DM"),
     run(openDm0),

@@ -198,6 +198,8 @@ var idle_choice: u8 = 1;
 var highlight_field: ?usize = null;
 var highlight_from_ms: i64 = 0;
 var highlight_scrolled = false;
+/// A página trocou pelo menu: a próxima começa do topo.
+var page_top = false;
 const highlight_ms: i64 = 2400;
 
 pub fn jumpTo(ctx: *d.Ctx, pg: S.Page, field: ?usize) void {
@@ -719,7 +721,10 @@ pub fn draw(ctx: *d.Ctx, previews: []const Preview) void {
             const hb = d.hit(ctx, 100 + si * 20 + ii, r);
             const label = i18n.tr(it.label, it.label_en);
             qa.mark(r, "settings:{s}", .{label});
-            if (hb.clicked) s.page = it.page;
+            if (hb.clicked and s.page != it.page) {
+                s.page = it.page;
+                page_top = true;
+            }
             const sel = s.page == it.page;
             if (sel) d.rect(dl, r, ctx.col(.selected).mix(ctx.col(.text), 0.04), ctx.th.radius) else if (hb.hovered) d.rect(dl, r, ctx.col(.hover), ctx.th.radius);
             d.text(dl, fam.get(if (sel) .semibold else .medium), 15, r.x + 10, d.centerY(r, 15), if (sel) ctx.col(.text) else ctx.col(.muted), label);
@@ -744,6 +749,12 @@ pub fn draw(ctx: *d.Ctx, previews: []const Preview) void {
     const cw = @min(740, content.w - 120);
     c.ImGui_SetCursorScreenPos(d.v(content.x, content.y));
     _ = c.ImGui_BeginChild("##settings-page", d.v(content.w, content.h), 0, c.ImGuiWindowFlags_NoBackground);
+    // Outra página escolhida no menu começa do topo (a rolagem é de uma janela só, e
+    // a da página de antes abria a nova no meio: Novidades caía no meio de uma versão).
+    if (page_top) {
+        page_top = false;
+        c.ImGui_SetScrollY(0);
+    }
     const cdl = c.ImGui_GetWindowDrawList();
     const o = c.ImGui_GetCursorScreenPos();
     ctx.dl = cdl;

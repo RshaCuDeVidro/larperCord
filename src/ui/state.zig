@@ -335,6 +335,9 @@ pub const State = struct {
     tempo_fala: @import("../core/tempo_fala.zig").Contagem = .{},
     tempo_fala_ultimo: @import("../core/tempo_fala.zig").Contagem = .{},
     tempo_fala_resumo: bool = false,
+    /// Quando o cartão apareceu pela primeira vez (ms; 0 = ainda não): ele sai sozinho
+    /// `ui/tempo_fala.zig` `resumo_ms` depois.
+    tempo_fala_resumo_ms: i64 = 0,
     /// Buffers reaproveitados a cada quadro pela lista de mensagens.
     offsets: std.ArrayList(f32) = .empty,
     groups: std.ArrayList(u8) = .empty,

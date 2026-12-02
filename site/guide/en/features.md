@@ -173,7 +173,7 @@ If a server asks you to accept its rules, the message box says so and opens them
 
 Real voice with end-to-end encryption, in server voice channels and in DM and group calls. Clicking a voice channel opens the **call screen**, one tile per person in the theme's style. The **mixer** has a volume for each person, plus **Remove noise** and **Even out volume** per person, off by default. Voice channels show how long their call has been going. There's also a device picker, push-to-talk and filters, and a **soundboard** that plays your own sounds into the call. See [Voice calls](page:voice).
 
-**Talk time**: while you're in a call, the app counts how long each person talks, you included, from the green speaking ring. When you leave, a card shows "Call 47 min" and everyone sorted with bars; during the call, the bars button on the call bar shows the same, live. It stays in memory and is never sent anywhere (Settings → Voice → Talk time).
+**Talk time**: while you're in a call, the app counts how long each person talks, you included, from the green speaking ring. When you leave, a card shows "Call 47 min" and everyone sorted with bars, until you close it, join another call or two minutes go by; during the call, the bars button on the call bar shows the same, live. It stays in memory and is never sent anywhere (Settings → Voice → Talk time).
 
 ![The call screen](shot:f-call)
 

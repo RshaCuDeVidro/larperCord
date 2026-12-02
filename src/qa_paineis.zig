@@ -1320,6 +1320,17 @@ pub const ops_pages_theme = [_]Op{
 fn tNewest(_: *App, b: []u8) []const u8 {
     return std.fmt.bufPrint(b, "changelog-version:{s}", .{updater.current}) catch "";
 }
+/// A próxima versão, ainda sem número no app (a primeira do CHANGELOG, aberta de começo),
+/// quando ela existe: fechada, a instalada fica logo embaixo do título dela. Uma seção
+/// dessas cresce até sair e empurrava a instalada para longe, fora da tela, onde a
+/// rolagem do roteiro nem sempre chegava a tempo. Vazio: a primeira já é a instalada.
+fn tUpcoming(_: *App, b: []u8) []const u8 {
+    var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+    defer arena.deinit();
+    const versions = changelog.parse(arena.allocator(), @embedFile("changelog_pt")) catch return "";
+    if (versions.len == 0 or std.mem.eql(u8, versions[0].name, updater.current)) return "";
+    return std.fmt.bufPrint(b, "changelog-version:{s}", .{versions[0].name}) catch "";
+}
 fn newestItem() bool {
     var b: [64]u8 = undefined;
     const k = std.fmt.bufPrint(&b, "changelog-item:{s}:0", .{updater.current}) catch return false;
@@ -1383,6 +1394,8 @@ pub const ops_changelog = [_]Op{
     expect("uma versão vem depois da outra", linesOrdered),
     check,
     .{ .shot = "74-novidades" },
+    .{ .click = .{ .dyn = tUpcoming } },
+    .{ .wait = 150 },
     .{ .click = .{ .dyn = tNewest } },
     expect("clicar fecha a versão", newClosed),
     click("changelog-version:0.4.0"),
@@ -1393,6 +1406,8 @@ pub const ops_changelog = [_]Op{
     click("changelog-version:0.4.0"),
     .{ .click = .{ .dyn = tNewest } },
     expect("e volta como estava", newOpen),
+    .{ .click = .{ .dyn = tUpcoming } },
+    .{ .wait = 150 },
     key(c.ImGuiKey_Escape),
     .{ .wait = 350 },
 };
