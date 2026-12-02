@@ -1949,8 +1949,11 @@ pub const Gateway = struct {
             // hora, e o que veio de outro aparelho entra.
             const emoji = j.get(d, "emoji") orelse return;
             var r = emojiOf(emoji);
-            // type 1 = super reação (BURST).
-            if (j.int(j.get(d, "type")) == 1) r.burst = 1;
+            // type 1 = super reação (BURST), com a cor dela.
+            if (j.int(j.get(d, "type")) == 1) {
+                r.burst = 1;
+                r.burst_rgb = envio_json.burstColor(d);
+            }
             g.emit(.{ .reaction = .{
                 .channel = j.id(j.get(d, "channel_id")) orelse return,
                 .id = j.id(j.get(d, "message_id")) orelse return,
@@ -4777,13 +4780,15 @@ pub const Gateway = struct {
             },
             .react => |r| {
                 // Personalizado: a API pede `nome:id`; o nome só tem letras,
-                // números e _, e os dois-pontos vão como estão.
-                var enc: [128]u8 = undefined;
-                const emoji = j.reactionKey(&enc, r.emoji.text(), r.emoji.custom);
-                const path = std.fmt.bufPrint(&path_buf, "/channels/{d}/messages/{d}/reactions/{s}/@me", .{ r.channel, r.id, emoji }) catch return;
-                var resp = g.request(if (r.add) "PUT" else "DELETE", path, null) orelse return;
+                // números e _, e os dois-pontos vão como estão. A super reação
+                // (`burst`) é outro tipo: sem Nitro ou sem super reações sobrando, o
+                // Discord recusa, e o porquê dele aparece no aviso.
+                var big: [320]u8 = undefined;
+                const rq = envio_json.reactRequest(&big, r.channel, r.id, &r.emoji, r.add);
+                if (rq.path.len == 0) return;
+                var resp = g.request(rq.method, rq.path, null) orelse return;
                 defer resp.body.deinit(alloc);
-                if (resp.status >= 300 and resp.status != 404) g.noticeHttp(i18n.tr("não foi possível reagir", "couldn't react"), &resp);
+                if (resp.status >= 300 and resp.status != 404) g.noticeHttp(if (r.emoji.burst > 0) i18n.tr("não deu para dar a super reação", "couldn't add the super reaction") else i18n.tr("não foi possível reagir", "couldn't react"), &resp);
             },
             .typing => |ch| {
                 const path = std.fmt.bufPrint(&path_buf, "/channels/{d}/typing", .{ch}) catch return;
@@ -5339,6 +5344,8 @@ pub const Gateway = struct {
                 r.count = @intCast(std.math.clamp(j.int(j.get(rv, "count")) orelse 1, 0, 65535));
                 r.me = if (j.get(rv, "me")) |me| me == .bool and me.bool else false;
                 r.burst = @min(envio_json.burstCount(rv), r.count);
+                r.me_burst = if (j.get(rv, "me_burst")) |mb| mb == .bool and mb.bool else false;
+                r.burst_rgb = envio_json.burstColor(rv);
                 g.emit(.{ .reaction_set = .{ .channel = ch, .id = mid, .reaction = r } });
             }
             g.emitPoll(m);

@@ -258,7 +258,7 @@ pub fn draw(ctx: *d.Ctx) void {
         .menu => |m| menu(ctx, m.kind, m.id, m.x, m.y),
         .profile => |p| profile.card(ctx, p.user, p.x, p.y, p.guild orelse ctx.st.guild),
         .profile_full => |p| profile.full(ctx, p.user, p.guild orelse ctx.st.guild),
-        .emoji => |e| @import("emoji_picker.zig").draw(ctx, e.target, e.x, e.y),
+        .emoji => |e| @import("emoji_picker.zig").draw(ctx, e.target, e.x, e.y, e.burst),
         .gif => |g| @import("gif_picker.zig").draw(ctx, g.x, g.y),
         .mixer => |m| mixer(ctx, m.x, m.y),
         .mesa_som => |m| @import("mesa_som.zig").draw(ctx, m.x, m.y),
@@ -351,6 +351,9 @@ const id_new_poll: u8 = 184;
 /// Canal de anúncios: "Seguir canal…" (no menu do canal) e "Publicar" (no da mensagem).
 const id_follow: u8 = 185;
 const id_publish: u8 = 186;
+/// No menu da mensagem: "Adicionar super reação", "Ler em voz alta" e "Denunciar
+/// mensagem" (141 a 143, longe dos outros e dos 200+ dos plugins).
+const id_super_react: u8 = 141;
 /// Salvar a mídia clicada e exportar a conversa (ui/exportar.zig).
 const id_save_as: u8 = 18;
 const id_save_downloads: u8 = 19;
@@ -472,6 +475,8 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
             add(&items, &n, .{ .label = "Responder", .en = "Reply", .id = 1, .sep = media });
             if (own) add(&items, &n, .{ .label = "Editar mensagem", .en = "Edit Message", .id = 2 });
             add(&items, &n, .{ .label = "Adicionar reação", .en = "Add Reaction", .id = 3 });
+            // A super reação: o seletor abre com ela ligada (o Discord confere se pode).
+            if (found.m.msg.id != 0) add(&items, &n, .{ .label = "Adicionar super reação", .en = "Add Super Reaction", .id = id_super_react });
             // Quem reagiu: buscado só ao abrir (ui/reactors.zig).
             if (found.m.n_reactions > 0 and found.m.msg.id != 0) add(&items, &n, .{ .label = "Ver reações", .en = "View Reactions", .id = 15 });
             if (found.m.msg.id != 0 and found.m.msg.system == .none) add(&items, &n, .{ .label = "Encaminhar", .en = "Forward", .id = 14 });
@@ -927,6 +932,7 @@ fn choose(ctx: *d.Ctx, kind: state.MenuKind, id: Id, item: u8, r: d.Rect) void {
         1 => ctx.act(.{ .reply = id }),
         2 => ctx.act(.{ .edit_message = id }),
         3 => st.popup = .{ .emoji = .{ .target = id, .x = r.x, .y = r.y } },
+        id_super_react => st.popup = .{ .emoji = .{ .target = id, .x = r.x, .y = r.y, .burst = true } },
         15 => @import("reactors.zig").openReactions(ctx, id, 0, r.x, r.y),
         4 => if (!st.selection.empty()) {
             if (selectionText(ctx)) |s| ctx.act(.{ .copy = s });

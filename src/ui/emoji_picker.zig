@@ -50,6 +50,9 @@ var pending_scroll: ?f32 = null;
 /// Clicou numa aba ou categoria: digitar continua indo para a busca.
 var want_focus = false;
 var hovered: ?Cell = null;
+/// Reagindo: a escolha vai como super reação (o botão "Super" do topo, ou quem abriu
+/// pediu assim: "Adicionar super reação" no menu da mensagem).
+var super_mode = false;
 
 // Emojis Unicode que a fonte sabe desenhar (uma fonte antiga não tem os mais
 // novos; sem isso, apareceriam quadradinhos). Calculado na primeira abertura.
@@ -300,6 +303,8 @@ fn pick(ctx: *d.Ctx, cl: Cell, target: Id, guild: Id) void {
             remember(st, false, 0, u, "", false);
             if (target == 0) {
                 autocomplete.insertAtCursor(st, glyph);
+            } else if (super_mode) {
+                ctx.act(.{ .super_react = .{ .id = target, .emoji = types.Reaction.init(glyph) } });
             } else ctx.act(.{ .react = .{ .id = target, .emoji = types.Reaction.init(glyph) } });
         },
         .custom => |*e| {
@@ -316,6 +321,8 @@ fn pick(ctx: *d.Ctx, cl: Cell, target: Id, guild: Id) void {
                 const repl = std.fmt.bufPrint(&rb, "<{s}:{s}:{d}>", .{ if (e.animated) "a" else "", e.name, e.id }) catch return;
                 autocomplete.addToken(shown_txt, repl);
                 autocomplete.insertAtCursor(st, shown_txt);
+            } else if (super_mode) {
+                ctx.act(.{ .super_react = .{ .id = target, .emoji = types.Reaction.initCustom(e.name, e.id, e.animated) } });
             } else ctx.act(.{ .react = .{ .id = target, .emoji = types.Reaction.initCustom(e.name, e.id, e.animated) } });
         },
     }
@@ -324,10 +331,11 @@ fn pick(ctx: *d.Ctx, cl: Cell, target: Id, guild: Id) void {
 
 // --- Desenho ------------------------------------------------------------------
 
-pub fn draw(ctx: *d.Ctx, target: Id, x: f32, y: f32) void {
+pub fn draw(ctx: *d.Ctx, target: Id, x: f32, y: f32, burst: bool) void {
     const font = ctx.ui.get(.regular);
     filterByFont(font);
     if (popup.appearing) {
+        super_mode = burst and target != 0;
         @memset(&query, 0);
         @memset(&searched, 0);
         n_custom = 0;
@@ -394,9 +402,11 @@ pub fn draw(ctx: *d.Ctx, target: Id, x: f32, y: f32) void {
             }
             tx += tw + 4;
         }
-        const lbl = if (target == 0) i18n.tr("escrever", "write") else i18n.tr("reagir", "react");
-        const lw = d.width(ctx.ui.get(.regular), 12, lbl);
-        d.text(dl, ctx.ui.get(.regular), 12, r.right() - pad - lw, d.centerY(.{ .x = 0, .y = ty, .w = 0, .h = 26 }, 12), ctx.col(.faint), lbl);
+        if (target == 0) {
+            const lbl = i18n.tr("escrever", "write");
+            const lw = d.width(ctx.ui.get(.regular), 12, lbl);
+            d.text(dl, ctx.ui.get(.regular), 12, r.right() - pad - lw, d.centerY(.{ .x = 0, .y = ty, .w = 0, .h = 26 }, 12), ctx.col(.faint), lbl);
+        } else superToggle(ctx, dl, r.right() - pad, ty);
         ty += 30;
     }
 
@@ -525,6 +535,42 @@ pub fn draw(ctx: *d.Ctx, target: Id, x: f32, y: f32) void {
     const fr: d.Rect = .{ .x = r.x, .y = r.bottom() - footer_h, .w = r.w, .h = footer_h };
     d.line(dl, r.x + 1, fr.y, r.right() - 1, fr.y, ctx.col(.border), 1);
     if (hovered) |cl| footer(ctx, dl, cl, fr, guild) else d.text(dl, ctx.ui.get(.regular), 12, fr.x + 14, d.centerY(fr, 12), ctx.col(.faint), i18n.tr("Passe o mouse para ver o nome", "Hover to see the name"));
+}
+
+/// "✦ Super" no topo, reagindo: liga e desliga a super reação (a cor dela quando ligado).
+/// Termina em `right`.
+fn superToggle(ctx: *d.Ctx, dl: *c.ImDrawList, right: f32, y: f32) void {
+    const f = ctx.ui.get(.semibold);
+    const lbl = i18n.tr("Super", "Super");
+    const glyph = "✦";
+    const gw = d.width(ctx.ui.get(.regular), 13, glyph);
+    const tw = gw + 5 + d.width(f, 12, lbl) + 18;
+    const tr: d.Rect = .{ .x = right - tw, .y = y, .w = tw, .h = 26 };
+    const hb = d.hit(ctx, 8120, tr);
+    qa.mark(tr, "emoji-super", .{});
+    if (super_mode) qa.mark(tr, "emoji-super-on", .{});
+    const tint = burstTint(ctx);
+    if (super_mode) {
+        d.rect(dl, tr, tint.alpha(0.22), 13);
+        d.border(dl, tr, tint, 13, 1);
+    } else if (hb.hovered) d.rect(dl, tr, ctx.col(.hover), 13);
+    const ink = if (super_mode) tint.mix(ctx.col(.text), 0.25) else ctx.col(.muted);
+    d.text(dl, ctx.ui.get(.regular), 13, tr.x + 9, d.centerY(tr, 13), ink, glyph);
+    d.text(dl, f, 12, tr.x + 9 + gw + 5, d.centerY(tr, 12), ink, lbl);
+    d.tip(ctx, tr, if (super_mode)
+        i18n.tr("Super reação ligada: o emoji escolhido vai com o efeito (o Discord pede Nitro ou super reações sobrando)", "Super Reaction on: the emoji you pick goes with the effect (Discord asks for Nitro or super reactions left)")
+    else
+        i18n.tr("Reagir com uma super reação", "React with a Super Reaction"), hb.hovered);
+    if (hb.clicked) {
+        super_mode = !super_mode;
+        want_focus = true;
+    }
+}
+
+/// A cor das super reações quando o Discord não mandou a dele: um dourado que funciona
+/// nos temas claros e escuros, puxado para o destaque do tema.
+pub fn burstTint(ctx: *d.Ctx) d.Rgba {
+    return d.Rgba.hex(0xf0b232).mix(ctx.col(.accent), 0.25);
 }
 
 fn lockedFor(ctx: *const d.Ctx, cl: Cell, guild: Id) bool {

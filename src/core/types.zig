@@ -590,6 +590,10 @@ pub const Reaction = struct {
     custom: Id = 0,
     /// Quantas das `count` são super reações. Num evento, > 0 marca uma super reação.
     burst: u16 = 0,
+    /// Demos uma super reação com este emoji (`me_burst` do Discord).
+    me_burst: bool = false,
+    /// A primeira cor de `burst_colors` (0xRRGGBB); 0 = o Discord não mandou.
+    burst_rgb: u32 = 0,
 
     pub fn text(r: *const Reaction) []const u8 {
         return r.emoji[0..r.len];

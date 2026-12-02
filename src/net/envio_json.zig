@@ -257,6 +257,66 @@ pub fn burstCount(rv: Value) u16 {
     return @intCast(std.math.clamp(j.int(j.get(cd, "burst")) orelse 0, 0, 65535));
 }
 
+/// A primeira cor de `burst_colors` ("#f0ca59"), como 0xRRGGBB; 0 = sem cor que preste.
+/// Vem na reação do histórico e no MESSAGE_REACTION_ADD de uma super reação.
+pub fn burstColor(v: Value) u32 {
+    const list = j.array(j.get(v, "burst_colors"));
+    if (list.len == 0) return 0;
+    const s = j.str(list[0]) orelse return 0;
+    const hex = if (s.len > 0 and s[0] == '#') s[1..] else s;
+    if (hex.len != 6) return 0;
+    return std.fmt.parseInt(u32, hex, 16) catch 0;
+}
+
+pub const ReactRequest = struct { method: [:0]const u8, path: []const u8 };
+
+/// Pôr ou tirar a nossa reação. A super (`burst` > 0) é outro tipo de reação para o
+/// Discord: PUT com `type=1` e DELETE com o tipo no caminho, como o cliente oficial.
+pub fn reactRequest(buf: []u8, ch: Id, msg: Id, emoji: *const types.Reaction, add: bool) ReactRequest {
+    var enc: [128]u8 = undefined;
+    const key = j.reactionKey(&enc, emoji.text(), emoji.custom);
+    const burst = emoji.burst > 0;
+    if (add) return .{ .method = "PUT", .path = (if (burst)
+        std.fmt.bufPrint(buf, "/channels/{d}/messages/{d}/reactions/{s}/@me?location=Message&type=1", .{ ch, msg, key })
+    else
+        std.fmt.bufPrint(buf, "/channels/{d}/messages/{d}/reactions/{s}/@me", .{ ch, msg, key })) catch "" };
+    return .{ .method = "DELETE", .path = (if (burst)
+        std.fmt.bufPrint(buf, "/channels/{d}/messages/{d}/reactions/{s}/1/@me", .{ ch, msg, key })
+    else
+        std.fmt.bufPrint(buf, "/channels/{d}/messages/{d}/reactions/{s}/@me", .{ ch, msg, key })) catch "" };
+}
+
+test "super reação: o pedido leva o tipo, e a normal continua igual" {
+    var buf: [256]u8 = undefined;
+    var r = types.Reaction.init("🔥");
+    const put = reactRequest(&buf, 1, 2, &r, true);
+    try std.testing.expectEqualStrings("PUT", put.method);
+    try std.testing.expectEqualStrings("/channels/1/messages/2/reactions/%F0%9F%94%A5/@me", put.path);
+    try std.testing.expectEqualStrings("/channels/1/messages/2/reactions/%F0%9F%94%A5/@me", reactRequest(&buf, 1, 2, &r, false).path);
+    r.burst = 1;
+    try std.testing.expectEqualStrings("/channels/1/messages/2/reactions/%F0%9F%94%A5/@me?location=Message&type=1", reactRequest(&buf, 1, 2, &r, true).path);
+    const del = reactRequest(&buf, 1, 2, &r, false);
+    try std.testing.expectEqualStrings("DELETE", del.method);
+    try std.testing.expectEqualStrings("/channels/1/messages/2/reactions/%F0%9F%94%A5/1/@me", del.path);
+    // Personalizado: nome:id, também na super.
+    var cu = types.Reaction.initCustom("kek", 99, false);
+    cu.burst = 1;
+    try std.testing.expectEqualStrings("/channels/1/messages/2/reactions/kek:99/1/@me", reactRequest(&buf, 1, 2, &cu, false).path);
+}
+
+test "super reação: a cor vem da primeira de burst_colors" {
+    const gpa = std.testing.allocator;
+    const ok = try std.json.parseFromSlice(Value, gpa, "{\"burst_colors\":[\"#f0ca59\",\"#4c704f\"]}", .{});
+    defer ok.deinit();
+    try std.testing.expectEqual(@as(u32, 0xf0ca59), burstColor(ok.value));
+    // Sem o # também vale; sem lista, vazia, torta ou de outro tipo: sem cor (o app usa a dele).
+    for ([_][]const u8{ "{}", "{\"burst_colors\":[]}", "{\"burst_colors\":[\"4c704f\"]}", "{\"burst_colors\":[\"#zzz\"]}", "{\"burst_colors\":[3]}", "{\"burst_colors\":null}", "{\"burst_colors\":[\"#gggggg\"]}" }, [_]u32{ 0, 0, 0x4c704f, 0, 0, 0, 0 }) |src, want| {
+        const p = try std.json.parseFromSlice(Value, gpa, src, .{});
+        defer p.deinit();
+        try std.testing.expectEqual(want, burstColor(p.value));
+    }
+}
+
 fn emojiOf(e: Value) types.Reaction {
     const name = j.str(j.get(e, "name")) orelse return .{};
     if (j.isNull(j.get(e, "id"))) return types.Reaction.init(name);

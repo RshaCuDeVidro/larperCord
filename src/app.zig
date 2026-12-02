@@ -2652,6 +2652,22 @@ pub const App = struct {
                 if (!mine) @import("ui/mascote_pet.zig").onEmoji(r.emoji.text(), now());
                 app.cmd(.{ .react = .{ .channel = f.cs.info.id, .id = r.id, .emoji = r.emoji, .add = !mine } });
             },
+            .super_react => |r_in| {
+                const f = app.store.findAny(r_in.id) orelse return;
+                if (f.m.msg.id == 0) return;
+                var r = r_in.emoji;
+                r.burst = 1;
+                r.burst_rgb = 0;
+                r.count = 0;
+                var mine = false;
+                for (f.m.reactionSlice()) |*x| if (x.same(&r)) {
+                    mine = x.me_burst;
+                };
+                // Só muda quando o gateway confirma (MESSAGE_REACTION_ADD com type 1): o
+                // Discord recusa sem Nitro, e a contagem não fica mentindo.
+                if (!mine) @import("ui/mascote_pet.zig").onEmoji(r.text(), now());
+                app.cmd(.{ .react = .{ .channel = f.cs.info.id, .id = r_in.id, .emoji = r, .add = !mine } });
+            },
             .open_dm => |user| {
                 for (app.store.channelsOf(0)) |id| if (app.store.channel(id)) |cs| if (!cs.info.group and cs.info.recipient == user) {
                     return app.openChannel(id, false);
@@ -3161,6 +3177,8 @@ pub const App = struct {
             .message_update => |x| if (!x.local and x.content != null and x.channel == (st.activeChannel() orelse 0)) @import("ui/mascote_pet.zig").onMessageEdited(),
             // A última mensagem de alguém no perfil acompanha o que chega ao vivo.
             .message_create => |m| ultima_msg.seen(app.store.guildOfChannel(m.channel), m.author, m.channel, m.id),
+            // Super reação ao vivo: o chip dela estoura (ui/super_reacao.zig).
+            .reaction => |r| if (r.add and r.emoji.burst > 0) @import("ui/super_reacao.zig").arrived(r.id, &r.emoji, now()),
             else => {},
         }
         switch (e) {

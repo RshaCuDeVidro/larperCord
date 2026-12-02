@@ -630,6 +630,9 @@ pub const Action = union(enum) {
     /// "Apagar todos os dados", confirmado (ui/settings.zig): apaga e fecha o app.
     wipe_data,
     react: struct { id: Id, emoji: types.Reaction },
+    /// Põe ou tira a nossa super reação com esse emoji (a contagem muda quando o
+    /// gateway confirma: sem Nitro, o Discord recusa e nada muda).
+    super_react: struct { id: Id, emoji: types.Reaction },
     open_dm: Id,
     send_dm: struct { user: Id, text: []const u8 },
     /// A caixa da janela flutuante: manda na conversa que ela segue, seja qual for a

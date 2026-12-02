@@ -190,6 +190,7 @@ Add Role
 Add role
 Add running process
 Add sound…
+Add Super Reaction
 Add to Favorites
 Add to Folder…
 Address
@@ -587,6 +588,7 @@ Cost this frame
 Cotton candy
 could not start: check the command
 couldn't accept the request
+couldn't add the super reaction
 couldn't add to the group
 couldn't block
 couldn't change notifications
@@ -2171,7 +2173,7 @@ Random look
 Rate limit
 Rating
 Raw
-react
+React with a Super Reaction
 Reactions {d}
 Reacts to what you type
 Reacts, edits yours, pins and starts threads when you ask; deleting asks you first unless you turn on Delete without asking below
@@ -2251,6 +2253,7 @@ Remove Role
 Remove role
 Remove rumble (high-pass)
 Remove spoiler
+Remove Super Reaction
 Remove this filter
 Remove Timeout
 Remove timeout (ends {s})
@@ -2628,6 +2631,10 @@ Suggests as you type
 Sun
 Sunglasses
 Sunset
+Super
+Super React
+Super Reaction  ·  right-click: who reacted
+Super Reaction on: the emoji you pick goes with the effect (Discord asks for Nitro or super reactions left)
 Super Reactions {d}
 Suppress @everyone and @here
 Suppress All Role @mentions
@@ -3392,6 +3399,7 @@ Zoom
 {d}{s} new messages · jump to the first
 {s}
 {s}  ·  right-click: who reacted
+{s}  ·  Super Reaction  ·  right-click: who reacted
 {s}  ·  uses: {s}  ·  {s}{s}
 {s}  ·  {s}  ·  {d} KB  ·  slow: skipped {d} messages
 {s} (current)

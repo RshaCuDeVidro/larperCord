@@ -38,6 +38,7 @@ Tudo aqui funciona no modo demonstração, exceto onde precisa da rede de verdad
 - **Emoji personalizado** aparece como imagem, animado inclusive, grande quando a mensagem é só emoji, e nas reações. **Figurinhas** PNG, APNG e GIF viram imagem, e a aba **Figurinhas** do seletor de GIFs envia.
 - **O seletor** tem a lista Unicode inteira, busca em português e inglês, recentes e os emojis dos seus servidores, e avisa quando um emoji precisa de Nitro.
 - **Autocompletar**: na caixa de texto, `@`, `#`, `:ab` e `/` abrem uma lista (o `/` lista os comandos de barra dos bots do servidor e dos seus apps). Use as setas e depois `Tab` ou `Enter`, `Esc` ou um clique. Nomes com espaço viram menção de verdade ao enviar.
+- **Super reações**: **Adicionar super reação** no menu da mensagem, o botão **Super** no topo do seletor ao reagir, ou **Super reação** no pé da lista de quem reagiu. Elas ganham um chip só delas, na cor que o Discord manda, e a que chega enquanto você olha estoura em faíscas (não com "Reduzir movimento"). O Discord só aceita de contas com Nitro ou com super reações sobrando, e o motivo dele aparece quando recusa.
 - **O modo economia** mostra o emoji personalizado como `:nome:` e não baixa nada.
 
 ![O seletor de emoji](shot:f-emoji)

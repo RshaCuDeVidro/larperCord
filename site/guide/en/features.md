@@ -38,6 +38,7 @@ Everything here works in demo mode, except where it needs the real network. For 
 - **Custom emoji** show as images, animated ones too, large when a message is only emoji, and in reactions. PNG, APNG and GIF **stickers** show as images, and the GIF picker's **Stickers** tab sends them.
 - **The picker** has the full Unicode list, search in Portuguese and English, recents and your servers' emoji, and it warns when an emoji needs Nitro.
 - **Autocomplete**: in the text box, `@`, `#`, `:ab` and `/` open a list (`/` lists the slash commands of the server's bots and of your apps). Use the arrows, then `Tab` or `Enter`, `Esc` or a click. Names with spaces become real mentions when you send.
+- **Super Reactions**: **Add Super Reaction** in a message's menu, the **Super** button at the top of the picker when reacting, or **Super React** at the bottom of the who-reacted list. They get a chip of their own in Discord's color for them, and one that arrives while you're looking bursts into sparks (not with Reduce motion). Discord only takes them from Nitro accounts or with super reactions left, and its reason shows when it refuses.
 - **Data saver** shows custom emoji as `:name:` and downloads nothing.
 
 ![The emoji picker](shot:f-emoji)

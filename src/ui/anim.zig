@@ -252,6 +252,60 @@ pub fn pop(t: f32, amount: f32) f32 {
     return 1 + amount * @sin(std.math.pi * u);
 }
 
+/// Uma partícula de um estouro (a super reação que chega ao vivo, ui/super_reacao.zig) no
+/// momento `t` (0..1): o deslocamento a partir do centro, em unidades do raio do estouro
+/// (com um tico de queda no fim), o tamanho (1 = o normal) e a opacidade. As `n` partículas
+/// saem espalhadas em volta, cada uma num ângulo e num alcance sorteados por `seed`: o
+/// mesmo `seed` dá sempre o mesmo desenho, e nada fica guardado entre os quadros.
+pub const Particle = struct { dx: f32, dy: f32, size: f32, alpha: f32 };
+
+pub fn particle(seed: u64, i: u32, n: u32, t_in: f32) Particle {
+    const t = std.math.clamp(t_in, 0, 1);
+    var prng = std.Random.DefaultPrng.init(seed ^ (@as(u64, i) *% 0x9E3779B97F4A7C15));
+    const r = prng.random();
+    const slot = (@as(f32, @floatFromInt(i % @max(n, 1))) + 0.5) / @as(f32, @floatFromInt(@max(n, 1)));
+    const ang = std.math.tau * slot + (r.float(f32) - 0.5) * 0.7;
+    const reach = 0.65 + r.float(f32) * 0.55;
+    const k = easeOut(t) * reach;
+    return .{
+        .dx = @cos(ang) * k,
+        .dy = @sin(ang) * k + 0.3 * t * t,
+        .size = (1 - t) * (0.55 + r.float(f32) * 0.7),
+        .alpha = 1 - t * t,
+    };
+}
+
+test "estouro: parte do centro, se espalha e some; o mesmo seed repete o desenho" {
+    const n: u32 = 10;
+    var right: u32 = 0;
+    var left: u32 = 0;
+    for (0..n) |k| {
+        const i: u32 = @intCast(k);
+        const p0 = particle(42, i, n, 0);
+        try std.testing.expectEqual(@as(f32, 0), p0.dx);
+        try std.testing.expectEqual(@as(f32, 0), p0.dy);
+        try std.testing.expectEqual(@as(f32, 1), p0.alpha);
+        const mid = particle(42, i, n, 0.5);
+        try std.testing.expect(mid.alpha > 0 and mid.alpha < 1);
+        const end = particle(42, i, n, 1);
+        try std.testing.expectEqual(@as(f32, 0), end.alpha);
+        try std.testing.expectEqual(@as(f32, 0), end.size);
+        // No fim, longe do centro (sem passar muito do raio).
+        const dist = @sqrt(end.dx * end.dx + (end.dy - 0.3) * (end.dy - 0.3));
+        try std.testing.expect(dist >= 0.6 and dist <= 1.25);
+        if (end.dx > 0.2) right += 1;
+        if (end.dx < -0.2) left += 1;
+        // Determinístico: o desenho não depende de nada guardado.
+        try std.testing.expectEqual(mid, particle(42, i, n, 0.5));
+        // Fora de 0..1, preso nas pontas.
+        try std.testing.expectEqual(end, particle(42, i, n, 3));
+    }
+    // Espalhadas em volta, não todas para um lado.
+    try std.testing.expect(right >= 2 and left >= 2);
+    // Outro seed, outro desenho.
+    try std.testing.expect(particle(1, 0, n, 0.5).dx != particle(2, 0, n, 0.5).dx);
+}
+
 /// Uma mudança de um valor (a contagem de uma reação, o número de menções de um servidor).
 pub const Change = struct {
     /// O valor de antes da última mudança.
