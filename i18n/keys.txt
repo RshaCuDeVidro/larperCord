@@ -156,6 +156,7 @@ About
 ABOUT ME
 About me
 Above 96 kbps needs server boosts (level 1: 128, level 2: 256, level 3: 384).
+Accent
 Accent color
 Accept
 Accept Request
@@ -300,6 +301,7 @@ AutoMod timed out {s}
 Avatar
 Avatar and banner
 avatar changed
+Avatar Decoration
 avatar removed
 Avatars
 Average / p95
@@ -492,6 +494,7 @@ Click to see attachment
 Click to see message
 Click to see the other versions
 Click to show the spoiler
+Click: the first color. Right-click: the second.
 Climbs onto the member list, sits on the last message, hangs from the header, peeks out from behind the channel list. When you switch channels, it jumps along.
 Close
 Close (the dot on settings stays)
@@ -583,6 +586,7 @@ Corner mascot
 Corners
 Cost of each component (last frame)
 Cost this frame
+Cotton Candy
 Cotton candy
 could not start: check the command
 couldn't accept the request
@@ -592,7 +596,12 @@ couldn't change notifications
 couldn't change the avatar
 couldn't change the banner
 couldn't change the banner color
+couldn't change the decoration
 couldn't change the name
+couldn't change the name style
+couldn't change the nameplate
+couldn't change the profile colors
+couldn't change the profile effect
 couldn't change the role
 Couldn't connect to Discord.
 couldn't copy the file into larperCord's folder
@@ -651,6 +660,7 @@ Couldn't load the sticker packs.
 couldn't load the stickers
 couldn't load the threads
 Couldn't load the webhooks.
+Couldn't load what your account owns from the Shop.
 couldn't load who reacted
 couldn't load who voted
 Couldn't load.
@@ -802,6 +812,7 @@ Debugging
 decided at step {d}
 Decline
 Decorates messages
+decoration saved
 Default
 Default color
 Delete
@@ -905,6 +916,7 @@ Discord's default
 Dismiss
 Dismiss message
 Display name
+Display Name Style
 Display role members separately from online members
 Dizzy
 DNS lookup
@@ -994,6 +1006,7 @@ Edit Thread…
 Edit Webhook
 Edit your last message (empty box)
 Editing message  ·  Esc to cancel  ·  Enter to save
+Effect
 Elements
 EMAIL
 Embed Links
@@ -1009,6 +1022,7 @@ Encryption (OpenSSL)
 End Focus Mode
 End Poll Now
 Entries on the right-click menu of messages and people
+equipped
 error
 error('file larger than 256 KB')
 Errors
@@ -1163,6 +1177,7 @@ from
 From a message in {s}{s}
 from someone
 From the file
+From the Shop
 Full fit
 Fullscreen
 Fullscreen (F)
@@ -1188,6 +1203,7 @@ Give it a name and an icon. You can always change them later.
 Give the rule a name.
 Glass cards over the wallpaper, with a sheen. On Linux your compositor blurs what's behind.
 Glasses
+Glow
 Glyphs (FreeType)
 Go idle automatically
 Go to a channel, server, DM, theme, action or option…
@@ -1195,6 +1211,7 @@ Go to server
 Go to tab N
 Good connection to the voice server
 GPU and memory
+Gradient
 Grape
 Graphite
 Graticule
@@ -1364,6 +1381,7 @@ invalid path (commands M L H V Q C Z)
 invalid point list (pairs of numbers: "x y x y …")
 Invalid port: a number from 1 to 65535.
 invalid proxy
+invalid style
 invalid text
 invalid token
 invalid voice endpoint
@@ -1470,6 +1488,7 @@ Laughing
 Lava
 Layer
 Layout
+Leaf Crown
 Learns the background noise and sets the threshold by itself.
 Leave
 Leave Call
@@ -1533,6 +1552,7 @@ Loading the image…
 loading the profile…
 loading the questions…
 loading the rules…
+loading what your account owns…
 Loading…
 loading…
 Lock Thread
@@ -1696,6 +1716,9 @@ My Account
 My mascot
 Name
 Name (e.g. work, games)
+name style saved
+Nameplate
+nameplate saved
 Names, nicknames and bios of members who join or update their profile.
 Native Discord client: Zig + SDL3 + Dear ImGui + FreeType.
 Natural
@@ -1835,6 +1858,7 @@ Nobody is banned from this server.
 Noise gate
 Noise suppression
 None
+none
 None of this conversation's messages are on this computer yet.
 None of your servers have emoji.
 None yet.
@@ -2039,6 +2063,7 @@ Permissions
 Permissions not synced with category: {s}
 Permissions synced with category: {s}
 permissions synced with the category
+Petals
 Pick a channel.
 Pick a channel…
 Pick a date and time
@@ -2118,15 +2143,21 @@ Previous image (←)
 Previous tab
 Previous tab  ({s})
 Previous theme
+Primary
 Print magazine: serif masthead, conversation column in the middle and an index on the right.
 Priority Speaker
+Prism
 Privacy
 Private
 Process CPU
 Profanity
 Profanity, sexual content and slurs, from Discord's lists.
 Profile
+profile colors saved
+Profile Effect
+profile effect saved
 profile saved
+Profile Theme
 Program (the executable)
 Pronouns
 Propeller
@@ -2219,6 +2250,7 @@ Remove approval
 Remove Avatar
 Remove Banner
 Remove Color
+Remove Colors
 Remove Folder
 Remove from Favorites
 Remove from Folder
@@ -2233,6 +2265,7 @@ Remove Role
 Remove role
 Remove rumble (high-pass)
 Remove spoiler
+Remove Style
 Remove this filter
 Remove Timeout
 Remove timeout (ends {s})
@@ -2325,11 +2358,13 @@ Save
 Save as file
 Save Changes
 Save Color
+Save Colors
 Save debug log
 Save Message
 Save note
 Save profile
 Save proxy
+Save Style
 Save tabs as a set
 Save tabs as a set…
 Save Tabs as Set…
@@ -2440,12 +2475,16 @@ Server name
 Server names
 Server Onboarding…
 Server Overview
+Server Owner
 Server owner: has every permission
 server profile saved
+Server Profile Theme
 Server rules
 Server Rules…
 Server Settings…
 Server subscriptions
+Server Tag
+Server Tag: {s}
 Server Undeafen
 Server Unmute
 SERVERS
@@ -2517,6 +2556,7 @@ Size
 Size (points)
 Skip back or forward 5 s in the audio under the mouse
 Skip back or forward 5 s in the fullscreen video
+Sky
 Sleep
 Sleepy
 Slowmode
@@ -2534,6 +2574,7 @@ Snow
 So the app uses the FFmpeg it found elsewhere.
 Soft
 Software (slow, no graphics card)
+Solid
 someone
 Someone joined your call
 Someone left your call
@@ -2546,6 +2587,7 @@ Space
 Space helmet
 Spam Content
 Spam {d}
+Sparkles
 Sparkly
 Speak
 speaking
@@ -2847,6 +2889,7 @@ this image has no web address
 This interaction failed
 This invite no longer exists or has expired.
 this is **really** good 😍
+This is how your card looks here
 This is taking longer than usual. Check your connection.
 This is the beginning of your conversation with {s}.
 This is the start of #{s}.
@@ -2897,6 +2940,7 @@ Title
 TLS
 tmux + IRC: monospace, channel tree, CRT effect and ASCII logo.
 To
+To get more, the Shop is in the official app. Decorations and effects need Nitro, except the free ones.
 To include older messages, scroll up in the conversation before exporting. Nothing is requested from Discord to export.
 To report a problem: turn it on, make the problem happen and send the file. Stays on until you turn it off or close the app.
 To talk here, complete the server's rules.
@@ -2972,6 +3016,7 @@ Turn on: {s}
 turned off in Settings → Features
 Turns off hover, scrolling and transition animations.
 TV
+Two colors that paint your profile card, top to bottom.
 Two-color eyes
 Type
 type a word or phrase
@@ -3149,6 +3194,7 @@ wait for the previous file to finish saving
 Wait {d} s to join another one: many joins in a row can count against the account.
 Wait {s} to send
 wait: another image is still being sent
+wait: another profile change is still being sent
 Wait: {s}
 Waited on the rate limit
 Waiting for the response
@@ -3283,6 +3329,7 @@ You're on the latest version.
 You're timed out in this server: {s} left.
 You're viewing older messages
 Your account
+Your account doesn't own any of these.
 your account is quarantined: Discord won't let it start new conversations
 Your account's limit: {d} characters
 Your file

@@ -6,7 +6,7 @@ Abra as configurações com `Ctrl+,`. As mudanças valem na hora e são salvas n
 
 | Página | O que tem |
 |---|---|
-| **Minha conta** | Dados da conta, o nome que aparece, os pronomes e o Sobre mim, e sair |
+| **Minha conta** | Dados da conta, o nome que aparece, os pronomes e o Sobre mim, a foto, o banner e a cor do banner, as cores do tema do perfil, o estilo do nome, a decoração, o efeito e a plaquinha que você tem, com uma prévia ao vivo do seu cartão de perfil, e sair |
 | **Privacidade** | Indicador de digitação, animação do Tenor e do Giphy, modo streamer, registro de mensagens, guardar mensagens no disco, limpar o cache, Rich Presence, o Spotify local, o jogo aberto (a sua lista e a do Discord), o aviso antes de entrar num servidor, o texto dentro das imagens (com o Tesseract instalado) e um botão para a página Rede |
 | **Alertas e filtros** | Palavras de alerta, filtro de palavras, pessoas ignoradas (na conta ou neste computador) e modo foco |
 | **Aparência** | Modo (escuro, claro, seguir o sistema), tema com miniaturas e as opções dele, tamanho do texto, tamanho da interface (75 a 200%), modo compacto, avatares, relógio de 24 horas, status em anel, cor de destaque, cantos, cores personalizadas do tema, restaurar a largura dos painéis, lista de membros, barra de status, os contadores na barra de servidores, os ícones de plataforma, e o tempo da call nos canais de voz com o formato dele |

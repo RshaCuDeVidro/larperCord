@@ -6,7 +6,7 @@ Open settings with `Ctrl+,`. Changes apply right away and are saved in `settings
 
 | Page | What's there |
 |---|---|
-| **My Account** | Account details, your display name, pronouns and About me, and log out |
+| **My Account** | Account details, your display name, pronouns and About me, avatar, banner and banner color, profile theme colors, display name style, the avatar decoration, profile effect and nameplate you own, with a live preview of your profile card, and log out |
 | **Privacy** | Typing indicator, Tenor and Giphy animation, streamer mode, message log, keep messages on disk, clear cache, Rich Presence, the local Spotify, the game you're running (your list and Discord's), the warning before joining a server, text inside images (with Tesseract installed), and a button to the Network page |
 | **Alerts & Filters** | Alert words, word filter, ignored people (on your account or this computer) and focus mode |
 | **Appearance** | Mode (dark, light, follow the system), theme with thumbnails and its options, text size, interface size (75 to 200%), compact mode, avatars, 24-hour clock, status ring, accent color, corners, custom theme colors, member list, status bar, the counters in the server bar, platform icons, resetting panel sizes, and the call timer on voice channels with its format |
