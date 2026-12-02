@@ -29,6 +29,7 @@ const cargos = @import("servidor_cargos.zig");
 const listas = @import("servidor_listas.zig");
 const dialogos = @import("servidor_dialogos.zig");
 const automod_ui = @import("servidor_automod.zig");
+const webhooks_ui = @import("servidor_webhooks.zig");
 const Id = types.Id;
 
 const ca = std.heap.c_allocator;
@@ -49,6 +50,8 @@ pub const Aba = enum {
     cargos,
     emojis,
     figurinhas,
+    webhooks,
+    integracoes,
     convites,
     automod,
     auditoria,
@@ -119,6 +122,8 @@ pub fn pode(store: *const Store, a: Aba) bool {
         .convites => e.tem(bit.manage_guild),
         .cargos => e.tem(bit.manage_roles),
         .emojis, .figurinhas => sv.podeCriarExpressao(e),
+        .webhooks => e.tem(bit.manage_webhooks),
+        .integracoes => e.tem(bit.manage_guild),
         .automod => e.tem(bit.manage_guild),
         .auditoria => e.tem(bit.view_audit_log),
         .banimentos => e.tem(bit.ban_members),
@@ -131,6 +136,8 @@ const abas_servidor = [_]Aba{
     .cargos,
     .emojis,
     .figurinhas,
+    .webhooks,
+    .integracoes,
     .convites,
     .automod,
     .auditoria,
@@ -181,6 +188,7 @@ fn trocar(gid: Id, ch: Id) void {
         listas.limpar();
         cargos.limpar();
         automod_ui.limpar();
+        webhooks_ui.limpar();
     }
     guild = gid;
     canal = ch;
@@ -191,6 +199,7 @@ pub fn fechar() void {
     listas.limpar();
     cargos.limpar();
     automod_ui.limpar();
+    webhooks_ui.limpar();
     dropdown.close();
 }
 
@@ -214,6 +223,8 @@ fn abriuAba(ctx: *d.Ctx) void {
         .emojis => listas.carregarExpressoes(ctx, false),
         .figurinhas => listas.carregarExpressoes(ctx, true),
         .automod => automod_ui.carregar(ctx),
+        .webhooks => webhooks_ui.carregarWebhooks(ctx),
+        .integracoes => webhooks_ui.carregarIntegracoes(ctx),
         else => {},
     }
 }
@@ -311,6 +322,7 @@ pub fn delivered(st: *State, store: *Store, e: sv.Event, now_ms: i64) ?Id {
             if (cargos.feito(st, store, f, now_ms)) return null;
             if (listas.feito(st, f, now_ms)) return null;
             if (automod_ui.feito(st, f, now_ms)) return null;
+            if (webhooks_ui.feito(st, f, now_ms)) return null;
         },
         .canal => |x| if (x.req == canal_info_req) {
             canal_info_req = 0;
@@ -329,6 +341,9 @@ pub fn delivered(st: *State, store: *Store, e: sv.Event, now_ms: i64) ?Id {
         .regras => {
             if (!automod_ui.deliver(e)) sv.freeEvent(ca, e);
         },
+        .webhooks, .integracoes => {
+            if (!webhooks_ui.deliver(e)) sv.freeEvent(ca, e);
+        },
         else => listas.deliver(e),
     }
     return null;
@@ -339,6 +354,7 @@ pub fn takePicked(st: *State, now_ms: i64, path: [:0]const u8) bool {
     if (dialogos.takePicked(st, now_ms, path)) return true;
     if (listas.takePicked(st, now_ms, path)) return true;
     if (cargos.takePicked(st, now_ms, path)) return true;
+    if (webhooks_ui.takePicked(st, now_ms, path)) return true;
     return false;
 }
 
@@ -557,6 +573,8 @@ fn rotulo(a: Aba) struct { pt: []const u8, en: []const u8 } {
         .cargos => .{ .pt = "Cargos", .en = "Roles" },
         .emojis => .{ .pt = "Emojis", .en = "Emoji" },
         .figurinhas => .{ .pt = "Figurinhas", .en = "Stickers" },
+        .webhooks => .{ .pt = "Webhooks", .en = "Webhooks" },
+        .integracoes => .{ .pt = "Integrações", .en = "Integrations" },
         .automod => .{ .pt = "AutoMod", .en = "AutoMod" },
         .convites => .{ .pt = "Convites", .en = "Invites" },
         .auditoria => .{ .pt = "Registro de auditoria", .en = "Audit Log" },
@@ -651,6 +669,8 @@ pub fn draw(ctx: *d.Ctx) void {
         .auditoria => rolante(ctx, dl, content, area, listas.auditoria),
         .emojis => rolante(ctx, dl, content, area, listas.emojis),
         .figurinhas => rolante(ctx, dl, content, area, listas.figurinhas),
+        .webhooks => rolante(ctx, dl, content, area, webhooks_ui.paginaWebhooks),
+        .integracoes => rolante(ctx, dl, content, area, webhooks_ui.paginaIntegracoes),
         .automod => rolante(ctx, dl, content, area, automod_ui.pagina),
         .banimentos, .canal_apagar => {},
     }

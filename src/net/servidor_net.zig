@@ -55,6 +55,8 @@ pub fn dropped(cmd: servidor.Cmd) servidor.Event {
         .auditoria => |x| .{ .auditoria = .{ .req = x.req, .guild = x.guild, .ok = false } },
         .expressoes => |x| .{ .expressoes = .{ .req = x.req, .guild = x.guild, .figurinhas = x.figurinhas, .ok = false } },
         .regras => |x| .{ .regras = .{ .req = x.req, .guild = x.guild, .ok = false } },
+        .webhooks => |x| .{ .webhooks = .{ .req = x.req, .guild = x.guild, .ok = false } },
+        .integracoes => |x| .{ .integracoes = .{ .req = x.req, .guild = x.guild, .ok = false } },
         else => .{ .feito = .{ .req = cmd.reqDe(), .ok = false } },
     };
 }
@@ -132,6 +134,63 @@ pub fn execute(g: anytype, cmd: servidor.Cmd) void {
             const v = std.json.parseFromSliceLeaky(Value, arena.allocator(), resp.body.items, .{}) catch return emit(g, dropped(cmd));
             const list = sj.regras(alloc, v) catch return emit(g, dropped(cmd));
             emit(g, .{ .regras = .{ .req = x.req, .guild = x.guild, .ok = true, .list = list } });
+        },
+        .webhooks => |x| {
+            const path = std.fmt.bufPrint(&pb, "/guilds/{d}/webhooks", .{x.guild}) catch return emit(g, dropped(cmd));
+            var resp = g.request("GET", path, null) orelse return emit(g, dropped(cmd));
+            defer {
+                // A resposta traz os tokens: zerada antes de devolver a memória.
+                std.crypto.secureZero(u8, resp.body.items);
+                resp.body.deinit(alloc);
+            }
+            if (resp.status != 200) return emit(g, dropped(cmd));
+            var arena = std.heap.ArenaAllocator.init(alloc);
+            defer arena.deinit();
+            const v = std.json.parseFromSliceLeaky(Value, arena.allocator(), resp.body.items, .{}) catch return emit(g, dropped(cmd));
+            for (j.array(v)) |wv| if (j.get(wv, "user")) |u| g.upsert(u);
+            const list = sj.webhooks(alloc, v) catch return emit(g, dropped(cmd));
+            emit(g, .{ .webhooks = .{ .req = x.req, .guild = x.guild, .ok = true, .list = list } });
+        },
+        .integracoes => |x| {
+            const path = std.fmt.bufPrint(&pb, "/guilds/{d}/integrations", .{x.guild}) catch return emit(g, dropped(cmd));
+            var resp = g.request("GET", path, null) orelse return emit(g, dropped(cmd));
+            defer resp.body.deinit(alloc);
+            if (resp.status != 200) return emit(g, dropped(cmd));
+            var arena = std.heap.ArenaAllocator.init(alloc);
+            defer arena.deinit();
+            const v = std.json.parseFromSliceLeaky(Value, arena.allocator(), resp.body.items, .{}) catch return emit(g, dropped(cmd));
+            for (j.array(v)) |iv| if (j.get(iv, "user")) |u| g.upsert(u);
+            const list = sj.integracoes(alloc, v) catch return emit(g, dropped(cmd));
+            emit(g, .{ .integracoes = .{ .req = x.req, .guild = x.guild, .ok = true, .list = list } });
+        },
+        .criar_webhook => |x| {
+            const av = x.avatar orelse return comum(g, cmd);
+            const uri = dataUri(av, image_uri.max_bytes) catch |err| return emit(g, .{ .feito = .{ .req = x.req, .ok = false, .code = if (err == error.TooBig) 50045 else 50035 } });
+            defer alloc.free(uri);
+            const body = servidor.corpoWebhook(alloc, x.nome, 0, uri) catch return falhou(g, x.req);
+            defer alloc.free(body);
+            const path = std.fmt.bufPrint(&pb, "/channels/{d}/webhooks", .{x.channel}) catch return falhou(g, x.req);
+            var resp = g.request("POST", path, body) orelse return falhou(g, x.req);
+            defer {
+                std.crypto.secureZero(u8, resp.body.items);
+                resp.body.deinit(alloc);
+            }
+            feito(g, x.req, &resp);
+        },
+        .editar_webhook => |x| {
+            const av = x.avatar orelse return comum(g, cmd);
+            if (av.len == 0) return comum(g, cmd);
+            const uri = dataUri(av, image_uri.max_bytes) catch |err| return emit(g, .{ .feito = .{ .req = x.req, .ok = false, .code = if (err == error.TooBig) 50045 else 50035 } });
+            defer alloc.free(uri);
+            const body = servidor.corpoWebhook(alloc, x.nome, x.canal, uri) catch return falhou(g, x.req);
+            defer alloc.free(body);
+            const path = std.fmt.bufPrint(&pb, "/webhooks/{d}", .{x.webhook}) catch return falhou(g, x.req);
+            var resp = g.request("PATCH", path, body) orelse return falhou(g, x.req);
+            defer {
+                std.crypto.secureZero(u8, resp.body.items);
+                resp.body.deinit(alloc);
+            }
+            feito(g, x.req, &resp);
         },
         .criar_emoji => |x| {
             const uri = dataUri(x.arquivo, servidor.max_emoji_bytes) catch |err| return emit(g, .{ .feito = .{ .req = x.req, .ok = false, .code = if (err == error.TooBig) 50045 else 50035 } });

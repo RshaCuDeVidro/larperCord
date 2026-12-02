@@ -311,5 +311,7 @@ fn demo(app: *App, cmd: servidor.Cmd) !void {
         .expressoes => {},
         // Listas e mudanças que o Store não guarda: só a tela e o gateway falso.
         .regras, .salvar_regra, .ligar_regra, .apagar_regra => {},
+        .webhooks, .criar_webhook, .editar_webhook, .apagar_webhook => {},
+        .integracoes, .tirar_integracao => {},
     }
 }

@@ -825,6 +825,134 @@ pub fn podeCriarExpressao(eu: Eu) bool {
     return eu.tem(bit.create_expressions) or eu.tem(bit.manage_expressions);
 }
 
+// --- Webhooks e integrações ----------------------------------------------------------------------
+
+/// Um webhook do servidor (GET /guilds/{id}/webhooks). Textos com o c_allocator. O `token`
+/// é segredo: só vai para a área de transferência num clique ("Copiar URL do webhook"),
+/// nunca para o registro nem para a tela.
+pub const Webhook = struct {
+    id: Id,
+    /// 1 = de entrada (tem URL), 2 = de canal seguido, 3 = de aplicativo.
+    tipo: u8 = 1,
+    canal: Id = 0,
+    nome: []const u8 = "",
+    avatar: ?[]const u8 = null,
+    /// Quem criou.
+    autor: Id = 0,
+    token: ?[]const u8 = null,
+    /// Canal seguido: de que servidor e canal vêm as mensagens.
+    origem_servidor: []const u8 = "",
+    origem_canal: []const u8 = "",
+
+    pub fn deinit(w: Webhook, gpa: std.mem.Allocator) void {
+        if (w.nome.len > 0) gpa.free(w.nome);
+        if (w.avatar) |x| gpa.free(x);
+        if (w.token) |x| {
+            // Segredo: zerado antes de devolver a memória.
+            std.crypto.secureZero(u8, @constCast(x));
+            gpa.free(x);
+        }
+        if (w.origem_servidor.len > 0) gpa.free(w.origem_servidor);
+        if (w.origem_canal.len > 0) gpa.free(w.origem_canal);
+    }
+};
+
+/// Uma cópia (textos novos com `gpa`).
+pub fn copiaWebhook(gpa: std.mem.Allocator, w: Webhook) !Webhook {
+    var c = w;
+    c.nome = if (w.nome.len > 0) try gpa.dupe(u8, w.nome) else "";
+    c.avatar = if (w.avatar) |x| try gpa.dupe(u8, x) else null;
+    c.token = if (w.token) |x| try gpa.dupe(u8, x) else null;
+    c.origem_servidor = if (w.origem_servidor.len > 0) try gpa.dupe(u8, w.origem_servidor) else "";
+    c.origem_canal = if (w.origem_canal.len > 0) try gpa.dupe(u8, w.origem_canal) else "";
+    return c;
+}
+
+pub fn freeWebhooks(gpa: std.mem.Allocator, list: []Webhook) void {
+    for (list) |w| w.deinit(gpa);
+    if (list.len > 0) gpa.free(list);
+}
+
+pub const max_nome_webhook = 80;
+
+/// Nome de webhook: 1 a 80 caracteres, sem "clyde" nem "discord" (o Discord recusa).
+pub fn nomeWebhookValido(nome_in: []const u8) bool {
+    const nome = std.mem.trim(u8, nome_in, " \t\r\n");
+    const n = caracteres(nome);
+    if (n == 0 or n > max_nome_webhook) return false;
+    for ([_][]const u8{ "clyde", "discord" }) |proibido| {
+        if (nome.len < proibido.len) continue;
+        var i: usize = 0;
+        while (i + proibido.len <= nome.len) : (i += 1) if (std.ascii.eqlIgnoreCase(nome[i .. i + proibido.len], proibido)) return false;
+    }
+    return true;
+}
+
+/// A URL de um webhook (a que se cola num bot ou serviço).
+pub fn urlWebhook(buf: []u8, id: Id, token: []const u8) ![]const u8 {
+    return std.fmt.bufPrint(buf, "https://discord.com/api/webhooks/{d}/{s}", .{ id, token });
+}
+
+/// Corpo do POST /channels/{id}/webhooks e do PATCH /webhooks/{id}: só o que veio.
+/// `avatar`: o `data:` URI, "" para tirar, null para deixar.
+pub fn corpoWebhook(gpa: std.mem.Allocator, nome: ?[]const u8, canal: Id, avatar: ?[]const u8) ![]u8 {
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(gpa);
+    try out.append(gpa, '{');
+    var first = true;
+    if (nome) |v| {
+        try out.appendSlice(gpa, "\"name\":");
+        try conta.writeString(&out, gpa, ateCaracteres(std.mem.trim(u8, v, " \t\r\n"), max_nome_webhook));
+        first = false;
+    }
+    if (canal != 0) {
+        try out.print(gpa, "{s}\"channel_id\":\"{d}\"", .{ if (first) "" else ",", canal });
+        first = false;
+    }
+    if (avatar) |a| {
+        try out.appendSlice(gpa, if (first) "\"avatar\":" else ",\"avatar\":");
+        if (a.len == 0) try out.appendSlice(gpa, "null") else try conta.writeString(&out, gpa, a);
+    }
+    try out.append(gpa, '}');
+    return out.toOwnedSlice(gpa);
+}
+
+/// Uma integração (GET /guilds/{id}/integrations): um bot ou aplicativo, Twitch, YouTube…
+pub const Integracao = struct {
+    id: Id,
+    nome: []const u8 = "",
+    /// "discord" (bot/aplicativo), "twitch", "youtube", "guild_subscription".
+    tipo: []const u8 = "",
+    ligada: bool = true,
+    /// A conta do outro lado (o nome do canal da Twitch, o do bot).
+    conta: []const u8 = "",
+    /// O bot do aplicativo (0 = não tem).
+    bot: Id = 0,
+    /// Quem adicionou.
+    quem: Id = 0,
+    /// O cargo que a integração gerencia (0 = nenhum).
+    cargo: Id = 0,
+
+    pub fn deinit(i: Integracao, gpa: std.mem.Allocator) void {
+        if (i.nome.len > 0) gpa.free(i.nome);
+        if (i.tipo.len > 0) gpa.free(i.tipo);
+        if (i.conta.len > 0) gpa.free(i.conta);
+    }
+};
+
+pub fn copiaIntegracao(gpa: std.mem.Allocator, i: Integracao) !Integracao {
+    var c = i;
+    c.nome = if (i.nome.len > 0) try gpa.dupe(u8, i.nome) else "";
+    c.tipo = if (i.tipo.len > 0) try gpa.dupe(u8, i.tipo) else "";
+    c.conta = if (i.conta.len > 0) try gpa.dupe(u8, i.conta) else "";
+    return c;
+}
+
+pub fn freeIntegracoes(gpa: std.mem.Allocator, list: []Integracao) void {
+    for (list) |i| i.deinit(gpa);
+    if (list.len > 0) gpa.free(list);
+}
+
 // --- Entre a interface e a rede ----------------------------------------------------------------
 
 /// Pedidos (interface -> rede). Textos e caminhos alocados com o c_allocator; a rede
@@ -862,6 +990,15 @@ pub const Cmd = union(enum) {
     salvar_regra: struct { req: u32, guild: Id, regra: automod.Regra },
     ligar_regra: struct { req: u32, guild: Id, rule: Id, on: bool },
     apagar_regra: struct { req: u32, guild: Id, rule: Id },
+    /// Webhooks: a lista, criar (num canal, com nome e foto opcional), editar (nome,
+    /// canal e foto: `avatar` "" tira), apagar. A foto é o caminho; a rede lê.
+    webhooks: struct { req: u32, guild: Id },
+    criar_webhook: struct { req: u32, channel: Id, nome: []const u8, avatar: ?[:0]const u8 = null },
+    editar_webhook: struct { req: u32, webhook: Id, nome: ?[]const u8 = null, canal: Id = 0, avatar: ?[:0]const u8 = null },
+    apagar_webhook: struct { req: u32, webhook: Id },
+    /// Integrações: a lista e tirar (o Discord expulsa o bot junto).
+    integracoes: struct { req: u32, guild: Id },
+    tirar_integracao: struct { req: u32, guild: Id, integration: Id },
 
     pub fn reqDe(c: Cmd) u32 {
         return switch (c) {
@@ -900,6 +1037,14 @@ pub fn freeCmd(gpa: std.mem.Allocator, cmd: Cmd) void {
         .mover_canais => |x| gpa.free(x.lista),
         .sincronizar => |x| if (x.excecoes.len > 0) gpa.free(x.excecoes),
         .salvar_regra => |x| x.regra.deinit(gpa),
+        .criar_webhook => |x| {
+            gpa.free(x.nome);
+            if (x.avatar) |p| gpa.free(p);
+        },
+        .editar_webhook => |x| {
+            if (x.nome) |t| gpa.free(t);
+            if (x.avatar) |p| gpa.free(p);
+        },
         else => {},
     }
 }
@@ -935,6 +1080,8 @@ pub const Event = union(enum) {
     auditoria: struct { req: u32, guild: Id, ok: bool, list: []Registro = &.{}, more: bool = false },
     expressoes: struct { req: u32, guild: Id, figurinhas: bool, ok: bool, list: []Expressao = &.{} },
     regras: struct { req: u32, guild: Id, ok: bool, list: []automod.Regra = &.{} },
+    webhooks: struct { req: u32, guild: Id, ok: bool, list: []Webhook = &.{} },
+    integracoes: struct { req: u32, guild: Id, ok: bool, list: []Integracao = &.{} },
 };
 
 /// Libera as listas de uma resposta que ninguém quis.
@@ -944,6 +1091,8 @@ pub fn freeEvent(gpa: std.mem.Allocator, e: Event) void {
         .auditoria => |x| freeRegistros(gpa, x.list),
         .expressoes => |x| freeExpressoes(gpa, x.list),
         .regras => |x| automod.freeRegras(gpa, x.list),
+        .webhooks => |x| freeWebhooks(gpa, x.list),
+        .integracoes => |x| freeIntegracoes(gpa, x.list),
         else => {},
     }
 }
@@ -994,7 +1143,13 @@ pub fn pedido(gpa: std.mem.Allocator, cmd: Cmd) !?Pedido {
             break :blk .{ .metodo = "PATCH", .caminho = try P(gpa, "/guilds/{d}/auto-moderation/rules/{d}", .{ x.guild, x.rule }), .corpo = try gpa.dupe(u8, automod.corpoLigar(&b, x.on)) };
         },
         .apagar_regra => |x| .{ .metodo = "DELETE", .caminho = try P(gpa, "/guilds/{d}/auto-moderation/rules/{d}", .{ x.guild, x.rule }) },
+        // Com foto, a rede lê o arquivo e monta à parte.
+        .criar_webhook => |x| if (x.avatar != null) null else .{ .metodo = "POST", .caminho = try P(gpa, "/channels/{d}/webhooks", .{x.channel}), .corpo = try corpoWebhook(gpa, x.nome, 0, null) },
+        .editar_webhook => |x| if (x.avatar != null and x.avatar.?.len > 0) null else .{ .metodo = "PATCH", .caminho = try P(gpa, "/webhooks/{d}", .{x.webhook}), .corpo = try corpoWebhook(gpa, x.nome, x.canal, if (x.avatar != null) "" else null) },
+        .apagar_webhook => |x| .{ .metodo = "DELETE", .caminho = try P(gpa, "/webhooks/{d}", .{x.webhook}) },
+        .tirar_integracao => |x| .{ .metodo = "DELETE", .caminho = try P(gpa, "/guilds/{d}/integrations/{d}", .{ x.guild, x.integration }) },
         .regras => null,
+        .webhooks, .integracoes => null,
         .canal => null,
         .convites => null,
         .auditoria => null,
@@ -1287,6 +1442,38 @@ test "servidor: pedidos do AutoMod" {
     defer p4.deinit(a);
     try testing.expectEqualStrings("DELETE", p4.metodo);
     try testing.expect(try pedido(a, .{ .regras = .{ .req = 1, .guild = 5 } }) == null);
+}
+
+test "servidor: webhooks e integrações" {
+    const a = testing.allocator;
+    try testing.expect(nomeWebhookValido("Avisos do build") and !nomeWebhookValido("  ") and !nomeWebhookValido("meu Discord bot") and !nomeWebhookValido("CLYDE"));
+    const n81: [81]u8 = @splat('a');
+    try testing.expect(!nomeWebhookValido(&n81) and nomeWebhookValido(n81[0..80]));
+    var ub: [128]u8 = undefined;
+    try testing.expectEqualStrings("https://discord.com/api/webhooks/3/abc", try urlWebhook(&ub, 3, "abc"));
+    const c1 = try corpoWebhook(a, " Builds ", 0, null);
+    defer a.free(c1);
+    try testing.expectEqualStrings("{\"name\":\"Builds\"}", c1);
+    const c2 = try corpoWebhook(a, null, 4, "");
+    defer a.free(c2);
+    try testing.expectEqualStrings("{\"channel_id\":\"4\",\"avatar\":null}", c2);
+    const c3 = try corpoWebhook(a, "x", 4, "data:image/png;base64,AA==");
+    defer a.free(c3);
+    try testing.expectEqualStrings("{\"name\":\"x\",\"channel_id\":\"4\",\"avatar\":\"data:image/png;base64,AA==\"}", c3);
+    const p1 = (try pedido(a, .{ .criar_webhook = .{ .req = 1, .channel = 4, .nome = "Builds" } })).?;
+    defer p1.deinit(a);
+    try testing.expectEqualStrings("POST /channels/4/webhooks", try std.fmt.bufPrint(&ub, "{s} {s}", .{ p1.metodo, p1.caminho }));
+    // Com foto, a rede lê o arquivo: o pedido comum não sai.
+    try testing.expect(try pedido(a, .{ .criar_webhook = .{ .req = 1, .channel = 4, .nome = "B", .avatar = "a.png" } }) == null);
+    const p2 = (try pedido(a, .{ .editar_webhook = .{ .req = 1, .webhook = 3, .canal = 6 } })).?;
+    defer p2.deinit(a);
+    try testing.expectEqualStrings("/webhooks/3", p2.caminho);
+    try testing.expectEqualStrings("{\"channel_id\":\"6\"}", p2.corpo.?);
+    const p3 = (try pedido(a, .{ .tirar_integracao = .{ .req = 1, .guild = 2, .integration = 5 } })).?;
+    defer p3.deinit(a);
+    try testing.expectEqualStrings("DELETE /guilds/2/integrations/5", try std.fmt.bufPrint(&ub, "{s} {s}", .{ p3.metodo, p3.caminho }));
+    const m = Motivo.de("  Invalid regex  ");
+    try testing.expectEqualStrings("Invalid regex", m.texto());
 }
 
 test "servidor: pedidos de cargo" {

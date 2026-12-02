@@ -310,6 +310,61 @@ pub fn regras(gpa: std.mem.Allocator, v: Value) ![]automod.Regra {
     return out.toOwnedSlice(gpa);
 }
 
+// --- Webhooks e integrações ---------------------------------------------------------------
+
+fn dupeOpt(gpa: std.mem.Allocator, s: ?[]const u8) !?[]const u8 {
+    const txt = s orelse return null;
+    if (txt.len == 0) return null;
+    return try gpa.dupe(u8, txt);
+}
+
+/// GET /guilds/{id}/webhooks. O `token` (segredo) fica só na memória da lista.
+pub fn webhooks(gpa: std.mem.Allocator, v: Value) ![]servidor.Webhook {
+    const src = j.array(v);
+    var out: std.ArrayList(servidor.Webhook) = .empty;
+    errdefer {
+        for (out.items) |w| w.deinit(gpa);
+        out.deinit(gpa);
+    }
+    for (src[0..@min(src.len, 1000)]) |wv| {
+        const id = j.id(j.get(wv, "id")) orelse continue;
+        var w: servidor.Webhook = .{ .id = id, .tipo = @intCast(std.math.clamp(j.int(j.get(wv, "type")) orelse 1, 0, 255)), .canal = j.id(j.get(wv, "channel_id")) orelse 0 };
+        errdefer w.deinit(gpa);
+        w.nome = try gpa.dupe(u8, j.str(j.get(wv, "name")) orelse "");
+        w.avatar = try dupeOpt(gpa, j.str(j.get(wv, "avatar")));
+        w.autor = if (j.get(wv, "user")) |u| j.id(j.get(u, "id")) orelse 0 else 0;
+        w.token = try dupeOpt(gpa, j.str(j.get(wv, "token")));
+        if (j.get(wv, "source_guild")) |sg| w.origem_servidor = try gpa.dupe(u8, j.str(j.get(sg, "name")) orelse "");
+        if (j.get(wv, "source_channel")) |sc| w.origem_canal = try gpa.dupe(u8, j.str(j.get(sc, "name")) orelse "");
+        try out.append(gpa, w);
+    }
+    return out.toOwnedSlice(gpa);
+}
+
+/// GET /guilds/{id}/integrations. A de id não numérico ("twitch-partners") não tem como tirar.
+pub fn integracoes(gpa: std.mem.Allocator, v: Value) ![]servidor.Integracao {
+    const src = j.array(v);
+    var out: std.ArrayList(servidor.Integracao) = .empty;
+    errdefer {
+        for (out.items) |i| i.deinit(gpa);
+        out.deinit(gpa);
+    }
+    for (src[0..@min(src.len, 100)]) |iv| {
+        const id = j.id(j.get(iv, "id")) orelse continue;
+        var i: servidor.Integracao = .{ .id = id, .ligada = if (j.get(iv, "enabled")) |e| (e != .bool or e.bool) else true, .cargo = j.id(j.get(iv, "role_id")) orelse 0 };
+        errdefer i.deinit(gpa);
+        i.nome = try gpa.dupe(u8, j.str(j.get(iv, "name")) orelse "?");
+        i.tipo = try gpa.dupe(u8, j.str(j.get(iv, "type")) orelse "");
+        if (j.get(iv, "account")) |acc| i.conta = try gpa.dupe(u8, j.str(j.get(acc, "name")) orelse "");
+        if (j.get(iv, "application")) |app| if (j.get(app, "bot")) |b| {
+            i.bot = j.id(j.get(b, "id")) orelse 0;
+        };
+        if (j.get(iv, "user")) |u| i.quem = j.id(j.get(u, "id")) orelse 0;
+        try out.append(gpa, i);
+    }
+    return out.toOwnedSlice(gpa);
+}
+
 fn parse(a: std.mem.Allocator, s: []const u8) !Value {
     return std.json.parseFromSliceLeaky(Value, a, s, .{});
 }
@@ -453,3 +508,34 @@ test "servidor json: regras do AutoMod" {
     try t.expect(list[2].anti_raid);
 }
 
+test "servidor json: webhooks e integrações" {
+    var arena = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena.deinit();
+    const v = try parse(arena.allocator(),
+        \\[{"id":"3","type":1,"guild_id":"2","channel_id":"4","name":"Builds","avatar":null,"user":{"id":"7"},"token":"SEGREDO_DE_TESTE"},
+        \\ {"id":"5","type":2,"channel_id":"4","name":"Notícias","source_guild":{"id":"9","name":"Zig"},"source_channel":{"id":"10","name":"anúncios"}}]
+    );
+    const list = try webhooks(t.allocator, v);
+    defer servidor.freeWebhooks(t.allocator, list);
+    try t.expectEqual(@as(usize, 2), list.len);
+    try t.expectEqualStrings("SEGREDO_DE_TESTE", list[0].token.?);
+    try t.expectEqual(@as(Id, 7), list[0].autor);
+    try t.expect(list[0].avatar == null and list[1].token == null);
+    try t.expectEqual(@as(u8, 2), list[1].tipo);
+    try t.expectEqualStrings("Zig", list[1].origem_servidor);
+    try t.expectEqualStrings("anúncios", list[1].origem_canal);
+    const iv = try parse(arena.allocator(),
+        \\[{"id":"20","name":"Bot de música","type":"discord","enabled":true,"account":{"id":"30","name":"Bot de música"},"application":{"id":"30","bot":{"id":"31","username":"musica"}},"user":{"id":"7"},"role_id":"40"},
+        \\ {"id":"twitch-partners","name":"Twitch","type":"twitch"},
+        \\ {"id":"21","name":"canal","type":"youtube","enabled":false,"account":{"id":"x","name":"meu canal"}}]
+    );
+    const il = try integracoes(t.allocator, iv);
+    defer servidor.freeIntegracoes(t.allocator, il);
+    try t.expectEqual(@as(usize, 2), il.len);
+    try t.expectEqual(@as(Id, 31), il[0].bot);
+    try t.expectEqual(@as(Id, 7), il[0].quem);
+    try t.expectEqual(@as(Id, 40), il[0].cargo);
+    try t.expectEqualStrings("discord", il[0].tipo);
+    try t.expect(!il[1].ligada);
+    try t.expectEqualStrings("meu canal", il[1].conta);
+}
