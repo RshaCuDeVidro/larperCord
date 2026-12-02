@@ -38,6 +38,8 @@ const voz = @import("../core/voz.zig");
 const ruido = @import("../core/ruido.zig");
 const nivel = @import("../core/nivel.zig");
 const voz_audio = @import("voz_audio.zig");
+const mesa = @import("../core/mesa_som.zig");
+const mesa_audio = @import("mesa_audio.zig");
 
 const Id = types.Id;
 const alloc = std.heap.c_allocator;
@@ -280,6 +282,12 @@ const Worker = struct {
     trailing_silence: u8 = 0,
     /// O próximo pacote é o primeiro de uma fala (bit de marcação do RTP).
     spurt_start: bool = true,
+    /// A mesa de som (core/mesa_som.zig): os sons tocando por cima do microfone, o
+    /// "Parar tudo" já visto e o stream do "tocar também para mim".
+    board: mesa.Mixer = .{ .gpa = alloc },
+    board_gen: u32 = 0,
+    board_mon: ?*c.SDL_AudioStream = null,
+    board_mask: u64 = 0,
     // Diagnóstico (LARPER_VOICE_DEBUG).
     mic_peak_rms: f64 = 0,
     stats: Stats = .{},
@@ -416,6 +424,10 @@ const Worker = struct {
 
     fn cleanup(w: *Worker) void {
         voz_audio.sh.call_level_db.store(voz.db_silence, .monotonic);
+        w.board.deinit();
+        if (w.board_mon) |st| c.SDL_DestroyAudioStream(st);
+        w.board_mon = null;
+        mesa_audio.call_playing.store(0, .monotonic);
         for (w.sources[0..w.n_sources]) |*s| s.deinit();
         w.n_sources = 0;
         w.cap.release();
@@ -917,6 +929,7 @@ const Worker = struct {
     fn sendFrame(w: *Worker, now: i64) void {
         const sh = &voz_audio.sh;
         const blocked = w.v.micBlocked();
+        w.boardTake(now);
         var pcm: [frame_samples * channels]i16 = undefined;
         const have = !blocked and w.mic.read(&pcm);
         const ptt = sh.ptt.load(.monotonic);
@@ -938,12 +951,16 @@ const Worker = struct {
         // Para o medidor do seu quadro na tela da call (só lido com o mouse em cima).
         w.shown_db = @max(db, w.shown_db - 1.5);
         sh.call_level_db.store(w.shown_db, .monotonic);
-        const talking = w.talk.update(now, .{
+        const mic_talking = w.talk.update(now, .{
             .voice = voice,
             .ptt = ptt,
             .key = key,
             .blocked = blocked or w.mic.stream == null,
         });
+        // A mesa de som por cima do microfone já tratado: tocar um som é transmitir, com a
+        // detecção de voz parada ou a tecla solta (aí só o som sai). Mudo, nada sai.
+        const sounding = w.boardMix(&pcm, mic_talking and have, blocked);
+        const talking = mic_talking or sounding;
         if (debugOn() and now - w.stats_ms >= 3000) {
             dbg("recebido: {d} pacotes de {d} pessoas, fora de ordem {d}, perdidos refeitos {d}, inventados {d}, fila vazia {d}, pausas de quem fala {d}, maior vão {d} ms, descartados {d}, recomeços {d}, sem decifrar {d}; thread: acordou atrasada até {d} ms, ocupada até {d} ms", .{ w.stats.packets, w.n_sources, w.stats.late, w.stats.rebuilt, w.stats.concealed, w.stats.starved, w.stats.paused, w.stats.gap_max_ms, w.stats.skipped, w.stats.cleared, w.stats.undecrypted, w.stats.wake_late_ms, w.stats.busy_ms });
             dbg("extra: com padding {d}, silêncios decodificados {d}, quadros quase no limite {d}, mistura estourou {d} amostras", .{ w.stats.padded, w.stats.silence_frames, w.stats.near_full, mix_over.swap(0, .monotonic) });
@@ -973,13 +990,71 @@ const Worker = struct {
             return;
         }
         // Falando, mas o microfone ainda não entregou este quadro: não é pausa
-        // na fala; vem no próximo tique.
-        if (!have) return;
+        // na fala; vem no próximo tique. (Com som da mesa, o quadro já está pronto.)
+        if (!have and !sounding) return;
         const enc = w.encoder orelse return;
         var packet: [1500]u8 = undefined;
         const len = c.opus_encode(enc, &pcm, frame_samples, &packet, packet.len);
         if (len <= 0) return;
         w.sendOpus(packet[0..@intCast(len)]);
+    }
+
+    /// Os sons decodificados pela thread dos sons (net/voz_audio.zig) e o "Parar tudo".
+    /// Sem nada novo, uma leitura atômica.
+    fn boardTake(w: *Worker, now: i64) void {
+        const gen = mesa_audio.stop_gen.load(.acquire);
+        if (gen != w.board_gen) {
+            w.board_gen = gen;
+            w.board.stopAll();
+            if (w.board_mon) |st| _ = c.SDL_ClearAudioStream(st);
+        }
+        var list: [mesa_audio.max_reqs]mesa_audio.Clip = undefined;
+        const n = mesa_audio.takeCall(&list);
+        for (list[0..n]) |cl| {
+            // Ficou esperando a conexão voltar: um som velho não sai de surpresa.
+            if (now - cl.at_ms > 3000) {
+                alloc.free(cl.pcm);
+                continue;
+            }
+            w.board.start(cl.pcm, cl.gain, cl.slot, cl.overlap);
+            _ = mesa_audio.played_call.fetchAdd(1, .monotonic);
+        }
+    }
+
+    /// Um quadro da mesa de som em `pcm` (ver `mesa.Mixer.mixFrame`), e a cópia para os
+    /// seus fones com "Tocar também para mim". true: há som (o quadro vai para a call).
+    fn boardMix(w: *Worker, pcm: *[frame_samples * channels]i16, mic_on: bool, blocked: bool) bool {
+        if (!w.board.active()) {
+            w.publishBoard();
+            if (w.board_mon) |st| if (c.SDL_GetAudioStreamQueued(st) <= 0) {
+                c.SDL_DestroyAudioStream(st);
+                w.board_mon = null;
+            };
+            return false;
+        }
+        const want_mon = mesa_audio.monitor.load(.monotonic) and w.out.dev != 0 and !w.deaf_applied;
+        var mon: [frame_samples * channels]i16 = undefined;
+        const on = w.board.mixFrame(pcm, mic_on, blocked, if (want_mon) &mon else null);
+        w.publishBoard();
+        if (on and want_mon) {
+            if (w.board_mon == null) {
+                w.board_mon = c.SDL_CreateAudioStream(&spec, &spec);
+                if (w.board_mon) |st| _ = c.SDL_BindAudioStream(w.out.dev, st);
+            }
+            if (w.board_mon) |st| {
+                // Atrasou demais (a saída engasgou): recomeça no presente.
+                if (queuedMs(st) > 200) _ = c.SDL_ClearAudioStream(st);
+                _ = c.SDL_PutAudioStreamData(st, &mon, frame_bytes);
+            }
+        }
+        return on;
+    }
+
+    fn publishBoard(w: *Worker) void {
+        const mask = w.board.playingMask();
+        if (mask == w.board_mask) return;
+        w.board_mask = mask;
+        mesa_audio.call_playing.store(mask, .monotonic);
     }
 
     fn sendOpus(w: *Worker, frame: []const u8) void {
@@ -1157,6 +1232,7 @@ const Worker = struct {
                 if (s.stream == null) s.stream = c.SDL_CreateAudioStream(&spec, &spec);
                 if (s.stream) |st| voz_audio.Output.rebind(dev, st);
             }
+            if (w.board_mon) |st| voz_audio.Output.rebind(dev, st);
             w.out.adopt(dev);
             w.updatePull();
             // Era um dispositivo novo, ainda sem a pausa do ensurdecer.

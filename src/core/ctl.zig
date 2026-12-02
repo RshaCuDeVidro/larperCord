@@ -160,7 +160,34 @@ pub const Args = struct {
     pub fn count(a: *const Args) usize {
         return a.len -| 1;
     }
+
+    /// Os argumentos a partir do `i` juntos de novo por um espaço (um nome com espaços,
+    /// como o de um som da mesa). Nulo: nenhum, ou não cabe em `buf`.
+    pub fn rest(a: *const Args, i: usize, buf: []u8) ?[]const u8 {
+        if (i + 1 >= a.len) return null;
+        var n: usize = 0;
+        for (a.list[i + 1 .. a.len], 0..) |part, k| {
+            const sep: usize = @intFromBool(k > 0);
+            if (n + sep + part.len > buf.len) return null;
+            if (sep == 1) buf[n] = ' ';
+            n += sep;
+            @memcpy(buf[n..][0..part.len], part);
+            n += part.len;
+        }
+        return buf[0..n];
+    }
 };
+
+test "ctl: o resto da linha como um nome só (sound-play Buzina  alta)" {
+    var buf: [32]u8 = undefined;
+    const a = Args.parse("sound-play Buzina  alta").?;
+    try std.testing.expectEqualStrings("Buzina alta", a.rest(0, &buf).?);
+    try std.testing.expectEqualStrings("alta", a.rest(1, &buf).?);
+    try std.testing.expect(a.rest(2, &buf) == null);
+    try std.testing.expect(Args.parse("sound-play").?.rest(0, &buf) == null);
+    var tiny: [4]u8 = undefined;
+    try std.testing.expect(a.rest(0, &tiny) == null);
+}
 
 /// O que cada linha do `watch` traz: o status em JSON, o JSON do waybar ou a linha de
 /// texto (polybar e parecidos).

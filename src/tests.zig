@@ -59,6 +59,7 @@ test {
     _ = @import("core/sons.zig");
     _ = @import("core/aviso.zig");
     _ = @import("core/som_arquivo.zig");
+    _ = @import("core/mesa_som.zig");
     _ = @import("core/janela.zig");
     _ = @import("core/ctl.zig");
     _ = @import("core/flutuante.zig");

@@ -105,6 +105,9 @@ pub const commands = [_]Command{
     .{ .name = "channels", .run = channels, .pt = "servidores, canais e DMs com as não lidas, em JSON (para um lançador)", .en = "servers, channels and DMs with unread counts, as JSON (for a launcher)" },
     .{ .name = "presence", .run = presence, .redraw = true, .usage = "<online|idle|dnd|invisible>", .pt = "troca o seu status", .en = "changes your status" },
     .{ .name = "volume", .run = volume, .redraw = true, .usage = "<id> <0-200>", .pt = "o volume de alguém na call, em porcentagem (como o mixer)", .en = "someone's volume in the call, in percent (like the mixer)" },
+    .{ .name = "sounds", .run = sounds, .pt = "os sons da mesa de som, em JSON", .en = "the soundboard's sounds, as JSON" },
+    .{ .name = "sound-play", .run = soundPlay, .redraw = true, .usage = "<name>", .pt = "toca um som da mesa pelo nome (numa call, para dentro do microfone)", .en = "plays a soundboard sound by name (in a call, into your microphone)" },
+    .{ .name = "sound-stop", .run = soundStop, .redraw = true, .pt = "para os sons da mesa", .en = "stops the soundboard's sounds" },
     .{ .name = "inspect", .run = inspect, .redraw = true, .usage = "<comando>", .pt = "o Inspetor: achar e clicar elementos, a árvore, a rede, o log… (inspect help)", .en = "the Inspector: find and click elements, the tree, the network, the log… (inspect help)" },
     .{ .name = "watch", .run = watch, .usage = "[--waybar | --format json|waybar|text]", .pt = "uma linha a cada mudança (status, não lidas, call)", .en = "one line per change (status, unread, call)" },
     .{ .name = "help", .run = help, .pt = "esta lista", .en = "this list" },
@@ -669,6 +672,55 @@ fn volume(app: *App, args: *const proto.Args, out: *Out) Error!void {
     const v = proto.parseVolume(args.list[2]) orelse return out.fail(.usage, "volume <id> <0-200>");
     app.handle(.{ .set_voice_volume = .{ .user = uid, .volume = v } });
     try out.print("{{\"id\":\"{d}\",\"volume\":{d:.2}}}", .{ uid, v });
+}
+
+// --- Mesa de som (ui/mesa_som.zig) --------------------------------------------------------
+
+const mesa_ui = @import("ui/mesa_som.zig");
+const mesa_audio = @import("net/mesa_audio.zig");
+
+/// `[{"name":"Buzina","volume":100,"shortcut":"Ctrl+1","playing":false}, …]`, na ordem da
+/// lista (a mesma do painel).
+fn sounds(_: *App, _: *const proto.Args, out: *Out) Error!void {
+    const l = out.list();
+    const playing = mesa_audio.playingMask();
+    try l.append(alloc, '[');
+    for (mesa_ui.cfg.constSlice(), 0..) |*s, i| {
+        if (i > 0) try l.append(alloc, ',');
+        try l.appendSlice(alloc, "{\"name\":");
+        try jsonx.writeString(l, alloc, s.name());
+        try l.print(alloc, ",\"volume\":{d},\"shortcut\":", .{s.volume});
+        if (s.key) |k| {
+            var kb: [32]u8 = undefined;
+            try jsonx.writeString(l, alloc, k.format(&kb));
+        } else try l.appendSlice(alloc, "null");
+        const on = i < 64 and playing & (@as(u64, 1) << @intCast(i)) != 0;
+        try l.print(alloc, ",\"playing\":{s}}}", .{jsonBool(on)});
+    }
+    try l.append(alloc, ']');
+}
+
+/// Pelo nome inteiro (sem diferença de maiúscula) ou pelo único que começa assim.
+fn soundPlay(app: *App, args: *const proto.Args, out: *Out) Error!void {
+    var nb: [256]u8 = undefined;
+    const name = args.rest(0, &nb) orelse return out.fail(.usage, "sound-play <name>");
+    const i = mesa_ui.cfg.find(name) orelse return out.fail(.not_found, "no sound with that name (larpercord ctl sounds lists them)");
+    const f = app.store.voiceFlags(app.store.me);
+    switch (mesa_ui.play(&app.st, i, f.deaf or f.serverMuted())) {
+        .ok => {},
+        .off => return out.fail(.failed, "the soundboard is off (Settings → Features)"),
+        .muted => return out.fail(.failed, "you're muted, so the sound wouldn't go out"),
+        .busy => return out.fail(.busy, "too many sounds queued"),
+        .no_sound, .bad_name => return out.fail(.failed, "this sound's file isn't in the soundboard folder"),
+    }
+    try out.write("{\"name\":");
+    try jsonx.writeString(out.list(), alloc, mesa_ui.cfg.sounds[i].name());
+    try out.print(",\"in_call\":{s}}}", .{jsonBool(app.st.voice != null)});
+}
+
+fn soundStop(_: *App, _: *const proto.Args, out: *Out) Error!void {
+    mesa_ui.stopAll();
+    try out.write("{\"stopped\":true}");
 }
 
 // --- inspect: os comandos do Inspetor (src/inspect/comandos.zig) ---------------------------

@@ -1,0 +1,182 @@
+//! A mesa de som entre as threads (core/mesa_som.zig tem a lista e o mixer).
+//!
+//!   interface (ui/mesa_som.zig, `larpercord ctl`) ── pedido ──▶ thread dos sons de
+//!   net/voz_audio.zig: lê e decodifica o arquivo ── PCM ──▶ numa call, a thread de voz
+//!   (net/voice.zig) mistura no microfone a cada quadro; fora dela, a própria thread dos
+//!   sons toca só para você.
+//!
+//! A thread de voz nunca lê arquivo nem decodifica: só soma PCM pronto. Sem som tocando,
+//! nada roda: nenhuma thread sobe e o quadro da call só lê um número.
+const std = @import("std");
+const c = @import("c");
+const mesa = @import("../core/mesa_som.zig");
+const fsutil = @import("../platform/fsutil.zig");
+
+const alloc = std.heap.c_allocator;
+const Atomic = std.atomic.Value;
+
+pub const max_reqs = 8;
+
+/// Tocar o arquivo `path` (já o caminho inteiro) com o ganho, o lugar na lista e se
+/// toca por cima do que já está tocando.
+pub const Req = struct {
+    path_buf: [600]u8 = undefined,
+    path_len: usize = 0,
+    gain: f32 = 1,
+    slot: u8 = 0,
+    overlap: bool = false,
+
+    pub fn path(r: *const Req) [:0]const u8 {
+        return r.path_buf[0..r.path_len :0];
+    }
+
+    pub fn setPath(r: *Req, p: []const u8) bool {
+        if (p.len >= r.path_buf.len) return false;
+        @memcpy(r.path_buf[0..p.len], p);
+        r.path_buf[p.len] = 0;
+        r.path_len = p.len;
+        return true;
+    }
+};
+
+/// Um som decodificado esperando a thread de voz.
+pub const Clip = struct {
+    pcm: []i16,
+    gain: f32,
+    slot: u8,
+    overlap: bool,
+    at_ms: i64,
+};
+
+var lock: c.SDL_SpinLock = 0;
+var reqs: [max_reqs]Req = undefined;
+var n_reqs: usize = 0;
+var clips: [max_reqs]Clip = undefined;
+var n_clips: usize = 0;
+
+/// Sobe a cada "Parar tudo": quem mistura confere e para.
+pub var stop_gen: Atomic(u32) = .init(0);
+/// O que está tocando agora, um bit por lugar na lista: na call e fora dela.
+pub var call_playing: Atomic(u64) = .init(0);
+pub var local_playing: Atomic(u64) = .init(0);
+/// "Tocar também para mim" (Configurações → Voz), aplicado pela interface a cada quadro.
+pub var monitor: Atomic(bool) = .init(true);
+/// O último som que não abriu: o lugar na lista + 1 (0 = nenhum) e o motivo, para o aviso.
+pub var failed: Atomic(u32) = .init(0);
+/// Quantos sons já foram para a call e para a saída local (o QA e as medidas).
+pub var played_call: Atomic(u32) = .init(0);
+pub var played_local: Atomic(u32) = .init(0);
+
+/// Um som pedido e ainda não decodificado.
+pub fn pending() bool {
+    return @atomicLoad(usize, &n_reqs, .acquire) > 0;
+}
+
+/// A interface pede (quem chama acorda a thread dos sons). false: fila cheia.
+pub fn request(r: Req) bool {
+    c.SDL_LockSpinlock(&lock);
+    defer c.SDL_UnlockSpinlock(&lock);
+    if (n_reqs == max_reqs) return false;
+    reqs[n_reqs] = r;
+    @atomicStore(usize, &n_reqs, n_reqs + 1, .release);
+    return true;
+}
+
+/// Parar tudo: o que tocava e o que ainda ia tocar.
+pub fn stopAll() void {
+    c.SDL_LockSpinlock(&lock);
+    @atomicStore(usize, &n_reqs, 0, .release);
+    for (clips[0..n_clips]) |cl| alloc.free(cl.pcm);
+    n_clips = 0;
+    c.SDL_UnlockSpinlock(&lock);
+    _ = stop_gen.fetchAdd(1, .acq_rel);
+}
+
+/// A thread dos sons pega os pedidos.
+pub fn takeRequests(out: *[max_reqs]Req) usize {
+    c.SDL_LockSpinlock(&lock);
+    defer c.SDL_UnlockSpinlock(&lock);
+    const n = n_reqs;
+    @memcpy(out[0..n], reqs[0..n]);
+    @atomicStore(usize, &n_reqs, 0, .release);
+    return n;
+}
+
+/// Para a thread de voz (que fica com o PCM). false: lotado (quem chama solta).
+pub fn toCall(cl: Clip) bool {
+    c.SDL_LockSpinlock(&lock);
+    defer c.SDL_UnlockSpinlock(&lock);
+    if (n_clips == max_reqs) return false;
+    clips[n_clips] = cl;
+    n_clips += 1;
+    return true;
+}
+
+/// A thread de voz pega o que chegou (uma leitura atômica quando não há nada).
+pub fn takeCall(out: *[max_reqs]Clip) usize {
+    if (@atomicLoad(usize, &n_clips, .acquire) == 0) return 0;
+    c.SDL_LockSpinlock(&lock);
+    defer c.SDL_UnlockSpinlock(&lock);
+    const n = n_clips;
+    @memcpy(out[0..n], clips[0..n]);
+    n_clips = 0;
+    return n;
+}
+
+/// Fora da call: o que ficou esperando uma thread de voz que acabou sai.
+pub fn dropCall() void {
+    if (@atomicLoad(usize, &n_clips, .acquire) == 0) return;
+    c.SDL_LockSpinlock(&lock);
+    defer c.SDL_UnlockSpinlock(&lock);
+    for (clips[0..n_clips]) |cl| alloc.free(cl.pcm);
+    n_clips = 0;
+}
+
+/// Tocando agora, na call ou só para você.
+pub fn playingMask() u64 {
+    return call_playing.load(.monotonic) | local_playing.load(.monotonic);
+}
+
+// --- Os arquivos ------------------------------------------------------------------------
+
+/// No QA e nos prints, as cópias ficam em qa-out/mesa (nunca na pasta de configurações).
+pub var qa_dir = false;
+
+/// Onde fica a cópia `name` (só o nome, como no settings.kdl): <config>/larpercord/mesa/.
+pub fn soundPath(buf: []u8, name: []const u8) ?[:0]const u8 {
+    if (!mesa.safeName(name)) return null;
+    if (qa_dir) return std.fmt.bufPrintSentinel(buf, "qa-out/mesa/{s}", .{name}, 0) catch null;
+    var nb: [160]u8 = undefined;
+    const rel = std.fmt.bufPrint(&nb, "mesa/{s}", .{name}) catch return null;
+    return fsutil.configPath(buf, rel);
+}
+
+pub const LoadError = mesa.Error || error{Read};
+
+/// O arquivo inteiro, se é um arquivo comum de até `mesa.max_bytes` (quem chama solta
+/// com SDL_free).
+pub fn readFile(path: [:0]const u8) LoadError![]const u8 {
+    var info: c.SDL_PathInfo = undefined;
+    if (!c.SDL_GetPathInfo(path.ptr, &info) or info.type != c.SDL_PATHTYPE_FILE) return error.Read;
+    if (info.size > mesa.max_bytes) return error.TooBig;
+    var size: usize = 0;
+    const data = c.SDL_LoadFile(path.ptr, &size) orelse return error.Read;
+    return @as([*]const u8, @ptrCast(data))[0..size];
+}
+
+/// O motivo, no número de `failed` (o lugar fica nos bits de cima).
+pub fn errorCode(e: LoadError) u8 {
+    return switch (e) {
+        error.TooBig => 1,
+        error.TooLong => 2,
+        error.Unsupported => 3,
+        error.Corrupt => 4,
+        error.Empty => 5,
+        error.Read => 6,
+        error.OutOfMemory => 7,
+    };
+}
+
+pub fn noteFailure(slot: u8, e: LoadError) void {
+    failed.store((@as(u32, slot) + 1) << 8 | errorCode(e), .release);
+}
