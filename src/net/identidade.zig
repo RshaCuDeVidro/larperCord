@@ -514,8 +514,10 @@ pub fn timezone(buf: []u8) ?[]const u8 {
         if (validTimezone(tz)) return std.fmt.bufPrint(buf, "{s}", .{tz}) catch null;
     }
     switch (builtin.os.tag) {
-        // Windows não expõe o nome IANA; sem TZ definido, não inventa.
-        .windows => return null,
+        .windows => {
+            const tz = windowsTimezone() orelse return null;
+            return std.fmt.bufPrint(buf, "{s}", .{tz}) catch null;
+        },
         else => {
             var link_buf: [4096]u8 = undefined;
             const n = c.readlink("/etc/localtime", &link_buf, link_buf.len);
@@ -529,6 +531,47 @@ pub fn timezone(buf: []u8) ?[]const u8 {
             return null;
         },
     }
+}
+
+var win_tz: [64]u8 = undefined;
+var win_tz_len: std.atomic.Value(u8) = .init(0);
+/// 0 = ainda não tentou, 1 = tentou e não tem, 2 = tem.
+var win_tz_estado: std.atomic.Value(u8) = .init(0);
+
+/// O Windows não tem o nome IANA no ambiente, mas o ICU dele (icu.dll, desde o Windows 10
+/// 1903) converte o fuso do sistema, como o Chrome faz com o ICU que traz. Uma vez por
+/// abertura (o Chrome também guarda o da página).
+fn windowsTimezone() ?[]const u8 {
+    switch (win_tz_estado.load(.acquire)) {
+        1 => return null,
+        2 => return win_tz[0..win_tz_len.load(.acquire)],
+        else => {},
+    }
+    const achou = lerIcu();
+    win_tz_estado.store(if (achou) 2 else 1, .release);
+    return if (achou) win_tz[0..win_tz_len.load(.acquire)] else null;
+}
+
+fn lerIcu() bool {
+    const GetDefaultTimeZone = *const fn ([*]u16, i32, *c_int) callconv(.c) i32;
+    const lib = c.SDL_LoadObject("icu.dll") orelse return false;
+    defer c.SDL_UnloadObject(lib);
+    const f: GetDefaultTimeZone = @ptrCast(c.SDL_LoadFunction(lib, "ucal_getDefaultTimeZone") orelse return false);
+    var w: [64]u16 = undefined;
+    var ec: c_int = 0;
+    const n = f(&w, w.len, &ec);
+    // UErrorCode: > 0 é erro.
+    if (ec > 0 or n <= 0 or n > w.len) return false;
+    var tmp: [64]u8 = undefined;
+    for (w[0..@intCast(n)], 0..) |ch, i| {
+        if (ch > 0x7e) return false;
+        tmp[i] = @intCast(ch);
+    }
+    const tz = tmp[0..@intCast(n)];
+    if (!validTimezone(tz)) return false;
+    @memcpy(win_tz[0..tz.len], tz);
+    win_tz_len.store(@intCast(tz.len), .release);
+    return true;
 }
 
 fn validTimezone(tz: []const u8) bool {
