@@ -2371,6 +2371,13 @@ pub const Store = struct {
         return s.channelPermissions(ch) & types.perm.send_polls != 0;
     }
 
+    /// A gravação da caixa vai como mensagem de voz: "Enviar mensagens de voz" (numa DM
+    /// ou grupo, sempre), além de poder mandar.
+    pub fn canSendVoice(s: *const Store, ch: *const types.Channel) bool {
+        if (!ch.hasChat() or !s.canSend(ch)) return false;
+        return s.channelPermissions(ch) & types.perm.send_voice_messages != 0;
+    }
+
     /// "Publicar" uma mensagem de um canal de anúncios nos servidores que o seguem: a
     /// nossa com "Enviar mensagens", a dos outros também com "Gerenciar mensagens". Uma
     /// vez só por mensagem, e a de sistema ou a que já é cópia de outro canal, não.
@@ -3680,6 +3687,10 @@ test "chat do canal de voz: abrir, ler e mandar seguem o Conectar, e a não lida
     ow[0] = .{ .id = 5, .deny = types.perm.send_messages };
     try std.testing.expect(s.canAccess(&vc.info));
     try std.testing.expect(!s.canSend(&vc.info));
+    // Mensagem de voz: "Enviar mensagens de voz", com a mesma regra.
+    try std.testing.expect(!s.canSendVoice(&vc.info));
+    ow[0] = .{ .id = 5, .allow = types.perm.send_voice_messages };
+    try std.testing.expect(s.canSendVoice(&vc.info));
     // Enquete: "Enviar enquetes" além de poder mandar.
     try std.testing.expect(!s.canSendPoll(&vc.info));
     ow[0] = .{ .id = 5, .allow = types.perm.send_polls };

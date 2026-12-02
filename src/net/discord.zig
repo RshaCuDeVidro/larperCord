@@ -415,6 +415,7 @@ pub const Gateway = struct {
     fn dropCommand(g: *Gateway, cmd: ev.Command) void {
         switch (cmd) {
             .send_message => |m| g.emit(.{ .send_failed = .{ .channel = m.channel, .nonce = m.nonce } }),
+            .send_voice => |v| g.emit(.{ .send_failed = .{ .channel = v.channel, .nonce = v.nonce } }),
             .fetch_history => |fh| g.emit(.{ .history = .{ .channel = fh.channel, .messages = &.{} } }),
             .search_messages => |s| g.emit(.{ .search_results = .{ .req = s.req, .status = .failed } }),
             .fetch_older => |o| g.emit(.{ .history = .{ .channel = o.channel, .messages = &.{}, .older = true } }),
@@ -3225,6 +3226,101 @@ pub const Gateway = struct {
         return true;
     }
 
+    /// Mensagem de voz, como o cliente oficial (net/envio_json.zig): o lugar do arquivo,
+    /// o Ogg subindo direto para o armazenamento do Discord e a mensagem com a flag de
+    /// voz, a duração e a forma de onda. Qualquer passo que falha deixa a cópia pendente
+    /// como "não enviada" (dá para tentar de novo), e nada sai pela metade: sem o
+    /// arquivo no lugar, a mensagem não é pedida.
+    fn sendVoice(g: *Gateway, v: @FieldType(ev.Command, "send_voice")) void {
+        var path_buf: [96]u8 = undefined;
+        const failed: ev.Event = .{ .send_failed = .{ .channel = v.channel, .nonce = v.nonce } };
+        const size = sys.fileSize(v.path.ptr) orelse {
+            g.emit(failed);
+            return g.notice("o áudio gravado sumiu antes de subir", "the recorded audio disappeared before uploading", .{});
+        };
+        var sb: [256]u8 = undefined;
+        const slot_path = std.fmt.bufPrint(&path_buf, "/channels/{d}/attachments", .{v.channel}) catch return g.emit(failed);
+        var slot_resp = g.request("POST", slot_path, envio_json.voiceSlotBody(&sb, size)) orelse return g.emit(failed);
+        defer slot_resp.body.deinit(alloc);
+        if (slot_resp.status >= 300) {
+            g.emit(failed);
+            return g.noticeHttp(i18n.tr("não deu para enviar a mensagem de voz", "couldn't send the voice message"), &slot_resp);
+        }
+        const parsed = std.json.parseFromSlice(Value, alloc, slot_resp.body.items, .{}) catch return g.emit(failed);
+        defer parsed.deinit();
+        const slot = envio_json.uploadSlot(parsed.value) orelse {
+            g.emit(failed);
+            return g.notice("o Discord não deu um lugar para o áudio", "Discord didn't give the audio a place to upload", .{});
+        };
+        if (!envio_json.uploadUrlOk(slot.url, enderecos.local())) {
+            g.emit(failed);
+            return g.notice("endereço de upload recusado: o áudio não subiu", "upload address refused: the audio wasn't uploaded", .{});
+        }
+        if (!g.putUpload(slot.url, v.path)) {
+            g.emit(failed);
+            return g.notice("o áudio não subiu: a mensagem de voz não foi enviada", "the audio didn't upload: the voice message wasn't sent", .{});
+        }
+        var b: std.ArrayList(u8) = .empty;
+        defer b.deinit(alloc);
+        envio_json.voiceBody(&b, alloc, .{ .nonce = v.nonce, .uploaded = slot.name, .ms = v.ms, .wave = v.wave, .reply_to = v.reply_to, .opts = v.opts }) catch return g.emit(failed);
+        const msg_path = std.fmt.bufPrint(&path_buf, "/channels/{d}/messages", .{v.channel}) catch return g.emit(failed);
+        g.pass_429 = true;
+        const got = g.request("POST", msg_path, b.items);
+        g.pass_429 = false;
+        var resp = got orelse return g.emit(failed);
+        defer resp.body.deinit(alloc);
+        if (resp.status == 429) {
+            g.emit(failed);
+            return g.emit(.{ .send_cooldown = .{ .channel = v.channel, .ms = resp.retry_ms } });
+        }
+        if (resp.status >= 300) {
+            g.emit(failed);
+            return g.noticeHttp(i18n.tr("não deu para enviar a mensagem de voz", "couldn't send the voice message"), &resp);
+        }
+        // A cópia que chega pelo gateway tem o arquivo do Discord: o nosso já foi.
+        if (types.isPastedFile(v.path)) temporarios.apagar(v.path);
+    }
+
+    /// O PUT do arquivo no endereço de upload (já conferido): sem o token nem os
+    /// cabeçalhos da API, como o navegador manda para o armazenamento. true = 2xx.
+    fn putUpload(g: *Gateway, url: []const u8, file: [:0]const u8) bool {
+        const h = g.rest orelse return false;
+        var size: usize = 0;
+        const data = c.SDL_LoadFile(file.ptr, &size) orelse return false;
+        defer c.SDL_free(data);
+        var ub: [4200]u8 = undefined;
+        const z = std.fmt.bufPrintSentinel(&ub, "{s}", .{url}, 0) catch return false;
+        var headers: ?*c.struct_curl_slist = null;
+        headers = c.curl_slist_append(headers, "Content-Type: application/octet-stream");
+        headers = c.curl_slist_append(headers, "Origin: https://discord.com");
+        headers = c.curl_slist_append(headers, "Referer: https://discord.com/");
+        // Sem o "Expect: 100-continue" do curl para corpos grandes.
+        headers = c.curl_slist_append(headers, "Expect:");
+        defer c.curl_slist_free_all(headers);
+        var body: std.ArrayList(u8) = .empty;
+        defer body.deinit(alloc);
+        c.curl_easy_reset(h);
+        sys.curlTls(h);
+        _ = c.curl_easy_setopt(h, c.CURLOPT_PROTOCOLS_STR, enderecos.protocolosRest());
+        _ = c.curl_easy_setopt(h, c.CURLOPT_REDIR_PROTOCOLS_STR, enderecos.protocolosRest());
+        _ = c.curl_easy_setopt(h, c.CURLOPT_FOLLOWLOCATION, @as(c_long, 0));
+        _ = c.curl_easy_setopt(h, c.CURLOPT_URL, z.ptr);
+        _ = c.curl_easy_setopt(h, c.CURLOPT_HTTPHEADER, headers);
+        _ = c.curl_easy_setopt(h, c.CURLOPT_USERAGENT, web_user_agent.ptr);
+        _ = c.curl_easy_setopt(h, c.CURLOPT_CUSTOMREQUEST, "PUT");
+        _ = c.curl_easy_setopt(h, c.CURLOPT_POSTFIELDS, data);
+        _ = c.curl_easy_setopt(h, c.CURLOPT_POSTFIELDSIZE_LARGE, @as(c.curl_off_t, @intCast(size)));
+        _ = c.curl_easy_setopt(h, c.CURLOPT_TIMEOUT, @as(c_long, 180));
+        _ = c.curl_easy_setopt(h, c.CURLOPT_WRITEFUNCTION, writeCb);
+        _ = c.curl_easy_setopt(h, c.CURLOPT_WRITEDATA, &body);
+        _ = useProxy(h);
+        g.abortable(h);
+        if (c.curl_easy_perform(h) != c.CURLE_OK) return false;
+        var status: c_long = 0;
+        _ = c.curl_easy_getinfo(h, c.CURLINFO_RESPONSE_CODE, &status);
+        return status >= 200 and status < 300;
+    }
+
     /// Transferência que para assim que o app pede para encerrar.
     fn abortable(g: *Gateway, h: *c.CURL) void {
         _ = c.curl_easy_setopt(h, c.CURLOPT_NOSIGNAL, @as(c_long, 1));
@@ -3653,6 +3749,10 @@ pub const Gateway = struct {
             .folders => |f| pastas_net.free(f),
             .ack_bulk => |list| if (list.len > 0) alloc.free(list),
             .send_poll => |sp| @import("../core/polls.zig").freeDraft(alloc, sp.draft),
+            .send_voice => |v| {
+                alloc.free(v.path);
+                alloc.free(v.wave);
+            },
             .refresh_urls => |list| {
                 for (list) |u| alloc.free(u);
                 if (list.len > 0) alloc.free(list);
@@ -4467,6 +4567,7 @@ pub const Gateway = struct {
                 // A imagem colada (ou editada) era um arquivo temporário nosso: já foi.
                 for (m.files) |f| if (types.isPastedFile(f)) temporarios.apagar(f);
             },
+            .send_voice => |v| g.sendVoice(v),
             .edit_message => |m| {
                 var b: std.ArrayList(u8) = .empty;
                 defer b.deinit(alloc);

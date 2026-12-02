@@ -45,6 +45,7 @@ const plugin_host = @import("plugins/host.zig");
 const mentions = @import("core/mentions.zig");
 const envio = @import("core/envio.zig");
 const polls_mod = @import("core/polls.zig");
+const envio_json = @import("net/envio_json.zig");
 const temporarios = @import("platform/temporarios.zig");
 const autocomplete = @import("ui/autocomplete.zig");
 const ime = @import("ui/ime.zig");
@@ -1892,23 +1893,70 @@ pub const App = struct {
         return true;
     }
 
-    /// O áudio gravado na caixa (ui/gravar_audio.zig): vai sozinho, como um anexo
-    /// comum, respondendo se a caixa está respondendo e com as opções do menu dela.
-    /// O texto escrito e a bandeja ficam onde estão. Não dando para mandar agora
-    /// (modo lento, conectando), ele espera na bandeja, como um arquivo anexado.
-    fn sendRecording(app: *App, path: [:0]u8) void {
+    /// O áudio gravado na caixa (ui/gravar_audio.zig): vai sozinho, respondendo se a
+    /// caixa está respondendo e com as opções do menu dela. Com "Enviar mensagens de
+    /// voz" (numa DM, sempre), como mensagem de voz do Discord, com o player e a forma
+    /// de onda; sem, como um anexo comum (.ogg). O texto escrito e a bandeja ficam onde
+    /// estão. Não dando para mandar agora (modo lento, conectando), ele espera na
+    /// bandeja, como um arquivo anexado.
+    fn sendRecording(app: *App, rec: ev.Recording) void {
         const st = &app.st;
-        const up: @import("ui/state.zig").Upload = .{ .path = path, .size = sys.fileSize(path.ptr) orelse 0 };
+        const ca = std.heap.c_allocator;
+        defer ca.free(rec.wave);
+        const up: @import("ui/state.zig").Upload = .{ .path = rec.path, .size = sys.fileSize(rec.path.ptr) orelse 0 };
         const ch = st.activeChannel() orelse return dropUpload(up);
         var opts = st.send_opts;
         opts.ping_reply = st.reply_ping or st.reply_to == 0;
-        if (app.sendFiles(ch, "", st.reply_to, &.{up}, opts)) {
+        const voice = if (app.store.channel(ch)) |cs| app.store.canSendVoice(&cs.info) else false;
+        const sent = if (voice) app.sendVoice(ch, up, rec.ms, rec.wave, st.reply_to, opts) else app.sendFiles(ch, "", st.reply_to, &.{up}, opts);
+        if (sent) {
             st.send_opts = .{};
             st.reply_to = 0;
             return;
         }
         if (st.uploads.items.len >= 10) return dropUpload(up);
         st.uploads.append(app.gpa, up) catch dropUpload(up);
+    }
+
+    /// Mensagem de voz: a cópia pendente já com o player (o arquivo local, a duração e
+    /// as barras) e o pedido para a rede, que sobe o arquivo e manda (net/discord.zig).
+    /// false = não saiu (quem chama fica com o arquivo).
+    fn sendVoice(app: *App, ch: types.Id, up: @import("ui/state.zig").Upload, ms: u32, wave: []const u8, reply_to: types.Id, opts: envio.SendOpts) bool {
+        if (!app.sendAllowed(ch)) return false;
+        const ca = std.heap.c_allocator;
+        const path = ca.dupeSentinel(u8, up.path, 0) catch return false;
+        const wave_copy = ca.dupe(u8, wave) catch {
+            ca.free(path);
+            return false;
+        };
+        const atts = ca.alloc(types.Attachment, 1) catch {
+            ca.free(path);
+            ca.free(wave_copy);
+            return false;
+        };
+        var att: types.Attachment = .{
+            .url = std.fmt.allocPrint(ca, "file://{s}", .{up.path}) catch "",
+            .filename = ca.dupe(u8, envio_json.voice_filename) catch "",
+            .size = @intCast(@min(up.size, std.math.maxInt(u32))),
+            .voice = true,
+            .voice_ms = ms,
+        };
+        @import("core/audio_onda.zig").reduzir(wave, &att.wave);
+        atts[0] = att;
+        app.st.nonce += 1;
+        if (app.store.channel(ch)) |cs| if (cs.detached) app.handle(.{ .jump_present = ch });
+        app.store.addPending(ch, "", app.st.nonce, reply_to, now(), atts) catch {
+            ca.free(path);
+            ca.free(wave_copy);
+            return false;
+        };
+        app.st.scrollOf(ch).stick_bottom = true;
+        app.store.outbox.put(app.gpa, app.st.nonce, opts, &.{}) catch {};
+        app.cmd(.{ .send_voice = .{ .channel = ch, .nonce = app.st.nonce, .path = path, .ms = ms, .wave = wave_copy, .reply_to = reply_to, .opts = opts } });
+        send_limits.noteSent(&app.store, ch, now());
+        // O caminho da bandeja era só deste envio: o pedido levou uma cópia.
+        ca.free(up.path);
+        return true;
     }
 
     fn guildOfChannel(app: *const App, ch: types.Id) types.Id {
@@ -2214,6 +2262,18 @@ pub const App = struct {
                 const m = app.store.pendingByNonce(r.channel, r.nonce) orelse return;
                 if (!m.failed or !app.sendAllowed(r.channel)) return;
                 const ca = std.heap.c_allocator;
+                // Mensagem de voz: de novo como mensagem de voz, com as barras da cópia.
+                if (m.msg.attachments.len == 1 and m.msg.attachments[0].voice and std.mem.startsWith(u8, m.msg.attachments[0].url, "file://")) {
+                    const va = m.msg.attachments[0];
+                    const path = ca.dupeSentinel(u8, va.url[7..], 0) catch return;
+                    const wave = ca.dupe(u8, &va.wave) catch return ca.free(path);
+                    m.failed = false;
+                    m.layout_w = -1;
+                    const sent_as = app.store.outbox.get(r.nonce);
+                    app.cmd(.{ .send_voice = .{ .channel = r.channel, .nonce = r.nonce, .path = path, .ms = va.voice_ms, .wave = wave, .reply_to = m.msg.reply_to, .opts = if (sent_as) |e| e.opts else .{} } });
+                    send_limits.noteSent(&app.store, r.channel, now());
+                    return;
+                }
                 const copy = ca.dupe(u8, m.msg.content) catch return;
                 // Os anexos locais continuam na cópia pendente (file://caminho).
                 var files: [][:0]const u8 = &.{};
@@ -2679,7 +2739,7 @@ pub const App = struct {
                 u.editavel = true;
             },
             .paste_image => app.pasteImage(),
-            .send_recording => |path| app.sendRecording(path),
+            .send_recording => |rec| app.sendRecording(rec),
             .toggle_inbox => {
                 st.palette.open = false;
                 if (st.popup == .inbox) {

@@ -174,7 +174,9 @@ O cliente oficial é um navegador inteiro disfarçado de app. No mesmo PC:
   FFmpeg a página diz o porquê (um `ffmpeg` estático no PATH, sem as bibliotecas, uma versão que o app
   não usa, uma biblioteca que não carregou). Também anima os GIFs antigos do Tenor que só existem em MP4.
 - **Mídia**: spoilers e mídias sensíveis ficam cobertos até você clicar, sem baixar nada antes; links de
-  imagem do Discord vencidos são renovados sozinhos; mensagens de voz têm um player com a onda;
+  imagem do Discord vencidos são renovados sozinhos; mensagens de voz têm um player com a onda, e o
+  botão do microfone na caixa de texto (`Ctrl+Shift+R`) grava uma e manda como mensagem de voz de verdade
+  do Discord, com a duração e a onda (como arquivo .ogg onde mensagem de voz não é permitida);
   arquivos de áudio (.mp3, .ogg, .wav, .flac, .m4a…) tocam na conversa, com a onda do arquivo inteiro
   como barra, velocidade 1×/1,5×/2× e barrinhas que dançam enquanto toca (Opus, MP3 e WAV sem instalar
   nada, o resto pelo FFmpeg); GIFs longos tocam todos os quadros, e uma estrela em qualquer GIF põe nos

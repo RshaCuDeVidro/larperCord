@@ -150,6 +150,21 @@ fn download(r: *Run) !*Blob {
             r.falha.store(.baixar, .release);
             return error.Download;
         };
+    } else if (std.mem.startsWith(u8, r.url, "file://")) {
+        // A mensagem de voz nossa ainda subindo: o arquivo gravado, daqui mesmo.
+        var pb: [1100]u8 = undefined;
+        const z = std.fmt.bufPrintSentinel(&pb, "{s}", .{r.url[7..]}, 0) catch return error.Url;
+        var size: usize = 0;
+        const raw = c.SDL_LoadFile(z.ptr, &size) orelse {
+            r.falha.store(.baixar, .release);
+            return error.Download;
+        };
+        defer c.SDL_free(raw);
+        if (size == 0 or size > max_bytes) {
+            r.falha.store(if (size > max_bytes) .grande else .baixar, .release);
+            return error.Download;
+        }
+        data = try alloc.dupe(u8, @as([*]const u8, @ptrCast(raw))[0..size]);
     } else {
         var sink: ListSink = .{};
         errdefer sink.list.deinit(alloc);

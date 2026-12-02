@@ -172,7 +172,9 @@ The official client is a whole browser dressed up as an app. On the same PC:
   says why (a static `ffmpeg` on PATH without the libraries, a version the app doesn't use, a library
   that didn't load). It also animates old Tenor GIFs that only exist as MP4.
 - **Media**: spoilers and sensitive media stay covered until you click, with nothing downloaded before;
-  expired Discord image links are refreshed on their own; voice messages have a player with a waveform;
+  expired Discord image links are refreshed on their own; voice messages have a player with a waveform,
+  and the microphone button in the message box (`Ctrl+Shift+R`) records one and sends it as a real Discord
+  voice message, with its length and waveform (as an .ogg file where voice messages aren't allowed);
   audio files (.mp3, .ogg, .wav, .flac, .m4a…) play in the conversation, with the whole file's waveform
   as the seek bar, 1×/1.5×/2× speed and small bars that dance while it plays (Opus, MP3 and WAV with
   nothing installed, the rest through FFmpeg); long GIFs play every frame, and a star on any GIF adds it

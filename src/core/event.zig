@@ -362,6 +362,10 @@ pub const GifFavorite = struct {
     video: bool = false,
 };
 
+/// Uma gravação da caixa de texto: o caminho do Ogg, a duração e a forma de onda (até
+/// 256 bytes de 0 a 255), os dois alocados com o c_allocator.
+pub const Recording = struct { path: [:0]u8, ms: u32, wave: []u8 };
+
 pub const Command = union(enum) {
     /// `files`: caminhos dos arquivos a enviar (alocados, terminados em 0).
     /// `opts`: silenciosa, sem prévias, menções. `file_opts`: spoiler e texto
@@ -469,6 +473,9 @@ pub const Command = union(enum) {
     /// A próxima página de fixadas (as de antes de `before`).
     fetch_more_pins: struct { channel: Id, before: envio.PinCursor },
     poll_vote: PollVote,
+    /// Mensagem de voz (net/envio_json.zig): pede o lugar, sobe o Ogg e manda a mensagem.
+    /// `path` e `wave` alocados com o c_allocator; o arquivo é nosso e sai depois de enviado.
+    send_voice: struct { channel: Id, nonce: u64, path: [:0]const u8, ms: u32, wave: []const u8, reply_to: Id = 0, opts: envio.SendOpts = .{} },
     /// Manda uma enquete nova (POST .../messages com `poll`). A enquete é do
     /// c_allocator e a rede libera (polls.freeDraft).
     send_poll: struct { channel: Id, nonce: u64, draft: *polls.Draft },
@@ -685,8 +692,8 @@ pub const Action = union(enum) {
     /// Ctrl+V com uma imagem na área de transferência.
     paste_image,
     /// O áudio gravado na caixa (ui/gravar_audio.zig), já salvo no arquivo
-    /// temporário (caminho no c_allocator): vai como um anexo comum.
-    send_recording: [:0]u8,
+    /// temporário: vai como mensagem de voz onde dá, senão como um anexo comum.
+    send_recording: Recording,
     /// Tela de amigos (no lugar da conversa, dentro das mensagens diretas).
     open_friends,
     /// Chegou perto do topo da conversa: busca as mais antigas.

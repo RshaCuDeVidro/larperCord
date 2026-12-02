@@ -745,6 +745,45 @@ pub const Gateway = struct {
                         .reply_to = m.reply_to,
                     } });
                 },
+                .send_voice => |v| {
+                    defer alloc.free(v.path);
+                    defer alloc.free(v.wave);
+                    // O corpo do terceiro passo, como iria para o Discord, e o arquivo
+                    // como subiria (o QA confere; nada sai daqui).
+                    {
+                        var b: std.ArrayList(u8) = .empty;
+                        defer b.deinit(alloc);
+                        envio_json.voiceBody(&b, alloc, .{ .nonce = v.nonce, .uploaded = "demo-upload/0/" ++ envio_json.voice_filename, .ms = v.ms, .wave = v.wave, .reply_to = v.reply_to, .opts = v.opts }) catch {};
+                        sent.keep(&sent.send_body, &sent.send_body_len, b.items);
+                        sent.keep(&sent.send_types, &sent.send_types_len, "audio/ogg");
+                        sent.keep(&sent.send_file, &sent.send_file_len, v.path);
+                        var size: usize = 0;
+                        if (c.SDL_LoadFile(v.path.ptr, &size)) |data| {
+                            defer c.SDL_free(data);
+                            sent.keep(&sent.send_data, &sent.send_data_len, @as([*]const u8, @ptrCast(data))[0..size]);
+                        } else sent.keep(&sent.send_data, &sent.send_data_len, "");
+                        sent.send_data_size.store(size, .release);
+                    }
+                    _ = sent.sends.fetchAdd(1, .monotonic);
+                    if (try g.slowmodeRefuses(v.channel)) |left| {
+                        _ = sent.slowmode_refusals.fetchAdd(1, .monotonic);
+                        g.emit(.{ .send_failed = .{ .channel = v.channel, .nonce = v.nonce } });
+                        g.emit(.{ .send_cooldown = .{ .channel = v.channel, .ms = left } });
+                        continue;
+                    }
+                    _ = sent.messages.fetchAdd(1, .monotonic);
+                    // Confirma sem anexos: a cópia pendente fica com o player do arquivo local.
+                    try g.nonce_replies.append(alloc, .{ .at_ms = nowMs() + 90, .msg = .{
+                        .id = types.makeSnowflake(nowMs(), g.rng.random().int(u22)),
+                        .channel = v.channel,
+                        .author = me_id,
+                        .timestamp = @divTrunc(nowMs(), 1000),
+                        .content = try alloc.dupe(u8, ""),
+                        .nonce = v.nonce,
+                        .reply_to = v.reply_to,
+                        .flags = envio_json.voice_flag,
+                    } });
+                },
                 .gif_search => |q| {
                     defer alloc.free(q.query);
                     var items: std.ArrayList(types.Gif) = .empty;

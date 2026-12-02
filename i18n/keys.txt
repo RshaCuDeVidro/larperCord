@@ -557,6 +557,7 @@ Couldn't send it right now.
 couldn't send the answers to the rules
 Couldn't send the friend request.
 couldn't send the sticker
+couldn't send the voice message
 Couldn't sign in with that token.
 couldn't start recording
 Couldn't start the connection.
@@ -669,6 +670,7 @@ Discord asked us to slow down: waiting {d} ms
 Discord blocked requests for {d} min; will try again after that
 Discord blocked this friend request.
 Discord challenges
+Discord didn't give the audio a place to upload
 Discord didn't let this account join. It may be banned from the server or need verification.
 Discord didn't let this account search this server or conversation.
 Discord didn't show this server's rules to this account.
@@ -1750,9 +1752,10 @@ Received / sent
 RECENT
 RECENT SEARCHES
 Reconnecting to Discord…
-Record audio  ({s})
+Record a voice message  ({s})
 Record audio (again: send)
 Record audio button
+Record audio: it goes as a file, no voice message permission here  ({s})
 recording discarded: you joined a call
 recording discarded: you left the conversation
 Recording is off.
@@ -2153,6 +2156,7 @@ the app isn't connected yet
 The app name drawn above the channel list.
 The app name drawn in characters above the channels.
 The application did not respond
+the audio didn't upload: the voice message wasn't sent
 the audio output didn't open: you won't hear the call
 The author will be pinged
 The author won't be pinged
@@ -2214,6 +2218,7 @@ The proxy (HTTP, HTTPS, SOCKS5 or Tor) is on the Network page.
 The proxy address is missing.
 The proxy didn't answer or refused the connection. Check the address, port and login.
 The question is over 300 characters.
+the recorded audio disappeared before uploading
 The rest (the app, the video driver and the system)
 The rest of the app and libraries
 The saved login and password didn't fit in the fields and are hidden. To change the proxy, type both again.
@@ -2434,6 +2439,7 @@ Update to v{s}
 Updates
 Upload a File
 Upload a file or create a poll
+upload address refused: the audio wasn't uploaded
 URL
 Use
 Use a proxy
@@ -2594,10 +2600,10 @@ you don't have access to #{s}
 You don't have access to that conversation.
 You don't have access to this channel
 You don't have access to this thread
-You don't have permission to attach files in this channel.
 you don't have permission to read this channel
 You don't have permission to reply in this thread.
 You don't have permission to send messages in this channel.
+You don't have permission to send voice messages or files in this channel.
 You found me!
 You have no favorite GIFs yet.
 You haven't blocked anyone.

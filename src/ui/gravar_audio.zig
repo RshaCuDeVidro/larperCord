@@ -3,8 +3,10 @@
 //! tempo, o nível ao vivo, Cancelar e Enviar (Esc e Enter), e quem grava. O
 //! microfone é o da página Voz, com o volume, o passa-altas e a supressão de
 //! ruído de lá. A gravação vira Opus mono a 32 kbit/s num Ogg
-//! (core/ogg_escrita.zig) e vai como um anexo comum (.ogg), pelo mesmo caminho
-//! de qualquer arquivo da bandeja: nada de mensagem de voz do Discord.
+//! (core/ogg_escrita.zig) e, com "Enviar mensagens de voz" (numa DM, sempre), vai
+//! como mensagem de voz do Discord, com a duração e a forma de onda (o pico de cada
+//! 100 ms, core/gravacao.zig); sem, vai como um anexo comum (.ogg), pelo mesmo
+//! caminho de qualquer arquivo da bandeja.
 //!
 //! A thread só existe enquanto grava: abre o microfone (pode levar centenas de
 //! milissegundos, longe da interface), lê um quadro de 20 ms por vez, codifica
@@ -133,6 +135,10 @@ const Rec = struct {
     frames: Atomic(u32) = .init(0),
     bars: [ring_len]Atomic(u8) = @splat(.init(0)),
     n_bars: Atomic(u32) = .init(0),
+    /// O pico de cada 100 ms, para a forma de onda da mensagem de voz. Só a thread
+    /// escreve, e a interface só lê depois de esperar por ela (`finish`).
+    windows: [g.max_windows]u8 = undefined,
+    n_windows: u32 = 0,
     /// O arquivo pronto, depois de `done` (quem esperou a thread fica com ele).
     file: []u8 = &.{},
     /// O sinal sintético no lugar do microfone (QA).
@@ -189,6 +195,8 @@ fn record(r: *Rec) !void {
     var frames: u32 = 0;
     var peak: u8 = 0;
     var in_bar: u32 = 0;
+    var win_peak: u8 = 0;
+    var in_win: u32 = 0;
     while (true) {
         switch (r.stop.load(.acquire)) {
             .drop => return,
@@ -212,7 +220,18 @@ fn record(r: *Rec) !void {
             try enc.push(&mono);
             frames += 1;
             r.frames.store(frames, .release);
-            peak = @max(peak, g.level(&mono));
+            const lv = g.level(&mono);
+            peak = @max(peak, lv);
+            win_peak = @max(win_peak, lv);
+            in_win += 1;
+            if (in_win == g.wave_window_frames) {
+                if (r.n_windows < r.windows.len) {
+                    r.windows[r.n_windows] = win_peak;
+                    r.n_windows += 1;
+                }
+                in_win = 0;
+                win_peak = 0;
+            }
             in_bar += 1;
             if (in_bar == g.frames_per_bar) {
                 const n = r.n_bars.load(.monotonic);
@@ -234,6 +253,11 @@ fn record(r: *Rec) !void {
             if (frames == 0 and c.SDL_GetTicks() - t0 > 3000) return error.Silent;
         }
         c.SDL_Delay(10);
+    }
+    // A última janela, mesmo incompleta.
+    if (in_win > 0 and r.n_windows < r.windows.len) {
+        r.windows[r.n_windows] = win_peak;
+        r.n_windows += 1;
     }
     r.file = try enc.finish();
     r.phase.store(.done, .release);
@@ -321,8 +345,11 @@ fn discard() void {
     _ = qa_stats.discards.fetchAdd(1, .monotonic);
 }
 
+/// O arquivo pronto e a forma de onda (até 256 bytes), os dois do c_allocator.
+const Done = struct { file: []u8, wave: []u8 };
+
 /// Para e espera a thread fechar o arquivo (uma volta dela, uns 10 ms).
-fn finish() ?[]u8 {
+fn finish() ?Done {
     const r = rec orelse return null;
     rec = null;
     r.stop.store(.keep, .release);
@@ -330,9 +357,11 @@ fn finish() ?[]u8 {
     thread = null;
     defer r.release();
     if (r.phase.load(.acquire) != .done) return null;
+    var wb: [g.max_wave]u8 = undefined;
+    const wave = alloc.dupe(u8, g.waveform(r.windows[0..r.n_windows], &wb)) catch return null;
     const f = r.file;
     r.file = &.{};
-    return f;
+    return .{ .file = f, .wave = wave };
 }
 
 /// A cada quadro, no começo da caixa: trocou de conversa, entrou numa call ou o
@@ -425,11 +454,15 @@ fn send(ctx: *d.Ctx) void {
         discard();
         return ctx.st.showToast(ctx.now_ms, false, "gravação curta demais: nada foi enviado", "recording too short: nothing was sent", .{});
     }
-    const bytes = finish() orelse return ctx.st.showToast(ctx.now_ms, true, "não deu para gravar o áudio", "couldn't record the audio", .{});
-    defer alloc.free(bytes);
-    const path = save(bytes) orelse return ctx.st.showToast(ctx.now_ms, true, "não consegui salvar o áudio para enviar", "couldn't save the audio to send", .{});
+    const done = finish() orelse return ctx.st.showToast(ctx.now_ms, true, "não deu para gravar o áudio", "couldn't record the audio", .{});
+    defer alloc.free(done.file);
+    const path = save(done.file) orelse {
+        alloc.free(done.wave);
+        return ctx.st.showToast(ctx.now_ms, true, "não consegui salvar o áudio para enviar", "couldn't save the audio to send", .{});
+    };
     _ = qa_stats.sent.fetchAdd(1, .monotonic);
-    ctx.act(.{ .send_recording = path });
+    // A forma de onda passa para quem manda (core: App.sendRecording).
+    ctx.act(.{ .send_recording = .{ .path = path, .ms = ms, .wave = done.wave } });
     ctx.st.focus_input = true;
 }
 
@@ -445,8 +478,9 @@ pub fn showsButton(ctx: *const d.Ctx) bool {
 /// qualquer mensagem já tirou a caixa da tela (ui/composer_limits.zig).
 fn blocked(ctx: *const d.Ctx, ch: *const types.Channel) ?[]const u8 {
     if (ctx.st.voice != null) return i18n.tr("Numa call o microfone é dela: saia da call para gravar áudio.", "In a call the microphone is in use: leave the call to record audio.");
-    if (ch.guild != 0 and ctx.store.channelPermissions(ch) & types.perm.attach_files == 0)
-        return i18n.tr("Você não tem permissão para enviar arquivos neste canal.", "You don't have permission to attach files in this channel.");
+    // Sem mensagem de voz, o áudio ainda vai como arquivo; sem nenhum dos dois, não.
+    if (ch.guild != 0 and !ctx.store.canSendVoice(ch) and ctx.store.channelPermissions(ch) & types.perm.attach_files == 0)
+        return i18n.tr("Você não tem permissão para enviar mensagens de voz nem arquivos neste canal.", "You don't have permission to send voice messages or files in this channel.");
     return null;
 }
 
@@ -461,8 +495,11 @@ pub fn button(ctx: *d.Ctx, dl: *c.ImDrawList, fam: anytype, r: d.Rect, prompt: b
         d.text(dl, fam.get(.bold), fs, r.x + 4, d.centerY(r, fs), if (why == null and hb.hovered) ctx.col(.accent) else ink, "[rec]");
     } else icons.mic(dl, r.x + r.w / 2, r.y + r.h / 2, ink.u());
     var kb: [48]u8 = undefined;
-    var tb: [96]u8 = undefined;
-    const tip = why orelse i18n.fmt(&tb, "Gravar áudio  ({s})", "Record audio  ({s})", .{teclas.first(&ctx.st.teclas, .gravar_audio, &kb)});
+    var tb: [256]u8 = undefined;
+    const tip = why orelse if (ctx.store.canSendVoice(ch))
+        i18n.fmt(&tb, "Gravar mensagem de voz  ({s})", "Record a voice message  ({s})", .{teclas.first(&ctx.st.teclas, .gravar_audio, &kb)})
+    else
+        i18n.fmt(&tb, "Gravar áudio: vai como arquivo, sem permissão de mensagem de voz aqui  ({s})", "Record audio: it goes as a file, no voice message permission here  ({s})", .{teclas.first(&ctx.st.teclas, .gravar_audio, &kb)});
     d.tip(ctx, r, tip, hb.hovered);
     if (hb.clicked or takeKey()) {
         if (why) |w| return ctx.st.showToast(ctx.now_ms, true, "{s}", "{s}", .{w});

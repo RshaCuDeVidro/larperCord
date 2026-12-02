@@ -126,6 +126,7 @@ pub const perm = struct {
     pub const send_messages_in_threads: u64 = 1 << 38;
     pub const moderate_members: u64 = 1 << 40;
     pub const manage_webhooks: u64 = 1 << 29;
+    pub const send_voice_messages: u64 = 1 << 46;
     pub const send_polls: u64 = 1 << 49;
 };
 
