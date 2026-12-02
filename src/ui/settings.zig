@@ -61,6 +61,7 @@ pub const sections = [_]Section{
         .{ .page = .avancado, .label = "Avançado", .label_en = "Advanced" },
     } },
     .{ .title = "LARPERCORD", .title_en = "LARPERCORD", .items = &.{
+        .{ .page = .recursos, .label = "Recursos", .label_en = "Features" },
         .{ .page = .desempenho, .label = "Desempenho", .label_en = "Performance" },
         .{ .page = .lsp, .label = "Erros no código", .label_en = "Code diagnostics" },
         .{ .page = .plugins, .label = "Plugins", .label_en = "Plugins" },
@@ -191,6 +192,48 @@ fn idleRows(p: *Page, s: *S.Settings) void {
 /// A opção de `idleRows` (fora da pilha: a animação do seletor vai pelo endereço).
 var idle_choice: u8 = 1;
 
+/// "Ajustar…" num cartão de Configurações → Recursos: a página das outras opções abre,
+/// rola até a opção daquele recurso e ela pisca uns segundos. O campo é o índice em
+/// `settings_state.fields()` (null: só a página).
+var highlight_field: ?usize = null;
+var highlight_from_ms: i64 = 0;
+var highlight_scrolled = false;
+const highlight_ms: i64 = 2400;
+
+pub fn jumpTo(ctx: *d.Ctx, pg: S.Page, field: ?usize) void {
+    ctx.st.settings.page = pg;
+    highlight_field = field;
+    highlight_from_ms = ctx.now_ms;
+    highlight_scrolled = false;
+    // Uma página sem a opção (ela some com outra desligada) começa do topo.
+    c.ImGui_SetScrollY(0);
+}
+
+/// `value` é a opção que veio do "Ajustar…"? Na primeira vez, a página rola até ela; e a
+/// moldura pisca até o tempo acabar.
+fn highlightRow(p: *Page, value: *const anyopaque, r: d.Rect) void {
+    const f = highlight_field orelse return;
+    const ctx = p.ctx;
+    const base = @intFromPtr(&ctx.st.settings);
+    const at = @intFromPtr(value);
+    if (at < base or at - base != S.fields()[f].offset) return;
+    const age = ctx.now_ms - highlight_from_ms;
+    if (age > highlight_ms) {
+        highlight_field = null;
+        return;
+    }
+    if (!highlight_scrolled) {
+        highlight_scrolled = true;
+        c.ImGui_SetScrollFromPosY(r.y - c.ImGui_GetWindowPos().y, 0.3);
+    }
+    const k = 1 - @as(f32, @floatFromInt(age)) / @as(f32, @floatFromInt(highlight_ms));
+    const box = r.inset(-8, -6);
+    d.rect(p.dl, box, ctx.col(.accent).alpha(0.10 * k), ctx.th.radius + 2);
+    d.border(p.dl, box, ctx.col(.accent).alpha(k), ctx.th.radius + 2, 2);
+    qa.mark(box, "settings-highlight", .{});
+    anim.active = true;
+}
+
 /// Estado de desenho de uma página (posição corrente, largura útil).
 const Page = struct {
     ctx: *d.Ctx,
@@ -275,6 +318,7 @@ const Page = struct {
         // Apagada não é um botão: a varredura do QA ("clicar em tudo") não a cobra.
         if (enabled) qa.mark(r, "toggle:{s}", .{label}) else qa.mark(r, "toggle-off:{s}", .{label});
         if (hb.clicked and enabled) value.* = !value.*;
+        highlightRow(p, value, .{ .x = r.x, .y = r.y, .w = r.w, .h = row_h - 10 });
         const fade: f32 = if (enabled) 1 else 0.45;
         // O rótulo não pode passar por baixo do interruptor.
         if (d.width(p.font(.medium), 16, label) > desc_w) noteOverflow(label);
@@ -389,6 +433,7 @@ const Page = struct {
 
     pub fn segmented(p: *Page, options: []const []const u8, value: *u8) void {
         const ctx = p.ctx;
+        highlightRow(p, value, .{ .x = p.x, .y = p.y, .w = p.w, .h = 44 });
         const gap: f32 = 8;
         const bw = (p.w - gap * @as(f32, @floatFromInt(options.len - 1))) / @as(f32, @floatFromInt(options.len));
         for (options, 0..) |o, i| {
@@ -1281,6 +1326,7 @@ fn page(p: *Page, previews: []const Preview) void {
         .desempenho => performance(p),
         .lsp => @import("settings_lsp.zig").draw(p),
         .plugins => @import("plugins_page.zig").draw(p),
+        .recursos => @import("recursos.zig").draw(p),
         .atualizacoes => @import("settings_update.zig").draw(p),
         .novidades => @import("settings_update.zig").changelog(p),
         .sobre => about(p),

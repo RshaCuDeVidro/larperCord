@@ -10,6 +10,7 @@
  [mute]
  or 
  · not found
+"Playing …" from the game open on your computer.
 #RRGGBB or #RRGGBBAA. Applies only to this theme and mode.
 (deleted)
 (edited)
@@ -111,8 +112,10 @@ A message with the whole word (any case) counts as a mention.
 A name is required.
 A picture from your computer behind the theme. It stays here: nothing goes online.
 a plural form is a text in quotes
+A question before accepting an invite.
 A Santa hat at Christmas, a witch hat at Halloween and a party hat at New Year, when it has no hat picked.
 A short cue for direct messages and mentions, also while the window is unfocused or in the tray. Silent for the conversation you're looking at and in Do Not Disturb.
+A short cue for direct messages and mentions.
 A single page that opens offline, in the theme's colors.
 A small neural network that runs on this computer, no internet. Hear it with Test microphone.
 a sound
@@ -163,6 +166,7 @@ Add running process
 Add to Favorites
 Add to Folder…
 Address
+Adjust…
 Administrator
 Administrator grants every permission and bypasses channel overwrites.
 Advanced
@@ -170,6 +174,7 @@ Advanced Permissions
 after
 after a date
 After a while without using your computer, your status shows as Idle (except in Do Not Disturb and Invisible) and notifications go to your phone, like the Discord desktop app; it comes back as soon as you use it. While the window is hidden in the tray, they always go to your phone.
+After a while without using your computer, your status turns Idle.
 Age-Restricted Channel
 Alert words
 Alerts & Filters
@@ -188,8 +193,10 @@ Allow multiple answers
 Also records with the Inspector closed (click to record only while open)
 Also works while another window is focused, and that app still gets the key.
 Alt text
+Always on
 Always show spoilers
 An @ on the bar that shows when you hover someone else's message: their mention goes in the box, at the cursor.
+An @ on the message bar puts a mention of whoever wrote it in the box, at the cursor.
 An answer is over 55 characters.
 an argument can't have a line break
 An export is already running.
@@ -230,6 +237,7 @@ Archived Threads
 Armenian
 ASCII logo
 Ask before deleting again
+Asks GitHub for a new version when the app opens.
 Asks GitHub for the latest version when the app opens. No account data is sent.
 Asleep
 Astronaut
@@ -376,6 +384,7 @@ Channel topic
 CHANNEL TYPE
 CHANNELS
 Channels
+Character counter
 Chat
 Chats open instantly and search ({s}) works offline. Only your user can read it.
 check <#{d}> and talk to <@1001>; the other channel: https://ptb.discord.com/channels/{d}/{d}
@@ -432,6 +441,7 @@ Close the floating window
 Close the Inspector (F12)
 Close to tray
 Closes and reopens larperCord. If you're in a call, you'll leave it.
+Closing the window keeps the app in the system tray.
 Code
 Code block
 Code diagnostics
@@ -733,6 +743,7 @@ Delete without asking
 Delete {s}? Its messages go with it, and this can't be undone.
 Delete “{s}” for good
 Deleted messages stay visible (marked) and edits keep the original. Local only.
+Deleted messages stay visible, marked, and edits keep the original. Only on this computer.
 Deletes messages without asking. Only leave this on if you trust who made it.
 Deleting…
 Delivered ✓✓
@@ -760,6 +771,7 @@ direct message
 DIRECT MESSAGES
 Direct Messages
 Direct messages
+Direct messages and mentions while the window is unfocused.
 Direct3D 11
 Direct3D 12
 Direct3D 9
@@ -933,6 +945,7 @@ Exported by larperCord {s} on {s} {d:0>2}:{d:0>2}.
 Exporting: files {d} of {d}
 Exporting: messages {d} of {d}
 Export…
+External control
 External control (larpercord ctl)
 Eye height
 Eye patch
@@ -947,6 +960,7 @@ Fair connection to the voice server
 False
 Favorite GIFs kept to open instantly: {d}, {s} on disk.
 Favorites
+Features
 Feedback
 FFmpeg installed. Videos now play in the app.
 FFmpeg not found: videos open in the browser.
@@ -1047,6 +1061,7 @@ Fullscreen (F)
 Fullscreen video volume
 Games
 Games and apps with Rich Presence show what you're doing, like the Discord desktop app. Off: nothing listens.
+Games and apps with Rich Presence show what you're doing.
 Games on Discord's list: {d}
 Games on Discord's list: {d} (checking for a newer one…)
 Garden
@@ -1122,6 +1137,7 @@ hours of the day (0 to 23)
 Hours only
 Hover to see the name
 How letters fit the pixel grid. Natural keeps the font's design. The others make strokes harder, and text may get wider.
+How long the call in each voice channel has been going.
 How to update
 How to write a mascot
 HTTP, HTTPS, SOCKS5 or SOCKS5h proxy, with a login and password if it asks for one. Tor: SOCKS5h, 127.0.0.1, port 9050. Pasting the full URL into the address fills in every field.
@@ -1143,6 +1159,7 @@ image unavailable
 Image: {s}
 Images
 Images ({d})
+Images and attachments only download when you click.
 Images and GIFs from links posted in chat.
 Images in cache
 Images in memory
@@ -1162,6 +1179,7 @@ in Credential Manager
 In the demo, only with LARPER_CTL=1 (for testing).
 IN THE GROUP — {d}
 In the image viewer, a button opens a reverse image search in your browser. Only the image's address goes to the site you pick, and only when you click.
+In the image viewer: opens a reverse image search in your browser. Only the address goes, and only when you click.
 In the preview
 in the system keyring
 IN THREAD — {d}
@@ -1361,6 +1379,7 @@ list is full ({d} at most)
 Listening to
 Listening to 
 Lists the files by downloading only the end of the zip
+Lists what's in a .zip in the chat and downloads a single file, without downloading the whole zip.
 Little angel
 Little bars that dance to the sound while audio or a voice message plays, with the window focused. When off, only the progress bar moves, with far fewer frames per second.
 Little devil
@@ -1466,6 +1485,7 @@ message saved ✓ ({s} shows them)
 message too long to edit here
 message unpinned
 Message {s}{s}
+Messages
 Messages ({d})
 messages from someone
 Messages in memory
@@ -1536,11 +1556,13 @@ Name
 Name (e.g. work, games)
 Native Discord client: Zig + SDL3 + Dear ImGui + FreeType.
 Natural
+Near the limit, shows how much you've written (1850/2000), in red when it's over.
 Nerd
 Network
 Network log: recent requests ({d})
 Never
 never expires
+New
 New Category
 New Folder
 New larperCord version: {s}
@@ -1596,6 +1618,7 @@ No conversation open.
 No description.
 No ears
 No emoji yet.
+No feature matches "{s}".
 no FFmpeg, opened in the browser. To play here: Settings → Chat → Videos
 no file
 No files yet. "Save as file" makes the first one.
@@ -1807,6 +1830,7 @@ Outside malloc (video driver and libraries)
 Ovals
 Over your account's limit (2000 characters, or 4000 with Nitro): the box offers to send it as several messages, cut between paragraphs, sentences or words without breaking a code block, in order, waiting out slowmode.
 over your account's limit ({d}/{d})
+Over your account's limit: instead of refusing, offers to send it as several messages, cut between paragraphs and sentences.
 Overdue reminder
 Overview
 Overwrites per role or member: each permission inherits the server's (/), or is allowed (✓) or denied (✗) just here.
@@ -1834,6 +1858,7 @@ PENDING — {d}
 People
 People ({d})
 PEOPLE AND ROLES
+People and servers
 People who can manage messages pin from the message menu.
 Performance
 Permissions
@@ -1960,6 +1985,7 @@ RECENT
 RECENT SEARCHES
 Reconnecting to Discord…
 Record a voice message  ({s})
+Record audio
 Record audio (again: send)
 Record audio button
 Record audio: it goes as a file, no voice message permission here  ({s})
@@ -2112,6 +2138,7 @@ Scanlines
 Scanlines and dark corners, like an old monitor.
 Scanlines and vignette, like a CRT.
 Scarf
+Scripts and system shortcuts control the app with larpercord ctl.
 Scripts and system shortcuts control the running app with larpercord ctl: mute, push to talk, show the window, open a channel, count unread messages. Only your user on this computer can use it.
 Scroll down / up
 SDL GPU
@@ -2124,6 +2151,7 @@ Search channel or server
 Search Direct Messages
 Search Discord
 Search emoji
+Search features
 Search friends to add
 Search GIFs
 Search images on the web
@@ -2213,6 +2241,7 @@ Set Voice Channel Status
 Settings
 settings
 Settings: {s}
+Share my activity
 Share my activity (Rich Presence)
 she/her, he/him…
 Ship console: graphite, mint, system numbering and servers in the bottom strip.
@@ -2229,6 +2258,7 @@ Show the password
 Show threads
 Showing what's on this computer.
 Shows "Delivered ✓✓" under your last message.
+Shows above the box how formatted text will look.
 Shows errors while you type a ```zig block in the message box, using an LSP server.
 Shows how long each voice channel's call has been going, next to the channel name, like Discord.
 Shows message IDs and adds "Copy ID" to menus.
@@ -2244,6 +2274,7 @@ Shows the search/help bar below the wordmark (Ctrl+K still works).
 shows the window (also from the tray)
 Shows up in the audit log
 Shows who's in the server (when the theme has one).
+Shows who's in the server, when the theme has one.
 Shuffle
 Sign in
 Sign in as {s}
@@ -2254,6 +2285,7 @@ silent
 Silent message
 Since the app opened. Each one also goes in the log when it's on.
 Sits on the "is typing…" line, takes deleted messages to the trash, erases edited ones, pushes the jump-to-present button, holds on when the window is resized and carries a letter to the DM icon.
+Sits on top of the message box and reacts to what you do.
 Sits on top of the message box and reacts to what you do. You can grab and throw it, pet it, poke it, and right-click it for more.
 Size
 Size (points)
@@ -2410,6 +2442,7 @@ The "Index" title at the top of the right margin.
 the app isn't connected yet
 The app name drawn above the channel list.
 The app name drawn in characters above the channels.
+The app's optional features in one place. Each switch is the same option as on its own page; Adjust… opens that page.
 The application did not respond
 the audio didn't upload: the voice message wasn't sent
 the audio output didn't open: you won't hear the call
@@ -2464,6 +2497,7 @@ The left strip disappears until the mouse gets close.
 the microphone didn't open (see Settings → Voice)
 The microphone didn't open. Check the device above and the system permission.
 the microphone didn't open: nobody can hear you
+The microphone in the box records and sends a voice message.
 the microphone isn't sending any sound (see Settings → Voice)
 The microphone next to the options records with the microphone from the Voice page, with its noise suppression, and sends it as a regular .ogg file. {s} starts and sends too.
 The most recent ones, from every server.
@@ -2799,6 +2833,7 @@ Visor
 Visual
 Voice
 Voice activity
+Voice and system
 Voice Channel Permissions
 Voice Channels
 Voice channels
@@ -2844,6 +2879,7 @@ What you pick changes the channels and roles you get here.
 What's new
 What's on your mind?
 What's playing in Spotify on this computer shows as "Listening to Spotify", with the track and the artist, next to a game or Rich Presence (on Linux through MPRIS, on Windows from the Spotify window). Off: nothing is detected.
+What's playing in Spotify on your computer shows as "Listening to Spotify".
 When a friend starts an activity, it'll show up here.
 When a game from the list is running, your status shows "Playing …" with the time played, like the Discord desktop app. Works for games without Rich Presence. Off: nothing looks at your processes.
 When a new version is found, it downloads and installs in the background; it opens the next time the app starts. Only versions with the right signature go in.
@@ -2871,8 +2907,10 @@ With a hat picked, the corner mascot doesn't switch to the holiday one.
 with a link, image, file, video…
 With FFmpeg, videos play in the app. Without it, they open in the browser.
 With text selected in the box, a bar appears above it: bold, italic, underline, strikethrough, spoiler, code, code block, quote and link. The same button removes it.
+With text selected in the box: bold, italic, underline, strikethrough, spoiler, code, quote and link.
 With the pointer resting near it, it tries to grab it; resting on top of it, it sits on it (and falls when you move).
 With the text box unfocused (Esc leaves it), the keys below navigate.
+With the text box unfocused, j and k move through messages.
 With the window unfocused, it waits; if you're gone a long time, it sets up camp. When you come back, it runs to the mouse (and, after hours away, says it missed you).
 With {s} from the translations folder on top
 Without a notification server on D-Bus, they go out through notify-send, without buttons.

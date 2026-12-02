@@ -149,6 +149,7 @@ test {
     _ = @import("ui/font_blocks.zig");
     _ = @import("ui/font_names.zig");
     _ = @import("ui/settings_state.zig");
+    _ = @import("ui/recursos_lista.zig");
     _ = @import("core/dividir.zig");
     _ = @import("core/formatar.zig");
     _ = @import("core/zip.zig");

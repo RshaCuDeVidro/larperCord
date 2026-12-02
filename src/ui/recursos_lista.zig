@@ -1,0 +1,166 @@
+//! Configurações → Recursos: a lista dos recursos que dá para ligar e desligar, numa
+//! tabela só (a página é ui/recursos.zig). Um recurso novo é uma linha aqui: o nome e
+//! uma frase, a área, a configuração que ele usa (o mesmo campo das outras páginas,
+//! nada duplicado), a página onde ficam as outras opções dele e a versão em que entrou.
+//!
+//! `setting` null: sempre ligado (o cartão diz isso em vez de mostrar um interruptor).
+//! `page` null: não tem mais opções além do cartão.
+const std = @import("std");
+const S = @import("settings_state.zig");
+
+pub const Area = enum { mensagens, pessoas, sistema };
+
+pub const Recurso = struct {
+    /// Nome curto e estável (a marca do QA e a chave das opções do cartão).
+    id: []const u8,
+    pt: []const u8,
+    en: []const u8,
+    desc_pt: []const u8,
+    desc_en: []const u8,
+    area: Area,
+    setting: ?[]const u8 = null,
+    page: ?S.Page = null,
+    since: []const u8,
+};
+
+pub const lista = [_]Recurso{
+    // --- Mensagens ---------------------------------------------------------------------
+    .{ .id = "dividir", .pt = "Dividir mensagens longas", .en = "Split long messages", .desc_pt = "Passou do limite da sua conta: em vez de recusar, oferece mandar em várias mensagens, cortando entre parágrafos e frases.", .desc_en = "Over your account's limit: instead of refusing, offers to send it as several messages, cut between paragraphs and sentences.", .area = .mensagens, .setting = "split_long", .page = .chat, .since = "0.7.1" },
+    .{ .id = "contador", .pt = "Contador de caracteres", .en = "Character counter", .desc_pt = "Perto do limite, mostra quanto já foi escrito (1850/2000), em vermelho quando passa.", .desc_en = "Near the limit, shows how much you've written (1850/2000), in red when it's over.", .area = .mensagens, .since = "0.7.1" },
+    .{ .id = "formatar", .pt = "Barra de formatação", .en = "Formatting bar", .desc_pt = "Com texto selecionado na caixa: negrito, itálico, sublinhado, riscado, spoiler, código, citação e link.", .desc_en = "With text selected in the box: bold, italic, underline, strikethrough, spoiler, code, quote and link.", .area = .mensagens, .setting = "md_bar", .page = .chat, .since = "0.7.1" },
+    .{ .id = "mencionar", .pt = "Botão de mencionar", .en = "Mention button", .desc_pt = "Um @ na barra da mensagem põe a menção de quem escreveu na caixa, onde está o cursor.", .desc_en = "An @ on the message bar puts a mention of whoever wrote it in the box, at the cursor.", .area = .mensagens, .setting = "mention_button", .page = .chat, .since = "0.7.1" },
+    .{ .id = "busca-imagem", .pt = "Procurar imagens na web", .en = "Search images on the web", .desc_pt = "No visualizador de imagens: abre a busca reversa no navegador. Só o endereço vai, e só no clique.", .desc_en = "In the image viewer: opens a reverse image search in your browser. Only the address goes, and only when you click.", .area = .mensagens, .setting = "image_search", .page = .chat, .since = "0.7.1" },
+    .{ .id = "zip", .pt = "Ver dentro de .zip", .en = "Look inside .zip files", .desc_pt = "Lista o que tem num .zip da conversa e baixa um arquivo só, sem baixar o zip inteiro.", .desc_en = "Lists what's in a .zip in the chat and downloads a single file, without downloading the whole zip.", .area = .mensagens, .setting = "zip_peek", .page = .chat, .since = "0.7.1" },
+    .{ .id = "previa-md", .pt = "Prévia do markdown", .en = "Markdown preview", .desc_pt = "Mostra acima da caixa como o texto com formatação vai ficar.", .desc_en = "Shows above the box how formatted text will look.", .area = .mensagens, .setting = "md_preview", .page = .chat, .since = "0.6.8" },
+    .{ .id = "gravar", .pt = "Gravar áudio", .en = "Record audio", .desc_pt = "O microfone na caixa grava e manda uma mensagem de voz.", .desc_en = "The microphone in the box records and sends a voice message.", .area = .mensagens, .setting = "record_audio", .page = .chat, .since = "0.6.7" },
+    .{ .id = "registro", .pt = "Registro de mensagens", .en = "Message log", .desc_pt = "Apagadas continuam na tela, marcadas, e editadas guardam o original. Só neste computador.", .desc_en = "Deleted messages stay visible, marked, and edits keep the original. Only on this computer.", .area = .mensagens, .setting = "message_log", .page = .privacidade, .since = "0.6.4" },
+    .{ .id = "economia", .pt = "Modo economia", .en = "Data saver", .desc_pt = "Imagens e anexos só baixam quando você clica.", .desc_en = "Images and attachments only download when you click.", .area = .mensagens, .setting = "data_saver", .page = .chat, .since = "0.6.8" },
+    .{ .id = "vim", .pt = "Navegação estilo vim", .en = "Vim-style navigation", .desc_pt = "Com a caixa de texto sem foco, j e k andam pelas mensagens.", .desc_en = "With the text box unfocused, j and k move through messages.", .area = .mensagens, .setting = "vim_keys", .page = .atalhos, .since = "0.6.1" },
+
+    // --- Pessoas e servidores ------------------------------------------------------------
+    .{ .id = "digitando", .pt = "Enviar indicador de digitação", .en = "Send typing indicator", .desc_pt = "Os outros veem \"digitando…\" enquanto você escreve.", .desc_en = "Others see \"typing…\" while you write.", .area = .pessoas, .setting = "send_typing", .page = .privacidade, .since = "0.6.0" },
+    .{ .id = "streamer", .pt = "Modo streamer", .en = "Streamer Mode", .desc_pt = "Esconde o e-mail e o nome de usuário nas configurações.", .desc_en = "Hides your email and username in settings.", .area = .pessoas, .setting = "streamer_mode", .page = .privacidade, .since = "0.6.0" },
+    .{ .id = "aviso-entrar", .pt = "Avisar antes de entrar num servidor", .en = "Warn before joining a server", .desc_pt = "Uma pergunta antes de aceitar um convite.", .desc_en = "A question before accepting an invite.", .area = .pessoas, .setting = "join_warning", .page = .privacidade, .since = "0.6.2" },
+    .{ .id = "cores-cargos", .pt = "Cores dos cargos", .en = "Role colors", .desc_pt = "Pinta os nomes com a cor do cargo no servidor.", .desc_en = "Shows names in their server role color.", .area = .pessoas, .setting = "role_colors", .page = .acessibilidade, .since = "0.6.5" },
+    .{ .id = "membros", .pt = "Lista de membros", .en = "Member list", .desc_pt = "Mostra quem está no servidor, quando o tema tem uma.", .desc_en = "Shows who's in the server, when the theme has one.", .area = .pessoas, .setting = "show_member_list", .page = .aparencia, .since = "0.6.0" },
+    .{ .id = "atividade", .pt = "Compartilhar minha atividade", .en = "Share my activity", .desc_pt = "Jogos e apps com Rich Presence mostram o que você está fazendo.", .desc_en = "Games and apps with Rich Presence show what you're doing.", .area = .pessoas, .setting = "rich_presence", .page = .privacidade, .since = "0.6.2" },
+    .{ .id = "jogo", .pt = "Mostrar o jogo aberto", .en = "Show the game you're running", .desc_pt = "\"Jogando …\" pelo jogo aberto no computador.", .desc_en = "\"Playing …\" from the game open on your computer.", .area = .pessoas, .setting = "show_game", .page = .privacidade, .since = "0.6.7" },
+    .{ .id = "spotify", .pt = "Detectar o Spotify local", .en = "Detect the local Spotify", .desc_pt = "O que toca no Spotify do computador aparece como \"Ouvindo Spotify\".", .desc_en = "What's playing in Spotify on your computer shows as \"Listening to Spotify\".", .area = .pessoas, .setting = "spotify_presence", .page = .privacidade, .since = "0.7.1" },
+
+    // --- Voz e sistema -------------------------------------------------------------------
+    .{ .id = "tempo-call", .pt = "Tempo da call", .en = "Call timer", .desc_pt = "Há quanto tempo a call de cada canal de voz está rolando.", .desc_en = "How long the call in each voice channel has been going.", .area = .sistema, .setting = "voice_timer", .page = .aparencia, .since = "0.6.2" },
+    .{ .id = "ausente", .pt = "Ficar ausente sozinho", .en = "Go idle automatically", .desc_pt = "Sem mexer no computador por um tempo, o status vira Ausente.", .desc_en = "After a while without using your computer, your status turns Idle.", .area = .sistema, .setting = "auto_idle", .page = .notificacoes, .since = "0.7.1" },
+    .{ .id = "notificacoes", .pt = "Notificações na área de trabalho", .en = "Desktop notifications", .desc_pt = "Mensagens diretas e menções com a janela fora de foco.", .desc_en = "Direct messages and mentions while the window is unfocused.", .area = .sistema, .setting = "desktop_notifs", .page = .notificacoes, .since = "0.6.0" },
+    .{ .id = "som", .pt = "Som de mensagem nova", .en = "New message sound", .desc_pt = "Um aviso curto com mensagem direta e menção.", .desc_en = "A short cue for direct messages and mentions.", .area = .sistema, .setting = "message_sound", .page = .notificacoes, .since = "0.6.7" },
+    .{ .id = "bandeja", .pt = "Fechar para a bandeja", .en = "Close to tray", .desc_pt = "Fechar a janela deixa o app na bandeja do sistema.", .desc_en = "Closing the window keeps the app in the system tray.", .area = .sistema, .setting = "close_to_tray", .page = .avancado, .since = "0.5.0" },
+    .{ .id = "ctl", .pt = "Controle externo", .en = "External control", .desc_pt = "Scripts e atalhos do sistema controlam o app com o larpercord ctl.", .desc_en = "Scripts and system shortcuts control the app with larpercord ctl.", .area = .sistema, .setting = "external_control", .page = .avancado, .since = "0.6.8" },
+    .{ .id = "mascote", .pt = "Mascote no canto", .en = "Corner mascot", .desc_pt = "Senta em cima da caixa de mensagem e reage ao que você faz.", .desc_en = "Sits on top of the message box and reacts to what you do.", .area = .sistema, .setting = "mascot_pet", .page = .mascote, .since = "0.6.5" },
+    .{ .id = "atualizacoes", .pt = "Procurar atualizações", .en = "Check for updates", .desc_pt = "Pergunta ao GitHub se há versão nova ao abrir o app.", .desc_en = "Asks GitHub for a new version when the app opens.", .area = .sistema, .setting = "check_updates", .page = .atualizacoes, .since = "0.5.0" },
+};
+
+/// O título de cada área, na ordem da página.
+pub const areas = [_]struct { area: Area, pt: []const u8, en: []const u8 }{
+    .{ .area = .mensagens, .pt = "Mensagens", .en = "Messages" },
+    .{ .area = .pessoas, .pt = "Pessoas e servidores", .en = "People and servers" },
+    .{ .area = .sistema, .pt = "Voz e sistema", .en = "Voice and system" },
+};
+
+/// O índice do campo em `settings_state.fields()` de cada recurso (null: sempre ligado).
+pub const field_index: [lista.len]?usize = blk: {
+    @setEvalBranchQuota(200_000);
+    var out: [lista.len]?usize = undefined;
+    for (lista, 0..) |r, i| {
+        out[i] = if (r.setting) |name| S.fieldIndex(name) else null;
+        if (r.setting) |name| if (@FieldType(S.Settings, name) != bool) @compileError("recurso com configuração que não é liga/desliga: " ++ name);
+    }
+    break :blk out;
+};
+
+/// Ligado agora? (sempre ligado: true)
+pub fn isOn(s: *const S.Settings, i: usize) bool {
+    const f = field_index[i] orelse return true;
+    return (S.getByte(s, f) orelse 0) != 0;
+}
+
+pub fn set(s: *S.Settings, i: usize, on: bool) void {
+    const f = field_index[i] orelse return;
+    _ = S.setByte(s, f, @intFromBool(on));
+}
+
+/// Entrou na versão que está rodando (ou depois dela: um build de desenvolvimento).
+pub fn isNew(r: Recurso, running: []const u8) bool {
+    const version = @import("../core/version.zig");
+    return std.mem.eql(u8, r.since, running) or version.newer(r.since, running);
+}
+
+/// O texto de busca casa com o nome ou a descrição (nas duas línguas do cartão: quem
+/// procura em inglês com o app em português também acha). Sem diferença de maiúscula
+/// nem de acento.
+pub fn matches(r: Recurso, shown_name: []const u8, shown_desc: []const u8, query: []const u8) bool {
+    const q = std.mem.trim(u8, query, " ");
+    if (q.len == 0) return true;
+    for ([_][]const u8{ shown_name, shown_desc, r.pt, r.en, r.desc_pt, r.desc_en, r.id }) |hay| {
+        if (containsFolded(hay, q)) return true;
+    }
+    return false;
+}
+
+fn containsFolded(hay: []const u8, needle: []const u8) bool {
+    const fold = @import("../core/busca_indice.zig").foldText;
+    var hb: [512]u8 = undefined;
+    var nb: [128]u8 = undefined;
+    const h = fold(&hb, hay[0..@min(hay.len, hb.len)]);
+    const n = fold(&nb, needle[0..@min(needle.len, nb.len)]);
+    if (n.len == 0) return true;
+    return std.mem.indexOf(u8, h, n) != null;
+}
+
+const tt = std.testing;
+
+test "recursos: a tabela tem ids únicos, frases curtas e configurações que existem" {
+    for (lista, 0..) |r, i| {
+        for (lista[i + 1 ..]) |o| try tt.expect(!std.mem.eql(u8, r.id, o.id));
+        try tt.expect(r.pt.len > 0 and r.en.len > 0 and r.desc_pt.len > 0 and r.desc_en.len > 0);
+        // Uma linha de descrição: cabe no cartão sem virar parágrafo.
+        try tt.expect(std.unicode.utf8CountCodepoints(r.desc_en) catch 0 <= 140);
+        try tt.expect(std.unicode.utf8CountCodepoints(r.desc_pt) catch 0 <= 140);
+        _ = @import("../core/version.zig").newer(r.since, "0.0.0") or return error.VersaoRuim;
+    }
+    // Cada área tem pelo menos um.
+    for (areas) |a| {
+        var n: usize = 0;
+        for (lista) |r| n += @intFromBool(r.area == a.area);
+        try tt.expect(n > 0);
+    }
+}
+
+test "recursos: o interruptor do cartão é a mesma configuração da página" {
+    var s: S.Settings = .{};
+    for (lista, 0..) |r, i| {
+        const name = r.setting orelse {
+            try tt.expect(isOn(&s, i));
+            continue;
+        };
+        const before = isOn(&s, i);
+        set(&s, i, !before);
+        try tt.expectEqual(!before, isOn(&s, i));
+        // O campo de verdade mudou junto.
+        const info = @typeInfo(S.Settings).@"struct";
+        inline for (info.field_names, info.field_types) |fname, ftype| if (ftype == bool and std.mem.eql(u8, fname, name)) {
+            try tt.expectEqual(!before, @field(s, fname));
+        };
+        set(&s, i, before);
+    }
+}
+
+test "recursos: busca sem maiúscula nem acento, nas duas línguas, e o selo de novo" {
+    const r = lista[0];
+    try tt.expect(matches(r, r.pt, r.desc_pt, "DIVIDIR"));
+    try tt.expect(matches(r, r.pt, r.desc_pt, "split"));
+    try tt.expect(matches(r, r.pt, r.desc_pt, "paragrafos"));
+    try tt.expect(matches(r, r.pt, r.desc_pt, "  "));
+    try tt.expect(!matches(r, r.pt, r.desc_pt, "spotify"));
+    try tt.expect(isNew(.{ .id = "x", .pt = "x", .en = "x", .desc_pt = "x", .desc_en = "x", .area = .mensagens, .since = "0.7.1" }, "0.7.1"));
+    try tt.expect(isNew(.{ .id = "x", .pt = "x", .en = "x", .desc_pt = "x", .desc_en = "x", .area = .mensagens, .since = "0.7.1" }, "0.7.0"));
+    try tt.expect(!isNew(.{ .id = "x", .pt = "x", .en = "x", .desc_pt = "x", .desc_en = "x", .area = .mensagens, .since = "0.6.0" }, "0.7.1"));
+}

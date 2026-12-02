@@ -22,6 +22,8 @@ pub const Page = enum {
     avancado,
     desempenho,
     lsp,
+    /// O catálogo dos recursos que dá para ligar e desligar (ui/recursos.zig).
+    recursos,
     plugins,
     atualizacoes,
     novidades,

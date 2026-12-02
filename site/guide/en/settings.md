@@ -1,6 +1,6 @@
 # Settings and files
 
-Open settings with `Ctrl+,`. Changes apply right away and are saved in `settings.kdl`, in the larperCord folder: `~/.config/larpercord/` on Linux and `%APPDATA%\larpercord\` on Windows. There are 19 pages, in three groups: your user, the app, and larperCord itself.
+Open settings with `Ctrl+,`. Changes apply right away and are saved in `settings.kdl`, in the larperCord folder: `~/.config/larpercord/` on Linux and `%APPDATA%\larpercord\` on Windows. There are 20 pages, in three groups: your user, the app, and larperCord itself.
 
 ## The pages
 
@@ -19,6 +19,7 @@ Open settings with `Ctrl+,`. Changes apply right away and are saved in `settings
 | **Language** | Follow the system, Português (Brasil), English (US), 日本語 (Japanese), Русский (Russian), or any language from a file in the translations folder, each with how much of the app it translates. Buttons open the translations folder and the [translation editor](translate:new) |
 | **Network** | The proxy (type, address, port, login and password) and **Use the proxy for everything**. The sign-in screen has the same form under **Connect through a proxy**. See [Proxy](page:privacy#proxy) |
 | **Advanced** | Developer mode (message IDs, "Copy ID"), reload themes on save, close to tray, text weight, the debug log, and how often Discord asked for a captcha or verification |
+| **Features** | Every optional feature in one place, with a search box, in cards grouped by area: each card's switch is the same option as on its page, **Adjust…** opens that page at the option, and the ones added in this version say **New** |
 | **Performance** | Live RAM, CPU per frame, frames skipped because nothing changed, idle CPU and messages per channel; where the memory goes; memory limits for images, each GIF and messages; and the **Renderer** (below) |
 | **Code diagnostics** | A language server that checks the code block you're typing, off by default. See [Code diagnostics](page:lsp) |
 | **Plugins** | A card for each plugin (what it is and what it asks for), on/off, errors, host approvals, its panel, Reload and Install bundled plugins |
