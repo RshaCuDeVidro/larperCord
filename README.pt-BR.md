@@ -109,6 +109,9 @@ O cliente oficial é um navegador inteiro disfarçado de app. No mesmo PC:
   memória.
 - **Tempo de fala nas calls**: quanto cada um falou, com barras, ao sair da call e pela barra da call
   enquanto você está nela. Só na memória, nunca vai para lugar nenhum.
+- **Explicar permissões…**: pelo menu de um membro ou pela aba Permissões de um canal, a conta de
+  permissões do Discord passo a passo para aquela pessoa e aquele canal, terminando com sim ou não e o
+  passo que decidiu cada uma.
 - **Abas de canal**, paleta de comandos com busca aproximada (`Ctrl+K` / `Ctrl+Shift+P`: canais, DMs,
   servidores, temas, status, marcar como lido e as opções liga/desliga), atalhos de teclado e
   navegação estilo vim opcional (`j`/`k`, `gg`/`G`, `J`/`K` troca de canal, `/` busca).

@@ -492,6 +492,8 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
                 if (voiceTargets(ctx, id, &tb).len > 0) add(&items, &n, .{ .label = "Mover para…", .en = "Move To…", .id = 28, .sep = true });
                 add(&items, &n, .{ .label = "Desconectar da call", .en = "Disconnect", .id = 29, .danger = true, .sep = voiceTargets(ctx, id, &tb).len == 0 });
             }
+            // Num servidor: por que ela vê (ou não) um canal (ui/permissoes_ver.zig).
+            if (@import("permissoes_ver.zig").disponivel(ctx, ctx.st.guild, id)) add(&items, &n, .{ .label = "Explicar permissões…", .en = "Explain Permissions…", .id = @import("permissoes_ver.zig").id_menu, .sep = true });
             // Moderação: só o que dá para fazer com essa pessoa (ui/moderacao.zig).
             var mb: [5]@import("moderacao.zig").Entrada = undefined;
             for (@import("moderacao.zig").entradas(ctx, id, &mb), 0..) |e, i| add(&items, &n, .{ .label = e.label, .en = e.en, .id = e.id, .danger = e.danger, .sep = i == 0 });
@@ -842,6 +844,8 @@ fn choose(ctx: *d.Ctx, kind: state.MenuKind, id: Id, item: u8, r: d.Rect) void {
     }
     // 232 e 233, depois dos 200…231 dos plugins: a mensagem que se apaga sozinha.
     if (kind == .message and @import("autodestruir.zig").choose(ctx, id, item, false, r)) return;
+    // 234: por que alguém vê (ou não) um canal.
+    if (kind == .user and item == @import("permissoes_ver.zig").id_menu) return @import("permissoes_ver.zig").abrirMembro(ctx, ctx.st.guild, id);
     if (kind == .plugin_choices) {
         const host = @import("../plugins/host.zig");
         const hit = host.menuEntry(host.appOf(), choice_kind, choice_index) orelse return;

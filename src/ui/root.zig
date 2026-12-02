@@ -239,6 +239,10 @@ pub fn frame(ctx: *d.Ctx, placed: *std.ArrayList(layout.Placed), previews: []con
     sc = insp.scope("zip", ctx.win, null, 0, false);
     @import("zip_ver.zig").draw(ctx);
     insp.endScope(sc, 0);
+    // "Explicar permissões…" (ui/permissoes_ver.zig): só existe aberta.
+    sc = insp.scope("permissions", ctx.win, null, 0, false);
+    @import("permissoes_ver.zig").draw(ctx);
+    insp.endScope(sc, 0);
     sc = insp.scope("palette", ctx.win, null, 0, false);
     palette.draw(ctx);
     insp.endScope(sc, 0);

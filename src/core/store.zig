@@ -14,6 +14,7 @@ const thread_edit = @import("thread_edit.zig");
 const mencao = @import("mencao.zig");
 const dm_order = @import("dm_order.zig");
 const pastas = @import("pastas.zig");
+const permissoes = @import("permissoes.zig");
 const Id = types.Id;
 
 /// LARPER_READ_DEBUG: conta no log por que cada canal ficou não lido (só IDs).
@@ -2330,60 +2331,73 @@ pub const Store = struct {
         return out[0..n];
     }
 
+    /// Quantos cargos de uma pessoa entram na conta das permissões (o Discord deixa 250).
+    pub const max_cargos_perm = 256;
+
+    /// A pessoa `uid` no servidor para a conta das permissões (core/permissoes.zig): o
+    /// dono, o @everyone e os cargos dela com o que cada um dá. Os nossos vêm da lista
+    /// inteira (`my_roles`) quando já veio; os dos outros, do cartão de membro. `buf`
+    /// guarda os cargos. O castigo fica de fora (quem quer, confere a hora).
+    pub fn entradaPerm(s: *const Store, guild_id: Id, uid: Id, buf: []permissoes.Cargo) permissoes.Entrada {
+        var mi_copy: types.MemberInfo = .{};
+        const list: []const Id = blk: {
+            if (uid == s.me) if (s.my_roles.get(guild_id)) |l| break :blk l;
+            if (s.memberInfo(guild_id, uid)) |mi| {
+                mi_copy = mi;
+                break :blk mi_copy.roleSlice();
+            }
+            break :blk &.{};
+        };
+        var n: usize = 0;
+        for (list) |rid| {
+            if (n == buf.len) break;
+            buf[n] = .{ .id = rid, .perms = if (s.roles.get(rid)) |r| r.permissions else null };
+            n += 1;
+        }
+        return .{
+            .guild = guild_id,
+            .dono = if (s.guild(guild_id)) |g| g.owner else 0,
+            .membro = uid,
+            // @everyone tem o mesmo ID do servidor.
+            .everyone = if (s.roles.get(guild_id)) |r| r.permissions else null,
+            .cargos = buf[0..n],
+        };
+    }
+
+    /// O canal para a conta das permissões, com a categoria dele (para dizer se segue
+    /// as exceções dela).
+    pub fn canalPerm(s: *const Store, ch: *const types.Channel) permissoes.Canal {
+        const cat: ?permissoes.Categoria = if (ch.parent) |pid| if (s.channel(pid)) |pcs| (if (pcs.info.kind == .category) permissoes.Categoria{ .id = pid, .overwrites = pcs.info.overwrites } else null) else null else null;
+        return .{ .kind = ch.kind, .overwrites = ch.overwrites, .categoria = cat };
+    }
+
     /// Nossas permissões no servidor (sem contar as exceções por canal).
     pub fn permissions(s: *const Store, guild_id: Id) u64 {
-        const g = s.guild(guild_id) orelse return 0;
-        if (g.owner != 0 and g.owner == s.me) return std.math.maxInt(u64);
-        // @everyone tem o mesmo ID do servidor.
-        var p: u64 = if (s.roles.get(guild_id)) |r| r.permissions else 0;
-        if (s.my_roles.get(guild_id)) |list| {
-            for (list) |rid| if (s.roles.get(rid)) |r| {
-                p |= r.permissions;
-            };
-        } else if (s.memberInfo(guild_id, s.me)) |mi| for (mi.roleSlice()) |rid| {
-            if (s.roles.get(rid)) |r| p |= r.permissions;
-        };
-        if (p & types.perm.administrator != 0) return std.math.maxInt(u64);
-        return p;
+        if (s.guild(guild_id) == null) return 0;
+        var buf: [max_cargos_perm]permissoes.Cargo = undefined;
+        return permissoes.base(s.entradaPerm(guild_id, s.me, &buf), null);
     }
 
     /// Nossas permissões num canal: as do servidor com as exceções do canal
     /// (@everyone, depois os nossos cargos juntos, depois a gente), como o
-    /// Discord calcula. Sem saber os cargos do servidor ainda, libera tudo
+    /// Discord calcula (core/permissoes.zig, a mesma conta da janela "Explicar
+    /// permissões…"). Sem saber os cargos do servidor ainda, libera tudo
     /// (melhor não trancar um canal à toa).
     pub fn channelPermissions(s: *const Store, ch: *const types.Channel) u64 {
         const all = std.math.maxInt(u64);
         if (ch.guild == 0) return all;
         // Thread não tem exceções próprias: vale o que vale no canal pai.
         if (ch.thread != null) if (ch.parent) |pid| if (s.channel(pid)) |pcs| return s.channelPermissions(&pcs.info);
-        if (s.roles.get(ch.guild) == null) return all;
-        var p = s.permissions(ch.guild);
-        if (p & types.perm.administrator != 0 or p == all) return all;
-        var role_allow: u64 = 0;
-        var role_deny: u64 = 0;
-        const mine = s.my_roles.get(ch.guild) orelse &.{};
-        for (ch.overwrites) |o| {
-            if (o.member) continue;
-            if (o.id == ch.guild) {
-                p = (p & ~o.deny) | o.allow;
-            } else if (std.mem.indexOfScalar(Id, mine, o.id) != null) {
-                role_allow |= o.allow;
-                role_deny |= o.deny;
-            }
-        }
-        p = (p & ~role_deny) | role_allow;
-        for (ch.overwrites) |o| if (o.member and o.id == s.me) {
-            p = (p & ~o.deny) | o.allow;
-        };
-        return implicitVoice(ch.kind, p);
+        var buf: [max_cargos_perm]permissoes.Cargo = undefined;
+        const e = s.entradaPerm(ch.guild, s.me, &buf);
+        return permissoes.noCanal(e, .{ .kind = ch.kind, .overwrites = ch.overwrites }, null).canal;
     }
 
     /// Num canal de voz ou de palco, sem "Conectar" o resto também não vale (as
     /// permissões implícitas do Discord): o chat dele não abre, não lê nem manda.
     /// Só o "Ver canal" fica, para o canal aparecer trancado na lista.
     pub fn implicitVoice(kind: types.ChannelKind, p: u64) u64 {
-        if (kind == .voice and p & types.perm.connect == 0) return p & types.perm.view_channel;
-        return p;
+        return permissoes.implicitVoice(kind, p);
     }
 
     /// Dá para abrir o canal? (ver; e, num de voz, também entrar)
@@ -3726,6 +3740,49 @@ test "permissões da thread vêm do pai" {
     ow[0] = .{ .id = 5, .deny = types.perm.view_channel };
     cs.info.overwrites = ow;
     try std.testing.expect(!s.canAccess(th));
+}
+
+test "permissões: as nossas e as de outro membro saem da mesma conta, com a categoria" {
+    const c_alloc = std.heap.c_allocator;
+    const perm_mod = @import("permissoes.zig");
+    var s = Store.init(std.testing.allocator);
+    defer s.deinit();
+    s.me = 1;
+    const cs = try testStore(&s);
+    const g = try c_alloc.alloc(types.Guild, 1);
+    g[0] = .{ .id = 5, .name = try c_alloc.dupe(u8, "g"), .acronym = try c_alloc.dupe(u8, "G"), .owner = 9 };
+    try s.apply(.{ .ready = .{ .me = 1, .users = try c_alloc.alloc(types.User, 0), .guilds = g, .channels = try c_alloc.alloc(types.Channel, 0), .voice = try c_alloc.alloc([2]Id, 0) } }, 0);
+    const roles = try c_alloc.alloc(types.Role, 2);
+    roles[0] = .{ .id = 5, .guild = 5, .name = try c_alloc.dupe(u8, "@everyone"), .permissions = types.perm.view_channel | types.perm.send_messages };
+    roles[1] = .{ .id = 70, .guild = 5, .name = try c_alloc.dupe(u8, "staff"), .permissions = types.perm.manage_messages };
+    try s.apply(.{ .roles = .{ .guild = 5, .roles = roles } }, 0);
+    // Nós com o cargo 70 (a lista inteira), a pessoa 2 só pelo cartão de membro, sem cargo.
+    try s.apply(.{ .my_roles = .{ .guild = 5, .roles = try c_alloc.dupe(Id, &.{70}) } }, 0);
+    try s.members.put(s.gpa, .{ 5, 2 }, .{});
+    // A categoria 30 tranca o @everyone e libera o staff; o canal 10 segue ela.
+    try s.apply(.{ .channel_upsert = .{ .id = 30, .guild = 5, .kind = .category, .name = try c_alloc.dupe(u8, "cat"), .topic = try c_alloc.dupe(u8, "") } }, 0);
+    const cat_ow = try c_alloc.alloc(types.Overwrite, 2);
+    cat_ow[0] = .{ .id = 5, .deny = types.perm.view_channel };
+    cat_ow[1] = .{ .id = 70, .allow = types.perm.view_channel };
+    s.channel(30).?.info.overwrites = cat_ow;
+    const ow = try c_alloc.alloc(types.Overwrite, 2);
+    ow[0] = cat_ow[1];
+    ow[1] = cat_ow[0];
+    cs.info.overwrites = ow;
+    cs.info.parent = 30;
+    try std.testing.expect(s.canAccess(&cs.info));
+    var buf: [8]perm_mod.Cargo = undefined;
+    var ps: perm_mod.Passos = .{};
+    const nos = perm_mod.noCanal(s.entradaPerm(5, 1, &buf), s.canalPerm(&cs.info), &ps);
+    try std.testing.expectEqual(s.channelPermissions(&cs.info), nos.canal);
+    try std.testing.expect(ps.itens[2].tipo == .categoria and ps.itens[2].sincronizado);
+    // A pessoa 2 não vê: decidido pela exceção do @everyone.
+    ps.n = 0;
+    const outra = perm_mod.noCanal(s.entradaPerm(5, 2, &buf), s.canalPerm(&cs.info), &ps);
+    try std.testing.expectEqual(@as(u64, 0), outra.final);
+    try std.testing.expectEqual(perm_mod.Tipo.ow_everyone, ps.itens[perm_mod.decisivo(ps.slice(), types.perm.view_channel).?].tipo);
+    // O dono vê tudo.
+    try std.testing.expectEqual(std.math.maxInt(u64), perm_mod.noCanal(s.entradaPerm(5, 9, &buf), s.canalPerm(&cs.info), null).final);
 }
 
 test "chat do canal de voz: abrir, ler e mandar seguem o Conectar, e a não lida acende o servidor" {

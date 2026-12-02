@@ -107,6 +107,8 @@ The official client is a whole browser dressed up as an app. On the same PC:
   word by word (removed in red, added in green), with the last 3 versions kept in memory.
 - **Talk time in calls**: how long each person talked, with bars, when you leave a call and from the call
   bar while you're in it. In memory only, never sent anywhere.
+- **Explain Permissions…**: from a member's menu or a channel's Permissions tab, Discord's permission math
+  step by step for that member and channel, ending with yes or no and the step that decided each one.
 - **Channel tabs**, a command palette with fuzzy search (`Ctrl+K` / `Ctrl+Shift+P`: channels, DMs,
   servers, themes, status, mark as read and the toggles), keyboard shortcuts and optional
   vim-style navigation (`j`/`k`, `gg`/`G`, `J`/`K` switches channel, `/` searches).

@@ -401,7 +401,13 @@ pub fn paginaCanal(ctx: *d.Ctx, dl: *c.ImDrawList, area: d.Rect) void {
     const ch = &cs.info;
     const eu = ui.euNoCanal(store, ch);
     const fam = ctx.ui;
-    _ = d.textClipped(dl, fam.get(.bold), 20, area.x, area.y, ctx.col(.text), i18n.tr("Permissões do canal", "Channel Permissions"), area.w);
+    // "Explicar permissões…" (ui/permissoes_ver.zig): de quem está escolhido na lista, se é
+    // uma pessoa; senão, as nossas. Só lê: vale para quem pode ver a página.
+    const ex_lbl = i18n.tr("Explicar permissões…", "Explain Permissions…");
+    const ex_w = d.width(fam.get(.semibold), 14, ex_lbl) + 28;
+    const ex_r: d.Rect = .{ .x = area.right() - ex_w, .y = area.y - 2, .w = ex_w, .h = 32 };
+    if (ui.botaoEm(ctx, dl, 0x5d03, ex_r, ex_lbl, .suave, true)) @import("permissoes_ver.zig").abrirCanal(ctx, ui.guild, ch.id, if (ow_membro) ow_sel else 0);
+    _ = d.textClipped(dl, fam.get(.bold), 20, area.x, area.y, ctx.col(.text), i18n.tr("Permissões do canal", "Channel Permissions"), area.w - ex_w - 12);
     const nota = i18n.tr("Exceções por cargo ou pessoa: cada permissão herda o que vale no servidor (/), ou é permitida (✓) ou negada (✗) só aqui.", "Overwrites per role or member: each permission inherits the server's (/), or is allowed (✓) or denied (✗) just here.");
     const nh = inbox.wrapText(dl, fam.get(.regular), 13.5, area.x, area.y + 36, area.w, nota, 3, ctx.col(.faint));
     const top = area.y + 44 + nh;

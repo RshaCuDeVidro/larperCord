@@ -8,6 +8,7 @@
  [deaf]
  [mute:srv]
  [mute]
+ and {d} more
  or 
  · not found
 "(edited)" shows what was removed and what was added, word by word. In memory only.
@@ -70,7 +71,9 @@
 8 hours
 @ OFF
 @ ON
+@everyone (the server's base)
 @everyone is everyone in the server: what it can do, everyone can.
+@everyone overwrite in this channel
 @mentions stay in the text, without pinging
 [a]
 [attachment]
@@ -175,6 +178,7 @@ Address
 Adjust…
 Administrator
 Administrator grants every permission and bypasses channel overwrites.
+Administrator: has every permission, and nothing after changes that
 Advanced
 Advanced Permissions
 after
@@ -363,6 +367,8 @@ Cat eyes
 CATEGORY NAME
 Category name
 Category Overview
+Category “{s}”: not synced (the channel has its own overwrites)
+Category “{s}”: synced (the channel's overwrites are the category's)
 Center
 CHANGE
 Change avatar
@@ -374,6 +380,7 @@ Change Nickname
 Change Self-Destruct Time…
 Change status
 Changes apply right away, even in the middle of a call.
+Changes nothing here.
 Changes the opening animation and the app icon: window, taskbar, tray and app menu. On Windows, the app file's own icon stays the Terminal one.
 Changes what you send
 changes your status
@@ -733,6 +740,7 @@ deafened
 deafens (no sound in or out)
 deafens or undeafens (like Ctrl+Shift+D)
 Debugging
+decided at step {d}
 Decline
 Decorates messages
 Default
@@ -954,6 +962,8 @@ expected language "Name" code="xx"
 expected plurals "ru"
 EXPIRES AFTER
 expires {s}
+Explain permissions
+Explain Permissions…
 Explore the demo
 Export cancelled
 Export conversation
@@ -1046,6 +1056,7 @@ For 3 Days
 For 8 Hours
 For a while, only direct messages and mentions notify and mark unread.
 For direct messages and mentions, when you're not looking at the conversation.
+For other members the app keeps only their first 6 roles: if this person has more, some may be missing.
 Forest
 Forget the folder
 FORMAT
@@ -1196,6 +1207,7 @@ In call: {s}
 In calls
 in Credential Manager
 In the demo, only with LARPER_CTL=1 (for testing).
+IN THE END
 IN THE GROUP — {d}
 In the image viewer, a button opens a reverse image search in your browser. Only the image's address goes to the site you pick, and only when you click.
 In the image viewer: opens a reverse image search in your browser. Only the address goes, and only when you click.
@@ -1473,6 +1485,7 @@ me
 Measuring…
 Media
 Media: the content isn't recorded (see the size and type in the headers).
+Member
 Member list
 MEMBER SINCE
 Members can only send one message per this interval, unless they can manage the channel or messages.
@@ -1675,8 +1688,10 @@ No reminders.
 No requests yet.
 No requests yet. They show up here while the Inspector is open.
 No results
+no role grants it, no overwrite allows it
 No running process matches that.
 No saved messages yet.
+No Send Messages: no attachments, links, @everyone or text-to-speech either
 No server where you can manage webhooks.
 No sound from the microphone.
 No stickers here.
@@ -1685,6 +1700,7 @@ no tab sets saved
 No timings (the request didn't finish or failed before connecting).
 No transparency: solid cards (lighter). The best look on Windows, which has no blur.
 No unread DMs or mentions.
+No View Channel: no other permission counts
 No. 08
 Nobody gets a notification (like @silent)
 Nobody has talked yet.
@@ -1885,6 +1901,7 @@ People and servers
 People who can manage messages pin from the message menu.
 Performance
 Permissions
+Pick a channel.
 Pick a date and time
 Pick an element in the tree or on screen (Ctrl+Shift+E).
 Pick as many as you like
@@ -2116,7 +2133,9 @@ role
 Role color
 Role colors
 Role name
+Role overwrites in this channel (combined: allow beats deny)
 role saved
+Role “{s}”
 ROLES
 Roles
 Roll call
@@ -2246,6 +2265,7 @@ Server name
 Server names
 Server Onboarding…
 Server Overview
+Server owner: has every permission
 server profile saved
 Server rules
 Server Rules…
@@ -2369,6 +2389,7 @@ Status: Do Not Disturb
 Status: Idle
 Status: Invisible
 Status: Online
+STEP BY STEP
 Sticker
 sticker
 Stickers
@@ -2468,6 +2489,7 @@ That's already the shortcut for "{s}".
 That's your own username.
 That's {d} sets already: delete one to save another.
 The "Index" title at the top of the right margin.
+The app hasn't seen this person's roles yet (they come from the member list or one of their messages): the math uses @everyone only.
 the app isn't connected yet
 The app name drawn above the channel list.
 The app name drawn in characters above the channels.
@@ -2565,6 +2587,7 @@ the server muted you in this call
 The server rejected the join request.
 The server shows up here before you join.
 the server unmuted you
+The server's roles haven't arrived yet: the app allows everything
 The servers at the top of the sidebar.
 the settings came in a format the app doesn't understand: nothing was changed
 the settings came in a format the app doesn't understand: the status only applies to this session
@@ -2615,6 +2638,7 @@ This item can only be answered in the official Discord app.
 This key only works while the larperCord window is focused. To use it while another window is focused, pick another one, like a letter, F13 to F24 or a side mouse button.
 this list
 This list wins over Discord's: a game here shows up with the name you gave it, and one switched off here doesn't show up. Nothing else you have open leaves your computer.
+This member's own overwrite in this channel
 This message deletes itself in {s}
 This role is at or above your highest role: you can only look.
 This search got too long.
@@ -2641,6 +2665,7 @@ Time of each frame (the last 300)
 Time Out
 Time out {s}
 Timed out · {s}
+Timed out: only view the channel and read history
 Timeout Members
 Timeout…
 Timers
@@ -2755,6 +2780,7 @@ unknown layer (front or back)
 unknown node
 unknown part
 unknown plural form (zero, one, two, few, many or other)
+unknown role
 unknown-role
 unknown-user
 Unlock Thread
@@ -2868,6 +2894,7 @@ Voice
 Voice activity
 Voice and system
 Voice Channel Permissions
+Voice channel without Connect: only View Channel stays
 Voice Channels
 Voice channels
 Voice Connected
@@ -2928,6 +2955,8 @@ Whistle
 Whole
 whole number
 Why remember?
+Why someone can (or can't) see a channel: Discord's math step by step, from the member's menu.
+Why {s} can (or can't) see #{s} in {s}, step by step, the way Discord works it out.
 Will be saved as: #{s}
 Window
 Window and textures (SDL)
