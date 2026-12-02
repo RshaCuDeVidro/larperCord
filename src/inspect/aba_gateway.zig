@@ -69,6 +69,8 @@ fn nomeOp(main: bool, op: i16, t_name: []const u8, buf: []u8) []const u8 {
             13 => "Call Connect",
             14 => "Guild Subscriptions",
             37 => "Guild Subscriptions Bulk",
+            40 => "QoS Heartbeat",
+            41 => "Update Time Spent Session ID",
             43 => "Request Channel Info",
             else => kit.bufSay(buf, "op {d}", &.{ kit.arg(op) }) orelse "op",
         };
@@ -102,7 +104,7 @@ fn nomeOp(main: bool, op: i16, t_name: []const u8, buf: []u8) []const u8 {
 }
 
 fn isHeartbeat(r: *const Row) bool {
-    return if (r.conn == .main) r.op == 1 or r.op == 11 else r.op == 3 or r.op == 6;
+    return if (r.conn == .main) r.op == 1 or r.op == 40 or r.op == 11 else r.op == 3 or r.op == 6;
 }
 
 fn pull() void {
@@ -314,6 +316,18 @@ test "nome do op do gateway e da voz" {
     try t.expectEqualStrings("MESSAGE_CREATE", opName(&g, &b));
     g.op = 14;
     try t.expectEqualStrings("Guild Subscriptions", opName(&g, &b));
+    // O heartbeat do cliente web (op 40) some da lista como o op 1; o op 41 aparece.
+    g.op = 40;
+    try t.expectEqualStrings("QoS Heartbeat", opName(&g, &b));
+    const row = struct {
+        fn of(op: i16) Row {
+            return .{ .id = 0, .conn = .main, .dir = .out, .time_ms = 0, .us = 0, .op = op, .seq = 0, .t = @splat(0), .size = 0, .preview = undefined, .preview_len = 0 };
+        }
+    }.of;
+    try t.expect(isHeartbeat(&row(40)) and isHeartbeat(&row(1)));
+    g.op = 41;
+    try t.expectEqualStrings("Update Time Spent Session ID", opName(&g, &b));
+    try t.expect(!isHeartbeat(&row(41)));
     g.conn = .voice;
     g.op = 5;
     try t.expectEqualStrings("Speaking", opName(&g, &b));

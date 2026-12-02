@@ -208,6 +208,26 @@ pub fn tokenOk(t: []const u8) bool {
     return t.len >= 50 and plain(t, 200);
 }
 
+/// O que a página de login pede antes de tudo, sem conta: os experimentos, que trazem a
+/// "impressão digital" desta visita. Ela vai no `X-Fingerprint` dos pedidos seguintes
+/// até a pessoa entrar (inclusive a troca do ticket).
+pub const experiments_path = "/experiments?with_guild_experiments=true";
+/// O `X-Context-Properties` dele na página de login: `{"location":"Login"}` em base64.
+pub const experiments_context = "eyJsb2NhdGlvbiI6IkxvZ2luIn0=";
+
+/// O `fingerprint` da resposta dos experimentos: um ID do Discord, um ponto e um pedaço
+/// em base64url. null = não veio ou não tem essa cara (ele vai num cabeçalho).
+pub fn experimentsFingerprint(arena: std.mem.Allocator, body: []const u8) ?[]const u8 {
+    const v = std.json.parseFromSliceLeaky(Value, arena, body, .{}) catch return null;
+    const fp = j.str(j.get(v, "fingerprint")) orelse return null;
+    if (fp.len > 128) return null;
+    const dot = std.mem.indexOfScalar(u8, fp, '.') orelse return null;
+    if (dot < 15 or dot > 20 or dot + 1 == fp.len) return null;
+    for (fp[0..dot]) |ch| if (!std.ascii.isDigit(ch)) return null;
+    for (fp[dot + 1 ..]) |ch| if (!(std.ascii.isAlphanumeric(ch) or ch == '-' or ch == '_')) return null;
+    return fp;
+}
+
 // --- Testes -------------------------------------------------------------------------
 
 /// A chave pública de teste (SPKI em DER, base64): uma chave RSA-2048 descartável, feita
@@ -296,4 +316,23 @@ test "qr login: a troca do ticket" {
     try std.testing.expectEqualStrings("oi", decode(&out, " b2k=\n").?);
     try std.testing.expect(decode(&out, "!!!") == null);
     try std.testing.expect(decode(out[0..1], "b2k=") == null);
+}
+
+test "qr login: a impressão digital dos experimentos" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    // A forma da resposta sem conta (valores inventados).
+    try std.testing.expectEqualStrings("1234567890123456789.QUJDREVGR0hJSktMTU5PUFFS-_x", experimentsFingerprint(a, "{\"fingerprint\":\"1234567890123456789.QUJDREVGR0hJSktMTU5PUFFS-_x\",\"assignments\":[[1,0,1,-1,0,0,0,0]],\"guild_experiments\":[]}").?);
+    for ([_][]const u8{
+        "{\"assignments\":[]}",
+        "{\"fingerprint\":\"\"}",
+        "{\"fingerprint\":\"123.abc\"}",
+        "{\"fingerprint\":\"1234567890123456789.\"}",
+        "{\"fingerprint\":\"1234567890123456789.abc\\r\\nX-Evil: 1\"}",
+        "{\"fingerprint\":\"abcdefghijklmnopqrs.abc\"}",
+        "<html>",
+    }) |bad| try std.testing.expect(experimentsFingerprint(a, bad) == null);
+    var b: [32]u8 = undefined;
+    try std.testing.expectEqualStrings(experiments_context, b64.Encoder.encode(&b, "{\"location\":\"Login\"}"));
 }

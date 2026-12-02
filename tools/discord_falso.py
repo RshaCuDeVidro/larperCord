@@ -293,6 +293,8 @@ class Conn:
         self.replayed = 0
         self.invalid_sent = None
         self.heartbeats = []
+        # O heartbeat que o cliente manda logo depois do op 41 (fora do intervalo).
+        self.extra_heartbeats = []
         self.ops = []
         self.unmasked = 0
         self.client_close = None
@@ -412,8 +414,11 @@ def on_text(conn, data):
     conn.ops.append((now(), op, d))
     if conn.first_op is None and op in (2, 6):
         conn.first_op = op
-    if op == 1:
-        conn.heartbeats.append((now(), d, conn.last_sent_seq))
+    if op in (1, 40):
+        # O cliente web manda o op 40 (o heartbeat com QoS); para o gateway é o mesmo do op 1.
+        seq = d.get("seq") if op == 40 and isinstance(d, dict) else d
+        extra = op == 40 and len(conn.ops) >= 2 and conn.ops[-2][1] == 41
+        (conn.extra_heartbeats if extra else conn.heartbeats).append((now(), seq, conn.last_sent_seq))
         if conn.noack_at is None:
             conn.send({"op": 11})
     elif op == 2:
@@ -680,11 +685,25 @@ def chk_rest(q):
             sp = json.loads(base64.b64decode(h.get("x-super-properties", "")))
         except ValueError:
             sp = None
-        if sp != props:
+        if not same_identity(sp, props):
             bad.append(f"{r['path']}: X-Super-Properties diferente das properties do IDENTIFY")
         if isinstance(props, dict) and h.get("user-agent") != props.get("browser_user_agent"):
             bad.append(f"{r['path']}: User-Agent diferente do browser_user_agent")
     return not bad, "; ".join(sorted(set(bad))) or f"ok ({len(reqs)} pedidos)"
+
+
+# Mudam de um pedido para outro (a sessão de uso e o foco) ou só existem no IDENTIFY.
+VOLATEIS = {"client_heartbeat_session_id", "client_app_state"}
+SO_IDENTIFY = {"is_fast_connect", "gateway_connect_reasons"}
+
+
+def same_identity(sp, props):
+    """X-Super-Properties tem as mesmas propriedades do IDENTIFY, na mesma ordem."""
+    if not isinstance(sp, dict) or not isinstance(props, dict) or "client_app_state" not in sp:
+        return False
+    a = [(k, v) for k, v in sp.items() if k not in VOLATEIS]
+    b = [(k, v) for k, v in props.items() if k not in VOLATEIS | SO_IDENTIFY]
+    return a == b
 
 
 def history_reqs(cid):
