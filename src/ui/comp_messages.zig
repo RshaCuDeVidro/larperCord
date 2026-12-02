@@ -2500,6 +2500,8 @@ pub fn composer(ctx: *d.Ctx, n: *const kdl.Node, r_in: d.Rect) void {
         sel_y = larper_input_caret[1];
     }
     lsp_ui.afterInput(ctx, dl, fam.get(.regular), .{ .x = input_x, .y = input_y, .w = input_w, .h = frame_h }, font_px, active, grown == composer_extra);
+    // A correção ortográfica: embaixo das palavras erradas e as sugestões no botão direito.
+    @import("corretor.zig").afterInput(ctx, dl, fam.get(.regular), .{ .x = input_x, .y = input_y, .w = input_w, .h = frame_h }, font_px, active, grown == composer_extra);
     // Barra de formatação: com trecho selecionado na caixa, aparece em cima dele (no lado
     // do caret, a ponta que se move) e cada botão põe ou tira o Markdown (core/formatar.zig).
     // O clique em cima dela solta a caixa no MESMO quadro (o ImGui desativa o campo no

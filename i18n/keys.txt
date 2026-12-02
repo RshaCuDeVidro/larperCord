@@ -136,6 +136,7 @@ A notice with the message and its author, in a moderators' channel.
 A picture from your computer behind the theme. It stays here: nothing goes online.
 a plural form is a text in quotes
 A question before accepting an invite.
+A red squiggle under misspelled words, checked once you stop typing; right-click one for suggestions and "Add to dictionary". Skips code, links, mentions and emoji. Uses the system dictionary for the interface (or system) language.
 A Santa hat at Christmas, a witch hat at Halloween and a party hat at New Year, when it has no hat picked.
 A short cue for direct messages and mentions, also while the window is unfocused or in the tray. Silent for the conversation you're looking at and in Do Not Disturb.
 A short cue for direct messages and mentions.
@@ -191,6 +192,7 @@ Add role
 Add running process
 Add sound…
 Add Super Reaction
+Add to dictionary
 Add to Favorites
 Add to Folder…
 Address
@@ -704,6 +706,7 @@ couldn't save the file
 couldn't save the folders
 couldn't save the note
 couldn't save the onboarding answers
+couldn't save the personal dictionary
 couldn't save the profile
 couldn't save the server profile
 couldn't save the status
@@ -1279,6 +1282,7 @@ How to update
 How to write a mascot
 HTTP, HTTPS, SOCKS5 or SOCKS5h proxy, with a login and password if it asks for one. Tor: SOCKS5h, 127.0.0.1, port 9050. Pasting the full URL into the address fills in every field.
 HTTPS only, only to the hosts below, and after you approve
+Hunspell isn't installed: install your distribution's hunspell package.
 I didn't understand this filter: {s}. Dates look like 2026-11-06 or 06/11/2026.
 I've read and agree to the rules
 Icon
@@ -1568,6 +1572,7 @@ Look
 Look inside .zip files
 Looked for {s}.
 Looking for Tesseract…
+Looking for the dictionary…
 Looking on this computer…
 low
 Lowers the sound while the mic only picks up background noise.
@@ -1598,6 +1603,7 @@ Mark Folder as Read
 Mark server as read
 Mark Unread
 Markdown preview
+Marks misspelled words in the message box, with suggestions on right-click. Uses the system dictionary.
 Mascot
 Mascot files
 mascot reloaded: {s}
@@ -1759,6 +1765,7 @@ Next theme
 Next week
 Nickname
 no
+No "{s}" dictionary installed. Arch: {s} · Debian and Ubuntu: {s} · Fedora: {s}. Or put the .aff and .dic files in {s}.
 No active invites.
 No active threads.
 No activity right now.
@@ -1841,6 +1848,7 @@ No sound from the microphone.
 No sounds yet: add one with Add sound…
 No stickers here.
 No stickers yet.
+No suggestions
 no tab sets saved
 no text found in the image
 No timings (the request didn't finish or failed before connecting).
@@ -2583,6 +2591,7 @@ Sparkly
 Speak
 speaking
 Speed
+Spellcheck
 Split long messages
 Spoiler
 spoiler
@@ -2852,6 +2861,7 @@ the soundboard already has {d} sounds
 the soundboard is off (Settings → Features)
 the soundboard's sounds, as JSON
 the sticker wasn't sent
+the text changed: right-click the word again
 The three dots show up as a bubble in the chat.
 The three holes at the edge of the page.
 The timeout is 1 second to 4 weeks.
@@ -2862,6 +2872,7 @@ the voice session is no longer valid; join the call again.
 The window asks for attention until you come back.
 the zig folks too: https://discord.gg/zigbr
 The {d} open tabs go into the set. While it's in use, whatever you open or close is saved in it.
+The {s} dictionary didn't open (a damaged file or an encoding the app doesn't read).
 Theme
 Theme color
 Theme colors — {s} ({s})
@@ -2912,6 +2923,7 @@ this sound's file isn't in the soundboard folder
 This system's notification server doesn't show buttons.
 This theme has a place for the image and picks its fit under "Theme"; "Dim" only darkens it further than the theme does.
 This thread is locked.
+This version of Windows has no spell checker (it needs Windows 8 or newer).
 This zip's list is too big to show here.
 Thread name
 Thread options
@@ -3252,6 +3264,7 @@ Window
 Window and textures (SDL)
 Window and theme
 Windows didn't accept notifications with buttons: they go out as before, without buttons.
+Windows has no spell checker for "{s}": add the language in Settings → Time & language → Language.
 Wink
 Witch hat
 With "Reduce motion" on (Accessibility), it doesn't react to what you type or play games.
@@ -3398,6 +3411,7 @@ Zoom
 {d} unread
 {d} votes
 {d} week
+{d} words in your dictionary ({s}).
 {d} years ago
 {d}/{d} characters: use "Send as {d} messages", above the box
 {d}d left
@@ -3443,6 +3457,8 @@ Zoom
 {s} deleted the sticker {s}
 {s} deleted the thread {s}
 {s} deleted the webhook {s}
+{s} dictionary, from the Windows spell checker.
+{s} dictionary, through Hunspell.
 {s} did action {d}
 {s} disconnected members from voice
 {s} doesn't have FFmpeg's libraries.
@@ -3519,6 +3535,8 @@ Zoom
 {s}: {s}; trying again
 {s}; trying again ({d}/3)
 — (demo)
+“{s}”
+“{s}” added to your dictionary
 “{s}” is the only tab set
 “{s}”: one channel is no longer available and was left out
 “{s}”: {d} channels are no longer available and were left out

@@ -188,6 +188,7 @@ fn popupKey(p: state.Popup) u64 {
         .edicoes => |t| 73 +% t.message *% 31,
         .tempo_fala => 79,
         .verificacao => 89,
+        .corretor => 113,
     };
 }
 
@@ -296,6 +297,7 @@ pub fn draw(ctx: *d.Ctx) void {
         .edicoes => |t| @import("edicoes.zig").drawPopup(ctx, t.message, t.x, t.y),
         .tempo_fala => |t| @import("tempo_fala.zig").drawPopup(ctx, t.x, t.y),
         .verificacao => @import("verificacao.zig").draw(ctx),
+        .corretor => |t| @import("corretor.zig").drawPopup(ctx, t.x, t.y),
         .none => {},
     }
     defer n_tracked = 0;

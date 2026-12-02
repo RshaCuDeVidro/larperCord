@@ -187,6 +187,9 @@ pub const Settings = struct {
     /// O @ na barra que aparece com o mouse em cima da mensagem de outra pessoa: a
     /// menção dela vai para a caixa, onde está o cursor.
     mention_button: bool = true,
+    /// Correção ortográfica na caixa de mensagem, com o dicionário do sistema
+    /// (ui/corretor.zig, platform/corretor.zig). Desligada, nada é carregado.
+    spellcheck: bool = true,
     /// "Procurar na web" no visualizador de imagens, e em qual site (core/busca_imagem.zig
     /// `Engine`: 0 Google Lens, 1 Bing, 2 Yandex, 3 TinEye). Só o endereço vai, no clique.
     image_search: bool = true,

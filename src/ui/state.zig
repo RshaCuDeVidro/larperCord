@@ -35,6 +35,9 @@ pub const Popup = union(enum) {
     profile: struct { user: Id, x: f32, y: f32, guild: ?Id = null },
     /// Perfil grande, no meio da tela (aba em `profile_tab`).
     profile_full: struct { user: Id, guild: ?Id = null },
+    /// As sugestões da correção ortográfica para a palavra sob o botão direito, na caixa
+    /// de mensagem (ui/corretor.zig guarda qual).
+    corretor: struct { x: f32, y: f32 },
     /// `target` = mensagem que vai receber a reação (0 = caixa de texto). `burst`: a
     /// reação escolhida vai como super reação (ui/emoji_picker.zig).
     emoji: struct { target: Id, x: f32, y: f32, burst: bool = false },
