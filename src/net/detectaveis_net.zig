@@ -19,6 +19,7 @@ const jogos = @import("../core/jogos.zig");
 const enderecos = @import("enderecos.zig");
 const proxy = @import("proxy.zig");
 const web = @import("web_client.zig");
+const identidade = @import("identidade.zig");
 const nowMs = @import("fake_gateway.zig").nowMs;
 
 const alloc = std.heap.c_allocator;
@@ -346,10 +347,10 @@ fn fetch(etag: []const u8) ?Got {
     sys.curlTls(h);
     var url_buf: [160]u8 = undefined;
     const url = std.fmt.bufPrintSentinel(&url_buf, "{s}/v9/applications/detectable", .{enderecos.apiRaiz()}, 0) catch return null;
-    var props_buf: [1024]u8 = undefined;
-    const props = std.base64.standard.Encoder.encode(&props_buf, web.super_properties);
-    var super_buf: [1200]u8 = undefined;
-    const super_line = std.fmt.bufPrintSentinel(&super_buf, "X-Super-Properties: {s}", .{props}, 0) catch return null;
+    // Sem token, como a página sem conta: as mesmas propriedades dos outros pedidos, sem a
+    // sessão de uso.
+    var super_buf: [2304]u8 = undefined;
+    const super_line = identidade.superPropertiesLine(&super_buf, false) orelse return null;
     var tag_buf: [256]u8 = undefined;
     var hs: ?*c.struct_curl_slist = null;
     defer if (hs) |l| c.curl_slist_free_all(l);
