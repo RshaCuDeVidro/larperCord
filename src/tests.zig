@@ -38,6 +38,7 @@ test {
     _ = @import("core/atualizacao.zig");
     _ = @import("core/sort.zig");
     _ = @import("core/dm_order.zig");
+    _ = @import("core/locais.zig");
     _ = @import("core/contadores.zig");
     _ = @import("core/markdown.zig");
     _ = @import("core/changelog.zig");

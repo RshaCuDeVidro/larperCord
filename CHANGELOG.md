@@ -32,6 +32,7 @@
 
 **People and servers**
 - Hovering a server in the server bar shows a card instead of just its name: the description when it's short, the owner, when the server was created (from its ID), how many members and how many online (when the app knows: the member list once it's open, or the count Discord sends at login), when you joined and the boost level. It only uses what the app already has and asks Discord for nothing.
+- Pin DMs to the top: right-click a DM or group DM → "Pin to Top" (or "Unpin"). Pinned conversations stay above the others under a "Pinned" heading, in the order you pinned them, while the rest keep Discord's order below. Saved per account on this computer only (`dm-pins` in settings.kdl), never on Discord.
 - Counters: how many friends are online and how many servers you're in, under the Direct Messages button of the server bar (click the friends one for the Online tab), and "34 online · 1,234 members" at the top of a server's member list. They're the `guild-bar.counter` and `member.count` theme parts, and Settings → Appearance → "Counters in the server bar" turns the bar ones off. The friends count is only redone when someone's presence or your friends change.
 
 ## 0.7.0

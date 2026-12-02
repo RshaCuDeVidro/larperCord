@@ -276,6 +276,9 @@ pub const State = struct {
     /// A janela está em foco neste quadro.
     window_focused: bool = true,
     muted_channels: std.AutoHashMapUnmanaged(Id, void) = .empty,
+    /// DMs fixadas no topo (por conta) e os servidores que escondem os canais
+    /// silenciados: só neste computador, no settings.kdl (core/locais.zig).
+    locais: @import("../core/locais.zig").Locais = .{},
     /// Palavras de alerta, filtro, ignorados e modo foco (core/filtros.zig).
     filtros: @import("../core/filtros.zig").Filtros = .{},
     /// Os jogos do "Jogando …" pelo processo aberto (core/jogos.zig).

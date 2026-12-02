@@ -70,7 +70,124 @@ pub fn adopt(gpa: std.mem.Allocator, list: []Id, ready: []const types.Channel) !
     sort.stable(Id, list, Ctx{ .rank = &rank }, Ctx.lt);
 }
 
+// --- Fixadas no topo ----------------------------------------------------------
+// "Fixar no topo" no botão direito de uma DM ou grupo: as fixadas ficam acima de
+// todas, na ordem em que foram fixadas, e as outras seguem a ordem do Discord embaixo
+// delas. Só neste computador e por conta (core/locais.zig guarda no settings.kdl).
+
+pub const max_pins = 50;
+
+pub const Pins = struct {
+    ids: [max_pins]Id = @splat(0),
+    n: u8 = 0,
+
+    pub fn slice(p: *const Pins) []const Id {
+        return p.ids[0..p.n];
+    }
+
+    pub fn has(p: *const Pins, id: Id) bool {
+        return std.mem.indexOfScalar(Id, p.slice(), id) != null;
+    }
+
+    /// Vai para o fim das fixadas (embaixo das que já estavam). Já fixada, cheia ou 0:
+    /// nada muda. Devolve se mudou.
+    pub fn pin(p: *Pins, id: Id) bool {
+        if (id == 0 or p.has(id) or p.n == max_pins) return false;
+        p.ids[p.n] = id;
+        p.n += 1;
+        return true;
+    }
+
+    /// As de baixo sobem um lugar, na mesma ordem. Devolve se mudou.
+    pub fn unpin(p: *Pins, id: Id) bool {
+        const at = std.mem.indexOfScalar(Id, p.slice(), id) orelse return false;
+        std.mem.copyForwards(Id, p.ids[at .. p.n - 1], p.ids[at + 1 .. p.n]);
+        p.n -= 1;
+        p.ids[p.n] = 0;
+        return true;
+    }
+};
+
+/// A ordem da lista na tela: primeiro as fixadas que `ok` aceita (a conversa existe e
+/// não é pedido de mensagem), na ordem em que foram fixadas; depois as outras de
+/// `list`, na ordem dela. Sem alocar: a lista é percorrida a cada quadro.
+pub const Shown = struct {
+    pins: []const Id,
+    list: []const Id,
+    at: usize = 0,
+
+    pub const Item = struct { id: Id, pinned: bool };
+
+    pub fn next(s: *Shown, ctx: anytype, comptime ok: fn (@TypeOf(ctx), Id) bool) ?Item {
+        while (s.at < s.pins.len) {
+            const id = s.pins[s.at];
+            s.at += 1;
+            if (ok(ctx, id)) return .{ .id = id, .pinned = true };
+        }
+        while (s.at - s.pins.len < s.list.len) {
+            const id = s.list[s.at - s.pins.len];
+            s.at += 1;
+            if (std.mem.indexOfScalar(Id, s.pins, id) == null) return .{ .id = id, .pinned = false };
+        }
+        return null;
+    }
+};
+
 // --- Testes -----------------------------------------------------------------
+
+test "fixar no topo: na ordem em que foram fixadas, sem repetir" {
+    var p: Pins = .{};
+    try std.testing.expect(p.pin(30));
+    try std.testing.expect(p.pin(10));
+    try std.testing.expect(!p.pin(30));
+    try std.testing.expect(!p.pin(0));
+    try std.testing.expect(p.pin(20));
+    try std.testing.expectEqualSlices(Id, &.{ 30, 10, 20 }, p.slice());
+    // Tirar do meio: as de baixo sobem, na mesma ordem.
+    try std.testing.expect(p.unpin(10));
+    try std.testing.expect(!p.unpin(10));
+    try std.testing.expectEqualSlices(Id, &.{ 30, 20 }, p.slice());
+    try std.testing.expect(p.has(20) and !p.has(10));
+    // Fixar de novo vai para o fim.
+    try std.testing.expect(p.pin(10));
+    try std.testing.expectEqualSlices(Id, &.{ 30, 20, 10 }, p.slice());
+    // Cheia: a próxima não entra.
+    var full: Pins = .{};
+    for (0..max_pins) |i| try std.testing.expect(full.pin(@as(Id, i) + 1));
+    try std.testing.expect(!full.pin(9999));
+    try std.testing.expectEqual(@as(usize, max_pins), full.slice().len);
+}
+
+test "fixar no topo: as fixadas em cima, as outras na ordem do Discord embaixo" {
+    const Ctx = struct {
+        gone: Id,
+        fn ok(c: @This(), id: Id) bool {
+            return id != c.gone;
+        }
+    };
+    // A lista do Discord (mais recente primeiro) e duas fixadas: 4 antes de 2.
+    const list = [_]Id{ 1, 2, 3, 4, 5 };
+    var s: Shown = .{ .pins = &.{ 4, 2 }, .list = &list };
+    var got: [8]Id = undefined;
+    var pinned: [8]bool = undefined;
+    var n: usize = 0;
+    while (s.next(Ctx{ .gone = 0 }, Ctx.ok)) |it| : (n += 1) {
+        got[n] = it.id;
+        pinned[n] = it.pinned;
+    }
+    try std.testing.expectEqualSlices(Id, &.{ 4, 2, 1, 3, 5 }, got[0..n]);
+    try std.testing.expectEqualSlices(bool, &.{ true, true, false, false, false }, pinned[0..n]);
+    // A fixada que não vale mais (a conversa sumiu ou virou pedido) não aparece em lugar nenhum.
+    s = .{ .pins = &.{ 4, 2 }, .list = &list };
+    n = 0;
+    while (s.next(Ctx{ .gone = 4 }, Ctx.ok)) |it| : (n += 1) got[n] = it.id;
+    try std.testing.expectEqualSlices(Id, &.{ 2, 1, 3, 5 }, got[0..n]);
+    // Sem fixadas: a ordem de sempre.
+    s = .{ .pins = &.{}, .list = &list };
+    n = 0;
+    while (s.next(Ctx{ .gone = 0 }, Ctx.ok)) |it| : (n += 1) got[n] = it.id;
+    try std.testing.expectEqualSlices(Id, &list, got[0..n]);
+}
 
 const Keys = struct {
     ids: []const Id,

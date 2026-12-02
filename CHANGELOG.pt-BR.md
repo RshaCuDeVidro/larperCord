@@ -32,6 +32,7 @@
 
 **Pessoas e servidores**
 - O mouse em cima de um servidor na barra mostra um cartão no lugar de só o nome: a descrição quando é curta, o dono, quando o servidor foi criado (pelo ID), quantos membros e quantos online (quando o app sabe: a lista de membros depois de aberta, ou o número que o Discord manda ao entrar), quando você entrou e o nível de impulso. Só usa o que o app já tem e não pede nada ao Discord.
+- Fixar DMs no topo: botão direito numa DM ou grupo → "Fixar no topo" (ou "Desafixar"). As conversas fixadas ficam acima das outras, embaixo do título "Fixadas", na ordem em que foram fixadas, e o resto segue a ordem do Discord embaixo. Guardado por conta só neste computador (`dm-pins` no settings.kdl), nunca no Discord.
 - Contadores: quantos amigos estão online e em quantos servidores você está, embaixo do botão das mensagens diretas na barra de servidores (o dos amigos abre a aba Online), e "34 online · 1.234 membros" no topo da lista de membros de um servidor. São as partes `guild-bar.counter` e `member.count` do tema, e Configurações → Aparência → "Contadores na barra de servidores" desliga os da barra. A conta dos amigos só é refeita quando a presença de alguém ou os seus amigos mudam.
 
 ## 0.7.0

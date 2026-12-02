@@ -772,6 +772,7 @@ pub const App = struct {
         app.st.drafts.deinit(app.gpa);
         app.st.filtros.deinit(app.gpa);
         app.st.volumes.deinit(app.gpa);
+        app.st.locais.deinit(app.gpa);
         app.st.conta.deinit();
         app.asked_profiles.deinit(app.gpa);
         app.profile_asks.deinit(app.gpa);
@@ -1479,6 +1480,8 @@ pub const App = struct {
                 // Palavras de alerta, filtro, ignorados e foco (core/filtros.zig).
             } else if (app.st.jogos.applyNode(n)) {
                 // `game "Dota 2" exe="dota2" …`: o "Jogando …" pelo processo (core/jogos.zig).
+            } else if (app.st.locais.applyNode(app.gpa, n)) {
+                // Escolhas que ficam só neste computador (core/locais.zig).
             } else if (std.mem.eql(u8, n.name, "guild-color")) {
                 guild_color.load(&guild_color.colors, std.heap.c_allocator, n);
             } else if (std.mem.eql(u8, n.name, "theme-colors")) {
@@ -1577,6 +1580,7 @@ pub const App = struct {
             }
         }
         guild_color.write(&guild_color.colors, &out, app.gpa) catch return;
+        app.st.locais.write(&out, app.gpa) catch return;
         // Só para o dono: tem o proxy (que pode levar usuário:senha), quem
         // está ignorado e as palavras de alerta.
         _ = fsutil.writePrivate(path, out.items);
