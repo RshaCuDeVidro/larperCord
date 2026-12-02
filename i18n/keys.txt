@@ -13,6 +13,7 @@
  · disabled
  · not found
 "(edited)" shows what was removed and what was added, word by word. In memory only.
+"Create one for me": Discord creates the channel (the updates one visible to moderators only).
 "Delete after…" in your message's menu and in the box's send options: 5 min, 1 h, 8 h, 24 h or 7 days. The app deletes it on time, open or in the tray; if it was closed, it deletes as soon as it connects again. The list stays on this computer only.
 "Delete after…" on your message, from 5 min to 7 days. Deletes on time, even with the app in the tray.
 "Playing …" from the game open on your computer.
@@ -58,11 +59,14 @@
 12 hours
 15 min
 2 to 100 characters
+2 to 25 letters, numbers or "-".
 2 to 30 characters
+2 to 32 characters
 2 weeks
 24 h
 24 hours
 24-hour clock
+2FA Requirement for Moderation
 3 days
 30 days
 30 min
@@ -110,10 +114,18 @@
 _files
 a '}' is missing
 a /* comment that isn't closed
+A bar at the top of the channel list showing how close the server is to the next level.
 A bot or integration role: it can't be assigned by hand or deleted.
+A box with the server, who's online and a join button, to put on a website.
 A button on .zip files in the chat lists what's inside, downloading only the end of the file, and downloads a single file from it without the whole zip.
+A channel for Discord's updates to moderators
+A channel shows up twice.
 A channel with new messages opens at them, like Discord. When off, it opens at the bottom.
 A colored strip with the server name above the channels.
+A Community server can't leave the rules or updates channel empty.
+A Community server gets the welcome screen, rules screening, onboarding questions, announcement channels and insights. Discord asks for a few things first:
+A Community server must scan media from all members.
+A Community server needs at least the "Low" verification level.
 A copy goes without the GPS, the camera model and the rest hidden in the file (JPEG, PNG, WebP, MP4 and MOV). The file on your computer stays as it is.
 A curtain of light in the theme colors behind the cards. Still: generated once.
 A downloaded file doesn't match: nothing was installed.
@@ -123,6 +135,7 @@ A life of its own
 a light, native Discord, your way
 a link
 a link preview
+A link that creates a new server with this one's channels, roles and permissions (no messages, no members).
 A list in the message box; what you pick goes in the box and is never sent on its own
 A little pot next to it that it waters and that grows a bit each day you use the app. Stay away too long and it wilts, until it waters it again.
 A MAGAZINE OF TALK
@@ -132,10 +145,13 @@ A monitor, phone, globe or gamepad next to the name: where each person is connec
 A name is required.
 A new sound plays along with the one already playing (up to 8). Off, it cuts the previous one.
 A new sound plays along with the one already playing, instead of cutting it.
+A notice when an unusual number of people join at once or DM spam shows up.
 A notice with the message and its author, in a moderators' channel.
 A picture from your computer behind the theme. It stays here: nothing goes online.
 a plural form is a text in quotes
 A question before accepting an invite.
+A question has at most 50 options.
+A rules channel
 A Santa hat at Christmas, a witch hat at Halloween and a party hat at New Year, when it has no hat picked.
 A short cue for direct messages and mentions, also while the window is unfocused or in the tray. Silent for the conversation you're looking at and in Do Not Disturb.
 A short cue for direct messages and mentions.
@@ -171,23 +187,31 @@ Active
 Active Now
 ACTIVITY
 Activity
+Activity Alerts
 Acts on messages
 Add
 Add a note
 Add a Server
 Add Account
 Add alert
+Add at least one channel to enable the welcome screen.
 Add at least one keyword or regular expression.
+Add Channel
+Add Channel…
 Add Ctrl or Alt (or use an F key): a letter alone would fire while typing.
 Add filter
 ADD FRIEND
 Add Friend
 ADD FRIENDS
 Add Member
+Add Option
+Add Question
 Add Reaction
 Add Reactions
 Add Role
 Add role
+Add Role…
+Add Rule
 Add running process
 Add sound…
 Add to Favorites
@@ -213,7 +237,9 @@ All actions
 All caught up!
 All files
 ALL FRIENDS — {d}
+All members
 All Messages
+All roles
 All users
 All your friends are already here.
 Allocated / free not returned
@@ -229,9 +255,11 @@ An @ on the bar that shows when you hover someone else's message: their mention 
 An @ on the message bar puts a mention of whoever wrote it in the box, at the cursor.
 An answer is over 55 characters.
 an argument can't have a line break
+An easy-to-remember address like discord.gg/your-server. It comes with server boost level 3.
 An export is already running.
 an extra '}'
 an image
+An option's description is up to 100 characters.
 and {d} more
 Angry
 Animate Tenor and Giphy GIFs
@@ -268,10 +296,12 @@ Archived Threads
 Armenian
 ASCII logo
 Ask before deleting again
+Ask during onboarding
 Asks GitHub for a new version when the app opens.
 Asks GitHub for the latest version when the app opens. No account data is sent.
 Asleep
 Astronaut
+At least one default channel must let @everyone send messages.
 at most 10 files per message
 At most 10 regular expressions.
 At most 1000 keywords.
@@ -425,8 +455,10 @@ changes your status
 Changing Avatar…
 changing the avatar…
 changing the banner…
+Changing the link also needs "Create Invite".
 CHANNEL
 Channel
+Channel description (up to 50)
 channel followed: new posts will arrive in the channel you picked
 CHANNEL NAME
 Channel name
@@ -441,6 +473,7 @@ CHANNEL TYPE
 CHANNELS
 Channels
 Channels & Roles…
+Channels (up to 5)
 Character counter
 Chat
 Chats open instantly and search ({s}) works offline. Only your user can read it.
@@ -460,6 +493,7 @@ Choose another file…
 Choose executable
 Choose FFmpeg folder…
 Choose file
+Choose File…
 Choose file…
 Choose Image…
 Choose image…
@@ -478,6 +512,7 @@ Clear this color
 Click
 Click a frame to see its content.
 Click again to delete
+Click again to disable
 Click to add a note
 Click to change
 click to change
@@ -526,6 +561,9 @@ Commands
 Commands / texture switches
 Comment
 Commonly Flagged Words
+Community
+Community Overview
+Community Updates Channel
 Compact
 Compact mode
 Compact with seconds
@@ -565,8 +603,11 @@ copied ✓
 Copy
 Copy as curl
 Copy Channel ID
+Copy Embed Code
+Copy ID
 Copy Image
 Copy JSON
+Copy JSON API Link
 Copy Link
 Copy link
 Copy Message ID
@@ -648,15 +689,19 @@ couldn't load the private threads
 Couldn't load the questions.
 Couldn't load the rest of this channel's settings.
 Couldn't load the rules.
+Couldn't load the server settings.
+Couldn't load the sounds.
 Couldn't load the sticker packs.
 couldn't load the stickers
 couldn't load the threads
 Couldn't load the webhooks.
+Couldn't load this from Discord.
 couldn't load who reacted
 couldn't load who voted
 Couldn't load.
 couldn't mark as read
 couldn't mark as unread
+Couldn't measure the length here: Discord checks it on upload.
 couldn't move the member
 Couldn't open a connection to Discord.
 Couldn't open Discord's page.
@@ -683,6 +728,7 @@ couldn't react
 couldn't read that file's name
 couldn't read the account's folders
 couldn't read the file
+Couldn't read the file.
 couldn't read the image
 couldn't read the settings
 Couldn't read the zip (no connection, or the link expired: try again in a moment).
@@ -743,6 +789,7 @@ Create Events
 Create Expressions
 Create Invite
 Create My Own
+Create one for me
 Create Poll
 Create Polls
 Create poll…
@@ -772,6 +819,7 @@ Cursor
 Custom
 Custom block message (optional)
 Custom colors take priority over the accent color.
+Custom Invite Link
 Custom Keywords
 Custom status
 Customize
@@ -806,7 +854,12 @@ decided at step {d}
 Decline
 Decorates messages
 Default
+Default Channels
+Default channels and questions
+Default channels only
 Default color
+Default Notification Settings
+Default notifications to only @mentions (recommended)
 Delete
 Delete after
 Delete After…
@@ -821,6 +874,7 @@ DELETE MESSAGE HISTORY
 Delete Role
 Delete Rule
 Delete Tab Set
+Delete Template
 Delete the category {s}? Its channels stay, without a category. This can't be undone.
 Delete the role “{s}”? Everyone with it loses what it gave, and this can't be undone.
 Delete the tab set
@@ -844,6 +898,7 @@ demo video (no FFmpeg)
 Describes the file for people using screen readers.
 Description
 Description (optional)
+Description (optional, up to 100)
 Desktop
 Desktop notifications
 Details
@@ -866,6 +921,8 @@ Direct3D 12
 Direct3D 9
 direction: "ltr" or "rtl"
 disable accounts on third-party clients.
+Disable Community
+Disabling…
 Discard
 Disconnect
 Discord asked for a captcha, which can only be solved there: the invite is open in your browser.
@@ -875,6 +932,7 @@ Discord asked for a captcha: send the request to {s} from the official app or we
 Discord asked for a security check and it wasn't done: the request didn't go through
 Discord asked for a security check: solve the captcha in the window that opened.
 Discord asked us to slow down: waiting {d} ms
+Discord asks for your account's two-factor code to change this, and larperCord can't send that code yet. Change it on the Discord website or app.
 Discord blocked requests for {d} min; will try again after that
 Discord blocked this friend request.
 Discord challenges
@@ -885,7 +943,9 @@ Discord didn't let this account search this server or conversation.
 Discord didn't show this server's rules to this account.
 Discord filtered these conversations as spam.
 Discord is preparing search here
+Discord is still indexing this server's members. Try again in a few seconds.
 Discord may ask for a captcha. If it does, it opens in a small window (or in your browser).
+Discord may ask for more default channels when enabling; if it does, the reason shows up here.
 Discord member since
 Discord only accepts a banner from Nitro accounts. If it refuses, its reason shows here.
 Discord only accepts a server avatar, banner and about me from Nitro accounts. If it refuses, its reason shows here.
@@ -902,6 +962,7 @@ Discord rejected one of the fields (name, size or format).
 Discord rejected that token (test).
 Discord rejected the session.
 Discord requires E2EE (DAVE) and negotiation failed ({d}).
+Discord scans and deletes explicit images and videos from the members it covers.
 Discord search
 Discord sent something this app doesn't understand. Try again or sign in with the token.
 Discord too: API, images, videos and the gateway (from the next connection). Voice calls always connect directly.
@@ -916,6 +977,7 @@ Discord's address couldn't be found (DNS): the network may be blocking Discord.
 Discord's default
 Discord's security check wasn't completed, so you didn't join. Try again.
 Discord's security check wasn't completed. Generate another code or sign in with the token.
+discord.gg/
 Dismiss
 Dismiss message
 Display name
@@ -931,9 +993,11 @@ Dock to bottom
 Dock to right
 Don't clear
 Don't ping anyone
+Don't scan
 Don't show this again (turn it back on in Privacy)
 DONE
 Done
+done
 done {s}
 Done. Going back to larperCord…
 done: Discord accepted it after the check
@@ -964,20 +1028,28 @@ Drop above or below another category
 Drop between the channels
 Drop here
 Drop on a voice channel
+Dropdown
 due {s}
 DURATION
 during
+During a raid: nobody new joins with an invite, or non-friends can't DM people here. Up to 24 hours.
 E.g. 21:30 instead of 9:30 PM.
 E.g. spoiler, a topic
 E.g. your name, a project, "good morning"
 Each .kdl file in the folder becomes a look: it picks parts and colors or draws its own, per expression. Saving the file updates it right away.
 Each allowed word is at most 60 characters.
+Each channel needs a description of 1 to 50 characters.
 Each GIF
 Each keyword is at most 60 characters.
 Each language is a .kdl file with the English text and the translation next to it, and the percentage is how much of the app's text it translates. A file in the translations folder applies right away (saving updates the app): with a new code it's a new language; with the code of one in the list, it fixes just what's in it.
+Each option needs a title of up to 50 characters.
+Each option needs to give at least one role or channel.
 Each part comes from the process memory map and from what malloc and the libraries count, and the parts add up to the total. Values with ~ are estimates (the rest of the heap gets the difference).
 each person's volume · 100% = normal
+Each question needs a title of up to 100 characters.
+Each question needs at least one option.
 Each regular expression is at most 260 characters.
+Each rule is 1 to 300 characters.
 Each sound can be turned off, swapped for another built-in one or for a file of yours: WAV (PCM) or Ogg Opus, up to 2 MB and 5 s (the ringtone, up to 15 s). The file is copied into larperCord's folder.
 Each theme changes the whole layout, not just the colors. All of them come in light and dark.
 Ear angle
@@ -1004,6 +1076,7 @@ Edit Server
 Edit Server Profile
 Edit Server Profile…
 Edit Server…
+Edit Sound
 Edit sticker
 Edit Thread
 Edit Thread…
@@ -1015,11 +1088,17 @@ EMAIL
 Embed Links
 EMOJI
 Emoji
+Emoji (optional)
 Emoji and text
 emoji_name
 empty = your username
 Empty response.
 en-US
+Enable Community
+Enable Onboarding
+Enable Server Widget
+Enable Welcome Screen
+Enabling…
 encrypted
 Encryption (OpenSSL)
 End Focus Mode
@@ -1056,6 +1135,7 @@ EXPIRES AFTER
 expires {s}
 Explain permissions
 Explain Permissions…
+Explicit Media Content Filter
 Explore the demo
 Export cancelled
 Export conversation
@@ -1196,6 +1276,7 @@ general
 General Server Permissions
 Generate a New Link
 Generate another code
+Generate Template
 Generating the code…
 Georgian
 Getting your channels ready
@@ -1232,6 +1313,7 @@ Happy
 HAS
 has
 has a link, image, file…
+hasn't accepted the rules
 Hat
 Have an invite already?
 Headers
@@ -1255,6 +1337,8 @@ Hide servers
 Hide the password
 hides to the tray (without a tray, minimizes)
 Hides your email and username in settings.
+High
+Highest
 hint
 History
 Hit area
@@ -1306,6 +1390,7 @@ In a call the microphone is in use: leave the call to record audio.
 In a call, the sound also plays in your headphones.
 In a call, the sound also plays in your headphones. Outside a call it always plays only for you.
 in a channel
+In a Community server the filter covers everyone and verification is at least "Low".
 In a folder next to it: profile pictures and images the app already downloaded. Nothing is downloaded now; the rest stays as links.
 In call: {s}
 In calls
@@ -1335,10 +1420,14 @@ in {s}
 In {s}, they can't send messages, react or speak in voice until it ends.
 In {s}{s}
 In-app notices and desktop notifications
+Inactive Channel
+Inactive Timeout
 Inbox
 Inbox  {s}
 Inbox (mentions and unreads)
 Include images and files already on this computer
+Include members with these roles
+Include Role…
 Incoming call
 Incoming call (ringtone)
 Incoming Friend Request
@@ -1371,6 +1460,8 @@ Internet
 Invalid address: just the proxy's name or IP, or paste the full URL (scheme://host:port, with http, https, socks5 or socks5h).
 invalid color (use #RRGGBB, ink, body-top, body-bottom, tufts, accent, white, black or none)
 Invalid command: check the quotes. The text doesn't go through a shell.
+Invalid content filter.
+Invalid default notification setting.
 invalid escape
 invalid hex — use #RRGGBB or #RRGGBBAA
 invalid number
@@ -1382,9 +1473,11 @@ Invalid port: a number from 1 to 65535.
 invalid proxy
 invalid text
 invalid token
+Invalid verification level.
 invalid voice endpoint
 invalid voice UDP address
 Invisible
+Invite Channel
 Invite link
 Invite people
 Invite people to this server
@@ -1420,6 +1513,7 @@ join us: https://discord.gg/larper
 Join Voice
 Joined
 joined the call
+Joined {s}
 Joining and leaving many servers in a row is what most often gets third-party client accounts locked.
 Joining or leaving many servers in a short time is the most common reason accounts on third-party clients like this one get locked by Discord. Only join servers you really want, one at a time.
 Joining the call: {s}
@@ -1441,6 +1535,7 @@ Khmer
 Kick
 Kick Members
 Kick {s}?
+Kicks members who haven't been seen for this long and have no role (or only the roles included below). They can come back with an invite.
 Kick…
 Kitty
 Kitty :3
@@ -1475,12 +1570,15 @@ larpercord-pasted-{d}-{d}.{s}
 Lashes
 Last 24 hours
 Last 7 days
+Last DM spam detected: {s}
 Last edit: −{d} +{d}
 Last hour
 Last message
 Last message in profiles
 Last message: {s}
 Last message: {s} in #{s}
+Last raid detected: {s}
+Last seen more than
 Latency
 Laughing
 Lava
@@ -1562,6 +1660,7 @@ Look inside .zip files
 Looked for {s}.
 Looking for Tesseract…
 Looking on this computer…
+Low
 low
 Lowers the sound while the mic only picks up background noise.
 Lua scripts that add features to the app, no rebuild needed. In the browser demo they run alongside the page: a stuck plugin holds up the screen until the instruction limit stops it.
@@ -1602,12 +1701,16 @@ me
 Measuring…
 Media
 Media: the content isn't recorded (see the size and type in the headers).
+Medium
 Member
 Member list
 Member Profile Names
 MEMBER SINCE
+Members
 Members can only send one message per this interval, unless they can manage the channel or messages.
+Members idle in a voice channel for longer than this get moved to the inactive channel and muted.
 Members without "Mention @everyone, @here, and All Roles" will still be able to ping this role.
+Members without roles
 MEMBERS — {d}
 Membership Permissions
 Memory limits
@@ -1669,6 +1772,7 @@ Missing permissions (or the role is above yours).
 Missing permissions: their role may be above yours.
 Mobile
 Mode
+Moderators (kick, ban, delete messages, manage channels and roles) must have two-factor authentication on their account.
 Mon
 Monocle
 More
@@ -1691,8 +1795,14 @@ Move Up
 Move {s}
 Moving background
 Moving wallpaper
+MP3 or Ogg, up to 512 KB and 5.2 seconds.
+Multiple choice
+Must also be a member of this server for longer than 10 minutes.
+Must also be registered on Discord for longer than 5 minutes.
 Must be a number.
 Must be a whole number.
+Must have a verified email on their Discord account.
+Must have a verified phone on their Discord account.
 Mustache
 Mute
 Mute  ({s})
@@ -1740,7 +1850,10 @@ New sticker
 New Voice Channel
 New Webhook
 new-channel
+Newcomers can only message, react or talk in voice after accepting the rules.
+Newcomers pick channels and roles by answering the questions; everyone gets the default channels.
 Newest
+Newest first
 Next  ›
 Next / previous channel
 Next image (→)
@@ -1787,6 +1900,7 @@ No ears
 No emoji yet.
 No feature matches "{s}".
 no FFmpeg, opened in the browser. To play here: Settings → Chat → Videos
+No file
 no file
 No files yet. "Save as file" makes the first one.
 No font in this app yet, so these show as ?: {s}.
@@ -1794,13 +1908,16 @@ No fonts found on the system.
 No frames yet.
 No friend with that name.
 No friends yet.
+No Inactive Channel
 No integrations.
+No Invite
 No Japanese, Korean or Chinese font was found in C:\\Windows\\Fonts, so those texts show as ???. The app looks for Yu Gothic, Meiryo or MS Gothic (Japanese), Malgun Gothic or Gulim (Korean) and Microsoft YaHei, SimSun or SimHei (Chinese). Add that language's supplemental fonts in Windows' Optional features.
 No Japanese, Korean or Chinese font was found on this system, so those texts show as ???. Install one, such as Noto Sans CJK (package noto-fonts-cjk or fonts-noto-cjk).
 No limit
 No link previews
 No longer bundled with the app: {s}. They keep working; archiving only moves them out of the folder, nothing is deleted.
 no longer ignoring {s}
+No media is scanned.
 No message requests.
 No messages · created {s}
 No mutual friends.
@@ -1818,11 +1935,13 @@ no previews
 No programs running besides the system's.
 No proxy: direct connection.
 No published version yet.
+No questions: newcomers just get the default channels.
 No recent mentions.
 No reminders.
 No requests yet.
 No requests yet. They show up here while the Inspector is open.
 No results
+No role below yours
 no role grants it, no overwrite allows it
 No rules yet.
 No running process matches that.
@@ -1830,10 +1949,13 @@ No saved messages yet.
 No Send Messages: no attachments, links, @everyone or text-to-speech either
 No server where you can manage webhooks.
 no shortcut
+No slots left: a higher boost level gives more.
 No sound from the microphone.
+No sounds yet.
 No sounds yet: add one with Add sound…
 No stickers here.
 No stickers yet.
+No System Messages
 no tab sets saved
 no text found in the image
 No timings (the request didn't finish or failed before connecting).
@@ -1849,6 +1971,8 @@ Nobody has talked yet.
 Nobody here.
 Nobody ignored.
 Nobody is banned from this server.
+Nobody matches: nothing to prune.
+Nobody with that name or role.
 Noise gate
 Noise suppression
 None
@@ -1900,6 +2024,7 @@ notify everyone in this channel
 notify everyone online
 NOW
 Now and then it rolls a d20 when you send a message. Drag an emoji from the picker or a reaction onto it and it eats it; a link dropped on it goes into a portal and an image becomes a framed picture. Every so often it hides behind a panel: click the tips of its ears to find it. And it reacts to Ctrl+K, Ctrl+S, Ctrl+P, Ctrl+X, Ctrl+V and Esc, without changing what the keys do.
+Now: discord.gg/{s} · {d} uses
 Now: {s}
 number
 number too long
@@ -1909,10 +2034,12 @@ off
 off now
 Off. You can also turn it on by clicking your name, bottom left.
 Off: each larper.delete from it asks you on screen before deleting.
+Off: only shows up in "Channels & Roles".
 Off: stays on the list without showing up
 Offline
 Old API
 Oldest
+Oldest first
 on
 on a day
 On a message the app saw before it was edited, "(edited)" shows the changes word by word: removed words struck through in red, added words underlined in green. Keeps the last 3 versions, in memory only.
@@ -1926,14 +2053,18 @@ On: shows up while it's running
 On: starts when you type a block in this language.
 On: the plugin deletes messages right away, without asking, but only right after your own click, keybind or command (up to 1 at a time and 5 a minute).
 On: {d} min left. What arrives in channels shows as unread at the end.
+Onboarding
 One color per part, in hex (#RRGGBB). Changing a color leaves the palette.
 One item can only be answered in the official app.
 one line per change (status, unread, call)
 One of the actions isn't allowed for this kind of rule.
+One of the emoji isn't an emoji.
 Online
 ONLINE — {d}
 Online, idle and do-not-disturb as a ring around the picture.
 Only @mentions
+Only an Administrator can disable Community.
+Only an Administrator can enable Community.
 Only Discord can apply this filter
 Only from its command, keybind, button or menu, or a click on a message; never on its own
 Only games on this list show up; nothing else you have open leaves your computer. With several running, the first on the list wins.
@@ -1947,6 +2078,7 @@ Only the block you're typing goes to it, never other people's messages.
 Only the executable at this path counts, not another with the same name
 Only the messages that were on this computer: nothing was requested from Discord to export.
 Only the name changes: the tabs stay the same.
+Only the server owner can change this.
 Only this file
 Only turn on if you trust the program below. If the plugin changes the command, it goes back to off.
 Only while the window is unfocused or hidden in the tray.
@@ -1995,6 +2127,7 @@ opens a Discord link or a channel ID
 Opens addresses in the browser when you click something of its own
 Opens links
 Opens {s} in your browser with the image's address
+Option (up to 50 characters)
 Optional
 Options
 or
@@ -2043,6 +2176,9 @@ Paste the token in the field above.
 Paste your Discord account token to get started.
 Paste your token here
 Pause
+Pause Activity
+Pause invites indefinitely
+Paused until {s}.
 Payload
 Pending
 pending
@@ -2070,6 +2206,8 @@ Pick more options.
 Pick one
 Pick the alert channel.
 Pick the category. The channel goes to the end of it.
+Pick the channel for every row.
+Pick the default channels to turn onboarding on.
 Pick up to 2 colors
 Pick what shows in your channel list in {s}.
 Piece
@@ -2146,6 +2284,7 @@ Profanity, sexual content and slurs, from Discord's lists.
 Profile
 profile saved
 Program (the executable)
+Prompt members to reply to welcome messages with a sticker.
 Pronouns
 Propeller
 Proposed by plugins
@@ -2153,6 +2292,10 @@ Proposes a program
 Proxy
 Proxy on · change
 proxy saved
+Prune Members
+Prune Members…
+Prune {d} Members
+Pruning…
 Publish
 published to the servers following the channel
 Purple
@@ -2162,9 +2305,12 @@ Puts text in the message box when you ask; never sends it
 QA mark
 quarantines
 QUESTION
+Question {d}
+Questions
 Quit
 Quote
 Radar backdrop
+Raid alerts
 Raises a quiet voice and lowers a loud one, close to everyone else's level.
 RAM (private)
 Random look
@@ -2243,6 +2389,7 @@ Remove from Folder
 Remove from Saved
 Remove from the soundboard
 Remove Icon
+Remove Link
 Remove location and camera details from photos and videos
 Remove Member
 Remove noise
@@ -2278,6 +2425,9 @@ Request Sent
 Request to Speak
 Requested by
 Requests {d}
+Require 2FA for moderator actions
+Require members to accept the rules
+Required
 Required.
 requires Nitro
 Resend
@@ -2294,6 +2444,8 @@ restarting
 Result: {d} × {d}
 RESULTS
 Results so far
+Resume DMs
+Resume Invites
 Retro
 Reused connection: no DNS, connect or TLS this time.
 Reveal
@@ -2321,6 +2473,7 @@ role saved
 Role “{s}”
 ROLES
 Roles
+roles updated
 Roll call
 Round
 Roundness
@@ -2332,10 +2485,14 @@ rule saved
 Ruled paper
 Rules
 Rules Discord enforces on its own: they block messages, alert moderators in a channel or time out members, even with nobody online.
+Rules or Guidelines Channel
+Rules Screening
 Runic
 Running {s}. Stops after 1 minute without typing.
 Runs after a delay, only while it's on
 Sad
+Safety Notifications Channel
+Safety Setup
 Sand garden
 Santa hat
 Sat
@@ -2344,15 +2501,21 @@ Save as file
 Save Changes
 Save Color
 Save debug log
+Save Link
 Save Message
 Save note
+Save Onboarding
 Save profile
 Save proxy
+Save Rules
 Save tabs as a set
 Save tabs as a set…
 Save Tabs as Set…
 Save to Downloads
+Save Welcome Screen
+Save Widget
 Saved
+saved
 Saved messages
 Saved messages  {s}
 Saved to Downloads: {s}
@@ -2368,6 +2531,8 @@ Saving…
 Scanlines
 Scanlines and dark corners, like an old monitor.
 Scanlines and vignette, like a CRT.
+Scans media from everyone.
+Scans media from members without a role.
 Scarf
 Scripts and system shortcuts control the app with larpercord ctl.
 Scripts and system shortcuts control the running app with larpercord ctl: mute, push to talk, show the window, open a channel, count unread messages. Only your user on this computer can use it.
@@ -2378,6 +2543,7 @@ Search  {s}
 Search (palette)
 Search again
 Search bar
+Search by name or ID
 Search by text, component, color or mark
 Search channel or server
 Search channels
@@ -2420,10 +2586,13 @@ self-destruct canceled
 Self-destructing messages
 Send
 Send  (Enter)
+Send a message when someone boosts this server.
+Send a random welcome message when someone joins this server.
 Send an alert
 Send as an .ogg file  (Enter)
 Send as {d} messages
 Send Friend Request
+Send helpful tips for server setup.
 Send Messages and Create Posts
 Send Messages in Threads and Posts
 Send messages, images, GIFs, emoji, opinions, and puns
@@ -2449,6 +2618,8 @@ Server Deafen
 Server deafened
 server deafened
 Server deafened: no sound and no mic
+Server description
+Server ID
 SERVER INVITE
 Server list
 Server Mute
@@ -2464,10 +2635,13 @@ Server owner: has every permission
 server profile saved
 Server rules
 Server Rules…
+server saved
 Server Settings…
 Server subscriptions
+Server Template
 Server Undeafen
 Server Unmute
+Server Widget
 SERVERS
 Servers
 Servers ({d}) and channels ({d})
@@ -2488,11 +2662,13 @@ Share my activity (Rich Presence)
 she/her, he/him…
 Ship console: graphite, mint, system numbering and servers in the bottom strip.
 Short cues when you join, leave, mute, deafen and when someone joins or leaves. The ringtone follows its own choice below.
+Short sounds anyone in one of the server's calls can play for everyone.
 SHORTCUT
 Shortcuts work while the window is focused. For a system shortcut, use larpercord ctl sound-play <name>.
 show
 Show All Channels
 Show avatars
+Show Boost Progress Bar
 Show images from links
 Show Member List
 Show more
@@ -2533,6 +2709,7 @@ Signing in…
 silent
 Silent message
 Since the app opened. Each one also goes in the log when it's on.
+Single answer
 Sits on the "is typing…" line, takes deleted messages to the trash, erases edited ones, pushes the jump-to-present button, holds on when the window is resized and carries a letter to the DM icon.
 Sits on top of the message box and reacts to what you do.
 Sits on top of the message box and reacts to what you do. You can grab and throw it, pet it, poke it, and right-click it for more.
@@ -2564,7 +2741,9 @@ Someone left your call
 someone's volume in the call, in percent (like the mixer)
 Sort by activity or creation
 sound changed: {s}
+Sound name
 Soundboard
+soundboard updated
 Sounds
 Space
 Space helmet
@@ -2638,10 +2817,12 @@ Switch Mascot
 Switch to this account
 Sync Now
 Sync permissions with the category
+Sync Template
 Syncing…
 System
 System default
 System libraries
+System Messages Channel
 Tab set in use: click to switch or leave
 tab set renamed to “{s}”
 tab set “{s}” deleted
@@ -2656,6 +2837,7 @@ Talk time in calls
 Talk time per person · on this computer only
 talking
 Tell us what you think of larperCord.
+Template name
 Temporary: they leave on disconnect unless given a role
 Terminal
 terms
@@ -2681,6 +2863,7 @@ Text with Discord's formatting, good for notes.
 Texture
 Thai
 That ban no longer exists.
+That channel is required for Community servers.
 that channel isn't available on this account
 that channel isn't on this account
 that channel isn't on this account: opening in the browser
@@ -2695,6 +2878,7 @@ That folder
 that folder's path is too long
 that image's path is too long
 That invite no longer exists.
+That isn't an emoji.
 That member is no longer in the server.
 that mention someone
 that message is already saved
@@ -2703,6 +2887,7 @@ that message no longer exists
 that one is already on the list
 That role no longer exists.
 That sticker no longer exists.
+That template no longer exists.
 That time has already passed.
 That user isn't accepting friend requests.
 that user isn't known yet
@@ -2732,6 +2917,7 @@ The channel filter only works inside a server.
 The channel keeps the permissions it has.
 The channel takes the new category's permissions.
 the channel went back where it was: {s}
+The channel where Discord posts server notices.
 The check didn't load. Close this window and try again.
 The chosen folder
 The chosen renderer didn't open on this computer, so the automatic one is in use.
@@ -2747,10 +2933,13 @@ The custom look is for the Terminal mascot. Pick the Terminal above to see and u
 The data of {s} in the zip doesn't check out (damaged zip?)
 The demo has no real gateway: frames show up with an account connected.
 the demo only ends polls created in this session
+The description is up to 140 characters.
+The description is up to 300 characters.
 The double margin line, like a school notebook.
 The downloaded file doesn't match what was expected, so nothing was installed.
 the edited image is over 10 MB; crop a smaller part
 the edited message is over the limit ({d}/{d})
+The explicit media filter will scan everyone
 The familiar layout, in your wallpaper's colors, with a server banner.
 The ffmpeg in {s} is a static build: a single program without the libraries (libavcodec and the others) the app loads.
 The ffmpeg.exe in {s} is a static build: a single program without the libraries (DLLs) the app loads. winget, choco and gyan.dev's "essentials" and "full" builds install it this way. Use Download FFmpeg below, or choose the folder of a "shared" build, which comes with avcodec and the other DLLs.
@@ -2760,24 +2949,28 @@ the file has no sound
 the file is damaged or incomplete
 the file is over 10 MB
 the file is over 2 MB
+The file is over 512 KB.
 the file is over {d} KB
 The file is too large.
 The fine oscilloscope grid behind the text.
 the floating window isn't available in the browser
 The folder change applies the next time the app starts: the FFmpeg already loaded stays until then.
 the folder has FFmpeg, but it didn't load: the reason is under Videos
+The form's other questions (application ones) stay as they are.
 The group already has {d} people, the limit.
 The hills drift very slowly, at 10 frames per second. Turns itself off with "Reduce motion" and when the window is in the background.
 the house favorite
 the icon is over 256 KB
 The icon stays in the system tray while the app runs: clicking it shows or hides the window, its menu has Open and Quit, and closing the window keeps the app connected there. When off, there's no icon and closing quits the app.
 the image is over 10 MB
+The inactive timeout must be 1, 5, 15 or 30 minutes, or 1 hour.
 the Inspector: find and click elements, the tree, the network, the log… (inspect help)
 the interaction failed
 The interface language ({s}) isn't installed; text in other languages may come out wrong.
 the language name is empty
 The LARPER_RENDERER variable is set and wins over this choice.
 The left strip disappears until the mouse gets close.
+The link and the code only show something once the widget is enabled and saved.
 The mention limit is 1 to 50.
 The message isn't sent; the author sees the notice below (or Discord's default).
 the message will delete itself in {s}
@@ -2789,6 +2982,7 @@ the microphone isn't sending any sound (see Settings → Voice)
 The microphone next to the options records with the microphone from the Voice page, with its noise suppression, and sends it as a regular .ogg file. {s} starts and sends too.
 The most recent ones, from every server.
 The name is 1 to 80 characters, without "clyde" or "discord".
+The name is 2 to 32 characters.
 The name is over 100 characters.
 The name needs 2 to 30 characters, the word 1 to 200 and the description, if any, 2 to 100.
 the name needs 2 to 32 letters, numbers and _
@@ -2804,6 +2998,7 @@ The previous link stays valid.
 The proxy (HTTP, HTTPS, SOCKS5 or Tor) is on the Network page.
 The proxy address is missing.
 The proxy didn't answer or refused the connection. Check the address, port and login.
+The question (up to 100 characters)
 The question is over 300 characters.
 the recorded audio disappeared before uploading
 the request for that captcha was already dropped
@@ -2814,8 +3009,10 @@ The saved proxy is invalid and is being ignored.
 The saved renderer, "{s}", doesn't exist on this computer: the automatic one is in use.
 The search retries on its own in a moment.
 The secure (TLS) connection to Discord failed: something along the way is interfering.
+The server already has a template.
 The server already has the most rules of this kind (6 keyword rules, 1 of the others).
 The server already has the most rules of this kind.
+The server changed since the last sync: whoever uses the link gets the older version.
 the server deafened you in this call
 The server doesn't send parts of the file: download the whole zip
 The server doesn't send parts of the file: only by downloading the whole zip.
@@ -2823,6 +3020,7 @@ The server has reached the maximum number of channels.
 The server has reached the maximum number of emoji.
 The server has reached the maximum number of roles.
 The server has reached the maximum number of stickers.
+The server loses the welcome screen, screening and onboarding, and announcement channels become regular ones.
 the server muted you in this call
 The server rejected the join request.
 The server shows up here before you join.
@@ -2833,6 +3031,7 @@ the settings came in a format the app doesn't understand: nothing was changed
 the settings came in a format the app doesn't understand: the status only applies to this session
 the settings changed on another device: try again
 The sign-in was declined on the phone.
+The sound is longer than 5.2 seconds.
 the sound is longer than 60 s
 the sound is longer than {d} s
 the soundboard already has {d} sounds
@@ -2857,8 +3056,11 @@ Theme part
 theme reloaded: {s}
 theme warnings ({d}): {s}
 theme: {s}
+There are at most 15 questions.
+There are at most 16 rules.
 There are no pending friend requests.
 There's already a set with that name.
+There's still a link: discord.gg/{s}
 They can talk in {s} again right away.
 They can't message, join voice or react until they change their profile.
 They'll leave {s} and can't come back, even with an invite, until the ban is revoked.
@@ -2893,6 +3095,7 @@ This search got too long.
 This server didn't show onboarding questions to this account.
 This server has no onboarding questions right now.
 This server has no rules to answer right now.
+This server is at level {d}.
 This server requires two-factor authentication for this.
 This server's active invite links. Revoking one turns it off right away.
 this sound's file isn't in the soundboard folder
@@ -2914,8 +3117,10 @@ Time of each frame (the last 300)
 Time Out
 Time out member
 Time out {s}
+timed out
 Timed out · {s}
 Timed out: only view the channel and read history
+Timeout
 Timeout Members
 Timeout…
 Timers
@@ -2952,6 +3157,7 @@ Too many actions in a row: try again shortly.
 Too many allowed words (100 in this rule, 1000 for preset lists).
 Too many attempts right now. Wait a little and try again.
 too many connections at once
+Too many default channels.
 too many nested blocks
 Too many options.
 too many points (at most 4096 in the file and 256 per shape)
@@ -3016,6 +3222,7 @@ Unarchive Thread
 unavailable
 unavailable in this server
 Unavailable: no system panel shows icons right now (StatusNotifier), so closing the window quits the app. While on, the icon appears once there is one.
+Unavailable: the server lost the boost level for this slot.
 Unban
 Unbanning…
 Unblock
@@ -3057,19 +3264,25 @@ Unpin Message
 unread counts, as JSON
 unread DMs and mentions, with the start of each message, as JSON
 Unreads
+Unrestricted.
 unsupported voice encryption mode ({s})
 Until I Change It
 Until I turn it off
+Until someone turns it off. Existing invites stop working.
 Until then you can read, but not write, react or join calls.
 until {1d:0>2}/{0d:0>2} {2s}
 until {s}
 Up to 1 MB on this computer, per account
 Up to 10, each up to 260 characters (Rust syntax, which Discord uses).
+Up to 100 characters
 Up to 100 characters.
 Up to 100.
 Up to 1000, each up to 60 characters. Use * to match parts of other words (*scam*).
 Up to 1000.
+Up to 120 characters
+Up to 140 characters
 Up to 150 characters
+Up to 300 characters
 up to {d} in memory
 UPCOMING
 Update automatically
@@ -3083,6 +3296,7 @@ Upload a file or create a poll
 upload address refused: the audio wasn't uploaded
 Upload Emoji
 Upload Image…
+Upload Sound
 Upload Sticker
 uploaded by {s}
 uploaded ✓
@@ -3093,6 +3307,7 @@ Use
 Use a proxy
 Use a secondary account: Discord can
 Use Activities
+Use an MP3 or Ogg file.
 Use another token
 Use Application Commands
 use Ctrl, Alt or an F key: {s} would fire while typing
@@ -3112,6 +3327,7 @@ Use Voice Activity
 use WAV (PCM) or Ogg Opus
 use WAV, MP3 or Ogg Opus
 Use {s} and turn on
+Used {d} times · synced {s}
 User limit
 USER SETTINGS
 User Settings  ({s})
@@ -3125,6 +3341,8 @@ Using the file {s}
 uwu
 Vampire
 Verbose
+Verification Level
+Verification level at least "Low" (verified email)
 Verification requests
 Verified bot
 Version
@@ -3171,6 +3389,9 @@ Voice message
 Voice Settings
 Voice settings · right-click: devices
 Voice: received / sent
+Volume
+volume {d}%
+volume {d}% · uploaded by {s}
 Vote
 votes unknown
 Voting…
@@ -3202,12 +3423,18 @@ Webhook name
 webhook saved
 Webhooks
 Wed
+Welcome Screen
+Welcome Screen & Rules
 Welcome to {s}
 Went to the screen
 What a plugin never does
 What came from the network
 What changed
+What counts toward the requirements
 What do you want to ask?
+What members must meet before they can send messages or DM people in this server. Members with a role skip it.
+What members who haven't changed their own notification settings get. In a large server, only mentions keeps the noise down.
+What newcomers see first: a message and up to 5 channels to get started.
 What people call you
 What the app asked the network
 What the interface asked the app
@@ -3225,8 +3452,10 @@ When off, links are only underlined on hover.
 When someone mentions you, it shows up here.
 When they last wrote in the server, with a click that jumps to it; asks Discord's search when the profile opens.
 When you leave it alone, it does things on its own now and then: drinks coffee, reads, fishes an emoji out of the chat, chases a fly, stacks blocks. Only while the window is focused and only for a few seconds; after a few idle minutes it falls asleep and stops using anything.
+Where Discord sends notices and policy updates to moderators.
 Where do I find my token?
 Where the memory goes
+Where the rules live: shown to newcomers and on top of the list for whoever hasn't read them.
 While the window is focused, like Discord. When off, a GIF plays while you hover it.
 Whistle
 Whole
@@ -3234,6 +3463,7 @@ whole number
 Why remember?
 Why someone can (or can't) see a channel: Discord's math step by step, from the member's menu.
 Why {s} can (or can't) see #{s} in {s}, step by step, the way Discord works it out.
+Widget
 Will be saved as: #{s}
 Window
 Window and textures (SDL)
@@ -3245,6 +3475,8 @@ With "Reduce motion" on (Accessibility), it doesn't react to what you type or pl
 With **bold**, `code`, ||spoilers||…, shows above the box how it will look.
 With a hat picked, the corner mascot doesn't switch to the holiday one.
 with a link, image, file, video…
+With a server emoji (kept while the emoji field is empty).
+With a server emoji (kept while the field is empty).
 With FFmpeg, videos play in the app. Without it, they open in the browser.
 With Tesseract installed, local search finds the text in screenshots the chat already downloaded. Read only here, while idle.
 With text selected in the box, a bar appears above it: bold, italic, underline, strikethrough, spoiler, code, code block, quote and link. The same button removes it.
@@ -3264,6 +3496,7 @@ Works with every theme; "T" goes back to the theme's color.
 write
 Write a note… (Enter saves, Esc cancels)
 Write at least one answer.
+Write at least one rule to turn screening on.
 Write the question.
 Write your post…
 Writes in the box
@@ -3330,6 +3563,7 @@ Your own sounds played into your microphone in a call, from the voice bar, short
 Your status, mic and headphones, connection, theme, RAM and clock, tucked away at the bottom.
 Your token never goes in the file. It has channel and server IDs, media file names and call data, so take a look before you send it.
 your token stays on this computer and is only ever sent to Discord
+your-server
 Zip64 (over 4 GB or 65535 files): the app doesn't read that format.
 Zoom
 {0s} {2d:0>2}/{1d:0>2}
@@ -3341,6 +3575,7 @@ Zoom
 {d} d
 {d} d ago
 {d} day
+{d} days
 {d} days ago
 {d} edits kept, on this computer only
 {d} emoji
@@ -3354,6 +3589,8 @@ Zoom
 {d} items
 {d} members
 {d} members in total
+{d} members pruned
+{d} members will be removed.
 {d} mentions
 {d} mentions in {s}
 {d} messages in this range
@@ -3369,11 +3606,13 @@ Zoom
 {d} more…
 {d} Mutual Friends
 {d} Mutual Servers
+{d} of {d} slots
 {d} on Discord · {d} on this computer
 {d} on this computer
 {d} online
 {d} online · {d} members
 {d} people typing
+{d} picked; @everyone can send messages in {d} of them.
 {d} reminders
 {d} requests · {d} to the API · {s} received · {d} ms waiting on the rate limit
 {d} results
@@ -3546,5 +3785,6 @@ Zoom
 📝 Thanks, **{s}**! Rating: {s}/5
 📣 <@{s}> was notified.
 📣 <@{s}>, someone called you here.
+📯
 🔒 Ticket closed.
 🔗 {s}
