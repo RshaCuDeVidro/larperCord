@@ -1368,6 +1368,9 @@ pub const Gateway = struct {
         const count = @min(25, total -| offset);
         var id_buf: [24]u8 = undefined;
         const only = std.fmt.parseInt(Id, searchParam(s.params, "channel_id", &id_buf), 10) catch 0;
+        // `author_id` (o "from:" da busca e a última mensagem do perfil): tudo dessa pessoa.
+        var by_buf: [24]u8 = undefined;
+        const by = std.fmt.parseInt(Id, searchParam(s.params, "author_id", &by_buf), 10) catch 0;
         const hits = try alloc.alloc(ev.SearchHit, count);
         // Antigas de verdade: `fetch_around` monta a conversa em volta de cada uma.
         const base_id: Id = @as(Id, @intCast(nowMs() - 30 * 86_400_000 - 1420070400000)) << 22;
@@ -1377,8 +1380,8 @@ pub const Gateway = struct {
             h.* = .{
                 .channel = if (only != 0) only else if (other) channelId(0, 5) else s.channel,
                 .id = base_id - (@as(Id, @intCast(at)) + 1) * (@as(Id, 3_600_000) << 22),
-                .author = 1001 + @as(Id, @intCast(at % 2)),
-                .author_name = try alloc.dupe(u8, if (at % 2 == 0) "ana.exe" else "bruno"),
+                .author = if (by != 0) by else 1001 + @as(Id, @intCast(at % 2)),
+                .author_name = try alloc.dupe(u8, if (by != 0) "" else if (at % 2 == 0) "ana.exe" else "bruno"),
                 .content = try std.fmt.allocPrint(alloc, "resultado {d}: alguém falou de {s} nesta mensagem antiga, e a conversa continuou por um bom tempo depois disso, com mais gente dando opinião", .{ at + 1, if (term.len > 0) term else "isso" }),
                 .files = try alloc.dupe(u8, ""),
             };
@@ -2148,7 +2151,8 @@ pub const Gateway = struct {
             const r = g.rng.random();
             for (0..n) |_| {
                 const who = users[1 + r.uintLessThan(usize, users.len - 1)].id;
-                g.emit(.{ .presence_update = .{ .user = who, .status = @enumFromInt(r.uintLessThan(u8, 3)) } });
+                const st: types.Status = @enumFromInt(r.uintLessThan(u8, 3));
+                g.emit(.{ .presence_update = .{ .user = who, .status = st, .platforms = demoPlatforms(who, st) } });
             }
             g.next_flood_ms = now + 10;
         }
@@ -2187,7 +2191,7 @@ pub const Gateway = struct {
             if (r.uintLessThan(u8, 4) == 0) {
                 const who = users[1 + r.uintLessThan(usize, users.len - 1)].id;
                 const st: types.Status = @enumFromInt(r.uintLessThan(u8, 3));
-                g.emit(.{ .presence_update = .{ .user = who, .status = st } });
+                g.emit(.{ .presence_update = .{ .user = who, .status = st, .platforms = demoPlatforms(who, st) } });
             }
         }
     }
@@ -2685,6 +2689,20 @@ fn demoFolders() ![]types.GuildFolder {
     return out;
 }
 
+/// De onde cada pessoa da demonstração está conectada (os ícones ao lado do status):
+/// computador, computador e celular, só o celular, o navegador ou o console.
+fn demoPlatforms(id: Id, status: types.Status) u8 {
+    const pl = @import("../core/plataformas.zig");
+    if (status == .offline) return 0;
+    return switch (id % 5) {
+        0 => pl.bit(.desktop),
+        1 => pl.bit(.desktop) | pl.bit(.mobile),
+        2 => pl.bit(.mobile),
+        3 => pl.bit(.web),
+        else => if (id % 2 == 0) pl.bit(.embedded) else pl.bit(.desktop),
+    };
+}
+
 fn buildReady() !ev.Ready {
     const us = try alloc.alloc(types.User, users.len + 1);
     for (users, 0..) |u, i| us[i] = .{
@@ -2696,6 +2714,7 @@ fn buildReady() !ev.Ready {
         .avatar = if (u.avatar) try std.fmt.allocPrint(alloc, "demo:av:{d}", .{u.id}) else null,
         .bot = u.bot,
         .verified_bot = u.verified,
+        .platforms = demoPlatforms(u.id, u.status),
     };
     us[users.len] = .{ .id = webhook_user, .name = try alloc.dupe(u8, "Deploy"), .role = 3, .avatar = try alloc.dupe(u8, "demo:icon:5"), .bot = true, .webhook = true };
     const gs = try alloc.alloc(types.Guild, guilds.len);
@@ -2711,6 +2730,11 @@ fn buildReady() !ev.Ready {
         .onboarding = i == entrada_guild,
         // O primeiro servidor é nosso (dá para mexer em cargos e mensagens).
         .owner = if (i == 0) me_id else 1001,
+        // O cartão do servidor na barra: impulsos e membros (a lista de membros aberta
+        // sabe melhor).
+        .boost_tier = @intCast(i % 4),
+        .boosts = ([_]u16{ 0, 3, 9, 21 })[i % 4],
+        .member_count = 12 + @as(u32, @intCast(i)) * 157,
     };
     const chs = try alloc.alloc(types.Channel, guilds.len * channel_tree.len + 8 + 3 + 2);
     var n: usize = 0;

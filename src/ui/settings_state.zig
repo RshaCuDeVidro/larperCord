@@ -155,6 +155,16 @@ pub const Settings = struct {
     voice_timer: bool = true,
     voice_timer_format: u8 = 0,
     voice_timer_pattern: Text = .{},
+    /// Os contadores embaixo do botão das mensagens diretas: amigos online e servidores
+    /// (ui/contadores.zig).
+    rail_counters: bool = true,
+    /// Os ícones de onde cada pessoa está conectada (ui/plataformas.zig).
+    platform_icons: bool = true,
+    /// Os pontinhos de "digitando" nas listas de canais e de DMs.
+    channel_typing: bool = true,
+    /// A última mensagem de alguém no servidor, no perfil (ui/ultima_msg.zig, que pergunta
+    /// à busca do Discord quando o perfil abre).
+    profile_last_message: bool = true,
 
     // Chat
     show_spoilers: bool = false,

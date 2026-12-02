@@ -28,6 +28,9 @@ pub const User = struct {
     /// Autor de uma mensagem de webhook: não é uma conta, então não tem perfil
     /// nem DM (ver `webhook_id_bit`).
     webhook: bool = false,
+    /// De onde está conectado agora: um bit por plataforma ativa do `client_status`
+    /// (core/plataformas.zig). 0 = nenhuma, ou a presença não disse.
+    platforms: u8 = 0,
 };
 
 /// Cada webhook escreve com o nome e a foto que quiser, então cada combinação é
@@ -272,6 +275,12 @@ pub const Guild = struct {
     description: []const u8 = "",
     /// O servidor tem perguntas de boas-vindas (recurso GUILD_ONBOARDING).
     onboarding: bool = false,
+    /// Nível de impulso (`premium_tier`, 0 a 3) e quantos impulsos tem.
+    boost_tier: u8 = 0,
+    boosts: u16 = 0,
+    /// Quantos membros, pelo READY ou GUILD_CREATE (0 = não veio). A lista de membros
+    /// aberta sabe melhor (e quantos estão online): core/contadores.zig escolhe.
+    member_count: u32 = 0,
 };
 
 pub const Channel = struct {

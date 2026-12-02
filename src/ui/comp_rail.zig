@@ -17,6 +17,8 @@ const types = @import("../core/types.zig");
 const i18n = @import("i18n.zig");
 const icons = @import("icons.zig");
 const pastas_ui = @import("pastas.zig");
+const contadores = @import("contadores.zig");
+const cartao_servidor = @import("cartao_servidor.zig");
 
 pub fn draw(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect) void {
     icon_style = std.meta.stringToEnum(IconStyle, d.pstr(n, "icon-style", "fill")) orelse .fill;
@@ -166,6 +168,8 @@ fn verticalBar(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect, shape: w.Shape) void 
         y += step;
         d.rect(dl, .{ .x = cx - size * 0.25, .y = y - 4, .w = size * 0.5, .h = 2 }, ctx.col(.text).alpha(0.08), 1);
         y += 6;
+        // Amigos online e servidores, embaixo das mensagens diretas (ui/contadores.zig).
+        y = contadores.railStack(ctx, dl, cx, y, r);
     }
     var items: [256]Store.RailItem = undefined;
     for (ctx.store.railOrder(&items)) |it| switch (it) {
@@ -464,7 +468,8 @@ fn icon(ctx: *d.Ctx, dl: *c.ImDrawList, ref: ?GuildRef, cx: f32, y: f32, size: f
             .left => d.rectFlags(dl, .{ .x = bar.x, .y = y + size / 2 - pill / 2, .w = 4, .h = pill }, ctx.col(.text), 4, c.ImDrawFlags_RoundRight),
             .bottom => d.rectFlags(dl, .{ .x = cx - pill / 2, .y = bar.bottom() - 4, .w = pill, .h = 3 }, ctx.col(.accent), 3, c.ImDrawFlags_RoundTop),
         };
-        if (ind == .left) tooltip(ctx, n, ir.right() + 14, y + size / 2, g.name, hb.hovered and pastas_ui.dragged() == null);
+        // O cartão com o dono, a data, os membros e o impulso (ui/cartao_servidor.zig).
+        if (ind == .left) cartao_servidor.tip(ctx, n, ir.right() + 14, y + size / 2, g, hb.hovered and pastas_ui.dragged() == null);
     } else {
         // Logo: balão de conversa.
         const bg = ctx.col(.elevated).mix(ctx.col(.accent), fill);
@@ -714,6 +719,8 @@ fn list(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect, shape: w.Shape) void {
         if (g) |gg| if (gg.mentions > 0) mentionPill(fam, dl, rr, cy, gg.mentions, 0, ctx);
         if (g) |gg| if (isDragged(.{ .guild = gg.id })) d.rect(dl, rr, ctx.col(.rail).alpha(0.6), ctx.th.radius);
         y += row_h;
+        // Amigos online e servidores, embaixo das mensagens diretas (ui/contadores.zig).
+        if (g == null) y = contadores.railRow(ctx, dl, r.x + 12, y, r);
     }
     dragGhost(ctx, size + 8, shape);
     pastas_ui.end(ctx);

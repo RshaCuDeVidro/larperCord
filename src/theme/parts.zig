@@ -91,6 +91,10 @@ pub const Part = enum(u5) {
     composer_placeholder,
     composer_counter,
     composer_toolbar,
+    member_platform,
+    member_count,
+    channel_typing,
+    guild_bar_counter,
 };
 
 /// `states` e `props`: nomes separados por espaço (uma entrada por linha: o
@@ -115,6 +119,10 @@ pub const partes = [_]PartSpec{
     .{ .name = "composer.placeholder", .states = "", .props = "color weight", .desc = "the hint in the empty message box" },
     .{ .name = "composer.counter", .states = "", .props = "color weight", .desc = "the character count above the message box near the limit (over it, always the danger color)" },
     .{ .name = "composer.toolbar", .states = "hover", .props = "bg color border border-width radius", .desc = "the formatting bar over selected text in the message box; color is the buttons' ink, hover the button under the mouse" },
+    .{ .name = "member.platform", .states = "", .props = "color opacity", .desc = "the icons of where someone is connected (desktop, mobile, web, console) next to the name; opacity=0 hides them" },
+    .{ .name = "member.count", .states = "", .props = "color opacity weight", .desc = "the online and total member count at the top of a server's member list" },
+    .{ .name = "channel.typing", .states = "", .props = "color opacity", .desc = "the dots on a channel or DM row while someone else is typing there" },
+    .{ .name = "guild-bar.counter", .states = "hover", .props = "color opacity weight", .desc = "the online friends and server counts under the Direct Messages button" },
 };
 
 pub const n_parts = partes.len;
@@ -559,4 +567,30 @@ test "a tabela declarativa é coerente" {
     try testing.expect(!hasState(.member_row, .unread));
     try testing.expect(hasProp(.message, .bar));
     try testing.expect(!hasProp(.message_time, .weight));
+}
+
+test "partes de pessoas e servidores: plataformas, contadores e digitando" {
+    var t = try loadSrc(
+        \\colors { accent "#00ff00" }
+        \\parts {
+        \\    part "member.platform" opacity=0
+        \\    part "member.count" color="@accent" weight=bold
+        \\    part "channel.typing" color="#0000ff" opacity=0.5
+        \\    part "guild-bar.counter:hover" color="#ff0000"
+        \\}
+        \\layout { messages }
+    , null);
+    defer t.deinit();
+    const tb = t.parts.?;
+    // opacity=0 é como o tema esconde os ícones de plataforma.
+    try testing.expectEqual(@as(f32, 0), tb.get(.member_platform, .{}).opacity);
+    try testing.expectEqual(Weight.bold, tb.get(.member_count, .{}).weight.?);
+    try testing.expectEqual(@as(u32, 0x00ff00), rgb(&t, tb.get(.member_count, .{}).color));
+    try testing.expectEqual(@as(u32, 0x0000ff), rgb(&t, tb.get(.channel_typing, .{}).color));
+    try testing.expect(!tb.get(.guild_bar_counter, .{}).any);
+    try testing.expectEqual(@as(u32, 0xff0000), rgb(&t, tb.get(.guild_bar_counter, .{ .hover = true }).color));
+    // O que a parte não tem é erro, com a linha.
+    var diag: theme.Diagnostic = .{};
+    try testing.expectError(error.InvalidTheme, loadSrc("parts {\n  part \"channel.typing\" bg=\"#fff\"\n}\nlayout { messages }", &diag));
+    try testing.expectEqual(@as(u32, 2), diag.line);
 }

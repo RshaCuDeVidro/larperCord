@@ -428,6 +428,9 @@ pub const Store = struct {
     /// Muda quando nós, os nossos cargos ou as supressões mudam (invalida `mm`
     /// das mensagens).
     me_rev: u32 = 1,
+    /// Muda quando a presença de alguém ou os amigos mudam (os contadores da barra de
+    /// servidores, core/contadores.zig, só recontam então).
+    people_rev: u32 = 0,
 
     pub fn init(gpa: std.mem.Allocator) Store {
         return .{ .gpa = gpa };
@@ -779,6 +782,8 @@ pub const Store = struct {
             takeAvatar(old, u.avatar);
             takeOpt(&old.decoration, u.decoration);
             if (u.status == .offline) old.status = old_status;
+            // Só a presença diz de onde a pessoa está conectada.
+            old.platforms = was.platforms;
             if (u.activity == null) {
                 old.activity = old_activity;
             } else if (old_activity) |a| {
@@ -807,6 +812,10 @@ pub const Store = struct {
             old.description = g.description;
             if (g.owner != 0) old.owner = g.owner;
             if (g.joined_id != 0) old.joined_id = g.joined_id;
+            // O GUILD_UPDATE não traz quantos membros: fica o do READY.
+            if (g.member_count != 0) old.member_count = g.member_count;
+            old.boost_tier = g.boost_tier;
+            old.boosts = g.boosts;
             return;
         }
         try s.guilds.append(s.gpa, g);
@@ -1247,6 +1256,7 @@ pub const Store = struct {
             .typing_start, .presence_update, .member_face, .voice_state, .voice_member_flags, .voice_speaking, .voice_ping, .voice_audio, .voice_status, .call, .channel_info, .voice_start, .latency, .status, .net_fail, .notice, .member_list, .profile, .relationship, .note, .app_icon, .pins, .pins_changed, .invite, .read, .thread_members, .thread_joined, .thread_open, .threads_page, .conta, .member_search, .servidor => {},
             else => s.rev +%= 1,
         }
+        if (ev == .presence_update or ev == .relationship or ev == .ready) s.people_rev +%= 1;
         switch (ev) {
             // Quem cuida é a busca (ver App.afterEvent).
             .search_results, .invite_joined, .invite_created, .conta, .bans => {},
@@ -1406,6 +1416,9 @@ pub const Store = struct {
             .presence_update => |p| {
                 if (s.users.getPtr(p.user)) |u| {
                     u.status = p.status;
+                    // De onde está conectado (core/plataformas.zig); offline não tem nenhum.
+                    if (p.platforms) |pl| u.platforms = pl;
+                    if (p.status == .offline) u.platforms = 0;
                     if (p.activity) |a| {
                         if (u.activity) |old| ev_alloc.free(old);
                         u.activity = if (a.len == 0) null else a;

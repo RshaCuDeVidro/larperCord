@@ -165,7 +165,9 @@ pub const Event = union(enum) {
     notice: []const u8,
     /// `activity` vazio limpa a atividade; null mantém a anterior.
     /// `activities`: null mantém as anteriores, vazio limpa (o Store assume).
-    presence_update: struct { user: Id, status: types.Status, activity: ?[]const u8 = null, activities: ?[]types.Activity = null },
+    /// `platforms`: os bits de core/plataformas.zig (null = a presença não trouxe
+    /// `client_status`: fica o que era).
+    presence_update: struct { user: Id, status: types.Status, activity: ?[]const u8 = null, activities: ?[]types.Activity = null, platforms: ?u8 = null },
     voice_state: struct { channel: ?Id, user: Id, flags: VoiceFlags = .{} },
     /// Mudo/surdo de quem já estava na call ao conectar (READY, GUILD_CREATE
     /// trazem a lista de membros à parte).

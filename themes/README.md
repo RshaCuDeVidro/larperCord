@@ -244,6 +244,10 @@ Theme section: it shows the name with the states it has right now, ready to past
 | `composer.placeholder` | | `color` `weight` | the hint in the empty message box |
 | `composer.counter` | | `color` `weight` | the character count above the message box near the limit (over it, always the danger color) |
 | `composer.toolbar` | `hover` | `bg` `color` `border` `border-width` `radius` | the formatting bar over selected text in the message box; color is the buttons' ink, hover the button under the mouse |
+| `member.platform` | | `color` `opacity` | the icons of where someone is connected (desktop, mobile, web, console) next to the name; `opacity=0` hides them |
+| `member.count` | | `color` `opacity` `weight` | the online and total member count at the top of a server's member list |
+| `channel.typing` | | `color` `opacity` | the dots on a channel or DM row while someone else is typing there |
+| `guild-bar.counter` | `hover` | `color` `opacity` `weight` | the online friends and server counts under the Direct Messages button |
 
 Every part works in every variant of its component (`messages`: cozy, irc, bubbles; `channel-list`: discord, tree,
 pills; `member-list`: discord, tty; `composer`: box, pill, prompt), with these details:
@@ -270,6 +274,12 @@ pills; `member-list`: discord, tty; `composer`: box, pill, prompt), with these d
   `idle` and over the limit `danger`, whatever the part says.
 - `composer.toolbar`: `bg`, `border` and `radius` are the bar's; `color` is the ink of the buttons. With `:hover`,
   `bg` is the button under the mouse and `color` its ink.
+- `member.platform`: in the member list (discord and tty), the DM list, a DM's profile panel and under the picture in
+  profiles. Without `color` the icons take the person's status color.
+- `member.count`: only the member list of a server (a group shows its own heading).
+- `channel.typing`: server channels and the DM list, in every `channel-list` variant.
+- `guild-bar.counter`: `guild-bar` in the vertical bar and `variant=list`; the green dot of the friends count keeps
+  the `online` token. Settings → Appearance → "Counters in the server bar" turns them off for everyone.
 
 ### States
 

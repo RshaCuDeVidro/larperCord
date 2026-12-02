@@ -26,6 +26,7 @@ const thread_settings = @import("thread_settings.zig");
 const engine = @import("../plugins/engine.zig");
 const exportar_ui = @import("exportar.zig");
 const pastas_ui = @import("pastas.zig");
+const locais_menu = @import("locais_menu.zig");
 
 const quick = [_][]const u8{ "👍", "😂", "😭", "🔥" };
 
@@ -466,6 +467,8 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
             add(&items, &n, .{ .label = "Mencionar", .en = "Mention", .id = 21 });
             const hook = if (ctx.store.user(id)) |u| u.webhook else false;
             if (id != ctx.store.me and !hook) add(&items, &n, .{ .label = "Mensagem", .en = "Message", .id = 22 });
+            // Na lista de DMs: fixar a conversa com a pessoa no topo (só neste computador).
+            if (locais_menu.userItem(ctx, dmWith(ctx, id))) |it| add(&items, &n, it);
             // Na call com a gente: o volume dela e o silenciar só para nós. São os do
             // mixer (os mesmos valores, gravados nas configurações).
             const voice_items = inMyCall(ctx, id);
@@ -522,6 +525,7 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
             if (ctx.store.channel(id)) |ics| if (@import("invites.zig").canInvite(ctx, &ics.info)) add(&items, &n, .{ .label = "Convidar pessoas…", .en = "Invite People…", .id = 56, .sep = true });
             // Exportar: só conversa de texto (o que já está no computador; nada é pedido ao Discord).
             if (ctx.store.channel(id)) |ecs| if (ecs.info.hasChat() and exportar_ui.available()) add(&items, &n, .{ .label = "Exportar conversa…", .en = "Export Conversation…", .id = id_export, .sep = true });
+            if (locais_menu.channelItem(ctx, id)) |it| add(&items, &n, it);
             if (ctx.store.channel(id)) |gcs| if (gcs.info.group) {
                 add(&items, &n, .{ .label = "Editar grupo…", .en = "Edit Group…", .id = 53, .sep = true });
                 add(&items, &n, .{ .label = "Pessoas do grupo…", .en = "Group Members…", .id = 57 });
@@ -628,6 +632,8 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
                 if (vg.banner != null) add(&items, &n, .{ .label = "Ver banner", .en = "View Banner", .id = 66 });
             }
             n += conta_menu.guildItems(ctx, id, items[n..]);
+            // Só neste computador, como no app oficial (core/locais.zig).
+            add(&items, &n, locais_menu.guildItem(ctx, id));
             n += pastas_ui.guildItems(ctx, id, items[n..]);
             if (@import("moderacao.zig").podeVerBans(ctx, id)) add(&items, &n, .{ .label = "Banimentos", .en = "Bans", .id = @import("moderacao.zig").id_bans });
             if (dev) add(&items, &n, .{ .label = "Copiar ID do servidor", .en = "Copy Server ID", .id = 63 });
@@ -834,6 +840,7 @@ fn choose(ctx: *d.Ctx, kind: state.MenuKind, id: Id, item: u8, r: d.Rect) void {
     }
     if (item >= 200) return pluginEntry(ctx, if (kind == .user) .user else .message, item - 200, id, r.x + r.w - 8, r.y + r.h - 70);
     if ((kind == .folder or kind == .folder_pick or kind == .guild) and pastas_ui.choose(ctx, kind, id, item, r)) return;
+    if ((kind == .user or kind == .channel or kind == .guild) and locais_menu.choose(ctx, kind, id, if (kind == .user) dmWith(ctx, id) else null, item)) return;
     if (kind != .message and conta_menu.choose(ctx, kind, id, item, r)) return;
     if (kind == .voice_move and item >= 100) {
         var tb: [20]Id = undefined;
