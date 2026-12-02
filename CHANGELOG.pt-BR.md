@@ -37,6 +37,13 @@
 - Entrar com o QR code agora começa como a página de login: primeiro pede ao Discord os experimentos sem conta, e a troca do ticket leva o `X-Fingerprint` dessa visita, o fuso e os cookies dela, que ficam com a conta depois que você entra. Antes, a troca saía do nada, o que deixa um captcha mais provável.
 - No Windows o `X-Discord-Timezone` agora também vai (o fuso do sistema com o nome IANA que o Chrome usa, pelo ICU do próprio Windows), onde antes ficava de fora sem o `TZ` definido.
 
+**Movimento**
+- A mensagem que chega com a conversa aberta entra esmaecendo e subindo uns pixels; as páginas do histórico, os pulos e o cache do disco continuam aparecendo paradas. A sua mensagem sai do apagado de "enviando" para o normal aos poucos quando o Discord confirma, o chip de reação dá um pulinho quando você reage (ou aparece uma reação nova), e a contagem rola para cima ou para baixo quando muda.
+- Imagens, o primeiro quadro dos GIFs, as imagens e miniaturas dos cards e as figurinhas do seletor entram esmaecendo quando terminam de carregar, em vez de aparecer de supetão. Enquanto o histórico de um canal carrega, as linhas do esqueleto ganham um brilho suave passando (20 quadros por segundo, só com ele na tela, e parado sem conexão ou com "Reduzir movimento").
+- Trocar de canal faz a conversa entrar num esmaecer de uns 120 ms; o realce da aba ativa desliza até a aba escolhida (e o traço das abas do perfil também); a pílula do servidor escolhido cresce e encolhe numa mola, e o selo de menção nova na barra de servidores dá um pulinho; nas Configurações, a página nova entra deslizando.
+- Os popups agora fecham com o contrário da abertura (o cartão de perfil e o perfil grande, os menus, as janelas de diálogo, os seletores de emoji, GIF e figurinha) em vez de sumir: o último quadro é redesenhado encolhendo e apagando por uns 100 ms, sem nada clicável nele. Os avisos descem do topo e sobem de volta, e o emoji sob o mouse no seletor cresce um pouco.
+- Numa call, o anel de quem fala em volta da foto (embaixo do canal de voz e na tela da call) pulsa com o volume da voz da pessoa em vez de só acender e apagar, e para assim que ela fica quieta. Os temas escolhem o movimento com `metrics motion-style=spring|ease|none` e `motion-speed=` (0,5 a 2), no guia dos temas; `none`, como Configurações → Acessibilidade → Reduzir movimento, desliga tudo. Cada animação só roda enquanto algo muda, então o app continua dormindo quando nada se mexe.
+
 ## 0.7.0
 
 **Escrever temas**

@@ -37,6 +37,13 @@
 - Sign in with QR code now starts the way the login page does: it first asks Discord for the logged-out experiments, and the ticket exchange then carries that visit's `X-Fingerprint`, the timezone and its cookies, which stay with the account once you're in. Before, the exchange came out of nowhere, which makes a captcha likelier.
 - On Windows the `X-Discord-Timezone` header now goes too (the system timezone under the IANA name Chrome uses, through Windows' own ICU), where before it was left out unless `TZ` was set.
 
+**Motion**
+- A message that arrives while the conversation is open fades in and rises a few pixels; history pages, jumps and the disk cache still appear in place. Your own message eases from the dimmed "sending" look to normal when Discord confirms it, a reaction chip does a small pop when you add one (or a new one shows up), and its count rolls up or down when it changes.
+- Images, the first frame of GIFs, embed images and thumbnails, and the stickers in the picker fade in when they finish loading instead of popping in. While a channel's history loads, the placeholder lines now have a soft shimmer passing over them (20 frames per second, only while it's on screen, and still without a connection or with Reduce motion).
+- Switching channels crossfades the conversation in about 120 ms; the highlight of the active tab slides to the tab you pick (and the profile's tab underline too); the selected server pill grows and shrinks on a spring, and a new mention badge on the server bar does a small pop; Settings pages slide in when you switch pages.
+- Popups now close with the reverse of their opening (the profile card and the full profile, menus, dialogs, the emoji, GIF and sticker pickers) instead of vanishing: the last frame is redrawn shrinking and fading for about 100 ms, with nothing in it clickable. Toasts slide down from the top and back up, and the emoji under the mouse in the picker grows a little.
+- In a call, the speaking ring around avatars (under the voice channel and in the call screen) pulses with the person's voice level instead of just turning on and off, and stops as soon as they go quiet. Themes choose the motion with `metrics motion-style=spring|ease|none` and `motion-speed=` (0.5 to 2), documented in the themes guide; `none`, like Settings → Accessibility → Reduce motion, turns all of it off. Every animation runs only while something changes, so the app still sleeps when nothing moves.
+
 ## 0.7.0
 
 **Writing themes**

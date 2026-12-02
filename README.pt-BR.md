@@ -192,6 +192,11 @@ O cliente oficial é um navegador inteiro disfarçado de app. No mesmo PC:
   proxy") e oferece o proxy quando não chega ao Discord.
 - Mensagens agrupadas, separadores de dia, envio "pendente" confirmado pelo servidor,
   indicador de digitação, rolagem suave com lista virtualizada.
+- **Movimento que não custa nada parado.** Mensagem nova entra esmaecendo, a reação dá um pulinho, as
+  imagens aparecem esmaecendo ao carregar, a aba ativa e a pílula do servidor deslizam numa mola, os popups
+  fecham com o contrário da abertura e o anel de quem fala pulsa com a voz. Cada animação só roda enquanto
+  algo muda; o tema escolhe a curva e a velocidade (`metrics motion-style= motion-speed=`), e "Reduzir
+  movimento" desliga tudo.
 
 <div align="center">
 
