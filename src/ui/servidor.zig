@@ -3,7 +3,9 @@
 //! quem tem a permissão dela. As páginas de cargos e de permissões do canal ficam
 //! em ui/servidor_cargos.zig; convites, registro, emojis e figurinhas em
 //! ui/servidor_listas.zig; os diálogos (criar canal, excluir, criar servidor) em
-//! ui/servidor_dialogos.zig. As regras e os pedidos são de core/servidor.zig.
+//! ui/servidor_dialogos.zig; o AutoMod em ui/servidor_automod.zig; webhooks e
+//! integrações em ui/servidor_webhooks.zig. As regras e os pedidos são de
+//! core/servidor.zig.
 const std = @import("std");
 const c = @import("c");
 const d = @import("draw.zig");
@@ -26,6 +28,8 @@ const State = @import("state.zig").State;
 const cargos = @import("servidor_cargos.zig");
 const listas = @import("servidor_listas.zig");
 const dialogos = @import("servidor_dialogos.zig");
+const automod_ui = @import("servidor_automod.zig");
+const webhooks_ui = @import("servidor_webhooks.zig");
 const Id = types.Id;
 
 const ca = std.heap.c_allocator;
@@ -41,7 +45,21 @@ pub var aba: Aba = .visao;
 /// Havia um popup aberto no quadro anterior: o Esc deste quadro foi dele.
 var popup_antes = false;
 
-pub const Aba = enum { visao, cargos, emojis, figurinhas, convites, auditoria, banimentos, canal_visao, canal_permissoes, canal_apagar };
+pub const Aba = enum {
+    visao,
+    cargos,
+    emojis,
+    figurinhas,
+    webhooks,
+    integracoes,
+    convites,
+    automod,
+    auditoria,
+    banimentos,
+    canal_visao,
+    canal_permissoes,
+    canal_apagar,
+};
 
 var next_req: u32 = 0;
 
@@ -51,8 +69,16 @@ pub fn novoReq() u32 {
     return next_req;
 }
 
-/// Como um pedido terminou mal: o status HTTP e o `code` do Discord.
-pub const Falha = struct { status: u16 = 0, code: u32 = 0 };
+/// Como um pedido terminou mal: o status HTTP, o `code` do Discord e o porquê dele.
+pub const Falha = struct {
+    status: u16 = 0,
+    code: u32 = 0,
+    motivo: sv.Motivo = .{},
+
+    pub fn de(f: sv.Feito) Falha {
+        return .{ .status = f.status, .code = f.code, .motivo = f.motivo };
+    }
+};
 
 // --- Quem pode -------------------------------------------------------------------------
 
@@ -96,6 +122,9 @@ pub fn pode(store: *const Store, a: Aba) bool {
         .convites => e.tem(bit.manage_guild),
         .cargos => e.tem(bit.manage_roles),
         .emojis, .figurinhas => sv.podeCriarExpressao(e),
+        .webhooks => e.tem(bit.manage_webhooks),
+        .integracoes => e.tem(bit.manage_guild),
+        .automod => e.tem(bit.manage_guild),
         .auditoria => e.tem(bit.view_audit_log),
         .banimentos => e.tem(bit.ban_members),
         else => false,
@@ -107,7 +136,10 @@ const abas_servidor = [_]Aba{
     .cargos,
     .emojis,
     .figurinhas,
+    .webhooks,
+    .integracoes,
     .convites,
+    .automod,
     .auditoria,
     .banimentos,
 };
@@ -155,6 +187,8 @@ fn trocar(gid: Id, ch: Id) void {
     if (gid != guild or ch != canal) {
         listas.limpar();
         cargos.limpar();
+        automod_ui.limpar();
+        webhooks_ui.limpar();
     }
     guild = gid;
     canal = ch;
@@ -164,6 +198,8 @@ pub fn fechar() void {
     aberto = false;
     listas.limpar();
     cargos.limpar();
+    automod_ui.limpar();
+    webhooks_ui.limpar();
     dropdown.close();
 }
 
@@ -186,6 +222,9 @@ fn abriuAba(ctx: *d.Ctx) void {
         .auditoria => listas.carregarAuditoria(ctx, false),
         .emojis => listas.carregarExpressoes(ctx, false),
         .figurinhas => listas.carregarExpressoes(ctx, true),
+        .automod => automod_ui.carregar(ctx),
+        .webhooks => webhooks_ui.carregarWebhooks(ctx),
+        .integracoes => webhooks_ui.carregarIntegracoes(ctx),
         else => {},
     }
 }
@@ -198,11 +237,18 @@ pub const id_criar_canal: u8 = 171;
 pub const id_criar_categoria: u8 = 172;
 pub const id_editar_canal: u8 = 173;
 pub const id_apagar_canal: u8 = 174;
+/// 235…247 (popup.choose manda para `escolheuMais`, antes dos plugins, que são 200 + i).
+pub const id_mover_categoria: u8 = 235;
+pub const id_explorar_canais: u8 = 236;
 
-/// Menu do servidor: as configurações e criar canal ou categoria.
+/// Menu do servidor: as configurações, criar canal ou categoria e "Explorar canais".
 pub fn guildItems(ctx: *d.Ctx, gid: Id, out: []popup.Item) usize {
     var n: usize = 0;
-    if (out.len < 3) return 0;
+    if (out.len < 4) return 0;
+    if (@import("explorar_canais.zig").disponivel(ctx, gid)) {
+        out[n] = .{ .label = "Explorar canais…", .en = "Browse Channels…", .id = id_explorar_canais };
+        n += 1;
+    }
     if (temAlgo(ctx.store, gid)) {
         out[n] = .{ .label = "Configurações do servidor…", .en = "Server Settings…", .id = id_config };
         n += 1;
@@ -231,7 +277,11 @@ pub fn channelItems(ctx: *d.Ctx, ch: Id, out: []popup.Item) usize {
         out[n] = if (cat) .{ .label = "Editar categoria…", .en = "Edit Category…", .id = id_editar_canal, .sep = n == 0 } else .{ .label = "Editar canal…", .en = "Edit Channel…", .id = id_editar_canal, .sep = true };
         n += 1;
     }
-    if (e.tem(bit.manage_channels)) {
+    if (n < out.len and @import("canais_mover.zig").podeMover(ctx, &cs.info)) {
+        out[n] = .{ .label = "Mover para a categoria…", .en = "Move to Category…", .id = id_mover_categoria, .sep = n == 0 };
+        n += 1;
+    }
+    if (e.tem(bit.manage_channels) and n < out.len) {
         out[n] = if (cat) .{ .label = "Excluir categoria…", .en = "Delete Category…", .id = id_apagar_canal, .danger = true } else .{ .label = "Excluir canal…", .en = "Delete Channel…", .id = id_apagar_canal, .danger = true };
         n += 1;
     }
@@ -250,6 +300,15 @@ pub fn escolheu(ctx: *d.Ctx, id: Id, item: u8) void {
     }
 }
 
+/// As entradas de 235 a 247 (ui/popup.zig `choose`).
+pub fn escolheuMais(ctx: *d.Ctx, id: Id, item: u8) void {
+    switch (item) {
+        id_mover_categoria => @import("canais_mover.zig").abrirMenu(ctx, id),
+        id_explorar_canais => @import("explorar_canais.zig").abrir(ctx, id),
+        else => {},
+    }
+}
+
 // --- Respostas ------------------------------------------------------------------------------
 
 /// Uma resposta da rede. Devolve o servidor a abrir (um que acabamos de criar).
@@ -263,11 +322,13 @@ pub fn delivered(st: *State, store: *Store, e: sv.Event, now_ms: i64) ?Id {
                     canal_falha = null;
                     canal_base = canal_edit;
                     st.showToast(now_ms, false, "canal salvo", "channel saved", .{});
-                } else canal_falha = .{ .status = f.status, .code = f.code };
+                } else canal_falha = Falha.de(f);
                 return null;
             }
             if (cargos.feito(st, store, f, now_ms)) return null;
             if (listas.feito(st, f, now_ms)) return null;
+            if (automod_ui.feito(st, f, now_ms)) return null;
+            if (webhooks_ui.feito(st, f, now_ms)) return null;
         },
         .canal => |x| if (x.req == canal_info_req) {
             canal_info_req = 0;
@@ -283,6 +344,12 @@ pub fn delivered(st: *State, store: *Store, e: sv.Event, now_ms: i64) ?Id {
                 canal_edit.tipo = x.info.tipo;
             }
         },
+        .regras => {
+            if (!automod_ui.deliver(e)) sv.freeEvent(ca, e);
+        },
+        .webhooks, .integracoes => {
+            if (!webhooks_ui.deliver(e)) sv.freeEvent(ca, e);
+        },
         else => listas.deliver(e),
     }
     return null;
@@ -292,6 +359,8 @@ pub fn delivered(st: *State, store: *Store, e: sv.Event, now_ms: i64) ?Id {
 pub fn takePicked(st: *State, now_ms: i64, path: [:0]const u8) bool {
     if (dialogos.takePicked(st, now_ms, path)) return true;
     if (listas.takePicked(st, now_ms, path)) return true;
+    if (cargos.takePicked(st, now_ms, path)) return true;
+    if (webhooks_ui.takePicked(st, now_ms, path)) return true;
     return false;
 }
 
@@ -460,8 +529,11 @@ pub fn chave(ctx: *d.Ctx, dl: *c.ImDrawList, sw: d.Rect, value: bool, fade: f32,
 /// Linha vermelha com o porquê da recusa. Devolve a altura usada.
 pub fn falhaLinha(ctx: *d.Ctx, dl: ?*c.ImDrawList, x: f32, y: f32, wd: f32, f: Falha) f32 {
     const e = sv.erro(f.status, f.code);
-    var b: [240]u8 = undefined;
-    const t = if (f.code != 0)
+    var b: [400]u8 = undefined;
+    const t = if (f.motivo.len > 0)
+        // O que o Discord escreveu (em inglês, como ele manda) diz mais que o código.
+        std.fmt.bufPrint(&b, "{s} ({d}): {s}", .{ i18n.tr(e.pt, e.en), f.code, f.motivo.texto() }) catch i18n.tr(e.pt, e.en)
+    else if (f.code != 0)
         std.fmt.bufPrint(&b, "{s} ({d})", .{ i18n.tr(e.pt, e.en), f.code }) catch i18n.tr(e.pt, e.en)
     else if (f.status != 0)
         std.fmt.bufPrint(&b, "{s} (HTTP {d})", .{ i18n.tr(e.pt, e.en), f.status }) catch i18n.tr(e.pt, e.en)
@@ -507,6 +579,9 @@ fn rotulo(a: Aba) struct { pt: []const u8, en: []const u8 } {
         .cargos => .{ .pt = "Cargos", .en = "Roles" },
         .emojis => .{ .pt = "Emojis", .en = "Emoji" },
         .figurinhas => .{ .pt = "Figurinhas", .en = "Stickers" },
+        .webhooks => .{ .pt = "Webhooks", .en = "Webhooks" },
+        .integracoes => .{ .pt = "Integrações", .en = "Integrations" },
+        .automod => .{ .pt = "AutoMod", .en = "AutoMod" },
         .convites => .{ .pt = "Convites", .en = "Invites" },
         .auditoria => .{ .pt = "Registro de auditoria", .en = "Audit Log" },
         .banimentos => .{ .pt = "Banimentos", .en = "Bans" },
@@ -600,6 +675,9 @@ pub fn draw(ctx: *d.Ctx) void {
         .auditoria => rolante(ctx, dl, content, area, listas.auditoria),
         .emojis => rolante(ctx, dl, content, area, listas.emojis),
         .figurinhas => rolante(ctx, dl, content, area, listas.figurinhas),
+        .webhooks => rolante(ctx, dl, content, area, webhooks_ui.paginaWebhooks),
+        .integracoes => rolante(ctx, dl, content, area, webhooks_ui.paginaIntegracoes),
+        .automod => rolante(ctx, dl, content, area, automod_ui.pagina),
         .banimentos, .canal_apagar => {},
     }
 

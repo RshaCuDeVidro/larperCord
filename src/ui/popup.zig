@@ -890,6 +890,9 @@ fn guildPart(buf: []u8, guild: Id) []const u8 {
 fn choose(ctx: *d.Ctx, kind: state.MenuKind, id: Id, item: u8, r: d.Rect) void {
     const st = ctx.st;
     close(ctx);
+    // 235…247 no menu de canal e de servidor: configurações do servidor (mover canal,
+    // explorar canais), antes dos plugins (200 + i).
+    if ((kind == .channel or kind == .guild) and item >= 235 and item <= 247) return @import("servidor.zig").escolheuMais(ctx, id, item);
     if (kind == .pet) return @import("mascote_pet.zig").menuChoose(ctx, item);
     if (kind == .tabs) return @import("conjuntos.zig").menuChoose(ctx, item, id);
     if (kind == .autodestruir) {

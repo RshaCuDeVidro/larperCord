@@ -182,6 +182,10 @@ pub const Role = struct {
     mentionable: bool = false,
     /// Aparece separado na lista de membros (`hoist`).
     hoist: bool = false,
+    /// O ícone do cargo (recurso ROLE_ICONS): o hash da imagem no CDN (`role-icons/`) ou
+    /// um emoji (`unicode_emoji`). Alocados como o nome.
+    icon: ?[]const u8 = null,
+    emoji: ?[]const u8 = null,
 };
 
 /// Emoji personalizado de um servidor. `name` é alocado.
@@ -281,6 +285,8 @@ pub const Guild = struct {
     /// Quantos membros, pelo READY ou GUILD_CREATE (0 = não veio). A lista de membros
     /// aberta sabe melhor (e quantos estão online): core/contadores.zig escolhe.
     member_count: u32 = 0,
+    /// O servidor pode pôr ícone nos cargos (recurso ROLE_ICONS, que vem com o nível 2).
+    role_icons: bool = false,
 };
 
 pub const Channel = struct {

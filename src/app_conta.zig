@@ -22,6 +22,7 @@ fn userName(app: *App, uid: Id) []const u8 {
 pub fn handle(app: *App, a: conta.Action) void {
     const st = &app.st;
     switch (a) {
+        .canais_lista => |x| canaisLista(app, x.guild, x.mudanca),
         .block => |b| {
             if (b.user == app.store.me) return;
             app.cmd(.{ .conta = .{ .block = .{ .user = b.user, .from = b.from } } });
@@ -147,6 +148,28 @@ fn notif(app: *App, target: Id, change: conta.Change) void {
     const body = conta.settingsBody(ca, cur, change) catch return;
     // A demonstração não tem servidor para guardar: leva a resposta pronta.
     const demo: ?conta.GuildSettings = if (app.store.demo) conta.applied(ca, cur, guild, change) catch null else null;
+    app.cmd(.{ .conta = .{ .guild_settings = .{ .guild = guild, .body = body, .demo = demo } } });
+}
+
+/// "Explorar canais" (core/canais_lista.zig): o plano sai das configurações de agora e
+/// dos canais que a pessoa vê; um clique, um pedido.
+fn canaisLista(app: *App, guild: Id, m: @import("core/canais_lista.zig").Mudanca) void {
+    const cl = @import("core/canais_lista.zig");
+    if (guild == 0 or app.store.guild(guild) == null) return;
+    var canais: std.ArrayList(cl.Canal) = .empty;
+    defer canais.deinit(ca);
+    for (app.store.channelsOf(guild)) |id| {
+        const cs = app.store.channel(id) orelse continue;
+        if (cs.info.thread != null) continue;
+        if (cs.info.kind != .category and !app.store.canAccess(&cs.info)) continue;
+        canais.append(ca, .{ .id = id, .parent = cs.info.parent orelse 0, .categoria = cs.info.kind == .category }) catch return;
+    }
+    const cur = app.st.conta.settings(guild);
+    const plano = (cl.planejar(ca, cur, canais.items, m) catch return) orelse return;
+    defer plano.deinit(ca);
+    const body = cl.corpo(ca, plano) catch return;
+    // A demonstração não tem servidor para guardar: leva a resposta pronta.
+    const demo: ?conta.GuildSettings = if (app.store.demo) cl.aplicado(ca, cur, guild, plano) catch null else null;
     app.cmd(.{ .conta = .{ .guild_settings = .{ .guild = guild, .body = body, .demo = demo } } });
 }
 

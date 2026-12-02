@@ -14,6 +14,7 @@ const movimento = @import("movimento.zig");
 const anim = @import("anim.zig");
 const w = @import("widgets.zig");
 const arrastar = @import("arrastar_voz.zig");
+const mover = @import("canais_mover.zig");
 const popup = @import("popup.zig");
 const icons = @import("icons.zig");
 const i18n = @import("i18n.zig");
@@ -28,6 +29,7 @@ const parts = @import("parts.zig");
 const locais = @import("../core/locais.zig");
 const conta = @import("../core/conta.zig");
 const dm_order = @import("../core/dm_order.zig");
+const canais_lista = @import("../core/canais_lista.zig");
 const plataformas = @import("plataformas.zig");
 const Id = types.Id;
 
@@ -45,6 +47,9 @@ pub fn channelList(ctx: *d.Ctx, n: *const kdl.Node, r_in: d.Rect) void {
     // Arrastar alguém da call para outro canal de voz (ui/arrastar_voz.zig).
     arrastar.beginList(ctx);
     defer arrastar.endList(ctx);
+    // Reordenar canais e categorias arrastando (ui/canais_mover.zig).
+    mover.beginList(ctx);
+    defer mover.endList(ctx);
 
     // Banner de verdade: a imagem fica atrás do nome e rola com a lista, como
     // no Discord. O nome continua no lugar, com a lista passando por baixo.
@@ -145,7 +150,10 @@ pub fn channelList(ctx: *d.Ctx, n: *const kdl.Node, r_in: d.Rect) void {
     // "Esconder canais silenciados" (core/locais.zig): o canal silenciado sem menção não
     // lida sai da lista, e a categoria silenciada sai junto quando nenhum canal dela ficou.
     const hide_on = ctx.st.locais.hidesMuted(g.id);
-    const height_key: ListKey = .{ .node = n, .guild = g.id, .rev = ctx.store.rev, .threads = ctx.store.threads_rev, .collapsed = ctx.st.collapsed.count(), .active = active orelse 0, .voice = ctx.st.voice orelse 0, .theme = ctx.st.theme_gen, .hide = hide_on, .muted = if (hide_on) ctx.st.muted_channels.count() +% ctx.st.filtros.mentions.count() else 0 };
+    // "Explorar canais": no modo de escolha, só o que a pessoa escolheu aparece.
+    const gs_escolha = ctx.st.conta.settings(g.id);
+    const escolha = canais_lista.modoEscolha(gs_escolha);
+    const height_key: ListKey = .{ .node = n, .guild = g.id, .rev = ctx.store.rev, .threads = ctx.store.threads_rev, .collapsed = ctx.st.collapsed.count(), .active = active orelse 0, .voice = ctx.st.voice orelse 0, .theme = ctx.st.theme_gen, .hide = hide_on, .muted = if (hide_on) ctx.st.muted_channels.count() +% ctx.st.filtros.mentions.count() else 0, .escolha = escolhaKey(gs_escolha) };
     const known_h: ?f32 = if (std.meta.eql(list_key, height_key)) list_h else null;
     for (ids, 0..) |id, idx| {
         if (known_h) |h| if (y > vis_bottom) {
@@ -158,6 +166,7 @@ pub fn channelList(ctx: *d.Ctx, n: *const kdl.Node, r_in: d.Rect) void {
             cat_id = id;
             collapsed_cat = ctx.st.collapsed.contains(id);
             if (hide_on and hiddenCategory(ctx, ids, idx, ch, active, open_parent)) continue;
+            if (escolha and categoriaFora(ctx, gs_escolha, ids, idx, ch, active, open_parent)) continue;
             const cat_h: f32 = if (variant == .tree) 30 else 40;
             if (y + cat_h < vis_top or y > vis_bottom) {
                 y += cat_h;
@@ -171,6 +180,7 @@ pub fn channelList(ctx: *d.Ctx, n: *const kdl.Node, r_in: d.Rect) void {
         // Thread aberta dentro de uma categoria recolhida: o pai fica à vista.
         if (collapsed_cat and !selected and !in_voice and open_parent != id) continue;
         if (hide_on and hiddenChannel(ctx, ch, active, open_parent)) continue;
+        if (escolha and canalFora(ctx, gs_escolha, ch, active, open_parent)) continue;
         const row_h = rowHeight(ctx, variant, cs);
         if (y + row_h < vis_top or y > vis_bottom) {
             y += row_h;
@@ -190,6 +200,7 @@ pub fn channelList(ctx: *d.Ctx, n: *const kdl.Node, r_in: d.Rect) void {
         list_key = height_key;
         list_h = y - y_top;
     }
+    mover.fimDaLista(ctx, dl, y, r);
     d.endRegion(ctx, y + 12, r.x);
 }
 
@@ -217,7 +228,35 @@ pub fn viewBanner(ctx: *d.Ctx, g: *const types.Guild) void {
 }
 
 /// O que muda a altura da lista de canais.
-const ListKey = struct { node: ?*const kdl.Node = null, guild: Id = 0, rev: u32 = 0, threads: u32 = 0, collapsed: u32 = 0, active: Id = 0, voice: Id = 0, theme: u32 = 0, hide: bool = false, muted: u32 = 0 };
+const ListKey = struct { node: ?*const kdl.Node = null, guild: Id = 0, rev: u32 = 0, threads: u32 = 0, collapsed: u32 = 0, active: Id = 0, voice: Id = 0, theme: u32 = 0, hide: bool = false, muted: u32 = 0, escolha: u64 = 0 };
+
+/// "Explorar canais" (core/canais_lista.zig): no modo de escolha, o que a pessoa
+/// escolheu (para a altura guardada da lista mudar junto).
+fn escolhaKey(gs: ?*const conta.GuildSettings) u64 {
+    if (!canais_lista.modoEscolha(gs)) return 0;
+    var h = std.hash.Wyhash.init(gs.?.flags);
+    for (gs.?.overrides) |o| if (o.flags & canais_lista.opt_in_enabled != 0) h.update(std.mem.asBytes(&o.channel));
+    return h.final() | 1;
+}
+
+/// No modo de escolha, a categoria some quando não foi escolhida e nenhum canal dela ficou.
+fn categoriaFora(ctx: *const d.Ctx, gs: ?*const conta.GuildSettings, ids: []const Id, idx: usize, cat: *const types.Channel, active: ?Id, open_parent: Id) bool {
+    if (canais_lista.seguido(gs, cat.id, 0, true)) return false;
+    for (ids[idx + 1 ..]) |cid| {
+        const cs = ctx.store.channel(cid) orelse continue;
+        if (cs.info.kind == .category) break;
+        if (cs.info.parent != cat.id) continue;
+        if (!canalFora(ctx, gs, &cs.info, active, open_parent)) return false;
+    }
+    return true;
+}
+
+/// No modo de escolha, o canal não escolhido some (o aberto, o da call e o pai da thread
+/// aberta ficam).
+fn canalFora(ctx: *const d.Ctx, gs: ?*const conta.GuildSettings, ch: *const types.Channel, active: ?Id, open_parent: Id) bool {
+    const keep = active == ch.id or ctx.st.voice == ch.id or open_parent == ch.id;
+    return !canais_lista.listado(gs, ch.id, ch.parent orelse 0, false, keep);
+}
 
 /// O canal conta como silenciado para "Esconder canais silenciados": com o servidor
 /// inteiro silenciado, só o que foi silenciado no canal ou na categoria.
@@ -262,7 +301,9 @@ fn category(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, variant: Variant, ch
     const hr: d.Rect = .{ .x = r.x + 4, .y = y, .w = r.w - 8, .h = if (variant == .tree) 22 else 24 };
     const hb = d.hit(ctx, 100 + idx, hr);
     qa.mark(hr, "category:{d}", .{ch.id});
-    if (hb.clicked) ctx.act(.{ .toggle_category = ch.id });
+    mover.press(ctx, ch, hb.hovered);
+    mover.categoriaAlvo(ctx, ch, hr, y_in);
+    if (hb.clicked and !mover.engoleClique()) ctx.act(.{ .toggle_category = ch.id });
     // Criar canal nela, editar, excluir (ui/servidor.zig); sem nada para fazer, nem abre.
     if (hb.right) ctx.popup(.{ .menu = .{ .kind = .category, .id = ch.id, .x = ctx.mouse.x, .y = ctx.mouse.y } });
     const open = anim.to(anim.id("cat", ch.id), if (collapsed) 0 else 1, 22);
@@ -329,11 +370,12 @@ fn row(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, variant: Variant, cs: any
     if (chat_on) qa.mark(chat_r, "voice-chat:{d}", .{ch.id});
     if (chat_h.clicked) ctx.act(.{ .select_channel = ch.id });
     var hb = d.hit(ctx, 200 + idx, rr);
+    mover.press(ctx, ch, hb.hovered and !chat_h.hovered);
     // Em cima do balão a linha continua acesa (o botão ganhou o mouse).
     if (chat_h.hovered) hb.hovered = true;
     qa.mark(rr, "channel:{d}", .{ch.id});
     if (hb.right or chat_h.right) ctx.popup(.{ .menu = .{ .kind = .channel, .id = ch.id, .x = ctx.mouse.x, .y = ctx.mouse.y } });
-    if ((hb.clicked or hb.middle) and !chat_h.clicked) switch (ch.kind) {
+    if ((hb.clicked or hb.middle) and !chat_h.clicked and !mover.engoleClique()) switch (ch.kind) {
         .text, .forum => ctx.act(.{ .select_channel = ch.id }),
         // Entra (se ainda não está) e abre a tela da call, como no Discord.
         .voice => {
@@ -518,6 +560,7 @@ fn row(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, variant: Variant, cs: any
         // Soltar alguém aqui (o canal e quem já está nele).
         arrastar.channelTarget(ctx, dl, ch, .{ .x = rr.x, .y = rr.y, .w = rr.w, .h = @max(rr.h, y2 - rr.y - 2) });
     }
+    mover.canalAlvo(ctx, ch, .{ .x = rr.x, .y = rr.y, .w = rr.w, .h = @max(rr.h, y2 - rr.y - 2) });
     return y2;
 }
 

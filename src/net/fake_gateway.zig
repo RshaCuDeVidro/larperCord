@@ -1543,7 +1543,7 @@ pub const Gateway = struct {
         if (g.roles_sent & (@as(u64, 1) << @intCast(gi)) == 0) {
             g.roles_sent |= @as(u64, 1) << @intCast(gi);
             const rs = try alloc.alloc(types.Role, demo_roles.len);
-            for (demo_roles, 0..) |r, i| rs[i] = .{ .id = role_ids[i], .guild = gid, .name = try alloc.dupe(u8, pick(r.name, r.name_en)), .color = r.color, .position = @intCast(3 - i), .mentionable = i != 0, .permissions = if (gi == mod_guild and i == 1) mod_perms else 0 };
+            for (demo_roles, 0..) |r, i| rs[i] = .{ .id = role_ids[i], .guild = gid, .name = try alloc.dupe(u8, pick(r.name, r.name_en)), .color = r.color, .position = @intCast(3 - i), .mentionable = i != 0, .permissions = if (gi == mod_guild and i == 1) mod_perms else 0, .emoji = if (i == 0 and demoRoleIcons(gi)) try alloc.dupe(u8, "👑") else null };
             g.emit(.{ .roles = .{ .guild = gid, .roles = rs } });
         }
         // Quem está neste servidor e em qual cargo (0 = fundação, 1 = moderação, 2 = membro).
@@ -2350,6 +2350,11 @@ pub const mod_perms = types.perm.kick_members | types.perm.ban_members | types.p
 pub const banned_user: Id = 1010;
 
 /// Cargos de cada servidor da demonstração (cor 0 = sem cor).
+/// Ícone nos cargos (ROLE_ICONS): o nosso servidor e os de nível 2 ou 3.
+fn demoRoleIcons(i: usize) bool {
+    return i == 0 or i % 4 >= 2;
+}
+
 const demo_roles = [_]struct { name: []const u8, name_en: []const u8, color: u32 }{
     .{ .name = "Fundação", .name_en = "Founders", .color = 0xF0B232 },
     .{ .name = "Moderação", .name_en = "Moderators", .color = 0x3BA55C },
@@ -2734,6 +2739,7 @@ fn buildReady() !ev.Ready {
         // sabe melhor).
         .boost_tier = @intCast(i % 4),
         .boosts = ([_]u16{ 0, 3, 9, 21 })[i % 4],
+        .role_icons = demoRoleIcons(i),
         .member_count = 12 + @as(u32, @intCast(i)) * 157,
     };
     const chs = try alloc.alloc(types.Channel, guilds.len * channel_tree.len + 8 + 3 + 2);

@@ -24,6 +24,9 @@ pub const Override = struct {
     mute_window: i32 = -1,
     level: Level = .inherit,
     collapsed: bool = false,
+    /// Os bits da exceção (`flags`): OPT_IN_ENABLED escolhe o canal em "Explorar canais"
+    /// (core/canais_lista.zig); os outros ficam como o Discord mandou.
+    flags: u32 = 0,
 };
 
 /// As configurações de notificação de um servidor (ou das DMs, `guild` 0).
@@ -37,6 +40,9 @@ pub const GuildSettings = struct {
     level: ?Level = null,
     suppress_everyone: bool = false,
     suppress_roles: bool = false,
+    /// Os bits do servidor (`flags`): OPT_IN_CHANNELS_ON esconde os canais não escolhidos
+    /// em "Explorar canais" (core/canais_lista.zig).
+    flags: u32 = 0,
     /// Alocado com o alocador de quem montou (ver `freeList`).
     overrides: []Override = &.{},
 
@@ -708,6 +714,8 @@ pub const Action = union(enum) {
     accent: ?u32,
     /// Perfil de um servidor: textos com o gpa da interface (null = não muda).
     save_member: struct { guild: Id, nick: ?[]const u8 = null, pronouns: ?[]const u8 = null, bio: ?[]const u8 = null },
+    /// "Explorar canais": escolher ou tirar um canal, ou mostrar todos (core/canais_lista.zig).
+    canais_lista: struct { guild: Id, mudanca: @import("canais_lista.zig").Mudanca },
 };
 
 // --- Estado do lado da interface -------------------------------------------------------

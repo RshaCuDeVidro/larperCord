@@ -145,6 +145,41 @@ pub fn scrub(line: []u8) void {
         const mfa = std.mem.startsWith(u8, line[start..i], "mfa.");
         if (dots >= 1 and i - start >= 30 and (long_parts >= 2 or mfa)) @memset(line[start..i], '*');
     }
+    scrubWebhooks(line);
+}
+
+/// A URL de um webhook é segredo (quem tem, posta no canal): o token depois de
+/// `/webhooks/<id>/` vira asteriscos, com o mesmo tamanho.
+fn scrubWebhooks(line: []u8) void {
+    const key = "/webhooks/";
+    var from: usize = 0;
+    while (std.mem.indexOfPos(u8, line, from, key)) |at| {
+        var k = at + key.len;
+        const id_start = k;
+        while (k < line.len and std.ascii.isDigit(line[k])) k += 1;
+        from = k;
+        if (k == id_start or k >= line.len or line[k] != '/') continue;
+        k += 1;
+        const tok_start = k;
+        while (k < line.len and tokenChar(line[k])) k += 1;
+        if (k - tok_start >= 8) @memset(line[tok_start..k], '*');
+        from = k;
+    }
+}
+
+test "a URL de um webhook não vai para o registro" {
+    var a = "copiado: https://discord.com/api/webhooks/123456789/abcDEF_ghi-JKLmnop123 ok".*;
+    scrubWebhooks(&a);
+    try std.testing.expectEqualStrings("copiado: https://discord.com/api/webhooks/123456789/********************* ok", &a);
+    // Pelo `scrub` também, no meio de um JSON; sem id e token, nada muda.
+    var b = "{\"url\":\"https://discord.com/api/v9/webhooks/42/SEGREDO_LONGO_DE_TESTE\"}".*;
+    scrub(&b);
+    try std.testing.expect(std.mem.indexOf(u8, &b, "SEGREDO") == null);
+    try std.testing.expect(std.mem.indexOf(u8, &b, "/webhooks/42/") != null);
+    var d = "GET /guilds/5/webhooks e /webhooks/7 sem token".*;
+    const before = d;
+    scrub(&d);
+    try std.testing.expectEqualSlices(u8, &before, &d);
 }
 
 test "o que parece token não vai para o registro" {

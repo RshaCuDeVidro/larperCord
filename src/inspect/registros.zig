@@ -4,9 +4,10 @@
 //!
 //! Só em memória, com teto de quantidade e de bytes (o mais velho sai primeiro), e só
 //! enquanto `gravando()`: parado, cada ponto de gravação paga a leitura de um booleano.
-//! O token nunca entra: o cabeçalho Authorization não é guardado, o "token" do IDENTIFY,
-//! do RESUME e do gateway de voz vira asteriscos, e tudo passa pelo `scrub` do registro de
-//! depuração (que apaga qualquer coisa com cara de token). Várias threads gravam (rede,
+//! O token nunca entra: o cabeçalho Authorization não é guardado, todo `"token":"…"` (o do
+//! IDENTIFY, do RESUME, do gateway de voz e o de um webhook) vira asteriscos, e tudo passa
+//! pelo `scrub` do registro de depuração (que apaga qualquer coisa com cara de token e o
+//! segredo de uma URL de webhook). Várias threads gravam (rede,
 //! imagens, plugins, voz, log): cada lista tem a sua trava.
 const std = @import("std");
 const builtin = @import("builtin");
@@ -75,6 +76,8 @@ fn dup(s: []const u8, cap: usize) []u8 {
     const out = gpa.alloc(u8, n) catch return &.{};
     @memcpy(out, s[0..n]);
     debug_log.scrub(out);
+    // O `"token"` de qualquer JSON (o de um webhook, na lista de webhooks do servidor).
+    hideToken(out);
     return out;
 }
 
@@ -774,6 +777,22 @@ test "rede: começo e fim, sem gravar nada parado, e o slot reaproveitado" {
     // Um fim que chega depois de o slot ter sido reaproveitado não estraga o novo.
     net.end(id +% net_slots, .{ .status = 500 });
     try t.expectEqual(@as(u16, 200), net.slot(id).status);
+}
+
+test "rede: a lista de webhooks e o copiar da URL não guardam o segredo" {
+    gravar(true);
+    defer gravar(false);
+    const id = net.begin(.api, "GET", "/guilds/2/webhooks", "", null, "rede");
+    net.end(id, .{ .status = 200, .resp_body = "[{\"id\":\"3\",\"token\":\"SEGREDO_DE_TESTE\",\"url\":\"https://discord.com/api/webhooks/3/SEGREDO_DE_TESTE\"}]", .content_type = "application/json" });
+    var got: Net = .{};
+    try t.expect(net.copy(id, &got));
+    defer NetLog.freeCopy(&got);
+    try t.expect(std.mem.indexOf(u8, got.resp_body, "SEGREDO") == null);
+    try t.expect(std.mem.indexOf(u8, got.resp_body, "\"id\":\"3\"") != null);
+    // A ação de copiar (na aba Eventos) também sai sem ele.
+    const U = union(enum) { copy: []const u8 };
+    evento(.action, U{ .copy = "https://discord.com/api/webhooks/3/SEGREDO_DE_TESTE" });
+    try t.expect(std.mem.indexOf(u8, evs.slot(evs.next - 1).text, "SEGREDO") == null);
 }
 
 test "evento curto: etiqueta, campos, textos entre aspas e listas resumidas" {

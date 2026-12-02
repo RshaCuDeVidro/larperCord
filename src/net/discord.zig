@@ -1125,6 +1125,8 @@ pub const Gateway = struct {
             const managed = if (j.get(rv, "managed")) |mv| mv == .bool and mv.bool else false;
             const mentionable = if (j.get(rv, "mentionable")) |mv| mv == .bool and mv.bool else false;
             const hoist = if (j.get(rv, "hoist")) |hv| hv == .bool and hv.bool else false;
+            const icon = j.str(j.get(rv, "icon"));
+            const emoji = j.str(j.get(rv, "unicode_emoji"));
             out.append(alloc, .{
                 .id = rid,
                 .guild = gid,
@@ -1135,6 +1137,8 @@ pub const Gateway = struct {
                 .managed = managed,
                 .mentionable = mentionable,
                 .hoist = hoist,
+                .icon = if (icon) |x| (if (x.len > 0) dupe(x) else null) else null,
+                .emoji = if (emoji) |x| (if (x.len > 0) dupe(x) else null) else null,
             }) catch {};
         }
         g.emit(.{ .roles = .{ .guild = gid, .roles = out.toOwnedSlice(alloc) catch return } });
@@ -1579,6 +1583,7 @@ pub const Gateway = struct {
                     .onboarding = hasFeature(d, "GUILD_ONBOARDING"),
                     .boost_tier = boostTier(d),
                     .boosts = boostCount(d),
+                    .role_icons = hasFeature(d, "ROLE_ICONS"),
                 },
                 .channels = try alloc.alloc(types.Channel, 0),
                 .voice = try alloc.alloc([2]Id, 0),
@@ -2315,6 +2320,7 @@ pub const Gateway = struct {
                 .boost_tier = boostTier(d),
                 .boosts = boostCount(d),
                 .member_count = memberCount(d),
+                .role_icons = hasFeature(d, "ROLE_ICONS"),
             },
             .channels = try channels.toOwnedSlice(alloc),
             .voice = try voice.toOwnedSlice(alloc),
@@ -3081,7 +3087,7 @@ pub const Gateway = struct {
             const gid = j.id(j.get(gv, "id")) orelse continue;
             const props = j.get(gv, "properties");
             const name = j.str(j.get(gv, "name")) orelse (if (props) |p| j.str(j.get(p, "name")) else null) orelse i18n.tr("servidor", "server");
-            try guilds.append(alloc, .{ .id = gid, .name = dupe(name), .acronym = try j.acronym(alloc, name), .color = @intCast((gid >> 22) % 8), .icon = guildIcon(gv), .banner = guildBanner(gv), .can_banner = canBanner(gv), .description = guildDescription(gv), .onboarding = hasFeature(gv, "GUILD_ONBOARDING"), .owner = ownerOf(gv), .joined_id = read_json.joinedId(gv), .boost_tier = boostTier(gv), .boosts = boostCount(gv), .member_count = memberCount(gv) });
+            try guilds.append(alloc, .{ .id = gid, .name = dupe(name), .acronym = try j.acronym(alloc, name), .color = @intCast((gid >> 22) % 8), .icon = guildIcon(gv), .banner = guildBanner(gv), .can_banner = canBanner(gv), .description = guildDescription(gv), .onboarding = hasFeature(gv, "GUILD_ONBOARDING"), .owner = ownerOf(gv), .joined_id = read_json.joinedId(gv), .boost_tier = boostTier(gv), .boosts = boostCount(gv), .member_count = memberCount(gv), .role_icons = hasFeature(gv, "ROLE_ICONS") });
             g.ingestRoles(gid, j.array(j.get(gv, "roles")));
             g.ingestEmojis(gid, j.array(j.get(gv, "emojis")));
             g.ingestStickers(gid, j.array(j.get(gv, "stickers")));
@@ -3242,18 +3248,18 @@ pub const Gateway = struct {
             }
         }.f;
         @import("../core/sort.zig").stable(Ch, tmp.items, {}, lt);
-        var pos: u16 = 0;
+        // A posição fica a do Discord: é com ela que a lista se reordena quando um canal
+        // muda de lugar (CHANNEL_UPDATE, arrastar; core/canais_ordem.zig).
         const push = struct {
-            fn f(o: *std.ArrayList(types.Channel), g: Id, ch: Ch, p: *u16) !void {
-                try o.append(alloc, .{ .id = ch.id, .guild = g, .parent = if (ch.parent == 0) null else ch.parent, .kind = ch.kind, .name = dupe(ch.name), .topic = dupe(ch.topic), .position = p.*, .overwrites = overwritesOf(ch.source), .last_message = j.id(j.get(ch.source, "last_message_id")) orelse 0, .tags = thread_json.forumTags(ch.source), .media = (j.int(j.get(ch.source, "type")) orelse 0) == 16, .news = (j.int(j.get(ch.source, "type")) orelse 0) == 5, .require_tag = thread_json.requiresTag(ch.source), .rate_limit_per_user = limits_json.slowmodeOf(ch.source) });
-                p.* +%= 1;
+            fn f(o: *std.ArrayList(types.Channel), g: Id, ch: Ch) !void {
+                try o.append(alloc, .{ .id = ch.id, .guild = g, .parent = if (ch.parent == 0) null else ch.parent, .kind = ch.kind, .name = dupe(ch.name), .topic = dupe(ch.topic), .position = @intCast(std.math.clamp(ch.pos, 0, 65535)), .overwrites = overwritesOf(ch.source), .last_message = j.id(j.get(ch.source, "last_message_id")) orelse 0, .tags = thread_json.forumTags(ch.source), .media = (j.int(j.get(ch.source, "type")) orelse 0) == 16, .news = (j.int(j.get(ch.source, "type")) orelse 0) == 5, .require_tag = thread_json.requiresTag(ch.source), .rate_limit_per_user = limits_json.slowmodeOf(ch.source) });
             }
         }.f;
-        for (tmp.items) |ch| if (ch.kind != .category and ch.parent == 0) try push(out, gid, ch, &pos);
+        for (tmp.items) |ch| if (ch.kind != .category and ch.parent == 0) try push(out, gid, ch);
         for (tmp.items) |cat| {
             if (cat.kind != .category) continue;
-            try push(out, gid, cat, &pos);
-            for (tmp.items) |ch| if (ch.kind != .category and ch.parent == cat.id) try push(out, gid, ch, &pos);
+            try push(out, gid, cat);
+            for (tmp.items) |ch| if (ch.kind != .category and ch.parent == cat.id) try push(out, gid, ch);
         }
     }
 

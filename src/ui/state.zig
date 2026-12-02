@@ -15,7 +15,15 @@ pub const Settings = @import("settings_state.zig").Settings;
 pub const MenuKind = enum { message, user, channel, guild, status, voice_move, thread_delete, guild_leave, plugin_choices, notif, block_confirm, group_leave, pet, tabs, folder, folder_pick, home, attach, category, autodestruir };
 
 /// Os diálogos das configurações do servidor (ui/servidor_dialogos.zig).
-pub const ServidorDialogo = enum(u8) { criar_canal, criar_categoria, apagar_canal, apagar_cargo, criar_servidor };
+pub const ServidorDialogo = enum(u8) {
+    criar_canal,
+    criar_categoria,
+    apagar_canal,
+    apagar_cargo,
+    criar_servidor,
+    mover_canal,
+    explorar_canais,
+};
 
 /// O que o menu rápido de dispositivos mostra (ui/device_menu.zig).
 pub const DeviceMenu = enum { mic, out, both };

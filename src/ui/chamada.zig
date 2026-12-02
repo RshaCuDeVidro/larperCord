@@ -53,7 +53,7 @@ fn facesWidth(n: usize) f32 {
 
 /// Espaço que o cabeçalho reserva para o botão e os rostos (0 fora de DM).
 pub fn headerSpace(ctx: *d.Ctx, ch: *const types.Channel) f32 {
-    if (ch.guild != 0) return 0;
+    if (ch.guild != 0) return if (voiceButton(ctx, ch)) |lbl| d.width(ctx.ui.get(.semibold), 13, lbl) + 32 else 0;
     var space = 36 + facesWidth(members(ctx, ch).len);
     if (callingOut(ctx, ch)) space += d.width(ctx.ui.get(.regular), 12, ringingLabel()) + 10;
     return space;
@@ -71,7 +71,7 @@ fn ringingLabel() []const u8 {
 /// O botão de ligar (ou desligar) e, à esquerda dele, quem está na call.
 /// `right`: onde termina o botão; `cy`: o meio da linha.
 pub fn headerButtons(ctx: *d.Ctx, dl: *c.ImDrawList, ch: *const types.Channel, right: f32, cy: f32) void {
-    if (ch.guild != 0) return;
+    if (ch.guild != 0) return joinButton(ctx, dl, ch, right, cy);
     const in_this = ctx.st.voice == ch.id;
     const list = members(ctx, ch);
     const br: d.Rect = .{ .x = right - 28, .y = cy - 14, .w = 28, .h = 28 };
@@ -93,6 +93,34 @@ pub fn headerButtons(ctx: *d.Ctx, dl: *c.ImDrawList, ch: *const types.Channel, r
         d.tip(ctx, br, if (live) i18n.tr("Entrar na call", "Join call") else i18n.tr("Ligar", "Start call"), hb.hovered);
     }
     faces(ctx, dl, ch, list, br.x - 6, cy);
+}
+
+/// O chat de um canal de voz (ou de palco) do servidor: "Entrar na voz", ou "Sair" se já
+/// estamos nele, como o Discord mostra no topo dessa conversa. null = não aparece (não é
+/// canal de voz, ou sem permissão para conectar).
+fn voiceButton(ctx: *d.Ctx, ch: *const types.Channel) ?[]const u8 {
+    if (ch.guild == 0 or ch.kind != .voice) return null;
+    if (ctx.st.voice != null and ctx.st.voice.? == ch.id) return i18n.tr("Sair", "Leave");
+    if (!ctx.store.canAccess(ch)) return null;
+    return i18n.tr("Entrar na voz", "Join Voice");
+}
+
+fn joinButton(ctx: *d.Ctx, dl: *c.ImDrawList, ch: *const types.Channel, right: f32, cy: f32) void {
+    const lbl = voiceButton(ctx, ch) orelse return;
+    const in_voice = ctx.st.voice != null and ctx.st.voice.? == ch.id;
+    const font = ctx.ui.get(.semibold);
+    const bw = d.width(font, 13, lbl) + 24;
+    const br: d.Rect = .{ .x = right - bw, .y = cy - 14, .w = bw, .h = 28 };
+    const hb = d.hit(ctx, 8, br);
+    if (in_voice) qa.mark(br, "voice-leave", .{}) else qa.mark(br, "voice-join", .{});
+    if (hb.clicked) {
+        // Entra sem sair do chat (a tela da call abre pelo canal na lista, como sempre).
+        if (in_voice) ctx.act(.leave_voice) else ctx.act(.{ .toggle_voice = ch.id });
+    }
+    const base = if (in_voice) ctx.col(.danger) else ctx.col(.online);
+    d.rect(dl, br, base.alpha(if (hb.hovered) 0.9 else 0.75), @max(ctx.th.radius, br.h / 2));
+    d.text(dl, font, 13, br.x + 12, d.centerY(br, 13), d.Rgba.white, lbl);
+    d.tip(ctx, br, if (in_voice) i18n.tr("Sair da call deste canal", "Leave this channel's call") else i18n.tr("Entrar na call deste canal", "Join this channel's call"), hb.hovered);
 }
 
 /// Os rostos de quem está na call, encostados em `right` (o anel verde é quem fala).
@@ -141,7 +169,20 @@ fn faces(ctx: *d.Ctx, dl: *c.ImDrawList, ch: *const types.Channel, list: []const
 /// Versão em texto, para os temas de terminal: `[ligar]` / `[desligar]` e
 /// `♪ ana, bia`. Devolve o novo canto esquerdo da área ocupada à direita.
 pub fn headerTty(ctx: *d.Ctx, dl: *c.ImDrawList, font: *c.ImFont, fs: f32, ch: *const types.Channel, right_x: f32, r: d.Rect) f32 {
-    if (ch.guild != 0) return right_x;
+    if (ch.guild != 0) {
+        const in_voice = ctx.st.voice != null and ctx.st.voice.? == ch.id;
+        _ = voiceButton(ctx, ch) orelse return right_x;
+        const lbl = if (in_voice) i18n.tr("[sair da voz]", "[leave voice]") else i18n.tr("[entrar na voz]", "[join voice]");
+        const lw = d.width(font, fs, lbl);
+        const br: d.Rect = .{ .x = right_x - lw - 8, .y = r.y, .w = lw + 4, .h = r.h };
+        const hb = d.hit(ctx, 8, br);
+        if (in_voice) qa.mark(br, "voice-leave", .{}) else qa.mark(br, "voice-join", .{});
+        if (hb.clicked) {
+            if (in_voice) ctx.act(.leave_voice) else ctx.act(.{ .toggle_voice = ch.id });
+        }
+        d.text(dl, font, fs, br.x + 2, d.centerY(r, fs), if (in_voice) ctx.col(.danger) else ctx.col(.online), lbl);
+        return br.x;
+    }
     const in_this = ctx.st.voice == ch.id;
     const lbl = if (in_this) i18n.tr("[desligar]", "[hang up]") else i18n.tr("[ligar]", "[call]");
     const lw = d.width(font, fs, lbl);

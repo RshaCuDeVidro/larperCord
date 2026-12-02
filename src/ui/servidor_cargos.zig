@@ -19,6 +19,9 @@ const Store = @import("../core/store.zig").Store;
 const State = @import("state.zig").State;
 const ui = @import("servidor.zig");
 const dialogos = @import("servidor_dialogos.zig");
+const anim = @import("anim.zig");
+const canais_ordem = @import("../core/canais_ordem.zig");
+const member_search = @import("../net/member_search.zig");
 const Id = types.Id;
 
 const ca = std.heap.c_allocator;
@@ -47,6 +50,8 @@ pub fn limpar() void {
     ow_req = 0;
     ow_falha = null;
     ow_novo = 0;
+    busca_on = false;
+    sync_req = 0;
 }
 
 fn ordem(store: *const Store, a: Id, b: Id) bool {
@@ -128,12 +133,12 @@ pub fn feito(st: *State, store: *Store, f: sv.Feito, now_ms: i64) bool {
         if (f.ok) {
             base = edit;
             st.showToast(now_ms, false, "cargo salvo", "role saved", .{});
-        } else falha = .{ .status = f.status, .code = f.code };
+        } else falha = ui.Falha.de(f);
         return true;
     }
     if (f.req == criar_req) {
         criar_req = 0;
-        if (f.ok) novo = f.id else falha = .{ .status = f.status, .code = f.code };
+        if (f.ok) novo = f.id else falha = ui.Falha.de(f);
         if (!f.ok) {
             const e = sv.erro(f.status, f.code);
             st.showToast(now_ms, true, "{s}", "{s}", .{i18n.tr(e.pt, e.en)});
@@ -148,13 +153,29 @@ pub fn feito(st: *State, store: *Store, f: sv.Feito, now_ms: i64) bool {
         }
         return true;
     }
+    if (f.req == icone_req) {
+        icone_req = 0;
+        if (f.ok) st.showToast(now_ms, false, "ícone do cargo salvo", "role icon saved", .{}) else {
+            const e = sv.erro(f.status, f.code);
+            st.showToast(now_ms, true, "{s}", "{s}", .{i18n.tr(e.pt, e.en)});
+        }
+        return true;
+    }
+    if (f.req == sync_req) {
+        sync_req = 0;
+        if (f.ok) st.showToast(now_ms, false, "permissões sincronizadas com a categoria", "permissions synced with the category", .{}) else {
+            const e = sv.erro(f.status, f.code);
+            st.showToast(now_ms, true, "{s}", "{s}", .{i18n.tr(e.pt, e.en)});
+        }
+        return true;
+    }
     if (f.req == ow_req) {
         ow_req = 0;
         if (f.ok) {
             ow_falha = null;
             ow_base = ow_edit;
             if (ow_tirando) ow_sel = 0;
-        } else ow_falha = .{ .status = f.status, .code = f.code };
+        } else ow_falha = ui.Falha.de(f);
         ow_tirando = false;
         return true;
     }
@@ -305,6 +326,7 @@ fn editor(p: *ui.Pg, eu: sv.Eu, r: types.Role, editavel: bool) void {
         _ = p.campo(i18n.tr("Nome do cargo", "Role name"), "##sv-cargo-nome", i18n.trZ("Nome", "Name").ptr, &edit.nome, editavel);
         p.cabecalho(i18n.tr("Cor do cargo", "Role color"));
         cores(p, editavel);
+        iconeCargo(p, r, editavel);
         _ = p.interruptor(i18n.tr("Mostrar separado na lista de membros", "Display role members separately from online members"), "", &edit.separado, editavel);
         _ = p.interruptor(i18n.tr("Qualquer um pode @mencionar este cargo", "Allow anyone to @mention this role"), i18n.tr("Quem não pode \"Mencionar @everyone, @here e todos os cargos\" também vai poder chamar este cargo.", "Members without \"Mention @everyone, @here, and All Roles\" will still be able to ping this role."), &edit.mencionavel, editavel);
         p.divisoria();
@@ -327,6 +349,120 @@ fn editor(p: *ui.Pg, eu: sv.Eu, r: types.Role, editavel: bool) void {
         p.divisoria();
         if (p.botao(i18n.tr("Excluir cargo", "Delete Role"), .perigo, true)) dialogos.abrir(ctx, .apagar_cargo, r.id);
     }
+}
+
+// --- O ícone do cargo ---------------------------------------------------------------------
+
+/// Um pedido de ícone por vez; sai na hora (não espera "Salvar alterações").
+var icone_req: u32 = 0;
+var icone_de: Id = 0;
+var picking_icone = false;
+/// A imagem escolhida, à espera do próximo quadro da página (que manda o pedido).
+var icone_arquivo: ?[:0]u8 = null;
+var icone_para: Id = 0;
+var emoji_buf: [33]u8 = @splat(0);
+/// Os emojis à mão, como os sugeridos do Discord.
+const emojis_prontos = [_][]const u8{ "⭐", "🔥", "👑", "🛡️", "💎", "🎨", "🎮", "🎵", "📣", "🤖", "❤️", "🌱" };
+
+fn pedirIcone(ctx: *d.Ctx, rid: Id, ic: sv.Icone) void {
+    icone_req = ui.novoReq();
+    icone_de = rid;
+    ctx.act(.{ .servidor = .{ .editar_cargo = .{ .req = icone_req, .guild = ui.guild, .role = rid, .e = .{ .icone = ic } } } });
+}
+
+/// O ícone (recurso ROLE_ICONS): a imagem de um arquivo, um emoji ou nenhum. Sem o
+/// recurso, o porquê.
+fn iconeCargo(p: *ui.Pg, r: types.Role, editavel: bool) void {
+    const ctx = p.ctx;
+    p.cabecalho(i18n.tr("Ícone do cargo", "Role icon"));
+    const g = ctx.store.guild(r.guild) orelse return;
+    if (!g.role_icons) {
+        var nb: [200]u8 = undefined;
+        p.nota(i18n.fmt(&nb, "Ícones de cargo vêm com o nível 2 de impulso (o recurso ROLE_ICONS). Este servidor está no nível {d}.", "Role icons come with Boost Level 2 (the ROLE_ICONS feature). This server is at level {d}.", .{g.boost_tier}));
+        p.y += 4;
+        return;
+    }
+    const on = editavel and icone_req == 0;
+    if (icone_arquivo) |a| {
+        icone_arquivo = null;
+        if (icone_para == r.id and on) pedirIcone(ctx, r.id, .{ .imagem = a }) else ca.free(a);
+    }
+    // O de agora, ao lado da explicação.
+    const pr: d.Rect = .{ .x = p.x, .y = p.y, .w = 40, .h = 40 };
+    d.rect(p.dl, pr, ctx.col(.rail).alpha(0.6), ctx.th.radius);
+    if (r.icon != null or r.emoji != null) {
+        _ = @import("cargo_icone.zig").desenhar(ctx, p.dl, r, pr.x + 2, pr.y + 20, 28, 1);
+    } else {
+        icons.plus(p.dl, pr.x + 20, pr.y + 20, 6, ctx.col(.faint).u());
+    }
+    _ = inbox.wrapText(p.dl, p.font(.regular), 13, pr.right() + 12, pr.y + 2, p.w - 60, i18n.tr("Aparece ao lado do nome no chat e na lista de membros. Imagem PNG, JPG ou GIF até 256 KB, ou um emoji.", "Shows next to names in chat and the member list. A PNG, JPG or GIF image up to 256 KB, or an emoji."), 3, ctx.col(.muted));
+    p.y += 52;
+    if (p.botao(if (icone_req != 0 and icone_de == r.id) i18n.tr("Enviando…", "Uploading…") else i18n.tr("Enviar imagem…", "Upload Image…"), .suave, on)) {
+        picking_icone = true;
+        ctx.act(.pick_image);
+    }
+    if (r.icon != null or r.emoji != null) {
+        p.lado();
+        if (p.botao(i18n.tr("Tirar ícone", "Remove Icon"), .suave, on)) pedirIcone(ctx, r.id, .tirar);
+    }
+    // Os emojis prontos e o campo para qualquer outro.
+    var x = p.x;
+    for (emojis_prontos, 0..) |e, i| {
+        const er: d.Rect = .{ .x = x, .y = p.y, .w = 34, .h = 34 };
+        x += 38;
+        if (er.right() > p.x + p.w) break;
+        const hb = d.hit(ctx, 0x6b10 + i, er);
+        qa.mark(er, "sv-icone-emoji:{s}", .{e});
+        const atual = if (r.emoji) |re| std.mem.eql(u8, re, e) else false;
+        d.rect(p.dl, er, if (atual) ctx.col(.selected) else if (hb.hovered and on) ctx.col(.hover) else ctx.col(.rail).alpha(0.4), ctx.th.radius);
+        const pick = @import("emoji_picker.zig");
+        const gl = pick.drawable(e);
+        _ = pick.drawCentered(p.dl, ctx.ui.get(.regular), gl.slice(), 20, er, d.Rgba.white.alpha(if (on) 1 else 0.45));
+        if (hb.clicked and on and !atual) {
+            const owned = ca.dupe(u8, e) catch continue;
+            pedirIcone(ctx, r.id, .{ .emoji = owned });
+        }
+    }
+    p.y += 44;
+    const fr: d.Rect = .{ .x = p.x, .y = p.y, .w = @min(200, p.w - 140), .h = 36 };
+    qa.mark(fr, "field:Emoji do cargo", .{});
+    if (!on) c.ImGui_BeginDisabled(true);
+    const enter = forum.textInput(ctx, p.dl, fr, "##sv-cargo-emoji", i18n.trZ("Ou cole um emoji", "Or paste an emoji").ptr, &emoji_buf, c.ImGuiInputTextFlags_EnterReturnsTrue);
+    if (!on) c.ImGui_EndDisabled();
+    const txt = std.mem.trim(u8, std.mem.sliceTo(&emoji_buf, 0), " \t");
+    const valido = sv.emojiValido(txt);
+    const br: d.Rect = .{ .x = fr.right() + 8, .y = fr.y + 1, .w = d.width(p.font(.semibold), 14, i18n.tr("Usar emoji", "Use Emoji")) + 32, .h = 34 };
+    if (ui.botaoEm(ctx, p.dl, 0x6b0f, br, i18n.tr("Usar emoji", "Use Emoji"), .suave, on and valido) or (enter and on and valido)) {
+        if (ca.dupe(u8, txt)) |owned| {
+            pedirIcone(ctx, r.id, .{ .emoji = owned });
+            @memset(&emoji_buf, 0);
+        } else |_| {}
+    }
+    p.y += 46;
+    if (txt.len > 0 and !valido) {
+        p.y -= 6;
+        p.nota(i18n.tr("Isso não parece um emoji só.", "That doesn't look like a single emoji."));
+    }
+}
+
+/// O seletor de arquivos devolveu a imagem do ícone.
+pub fn takePicked(st: *State, now_ms: i64, path: [:0]const u8) bool {
+    if (!picking_icone) return false;
+    picking_icone = false;
+    // A tela fechou ou o cargo mudou desde o clique: o arquivo vai para quem mais quiser.
+    if (!ui.aberto or ui.aba != .cargos or sel == 0) return false;
+    if (@import("../core/image_uri.zig").mimeOf(path) == null) {
+        st.showToast(now_ms, true, "use PNG, JPG, GIF ou WEBP", "use PNG, JPG, GIF or WEBP", .{});
+        return true;
+    }
+    if ((ui.fileSize(path) orelse std.math.maxInt(u64)) > sv.max_icone_bytes) {
+        st.showToast(now_ms, true, "o ícone passa de 256 KB", "the icon is over 256 KB", .{});
+        return true;
+    }
+    if (icone_arquivo) |a| ca.free(a);
+    icone_arquivo = ca.dupeSentinel(u8, path, 0) catch null;
+    icone_para = sel;
+    return true;
 }
 
 /// As cores prontas, "sem cor" e o código (#RRGGBB).
@@ -382,6 +518,150 @@ var add_key: u8 = 0;
 var ow_novo: Id = 0;
 var ow_novo_ms: i64 = 0;
 
+// --- Sincronia com a categoria -------------------------------------------------------------
+
+var sync_req: u32 = 0;
+
+/// "Sincronizado com a categoria X" ou "Não sincronizado" com o botão "Sincronizar agora",
+/// como o Discord mostra no alto das permissões de um canal dentro de categoria. Devolve
+/// onde o resto da página começa.
+fn linhaSincronia(ctx: *d.Ctx, dl: *c.ImDrawList, ch: *const types.Channel, r: d.Rect, pode_mexer: bool) f32 {
+    if (ch.kind == .category) return r.y;
+    const pid = ch.parent orelse return r.y;
+    const cat = ctx.store.channel(pid) orelse return r.y;
+    const sincronizado = canais_ordem.sincronizado(ch.overwrites, cat.info.overwrites);
+    const box: d.Rect = .{ .x = r.x, .y = r.y, .w = r.w, .h = 44 };
+    d.rect(dl, box, ctx.col(.rail).alpha(0.5), ctx.th.radius);
+    var tb: [200]u8 = undefined;
+    const nome = d.utf8Prefix(cat.info.name, 60);
+    const t = if (sincronizado)
+        i18n.fmt(&tb, "Permissões sincronizadas com a categoria: {s}", "Permissions synced with category: {s}", .{nome})
+    else
+        i18n.fmt(&tb, "Permissões não sincronizadas com a categoria: {s}", "Permissions not synced with category: {s}", .{nome});
+    const bl = i18n.tr("Sincronizar agora", "Sync Now");
+    const bw: f32 = if (sincronizado) 0 else d.width(ctx.ui.get(.semibold), 14, bl) + 32;
+    const ink = if (sincronizado) ctx.col(.online) else ctx.col(.muted);
+    if (sincronizado) {
+        const cx = box.x + 18;
+        const cy = box.y + box.h / 2;
+        d.line(dl, cx - 5, cy, cx - 1.5, cy + 4, ink, 2);
+        d.line(dl, cx - 1.5, cy + 4, cx + 5, cy - 4, ink, 2);
+    } else icons.lock(dl, box.x + 18, box.y + box.h / 2 - 2, ink.u());
+    _ = d.textClipped(dl, ctx.ui.get(.medium), 14, box.x + 34, d.centerY(box, 14), ctx.col(.text), t, box.w - 46 - bw);
+    if (sincronizado) qa.mark(box, "sv-sincronizado", .{}) else qa.mark(box, "sv-nao-sincronizado", .{});
+    if (!sincronizado) {
+        const br: d.Rect = .{ .x = box.right() - bw - 6, .y = box.y + 5, .w = bw, .h = 34 };
+        if (ui.botaoEm(ctx, dl, 0x6b04, br, if (sync_req != 0) i18n.tr("Sincronizando…", "Syncing…") else bl, .primario, pode_mexer and sync_req == 0 and ow_req == 0)) {
+            const copia = if (cat.info.overwrites.len > 0) ca.dupe(types.Overwrite, cat.info.overwrites) catch return box.bottom() + 12 else &.{};
+            sync_req = ui.novoReq();
+            // A exceção aberta pode sumir junto: o formulário recomeça.
+            ow_de = .{ 0, 0 };
+            ctx.act(.{ .servidor = .{ .sincronizar = .{ .req = sync_req, .channel = ch.id, .excecoes = copia } } });
+        }
+    }
+    return box.bottom() + 12;
+}
+
+// --- Pôr uma pessoa na lista --------------------------------------------------------------
+
+var busca_on = false;
+var busca_buf: [member_search.max_len + 1]u8 = @splat(0);
+/// O que já foi procurado (o texto e quantos membros o app conhecia), para não refazer.
+var busca_de: u64 = std.math.maxInt(u64);
+var achados: [40]Id = undefined;
+var n_achados: usize = 0;
+/// A busca no servidor inteiro (op 8 com `query`), 300 ms depois da última tecla.
+var digitou_ms: i64 = 0;
+var pedida: ?member_search.Query = null;
+
+fn contem(nome: []const u8, q: []const u8) bool {
+    if (q.len == 0) return true;
+    if (nome.len < q.len) return false;
+    var i: usize = 0;
+    while (i + q.len <= nome.len) : (i += 1) if (std.ascii.eqlIgnoreCase(nome[i .. i + q.len], q)) return true;
+    return false;
+}
+
+/// Quem do servidor combina com `q` (o apelido ou o nome) e ainda não
+/// tem exceção no canal: os da lista de membros e todo mundo que o app já viu lá.
+fn refazBusca(ctx: *d.Ctx, ch: *const types.Channel, q: []const u8) void {
+    n_achados = 0;
+    const store = ctx.store;
+    var it = store.members.keyIterator();
+    while (it.next()) |k| {
+        if (k.*[0] != ch.guild or n_achados == achados.len) continue;
+        const uid = k.*[1];
+        if (exc(ch, uid) != null) continue;
+        const u = store.user(uid) orelse continue;
+        const nick = store.nameIn(ch.guild, uid) orelse u.name;
+        if (!contem(nick, q) and !contem(u.name, q)) continue;
+        achados[n_achados] = uid;
+        n_achados += 1;
+    }
+}
+
+fn buscaPessoa(ctx: *d.Ctx, dl: *c.ImDrawList, ch: *const types.Channel, r: d.Rect) void {
+    const ir: d.Rect = .{ .x = r.x, .y = r.y, .w = r.w, .h = 36 };
+    qa.mark(ir, "sv-busca-pessoa", .{});
+    const antes_txt = std.mem.sliceTo(&busca_buf, 0);
+    var antes: [member_search.max_len]u8 = undefined;
+    @memcpy(antes[0..antes_txt.len], antes_txt);
+    const antes_len = antes_txt.len;
+    if (c.ImGui_IsWindowAppearing() or busca_de == std.math.maxInt(u64)) c.ImGui_SetKeyboardFocusHere();
+    _ = forum.textInput(ctx, dl, ir, "##sv-busca-pessoa", i18n.trZ("Buscar pessoas", "Search members").ptr, &busca_buf, 0);
+    if (c.ImGui_IsItemFocused() and c.ImGui_IsKeyPressed(c.ImGuiKey_Escape)) busca_on = false;
+    const q = std.mem.trim(u8, std.mem.sliceTo(&busca_buf, 0), " ");
+    if (!std.mem.eql(u8, antes[0..antes_len], std.mem.sliceTo(&busca_buf, 0))) digitou_ms = ctx.now_ms;
+    const chave = std.hash.Wyhash.hash(ctx.store.members.count(), q) +% ch.overwrites.len;
+    if (chave != busca_de) {
+        busca_de = chave;
+        refazBusca(ctx, ch, q);
+    }
+    // Pouca gente conhecida com esse começo: pergunta ao Discord (com os limites de lá).
+    if (member_search.make(ch.guild, q)) |mq| if (n_achados < 8) {
+        const ja = if (pedida) |p| p.eql(mq) else false;
+        if (!ja) {
+            const falta = digitou_ms + member_search.debounce_ms - ctx.now_ms;
+            if (falta <= 0) {
+                ctx.act(.{ .search_members = mq });
+                pedida = mq;
+            } else anim.at(ctx.now_ms + falta);
+        }
+    };
+    const lr: d.Rect = .{ .x = r.x - 6, .y = ir.bottom() + 8, .w = r.w + 12, .h = r.h - ir.h - 8 };
+    const ldl = d.beginRegion(ctx, "##sv-busca-lista", lr, 0);
+    ctx.dl = ldl;
+    var y = c.ImGui_GetCursorScreenPos().y;
+    if (n_achados == 0) {
+        _ = inbox.wrapText(ldl, ctx.ui.get(.regular), 13, lr.x + 8, y + 4, r.w - 4, if (q.len < member_search.min_chars) i18n.tr("Digite parte do nome.", "Type part of a name.") else i18n.tr("Ninguém encontrado (ainda).", "Nobody found (yet)."), 3, ctx.col(.faint));
+        y += 40;
+    }
+    for (achados[0..n_achados], 0..) |uid, i| {
+        const row: d.Rect = .{ .x = lr.x + 6, .y = y, .w = r.w, .h = 32 };
+        y += 34;
+        if (row.bottom() < lr.y or row.y > lr.bottom()) continue;
+        const hb = d.hit(ctx, 0x6b40 + i, row);
+        qa.mark(row, "sv-add-pessoa:{d}", .{uid});
+        if (hb.hovered) d.rect(ldl, row, ctx.col(.hover), ctx.th.radius);
+        w.avatarIn(ctx, ldl, ch.guild, row.x + 14, row.y + row.h / 2, 20, uid, .circle, null, 1);
+        const nome = ctx.store.nameIn(ch.guild, uid) orelse if (ctx.store.user(uid)) |u| u.name else "?";
+        _ = d.textClipped(ldl, ctx.ui.get(.medium), 14, row.x + 30, d.centerY(row, 14), ctx.col(.text), nome, row.w - 36);
+        if (hb.clicked and ow_req == 0) {
+            busca_on = false;
+            ow_sel = uid;
+            ow_membro = true;
+            ow_de = .{ 0, 0 };
+            ow_novo = uid;
+            ow_novo_ms = ctx.now_ms;
+            ow_req = ui.novoReq();
+            ow_falha = null;
+            ctx.act(.{ .servidor = .{ .permissao = .{ .req = ow_req, .channel = ch.id, .alvo = uid, .membro = true, .allow = 0, .deny = 0 } } });
+        }
+    }
+    d.endRegion(ctx, y + 4, lr.x);
+    ctx.dl = dl;
+}
+
 fn exc(ch: *const types.Channel, alvo: Id) ?types.Overwrite {
     for (ch.overwrites) |o| if (o.id == alvo) return o;
     return null;
@@ -410,8 +690,11 @@ pub fn paginaCanal(ctx: *d.Ctx, dl: *c.ImDrawList, area: d.Rect) void {
     _ = d.textClipped(dl, fam.get(.bold), 20, area.x, area.y, ctx.col(.text), i18n.tr("Permissões do canal", "Channel Permissions"), area.w - ex_w - 12);
     const nota = i18n.tr("Exceções por cargo ou pessoa: cada permissão herda o que vale no servidor (/), ou é permitida (✓) ou negada (✗) só aqui.", "Overwrites per role or member: each permission inherits the server's (/), or is allowed (✓) or denied (✗) just here.");
     const nh = inbox.wrapText(dl, fam.get(.regular), 13.5, area.x, area.y + 36, area.w, nota, 3, ctx.col(.faint));
-    const top = area.y + 44 + nh;
+    var top = area.y + 44 + nh;
     const list_w = @min(220, area.w * 0.38);
+    const pode_mexer = eu.tem(bit.manage_roles);
+    // Dentro de uma categoria: se as permissões são as dela, como o Discord mostra.
+    top = linhaSincronia(ctx, dl, ch, .{ .x = area.x, .y = top, .w = area.w, .h = 0 }, pode_mexer);
 
     // A lista das exceções: o @everyone sempre, os cargos na ordem e as pessoas depois.
     var alvos: [260]types.Overwrite = undefined;
@@ -438,8 +721,18 @@ pub fn paginaCanal(ctx: *d.Ctx, dl: *c.ImDrawList, area: d.Rect) void {
     // Pôr um cargo na lista (o pedido sai na hora, sem nada permitido nem negado).
     const add = i18n.tr("Adicionar cargo", "Add Role");
     const ar: d.Rect = .{ .x = area.x, .y = top, .w = list_w, .h = 34 };
-    const pode_mexer = eu.tem(bit.manage_roles);
     if (ui.botaoEm(ctx, dl, 0x5d02, ar, add, .suave, pode_mexer and ow_req == 0)) dropdown.toggle(@intFromPtr(&add_key));
+    // E uma pessoa: a busca abre no lugar da lista.
+    const am: d.Rect = .{ .x = area.x, .y = ar.bottom() + 6, .w = list_w, .h = 34 };
+    const add_m = if (busca_on) i18n.tr("Fechar a busca", "Close Search") else i18n.tr("Adicionar pessoa", "Add Member");
+    if (ui.botaoEm(ctx, dl, 0x6b03, am, add_m, .suave, pode_mexer and ow_req == 0)) {
+        busca_on = !busca_on;
+        if (busca_on) {
+            @memset(&busca_buf, 0);
+            busca_de = std.math.maxInt(u64);
+        }
+    }
+    if (!pode_mexer) busca_on = false;
     var faltam: [256]Id = undefined;
     var nf: usize = 0;
     for (lista(store)) |rid| {
@@ -474,28 +767,31 @@ pub fn paginaCanal(ctx: *d.Ctx, dl: *c.ImDrawList, area: d.Rect) void {
         }
     }
 
-    const lr: d.Rect = .{ .x = area.x - 6, .y = ar.bottom() + 10, .w = list_w + 12, .h = area.bottom() - ar.bottom() - 20 };
-    const ldl = d.beginRegion(ctx, "##sv-exc-lista", lr, 0);
-    ctx.dl = ldl;
-    const o = c.ImGui_GetCursorScreenPos();
-    var y = o.y;
-    for (alvos[0..n], 0..) |a, i| {
-        const row: d.Rect = .{ .x = lr.x + 6, .y = y, .w = list_w, .h = 32 };
-        y += 34;
-        if (row.bottom() < lr.y or row.y > lr.bottom()) continue;
-        const hb = d.hit(ctx, 0x5f00 + i, row);
-        qa.mark(row, "sv-exc:{d}", .{a.id});
-        if (hb.clicked) {
-            ow_sel = a.id;
-            ow_membro = a.member;
+    if (busca_on) buscaPessoa(ctx, dl, ch, .{ .x = area.x, .y = am.bottom() + 10, .w = list_w, .h = area.bottom() - am.bottom() - 20 });
+    const lr: d.Rect = .{ .x = area.x - 6, .y = am.bottom() + 10, .w = list_w + 12, .h = area.bottom() - am.bottom() - 20 };
+    if (!busca_on) {
+        const ldl = d.beginRegion(ctx, "##sv-exc-lista", lr, 0);
+        ctx.dl = ldl;
+        const o = c.ImGui_GetCursorScreenPos();
+        var y = o.y;
+        for (alvos[0..n], 0..) |a, i| {
+            const row: d.Rect = .{ .x = lr.x + 6, .y = y, .w = list_w, .h = 32 };
+            y += 34;
+            if (row.bottom() < lr.y or row.y > lr.bottom()) continue;
+            const hb = d.hit(ctx, 0x5f00 + i, row);
+            qa.mark(row, "sv-exc:{d}", .{a.id});
+            if (hb.clicked) {
+                ow_sel = a.id;
+                ow_membro = a.member;
+            }
+            if (a.id == ow_sel) d.rect(ldl, row, ctx.col(.selected), ctx.th.radius) else if (hb.hovered) d.rect(ldl, row, ctx.col(.hover), ctx.th.radius);
+            if (a.member) w.avatar(ctx, ldl, row.x + 14, row.y + row.h / 2, 20, a.id, .circle, null, 1) else d.circle(ldl, row.x + 14, row.y + row.h / 2, 5, if (store.roles.get(a.id)) |r| corDe(ctx, r) else ctx.col(.muted));
+            var nb: [24]u8 = undefined;
+            _ = d.textClipped(ldl, fam.get(.medium), 14, row.x + 30, d.centerY(row, 14), if (a.id == ow_sel) ctx.col(.text) else ctx.col(.muted), nomeAlvo(ctx, a, &nb), row.w - 36);
         }
-        if (a.id == ow_sel) d.rect(ldl, row, ctx.col(.selected), ctx.th.radius) else if (hb.hovered) d.rect(ldl, row, ctx.col(.hover), ctx.th.radius);
-        if (a.member) w.avatar(ctx, ldl, row.x + 14, row.y + row.h / 2, 20, a.id, .circle, null, 1) else d.circle(ldl, row.x + 14, row.y + row.h / 2, 5, if (store.roles.get(a.id)) |r| corDe(ctx, r) else ctx.col(.muted));
-        var nb: [24]u8 = undefined;
-        _ = d.textClipped(ldl, fam.get(.medium), 14, row.x + 30, d.centerY(row, 14), if (a.id == ow_sel) ctx.col(.text) else ctx.col(.muted), nomeAlvo(ctx, a, &nb), row.w - 36);
+        d.endRegion(ctx, y + 4, lr.x);
+        ctx.dl = dl;
     }
-    d.endRegion(ctx, y + 4, lr.x);
-    ctx.dl = dl;
 
     // O formulário da exceção escolhida.
     const atual = exc(ch, ow_sel) orelse types.Overwrite{ .id = ow_sel, .member = ow_membro };

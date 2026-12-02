@@ -8,6 +8,7 @@ const std = @import("std");
 const sys = @import("../platform/sys.zig");
 const types = @import("../core/types.zig");
 const servidor = @import("../core/servidor.zig");
+const automod = servidor.automod;
 const InviteCode = @import("../core/links.zig").InviteCode;
 const gw = @import("fake_gateway.zig");
 const Id = types.Id;
@@ -82,47 +83,234 @@ pub fn execute(g: anytype, cmd: servidor.Cmd) void {
             guarda("POST", "/guilds", x.nome);
             emit(g, .{ .feito = .{ .req = x.req, .ok = true, .status = 201, .id = servidor.idDemo(x.req) } });
         },
-        else => {
-            const p = (servidor.pedido(alloc, cmd) catch null) orelse return emit(g, .{ .feito = .{ .req = cmd.reqDe(), .ok = false } });
+        .regras => |x| {
+            semeia(x.guild);
+            var out: std.ArrayList(automod.Regra) = .empty;
+            for (regras_demo.items) |rd| if (rd.guild == x.guild) out.append(alloc, automod.copiar(alloc, &rd.r) catch continue) catch {};
+            emit(g, .{ .regras = .{ .req = x.req, .guild = x.guild, .ok = true, .list = out.toOwnedSlice(alloc) catch &.{} } });
+        },
+        .salvar_regra => |x| {
+            const p = (servidor.pedido(alloc, cmd) catch null) orelse return emit(g, .{ .feito = .{ .req = x.req, .ok = false } });
             defer p.deinit(alloc);
             guarda(p.metodo, p.caminho, p.corpo orelse "");
-            var id: Id = 0;
-            switch (cmd) {
-                .criar_canal => |x| {
-                    id = servidor.idDemo(x.req);
-                    anota(x.guild, 10, id, x.nome);
-                },
-                .editar_canal => |x| {
-                    var info = infos.get(x.channel) orelse servidor.CanalInfo{};
-                    if (x.e.nsfw) |v| info.nsfw = v;
-                    if (x.e.bitrate) |v| info.bitrate = v;
-                    if (x.e.limite) |v| info.limite = v;
-                    infos.put(alloc, x.channel, info) catch {};
-                    anota(guildDe(x.channel), 11, x.channel, x.e.nome orelse "");
-                },
-                .apagar_canal => |x| anota(guildDe(x.channel), 12, x.channel, ""),
-                .permissao => |x| anota(guildDe(x.channel), 14, x.channel, ""),
-                .tirar_permissao => |x| anota(guildDe(x.channel), 15, x.channel, ""),
-                .criar_cargo => |x| {
-                    id = servidor.idDemo(x.req);
-                    anota(x.guild, 30, id, x.e.nome orelse "new role");
-                },
-                .editar_cargo => |x| anota(x.guild, 31, x.role, x.e.nome orelse ""),
-                .apagar_cargo => |x| anota(x.guild, 32, x.role, ""),
-                .posicoes => |x| anota(x.guild, 31, if (x.lista.len > 0) x.lista[0].id else 0, ""),
-                .revogar_convite => |x| {
-                    revogados.append(alloc, x.code) catch {};
-                    anota(0, 42, 0, x.code.slice());
-                },
-                .renomear_emoji => |x| anota(x.guild, 61, x.emoji, x.nome),
-                .apagar_emoji => |x| anota(x.guild, 62, x.emoji, ""),
-                .editar_figurinha => |x| anota(x.guild, 91, x.sticker, x.nome),
-                .apagar_figurinha => |x| anota(x.guild, 92, x.sticker, ""),
-                else => {},
+            semeia(x.guild);
+            // Como o Discord: os limites de lá valem aqui também.
+            const outras = blk: {
+                var n: usize = 0;
+                for (regras_demo.items) |rd| {
+                    if (rd.guild == x.guild and rd.r.gatilho == x.regra.gatilho and rd.r.id != x.regra.id) n += 1;
+                }
+                break :blk n;
+            };
+            if (automod.validar(&x.regra, outras) != null) return emit(g, .{ .feito = .{ .req = x.req, .ok = false, .status = 400, .code = 50035 } });
+            var nova = automod.copiar(alloc, &x.regra) catch return emit(g, .{ .feito = .{ .req = x.req, .ok = false } });
+            if (nova.id == 0) {
+                nova.id = servidor.idDemo(x.req);
+                nova.criador = me;
+                regras_demo.append(alloc, .{ .guild = x.guild, .r = nova }) catch return nova.deinit(alloc);
+                anota(x.guild, 140, nova.id, nova.nome);
+            } else {
+                var achou = false;
+                for (regras_demo.items) |*rd| if (rd.r.id == nova.id) {
+                    nova.criador = rd.r.criador;
+                    rd.r.deinit(alloc);
+                    rd.r = nova;
+                    achou = true;
+                    break;
+                };
+                if (!achou) nova.deinit(alloc);
+                anota(x.guild, 141, x.regra.id, x.regra.nome);
             }
-            emit(g, .{ .feito = .{ .req = cmd.reqDe(), .ok = true, .status = if (p.corpo != null) 200 else 204, .id = id } });
+            emit(g, .{ .feito = .{ .req = x.req, .ok = true, .status = 200, .id = if (x.regra.id == 0) servidor.idDemo(x.req) else x.regra.id } });
         },
+        .ligar_regra => |x| {
+            for (regras_demo.items) |*rd| if (rd.r.id == x.rule) {
+                rd.r.ligada = x.on;
+            };
+            anota(x.guild, 141, x.rule, "");
+            comum(g, cmd);
+        },
+        .apagar_regra => |x| {
+            for (regras_demo.items, 0..) |rd, i| if (rd.r.id == x.rule) {
+                rd.r.deinit(alloc);
+                _ = regras_demo.orderedRemove(i);
+                break;
+            };
+            anota(x.guild, 142, x.rule, "");
+            comum(g, cmd);
+        },
+        .webhooks => |x| {
+            semeiaWebhooks(x.guild);
+            var out: std.ArrayList(servidor.Webhook) = .empty;
+            for (webhooks_demo.items) |wd| if (wd.guild == x.guild) out.append(alloc, servidor.copiaWebhook(alloc, wd.w) catch continue) catch {};
+            emit(g, .{ .webhooks = .{ .req = x.req, .guild = x.guild, .ok = true, .list = out.toOwnedSlice(alloc) catch &.{} } });
+        },
+        .criar_webhook => |x| {
+            var pb: [64]u8 = undefined;
+            guarda("POST", std.fmt.bufPrint(&pb, "/channels/{d}/webhooks", .{x.channel}) catch "", x.nome);
+            const gid = guildDe(x.channel);
+            semeiaWebhooks(gid);
+            const id = servidor.idDemo(x.req);
+            var tb: [40]u8 = undefined;
+            const w: servidor.Webhook = .{ .id = id, .canal = x.channel, .nome = alloc.dupe(u8, x.nome) catch "", .autor = me, .token = alloc.dupe(u8, std.fmt.bufPrint(&tb, "demo-{d}", .{id}) catch "demo") catch null };
+            webhooks_demo.append(alloc, .{ .guild = gid, .w = w }) catch {};
+            anota(gid, 50, id, x.nome);
+            emit(g, .{ .feito = .{ .req = x.req, .ok = true, .status = 200, .id = id } });
+        },
+        .editar_webhook => |x| {
+            var pb: [64]u8 = undefined;
+            guarda("PATCH", std.fmt.bufPrint(&pb, "/webhooks/{d}", .{x.webhook}) catch "", x.nome orelse "");
+            for (webhooks_demo.items) |*wd| if (wd.w.id == x.webhook) {
+                if (x.nome) |n| {
+                    if (wd.w.nome.len > 0) alloc.free(wd.w.nome);
+                    wd.w.nome = alloc.dupe(u8, std.mem.trim(u8, n, " ")) catch "";
+                }
+                if (x.canal != 0) wd.w.canal = x.canal;
+                if (x.avatar) |a| {
+                    if (wd.w.avatar) |old| alloc.free(old);
+                    wd.w.avatar = if (a.len == 0) null else std.fmt.allocPrint(alloc, "file://{s}", .{a}) catch null;
+                }
+                anota(wd.guild, 51, x.webhook, wd.w.nome);
+            };
+            emit(g, .{ .feito = .{ .req = x.req, .ok = true, .status = 200 } });
+        },
+        .apagar_webhook => |x| {
+            for (webhooks_demo.items, 0..) |wd, i| if (wd.w.id == x.webhook) {
+                anota(wd.guild, 52, x.webhook, wd.w.nome);
+                wd.w.deinit(alloc);
+                _ = webhooks_demo.orderedRemove(i);
+                break;
+            };
+            comum(g, cmd);
+        },
+        .integracoes => |x| {
+            semeiaIntegracoes(x.guild);
+            var out: std.ArrayList(servidor.Integracao) = .empty;
+            for (integracoes_demo.items) |idm| if (idm.guild == x.guild) out.append(alloc, servidor.copiaIntegracao(alloc, idm.i) catch continue) catch {};
+            emit(g, .{ .integracoes = .{ .req = x.req, .guild = x.guild, .ok = true, .list = out.toOwnedSlice(alloc) catch &.{} } });
+        },
+        .tirar_integracao => |x| {
+            for (integracoes_demo.items, 0..) |idm, i| if (idm.i.id == x.integration) {
+                anota(x.guild, 82, x.integration, idm.i.nome);
+                idm.i.deinit(alloc);
+                _ = integracoes_demo.orderedRemove(i);
+                break;
+            };
+            comum(g, cmd);
+        },
+        // O ícone em imagem (a conta de verdade lê o arquivo): como o Discord, aceita.
+        .editar_cargo => |x| if (x.e.icone != null and x.e.icone.? == .imagem) {
+            var pb: [96]u8 = undefined;
+            guarda("PATCH", std.fmt.bufPrint(&pb, "/guilds/{d}/roles/{d}", .{ x.guild, x.role }) catch "", x.e.icone.?.imagem);
+            anota(x.guild, 31, x.role, "");
+            emit(g, .{ .feito = .{ .req = x.req, .ok = true, .status = 200 } });
+        } else comum(g, cmd),
+        else => comum(g, cmd),
     }
+}
+
+/// Os pedidos que saem prontos de core/servidor.zig (`pedido`), anotados no registro.
+fn comum(g: anytype, cmd: servidor.Cmd) void {
+    const p = (servidor.pedido(alloc, cmd) catch null) orelse return emit(g, .{ .feito = .{ .req = cmd.reqDe(), .ok = false } });
+    defer p.deinit(alloc);
+    guarda(p.metodo, p.caminho, p.corpo orelse "");
+    var id: Id = 0;
+    switch (cmd) {
+        .criar_canal => |x| {
+            id = servidor.idDemo(x.req);
+            anota(x.guild, 10, id, x.nome);
+        },
+        .editar_canal => |x| {
+            var info = infos.get(x.channel) orelse servidor.CanalInfo{};
+            if (x.e.nsfw) |v| info.nsfw = v;
+            if (x.e.bitrate) |v| info.bitrate = v;
+            if (x.e.limite) |v| info.limite = v;
+            infos.put(alloc, x.channel, info) catch {};
+            anota(guildDe(x.channel), 11, x.channel, x.e.nome orelse "");
+        },
+        .apagar_canal => |x| anota(guildDe(x.channel), 12, x.channel, ""),
+        .permissao => |x| anota(guildDe(x.channel), 14, x.channel, ""),
+        .tirar_permissao => |x| anota(guildDe(x.channel), 15, x.channel, ""),
+        .criar_cargo => |x| {
+            id = servidor.idDemo(x.req);
+            anota(x.guild, 30, id, x.e.nome orelse "new role");
+        },
+        .editar_cargo => |x| anota(x.guild, 31, x.role, x.e.nome orelse ""),
+        .apagar_cargo => |x| anota(x.guild, 32, x.role, ""),
+        .posicoes => |x| anota(x.guild, 31, if (x.lista.len > 0) x.lista[0].id else 0, ""),
+        .revogar_convite => |x| {
+            revogados.append(alloc, x.code) catch {};
+            anota(0, 42, 0, x.code.slice());
+        },
+        .renomear_emoji => |x| anota(x.guild, 61, x.emoji, x.nome),
+        .apagar_emoji => |x| anota(x.guild, 62, x.emoji, ""),
+        .editar_figurinha => |x| anota(x.guild, 91, x.sticker, x.nome),
+        .apagar_figurinha => |x| anota(x.guild, 92, x.sticker, ""),
+        .mover_canais => |x| if (x.lista.len > 0) anota(x.guild, 11, x.lista[0].id, ""),
+        .sincronizar => |x| anota(guildDe(x.channel), 14, x.channel, ""),
+        else => {},
+    }
+    emit(g, .{ .feito = .{ .req = cmd.reqDe(), .ok = true, .status = if (p.corpo != null) 200 else 204, .id = id } });
+}
+
+// --- AutoMod, webhooks e integrações da demonstração ---------------------------------------
+
+const RegraDemo = struct { guild: Id, r: automod.Regra };
+var regras_demo: std.ArrayList(RegraDemo) = .empty;
+const WebhookDemo = struct { guild: Id, w: servidor.Webhook };
+var webhooks_demo: std.ArrayList(WebhookDemo) = .empty;
+const IntegracaoDemo = struct { guild: Id, i: servidor.Integracao };
+var integracoes_demo: std.ArrayList(IntegracaoDemo) = .empty;
+/// Os servidores que já ganharam as listas de exemplo (bit por índice do servidor).
+var semeado: u64 = 0;
+var semeado_wh: u64 = 0;
+var semeado_int: u64 = 0;
+
+fn indice(guild: Id) ?u6 {
+    if (guild < gw.guildId(0)) return null;
+    const i = (guild - gw.guildId(0)) / 1000;
+    return if (i < 64) @intCast(i) else null;
+}
+
+fn dupes(l: []const []const u8) []const []const u8 {
+    const out = alloc.alloc([]const u8, l.len) catch return &.{};
+    for (out, l) |*o, x| o.* = alloc.dupe(u8, x) catch "";
+    return out;
+}
+
+/// Duas regras de exemplo: spam (ligada) e uma de palavras de golpe que avisa num canal.
+fn semeia(guild: Id) void {
+    const i = indice(guild) orelse return;
+    if (semeado & (@as(u64, 1) << i) != 0) return;
+    semeado |= @as(u64, 1) << i;
+    const base = types.makeSnowflake(gw.nowMs() - 7 * 86_400_000, 0);
+    const bloq = alloc.alloc(automod.Acao, 1) catch return;
+    bloq[0] = .{ .tipo = .bloquear };
+    regras_demo.append(alloc, .{ .guild = guild, .r = .{ .id = base + 1, .nome = alloc.dupe(u8, "Spam") catch "", .criador = 1001, .gatilho = .spam, .acoes = bloq } }) catch {};
+    const acoes = alloc.alloc(automod.Acao, 2) catch return;
+    acoes[0] = .{ .tipo = .bloquear, .texto = alloc.dupe(u8, "golpe não") catch "" };
+    acoes[1] = .{ .tipo = .alerta, .canal = gw.channelId(i, 1) };
+    regras_demo.append(alloc, .{ .guild = guild, .r = .{ .id = base + 2, .nome = alloc.dupe(u8, "Golpes") catch "", .criador = me, .gatilho = .palavras, .ligada = false, .palavras = dupes(&.{ "nitro de graça", "pix grátis", "steam gift" }), .acoes = acoes } }) catch {};
+}
+
+/// Um webhook de entrada e um de canal seguido.
+fn semeiaWebhooks(guild: Id) void {
+    const i = indice(guild) orelse return;
+    if (semeado_wh & (@as(u64, 1) << i) != 0) return;
+    semeado_wh |= @as(u64, 1) << i;
+    const base = types.makeSnowflake(gw.nowMs() - 30 * 86_400_000, 0);
+    webhooks_demo.append(alloc, .{ .guild = guild, .w = .{ .id = base + 10, .canal = gw.channelId(i, 11), .nome = alloc.dupe(u8, "Avisos do CI") catch "", .autor = me, .token = alloc.dupe(u8, "demo-ci") catch null } }) catch {};
+    webhooks_demo.append(alloc, .{ .guild = guild, .w = .{ .id = base + 11, .tipo = 2, .canal = gw.channelId(i, 2), .nome = alloc.dupe(u8, "Zig #news") catch "", .autor = 1001, .origem_servidor = alloc.dupe(u8, "Zig") catch "", .origem_canal = alloc.dupe(u8, "news") catch "" } }) catch {};
+}
+
+/// O bot da demonstração e um canal do YouTube.
+fn semeiaIntegracoes(guild: Id) void {
+    const i = indice(guild) orelse return;
+    if (semeado_int & (@as(u64, 1) << i) != 0) return;
+    semeado_int |= @as(u64, 1) << i;
+    const base = types.makeSnowflake(gw.nowMs() - 60 * 86_400_000, 0);
+    integracoes_demo.append(alloc, .{ .guild = guild, .i = .{ .id = base + 20, .nome = alloc.dupe(u8, "zigbot") catch "", .tipo = alloc.dupe(u8, "discord") catch "", .conta = alloc.dupe(u8, "zigbot") catch "", .bot = gw.bot_user, .quem = me } }) catch {};
+    integracoes_demo.append(alloc, .{ .guild = guild, .i = .{ .id = base + 21, .nome = alloc.dupe(u8, "larper streams") catch "", .tipo = alloc.dupe(u8, "youtube") catch "", .conta = alloc.dupe(u8, "larper streams") catch "", .ligada = false, .quem = 1001 } }) catch {};
 }
 
 fn revogado(code: []const u8) bool {
