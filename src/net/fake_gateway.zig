@@ -454,7 +454,7 @@ pub const Gateway = struct {
     fn recordOp3(g: *Gateway) void {
         var out: std.ArrayList(u8) = .empty;
         defer out.deinit(alloc);
-        conta_net.writeOp3(&out, if (g.my_status == .offline) "invisible" else @tagName(g.my_status), g.conta.custom, g.presence.activityList()) catch return;
+        conta_net.writeOp3(&out, g.my_status, g.conta.away, g.conta.custom, g.presence.activityList()) catch return;
         const n = @min(out.items.len, sent.presence.len);
         @memcpy(sent.presence[0..n], out.items[0..n]);
         sent.presence_len.store(n, .release);
@@ -977,6 +977,13 @@ pub const Gateway = struct {
                 .set_activity => |sa| g.setActivity(sa.app, sa.activity),
                 .set_game => |sg| g.setGame(sg),
                 .set_music => |sm| g.setMusic(sm),
+                .set_away => |a| {
+                    // O mesmo op 3 do gateway de verdade, com "ausente", afk e since.
+                    if (g.conta.away.eql(a)) continue;
+                    g.conta.away = a;
+                    g.recordOp3();
+                    g.emit(g.presence.meEvent(alloc, me_id, @import("../core/ausente.zig").shown(g.my_status, a)));
+                },
                 .fetch_channel => |id| {
                     _ = sent.fetch_channels.fetchAdd(1, .monotonic);
                     sent.fetch_channel.store(id, .release);

@@ -12,6 +12,7 @@ const conta_json = @import("conta_json.zig");
 const image_uri = @import("../core/image_uri.zig");
 const temporarios = @import("../platform/temporarios.zig");
 const status_proto = @import("status_proto.zig");
+const ausente = @import("../core/ausente.zig");
 const j = @import("jsonx.zig");
 const i18n = @import("../ui/i18n.zig");
 const nowMs = @import("fake_gateway.zig").nowMs;
@@ -26,6 +27,8 @@ pub const NetState = struct {
     custom: conta.CustomStatus = .{},
     /// Até quando vale o status escolhido (ms desde 1970; 0 = até mudar).
     status_expires_ms: i64 = 0,
+    /// Sem mexer ou na bandeja (core/ausente.zig): vai no op 3 e no IDENTIFY.
+    away: ausente.Away = .{},
 
     pub fn setCustom(s: *NetState, cs: conta.CustomStatus) void {
         const copy = cs.dupe(alloc) catch return;
@@ -59,22 +62,46 @@ pub fn sendPresence(g: anytype) void {
 
 /// O op 3 inteiro do gateway de verdade (`g.presence`: net/rpc_proto.zig). false = não
 /// saiu inteiro (volta para a fila do teto de envio).
-pub fn writePresence(g: anytype, status_name: []const u8) bool {
+pub fn writePresence(g: anytype, status: types.Status) bool {
     var out: std.ArrayList(u8) = .empty;
     defer out.deinit(alloc);
-    writeOp3(&out, status_name, g.conta.custom, g.presence.activityList()) catch return true;
+    writeOp3(&out, status, g.conta.away, g.conta.custom, g.presence.activityList()) catch return true;
     return g.writeWs(out.items);
 }
 
-/// O op 3: o status escolhido mais o status personalizado (tipo 4), se vale
-/// agora, e as atividades do Rich Presence e do jogo aberto (`rich`, já em
-/// JSON e separadas por vírgula: net/rpc_proto.zig `Presence.activityList`), se houver.
-/// Único lugar que monta a lista de atividades da presença (a demonstração
-/// usa o mesmo).
-pub fn writeOp3(out: *std.ArrayList(u8), status_name: []const u8, custom: conta.CustomStatus, rich: ?[]const u8) !void {
-    try out.print(alloc, "{{\"op\":3,\"d\":{{\"status\":\"{s}\",\"since\":0,\"activities\":", .{status_name});
+/// O op 3: o status escolhido (ou "ausente" sem ninguém mexer: core/ausente.zig)
+/// mais o status personalizado (tipo 4), se vale agora, e as atividades do Rich
+/// Presence, do jogo aberto e do Spotify (`rich`, já em JSON e separadas por
+/// vírgula: net/rpc_proto.zig `Presence.activityList`), se houver, com `afk` e
+/// `since` (o celular recebe as notificações). Único lugar que monta a lista de
+/// atividades da presença (a demonstração usa o mesmo).
+pub fn writeOp3(out: *std.ArrayList(u8), status: types.Status, away: ausente.Away, custom: conta.CustomStatus, rich: ?[]const u8) !void {
+    try out.print(alloc, "{{\"op\":3,\"d\":{{\"status\":\"{s}\",\"since\":{d},\"activities\":", .{ status_proto.statusName(ausente.shown(status, away)), away.since() });
     try conta.writeActivitiesWith(out, alloc, custom, nowMs(), rich);
-    try out.appendSlice(alloc, ",\"afk\":false}}");
+    try out.print(alloc, ",\"afk\":{s}}}}}", .{if (away.afk) "true" else "false"});
+}
+
+/// O fim da presença do IDENTIFY: o mesmo status, `afk` e `since` do op 3.
+pub fn writeIdentifyStatus(out: *std.ArrayList(u8), status: types.Status, away: ausente.Away) !void {
+    try out.print(alloc, ",\"status\":\"{s}\",\"afk\":{s},\"since\":{d}", .{ status_proto.statusName(ausente.shown(status, away)), if (away.afk) "true" else "false", away.since() });
+}
+
+/// O status que vai agora (o escolhido, ou "ausente" sem ninguém mexer): o da
+/// nossa linha na interface também.
+pub fn shownStatus(g: anytype) types.Status {
+    return ausente.shown(g.status, g.conta.away);
+}
+
+/// Sem mexer ou na bandeja mudou (app_ausente.zig): vale já para o próximo
+/// IDENTIFY; com a conexão de pé, o op 3 sai pela fila do teto. A nossa linha
+/// muda junto quando o status que aparece muda.
+pub fn setAway(g: anytype, a: ausente.Away) void {
+    if (g.conta.away.eql(a)) return;
+    const before = shownStatus(g);
+    g.conta.away = a;
+    if (g.ws_ready) sendPresence(g);
+    const now_status = shownStatus(g);
+    if (now_status != before) g.emit(g.presence.meEvent(alloc, g.me, now_status));
 }
 
 /// `"activities":[…]` do IDENTIFY: a mesma lista do op 3.

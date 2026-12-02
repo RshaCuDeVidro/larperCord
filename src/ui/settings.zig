@@ -171,6 +171,26 @@ fn languageRows(p: *Page, s: *S.Settings) void {
     p.y += 8;
 }
 
+/// "Ausente" sozinho (app_ausente.zig): ligar e depois de quanto tempo.
+fn idleRows(p: *Page, s: *S.Settings) void {
+    p.heading(i18n.tr("Ausente", "Idle"));
+    p.toggle(i18n.tr("Ficar ausente sozinho", "Go idle automatically"), i18n.tr(
+        "Depois de um tempo sem mexer no computador, o seu status aparece como Ausente (menos em Não perturbe e Invisível) e as notificações vão para o celular, como no Discord do computador; volta no primeiro toque. Com a janela escondida na bandeja, elas sempre vão para o celular.",
+        "After a while without using your computer, your status shows as Idle (except in Do Not Disturb and Invisible) and notifications go to your phone, like the Discord desktop app; it comes back as soon as you use it. While the window is hidden in the tray, they always go to your phone.",
+    ), &s.auto_idle);
+    if (!s.auto_idle) return;
+    const mins = [_]u8{ 5, 10, 15, 30 };
+    idle_choice = 1;
+    for (mins, 0..) |m, k| {
+        if (s.idle_minutes >= m) idle_choice = @intCast(k);
+    }
+    p.segmented(&.{ i18n.tr("5 min", "5 min"), i18n.tr("10 min", "10 min"), i18n.tr("15 min", "15 min"), i18n.tr("30 min", "30 min") }, &idle_choice);
+    s.idle_minutes = mins[idle_choice];
+}
+
+/// A opção de `idleRows` (fora da pilha: a animação do seletor vai pelo endereço).
+var idle_choice: u8 = 1;
+
 /// Estado de desenho de uma página (posição corrente, largura útil).
 const Page = struct {
     ctx: *d.Ctx,
@@ -1119,6 +1139,7 @@ fn page(p: *Page, previews: []const Preview) void {
             p.toggle(i18n.tr("Som de mensagem nova", "New message sound"), i18n.tr("Um aviso curto com mensagem direta e menção, também com a janela fora de foco ou na bandeja. Não toca na conversa que você está olhando nem em Não perturbe.", "A short cue for direct messages and mentions, also while the window is unfocused or in the tray. Silent for the conversation you're looking at and in Do Not Disturb."), &s.message_sound);
             // O som em si: o mesmo da página Voz (embutido, arquivo seu, volume e Ouvir).
             @import("settings_voz.zig").soundRow(p, s, .message);
+            idleRows(p, s);
             p.note(i18n.tr("Canais silenciados (botão direito → Silenciar) não notificam.", "Muted channels (right-click → Mute) never notify."));
         },
         .privacidade => {

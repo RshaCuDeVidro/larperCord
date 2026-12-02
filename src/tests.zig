@@ -45,6 +45,7 @@ test {
     _ = @import("core/filtros.zig");
     _ = @import("core/jogos.zig");
     _ = @import("core/detectaveis.zig");
+    _ = @import("core/ausente.zig");
     _ = @import("platform/processos.zig");
     _ = @import("core/volumes.zig");
     _ = @import("core/leitura.zig");

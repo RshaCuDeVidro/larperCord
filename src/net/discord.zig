@@ -772,7 +772,7 @@ pub const Gateway = struct {
     fn writeItem(g: *Gateway, it: gw_budget.Item) bool {
         switch (it) {
             // Com o status personalizado, se vale agora (net/conta_net.zig).
-            .presence => return conta_net.writePresence(g, statusName(g.status)),
+            .presence => return conta_net.writePresence(g, g.status),
             .lazy => |l| {
                 var tb: [32]u8 = undefined;
                 const lists = if (l.thread != 0) std.fmt.bufPrint(&tb, "\"{d}\"", .{l.thread}) catch "" else "";
@@ -897,7 +897,8 @@ pub const Gateway = struct {
         // A mesma lista do op 3: status personalizado e Rich Presence (net/conta_net.zig).
         out.appendSlice(alloc, ",\"presence\":{") catch return;
         conta_net.writeActivities(g, &out) catch return;
-        out.print(alloc, ",\"status\":\"{s}\",\"afk\":false,\"since\":0}},\"compress\":false,\"client_state\":", .{statusName(g.status)}) catch return;
+        conta_net.writeIdentifyStatus(&out, g.status, g.conta.away) catch return;
+        out.appendSlice(alloc, "},\"compress\":false,\"client_state\":") catch return;
         out.appendSlice(alloc, client_state_json) catch return;
         out.appendSlice(alloc, "}}") catch return;
         g.send(out.items);
@@ -4046,6 +4047,8 @@ pub const Gateway = struct {
     fn execute(g: *Gateway, cmd: ev.Command) void {
         // Grava no fim da volta do laço, junto com as outras estrelas que chegaram.
         if (cmd == .gif_favorite) return g.queueFavorite(cmd.gif_favorite);
+        // Ausente sozinho (app_ausente.zig): vale até desconectado, para o IDENTIFY.
+        if (cmd == .set_away) return conta_net.setAway(g, cmd.set_away);
         if (!g.ws_ready and usesGateway(cmd)) {
             // Rich Presence e jogo aberto: só o mais novo de cada espera a conexão voltar.
             if (cmd == .set_activity or cmd == .set_game or cmd == .set_music) g.dropHeld(cmd);
@@ -4535,6 +4538,8 @@ pub const Gateway = struct {
                 // Vazio também: não pergunta de novo.
                 g.emit(.{ .app_icon = .{ .app = app, .icon = icon } });
             },
+            // Já tratado no começo (vale até desconectado).
+            .set_away => {},
             .set_status => |ss| {
                 if (ss.status == g.status and ss.expires_ms == g.conta.status_expires_ms) return;
                 // O status guardado na conta vence o op 3: grava lá primeiro, como
@@ -4553,19 +4558,19 @@ pub const Gateway = struct {
                 // personalizado e esta atividade (net/conta_net.zig).
                 conta_net.sendPresence(g);
                 // O Discord não manda a nossa presença de volta: a nossa linha muda aqui.
-                g.emit(g.presence.meEvent(alloc, g.me, g.status));
+                g.emit(g.presence.meEvent(alloc, g.me, conta_net.shownStatus(g)));
             },
             .set_game => |sg| {
                 // O jogo aberto vai ao lado da atividade do Rich Presence, no mesmo op 3.
                 g.presence.setGame(alloc, sg);
                 conta_net.sendPresence(g);
-                g.emit(g.presence.meEvent(alloc, g.me, g.status));
+                g.emit(g.presence.meEvent(alloc, g.me, conta_net.shownStatus(g)));
             },
             .set_music => |sm| {
                 // A música do Spotify também, no lugar dela.
                 g.presence.setMusic(alloc, sm);
                 conta_net.sendPresence(g);
-                g.emit(g.presence.meEvent(alloc, g.me, g.status));
+                g.emit(g.presence.meEvent(alloc, g.me, conta_net.shownStatus(g)));
             },
             .conta => |cc| conta_net.execute(g, cc),
             .moderate => |m| g.moderate(m),

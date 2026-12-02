@@ -72,6 +72,7 @@ const accounts_store = @import("net/accounts_store.zig");
 const app_accounts = @import("app_accounts.zig");
 const app_chamada = @import("app_chamada.zig");
 const app_presenca = @import("app_presenca.zig");
+const app_ausente = @import("app_ausente.zig");
 const app_flutuante = @import("app_flutuante.zig");
 const app_ctl = @import("app_ctl.zig");
 const app_notificacao = @import("app_notificacao.zig");
@@ -3553,6 +3554,8 @@ pub const App = struct {
                                 _ = state_cache.save(&app.store);
                             }
                             sys.toastExpire(now(), false);
+                            // Ausente sozinho: sem ninguém mexer, só este relógio acorda o app.
+                            app_ausente.tick(app);
                             // Por garantia: um aviso dos plugins pode ter se perdido com a fila cheia.
                             // Se havia algo esperando, o quadro mostra.
                             const plug_at = app.plugins.batch_at;
@@ -3644,6 +3647,7 @@ pub const App = struct {
                 } else if (app_flutuante.owns(app, &e)) {
                     // Da janela flutuante: vai para o contexto dela (nunca fecha o app nem
                     // vai para a bandeja, e não pede quadro da principal).
+                    app_ausente.sdlEvent(e.type, now());
                     app_flutuante.onEvent(app, &e);
                 } else if (app.win.window == null) {
                     // Na bandeja, sem janela nem os backends do ImGui: só o que não é dela
@@ -3659,6 +3663,8 @@ pub const App = struct {
                         input = true;
                         if (app.opts.stats) profEvent(e.type);
                     }
+                    // Alguém mexeu: o "ausente" sozinho volta (app_ausente.zig).
+                    app_ausente.sdlEvent(e.type, now());
                     // A janela mudou ou o contexto foi refeito: o que está na tela
                     // não vale mais, mesmo que o próximo quadro saia igual.
                     if ((e.type >= c.SDL_EVENT_WINDOW_FIRST and e.type <= c.SDL_EVENT_WINDOW_LAST) or
@@ -3719,6 +3725,8 @@ pub const App = struct {
                 got = c.SDL_PollEvent(&e);
             }
             if (input) pending = 3;
+            // A presença com "ausente", afk e since, se mudou (só compara).
+            app_ausente.update(app);
             // Saindo da tela cheia do vídeo: a janela que era maximizada volta maximizada.
             @import("ui/video.zig").janelaTick(app.win.window, now());
             // Na bandeja e sem a janela flutuante: a parte da GPU sai (ver `releaseGpu`). Com
