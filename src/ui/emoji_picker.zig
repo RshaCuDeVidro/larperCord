@@ -16,6 +16,7 @@ const popup = @import("popup.zig");
 const emoji_data = @import("emoji_data.zig");
 const emoji_img = @import("emoji_img.zig");
 const autocomplete = @import("autocomplete.zig");
+const emoji_fav = @import("emoji_fav.zig");
 const types = @import("../core/types.zig");
 const state = @import("state.zig");
 const Id = types.Id;
@@ -31,7 +32,7 @@ const Cell = union(enum) {
     custom: types.Emoji,
 };
 
-const SectionKind = enum { recent, category, guild, results };
+const SectionKind = enum { favorites, recent, category, guild, results };
 const Section = struct {
     kind: SectionKind,
     /// Categoria ou servidor.
@@ -62,6 +63,37 @@ var filtered = false;
 
 var recent: [max_recent]Cell = undefined;
 var n_recent: usize = 0;
+
+/// Os favoritos da conta (ui/emoji_fav.zig) que dá para mostrar: o personalizado de um
+/// servidor em que não estamos (ou de outra conta) fica de fora, como nos recentes.
+const max_favs = 90;
+var favs: [max_favs]Cell = undefined;
+var n_favs: usize = 0;
+var favs_gen: u32 = std.math.maxInt(u32);
+
+fn loadFavorites(store: anytype) void {
+    n_favs = 0;
+    for (emoji_fav.list()) |key| {
+        if (n_favs == favs.len) break;
+        if (key.len > 0 and std.ascii.isDigit(key[0])) {
+            const id = std.fmt.parseInt(Id, key, 10) catch continue;
+            const e = store.emoji_by_id.get(id) orelse continue;
+            favs[n_favs] = .{ .custom = e };
+            n_favs += 1;
+        } else if (emoji_data.byCode(key) orelse indexOfGlyph(key)) |u| {
+            favs[n_favs] = .{ .uni = u };
+            n_favs += 1;
+        }
+    }
+}
+
+/// O nome do emoji na lista de favoritos da conta (ui/emoji_fav.zig).
+fn favKey(buf: []u8, cl: Cell) []const u8 {
+    return switch (cl) {
+        .uni => |u| emoji_fav.keyOf(buf, 0, emoji_data.get(u).code),
+        .custom => |*e| emoji_fav.keyOf(buf, e.id, ""),
+    };
+}
 
 fn filterByFont(font: *c.ImFont) void {
     if (filtered) return;
@@ -258,6 +290,7 @@ fn sectionH(sec: Section) f32 {
 
 fn cellAt(ctx: *const d.Ctx, sec: Section, i: usize) ?Cell {
     switch (sec.kind) {
+        .favorites => return favs[i],
         .recent => return recent[i],
         .category => return .{ .uni = shown[cat_start[@intCast(sec.id)] + i] },
         .guild => {
@@ -273,6 +306,7 @@ fn cellAt(ctx: *const d.Ctx, sec: Section, i: usize) ?Cell {
 
 fn sectionTitle(ctx: *const d.Ctx, sec: Section) []const u8 {
     return switch (sec.kind) {
+        .favorites => i18n.tr("FAVORITOS", "FAVORITES"),
         .recent => i18n.tr("RECENTES", "RECENT"),
         .category => blk: {
             const cat = emoji_data.categories[@intCast(sec.id)];
@@ -343,6 +377,13 @@ pub fn draw(ctx: *d.Ctx, target: Id, x: f32, y: f32, burst: bool) void {
         tab = 0;
         pending_scroll = 0;
         loadRecent(ctx.st, ctx.store);
+        favs_gen = std.math.maxInt(u32);
+    }
+    // Os favoritos vêm da conta: pedidos quando o seletor abre (e de novo se falhou).
+    emoji_fav.want(ctx, popup.appearing);
+    if (favs_gen != emoji_fav.generation) {
+        favs_gen = emoji_fav.generation;
+        loadFavorites(ctx.store);
     }
     const guild = contextGuild(ctx, target);
     const wd = @as(f32, @floatFromInt(cols)) * cell + pad * 2 + 12;
@@ -417,9 +458,13 @@ pub fn draw(ctx: *d.Ctx, target: Id, x: f32, y: f32, burst: bool) void {
         secs[0] = .{ .kind = .results, .count = n_custom + n_uni };
         n_secs = 1;
     } else if (tab == 0) {
+        if (n_favs > 0) {
+            secs[n_secs] = .{ .kind = .favorites, .count = n_favs };
+            n_secs += 1;
+        }
         if (n_recent > 0) {
-            secs[0] = .{ .kind = .recent, .count = n_recent };
-            n_secs = 1;
+            secs[n_secs] = .{ .kind = .recent, .count = n_recent };
+            n_secs += 1;
         }
         for (emoji_data.categories, 0..) |_, k| {
             const n = cat_start[k + 1] - cat_start[k];
@@ -451,7 +496,9 @@ pub fn draw(ctx: *d.Ctx, target: Id, x: f32, y: f32, burst: bool) void {
             const hb = d.hit(ctx, 8200 + i, cr);
             qa.mark(cr, "emoji-cat:{d}", .{i});
             if (hb.hovered) d.rect(dl, cr, ctx.col(.hover), 5);
-            if (sec.kind == .recent) {
+            if (sec.kind == .favorites) {
+                icons.star(dl, cr.x + cr.w / 2, cr.y + 14, 7.5, ctx.col(.muted).u(), true);
+            } else if (sec.kind == .recent) {
                 // Um reloginho.
                 const cx = cr.x + cr.w / 2;
                 const cy = cr.y + 14;
@@ -589,6 +636,7 @@ fn drawCell(ctx: *d.Ctx, dl: *c.ImDrawList, cl: Cell, er: d.Rect, sec: Section, 
     };
     @import("mascote_pet.zig").dragTreat(ctx, &treat);
     switch (sec.kind) {
+        .favorites => qa.mark(er, "emoji-fav:{d}", .{i}),
         .recent => qa.mark(er, "emoji-recent:{d}", .{i}),
         else => switch (cl) {
             .uni => |u| qa.mark(er, "emoji:{d}", .{u}),
@@ -630,7 +678,27 @@ fn drawCell(ctx: *d.Ctx, dl: *c.ImDrawList, cl: Cell, er: d.Rect, sec: Section, 
             if (locked) icons.lock(dl, er.right() - 9, er.bottom() - 10, ctx.col(.text).u());
         },
     }
+    // A estrela, no canto de cima com o mouse em cima (acesa nos favoritos): o clique
+    // nela liga e desliga; o botão direito em qualquer parte do emoji também.
+    var kb: [24]u8 = undefined;
+    const key = favKey(&kb, cl);
+    if (hb.hovered and key.len > 0) {
+        const on = emoji_fav.has(key);
+        const sr = starRect(er);
+        const over = sr.contains(ctx.mouse.x, ctx.mouse.y);
+        qa.mark(sr, "emoji-star", .{});
+        d.circle(dl, sr.x + sr.w / 2, sr.y + sr.h / 2, sr.w / 2, ctx.col(.overlay).alpha(if (over) 1 else 0.85));
+        icons.star(dl, sr.x + sr.w / 2, sr.y + sr.h / 2 + 0.5, 5, (if (on or over) ctx.col(.accent) else ctx.col(.muted)).u(), on);
+        d.tip(ctx, sr, if (on) i18n.tr("Tirar dos favoritos  (botão direito no emoji)", "Remove from Favorites  (right-click the emoji)") else i18n.tr("Favoritar  (botão direito no emoji)", "Favorite  (right-click the emoji)"), over);
+        if (hb.clicked and over) return emoji_fav.toggle(ctx, key);
+    }
+    if (hb.right and key.len > 0) return emoji_fav.toggle(ctx, key);
     if (hb.clicked) pick(ctx, cl, target, guild);
+}
+
+/// O canto de cima, à direita, da célula: a estrela dos favoritos.
+fn starRect(er: d.Rect) d.Rect {
+    return .{ .x = er.right() - 15, .y = er.y + 1, .w = 14, .h = 14 };
 }
 
 fn footer(ctx: *d.Ctx, dl: *c.ImDrawList, cl: Cell, fr: d.Rect, guild: Id) void {

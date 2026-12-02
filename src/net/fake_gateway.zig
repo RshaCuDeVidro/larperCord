@@ -1232,6 +1232,21 @@ pub const Gateway = struct {
                     try @import("fake_pastas.zig").execute(g, f, demo);
                 },
                 .entrada => |e| try g.demoEntrada(e),
+                .emoji_fav => |e| {
+                    const ef = @import("../core/emoji_favoritos.zig");
+                    defer ef.freeCmd(alloc, e);
+                    // Como o de verdade: as mesmas configurações dos GIFs, só a lista muda.
+                    try g.seedFrecency();
+                    switch (e) {
+                        .fetch => {},
+                        .set => |x| if (ef.edit(alloc, g.frecency.items, if (x.add) .{ .add = x.key } else .{ .remove = x.key }) catch null) |out| {
+                            defer alloc.free(out);
+                            g.frecency.clearRetainingCapacity();
+                            try g.frecency.appendSlice(alloc, out);
+                        },
+                    }
+                    g.emit(.{ .emoji_favs = ef.listaOf(alloc, ef.reqOf(e), g.frecency.items) });
+                },
                 .fetch_invite => |code| {
                     _ = sent.invite_fetches.fetchAdd(1, .monotonic);
                     g.emit(.{ .invite = .{ .code = code, .invite = try demoInvite(code.slice()) } });

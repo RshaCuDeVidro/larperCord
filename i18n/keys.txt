@@ -698,6 +698,7 @@ couldn't ring
 couldn't save
 couldn't save the audio to send
 couldn't save the edited image
+couldn't save the favorite emoji
 couldn't save the favorite GIF
 couldn't save the file
 couldn't save the folders
@@ -1017,7 +1018,9 @@ EMAIL
 Embed Links
 EMOJI
 Emoji
+emoji added to favorites
 Emoji and text
+emoji removed from favorites
 emoji_name
 empty = your username
 Empty response.
@@ -1079,7 +1082,9 @@ failed
 Failed. Try again
 Fair connection to the voice server
 False
+Favorite  (right-click the emoji)
 Favorite GIFs kept to open instantly: {d}, {s} on disk.
+FAVORITES
 Favorites
 Features
 Feedback
@@ -2241,6 +2246,7 @@ Remove Banner
 Remove Color
 Remove Folder
 Remove from Favorites
+Remove from Favorites  (right-click the emoji)
 Remove from Folder
 Remove from Saved
 Remove from the soundboard

@@ -79,6 +79,7 @@ const Value = std.json.Value;
 const alloc = std.heap.c_allocator;
 const links = @import("../core/links.zig");
 const entrada = @import("../core/entrada.zig");
+const emoji_fav = @import("../core/emoji_favoritos.zig");
 /// A API e o gateway (fixos; no executável do QA, o Discord de mentira local).
 const enderecos = @import("enderecos.zig");
 /// Query do gateway: JSON + compressão zlib-stream (a mesma do cliente oficial).
@@ -562,6 +563,7 @@ pub const Gateway = struct {
             .fetch_bans => |fb| g.emit(.{ .bans = .{ .req = fb.req, .guild = fb.guild, .ok = false } }),
             .fetch_threads => |ft| g.emit(.{ .threads_page = .{ .channel = ft.channel, .archived = ft.archived, .private = ft.private, .failed = true } }),
             .entrada => |e| g.emit(.{ .entrada = entrada.dropped(e) }),
+            .emoji_fav => |e| g.emit(.{ .emoji_favs = .{ .req = emoji_fav.reqOf(e), .ok = false } }),
             .servidor => |sc| g.emit(.{ .servidor = servidor_net.dropped(sc) }),
             .search_members => |q| if (q.len > 0) g.emit(.{ .member_search = .{ .q = q, .result = .dropped } }),
             .interaction => |ic| switch (ic) {
@@ -3947,6 +3949,7 @@ pub const Gateway = struct {
                 alloc.free(m.tags);
             },
             .entrada => |e| entrada.freeCmd(alloc, e),
+            .emoji_fav => |e| emoji_fav.freeCmd(alloc, e),
             else => {},
         }
     }
@@ -4116,6 +4119,57 @@ pub const Gateway = struct {
             // A resposta traz o arquivo como ficou; sem ele, vale o que foi mandado.
             const saved = if (v) |x| if (j.str(j.get(x, "settings"))) |st| decodeSettings(a, st) else null else null;
             return g.emitFavorites(req, saved orelse out);
+        }
+    }
+
+    /// Emojis favoritos: como as estrelas dos GIFs, sempre uma cópia nova das configurações
+    /// (outro aparelho pode ter mudado algo), só a lista no PATCH, com a versão lida, e uma
+    /// segunda volta se outro aparelho gravou no meio. A resposta é a lista como ficou (ou
+    /// como está na conta, se não deu para gravar).
+    fn emojiFavorites(g: *Gateway, cmd: emoji_fav.Cmd) void {
+        var arena = std.heap.ArenaAllocator.init(alloc);
+        defer arena.deinit();
+        const a = arena.allocator();
+        const req = emoji_fav.reqOf(cmd);
+        const failed: ev.Event = .{ .emoji_favs = .{ .req = req, .ok = false } };
+        const set = switch (cmd) {
+            .fetch => {
+                const raw = g.frecency(a) orelse return g.emit(failed);
+                return g.emit(.{ .emoji_favs = emoji_fav.listaOf(alloc, req, raw) });
+            },
+            .set => |x| x,
+        };
+        const what = i18n.tr("não deu para salvar o emoji favorito", "couldn't save the favorite emoji");
+        var tries: u8 = 0;
+        while (true) : (tries += 1) {
+            const raw = g.frecency(a) orelse {
+                g.notice("{s}", "{s}", .{what});
+                return g.emit(failed);
+            };
+            const out = emoji_fav.edit(a, raw, if (set.add) .{ .add = set.key } else .{ .remove = set.key }) catch {
+                g.notice("{s}: as configurações da conta vieram num formato que o app não entende", "{s}: the account settings came in a format the app doesn't understand", .{what});
+                return g.emit(.{ .emoji_favs = emoji_fav.listaOf(alloc, req, raw) });
+            } orelse return g.emit(.{ .emoji_favs = emoji_fav.listaOf(alloc, req, raw) });
+            const version = status_proto.dataVersion(raw) catch null;
+            const body = emoji_fav.patchBody(a, out, version) catch return g.emit(.{ .emoji_favs = emoji_fav.listaOf(alloc, req, raw) });
+            var resp = g.request("PATCH", "/users/@me/settings-proto/2", body) orelse {
+                g.notice("{s}", "{s}", .{what});
+                return g.emit(.{ .emoji_favs = emoji_fav.listaOf(alloc, req, raw) });
+            };
+            defer resp.body.deinit(alloc);
+            if (resp.status >= 300) {
+                g.noticeHttp(what, &resp);
+                return g.emit(.{ .emoji_favs = emoji_fav.listaOf(alloc, req, raw) });
+            }
+            const v = std.json.parseFromSliceLeaky(Value, a, resp.body.items, .{}) catch null;
+            const stale = if (v) |x| if (j.get(x, "out_of_date")) |o| o == .bool and o.bool else false else false;
+            if (stale) {
+                if (tries == 0) continue;
+                g.notice("as configurações mudaram em outro aparelho: tente de novo", "the settings changed on another device: try again", .{});
+                return g.emit(.{ .emoji_favs = emoji_fav.listaOf(alloc, req, g.frecency(a) orelse raw) });
+            }
+            const saved = if (v) |x| if (j.str(j.get(x, "settings"))) |st| decodeSettings(a, st) else null else null;
+            return g.emit(.{ .emoji_favs = emoji_fav.listaOf(alloc, req, saved orelse out) });
         }
     }
 
@@ -4633,6 +4687,8 @@ pub const Gateway = struct {
             .join_invite => |code| g.joinInvite(code, null),
             .captcha_retry => |r| g.captchaRetry(r),
             .entrada => |e| g.entradaCmd(e),
+            // (O nome sai no `freeCommand` do fim.)
+            .emoji_fav => |e| g.emojiFavorites(e),
             .create_invite => |ci| {
                 const failed: ev.Event = .{ .invite_created = .{ .req = ci.req, .status = .failed } };
                 var body_buf: [128]u8 = undefined;

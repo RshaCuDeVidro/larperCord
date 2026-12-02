@@ -1344,6 +1344,9 @@ pub const Store = struct {
             .servidor => |x| @import("servidor.zig").freeEvent(ev_alloc, x),
             // Quem cuida é o autocompletar (ui/autocomplete.zig): os membros já vieram antes.
             .member_search => {},
+            // Quem cuida é o seletor de emoji (ui/emoji_fav.zig, pelo App.drainEvents); aqui
+            // só chega o que sobrou.
+            .emoji_favs => |l| @import("emoji_favoritos.zig").freeLista(ev_alloc, l),
             // O castigo aparece na hora (a lista de membros confirma depois).
             .moderated => |m| if (m.ok and (m.acao == .timeout or m.acao == .untimeout))
                 s.setTimeout(m.guild, m.user, if (m.acao == .timeout) m.ate_s else 0),

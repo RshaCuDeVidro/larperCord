@@ -2368,6 +2368,7 @@ pub const App = struct {
             .servidor => |sc| @import("app_servidor.zig").handle(app, sc),
             .join_invite => |code| app.cmd(.{ .join_invite = code }),
             .entrada => |e| if (app.net == .none) @import("core/entrada.zig").freeCmd(std.heap.c_allocator, e) else app.cmd(.{ .entrada = e }),
+            .emoji_fav => |e| if (app.net == .none) @import("core/emoji_favoritos.zig").freeCmd(std.heap.c_allocator, e) else app.cmd(.{ .emoji_fav = e }),
             .create_invite => |ci| app.cmd(.{ .create_invite = ci }),
             .open_pins => |id| {
                 st.popup = .{ .pins = .{ .channel = id } };
@@ -3006,6 +3007,11 @@ pub const App = struct {
             // Configurações do servidor: listas e respostas são da tela (ui/servidor.zig).
             if (e == .servidor) {
                 @import("app_servidor.zig").onEvent(app, e.servidor);
+                continue;
+            }
+            // Os emojis favoritos são do seletor (ui/emoji_fav.zig), que libera a lista.
+            if (e == .emoji_favs) {
+                @import("ui/emoji_fav.zig").deliver(e.emoji_favs);
                 continue;
             }
             if (e == .status and e.status == .ready) reconnected = true;

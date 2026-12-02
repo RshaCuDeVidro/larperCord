@@ -155,6 +155,8 @@ pub const Event = union(enum) {
     invite: struct { code: InviteCode, invite: types.Invite },
     /// Regras e boas-vindas de um servidor (core/entrada.zig).
     entrada: entrada.Event,
+    /// Os emojis favoritos da conta (core/emoji_favoritos.zig), para ui/emoji_fav.zig.
+    emoji_favs: @import("emoji_favoritos.zig").Lista,
     /// Reações removidas de uma vez (emoji = null limpa todas).
     reaction_clear: struct { channel: Id, id: Id, emoji: ?types.Reaction },
     /// Estado da conexão, para a barra de status.
@@ -523,6 +525,8 @@ pub const Command = union(enum) {
     create_invite: CreateInvite,
     /// Regras e boas-vindas de um servidor, sempre de um clique (core/entrada.zig).
     entrada: entrada.Cmd,
+    /// Emojis favoritos: ler ou ligar/desligar uma estrela (core/emoji_favoritos.zig).
+    emoji_fav: @import("emoji_favoritos.zig").Cmd,
     /// Uma página de threads de um canal. Ativas: por `offset`; arquivadas:
     /// as de antes de `before` (s; 0 = as mais recentes).
     /// `private`: as privadas arquivadas; com `manage` (gerenciar threads),
@@ -699,6 +703,8 @@ pub const Action = union(enum) {
     create_invite: CreateInvite,
     /// Buscar ou enviar as regras e as boas-vindas (o corpo vai alocado com o c_allocator).
     entrada: entrada.Cmd,
+    /// Emojis favoritos (ui/emoji_fav.zig; o nome vai alocado com o c_allocator).
+    emoji_fav: @import("emoji_favoritos.zig").Cmd,
     /// Link de convite na tela: busca o cartão (uma vez por código).
     want_invite: InviteCode,
     /// Liga/desliga uma opção do tema atual (índice em `Theme.options`).
