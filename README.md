@@ -412,6 +412,7 @@ swapping the fake gateway for the real one doesn't touch the UI.
 - [x] Rich Presence: show the game you're playing, off by default
 - [x] "Playing …" for games without Rich Presence, found by their running program, off by default
 - [x] Moderation: kick, ban, timeout, and server mute and deafen
+- [x] Server and role settings
 - [x] Bot buttons, menus, forms and slash commands
 - [x] Arabic and Hebrew, and fonts for any script
 - [ ] A software backend (`wl_shm`, no GPU) to get to about 15–20 MB
@@ -420,7 +421,6 @@ swapping the fake gateway for the real one doesn't touch the UI.
 **Next**
 
 - [ ] A texture atlas for avatars and emoji
-- [ ] Server and role settings
 - [ ] A better theme editor
 - [ ] More versatile and more powerful plugins
 - [ ] Windows as a single `.exe` (an experimental build option, `-Dsingle-exe=true`, already makes one)

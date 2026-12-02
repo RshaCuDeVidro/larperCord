@@ -136,7 +136,11 @@ The app computes permission overwrites per channel the way Discord does (`@every
 
 ## Servers and groups
 
-With the Manage Server permission, right-click the server to edit its name, description, icon and banner. Any member can rename a group DM and change its icon. Deleting a thread asks for confirmation and needs Manage Threads. A server's banner appears at the top of the channel list and on invite cards.
+With the Manage Server permission, right-click the server to edit its name, description, icon and banner.
+
+**Server Settings…** in the server menu opens a screen like Settings, with only the tabs your role allows: Overview, Roles, Emoji, Stickers, Invites, Audit Log and Bans. Roles shows the list in Discord's order with the permissions grouped the same way; roles at or above your highest one have a padlock, and a permission you don't have can't be given or taken away. Changes wait in the "unsaved changes" bar until you save. Invites lists the active links with their uses and expiry, and revokes them; the Audit Log reads like "ana banned brunão — reason", filtered by user or action. Emoji and Stickers upload, rename and delete (a second click confirms).
+
+**Create Channel…** and **Create Category…** are in the server menu, and **Create Channel…** in a category's right-click menu. Right-click a channel → **Edit Channel…** for its name, topic, slowmode, age restriction, bitrate and user limit, and the Permissions tab for allow, inherit or deny per role or member. **Delete Channel…** asks first. The "+" at the end of the server bar creates a server of your own or joins one with an invite. Any member can rename a group DM and change its icon. Deleting a thread asks for confirmation and needs Manage Threads. A server's banner appears at the top of the channel list and on invite cards.
 
 **Moderation**: kick, ban, time out, and server mute or deafen from a person's menu, or the ⋯ on their profile card, only when your role allows it. Kick, ban and timeout ask first and take a reason for the audit log, and timed-out members show a small clock. **Bans** in the server menu lists and unbans people.
 
