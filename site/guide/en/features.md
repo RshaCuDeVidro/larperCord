@@ -12,6 +12,7 @@ Everything here works in demo mode, except where it needs the real network. For 
 - **Text selection** across several messages with the mouse, then `Ctrl+C`.
 - **Multi-line composer**: wraps long text and grows up to 10 lines. `Enter` sends and `Shift+Enter` adds a line. Arabic and Hebrew you type show in the right order and line up to the right, like in sent messages, and the cursor, clicking, selecting, `Backspace`, `←` and `→` follow the text on screen.
 - **Long messages**: past your account's limit (2000 characters, 4000 with Nitro), **Send as N messages** above the box sends the text in several parts, cut between paragraphs, then lines, sentences and words. A code block is only split when there's no other way, and then it's closed and reopened with its language; bold, underline, strikethrough and spoilers are closed and reopened too. The parts go in order, each after the previous one is confirmed, waiting out slowmode. From 80% of the limit a counter (`1850/2000`) shows above the box, red when it's over.
+- **Formatting bar**: select text in the box and a bar appears above it with bold, italic, underline, strikethrough, spoiler, inline code, code block, quote and link. The same button takes the formatting off.
 - **Drafts** per channel: unsent text comes back when you return to the channel, even after closing the app.
 - **History** loads as you scroll up, without jumping the screen, on a virtualized list.
 - **System messages**: joins, calls, pins, boosts.

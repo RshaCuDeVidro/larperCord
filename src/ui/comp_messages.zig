@@ -35,6 +35,7 @@ const threads = @import("comp_threads.zig");
 const forum = @import("forum.zig");
 const send_limits = @import("composer_limits.zig");
 const dividir = @import("../core/dividir.zig");
+const formatar = @import("../core/formatar.zig");
 const store_mod = @import("../core/store.zig");
 const types = @import("../core/types.zig");
 const reply_preview = @import("../core/reply_preview.zig");
@@ -1809,6 +1810,17 @@ fn inputCallback(data: [*c]c.ImGuiInputTextCallbackData) callconv(.c) c_int {
             data.*.SelectionEnd = at;
         }
     }
+    // A barra de formatação pediu a seleção em volta do trecho formatado (o clique nela
+    // soltou a caixa; ela volta com o foco).
+    if (pending_sel) |ps| {
+        pending_sel = null;
+        if (!c.ImGui_IsMouseClicked(0)) {
+            const n: usize = @intCast(data.*.BufTextLen);
+            data.*.SelectionStart = @intCast(@min(ps[0], n));
+            data.*.SelectionEnd = @intCast(@min(ps[1], n));
+            data.*.CursorPos = data.*.SelectionEnd;
+        }
+    }
     autocomplete.cursor = @intCast(@max(data.*.CursorPos, 0));
     // A seleção vem do stb_textedit: start é a âncora (onde apertou) e end o cursor (a ponta que
     // se move). Dragando para a esquerda, start fica maior que end: guarda normalizado.
@@ -1817,20 +1829,73 @@ fn inputCallback(data: [*c]c.ImGuiInputTextCallbackData) callconv(.c) c_int {
     return 0;
 }
 
-/// Coloca `marker` nas duas pontas do trecho [sel_a, sel_b) da caixa (Markdown:
-/// ** para negrito, * para itálico). Recarrega a caixa por `input_sync`.
-fn mdWrap(st: *@import("state.zig").State, sel_a: usize, sel_b: usize, marker: []const u8) void {
+/// A seleção que a barra de formatação deixa depois de mexer (aplicada no callback,
+/// quando a caixa volta a ter o foco).
+var pending_sel: ?[2]usize = null;
+/// O texto novo da caixa, montado fora da pilha (a caixa tem 16 KB).
+var fmt_buf: [@typeInfo(@FieldType(@import("state.zig").State, "input")).array.len]u8 = undefined;
+
+/// Um botão da barra de formatação no trecho [sel_a, sel_b) da caixa (core/formatar.zig):
+/// põe ou tira o Markdown e deixa o trecho selecionado. Recarrega a caixa por `input_sync`.
+fn applyFormat(ctx: *d.Ctx, sel_a: usize, sel_b: usize, op: formatar.Op) void {
+    const st = ctx.st;
     const len = std.mem.indexOfScalar(u8, &st.input, 0) orelse st.input.len;
-    if (sel_a > sel_b or sel_b > len or len + marker.len * 2 >= st.input.len) return;
-    var out: @TypeOf(st.input) = undefined;
-    @memcpy(out[0..sel_a], st.input[0..sel_a]);
-    @memcpy(out[sel_a..][0..marker.len], marker);
-    @memcpy(out[sel_a + marker.len ..][0 .. sel_b - sel_a], st.input[sel_a..sel_b]);
-    @memcpy(out[sel_b + marker.len ..][0..marker.len], marker);
-    @memcpy(out[sel_b + marker.len * 2 .. len + marker.len * 2], st.input[sel_b..len]);
-    out[len + marker.len * 2] = 0;
-    st.input = out;
+    const r = formatar.apply(fmt_buf[0 .. st.input.len - 1], st.input[0..len], sel_a, sel_b, op) orelse
+        return st.showToast(ctx.now_ms, true, "não cabe na caixa", "it doesn't fit in the box", .{});
+    @memcpy(st.input[0..r.len], fmt_buf[0..r.len]);
+    @memset(st.input[r.len..], 0);
     st.input_sync = true;
+    st.focus_input = true;
+    pending_sel = .{ r.sel_a, r.sel_b };
+    autocomplete.pending_cursor = null;
+}
+
+/// Os botões da barra, na ordem. As marcas do QA de negrito e itálico são as de antes.
+const fmt_buttons = [_]struct { op: formatar.Op, mark: []const u8, pt: []const u8, en: []const u8 }{
+    .{ .op = .bold, .mark = "composer-bold", .pt = "Negrito", .en = "Bold" },
+    .{ .op = .italic, .mark = "composer-italic", .pt = "Itálico", .en = "Italic" },
+    .{ .op = .underline, .mark = "composer-underline", .pt = "Sublinhado", .en = "Underline" },
+    .{ .op = .strike, .mark = "composer-strike", .pt = "Riscado", .en = "Strikethrough" },
+    .{ .op = .spoiler, .mark = "composer-spoiler", .pt = "Spoiler", .en = "Spoiler" },
+    .{ .op = .code, .mark = "composer-code", .pt = "Código", .en = "Code" },
+    .{ .op = .block, .mark = "composer-block", .pt = "Bloco de código", .en = "Code block" },
+    .{ .op = .quote, .mark = "composer-quote", .pt = "Citação", .en = "Quote" },
+    .{ .op = .link, .mark = "composer-link", .pt = "Link", .en = "Link" },
+};
+
+/// O desenho de cada botão (letras e traços, sem emoji: segue a cor do tema).
+fn fmtGlyph(dl: *c.ImDrawList, fam: *d.Family, fs: f32, br: d.Rect, op: formatar.Op, col: d.Rgba) void {
+    const cx = br.x + br.w / 2;
+    const cy = br.y + br.h / 2;
+    const glyph: ?struct { t: []const u8, w: d.Weight } = switch (op) {
+        .bold => .{ .t = "B", .w = .bold },
+        .italic => .{ .t = "I", .w = .italic },
+        .underline => .{ .t = "U", .w = .medium },
+        .strike => .{ .t = "S", .w = .medium },
+        .spoiler => .{ .t = "||", .w = .bold },
+        .code => .{ .t = "<>", .w = .medium },
+        .block => .{ .t = "{}", .w = .medium },
+        .quote, .link => null,
+    };
+    if (glyph) |g| {
+        const f = fam.get(g.w);
+        const tw = d.width(f, fs, g.t);
+        d.text(dl, f, fs, cx - tw / 2, d.centerY(br, fs), col, g.t);
+        const half = tw / 2 + 1;
+        if (op == .underline) d.line(dl, cx - half, cy + fs * 0.55, cx + half, cy + fs * 0.55, col, 1.3);
+        if (op == .strike) d.line(dl, cx - half, cy + 0.5, cx + half, cy + 0.5, col, 1.3);
+        return;
+    }
+    if (op == .quote) {
+        // A barra da citação e duas linhas de texto.
+        d.line(dl, cx - 6, cy - 6, cx - 6, cy + 6, col, 2.2);
+        d.line(dl, cx - 2, cy - 3, cx + 7, cy - 3, col, 1.4);
+        d.line(dl, cx - 2, cy + 3, cx + 5, cy + 3, col, 1.4);
+        return;
+    }
+    // Link: dois elos.
+    d.border(dl, .{ .x = cx - 8, .y = cy - 3.5, .w = 9, .h = 7 }, col, 3.5, 1.5);
+    d.border(dl, .{ .x = cx - 1, .y = cy - 3.5, .w = 9, .h = 7 }, col, 3.5, 1.5);
 }
 
 /// Altura a mais da caixa de texto (as linhas além da primeira). Ela cresce
@@ -2234,8 +2299,8 @@ pub fn composer(ctx: *d.Ctx, n: *const kdl.Node, r_in: d.Rect) void {
         sel_y = larper_input_caret[1];
     }
     lsp_ui.afterInput(ctx, dl, fam.get(.regular), .{ .x = input_x, .y = input_y, .w = input_w, .h = frame_h }, font_px, active, grown == composer_extra);
-    // Balança de Markdown: com trecho selecionado na caixa, B e I aparecem em cima dele
-    // (no lado do caret, a ponta que se move) e colocam ** / * nas duas pontas do trecho.
+    // Barra de formatação: com trecho selecionado na caixa, aparece em cima dele (no lado
+    // do caret, a ponta que se move) e cada botão põe ou tira o Markdown (core/formatar.zig).
     // O clique em cima dela solta a caixa no MESMO quadro (o ImGui desativa o campo no
     // apertar): ela fica viva por `tb_press` até o botão soltar, senão o clique se perde.
     const sel_len = sel_end - sel_start;
@@ -2245,32 +2310,42 @@ pub fn composer(ctx: *d.Ctx, n: *const kdl.Node, r_in: d.Rect) void {
     if (c.ImGui_IsMouseClicked(0) and tb_shown and tb_rect.contains(ctx.mouse.x, ctx.mouse.y)) tb_press = true;
     if (tb_press and !mouse_down and !mouse_released) tb_press = false;
     if (want_bal or (tb_press and (mouse_down or mouse_released))) {
-        const tb_h: f32 = 26;
-        const bw: f32 = 28;
-        const tb_w = bw * 2 + 6;
+        const tb_h: f32 = 28;
+        const bw: f32 = 26;
+        const tb_w = bw * @as(f32, @floatFromInt(fmt_buttons.len)) + 6;
         const tb: d.Rect = .{
-            .x = std.math.clamp(sel_x - tb_w / 2, input_x + 2, @max(input_x + 2, input_r - tb_w - 2)),
+            .x = std.math.clamp(sel_x - tb_w / 2, @min(input_x + 2, ctx.win.right() - tb_w - 4), @max(input_x + 2, @min(input_r, ctx.win.right()) - tb_w - 2)),
             .y = @max(sel_y - font_px - tb_h - 6, ctx.win.y + 4),
             .w = tb_w,
             .h = tb_h,
         };
-        d.rectFlags(dl, tb, ctx.col(.elevated), tb_h / 2, 0);
-        d.border(dl, tb, ctx.col(.border), tb_h / 2, 1);
-        const bb: d.Rect = .{ .x = tb.x + 2, .y = tb.y + 2, .w = bw, .h = tb_h - 4 };
-        const ib: d.Rect = .{ .x = bb.right() + 2, .y = bb.y, .w = bw, .h = bb.h };
-        qa.mark(bb, "composer-bold", .{});
-        qa.mark(ib, "composer-italic", .{});
-        // Ids só da barra: o 41 é o do microfone (ui/gravar_audio.zig), desenhado antes nesta
-        // mesma caixa; com o mesmo id, soltar o mouse no B soltava o botão do microfone.
-        const bh = d.hit(ctx, 0x0B01, bb);
-        const ih = d.hit(ctx, 0x0B02, ib);
-        d.text(dl, fam.get(.bold), fs, bb.x + (bb.w - d.width(fam.get(.bold), fs, "B")) / 2, d.centerY(bb, fs), if (bh.hovered) ctx.col(.text) else ctx.col(.muted), "B");
-        d.text(dl, fam.get(.regular), fs, ib.x + (ib.w - d.width(fam.get(.regular), fs, "I")) / 2, d.centerY(ib, fs), if (ih.hovered) ctx.col(.text) else ctx.col(.muted), "I");
-        if (bh.clicked) mdWrap(st, @intCast(sel_start), @intCast(sel_end), "**");
-        if (ih.clicked) mdWrap(st, @intCast(sel_start), @intCast(sel_end), "*");
+        // A parte `composer.toolbar` do tema (theme/parts.zig): fundo, borda e a tinta.
+        const tl = parts.look(ctx, .composer_toolbar, .{});
+        const tl_hover = parts.look(ctx, .composer_toolbar, .{ .hover = true });
+        const tb_radius = tl.radius orelse tb_h / 2;
+        d.shadow(dl, tb, tb_radius, 8, ctx.col(.shadow).alpha(0.5));
+        d.rect(dl, tb, parts.colorOr(ctx, tl.bg, ctx.col(.elevated)), tb_radius);
+        if (tl.border != null) parts.border(ctx, dl, tl, tb, tb_radius) else d.border(dl, tb, ctx.col(.border), tb_radius, 1);
+        parts.mark(tb, .composer_toolbar, .{});
+        qa.mark(tb, "composer-format-bar", .{});
+        var held = false;
+        for (fmt_buttons, 0..) |fb, k| {
+            const br: d.Rect = .{ .x = tb.x + 3 + @as(f32, @floatFromInt(k)) * bw, .y = tb.y + 2, .w = bw, .h = tb_h - 4 };
+            qa.mark(br, "{s}", .{fb.mark});
+            // Ids só da barra (0x0B01…0x0B09): o 41 é o do microfone (ui/gravar_audio.zig),
+            // desenhado antes nesta mesma caixa; com o mesmo id, soltar o mouse num botão
+            // daqui soltava o do microfone.
+            const hb = d.hit(ctx, 0x0B01 + k, br);
+            if (hb.hovered) d.rect(dl, br.inset(1, 1), parts.colorOr(ctx, tl_hover.bg, ctx.col(.hover)), @min(tb_radius, 8));
+            const ink = if (hb.hovered) parts.colorOr(ctx, tl_hover.color, ctx.col(.text)) else parts.colorOr(ctx, tl.color, ctx.col(.muted));
+            fmtGlyph(dl, fam, fs, br, fb.op, ink);
+            d.tip(ctx, br, i18n.tr(fb.pt, fb.en), hb.hovered);
+            if (hb.clicked) applyFormat(ctx, @intCast(sel_start), @intCast(sel_end), fb.op);
+            held = held or hb.held;
+        }
         tb_rect = tb;
         tb_shown = true;
-        tb_press = (bh.held or ih.held) or (tb_press and (mouse_down or mouse_released));
+        tb_press = held or (tb_press and (mouse_down or mouse_released));
     } else {
         tb_shown = false;
         tb_press = false;

@@ -33,6 +33,8 @@
 **Writing and media**
 - Long messages: over your account's limit (2000 characters, or 4000 with Nitro), the box no longer just refuses. **Send as N messages** above the box cuts the text between paragraphs, then lines, sentences and words, never inside `code` and only inside a code block when there's no other way (the block is closed and reopened, with its language); bold, underline, strikethrough and spoilers open at a cut are closed and reopened too. The parts go in order, each one after Discord confirms the previous, waiting out slowmode, with "Sending in parts: 2 of 4" above the box; a part that fails stops the rest and puts it back in the box. The message box now holds up to 16 KB for this. Settings → Chat → Split long messages turns it off.
 - A character counter above the message box from 80% of the limit (`1850/2000`): yellow from 95%, red when over, and Enter over the limit keeps the text and says why.
+- The formatting bar over selected text in the message box now has bold, italic, underline, strikethrough, spoiler, inline code, code block, quote and link, and the same button takes the formatting off (whether the markers are inside or just outside the selection); the text stays selected after each click.
+- Themes get two new parts: `composer.counter` (the character count) and `composer.toolbar` (the formatting bar, with `:hover` for the button under the mouse). Japanese follows the new texts; the new Russian ones are in English for now.
 
 ## 0.7.0
 

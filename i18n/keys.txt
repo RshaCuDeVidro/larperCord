@@ -302,6 +302,7 @@ Blush
 Body (bottom)
 Body (top)
 Body width
+Bold
 Boot
 BOT
 Bot
@@ -430,6 +431,7 @@ Close the Inspector (F12)
 Close to tray
 Closes and reopens larperCord. If you're in a call, you'll leave it.
 Code
+Code block
 Code diagnostics
 Code font
 code: letters, digits and -, up to 15 ("ja", "pt-PT")
@@ -1236,6 +1238,7 @@ It has grown for {d} of 30 days.
 It sits behind the panels, which turn translucent only as far as text stays easy to read. The theme's animated background steps aside while there's an image.
 It's archived: saving also unarchives it.
 It's quiet for now…
+Italic
 Its default is now the shortcut for "{s}": change that one first.
 Its options show up on this card
 Its own side panel
@@ -1343,6 +1346,7 @@ Lime
 limit of {d} reminders
 limit of {d} saved messages
 Line: 16.7 ms (60 per second). Light bar: the frame came out the same and wasn't drawn.
+Link
 Links are sent without the preview card
 list is full ({d} at most)
 Listening to
@@ -1907,6 +1911,7 @@ Puts text in the message box when you ask; never sends it
 QA mark
 QUESTION
 Quit
+Quote
 Radar backdrop
 Raises a quiet voice and lowers a loud one, close to everyone else's level.
 RAM (private)
@@ -2304,6 +2309,7 @@ Strawberry
 Streamer Mode
 Streaming
 Streaming 
+Strikethrough
 Structured data (IDs, times, attachments, replies), for programs.
 Submit
 Subtle scanlines over everything.
@@ -2643,6 +2649,7 @@ Undeafen  ({s})
 undeafens
 Under Headers, copy the Authorization value.
 Underground terminal: fossil black, acid phosphor, ultraviolet and scanlines.
+Underline
 Underline links
 Undo
 Uneven eyes
@@ -2836,7 +2843,7 @@ With **bold**, `code`, ||spoilers||…, shows above the box how it will look.
 With a hat picked, the corner mascot doesn't switch to the holiday one.
 with a link, image, file, video…
 With FFmpeg, videos play in the app. Without it, they open in the browser.
-With text selected in the box, B and I appear above the selection and put ** and * around it.
+With text selected in the box, a bar appears above it: bold, italic, underline, strikethrough, spoiler, code, code block, quote and link. The same button removes it.
 With the pointer resting near it, it tries to grab it; resting on top of it, it sits on it (and falls when you move).
 With the text box unfocused (Esc leaves it), the keys below navigate.
 With the window unfocused, it waits; if you're gone a long time, it sets up camp. When you come back, it runs to the mouse (and, after hours away, says it missed you).

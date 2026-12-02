@@ -163,7 +163,8 @@ pub const Settings = struct {
     data_saver: bool = false,
     /// Prévia do markdown acima da caixa de texto, quando tem formatação.
     md_preview: bool = true,
-    /// Balança de Markdown: com texto selecionado na caixa, B e I colocam ** / * nas pontas.
+    /// Barra de formatação: com texto selecionado na caixa, os botões põem e tiram o
+    /// Markdown do Discord em volta dele (core/formatar.zig).
     md_bar: bool = true,
     /// Mensagem maior que o limite da conta: a caixa oferece mandar em várias, cortadas
     /// entre parágrafos e frases (core/dividir.zig, app_dividir.zig).
