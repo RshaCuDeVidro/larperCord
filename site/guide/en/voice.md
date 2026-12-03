@@ -69,6 +69,15 @@ The four-pad button on the voice bar (`[sounds]` in the terminal theme) opens th
 - Files are decoded before they play, on the app's sound thread, never on the call's thread, which only adds the samples. With nothing playing, the soundboard costs nothing.
 - Settings → Features → Soundboard hides the button and turns the shortcuts off.
 
+## Stage channels
+
+A stage channel has its own icon in the channel list and, while it's live, a red **LIVE** tag with the stage topic under its name. Joining works like any voice channel, but you start in the audience: the call screen splits into **Speakers**, with the usual tiles, and **Audience**, with smaller pictures, a ✋ on raised hands and a 🎙️ on people who were invited to speak.
+
+- The call bar shows what you can do where you are: **Request to Speak** (it needs the server's Request to Speak permission) and **Lower Hand** in the audience, **Accept invite to speak** or **Decline** when a moderator invites you, and **Move to Audience** while you speak. With Mute Members you can **Speak** right away.
+- Moderators (Manage Channels, Mute Members and Move Members on the stage) get **Start Stage…** on the call bar and in the channel menu: a topic of up to 120 characters and, with Mention Everyone, a notification to @everyone. While it's live, the same place changes the topic or ends the stage.
+- In a member's menu, someone with Mute Members gets **Invite to Speak** (for someone in the audience) or **Move to Audience** (for a speaker).
+- Nothing changes in the voice connection itself: while you're in the audience, the app doesn't transmit, like when the server mutes you.
+
 ## How it works
 
 | Layer | What it uses |

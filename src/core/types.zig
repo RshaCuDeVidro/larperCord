@@ -320,6 +320,9 @@ pub const Channel = struct {
     /// Canal de anúncios (tipo 5): as mensagens podem ser publicadas nos servidores que
     /// o seguem.
     news: bool = false,
+    /// Canal de palco (tipo 13): `kind` é `.voice` (entra e ouve pelo mesmo caminho), e
+    /// quem entra fica na plateia (core/palco.zig).
+    stage: bool = false,
     /// Modo lento (s; 0 = sem): quanto cada pessoa espera entre uma mensagem e outra.
     rate_limit_per_user: u32 = 0,
     /// DM que ainda não foi aceita: pedido de mensagem ou spam (fica fora da

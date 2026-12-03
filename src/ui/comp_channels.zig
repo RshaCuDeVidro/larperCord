@@ -153,7 +153,7 @@ pub fn channelList(ctx: *d.Ctx, n: *const kdl.Node, r_in: d.Rect) void {
     // "Explorar canais": no modo de escolha, só o que a pessoa escolheu aparece.
     const gs_escolha = ctx.st.conta.settings(g.id);
     const escolha = canais_lista.modoEscolha(gs_escolha);
-    const height_key: ListKey = .{ .node = n, .guild = g.id, .rev = ctx.store.rev, .threads = ctx.store.threads_rev, .collapsed = ctx.st.collapsed.count(), .active = active orelse 0, .voice = ctx.st.voice orelse 0, .theme = ctx.st.theme_gen, .hide = hide_on, .muted = if (hide_on) ctx.st.muted_channels.count() +% ctx.st.filtros.mentions.count() else 0, .escolha = escolhaKey(gs_escolha) };
+    const height_key: ListKey = .{ .node = n, .guild = g.id, .rev = ctx.store.rev, .threads = ctx.store.threads_rev, .collapsed = ctx.st.collapsed.count(), .active = active orelse 0, .voice = ctx.st.voice orelse 0, .theme = ctx.st.theme_gen, .hide = hide_on, .muted = if (hide_on) ctx.st.muted_channels.count() +% ctx.st.filtros.mentions.count() else 0, .escolha = escolhaKey(gs_escolha), .ve = ctx.store.ve.rev };
     const known_h: ?f32 = if (std.meta.eql(list_key, height_key)) list_h else null;
     for (ids, 0..) |id, idx| {
         if (known_h) |h| if (y > vis_bottom) {
@@ -228,7 +228,7 @@ pub fn viewBanner(ctx: *d.Ctx, g: *const types.Guild) void {
 }
 
 /// O que muda a altura da lista de canais.
-const ListKey = struct { node: ?*const kdl.Node = null, guild: Id = 0, rev: u32 = 0, threads: u32 = 0, collapsed: u32 = 0, active: Id = 0, voice: Id = 0, theme: u32 = 0, hide: bool = false, muted: u32 = 0, escolha: u64 = 0 };
+const ListKey = struct { node: ?*const kdl.Node = null, guild: Id = 0, rev: u32 = 0, threads: u32 = 0, collapsed: u32 = 0, active: Id = 0, voice: Id = 0, theme: u32 = 0, hide: bool = false, muted: u32 = 0, escolha: u64 = 0, ve: u32 = 0 };
 
 /// "Explorar canais" (core/canais_lista.zig): no modo de escolha, o que a pessoa
 /// escolheu (para a altura guardada da lista mudar junto).
@@ -339,6 +339,9 @@ fn rowHeight(ctx: *d.Ctx, variant: Variant, cs: anytype) f32 {
         .pills => 40,
         .discord => 34,
     };
+    // O tema do palco ao vivo e o status do canal de voz, embaixo do nome (ui/palco.zig).
+    const ex = palco_ui.extras(ctx, &cs.info);
+    h += @as(f32, @floatFromInt(ex.linhas())) * palco_ui.alturaLinha(variant == .tree);
     if (cs.info.kind == .voice and cs.voice_members.items.len > 0) {
         const member_h: f32 = if (variant == .tree) 20 else 28;
         for (cs.voice_members.items) |uid| {
@@ -430,7 +433,7 @@ fn row(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, variant: Variant, cs: any
             parts.bar(ctx, dl, il, rr, false, row_radius);
             const ic = ctx.col(.faint).mix(ctx.col(.muted), if (bright) 0.5 else 0);
             if (locked) icons.lock(dl, rr.x + 18, rr.y + rr.h / 2 - 2, ic.u()) else switch (ch.kind) {
-                .voice => icons.speaker(dl, rr.x + 18, rr.y + rr.h / 2, ic.u()),
+                .voice => if (ch.stage) palco_ui.icone(dl, rr.x + 18, rr.y + rr.h / 2, ic.u()) else icons.speaker(dl, rr.x + 18, rr.y + rr.h / 2, ic.u()),
                 .forum => (if (ch.media) &icons.media else &icons.forum)(dl, rr.x + 18, rr.y + rr.h / 2, ic.u()),
                 else => d.text(dl, fam.get(.medium), 20, rr.x + 10, rr.y + 3.5, ic, "#"),
             }
@@ -458,7 +461,7 @@ fn row(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, variant: Variant, cs: any
             d.circle(dl, pr.x + 20, pr.y + pr.h / 2, 13, ic_bg);
             const ink = if (on) ctx.col(.accent_text) else ctx.col(.muted);
             if (locked) icons.lock(dl, pr.x + 20, pr.y + pr.h / 2 - 2, ink.u()) else switch (ch.kind) {
-                .voice => icons.speaker(dl, pr.x + 21, pr.y + pr.h / 2, ink.u()),
+                .voice => if (ch.stage) palco_ui.icone(dl, pr.x + 20, pr.y + pr.h / 2, ink.u()) else icons.speaker(dl, pr.x + 21, pr.y + pr.h / 2, ink.u()),
                 .forum => (if (ch.media) &icons.media else &icons.forum)(dl, pr.x + 20, pr.y + pr.h / 2, ink.u()),
                 else => {
                     const hw = d.width(fam.get(.bold), 14, "#");
@@ -485,7 +488,7 @@ fn row(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, variant: Variant, cs: any
             parts.bar(ctx, dl, il, rr, false, row_radius);
             var buf: [96]u8 = undefined;
             const branch = if (last) "└" else "├";
-            const sigil = if (locked) "×" else if (ch.kind == .voice) "♪" else if (ch.kind == .forum) "≡" else "#";
+            const sigil = if (locked) "×" else if (ch.stage) "◉" else if (ch.kind == .voice) "♪" else if (ch.kind == .forum) "≡" else "#";
             const t = std.fmt.bufPrint(&buf, "{s} {s} {s}", .{ branch, sigil, ch.name }) catch ch.name;
             var pb: [12]u8 = undefined;
             const pt = std.fmt.bufPrint(&pb, "({d})", .{pings}) catch "";
@@ -509,6 +512,16 @@ fn row(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, variant: Variant, cs: any
     if (chat_on and (hb.hovered or chat_h.hovered)) chatButton(ctx, dl, chat_r, chat_h, variant);
 
     var y2 = y + row_h;
+    // Embaixo do nome: "AO VIVO" com o tema do palco (ou o evento acontecendo) e o status.
+    const ex = palco_ui.extras(ctx, ch);
+    if (ex.linhas() > 0) {
+        const ex_x: f32 = switch (variant) {
+            .discord => rr.x + 34,
+            .pills => rr.x + 42,
+            .tree => rr.x + 18,
+        };
+        y2 = palco_ui.desenharExtras(ctx, dl, ex, ex_x, y2 - 2, rr.right() - 8 - ex_x, variant == .tree, ch.id) + 2;
+    }
     if (ch.kind == .voice) {
         for (cs.voice_members.items) |uid| {
             const u = ctx.store.user(uid) orelse continue;
@@ -547,7 +560,10 @@ fn row(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, variant: Variant, cs: any
                     if (speaking) movimento.speakingRing(dl, ax, acy, 12.5, 2, ctx.col(.online), movimento.speakingPulse(ctx, uid));
                     w.avatarIn(ctx, dl, ch.guild, ax, acy, 21, uid, .circle, null, 1);
                     const icons_w = voiceFlagIcons(ctx, dl, vf, vr.right() - 6, acy);
-                    const vn = d.textClipped(dl, fam.get(parts.weightOr(vl, .medium)), 14, ax + 18, acy - 9, parts.colorOr(ctx, vl.color, if (speaking) ctx.col(.text) else ctx.col(.muted)), name, vr.right() - (ax + 18) - icons_w - 6 - w.botTagSpace(ctx, u, false));
+                    // Num palco: a mão levantada (ou o convite) ao lado do nome.
+                    const mao = ch.stage and vf.hand;
+                    const mao_w: f32 = if (mao) 20 else 0;
+                    const vn = d.textClipped(dl, fam.get(parts.weightOr(vl, .medium)), 14, ax + 18, acy - 9, parts.colorOr(ctx, vl.color, if (speaking) ctx.col(.text) else ctx.col(.muted)), name, vr.right() - (ax + 18) - icons_w - 6 - mao_w - w.botTagSpace(ctx, u, false));
                     w.markName(vr, "voice", uid, name);
                     _ = w.botTag(ctx, dl, ax + 18 + vn, acy, u, false, 1);
                     y2 += 28;

@@ -135,7 +135,7 @@ pub fn encode(out: *std.ArrayList(u8), gpa: std.mem.Allocator, s: *const Snapsho
         try w.int(u64, ch.recipient);
         try w.ids(ch.recipients);
         try w.opt(ch.icon);
-        try w.byte(bits(&.{ ch.group, ch.media, ch.require_tag, ch.unread, ch.thread != null, ch.news }));
+        try w.byte(bits(&.{ ch.group, ch.media, ch.require_tag, ch.unread, ch.thread != null, ch.news, ch.stage }));
         try w.int(u32, @intCast(ch.overwrites.len));
         for (ch.overwrites) |o| {
             try w.int(u64, o.id);
@@ -322,6 +322,8 @@ pub fn decode(a: std.mem.Allocator, bytes: []const u8) !Snapshot {
         ch.unread = R.bit(f, 3);
         // Retrato de antes do canal de anúncios: o bit vem 0, e o READY corrige.
         ch.news = R.bit(f, 5);
+        // Palco (bit 6): um retrato de antes vem com 0, e o READY corrige.
+        ch.stage = R.bit(f, 6);
         const ows = try a.alloc(types.Overwrite, try r.items(25));
         for (ows) |*o| {
             o.* = .{ .id = try r.int(u64) };
@@ -418,6 +420,7 @@ test "retrato da conta: ida e volta com tudo, e estragado vira erro" {
             .{ .id = 51, .guild = 5, .kind = .forum, .name = "ajuda", .tags = &tags, .require_tag = true },
             .{ .id = 52, .guild = 5, .parent = 51, .name = "post", .thread = .{ .owner = 11, .joined = true, .joined_known = true, .message_count = 4, .archive_ts = -3, .auto_archive = 1440, .tags = &ttags } },
             .{ .id = 60, .guild = 0, .name = "ana, bot", .group = true, .recipients = &parts, .icon = "g", .owner = 11, .request = .pending },
+            .{ .id = 61, .guild = 5, .kind = .voice, .name = "palco", .stage = true },
         },
         .roles = &.{.{ .id = 7, .guild = 5, .name = "Moderação", .color = 0x3BA55C, .position = -1, .permissions = 8, .mentionable = true }},
         .my_roles = &.{.{ .guild = 5, .roles = &.{7} }},
@@ -444,6 +447,8 @@ test "retrato da conta: ida e volta com tudo, e estragado vira erro" {
     try std.testing.expectEqual(@as(u32, 30), d.channels[0].rate_limit_per_user);
     try std.testing.expect(d.channels[0].parent == null and d.channels[0].thread == null);
     try std.testing.expect(d.channels[0].news and !d.channels[1].news);
+    // O palco volta palco (e o resto não vira).
+    try std.testing.expect(d.channels[4].stage and !d.channels[0].stage);
     try std.testing.expectEqual(types.ChannelKind.forum, d.channels[1].kind);
     try std.testing.expectEqualStrings("🐛", d.channels[1].tags[0].emoji);
     try std.testing.expect(d.channels[1].require_tag and d.channels[1].tags[0].moderated);

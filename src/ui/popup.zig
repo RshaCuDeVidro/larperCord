@@ -545,6 +545,11 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
                 if (voiceTargets(ctx, id, &tb).len > 0) add(&items, &n, .{ .label = "Mover para…", .en = "Move To…", .id = 28, .sep = true });
                 add(&items, &n, .{ .label = "Desconectar da call", .en = "Disconnect", .id = 29, .danger = true, .sep = voiceTargets(ctx, id, &tb).len == 0 });
             }
+            // Num palco do servidor: convidar para falar ou mandar para a plateia (ui/palco.zig).
+            if (palcoOutro(ctx, id)) |po| add(&items, &n, if (po.convidar)
+                .{ .label = "Convidar para falar", .en = "Invite to Speak", .id = id_palco_convidar, .sep = true }
+            else
+                .{ .label = "Mandar para a plateia", .en = "Move to Audience", .id = id_palco_plateia, .sep = true });
             // Num servidor: por que ela vê (ou não) um canal (ui/permissoes_ver.zig).
             if (@import("permissoes_ver.zig").disponivel(ctx, ctx.st.guild, id)) add(&items, &n, .{ .label = "Explicar permissões…", .en = "Explain Permissions…", .id = @import("permissoes_ver.zig").id_menu, .sep = true });
             // Moderação: só o que dá para fazer com essa pessoa (ui/moderacao.zig).

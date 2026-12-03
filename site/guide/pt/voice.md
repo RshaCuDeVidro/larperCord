@@ -69,6 +69,15 @@ O botão de quatro quadradinhos na faixa de voz (`[sons]` no tema de terminal) a
 - Os arquivos são decodificados antes de tocar, na thread dos sons do app, nunca na da call, que só soma as amostras. Sem nada tocando, a mesa não custa nada.
 - Configurações → Recursos → Mesa de som esconde o botão e desliga os atalhos.
 
+## Canais de palco
+
+Um canal de palco tem um ícone próprio na lista de canais e, enquanto está ao vivo, o selo vermelho **AO VIVO** com o tema do palco embaixo do nome. Entrar é como em qualquer canal de voz, mas você começa na plateia: a tela da call se divide em **Falando**, com os quadros de sempre, e **Plateia**, com fotos menores, um ✋ nas mãos levantadas e um 🎙️ em quem foi convidado para falar.
+
+- A barra da call mostra o que dá para fazer onde você está: **Pedir para falar** (precisa da permissão Pedir para falar do servidor) e **Baixar a mão** na plateia, **Aceitar convite para falar** ou **Recusar** quando um moderador te convida, e **Ir para a plateia** enquanto você fala. Com Silenciar membros, dá para **Falar** direto.
+- Moderadores (Gerenciar canais, Silenciar membros e Mover membros no palco) têm **Começar palco…** na barra da call e no menu do canal: um tema de até 120 caracteres e, com Mencionar todos, um aviso para o @everyone. Ao vivo, o mesmo lugar muda o tema ou encerra o palco.
+- No menu de uma pessoa, quem tem Silenciar membros vê **Convidar para falar** (para quem está na plateia) ou **Mandar para a plateia** (para quem fala).
+- Nada muda na conexão de voz em si: na plateia, o app não transmite, como quando o servidor te muta.
+
 ## Como funciona
 
 | Camada | O que usa |

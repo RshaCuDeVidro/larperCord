@@ -320,6 +320,8 @@ fn line(ctx: *d.Ctx, dl: *c.ImDrawList, font: *c.ImFont, fs: f32, guild: Id, uid
 /// Quem está na call, em quadros ou (nos temas de terminal) em linhas, numa região
 /// que rola quando não cabe.
 fn people(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect, cs: *ChannelState, tty: bool, region: [*:0]const u8) void {
+    // Num palco: quem fala em cima, a plateia embaixo.
+    if (cs.info.stage and cs.voice_members.items.len > 0) return peoplePalco(ctx, n, r, cs, tty, region);
     const list = cs.voice_members.items;
     const guild = cs.info.guild;
     const dl = d.beginRegion(ctx, region, r, 0);
@@ -367,6 +369,129 @@ fn people(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect, cs: *ChannelState, tty: bo
     if (by_self) aloneRow(ctx, dl, cs, r.x + r.w / 2, @round(y0 + g.tile_h + 12));
     d.endRegion(ctx, y0 + block_h + pad, r.x);
 }
+
+/// O título de uma seção do palco ("FALANDO — 3"). Devolve a altura.
+fn secao(ctx: *d.Ctx, dl: *c.ImDrawList, x: f32, y: f32, pt: []const u8, en: []const u8, count: usize) f32 {
+    var ub: [64]u8 = undefined;
+    var tb: [96]u8 = undefined;
+    const t = std.fmt.bufPrint(&tb, "{s} — {d}", .{ d.upper(&ub, i18n.tr(pt, en)), count }) catch "";
+    d.text(dl, ctx.ui.get(.bold), 12, x, y, ctx.col(.muted), t);
+    return 26;
+}
+
+/// A tela do palco: "Falando" em quadros, como uma call, e a "Plateia" embaixo, em fotos
+/// menores com o nome, a mão levantada e quem foi convidado. Clicar em alguém abre o menu
+/// dele (onde o moderador convida para falar ou manda para a plateia).
+fn peoplePalco(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect, cs: *ChannelState, tty: bool, region: [*:0]const u8) void {
+    var falam_buf: [64]Id = undefined;
+    var ouvem_buf: [256]Id = undefined;
+    var nf: usize = 0;
+    var no: usize = 0;
+    for (cs.voice_members.items) |uid| {
+        if (palco.fala(ctx.store.voiceFlags(uid))) {
+            if (nf < falam_buf.len) {
+                falam_buf[nf] = uid;
+                nf += 1;
+            }
+        } else if (no < ouvem_buf.len) {
+            ouvem_buf[no] = uid;
+            no += 1;
+        }
+    }
+    const falam = falam_buf[0..nf];
+    const ouvem = ouvem_buf[0..no];
+    const guild = cs.info.guild;
+    const dl = d.beginRegion(ctx, region, r, 0);
+    const top = c.ImGui_GetCursorScreenPos().y;
+    var y = top + 12;
+    qa.mark(r, "stage-view", .{});
+    if (tty) {
+        const fam = ctx.familyFor(n);
+        const fs = ctx.th.font_size;
+        y += secao(ctx, dl, r.x + 12, y, "Falando", "Speakers", falam.len);
+        for (falam, 0..) |uid, i| {
+            line(ctx, dl, fam.get(.regular), fs, guild, uid, .{ .x = r.x + 8, .y = y, .w = r.w - 16, .h = fs + 8 }, i);
+            y += fs + 10;
+        }
+        y += 8;
+        y += secao(ctx, dl, r.x + 12, y, "Plateia", "Audience", ouvem.len);
+        for (ouvem, 0..) |uid, i| {
+            const lr: d.Rect = .{ .x = r.x + 8, .y = y, .w = r.w - 16, .h = fs + 8 };
+            line(ctx, dl, fam.get(.regular), fs, guild, uid, lr, falam.len + i);
+            const vf = ctx.store.voiceFlags(uid);
+            if (vf.hand) {
+                const tag = if (vf.suppress) i18n.tr("[mão levantada]", "[hand raised]") else i18n.tr("[convidado]", "[invited]");
+                const tw = d.width(fam.get(.bold), fs - 1, tag);
+                d.text(dl, fam.get(.bold), fs - 1, lr.right() - tw - 4, d.centerY(lr, fs - 1), ctx.col(.accent), tag);
+                qa.mark(lr, "stage-hand:{d}", .{uid});
+            }
+            y += fs + 10;
+        }
+        return d.endRegion(ctx, y + 8, r.x);
+    }
+    y += secao(ctx, dl, r.x + pad, y, "Falando", "Speakers", falam.len);
+    const look = lookOf(ctx, n);
+    if (falam.len == 0) {
+        const t = i18n.tr("Ninguém falando ainda", "Nobody is speaking yet");
+        const f = ctx.ui.get(.regular);
+        d.text(dl, f, 14, r.x + pad, y + 8, ctx.col(.faint), t);
+        y += 48;
+    } else {
+        const room = (r.h - 80) * (if (ouvem.len > 0) @as(f32, 0.58) else 1);
+        const g = layout(falam.len, r.w - pad * 2, @max(room, 140), tile_gap, if (ctx.pip) tile_min_pip else tile_min * 0.85, tile_max);
+        if (g.cols > 0 and g.rows > 0) {
+            for (falam, 0..) |uid, i| {
+                const row = i / g.cols;
+                const col = i % g.cols;
+                const in_row: f32 = @floatFromInt(if (row == g.rows - 1) falam.len - row * g.cols else g.cols);
+                const row_w = in_row * g.tile_w + (in_row - 1) * tile_gap;
+                const x = r.x + (r.w - row_w) / 2 + @as(f32, @floatFromInt(col)) * (g.tile_w + tile_gap);
+                const ty = y + @as(f32, @floatFromInt(row)) * (g.tile_h + tile_gap);
+                tile(ctx, dl, look, guild, uid, .{ .x = @round(x), .y = @round(ty), .w = @round(g.tile_w), .h = @round(g.tile_h) }, i);
+            }
+            const rows_f: f32 = @floatFromInt(g.rows);
+            y += rows_f * g.tile_h + (rows_f - 1) * tile_gap + 16;
+        }
+    }
+    y += secao(ctx, dl, r.x + pad, y, "Plateia", "Audience", ouvem.len);
+    const cell_w: f32 = 92;
+    const cell_h: f32 = 96;
+    const cols: usize = @max(@as(usize, @intFromFloat(@max((r.w - pad * 2) / cell_w, 1))), 1);
+    for (ouvem, 0..) |uid, i| {
+        const col = i % cols;
+        const row = i / cols;
+        const cr: d.Rect = .{ .x = r.x + pad + @as(f32, @floatFromInt(col)) * cell_w, .y = y + @as(f32, @floatFromInt(row)) * cell_h, .w = cell_w - 6, .h = cell_h - 6 };
+        const hb = d.hit(ctx, id_plateia + i, cr);
+        qa.mark(cr, "stage-audience:{d}", .{uid});
+        if (hb.hovered) d.rect(dl, cr, ctx.col(.hover), 10);
+        if (hb.clicked or hb.right) openMenu(ctx, uid);
+        const cx = cr.x + cr.w / 2;
+        const speaking = ctx.store.isSpeaking(uid, ctx.now_ms);
+        if (speaking) movimento.speakingRing(dl, cx, cr.y + 30, 26, 2, ctx.col(.online), movimento.speakingPulse(ctx, uid));
+        w.avatarAt(ctx, dl, guild, cx, cr.y + 30, 48, uid, look.shape, null, 1, .{ .animate = false, .request = photo_px });
+        const vf = ctx.store.voiceFlags(uid);
+        if (vf.hand) {
+            const hr: d.Rect = .{ .x = cx + 10, .y = cr.y + 2, .w = 22, .h = 22 };
+            d.circle(dl, hr.x + 11, hr.y + 11, 11, ctx.col(.elevated));
+            const glyph = @import("emoji_picker.zig").drawable(if (vf.suppress) "✋" else "🎙️");
+            _ = @import("emoji_picker.zig").drawCentered(dl, ctx.ui.get(.regular), glyph.slice(), 14, hr, d.Rgba.white);
+            qa.mark(cr, "stage-hand:{d}", .{uid});
+            if (!vf.suppress) d.tip(ctx, cr, i18n.tr("Convidado para falar", "Invited to speak"), hb.hovered);
+        }
+        const name = ctx.store.nameIn(guild, uid) orelse "?";
+        const nf_ = ctx.ui.get(.medium);
+        const nw = @min(d.width(nf_, 12.5, name), cr.w - 8);
+        _ = d.textClipped(dl, nf_, 12.5, cx - nw / 2, cr.y + 62, if (speaking) ctx.col(.text) else ctx.col(.muted), name, cr.w - 8);
+        w.markName(.{ .x = cx - nw / 2, .y = cr.y + 62, .w = nw, .h = 16 }, "tile", uid, name);
+        efeitos_ui.sobreQuadro(ctx, dl, uid, cr);
+    }
+    const rows_a = (ouvem.len + cols - 1) / cols;
+    y += @as(f32, @floatFromInt(rows_a)) * cell_h + pad;
+    d.endRegion(ctx, y, r.x);
+}
+
+/// Os ids da plateia (longe dos 8900+ dos quadros).
+const id_plateia: usize = 0x5A2000;
 
 /// Só a gente na call de um servidor (na DM ou no grupo, sozinho é esperando atender).
 fn alone(ctx: *const d.Ctx, cs: *const ChannelState) bool {
@@ -529,7 +654,16 @@ fn buttons(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, r: d.Rect, tty: bool,
     // Tempo de fala (ui/tempo_fala.zig): o botão das barrinhas, ao lado do mixer.
     const talk = tempo_fala.available(ctx);
     const talk_w: f32 = if (talk) b + gap else 0;
-    const total = timer_w + dev_w * 2 + b + leave_w + gap * 3 + pip_w + talk_w;
+    // A mesa de sons do Discord e as reações, numa call qualquer.
+    const extras_on = ctx.st.voice != null;
+    const extras_w: f32 = if (extras_on) (b + gap) * 2 else 0;
+    // Os botões do palco, com o texto (ui/palco.zig).
+    var acoes_buf: [4]palco_ui.Acao = undefined;
+    const acoes: []palco_ui.Acao = if (cs) |pcs| (if (pcs.info.stage) palco_ui.acoes(ctx, pcs, &acoes_buf) else acoes_buf[0..0]) else acoes_buf[0..0];
+    const pill_font = fam.get(.semibold);
+    var acoes_w: f32 = 0;
+    for (acoes) |a| acoes_w += d.width(pill_font, 13, i18n.tr(a.pt, a.en)) + 24 + gap;
+    const total = timer_w + dev_w * 2 + b + leave_w + gap * 3 + pip_w + talk_w + extras_w + acoes_w;
     const bar: d.Rect = .{ .x = @round(r.x + (r.w - total) / 2 - inset), .y = @round(r.y + (r.h - b) / 2 - inset), .w = total + inset * 2, .h = b + inset * 2 };
     const bar_r = std.math.clamp(ctx.th.radius * 2, 4, bar.h / 2);
     d.rect(dl, bar, ctx.col(.bg).mix(ctx.col(.elevated), 0.45), bar_r);
@@ -544,6 +678,20 @@ fn buttons(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, r: d.Rect, tty: bool,
         drawTime(ctx, dl, t, x + 14, .{ .x = x, .y = y, .w = t.w, .h = b }, ctx.col(.muted));
         x += t.w + 14 + gap;
     }
+    // O palco primeiro: é o que a pessoa da plateia procura.
+    if (cs) |pcs| for (acoes, 0..) |a, k| {
+        const lbl = i18n.tr(a.pt, a.en);
+        const pw = d.width(pill_font, 13, lbl) + 24;
+        const pr: d.Rect = .{ .x = x, .y = y, .w = pw, .h = b };
+        const ph = d.hit(ctx, palco_ui.id_barra + 2 + k, pr);
+        qa.mark(pr, "{s}", .{a.mark});
+        const pk = anim.to(anim.id("grid-stage", k), if (ph.hovered) 1 else 0, 24);
+        const base = if (a.destaque) ctx.col(.accent) else ctx.col(.elevated);
+        d.rect(dl, pr, base.mix(if (a.destaque) d.Rgba.white else ctx.col(.hover), pk * 0.25), btn_r);
+        d.text(dl, pill_font, 13, pr.x + 12, d.centerY(pr, 13), if (a.destaque) ctx.col(.accent_text) else ctx.col(.text), lbl);
+        if (ph.clicked) palco_ui.clicou(ctx, pcs, a);
+        x += pw + gap;
+    };
     const font = fam.get(.medium);
     for ([_]devices.Kind{ .mic, .deaf }, [_][]const u8{ "grid-mic", "grid-deaf" }, 0..) |k, tag, i| {
         const br: d.Rect = .{ .x = x, .y = y, .w = dev_w, .h = b };
@@ -636,7 +784,7 @@ pub fn header(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect, cs: *ChannelState) voi
         if (hb.clicked) ctx.act(.{ .show_call = 0 });
         return;
     }
-    icons.speaker(dl, r.x + 22, r.y + r.h / 2, ctx.col(.faint).u());
+    if (cs.info.stage) palco_ui.icone(dl, r.x + 22, r.y + r.h / 2, ctx.col(.faint).u()) else icons.speaker(dl, r.x + 22, r.y + r.h / 2, ctx.col(.faint).u());
     const back_t = i18n.tr("Voltar à conversa", "Back to chat");
     const bf = fam.get(.medium);
     const bw = d.width(bf, 13, back_t) + 40;
@@ -644,8 +792,10 @@ pub fn header(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect, cs: *ChannelState) voi
     const name_room = br.x - (r.x + 42) - 12;
     const nw = d.textClipped(dl, fam.get(.semibold), 16, r.x + 42, d.centerY(r, 16), ctx.col(.text), cs.info.name, name_room);
     if (g) |x| {
-        var gb: [160]u8 = undefined;
-        const sub = std.fmt.bufPrint(&gb, "·  {s}", .{x.name}) catch "";
+        // Depois do servidor: o tema do palco ao vivo, ou o status do canal.
+        const extra = if (ctx.store.ve.palcoDe(cs.info.id)) |p| p.tema else ctx.store.ve.statusDe(cs.info.id);
+        var gb: [700]u8 = undefined;
+        const sub = (if (extra.len > 0) std.fmt.bufPrint(&gb, "·  {s}  ·  {s}", .{ d.utf8Prefix(x.name, 100), d.utf8Prefix(extra, 500) }) else std.fmt.bufPrint(&gb, "·  {s}", .{x.name})) catch "";
         _ = d.textClipped(dl, fam.get(.regular), 14, r.x + 42 + nw + 10, d.centerY(r, 14), ctx.col(.faint), sub, @max(name_room - nw - 10, 0));
     }
     const hb = d.hit(ctx, 8990, br);

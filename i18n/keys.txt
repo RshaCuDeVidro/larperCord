@@ -88,9 +88,11 @@
 [call]
 [chat]
 [file] {s}
+[hand raised]
 [hang up]
 [image]
 [invite]
+[invited]
 [join voice]
 [leave voice]
 [leave]
@@ -158,6 +160,7 @@ About me
 Above 96 kbps needs server boosts (level 1: 128, level 2: 256, level 3: 384).
 Accent color
 Accept
+Accept invite to speak
 Accept Request
 Accessibility
 Accessories
@@ -281,6 +284,7 @@ Attach File
 Attach file
 Attach Files
 Attempt
+Audience
 Audio
 audio
 Audio output didn't open: click to check
@@ -1024,6 +1028,7 @@ encrypted
 Encryption (OpenSSL)
 End Focus Mode
 End Poll Now
+End Stage
 Entries on the right-click menu of messages and people
 error
 error('file larger than 256 KB')
@@ -1227,6 +1232,7 @@ Group name
 Hacker
 Half page down / up
 Halo
+hand raised: the moderators see your request
 Hang out together with voice and video
 Happy
 HAS
@@ -1391,6 +1397,8 @@ Invite people to this server
 Invite people to {s}
 Invite People…
 invite revoked
+Invite to Speak
+Invited to speak
 Invites
 Invites are disabled in this server.
 is calling you…
@@ -1536,6 +1544,8 @@ Little fang
 Little plant
 LIVE
 Live numbers from this process.
+Live Stage
+Live Stage…
 Lively
 Load More
 Load more
@@ -1563,6 +1573,7 @@ Looked for {s}.
 Looking for Tesseract…
 Looking on this computer…
 low
+Lower Hand
 Lowers the sound while the mic only picks up background noise.
 Lua scripts that add features to the app, no rebuild needed. In the browser demo they run alongside the page: a stuck plugin holds up the screen until the instruction limit stops it.
 Lua scripts that add features to the app, no rebuild needed. They run on a thread of their own: a slow or stuck plugin can't hold up the interface.
@@ -1684,6 +1695,7 @@ Mouth size
 Move
 Move Down
 Move Members
+Move to Audience
 Move to Category…
 Move to {s}
 Move To…
@@ -1849,6 +1861,7 @@ Nobody has talked yet.
 Nobody here.
 Nobody ignored.
 Nobody is banned from this server.
+Nobody is speaking yet
 Noise gate
 Noise suppression
 None
@@ -1896,6 +1909,7 @@ Nothing to undo
 Nothing yet: use the app (open a channel, send a message) and the events show up here.
 Notifications
 Notifications…
+Notify everyone (@everyone) that it started
 notify everyone in this channel
 notify everyone online
 NOW
@@ -2352,6 +2366,7 @@ Save tabs as a set
 Save tabs as a set…
 Save Tabs as Set…
 Save to Downloads
+Save Topic
 Saved
 Saved messages
 Saved messages  {s}
@@ -2572,6 +2587,7 @@ Spam Content
 Spam {d}
 Sparkly
 Speak
+Speakers
 speaking
 Speed
 Split long messages
@@ -2580,10 +2596,14 @@ spoiler
 Sprout
 Square
 Stage Channel Permissions
+Stage topic
 Starfield
 Stars
 Stars and moons drift very slowly, at 10 frames per second. Turns itself off with "Reduce motion" and when the window is in the background.
+Start
 Start call
+Start Stage
+Start Stage…
 Start the check
 Started
 Starting {s}…
@@ -2838,6 +2858,7 @@ the sound is longer than {d} s
 the soundboard already has {d} sounds
 the soundboard is off (Settings → Features)
 the soundboard's sounds, as JSON
+the stage didn't change: {s}
 the sticker wasn't sent
 The three dots show up as a bubble in the chat.
 The three holes at the edge of the page.
@@ -3217,6 +3238,7 @@ What's new
 What's on your mind?
 What's playing in Spotify on this computer shows as "Listening to Spotify", with the track and the artist, next to a game or Rich Presence (on Linux through MPRIS, on Windows from the Spotify window). Off: nothing is detected.
 What's playing in Spotify on your computer shows as "Listening to Spotify".
+What's the stage about?
 When a friend starts an activity, it'll show up here.
 When a game from the list is running, your status shows "Playing …" with the time played, like the Discord desktop app. Works for games without Rich Presence. Off: nothing looks at your processes.
 When a new version is found, it downloads and installs in the background; it opens the next time the app starts. Only versions with the right signature go in.
@@ -3306,11 +3328,14 @@ You left a call
 You need Manage Roles in this channel to change these: you can only look.
 You pick the file, and it waits in the message box until you send it. The plugin never learns which one.
 You sign in on Discord's own page, in a separate window: your email, password, captcha and two-factor code stay there. The window closes by itself once you're in.
+you were invited to speak: accept it on the call bar
 you're alone in the call
 You're already friends with that user!
 You're in demo mode. Logging out takes you to the sign-in screen.
+you're in the audience
 you're muted: nothing goes out
 you're muted: the sound wouldn't go out
+you're now a speaker on the stage
 You're on the latest version.
 You're timed out in this server: {s} left.
 You're viewing older messages
