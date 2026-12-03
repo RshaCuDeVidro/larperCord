@@ -895,6 +895,7 @@ Create channels and categories here or from a category's menu. To edit a channel
 Create Channel…
 Create Event
 Create Events
+Create Event…
 Create Expressions
 Create Invite
 Create My Own

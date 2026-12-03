@@ -855,7 +855,7 @@ pub fn header(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect, cs: *ChannelState) voi
         qa.mark(lapis_r, "grid-voice-status", .{});
         const lk = anim.to(anim.id("grid-status", 0), if (lh.hovered) 1 else 0, 24);
         d.rect(dl, lapis_r, ctx.col(.elevated).mix(ctx.col(.hover), lk), @max(ctx.th.radius, 6));
-        icons.pencil(dl, lapis_r.x + 15, lapis_r.y + 15, 12, ctx.col(.muted).mix(ctx.col(.text), lk).u());
+        icons.pencil(dl, lapis_r.x + 15, lapis_r.y + 15, 0.6, ctx.col(.muted).mix(ctx.col(.text), lk).u());
         d.tip(ctx, lapis_r, i18n.tr("Definir status do canal", "Set channel status"), lh.hovered);
         if (lh.clicked) status_ui.abrir(ctx, cs.info.id);
     }

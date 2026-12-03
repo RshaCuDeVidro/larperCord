@@ -71,10 +71,14 @@ fn calcPodeCriar(ctx: *const d.Ctx, guild: Id) bool {
     return false;
 }
 
-/// A linha aparece? (Com algum evento marcado, ou para quem pode criar um.)
+/// A linha aparece? Só com algum evento marcado: sem nenhum, ela seria uma linha vazia em
+/// todo servidor em que se pode criar um, e criar fica no menu do servidor (`id_menu`).
 pub fn temEntrada(ctx: *const d.Ctx, guild: Id) bool {
-    return eventos.abertos(ctx.store.ve.eventos.items, guild) > 0 or podeCriarAlgum(ctx, guild);
+    return eventos.abertos(ctx.store.ve.eventos.items, guild) > 0;
 }
+
+/// "Criar evento…" no menu do servidor (ui/popup.zig), para quem pode criar algum.
+pub const id_menu: u8 = 149;
 
 /// A linha "Eventos" no topo da lista de canais, a partir de `y`. Devolve o y depois dela.
 pub fn entrada(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, y: f32, tree: bool) f32 {
@@ -131,6 +135,12 @@ pub fn abrir(ctx: *d.Ctx, guild: Id) void {
     apagar_armado = 0;
     ctx.st.popup = .{ .eventos = .{ .guild = guild } };
     carregar(ctx, guild);
+}
+
+/// "Criar evento…" do menu do servidor: a janela abre já no formulário (Voltar leva à lista).
+pub fn abrirCriar(ctx: *d.Ctx, guild: Id) void {
+    abrir(ctx, guild);
+    abrirForm(ctx, guild, null);
 }
 
 /// A lista com a contagem e o nosso interesse (uma vez por sessão, ou de novo se falhou).
