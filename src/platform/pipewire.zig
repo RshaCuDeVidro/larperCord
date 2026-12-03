@@ -160,6 +160,13 @@ fn api() ?*const Fns {
     return if (estado_lib.load(.acquire) == 2) &fns else null;
 }
 
+/// O passo do PipeWire que recusou a captura da tela, no registro de depuração
+/// (Configurações → Avançado), para saber onde quebra no sistema de quem usa.
+fn falha(passo: []const u8, node: u32) error{SemPipewire} {
+    std.log.warn("compartilhar tela: {s} falhou (nó {d})", .{ passo, node });
+    return error.SemPipewire;
+}
+
 pub fn disponivel() bool {
     return api() != null;
 }
@@ -214,27 +221,32 @@ pub const Video = struct {
     pub fn abre(gpa: std.mem.Allocator, fd: c_int, node: u32, qps: u32) !*Video {
         const f = api() orelse {
             _ = std.c.close(fd);
-            return error.SemPipewire;
+            return falha("carregar a libpipewire-0.3.so.0", node);
         };
         const v = try gpa.create(Video);
         errdefer gpa.destroy(v);
         v.* = .{ .gpa = gpa, .b = undefined, .qps = qps };
         v.b = Base.abre(f, "larper-tela") catch |e| {
             _ = std.c.close(fd);
+            std.log.warn("compartilhar tela: criar a loop e o contexto do PipeWire falhou ({s})", .{@errorName(e)});
             return e;
         };
         errdefer v.b.fecha(v.stream);
         v.events = .{ .state_changed = estado, .param_changed = mudouParam, .process = processa };
         f.pw_thread_loop_lock(v.b.tl);
         defer f.pw_thread_loop_unlock(v.b.tl);
-        v.b.core = f.pw_context_connect_fd(v.b.ctx, fd, null, 0) orelse return error.SemPipewire;
-        const props = f.pw_properties_new_string("media.type=Video media.category=Capture media.role=Screen") orelse return error.SemPipewire;
-        v.stream = f.pw_stream_new(v.b.core.?, "larperCord", props) orelse return error.SemPipewire;
+        v.b.core = f.pw_context_connect_fd(v.b.ctx, fd, null, 0) orelse return falha("pw_context_connect_fd", node);
+        const props = f.pw_properties_new_string("media.type=Video media.category=Capture media.role=Screen") orelse return falha("pw_properties_new_string", node);
+        v.stream = f.pw_stream_new(v.b.core.?, "larperCord", props) orelse return falha("pw_stream_new", node);
         f.pw_stream_add_listener(v.stream.?, &v.hook, &v.events, v);
-        const p = pod.formatoVideo(&v.params[0], qps) orelse return error.SemPipewire;
+        const p = pod.formatoVideo(&v.params[0], qps) orelse return falha("formatoVideo", node);
         const lista = [_]*const anyopaque{p.ptr};
-        if (f.pw_stream_connect(v.stream.?, direcao_entrada, node, flag_autoconnect | flag_map_buffers, &lista, 1) < 0) return error.SemPipewire;
-        if (f.pw_thread_loop_start(v.b.tl) < 0) return error.SemPipewire;
+        const rc = f.pw_stream_connect(v.stream.?, direcao_entrada, node, flag_autoconnect | flag_map_buffers, &lista, 1);
+        if (rc < 0) {
+            std.log.warn("compartilhar tela: pw_stream_connect recusou (rc={d}, nó {d})", .{ rc, node });
+            return error.SemPipewire;
+        }
+        if (f.pw_thread_loop_start(v.b.tl) < 0) return falha("pw_thread_loop_start", node);
         return v;
     }
 
