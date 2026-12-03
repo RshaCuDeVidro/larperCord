@@ -4111,6 +4111,8 @@ pub const App = struct {
                     if (@import("ui/edit_place.zig").takePicked(&app.st, now(), p)) continue;
                     if (@import("ui/servidor.zig").takePicked(&app.st, now(), p)) continue;
                     if (interact.takePicked(&app.st, now(), p)) continue;
+                    // A capa de um evento marcado (ui/eventos.zig).
+                    if (@import("ui/eventos.zig").takePicked(&app.st, now(), p)) continue;
                     if (app.store.ready) app.attachFile(p);
                 }
                 if (picked.items.len > 0) pending = 3;

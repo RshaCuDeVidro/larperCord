@@ -11,6 +11,7 @@
  and {d} more
  or 
  · disabled
+ · live
  · not found
 "(edited)" shows what was removed and what was added, word by word. In memory only.
 "Delete after…" in your message's menu and in the box's send options: 5 min, 1 h, 8 h, 24 h or 7 days. The app deletes it on time, open or in the tray; if it was closed, it deletes as soon as it connects again. The list stays on this computer only.
@@ -57,18 +58,23 @@
 10 min limit
 12 hours
 15 min
+1st
 2 to 100 characters
 2 to 30 characters
 2 weeks
 24 h
 24 hours
 24-hour clock
+2nd
 3 days
 30 days
 30 min
+3rd
 4 h
 4 hours
+4th
 5 min
+5th
 6 hours
 60 sec
 7 days
@@ -116,6 +122,7 @@ a /* comment that isn't closed
 A bot or integration role: it can't be assigned by hand or deleted.
 A button on .zip files in the chat lists what's inside, downloading only the end of the file, and downloads a single file from it without the whole zip.
 A channel with new messages opens at them, like Discord. When off, it opens at the bottom.
+a channel you can't see
 A colored strip with the server name above the channels.
 A copy goes without the GPS, the camera model and the rest hidden in the file (JPEG, PNG, WebP, MP4 and MOV). The file on your computer stays as it is.
 A curtain of light in the theme colors behind the cards. Still: generated once.
@@ -197,6 +204,7 @@ Add sound…
 Add to Favorites
 Add to Folder…
 Address
+Address, link or place
 Adjust…
 Administrator
 Administrator grants every permission and bypasses channel overwrites.
@@ -233,6 +241,7 @@ An @ on the bar that shows when you hover someone else's message: their mention 
 An @ on the message bar puts a mention of whoever wrote it in the box, at the cursor.
 An answer is over 55 characters.
 an argument can't have a line break
+An event somewhere else needs an end time.
 An export is already running.
 an extra '}'
 an image
@@ -241,6 +250,7 @@ Angry
 Animate Tenor and Giphy GIFs
 animation (not shown)
 Announcement
+Annually on {s}
 Another server
 Answer the items marked *.
 Answer the questions marked *.
@@ -396,8 +406,10 @@ Came from cache
 Can't reach Discord — try a proxy?
 Cancel
 Cancel a reply or edit
+Cancel Event
 Cancel Request
 Cancel Self-Destruct
+Canceled
 Cancelled
 Cap
 Captain Hook
@@ -641,6 +653,7 @@ couldn't leave the thread
 couldn't load more pinned messages
 couldn't load that message
 Couldn't load the bans.
+Couldn't load the events
 Couldn't load the GIFs.
 couldn't load the history
 couldn't load the image
@@ -736,6 +749,7 @@ Couldn't write FFmpeg to disk.
 Couldn't write the update files.
 Counters in the server bar
 Counts how long each person talked, you included, from the green speaking ring. When you leave the call, a summary with bars; during it, from the button on the call bar. Stays in memory only and never leaves your computer.
+Cover image
 Covers its ears at ALL CAPS, covers its eyes at a ||spoiler||, puts on glasses to review a code block, holds a scroll for a long message (and pulls back worried near the limit), points at the lists for @ and #, opens a tiny terminal for / at the start and offers tea when you delete a lot. And it has a few secrets. All worked out from the text on your computer.
 Cowboy
 CPU time per frame
@@ -746,6 +760,7 @@ Create Category…
 Create Channel
 Create channels and categories here or from a category's menu. To edit a channel, right-click it.
 Create Channel…
+Create Event
 Create Events
 Create Expressions
 Create Invite
@@ -760,6 +775,7 @@ Create Rule
 Create Thread
 Create Webhook
 Create your own, with you as the owner, or join one that already exists with an invite.
+Created by {s}
 Created on {s}
 Creating the link…
 Creating…
@@ -894,6 +910,7 @@ Discord didn't let this account search this server or conversation.
 Discord didn't play the sound: {s}
 Discord didn't send the reaction: {s}
 Discord didn't show this server's rules to this account.
+Discord doesn't accept that repetition.
 Discord filtered these conversations as spam.
 Discord is preparing search here
 Discord may ask for a captcha. If it does, it opens in a small window (or in your browser).
@@ -944,6 +961,7 @@ Dock on the left
 Dock on the right
 Dock to bottom
 Dock to right
+Does not repeat
 Don't clear
 Don't ping anyone
 Don't show this again (turn it back on in Privacy)
@@ -1005,6 +1023,7 @@ Edit alt text
 Edit Category…
 Edit Channel…
 Edit Custom Status…
+Edit Event
 Edit Group
 Edit Group…
 Edit image
@@ -1037,9 +1056,13 @@ Empty response.
 en-US
 encrypted
 Encryption (OpenSSL)
+End Event
 End Focus Mode
 End Poll Now
 End Stage
+Ended
+Ends
+Ends (optional)
 Entries on the right-click menu of messages and people
 error
 error('file larger than 256 KB')
@@ -1048,12 +1071,16 @@ Errors only
 Ethiopic
 Even out volume
 event
+Event name
 Event, op or text
 Events
 Events Permissions
 every connection
+Every day
+Every other week ({s})
 Every role is already listed.
 Every update is signed; a version without the right signature isn't installed.
+Every weekday (Monday to Friday)
 Everyone can send one message every {s} in this channel.
 everyone hears it; you turned sounds off in Settings → Voice
 everyone in the call hears it
@@ -1187,6 +1214,7 @@ Freckles
 Free heap, not returned yet
 free nitro, *scam*, steam gift
 Fri
+Friday
 friend request refused
 friend request sent to {s}
 Friends
@@ -1219,6 +1247,7 @@ Georgian
 Getting your channels ready
 GIFs
 Give it a name and an icon. You can always change them later.
+Give the event a name (up to 100 characters).
 Give the rule a name.
 Glass cards over the wallpaper, with a sheen. On Linux your compositor blurs what's behind.
 Glasses
@@ -1247,6 +1276,7 @@ Half page down / up
 Halo
 hand raised: the moderators see your request
 Hang out together with voice and video
+Happening now
 Happy
 HAS
 has
@@ -1292,6 +1322,7 @@ How to write a mascot
 HTTP, HTTPS, SOCKS5 or SOCKS5h proxy, with a login and password if it asks for one. Tor: SOCKS5h, 127.0.0.1, port 9050. Pasting the full URL into the address fills in every field.
 HTTPS only, only to the hosts below, and after you approve
 I didn't understand this filter: {s}. Dates look like 2026-11-06 or 06/11/2026.
+I'm Interested
 I've read and agree to the rules
 Icon
 Idle
@@ -1381,6 +1412,7 @@ Instruction and memory limits per plugin: whoever goes over is stopped, and the 
 integration removed
 Integrations
 Interaction
+Interested
 Interface (Dear ImGui)
 Interface at normal size
 interface at {d:.0}%
@@ -1697,7 +1729,9 @@ Missing permissions: their role may be above yours.
 Mobile
 Mode
 Mon
+Monday
 Monocle
+Monthly on the {s} {s}
 More
 more
 More tweaks
@@ -1794,6 +1828,7 @@ No body (the request is just the URL).
 no captured frame to answer with
 No category
 no channel from “{s}” is available
+No channel of this type where you can schedule.
 No channel with that name.
 No color
 No component cost more than 1 µs.
@@ -1870,6 +1905,7 @@ no text found in the image
 No timings (the request didn't finish or failed before connecting).
 No transparency: solid cards (lighter). The best look on Windows, which has no blur.
 No unread DMs or mentions.
+No upcoming events.
 No View Channel: no other permission counts
 No webhooks yet.
 No. 08
@@ -1950,6 +1986,7 @@ on
 on a day
 On a message the app saw before it was edited, "(edited)" shows the changes word by word: removed words struck through in red, added words underlined in green. Keeps the last 3 versions, in memory only.
 on now
+On some days of the week
 on this computer
 On until you turn it off. What arrives in channels shows as unread at the end.
 on Wayland, staying above other windows is up to the compositor
@@ -2103,6 +2140,7 @@ Pick more options.
 Pick one
 Pick the alert channel.
 Pick the category. The channel goes to the end of it.
+Pick the channel.
 Pick up to 2 colors
 Pick what shows in your channel list in {s}.
 Piece
@@ -2272,6 +2310,7 @@ Remove approval
 Remove Avatar
 Remove Banner
 Remove Color
+Remove cover
 Remove Folder
 Remove from Favorites
 Remove from Folder
@@ -2301,6 +2340,8 @@ Rename tab set
 Rename Tab Set…
 Rename the tab set…
 Renderer
+Repeat
+Repeats
 Replay the opening
 Reply
 Reply from the notification
@@ -2374,6 +2415,7 @@ Sad
 Sand garden
 Santa hat
 Sat
+Saturday
 Save
 Save as file
 Save Changes
@@ -2401,6 +2443,7 @@ Saving a .kdl in themes/ or %APPDATA%\\larpercord\\themes applies it right away.
 Saving a .kdl in themes/ or ~/.config/larpercord/themes applies it right away. A new folder only counts after restarting the app.
 Saving {s}…
 Saving…
+Say where it will be.
 Scanlines
 Scanlines and dark corners, like an old monitor.
 Scanlines and vignette, like a CRT.
@@ -2602,6 +2645,7 @@ someone
 Someone joined your call
 Someone left your call
 someone's volume in the call, in percent (like the mixer)
+Somewhere Else
 Sort by activity or creation
 sound changed: {s}
 Soundboard
@@ -2620,6 +2664,7 @@ Spoiler
 spoiler
 Sprout
 Square
+Stage Channel
 Stage Channel Permissions
 Stage topic
 Starfield
@@ -2627,12 +2672,14 @@ Stars
 Stars and moons drift very slowly, at 10 frames per second. Turns itself off with "Reduce motion" and when the window is in the background.
 Start
 Start call
+Start Event
 Start Stage
 Start Stage…
 Start the check
 Started
 Starting {s}…
 Startled
+Starts (local date and time)
 starts when you log in
 State
 Status
@@ -2671,6 +2718,7 @@ Subtle texture
 Success! Your friend request to {s} was sent.
 Suggests as you type
 Sun
+Sunday
 Sunglasses
 Sunset
 Super Reactions {d}
@@ -2792,10 +2840,12 @@ The custom look is for the Terminal mascot. Pick the Terminal above to see and u
 The data of {s} in the zip doesn't check out (damaged zip?)
 The demo has no real gateway: frames show up with an account connected.
 the demo only ends polls created in this session
+The description is over 1000 characters.
 The double margin line, like a school notebook.
 The downloaded file doesn't match what was expected, so nothing was installed.
 the edited image is over 10 MB; crop a smaller part
 the edited message is over the limit ({d}/{d})
+The end has to be after the start.
 The familiar layout, in your wallpaper's colors, with a server banner.
 The ffmpeg in {s} is a static build: a single program without the libraries (libavcodec and the others) the app loads.
 The ffmpeg.exe in {s} is a static build: a single program without the libraries (DLLs) the app loads. winget, choco and gyan.dev's "essentials" and "full" builds install it this way. Use Download FFmpeg below, or choose the folder of a "shared" build, which comes with avcodec and the other DLLs.
@@ -2819,6 +2869,7 @@ The icon stays in the system tray while the app runs: clicking it shows or hides
 the image is over 10 MB
 the Inspector: find and click elements, the tree, the network, the log… (inspect help)
 the interaction failed
+the interest wasn't saved: {s}
 The interface language ({s}) isn't installed; text in other languages may come out wrong.
 the language name is empty
 The LARPER_RENDERER variable is set and wins over this choice.
@@ -2885,6 +2936,7 @@ the soundboard already has {d} sounds
 the soundboard is off (Settings → Features)
 the soundboard's sounds, as JSON
 the stage didn't change: {s}
+The start is in the past.
 the sticker wasn't sent
 The three dots show up as a bubble in the chat.
 The three holes at the edge of the page.
@@ -2954,6 +3006,7 @@ Thread stacks
 Threads in {s}{s}
 Throw the recording away  (Esc)
 Thu
+Thursday
 Tiara
 Tibetan
 Tile
@@ -3037,6 +3090,7 @@ Try again
 Try again: {s}
 Try other words or fewer filters.
 Tue
+Tuesday
 Tufts
 Tunnel map
 Turn off
@@ -3144,6 +3198,7 @@ Use Activities
 Use another token
 Use Application Commands
 use Ctrl, Alt or an F key: {s} would fire while typing
+Use dates like 2026-12-24 and times like 20:30.
 Use Emoji
 Use External Apps
 Use External Emoji
@@ -3210,6 +3265,7 @@ Visual
 Voice
 Voice activity
 Voice and system
+Voice Channel
 Voice Channel Permissions
 Voice Channel Status
 Voice channel without Connect: only View Channel stays
@@ -3251,6 +3307,8 @@ Webhook name
 webhook saved
 Webhooks
 Wed
+Wednesday
+Weekly ({s})
 Welcome to {s}
 Went to the screen
 What a plugin never does
@@ -3263,6 +3321,7 @@ What the interface asked the app
 What the server is about
 What you pick changes the channels and roles you get here.
 What's going on here?
+What's it about?
 What's new
 What's on your mind?
 What's playing in Spotify on this computer shows as "Listening to Spotify", with the track and the artist, next to a game or Rich Presence (on Linux through MPRIS, on Windows from the Spotify window). Off: nothing is detected.
@@ -3279,6 +3338,7 @@ When they last wrote in the server, with a click that jumps to it; asks Discord'
 When you leave it alone, it does things on its own now and then: drinks coffee, reads, fishes an emoji out of the chat, chases a fly, stacks blocks. Only while the window is focused and only for a few seconds; after a few idle minutes it falls asleep and stops using anything.
 Where do I find my token?
 Where the memory goes
+Where will it be?
 While the window is focused, like Discord. When off, a GIF plays while you hover it.
 Whistle
 Whole
@@ -3400,6 +3460,7 @@ Zoom
 {d} days ago
 {d} edits kept, on this computer only
 {d} emoji
+{d} Events
 {d} files · {s} unpacked · the zip is {s}
 {d} found
 {d} h
@@ -3429,6 +3490,7 @@ Zoom
 {d} on this computer
 {d} online
 {d} online · {d} members
+{d} people interested
 {d} people typing
 {d} reminders
 {d} requests · {d} to the API · {s} received · {d} ms waiting on the rate limit
@@ -3544,6 +3606,7 @@ Zoom
 {s} · created by {s}
 {s} · needs Nitro outside its server
 {s} · saver
+{s} · starting any minute
 {s} · this channel doesn't allow external stickers
 {s} · unavailable (the server lost its boost)
 {s} · {d} messages from this computer, {s} to {s}

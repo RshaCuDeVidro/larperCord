@@ -31,6 +31,9 @@ const conta = @import("../core/conta.zig");
 const dm_order = @import("../core/dm_order.zig");
 const canais_lista = @import("../core/canais_lista.zig");
 const plataformas = @import("plataformas.zig");
+const palco_ui = @import("palco.zig");
+const eventos_ui = @import("eventos.zig");
+const efeitos_ui = @import("efeitos_voz.zig");
 const Id = types.Id;
 
 const Variant = enum { discord, tree, pills };
@@ -142,6 +145,8 @@ pub fn channelList(ctx: *d.Ctx, n: *const kdl.Node, r_in: d.Rect) void {
     var collapsed_cat = false;
     var cat_id: Id = 0;
     const open_parent = threads.openParent(ctx);
+    // "Eventos" no topo, com quantos estão marcados (ui/eventos.zig).
+    if (eventos_ui.temEntrada(ctx, g.id)) y = eventos_ui.entrada(ctx, dl, r, y, variant == .tree);
     const y_top = y;
     const active = ctx.st.activeChannel();
     // Passou do que aparece e nada mudou desde o último quadro inteiro: a altura

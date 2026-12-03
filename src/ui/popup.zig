@@ -188,6 +188,12 @@ fn popupKey(p: state.Popup) u64 {
         .edicoes => |t| 73 +% t.message *% 31,
         .tempo_fala => 79,
         .verificacao => 89,
+        // Voz e eventos (core/voz_eventos.zig): 101, 103, 107, 109, 113.
+        .palco => |t| 101 +% t.channel *% 31,
+        .sons_discord => 103,
+        .efeitos_voz => 107,
+        .status_voz => |t| 109 +% t.channel *% 31,
+        .eventos => |t| 113 +% t.guild *% 31,
     };
 }
 
@@ -262,6 +268,11 @@ pub fn draw(ctx: *d.Ctx) void {
         .gif => |g| @import("gif_picker.zig").draw(ctx, g.x, g.y),
         .mixer => |m| mixer(ctx, m.x, m.y),
         .mesa_som => |m| @import("mesa_som.zig").draw(ctx, m.x, m.y),
+        .palco => |t| @import("palco.zig").draw(ctx, t.channel),
+        .sons_discord => |m| @import("sons_discord.zig").draw(ctx, m.x, m.y),
+        .efeitos_voz => |m| @import("efeitos_voz.zig").draw(ctx, m.x, m.y),
+        .status_voz => |t| @import("status_voz.zig").draw(ctx, t.channel),
+        .eventos => |t| @import("eventos.zig").draw(ctx, t.guild),
         .inbox => |ib| @import("inbox.zig").draw(ctx, ib.tab),
         .saved => saved_ui.draw(ctx),
         .lembrete => |t| @import("lembretes.zig").drawEditor(ctx, t.message, t.edit),

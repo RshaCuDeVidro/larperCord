@@ -130,6 +130,10 @@ The official client is a whole browser dressed up as an app. On the same PC:
   suppression, and playing one transmits even with voice activity idle or the push-to-talk key up (muted,
   nothing goes out). "Hear it too", "Stop all" and overlapping sounds; `larpercord ctl sound-play <name>`
   for global shortcuts. Files are copied to the settings folder and shared by every account.
+- **Stages, Discord's soundboard, reactions and events.** Stage channels with Speakers and Audience,
+  Request to Speak and the moderator controls; Discord's own soundboard (everyone in the call hears it,
+  through the call output, never your mic), emoji reactions that float over people in the call, the voice
+  channel status, and the server's scheduled events with "I'm Interested", create, edit and start.
 - **Microphone noise suppression.** Settings → Voice → Noise suppression (Off / RNNoise), on by default and switchable mid-call. It uses [RNNoise](https://github.com/xiph/rnnoise) 0.2 (BSD), built into the executable and running on your computer, with no internet. It reduces steady noise such as fans, hiss and air conditioning; typing and bangs may get through, other voices stay and yours may get a bit muffled. It delays your mic by 20 ms and costs about 2% to 3.5% of a core on a 2011 Core i5 while the mic is open, and less on newer processors; off, muted or with the push-to-talk key released, it costs nothing.
 - **Bots and apps.** Bots and webhooks carry a BOT tag (with a check mark when verified). Discord's newer component messages (Components V2) show text, thumbnails, separators, galleries, files and link buttons. Buttons, select menus and bot forms (modals) work, and `/` lists the slash commands of the server's bots and of your apps, with a panel for their options and files. Forwarded messages appear as cards.
 - **Discord markdown.** Headings, `-#` small text, quotes, lists and `[text](url)` links, which show the real address on hover. Code blocks have line numbers, and text in embeds can be selected and copied.

@@ -112,6 +112,16 @@ pub const Popup = union(enum) {
     tempo_fala: struct { x: f32, y: f32 },
     /// O Discord pediu um captcha e a janelinha dele está aberta (ui/verificacao.zig).
     verificacao,
+    /// Começar o palco, mudar o tema ou encerrar (ui/palco.zig).
+    palco: struct { channel: Id },
+    /// A mesa de sons do Discord, pela barra da call (ui/sons_discord.zig).
+    sons_discord: struct { x: f32, y: f32 },
+    /// A fileira de reações da call (ui/efeitos_voz.zig).
+    efeitos_voz: struct { x: f32, y: f32 },
+    /// O status de um canal de voz (ui/status_voz.zig).
+    status_voz: struct { channel: Id },
+    /// Os eventos marcados de um servidor: a lista, um evento e o formulário (ui/eventos.zig).
+    eventos: struct { guild: Id },
 };
 
 /// Seleção de texto entre mensagens: âncora e cabeça (mensagem + byte).

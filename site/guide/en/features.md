@@ -169,9 +169,13 @@ Hovering a server in the bar shows a card with its owner, when it was created, h
 
 If a server asks you to accept its rules, the message box says so and opens them; servers with onboarding have **Server Onboarding…** and **Browse Channels…** in their menu. Browse Channels picks which channels and categories show in your list, or **Show All Channels**; with it off, only what you picked shows (the open channel and your call stay). Right-click a group DM → **Group Members…** to add friends or, as its owner, remove someone.
 
+**Scheduled events**: **Events** at the top of the channel list shows how many are coming and opens them: the cover, the time in your timezone and how long until it starts, where it is (a voice or stage channel, or somewhere else), how many are interested and **I'm Interested**. An event opens with its description, repetition and creator, and **Join** while it's live. With Create Events or Manage Events you create and edit events (place, name, description, start and end, cover image and simple repetitions), and start, end, cancel or delete them. A live event puts the LIVE tag on its channel, and everything follows Discord live.
+
 ## Calls
 
 Real voice with end-to-end encryption, in server voice channels and in DM and group calls. Clicking a voice channel opens the **call screen**, one tile per person in the theme's style. The **mixer** has a volume for each person, plus **Remove noise** and **Even out volume** per person, off by default. Voice channels show how long their call has been going. There's also a device picker, push-to-talk and filters, and a **soundboard** that plays your own sounds into the call. See [Voice calls](page:voice).
+
+**Stage channels** have their own icon and, while live, a red LIVE tag with the topic under the name. The call screen splits into Speakers and Audience, and the call bar has Request to Speak, Lower Hand, Accept or Decline an invite and Move to Audience; moderators start and end the stage and invite people to speak. The call bar also has **Discord's soundboard** (its default sounds and the server's, played for everyone in the call) and **emoji reactions** that float up over the person who sent them. A voice channel's **status** shows under its name and can be set from its menu or the call screen. See [Voice calls](page:voice).
 
 **Talk time**: while you're in a call, the app counts how long each person talks, you included, from the green speaking ring. When you leave, a card shows "Call 47 min" and everyone sorted with bars, until you close it, join another call or two minutes go by; during the call, the bars button on the call bar shows the same, live. It stays in memory and is never sent anywhere (Settings → Voice → Talk time).
 
