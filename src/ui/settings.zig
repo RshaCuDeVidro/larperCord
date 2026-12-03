@@ -56,6 +56,7 @@ pub const sections = [_]Section{
         .{ .page = .aparencia, .label = "Aparência", .label_en = "Appearance" },
         .{ .page = .mascote, .label = "Mascote", .label_en = "Mascot" },
         .{ .page = .acessibilidade, .label = "Acessibilidade", .label_en = "Accessibility" },
+        .{ .page = .animacoes, .label = "Animações", .label_en = "Animations" },
         .{ .page = .chat, .label = "Chat", .label_en = "Chat" },
         .{ .page = .voz, .label = "Voz", .label_en = "Voice" },
         .{ .page = .notificacoes, .label = "Notificações", .label_en = "Notifications" },
@@ -801,7 +802,7 @@ fn pageEnter(ctx: *d.Ctx, dl: *c.ImDrawList, start: c_int, area: d.Rect) void {
         page_shown = now_page;
     }
     if (page_t0 == 0) return;
-    const k = anim.since(page_t0, 160);
+    const k = anim.g(.navegacao).since(page_t0, 160);
     if (k >= 1) return;
     d.transformVertsXY(dl, start, d.v(area.x, area.y), 1, 14 * (1 - k), 0, @min(1, 0.15 + 0.85 * k));
 }
@@ -1185,6 +1186,7 @@ fn page(p: *Page, previews: []const Preview) void {
             p.title(i18n.tr("Acessibilidade", "Accessibility"));
             p.heading(i18n.tr("Movimento", "Motion"));
             p.toggle(i18n.tr("Reduzir movimento", "Reduce motion"), i18n.tr("Desliga as animações de hover, rolagem e transições.", "Turns off hover, scrolling and transition animations."), &s.reduce_motion);
+            if (p.buttonSoft(i18n.tr("Mais opções em Animações", "More options in Animations"))) s.page = .animacoes;
             p.heading(i18n.tr("Texto", "Text"));
             p.toggle(i18n.tr("Cores dos cargos", "Role colors"), i18n.tr("Pinta os nomes com a cor do cargo no servidor.", "Shows names in their server role color."), &s.role_colors);
             p.toggle(i18n.tr("Sublinhar links", "Underline links"), i18n.tr("Desligado, o sublinhado só aparece com o mouse em cima.", "When off, links are only underlined on hover."), &s.underline_links);
@@ -1377,6 +1379,7 @@ fn page(p: *Page, previews: []const Preview) void {
         .apps => @import("settings_apps.zig").page(p),
         .dispositivos => @import("settings_dispositivos.zig").page(p),
         .conexoes => @import("settings_conexoes.zig").page(p),
+        .animacoes => @import("settings_animacoes.zig").page(p),
         .desempenho => performance(p),
         .lsp => @import("settings_lsp.zig").draw(p),
         .plugins => @import("plugins_page.zig").draw(p),

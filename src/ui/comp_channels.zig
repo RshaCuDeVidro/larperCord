@@ -656,7 +656,7 @@ fn typingDots(ctx: *d.Ctx, dl: *c.ImDrawList, cs: anytype, right: f32, cy: f32, 
     const col = parts.colorOr(ctx, look.color, ctx.col(.muted)).alpha(look.opacity);
     const x = right - tw + 4;
     const r: d.Rect = .{ .x = x - 2, .y = cy - 8, .w = tw - 2, .h = 16 };
-    if (anim.instant) {
+    if (!anim.on(.conversa)) {
         // Parados: o app acorda quando o primeiro "digitando" vence (o laço tira e redesenha).
         var until: i64 = std.math.maxInt(i64);
         for (cs.typing.items) |t| until = @min(until, t.until_ms);

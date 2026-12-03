@@ -943,7 +943,7 @@ fn channelFade(dl: *c.ImDrawList, start: c_int, view: *View, r: d.Rect, now_ms: 
         if (!view.first) view.fade_t0 = now_ms;
     }
     if (view.fade_t0 == 0) return;
-    const k = anim.since(view.fade_t0, switch_ms);
+    const k = anim.g(.navegacao).since(view.fade_t0, switch_ms);
     if (k >= 1) return;
     // (A mola passa um tico do fim: o deslize sim, a opacidade não.)
     d.transformVerts(dl, start, d.v(r.x, r.y), 1, 8 * (1 - k), @min(1, 0.2 + 0.8 * k));
@@ -957,7 +957,7 @@ const entry_rise: f32 = 6;
 /// esmaecendo e subindo; as do histórico, de um pulo, de uma página nova ou do cache
 /// aparecem paradas (anim.zig `entering`).
 fn messageEntry(ctx: *d.Ctx, dl: *c.ImDrawList, start: c_int, m: *const StoredMessage, view: *const View, r: d.Rect, y: f32) void {
-    if (anim.instant) return;
+    if (!anim.on(.conversa)) return;
     const t = anim.entering(ctx.store.arrivedAt(m), view.shown_ms, ctx.now_ms, anim.duration(entry_ms)) orelse return;
     anim.active = true;
     const k = anim.curve(t);
@@ -1075,7 +1075,7 @@ fn skeleton(ctx: *d.Ctx, g: Geo, r: d.Rect) void {
     // Um brilho passa pelas linhas enquanto a conversa chega, a 20 quadros por segundo e só
     // com ela na tela. Sem conexão a resposta não vem tão cedo: fica parado em vez de animar
     // (e com "Reduzir movimento" também).
-    const live = ctx.store.connection == .ready and !anim.instant;
+    const live = ctx.store.connection == .ready and anim.on(.conversa);
     if (live) anim.every(50);
     const col = ctx.col(.text).alpha(0.06);
     var bars: [64]movimento.Bar = undefined;
@@ -1289,7 +1289,7 @@ fn reactions(ctx: *d.Ctx, dl: *c.ImDrawList, m: *StoredMessage, x: f32, y: f32, 
     // vez que a mensagem aparece (anim.zig `changed`). A super reação que chega ao vivo
     // estoura (ui/super_reacao.zig).
     const n_now: i64 = @intCast(m.reactionSlice().len);
-    const grew = anim.changed(anim.id("react-n", m.msg.id), n_now, react_pop_ms);
+    const grew = anim.g(.conversa).changed(anim.id("react-n", m.msg.id), n_now, react_pop_ms);
     const tint_default = @import("emoji_picker.zig").burstTint(ctx);
     for (chips[0..n_chips], widths[0..n_chips]) |chip, cw| {
         const i: usize = chip.i;
@@ -1301,8 +1301,8 @@ fn reactions(ctx: *d.Ctx, dl: *c.ImDrawList, m: *StoredMessage, x: f32, y: f32, 
         const chip_start = dl.*.VtxBuffer.Size;
         const rkey = m.msg.id *% 31 +% (if (rc.custom != 0) rc.custom else std.hash.Wyhash.hash(0, rc.text()));
         const tint = if (rc.burst_rgb != 0) d.Rgba.hex(rc.burst_rgb) else tint_default;
-        const mine = anim.changed(if (burst) anim.id("react-me-burst", rkey) else anim.id("react-me", rkey), @intFromBool(mine_on), react_pop_ms);
-        const roll = anim.changed(if (burst) anim.id("react-count-burst", rkey) else anim.id("react-count", rkey), chipCount(rc, burst), react_roll_ms);
+        const mine = anim.g(.conversa).changed(if (burst) anim.id("react-me-burst", rkey) else anim.id("react-me", rkey), @intFromBool(mine_on), react_pop_ms);
+        const roll = anim.g(.conversa).changed(if (burst) anim.id("react-count-burst", rkey) else anim.id("react-count", rkey), chipCount(rc, burst), react_roll_ms);
         const fresh = grew.t < 1 and grew.prev < n_now and @as(i64, @intCast(i)) >= grew.prev;
         var pop_t: f32 = if (fresh) grew.t else if (mine_on and mine.prev == 0) mine.t else 1;
         // O id do clique: o normal fica com o de sempre; o super, com outro só dele.
@@ -1613,7 +1613,7 @@ fn drawMessage(ctx: *d.Ctx, dl: *c.ImDrawList, g: Geo, m: *StoredMessage, flags:
     const role_col = w.nameColor(ctx, gid, m.msg.author);
     // Pendente → enviada: o apagado volta ao normal aos poucos quando o servidor confirma.
     const alpha: f32 = if (m.msg.nonce != 0 and m.msg.author == ctx.store.me)
-        anim.to(anim.id("sent", m.msg.nonce), if (m.pending) 0.5 else 1, 14)
+        anim.g(.conversa).to(anim.id("sent", m.msg.nonce), if (m.pending) 0.5 else 1, 14)
     else if (m.pending) 0.5 else 1;
     const fam = g.fam;
     const self = m.msg.author == ctx.store.me;

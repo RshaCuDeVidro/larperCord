@@ -52,7 +52,7 @@ pub fn plaquinha(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, u: *const types.User
     // A arte: 16:3 na altura da linha, cortada no que a linha mostra.
     const aw = r.h * 16 / 3;
     const ar: d.Rect = .{ .x = r.right() - aw, .y = r.y, .w = aw, .h = r.h };
-    const animada = pst.hover and !anim.instant and ctx.st.window_focused;
+    const animada = pst.hover and anim.on(.enfeites) and ctx.st.window_focused;
     var ub: [256]u8 = undefined;
     const scale = ctx.io.*.DisplayFramebufferScale.x;
     const url = plaquinhaUrl(&ub, e.plaquinha, animada);

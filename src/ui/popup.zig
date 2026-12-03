@@ -94,7 +94,7 @@ pub fn track(dl: *c.ImDrawList) void {
 /// Progresso da abertura (0..1, já com a curva do tema) para quem quiser usar.
 pub fn openK(ctx: *const d.Ctx, dur_ms: f32) f32 {
     _ = ctx;
-    return anim.since(open_t0, dur_ms);
+    return anim.g(.popups).since(open_t0, dur_ms);
 }
 
 /// Como cada popup entra (e, ao contrário e mais rápido, sai: ui/fantasma.zig).
@@ -138,7 +138,7 @@ fn animateOpen(ctx: *d.Ctx) void {
 fn keepCopy(ctx: *d.Ctx, p: state.Popup) void {
     shown_look = closeLook(p);
     shown_owns = ownsTextures(p);
-    if (shown_owns or anim.instant) return;
+    if (shown_owns or !anim.on(.popups)) return;
     fantasma.begin();
     for (tracked[0..n_tracked]) |t| fantasma.copy(t.dl, t.cmd, t.idx);
     fantasma.done(anim_rect, ctx.pip);

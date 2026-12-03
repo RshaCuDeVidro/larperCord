@@ -86,7 +86,7 @@ fn proximo(ctx: *d.Ctx) void {
 /// Em cima do quadro de alguém na tela da call: sobem do meio para o alto do quadro,
 /// lado a lado quando chegam várias juntas.
 pub fn sobreQuadro(ctx: *d.Ctx, dl: *c.ImDrawList, uid: Id, r: d.Rect) void {
-    if (anim.instant or !ctx.store.ve.efeitos.vivo(ctx.now_ms)) return;
+    if (!anim.on(.voz) or !ctx.store.ve.efeitos.vivo(ctx.now_ms)) return;
     var buf: [6]efeitos.Recente = undefined;
     const vivas = ctx.store.ve.efeitos.de(uid, ctx.now_ms, &buf);
     if (vivas.len == 0) return;
@@ -101,7 +101,7 @@ pub fn sobreQuadro(ctx: *d.Ctx, dl: *c.ImDrawList, uid: Id, r: d.Rect) void {
 
 /// Ao lado do nome de alguém embaixo do canal de voz: um emoji pequeno subindo um pouco.
 pub fn aoLado(ctx: *d.Ctx, dl: *c.ImDrawList, uid: Id, x: f32, cy: f32) void {
-    if (anim.instant or !ctx.store.ve.efeitos.vivo(ctx.now_ms)) return;
+    if (!anim.on(.voz) or !ctx.store.ve.efeitos.vivo(ctx.now_ms)) return;
     var buf: [3]efeitos.Recente = undefined;
     const vivas = ctx.store.ve.efeitos.de(uid, ctx.now_ms, &buf);
     if (vivas.len == 0) return;

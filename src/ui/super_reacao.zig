@@ -26,7 +26,7 @@ pub fn keyOf(msg: Id, r: *const types.Reaction) u64 {
 
 /// Uma super reação chegou pelo gateway agora.
 pub fn arrived(msg: Id, r: *const types.Reaction, now_ms: i64) void {
-    if (anim.instant) return;
+    if (!anim.on(.enfeites)) return;
     recent[next] = .{ .msg = msg, .key = keyOf(msg, r), .at_ms = now_ms };
     next = (next + 1) % recent.len;
 }
@@ -41,7 +41,7 @@ pub fn draw(dl: *c.ImDrawList, msg: Id, r: *const types.Reaction, chip: d.Rect, 
     };
     const start = t0 orelse return null;
     // Chegou depois de o quadro ler o relógio: começa agora (senão já sairia como acabado).
-    const t: f32 = if (anim.instant) 1 else if (anim.now_ms < start and start - anim.now_ms <= anim.late_ms) blk: {
+    const t: f32 = if (!anim.on(.enfeites)) 1 else if (anim.now_ms < start and start - anim.now_ms <= anim.late_ms) blk: {
         anim.active = true;
         break :blk 0;
     } else anim.sinceLinear(start, burst_ms);

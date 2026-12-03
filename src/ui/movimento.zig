@@ -24,9 +24,9 @@ pub fn imageAlpha(t: images.Tex) f32 {
     // quadro e outro): começa do zero agora. Muito no futuro é o relógio que voltou: inteira.
     if (t.ready_ms > anim.now_ms) {
         if (t.ready_ms - anim.now_ms > anim.late_ms) return 1;
-        return anim.sinceLinear(anim.now_ms, image_fade_ms);
+        return anim.g(.conversa).sinceLinear(anim.now_ms, image_fade_ms);
     }
-    return anim.sinceLinear(t.ready_ms, image_fade_ms);
+    return anim.g(.conversa).sinceLinear(t.ready_ms, image_fade_ms);
 }
 
 /// O quanto a voz de `uid` está alta agora (0..1): a nossa vem do microfone da call
@@ -43,7 +43,7 @@ pub fn voiceLevel(me: types.Id, uid: types.Id) ?f32 {
 /// está em foco, pede um quadro a cada 50 ms (20 por segundo bastam para um anel); calou,
 /// o anel some e os quadros param.
 pub fn speakingPulse(ctx: *d.Ctx, uid: types.Id) f32 {
-    if (anim.instant) return 0;
+    if (!anim.on(.voz)) return 0;
     const lv = voiceLevel(ctx.store.me, uid) orelse return 0;
     if (ctx.st.window_focused) anim.every(50);
     return lv;
@@ -64,7 +64,7 @@ pub const Bar = struct { r: d.Rect, radius: f32 };
 /// só dentro de uma faixa que anda da esquerda para a direita (três faixas encaixadas, cada
 /// uma um pouco mais clara, para a borda ficar macia). Parado com "Reduzir movimento".
 pub fn shimmer(dl: *c.ImDrawList, area: d.Rect, bars: []const Bar, col: d.Rgba, now_ms: i64) void {
-    if (anim.instant or bars.len == 0) return;
+    if (!anim.on(.conversa) or bars.len == 0) return;
     const period: i64 = @max(1, @as(i64, @intFromFloat(anim.duration(1600))));
     const ph = @as(f32, @floatFromInt(@mod(now_ms, period))) / @as(f32, @floatFromInt(period));
     const band = @max(area.w * 0.35, 120);

@@ -25,6 +25,9 @@ pub const Recurso = struct {
     area: Area,
     setting: ?[]const u8 = null,
     externo: ?Externo = null,
+    /// O interruptor do cartão é o contrário da configuração (Animações liga o que o
+    /// "Reduzir movimento" desliga: o mesmo campo, sem um segundo).
+    inverted: bool = false,
     page: ?S.Page = null,
     since: []const u8,
 };
@@ -76,6 +79,7 @@ pub const lista = [_]Recurso{
     .{ .id = "iniciar", .pt = "Abrir com o computador", .en = "Open at startup", .desc_pt = "Abre o larperCord quando o computador liga, se quiser já minimizado na bandeja.", .desc_en = "Opens larperCord when the computer starts, optionally minimized to the tray.", .area = .sistema, .externo = .iniciar_com_sistema, .page = .avancado, .since = "0.7.1" },
     .{ .id = "bandeja", .pt = "Fechar para a bandeja", .en = "Close to tray", .desc_pt = "Fechar a janela deixa o app na bandeja do sistema.", .desc_en = "Closing the window keeps the app in the system tray.", .area = .sistema, .setting = "close_to_tray", .page = .avancado, .since = "0.5.0" },
     .{ .id = "ctl", .pt = "Controle externo", .en = "External control", .desc_pt = "Scripts e atalhos do sistema controlam o app com o larpercord ctl.", .desc_en = "Scripts and system shortcuts control the app with larpercord ctl.", .area = .sistema, .setting = "external_control", .page = .avancado, .since = "0.6.8" },
+    .{ .id = "animacoes", .pt = "Animações", .en = "Animations", .desc_pt = "Painéis que deslizam, botões, a call e a conversa em movimento, com velocidade, estilo e cada grupo à parte.", .desc_en = "Sliding panels, buttons, the call and the chat in motion, with speed, style and each group on its own.", .area = .sistema, .setting = "reduce_motion", .inverted = true, .page = .animacoes, .since = "0.7.1" },
     .{ .id = "mascote", .pt = "Mascote no canto", .en = "Corner mascot", .desc_pt = "Senta em cima da caixa de mensagem e reage ao que você faz.", .desc_en = "Sits on top of the message box and reacts to what you do.", .area = .sistema, .setting = "mascot_pet", .page = .mascote, .since = "0.6.5" },
     .{ .id = "atualizacoes", .pt = "Procurar atualizações", .en = "Check for updates", .desc_pt = "Pergunta ao GitHub se há versão nova ao abrir o app.", .desc_en = "Asks GitHub for a new version when the app opens.", .area = .sistema, .setting = "check_updates", .page = .atualizacoes, .since = "0.5.0" },
 };
@@ -101,12 +105,12 @@ pub const field_index: [lista.len]?usize = blk: {
 /// Ligado agora? (sempre ligado: true)
 pub fn isOn(s: *const S.Settings, i: usize) bool {
     const f = field_index[i] orelse return true;
-    return (S.getByte(s, f) orelse 0) != 0;
+    return ((S.getByte(s, f) orelse 0) != 0) != lista[i].inverted;
 }
 
 pub fn set(s: *S.Settings, i: usize, on: bool) void {
     const f = field_index[i] orelse return;
-    _ = S.setByte(s, f, @intFromBool(on));
+    _ = S.setByte(s, f, @intFromBool(on != lista[i].inverted));
 }
 
 /// Entrou na versão que está rodando (ou depois dela: um build de desenvolvimento).
@@ -171,7 +175,7 @@ test "recursos: o interruptor do cartão é a mesma configuração da página" {
         // O campo de verdade mudou junto.
         const info = @typeInfo(S.Settings).@"struct";
         inline for (info.field_names, info.field_types) |fname, ftype| if (ftype == bool and std.mem.eql(u8, fname, name)) {
-            try tt.expectEqual(!before, @field(s, fname));
+            try tt.expectEqual(!before != r.inverted, @field(s, fname));
         };
         set(&s, i, before);
     }

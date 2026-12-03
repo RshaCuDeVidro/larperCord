@@ -187,6 +187,11 @@ fn wakeTheme() void {
     platform.Window.wake(wake_type_global, .theme);
 }
 
+/// O sistema respondeu se pede menos movimento (platform/movimento_sistema.zig).
+fn motionWake() void {
+    platform.Window.wake(wake_type_global, .tick);
+}
+
 fn wakeMascot() void {
     platform.Window.wake(wake_type_global, .mascot);
 }
@@ -1544,8 +1549,9 @@ pub const App = struct {
     }
 
     /// O idioma das configurações mudou (ou a pasta de traduções foi relida)? Aplica.
-    /// "Reduzir movimento" e o movimento do tema (`metrics motion-style= motion-speed=`),
-    /// a cada quadro: as animações (ui/anim.zig) seguem os dois.
+    /// Configurações → Animações (o "Reduzir movimento", o sistema, a velocidade, o estilo
+    /// e os grupos) e o movimento do tema (`metrics motion-style= motion-speed=`), a cada
+    /// quadro: as animações (ui/anim.zig) seguem tudo isso.
     fn syncMotion(app: *App) void {
         const th = app.themes.theme_();
         const st: anim.Style = switch (th.motion_style) {
@@ -1553,7 +1559,18 @@ pub const App = struct {
             .spring => .spring,
             .none => .none,
         };
-        anim.configure(app.st.settings.reduce_motion, st, th.motion_speed);
+        const set = &app.st.settings;
+        // "Seguir o sistema" (Configurações → Animações): pergunta ao ligar a opção e quando
+        // a janela volta ao foco; a resposta chega acordando o app.
+        const S = struct {
+            var follow_was = false;
+            var focus_was = false;
+        };
+        const ms = @import("platform/movimento_sistema.zig");
+        if (set.anim_follow_system and (!S.follow_was or (app.st.window_focused and !S.focus_was))) ms.refresh(&motionWake);
+        S.follow_was = set.anim_follow_system;
+        S.focus_was = app.st.window_focused;
+        anim.apply(anim.resolve(settings_state.animPrefs(set, ms.systemReduced()), st, th.motion_speed));
     }
 
     fn syncLang(app: *App, seen: *u64) void {

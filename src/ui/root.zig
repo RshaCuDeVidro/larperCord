@@ -337,8 +337,8 @@ fn toast(ctx: *d.Ctx) void {
     const t = &ctx.st.toast;
     const on = ctx.now_ms < t.until_ms;
     // Entra descendo do topo (na mola do tema) e esmaecendo; sai subindo de volta.
-    const k = anim.to(anim.id("toast", 0), if (on) 1 else 0, 16);
-    const slide = anim.glide(anim.id("toast-y", 0), if (on) 0 else 1, 16);
+    const k = anim.g(.navegacao).to(anim.id("toast", 0), if (on) 1 else 0, 16);
+    const slide = anim.g(.navegacao).glide(anim.id("toast-y", 0), if (on) 0 else 1, 16);
     // Parado na tela não precisa de quadros; só acorda para sumir.
     if (on) anim.at(t.until_ms);
     if (k < 0.01) return;
