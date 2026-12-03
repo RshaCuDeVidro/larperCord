@@ -74,7 +74,7 @@ Alguns itens aqui são o jeito como o larperCord fica leve, e o app oficial pode
 
 ## O que o app oficial tem e o larperCord não
 
-- **[Mandar a sua câmera ou a sua tela](page:voice#limites-hoje).** Assistir à câmera e às transmissões (Go Live) dos outros já dá; mandar a sua ainda não.
+- **[Compartilhar a sua tela](page:voice#limites-hoje).** Assistir à câmera e às transmissões (Go Live) dos outros já dá, e mandar a sua câmera também; compartilhar a sua tela ainda não.
 - **[Aperte para falar fora da janela, no Linux](page:voice#limites-hoje).** No Linux só funciona com a janela em foco, porque o SDL não tem atalho global portátil. Um atalho global está no roteiro. No Windows funciona de qualquer janela.
 - **[Notificação que abre a conversa](page:status#o-que-funciona-hoje).** Clicar numa ainda não abre o canal.
 - **[Configurações de servidor e de cargos](page:features#servidores-e-grupos).** Aqui dá para editar nome, descrição, ícone e banner de um servidor, dar ou tirar cargos, e expulsar, banir, castigar, ou silenciar e ensurdecer membros no servidor. O resto está no roteiro.
