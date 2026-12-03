@@ -1,6 +1,6 @@
 # Configurações e arquivos
 
-Abra as configurações com `Ctrl+,`. As mudanças valem na hora e são salvas no `settings.kdl`, na pasta do larperCord: `~/.config/larpercord/` no Linux e `%APPDATA%\larpercord\` no Windows. São 24 páginas, em três grupos: o seu usuário, o app e o próprio larperCord.
+Abra as configurações com `Ctrl+,`. As mudanças valem na hora e são salvas no `settings.kdl`, na pasta do larperCord: `~/.config/larpercord/` no Linux e `%APPDATA%\larpercord\` no Windows. São 25 páginas, em três grupos: o seu usuário, o app e o próprio larperCord.
 
 ## As páginas
 
@@ -16,6 +16,7 @@ Abra as configurações com `Ctrl+,`. As mudanças valem na hora e são salvas n
 | **Aparência** | Modo (escuro, claro, seguir o sistema), tema com miniaturas e as opções dele, tamanho do texto, tamanho da interface (75 a 200%), modo compacto, avatares, relógio de 24 horas, status em anel, cor de destaque, cantos, cores personalizadas do tema, restaurar a largura dos painéis, lista de membros, barra de status, os contadores na barra de servidores, os ícones de plataforma, e o tempo da call nos canais de voz com o formato dele |
 | **Mascote** | Terminal ou Clássico, com a prévia ao vivo, a abertura (o Terminal tem cinco, ou Sortear) e **Ver a abertura de novo**, o mascote no canto, o quanto ele se mexe, as chaves dele e a plantinha. Veja [O mascote](page:mascot) |
 | **Acessibilidade** | Reduzir movimento, cores dos cargos, sublinhar links |
+| **Animações** | Uma prévia ao vivo, o interruptor **Animações** (a mesma opção do Reduzir movimento, ao contrário), seguir o sistema, velocidade, estilo e um interruptor por grupo (abaixo) |
 | **Chat** | Reproduzir GIFs automaticamente, imagens de links, procurar imagens na web (e o site), modo economia, vídeo, ver dentro de .zip, sempre mostrar spoilers, emojis e figurinhas do Nitro como imagem, prévia do markdown, a barra de formatação, dividir mensagens longas, o botão de mencionar, mensagens que se apagam, o que mudou na edição, abrir na primeira não lida, digitando na lista de canais, a última mensagem no perfil. **Escolher a pasta do FFmpeg…** aponta o app para um FFmpeg 7, 8 ou 9 "shared" que você já tem. Sem o FFmpeg, a parte de vídeo diz por que ele não foi encontrado, qual pacote instalar no Linux, e tem um botão **Baixar FFmpeg** no Windows |
 | **Voz** | Microfone e saída, volumes, detecção de voz ou aperte para falar, teste do microfone, filtros, supressão de ruído, tempo de fala, um som para cada evento da call, a mesa de som, o vídeo (a câmera dos outros, a placa de vídeo, o volume das transmissões) e a sua câmera (qual, a resolução, os quadros por segundo, a placa de vídeo, a prévia). Veja [Chamadas de voz](page:voice) |
 | **Notificações** | Notificações na área de trabalho e piscar na barra de tarefas, e ficar ausente sozinho (desligado, ou depois de 5, 10, 15 ou 30 minutos) |
@@ -30,6 +31,8 @@ Abra as configurações com `Ctrl+,`. As mudanças valem na hora e são salvas n
 | **Atualizações** | A versão atual, **Verificar atualizações**, **Verificar ao abrir**, **Baixar e instalar** quando há versão nova, e **Reiniciar o larperCord** |
 | **Novidades** | O que mudou em cada versão |
 | **Sobre** | Versão e com o que foi feito. Clique no mascote e ele reage |
+
+**Animações** começa com uma faixa que repete três amostras (uma mensagem chegando, um interruptor, um painel abrindo) com o que está escolhido agora; ela só anda com a página na tela. **Seguir o sistema** para as animações quando o GNOME está com "Animações" desligado (lido pelo portal de configurações), o KDE com a velocidade das animações no mínimo (`AnimationDurationFactor=0` no `kdeglobals`) ou o Windows com "Mostrar animações no Windows" desligado; confere de novo quando a janela volta ao foco. **Velocidade** (0,5× a 2×) multiplica o `motion-speed` do tema, e **Estilo** (Seguir o tema, Suave, Mola, Nenhum) passa por cima do `motion-style` do tema quando não é Seguir o tema. Os grupos são Conversa, Navegação e painéis, Popups e menus, Voz e calls, Detalhes do mouse, Enfeites e Fundo; desligar um faz só aquilo aparecer e sumir na hora. O mesmo interruptor é um cartão em Configurações → Recursos.
 
 O **Renderizador**, em Configurações → Desempenho, é **Automático** ou um dos backends de renderização que o SDL tem no seu computador (Vulkan, OpenGL, Direct3D…). Ele é lido antes de a janela abrir, então vale na próxima vez que o app abrir. Se o escolhido não abrir, o app abre no automático e a página avisa. Serve para quando um deles se dá mal com o driver da sua placa de vídeo. A variável `LARPER_RENDERER` vale mais que essa escolha ([Variáveis de ambiente](page:shortcuts#variaveis-de-ambiente)).
 

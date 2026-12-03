@@ -1,6 +1,6 @@
 # Settings and files
 
-Open settings with `Ctrl+,`. Changes apply right away and are saved in `settings.kdl`, in the larperCord folder: `~/.config/larpercord/` on Linux and `%APPDATA%\larpercord\` on Windows. There are 24 pages, in three groups: your user, the app, and larperCord itself.
+Open settings with `Ctrl+,`. Changes apply right away and are saved in `settings.kdl`, in the larperCord folder: `~/.config/larpercord/` on Linux and `%APPDATA%\larpercord\` on Windows. There are 25 pages, in three groups: your user, the app, and larperCord itself.
 
 ## The pages
 
@@ -16,6 +16,7 @@ Open settings with `Ctrl+,`. Changes apply right away and are saved in `settings
 | **Appearance** | Mode (dark, light, follow the system), theme with thumbnails and its options, text size, interface size (75 to 200%), compact mode, avatars, 24-hour clock, status ring, accent color, corners, custom theme colors, member list, status bar, the counters in the server bar, platform icons, resetting panel sizes, and the call timer on voice channels with its format |
 | **Mascot** | Terminal or Classic, with a live preview, the opening (Terminal has five, or Shuffle) and **Replay the opening**, the corner mascot, how lively it is, its switches and the little plant. See [The mascot](page:mascot) |
 | **Accessibility** | Reduce motion, role colors, underline links |
+| **Animations** | A live preview, the **Animations** switch (the same option as Reduce motion, the other way around), following the system, speed, style and a switch for each group (below) |
 | **Chat** | Autoplay GIFs, images from links, searching images on the web (and the site), data saver, video, looking inside .zip files, always show spoilers, Nitro emoji and stickers as images, markdown preview, the formatting bar, splitting long messages, the mention button, self-destructing messages, what changed in edits, open at the first unread, typing in the channel list, the last message in profiles. **Choose FFmpeg folder…** points the app at a "shared" FFmpeg 7, 8 or 9 you already have. Without FFmpeg, the video section says why it wasn't found, which package to install on Linux, and has a **Download FFmpeg** button on Windows |
 | **Voice** | Microphone and output, volumes, voice activity or push-to-talk, microphone test, filters, noise suppression, talk time, a sound for each call event, the soundboard, video (other people's cameras, hardware decoding, stream volume) and your camera (which one, resolution, frame rate, hardware encoding, preview). See [Voice calls](page:voice) |
 | **Notifications** | Desktop notifications and taskbar flashing, and going idle on your own (off, or after 5, 10, 15 or 30 minutes) |
@@ -30,6 +31,8 @@ Open settings with `Ctrl+,`. Changes apply right away and are saved in `settings
 | **Updates** | The current version, **Check for updates**, **Check when opening**, **Download and install** when there's a new version, and **Restart larperCord** |
 | **What's new** | The changes in each version |
 | **About** | Version and what it's built with. Click the mascot and it reacts |
+
+**Animations** starts with a strip that loops three samples (a message arriving, a switch, a panel opening) with what's picked right now; it only moves while the page is on screen. **Follow the system** stops animations when GNOME has "Animations" off (read through the settings portal), KDE has the animation speed at its minimum (`AnimationDurationFactor=0` in `kdeglobals`) or Windows has "Show animations in Windows" off; it checks again when the window gets focus back. **Speed** (0.5× to 2×) multiplies the theme's `motion-speed`, and **Style** (Follow theme, Smooth, Spring, None) overrides the theme's `motion-style` when it isn't Follow theme. The groups are Conversation, Navigation and panels, Popups and menus, Voice and calls, Hover details, Decorations and Background; turning one off makes just those appear and disappear at once. The same switch is a card in Settings → Features.
 
 **Renderer**, in Settings → Performance, is **Automatic** or one of the render backends SDL has on your computer (Vulkan, OpenGL, Direct3D…). It's read before the window opens, so it applies the next time the app starts. If the chosen one doesn't open, the app starts with the automatic one and the page says so. It's handy when one of them misbehaves with your graphics driver. The `LARPER_RENDERER` variable wins over this choice ([Environment variables](page:shortcuts#environment-variables)).
 

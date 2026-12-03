@@ -304,6 +304,8 @@ and {d} more
 Angry
 Animate Tenor and Giphy GIFs
 animation (not shown)
+Animations
+Animations are off
 Announcement
 Annually on {s}
 Another server
@@ -463,6 +465,7 @@ Buck teeth
 Built with
 Built-in theme: copy it to the themes folder to edit it.
 Bunny
+Buttons, switches, checkboxes, the message row and its bar, tooltips, the server icon and the emoji under the mouse.
 By default the app follows your system language. Changes apply right away.
 by {s} · {s}.kdl
 Bypass Slowmode
@@ -685,6 +688,7 @@ Content
 Contour lines behind the windows.
 Contrast
 CONTRIBUTORS
+Conversation
 Conversation exported: {s}
 Conversation exported: {s} · {d} files in the folder next to it
 Conversation exported: {s} · {d} files in the folder next to it, {d} stayed as links
@@ -990,6 +994,7 @@ decided at step {d}
 Decline
 Decorates messages
 decoration saved
+Decorations
 Default
 Default Channels
 Default channels and questions
@@ -1438,6 +1443,8 @@ Follow
 Follow #{s}
 Follow Channel…
 Follow system
+Follow the system
+Follow theme
 Followed Channels
 Font
 Font scaling
@@ -1588,6 +1595,7 @@ Hold {s} to talk
 Holiday hats
 hours of the day (0 to 23)
 Hours only
+Hover details
 Hover to see the name
 How letters fit the pixel grid. Natural keeps the font's design. The others make strokes harder, and text may get wider.
 How long each person talked, with bars, when you leave a call and from its bar. In memory only.
@@ -2026,6 +2034,7 @@ message unpinned
 Message {s}{s}
 Messages
 Messages ({d})
+Messages arriving, yours going from sending to sent, reactions, images fading in, the loading placeholder, "typing" and a deleted message closing up.
 Messages from server members you may not know go to requests instead of straight in.
 messages from someone
 Messages in memory
@@ -2063,6 +2072,7 @@ Monocle
 Monthly on the {s} {s}
 More
 more
+More options in Animations
 More tweaks
 Motion
 mouse button {d}
@@ -2084,6 +2094,7 @@ Moving background
 Moving wallpaper
 MP3 or Ogg, up to 512 KB and 5.2 seconds.
 Multiple choice
+Multiplies the theme's speed ({d:.2}×). Above 1 is faster.
 Must also be a member of this server for longer than 10 minutes.
 Must also be registered on Discord for longer than 5 minutes.
 Must be a number.
@@ -2116,6 +2127,7 @@ nameplate saved
 Names, nicknames and bios of members who join or update their profile.
 Native Discord client: Zig + SDL3 + Dear ImGui + FreeType.
 Natural
+Navigation and panels
 Near the limit, shows how much you've written (1850/2000), in red when it's over.
 Needs "Timeout Members" (and Discord only allows it on keyword and mention rules).
 Needs a phone number on the account. Adding a phone isn't available here: use the official app or website.
@@ -2437,6 +2449,7 @@ open the Elements tab to capture frames
 Open the Inspector ({s})
 Open the installer page
 Open the log folder
+Open the Mascot page
 Open the theme file
 Open the translations folder
 Open this channel
@@ -2447,6 +2460,7 @@ opened from cache, waiting for READY
 OpenGL
 OpenGL ES 2
 Opening
+Opening and closing menus, profiles, dialogs and the pickers.
 opening the conversation… send it again once it opens
 Opening the gateway connection
 Opening the microphone…
@@ -2591,6 +2605,7 @@ Pointy
 Poll
 Poll closed
 Pong! 🏓 Only you can see this reply.
+Popups and menus
 Port
 Portal
 Possible spam
@@ -2628,6 +2643,7 @@ Profile
 profile colors saved
 Profile Effect
 profile effect saved
+Profile effects, animated nameplates and avatar decorations, and super reaction sparks.
 profile saved
 Profile Theme
 Program (the executable)
@@ -3137,6 +3153,7 @@ Skip back or forward 5 s in the fullscreen video
 Sky
 Sleep
 Sleepy
+Sliding panels, buttons, the call and the chat in motion, with speed, style and each group on its own.
 Slowmode
 Slowmode: wait {s} to send
 Slowmode: you can send again in {s}.
@@ -3148,6 +3165,8 @@ Smaller view (Esc)
 Smile
 Smiling
 Smirk
+Smooth
+Smooth settles without overshooting; Spring overshoots a little and comes back on things that move or resize; None stops everything. Anything but "Follow theme" overrides what the theme asks for.
 SMS
 SMS Backup
 SMS code
@@ -3188,6 +3207,7 @@ Spellcheck
 Split long messages
 Spoiler
 spoiler
+Spring
 Sprout
 Square
 Stage Channel
@@ -3235,6 +3255,7 @@ stopped by an error
 stopped reading its input
 Stopped: {s}
 Stopping {s}…
+Stops animations when the system asks for less motion: "Animations" off in GNOME, animation speed at its minimum in KDE, or "Show animations in Windows" off. Checks again when the window gets focus back.
 stops the soundboard's sounds
 Stores data
 Strawberry
@@ -3266,9 +3287,11 @@ Suppress @everyone and @here
 Suppress All Role @mentions
 Swaps acid green for neon purple (deep web).
 Swaps amber for the green of classic terminals (dark mode).
+Switch
 Switch channels and click a request to /api.
 Switch Mascot
 Switch to this account
+Switching channels, tabs, the member list and panels opening and closing, Settings and its menu highlight, the new messages bar and "Jump to present".
 Sync Now
 Sync permissions with the category
 Sync Template
@@ -3517,6 +3540,7 @@ the sound is longer than {d} s
 the soundboard already has {d} sounds
 the soundboard is off (Settings → Features)
 the soundboard's sounds, as JSON
+The speaking ring, call tiles moving to their new places, people joining and leaving a voice channel, the call panel and call reactions.
 the stage didn't change: {s}
 The start is in the past.
 the sticker wasn't sent
@@ -3525,8 +3549,11 @@ The stream ended.
 The stream is full.
 The stream was stopped.
 The system asks which screen or window to share.
+The system is asking for less motion right now: animations are stopped.
+The system leaves animations on.
 the system stopped sharing the screen
 the text changed: right-click the word again
+The theme's animated backgrounds (stars, rain, waves…).
 The three dots show up as a bubble in the chat.
 The three holes at the edge of the page.
 The timeout is 1 second to 4 weeks.
@@ -3912,6 +3939,7 @@ Visual
 VOICE
 Voice
 Voice activity
+Voice and calls
 Voice and system
 Voice Channel
 Voice Channel Permissions
@@ -3971,6 +3999,7 @@ Welcome Screen & Rules
 Welcome to {s}
 Went to the screen
 What a plugin never does
+What animates
 What came from the network
 What changed
 What counts toward the requirements
@@ -3980,6 +4009,7 @@ What members who haven't changed their own notification settings get. In a large
 What newcomers see first: a message and up to 5 channels to get started.
 What people call you
 What the app asked the network
+What the corner mascot does on its own has its own options, on the Mascot page.
 What the interface asked the app
 What the server is about
 WHAT TO SHARE
@@ -3996,6 +4026,7 @@ When a game from the list is running, your status shows "Playing …" with the t
 When a new version is found, it downloads and installs in the background; it opens the next time the app starts. Only versions with the right signature go in.
 when inside when
 When it opens with the computer, only the tray icon shows, already connected. With no tray at that moment, the window shows.
+When off, everything appears and disappears at once. It's the same option as "Reduce motion" in Accessibility, the other way around.
 When off, links are only underlined on hover.
 When someone in the call plays a sound from Discord's soundboard (you too), it plays here, through the call output. Deafened, nothing plays.
 When someone mentions you, it shows up here.
