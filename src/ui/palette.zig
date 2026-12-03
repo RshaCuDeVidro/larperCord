@@ -202,6 +202,7 @@ const toggle_names = [_]struct { field: []const u8, pt: []const u8, en: []const 
     .{ .field = "self_destruct", .pt = "Mensagens que se apagam", .en = "Self-destructing messages" },
     .{ .field = "edit_diff", .pt = "Ver o que mudou na edição", .en = "Show what changed in edits" },
     .{ .field = "talk_time", .pt = "Tempo de fala nas calls", .en = "Talk time in calls" },
+    .{ .field = "voice_echo", .pt = "Cancelamento de eco", .en = "Echo cancellation" },
     .{ .field = "open_at_unread", .pt = "Abrir na primeira não lida", .en = "Open at the first unread" },
     .{ .field = "send_typing", .pt = "Enviar indicador de digitação", .en = "Send typing indicator" },
     .{ .field = "strip_metadata", .pt = "Tirar a localização e os dados da câmera de fotos e vídeos", .en = "Remove location and camera details from photos and videos" },

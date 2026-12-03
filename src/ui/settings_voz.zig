@@ -66,6 +66,7 @@ pub fn draw(p: anytype) void {
     p.divider();
     p.heading(i18n.tr("Filtros", "Filters"));
     denoise(p, &s.voice_denoise);
+    p.toggle(i18n.tr("Cancelamento de eco", "Echo cancellation"), i18n.tr("Na call, tira do microfone a voz dos outros que sai da sua caixa de som, antes da supressão de ruído. Com fone não faz diferença; vale na hora, no meio da call.", "In calls, removes from the mic the others' voices coming out of your speakers, before noise suppression. With headphones it makes no difference; applies right away, mid-call."), &s.voice_echo);
     p.toggle(i18n.tr("Tirar ronco (passa-altas)", "Remove rumble (high-pass)"), i18n.tr("Corta os graves abaixo de 90 Hz: vento, ventilador, zumbido da tomada.", "Cuts lows below 90 Hz: wind, fans, mains hum."), &s.voice_highpass);
     p.toggle(i18n.tr("Porta de ruído", "Noise gate"), i18n.tr("Abaixa o som quando o microfone só capta o ruído de fundo.", "Lowers the sound while the mic only picks up background noise."), &s.voice_gate);
 

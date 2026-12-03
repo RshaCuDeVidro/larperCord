@@ -53,6 +53,7 @@ Channels where you lack the permission to connect are shown with a padlock, and 
 - **Push to talk**: a key or mouse button. Sending continues for a moment after you release, so the last word isn't cut. On Linux it only works while the window is focused. On Windows it also works while another window is focused, like a game, and that app still gets the key: the app reads it without a keyboard hook. That covers most keys (letters, `F13` to `F24`, the side mouse buttons…), and the page says when the one you picked only works with the window focused.
 - **Filters**: a high-pass that removes rumble below 90 Hz and a noise gate. Each one can be turned off.
 - **Noise suppression**: Off or RNNoise, on by default and switchable mid-call. It runs on your computer, delays your mic by 20 ms and costs about 2% to 3.5% of a core on a 2011 Core i5 while the mic is open, and less on newer processors. Off, muted or with the push-to-talk key released, it costs nothing.
+- **Echo cancellation**: on by default and switchable mid-call. In a call it removes from your mic what the call plays on your speakers, so people on speakers don't send the call back. It takes a couple of seconds of the others talking to learn the room, adds 10 ms to your mic, and costs about 2% of a core on a 2011 Core i5 during a call. Off or outside a call it costs nothing; with headphones it makes no difference. Settings → Features has the same switch.
 - **Talk time**: counts how long each person talks in the call, you included, from the green speaking ring, and shows it with bars when you leave and from the bars button on the call bar during the call. In memory only; turn it off here.
 - **Sounds**: one row per event (you join or leave, someone joins or leaves your call, mute, unmute, deafen, undeafen and the ringtone). Each can be Off, Classic, Soft, Crystal, Retro or your own WAV or Ogg Opus file (up to 2 MB and 5 s, 15 s for the ringtone), with a preview and a volume. **Call sounds** still turns all the short ones on or off.
 
@@ -79,6 +80,7 @@ The four-pad button on the voice bar (`[sounds]` in the terminal theme) opens th
 | End-to-end encryption | DAVE over MLS, through libdave and MLSpp |
 | Codec | Opus at 48 kHz stereo, 20 ms per packet. Lost packets become Opus packet-loss concealment |
 | Audio | SDL3 mixes. Each person is one `SDL_AudioStream` on the same output device, and their volume is the stream's gain. The microphone is a stream read every 20 ms |
+| Your microphone | Every 20 ms: input volume, the 90 Hz high-pass, echo cancellation, noise suppression, the level the meter shows and the noise gate, in that order. Echo cancellation is SpeexDSP's (`mdf.c`, a 200 ms filter in 10 ms blocks, plus its residual echo suppressor with the noise suppression at 0 dB); its reference is the output device's mix, copied by SDL's post-mix callback into a lock-free ring and read one frame per microphone frame, with a 5 ms margin kept stable (too much lag for a whole second shortens it; the output stalling waits for two frames again) |
 | Per person, when switched on | **Remove noise** passes their sound through RNNoise every 20 ms; turning it off fades back to the raw sound over a few frames. **Even out volume** measures speech only (silence and hiss don't count), goes down fast and up slowly, ramps within each frame and has a peak limiter |
 
 A few details that took work to get right:
@@ -95,6 +97,7 @@ A few details that took work to get right:
 
 - On Linux, push-to-talk only works while the window is focused, because SDL has no portable global shortcut. On Windows it works from any window.
 - Noise suppression targets steady noise. Typing and bangs may get through, and other voices stay.
+- Echo cancellation is tested with synthetic signals (an echo path and a voice), not with a real room yet. It can't help with Bluetooth speakers whose delay goes past 200 ms, and when you and the others talk at the same time it may lower your voice for a moment.
 - No screen sharing, camera or streaming.
 - No automated test for a real call. QA covers the UI and the settings, with a fake audio device.
 

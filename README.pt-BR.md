@@ -135,6 +135,7 @@ O cliente oficial é um navegador inteiro disfarçado de app. No mesmo PC:
   `larpercord ctl sound-play <nome>` para atalhos do sistema. Os arquivos são copiados para a pasta de
   configurações e valem para todas as contas.
 - **Supressão de ruído no microfone.** Configurações → Voz → Supressão de ruído (Desligada / RNNoise), ligada por padrão e trocável em plena call. Usa o [RNNoise](https://github.com/xiph/rnnoise) 0.2 (BSD), embutido no executável e rodando neste computador, sem internet. Reduz ruído constante como ventilador, chiado e ar-condicionado; teclado e pancadas podem passar, outras vozes continuam e a sua pode abafar um pouco. Atrasa o microfone em 20 ms e custa de 2% a 3,5% de um núcleo num Core i5 de 2011 com o microfone aberto, e menos em processadores mais novos; desligada, no mudo ou com a tecla do aperte para falar solta, não custa nada.
+- **Cancelamento de eco.** Configurações → Voz → Cancelamento de eco, ligado por padrão como no Discord e trocável em plena call: quem usa caixa de som não devolve mais a call para todo mundo. A referência é o que a call toca na sua saída, pega logo depois de o SDL misturar, e o cancelador de eco do [SpeexDSP](https://www.speex.org) 1.2.1 (BSD, embutido no executável) tira isso do seu microfone antes da supressão de ruído, com o supressor de eco residual dele depois do filtro linear. Ele aprende a sua sala em um ou dois segundos dos outros falando, cobre até 200 ms de eco, acrescenta 10 ms ao microfone e custa cerca de 2% de um núcleo num Core i5 de 2011 durante a call; desligado ou fora de call não custa nada, e com fone ele só não acha eco. Os sons que tocam por conta própria (os avisos, o toque de chamada) não entram na referência.
 - **Bots e apps.** Bots e webhooks levam a etiqueta BOT (com um ✓ quando verificados). As mensagens com componentes novos do Discord (Components V2) mostram texto, miniaturas, separadores, galerias, arquivos e botões de link. Botões, menus de seleção e formulários de bots (modais) funcionam, e `/` lista os comandos de barra dos bots do servidor e dos seus apps, com um painel para as opções e os arquivos. Encaminhadas aparecem como cartões.
 - **Markdown do Discord.** Títulos, texto pequeno com `-#`, citações, listas e links `[texto](url)`, que mostram o endereço real ao passar o mouse. Blocos de código têm número de linha, e o texto de embeds pode ser selecionado e copiado.
 - **Cuide do que é seu.** Edite um servidor (nome, descrição, ícone, banner) ou um grupo de DM (nome, ícone, pessoas), e edite ou exclua threads quando tiver permissão. As Configurações do servidor cuidam dos canais e das permissões deles, dos cargos (com ícone de cargo), de emojis e figurinhas, convites, registro de auditoria, regras do AutoMod, webhooks e integrações, cada aba só quando o seu cargo permite; arraste canais e categorias para reordenar, e Explorar canais escolhe o que aparece nos servidores com boas-vindas. O banner do servidor aparece no topo da lista de canais e nos cartões de convite; clique nele para ver a imagem inteira.
@@ -441,7 +442,8 @@ src/
   platform/   janela, renderizador, "acordar" o laço; o único lugar que conhece o SDL
 themes/       os temas embutidos (também compilados dentro do binário)
 third_party/  Dear ImGui 1.93 + dear_bindings (C), com um patch pequeno para emoji em bitmap; GNU FriBidi;
-              dr_mp3 + dr_wav (anexos de áudio); mimalloc (só com -Dmimalloc=true)
+              dr_mp3 + dr_wav (anexos de áudio); RNNoise e SpeexDSP (a supressão de ruído e o
+              cancelamento de eco do microfone); mimalloc (só com -Dmimalloc=true)
 ```
 
 O fluxo é **interface → `Action` → app → `Command` → gateway → `Event` → Store → interface**.
@@ -481,5 +483,5 @@ gateway falso pelo real não toca na interface.
 
 ## Licença
 
-O larperCord usa a [GNU General Public License v3.0](LICENSE) (`GPL-3.0-only`). O código de terceiros mantém a própria licença, em cada pasta de `third_party/`: Dear ImGui e dear_bindings são MIT, RNNoise é BSD, GNU FriBidi é LGPL-2.1 ou posterior, dr_mp3 e dr_wav (dr_libs) são domínio público ou MIT No Attribution, mimalloc é MIT. O arquivo
+O larperCord usa a [GNU General Public License v3.0](LICENSE) (`GPL-3.0-only`). O código de terceiros mantém a própria licença, em cada pasta de `third_party/`: Dear ImGui e dear_bindings são MIT, RNNoise e SpeexDSP são BSD, GNU FriBidi é LGPL-2.1 ou posterior, dr_mp3 e dr_wav (dr_libs) são domínio público ou MIT No Attribution, mimalloc é MIT. O arquivo
 `third_party/imgui/misc/freetype/imgui_freetype.cpp` tem alterações marcadas com `[larperCord]`.

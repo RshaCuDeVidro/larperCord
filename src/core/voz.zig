@@ -6,6 +6,7 @@
 //! funções, testadas aqui.
 const std = @import("std");
 const ruido = @import("ruido.zig");
+const eco = @import("eco.zig");
 
 pub const rate = 48000;
 pub const frame_ms = 20;
@@ -172,6 +173,12 @@ pub const Cfg = struct {
     gate: bool = false,
     /// O padrão de quem usa o app está em Settings (`voice_denoise`).
     denoise: ruido.Mode = .off,
+    /// Cancelamento de eco (core/eco.zig; `voice_echo` em Settings): vale só com `far`.
+    echo: bool = false,
+    /// O que a call tocou na saída, alinhado com este quadro do microfone (mono, uma
+    /// amostra por amostra de canal; net/eco_audio.zig). Nulo fora de uma call (o teste do
+    /// microfone, gravar áudio): sem cancelamento.
+    far: ?[]const i16 = null,
 };
 
 pub const Result = struct {
@@ -194,34 +201,62 @@ pub fn isVoice(db: f32, threshold_db: f32, auto: bool, vad: ?f32) bool {
 
 const vad_min: f32 = 0.5;
 
-/// Volume -> passa-altas -> supressor -> nível -> ruído de fundo -> porta. O
-/// limiar sai do mesmo nível que a barra mostra, e esse nível já é o do som
+/// As etapas da captura, na ordem em que rodam (`Capture.process` segue esta tabela).
+/// O eco sai antes do supressor: o cancelador aprende um caminho linear da caixa até o
+/// microfone, e o RNNoise (com o atraso e o ganho que muda a cada quadro) quebraria isso;
+/// e o nível vem depois dos dois, para o eco e o ruído não abrirem o microfone.
+pub const Etapa = enum { volume, passa_altas, eco, supressor, nivel, porta };
+pub const etapas = [_]Etapa{ .volume, .passa_altas, .eco, .supressor, .nivel, .porta };
+
+/// Volume -> passa-altas -> eco -> supressor -> nível -> ruído de fundo -> porta.
+/// O limiar sai do mesmo nível que a barra mostra, e esse nível já é o do som
 /// limpo: o que aparece na tela é o que decide, e ruído que o supressor tirou
-/// não abre o microfone.
+/// (ou o eco da caixa de som) não abre o microfone.
 pub const Capture = struct {
     hp: HighPass = .{},
+    aec: eco.Cancelador = .{},
     ns: ruido.Supressor = .{},
     floor: NoiseFloor = .{},
     gate: Gate = .{},
 
     pub fn process(cap: *Capture, pcm: []i16, cfg: Cfg) Result {
-        applyGain(pcm, cfg.gain);
-        if (cfg.highpass) cap.hp.process(pcm);
-        const ns = cap.ns.process(pcm, cfg.denoise);
-        // Ligou ou desligou no meio: o fundo mudou de patamar de uma vez, e subir
-        // devagar deixaria o ruído abrindo o microfone por muitos segundos.
-        if (ns.switched) cap.floor.frames = 0;
-        const rms = rmsOf(pcm);
-        const db = dbOf(rms);
-        cap.floor.update(db);
-        const th = if (cfg.auto) cap.floor.threshold() else cfg.threshold_db;
-        if (cfg.gate) cap.gate.process(pcm, db, cap.floor.db + Gate.margin_db);
-        return .{ .rms = rms, .db = db, .threshold_db = th, .voice = isVoice(db, th, cfg.auto, ns.vad) };
+        var vad: ?f32 = null;
+        var rms: f32 = 0;
+        var db: f32 = db_silence;
+        var th: f32 = cfg.threshold_db;
+        inline for (etapas) |e| switch (e) {
+            .volume => applyGain(pcm, cfg.gain),
+            .passa_altas => if (cfg.highpass) cap.hp.process(pcm),
+            .eco => _ = cap.aec.process(pcm, cfg.far, cfg.echo),
+            .supressor => {
+                const ns = cap.ns.process(pcm, cfg.denoise);
+                vad = ns.vad;
+                // Ligou ou desligou no meio: o fundo mudou de patamar de uma vez, e subir
+                // devagar deixaria o ruído abrindo o microfone por muitos segundos.
+                if (ns.switched) cap.floor.frames = 0;
+            },
+            .nivel => {
+                rms = rmsOf(pcm);
+                db = dbOf(rms);
+                cap.floor.update(db);
+                th = if (cfg.auto) cap.floor.threshold() else cfg.threshold_db;
+            },
+            .porta => if (cfg.gate) cap.gate.process(pcm, db, cap.floor.db + Gate.margin_db),
+        };
+        return .{ .rms = rms, .db = db, .threshold_db = th, .voice = isVoice(db, th, cfg.auto, vad) };
     }
 
-    /// O microfone parou (mudo, fechou): sem estado do supressor até ele voltar.
+    /// O microfone parou (mudo, tecla do aperte para falar solta): sem o supressor até ele
+    /// voltar. O cancelador de eco fica (ele levaria segundos para aprender a sala de novo
+    /// a cada aperto da tecla); quem solta ele é a opção desligada ou o fim da call.
+    pub fn idle(cap: *Capture) void {
+        cap.ns.release();
+    }
+
+    /// O microfone fechou de vez (fim da call, a página de Voz fechou): nada fica.
     pub fn release(cap: *Capture) void {
         cap.ns.release();
+        cap.aec.release();
     }
 };
 
@@ -834,6 +869,71 @@ test "captura com supressor: ruído limpo não abre o microfone, e trocar não a
     try t_expect(!r.voice);
     cap.release();
     try t_eq(@as(?*anyopaque, null), cap.ns.state);
+}
+
+test "captura: a ordem das etapas, com o eco antes do supressor" {
+    const idx = struct {
+        fn of(e: Etapa) usize {
+            return std.mem.indexOfScalar(Etapa, &etapas, e).?;
+        }
+    }.of;
+    // Cada etapa uma vez só.
+    try t_eq(std.enums.values(Etapa).len, etapas.len);
+    for (std.enums.values(Etapa)) |e| try t_eq(@as(usize, 1), std.mem.count(Etapa, &etapas, &.{e}));
+    // O cancelador vê o caminho linear da caixa até o microfone: depois do volume e do
+    // passa-altas (lineares, ele aprende junto), antes do RNNoise e da porta (não lineares).
+    try t_expect(idx(.volume) < idx(.eco));
+    try t_expect(idx(.passa_altas) < idx(.eco));
+    try t_expect(idx(.eco) < idx(.supressor));
+    try t_expect(idx(.eco) < idx(.porta));
+    // O nível (o da barra e o da detecção de voz) é o do som já sem eco e sem ruído.
+    try t_expect(idx(.eco) < idx(.nivel) and idx(.supressor) < idx(.nivel));
+    try t_expect(idx(.nivel) < idx(.porta));
+}
+
+test "captura com eco: o eco da caixa não abre o microfone, e sem referência nada muda" {
+    var cap: Capture = .{};
+    defer cap.release();
+    var pcm: [frame_len]i16 = undefined;
+    var far_buf: [frame_samples * 200]i16 = undefined;
+    var seed: u32 = 4242;
+    var lp: f32 = 0;
+    for (&far_buf) |*v| {
+        seed = seed *% 1664525 +% 1013904223;
+        lp = lp * 0.8 + (@as(f32, @floatFromInt(seed >> 8)) / (1 << 24) * 2 - 1) * 0.2;
+        v.* = @intFromFloat(lp * 12000);
+    }
+    // O microfone ouve a caixa 20 ms depois (um quadro), mais fraca; a referência chega
+    // na hora (como o anel entrega).
+    const cfg: Cfg = .{ .threshold_db = -48.8, .highpass = false, .echo = true };
+    var r: Result = undefined;
+    const before = live_echo();
+    for (1..200) |f| {
+        const far = far_buf[f * frame_samples ..][0..frame_samples];
+        const old = far_buf[(f - 1) * frame_samples ..][0..frame_samples];
+        for (0..frame_samples) |i| {
+            pcm[i * 2] = @divTrunc(old[i], 2);
+            pcm[i * 2 + 1] = @divTrunc(old[i], 2);
+        }
+        var c = cfg;
+        c.far = far;
+        r = cap.process(&pcm, c);
+        if (f == 1) try t_eq(before + 1, live_echo());
+    }
+    // Aprendido, o que sobra do eco fica abaixo do limiar.
+    try t_expect(!r.voice);
+    // Sem referência (fora da call): um quadro de volta ao cru, o estado sai, e daí em
+    // diante o som passa como veio.
+    @memset(&pcm, 9000);
+    _ = cap.process(&pcm, .{ .highpass = false, .echo = true });
+    try t_eq(before, live_echo());
+    @memset(&pcm, 9000);
+    _ = cap.process(&pcm, .{ .highpass = false, .echo = true });
+    for (pcm) |v| try t_eq(@as(i16, 9000), v);
+}
+
+fn live_echo() i32 {
+    return eco.live.load(.monotonic);
 }
 
 test "automático com motor: a probabilidade de voz decide junto com o nível" {

@@ -131,6 +131,7 @@ The official client is a whole browser dressed up as an app. On the same PC:
   nothing goes out). "Hear it too", "Stop all" and overlapping sounds; `larpercord ctl sound-play <name>`
   for global shortcuts. Files are copied to the settings folder and shared by every account.
 - **Microphone noise suppression.** Settings → Voice → Noise suppression (Off / RNNoise), on by default and switchable mid-call. It uses [RNNoise](https://github.com/xiph/rnnoise) 0.2 (BSD), built into the executable and running on your computer, with no internet. It reduces steady noise such as fans, hiss and air conditioning; typing and bangs may get through, other voices stay and yours may get a bit muffled. It delays your mic by 20 ms and costs about 2% to 3.5% of a core on a 2011 Core i5 while the mic is open, and less on newer processors; off, muted or with the push-to-talk key released, it costs nothing.
+- **Echo cancellation.** Settings → Voice → Echo cancellation, on by default like Discord and switchable mid-call: someone on speakers no longer sends the call back to everyone. The reference is what the call plays to your output, taken right after SDL mixes it, and [SpeexDSP](https://www.speex.org) 1.2.1's echo canceller (BSD, built into the executable) removes it from your mic before the noise suppression, with its residual echo suppressor after the linear filter. It learns your room in a couple of seconds of the others talking, covers up to 200 ms of echo, adds 10 ms to your mic and costs about 2% of a core on a 2011 Core i5 during a call; off or outside a call it costs nothing, and with headphones it simply finds no echo. Sounds that play on their own (notification sounds, the ringtone) aren't part of the reference.
 - **Bots and apps.** Bots and webhooks carry a BOT tag (with a check mark when verified). Discord's newer component messages (Components V2) show text, thumbnails, separators, galleries, files and link buttons. Buttons, select menus and bot forms (modals) work, and `/` lists the slash commands of the server's bots and of your apps, with a panel for their options and files. Forwarded messages appear as cards.
 - **Discord markdown.** Headings, `-#` small text, quotes, lists and `[text](url)` links, which show the real address on hover. Code blocks have line numbers, and text in embeds can be selected and copied.
 - **Manage what's yours.** Edit a server (name, description, icon, banner) or a group DM (name, icon, members), and edit or delete threads when you have permission. Server Settings covers channels and their permissions, roles (with role icons), emoji and stickers, invites, the audit log, AutoMod rules, webhooks and integrations, each tab only when your role allows it; drag channels and categories to reorder them, and Browse Channels picks what shows in servers with onboarding. Server banners appear at the top of the channel list and on invite cards; click one to see it in full.
@@ -434,7 +435,8 @@ src/
   platform/   window, renderer, "wake the loop"; the only place that knows SDL
 themes/       the built-in themes (also compiled into the binary)
 third_party/  Dear ImGui 1.93 + dear_bindings (C), with a small patch for bitmap emoji; GNU FriBidi;
-              dr_mp3 + dr_wav (audio attachments); mimalloc (only with -Dmimalloc=true)
+              dr_mp3 + dr_wav (audio attachments); RNNoise and SpeexDSP (the mic's noise suppression
+              and echo cancellation); mimalloc (only with -Dmimalloc=true)
 ```
 
 The flow is **UI → `Action` → app → `Command` → gateway → `Event` → Store → UI**.
@@ -474,5 +476,5 @@ swapping the fake gateway for the real one doesn't touch the UI.
 
 ## License
 
-larperCord is licensed under the [GNU General Public License v3.0](LICENSE) (`GPL-3.0-only`). Third-party code keeps its own license, in each folder of `third_party/`: Dear ImGui and dear_bindings are MIT, RNNoise is BSD, GNU FriBidi is LGPL-2.1 or later, dr_mp3 and dr_wav (dr_libs) are public domain or MIT No Attribution, mimalloc is MIT. The file
+larperCord is licensed under the [GNU General Public License v3.0](LICENSE) (`GPL-3.0-only`). Third-party code keeps its own license, in each folder of `third_party/`: Dear ImGui and dear_bindings are MIT, RNNoise and SpeexDSP are BSD, GNU FriBidi is LGPL-2.1 or later, dr_mp3 and dr_wav (dr_libs) are public domain or MIT No Attribution, mimalloc is MIT. The file
 `third_party/imgui/misc/freetype/imgui_freetype.cpp` has changes marked with `[larperCord]`.

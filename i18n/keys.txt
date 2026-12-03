@@ -990,6 +990,7 @@ Ear size
 earlier message (not in this file)
 Earring
 Ears
+Echo cancellation
 Edit
 Edit alt text
 Edit Category…
@@ -1314,6 +1315,8 @@ in a channel
 In a folder next to it: profile pictures and images the app already downloaded. Nothing is downloaded now; the rest stays as links.
 In call: {s}
 In calls
+In calls, removes from the mic the others' voices coming out of your speakers, before noise suppression. With headphones it makes no difference; applies right away, mid-call.
+In calls, removes from your mic the others' voices coming out of your speakers. Runs on this computer.
 in Credential Manager
 In someone's profile in a server, when they last wrote there, with a click that jumps to it. Asks Discord's search when the profile opens.
 In the demo, only with LARPER_CTL=1 (for testing).

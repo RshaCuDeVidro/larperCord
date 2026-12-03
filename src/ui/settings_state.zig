@@ -312,6 +312,9 @@ pub const Settings = struct {
     voice_gate: bool = false,
     /// Supressão de ruído: o número de `core/ruido.zig` Mode (0 desligada, 1 RNNoise).
     voice_denoise: u8 = 1,
+    /// Cancelamento de eco na call (core/eco.zig): ligado de começo, como no Discord (o app
+    /// não tem como saber se é fone ou caixa de som).
+    voice_echo: bool = true,
     /// Liga os avisos da call (o toque de chamada tem a escolha dele, abaixo).
     voice_sounds: bool = true,
     /// A mesa de som (ui/mesa_som.zig): os sons da pessoa para dentro do microfone. A
@@ -759,6 +762,7 @@ test "configurações de voz vão e voltam (volume acima de 3x e nome com acento
     s.voice_highpass = false;
     s.voice_gate = true;
     s.voice_denoise = 0;
+    s.voice_echo = false;
     s.voice_sounds = false;
     var out: std.ArrayList(u8) = .empty;
     defer out.deinit(std.testing.allocator);
@@ -777,6 +781,7 @@ test "configurações de voz vão e voltam (volume acima de 3x e nome com acento
     try std.testing.expect(!back.voice_highpass and !back.voice_sounds);
     try std.testing.expectEqualStrings("k:44", back.voice_key.slice());
     try std.testing.expectEqual(@as(u8, 0), back.voice_denoise);
+    try std.testing.expect(!back.voice_echo);
     // Arquivo antigo, sem nada disso: os padrões.
     const old = try kdl.parse(arena.allocator(), "settings compact=#true\n", null);
     var fresh: Settings = .{};
@@ -785,6 +790,7 @@ test "configurações de voz vão e voltam (volume acima de 3x e nome com acento
     try std.testing.expectEqual(@as(usize, 0), fresh.voice_mic.slice().len);
     try std.testing.expect(fresh.voice_highpass and fresh.voice_sounds and !fresh.voice_ptt);
     try std.testing.expectEqual(@as(u8, 1), fresh.voice_denoise);
+    try std.testing.expect(fresh.voice_echo);
 }
 
 test "texto copiado dele mesmo não se apaga" {

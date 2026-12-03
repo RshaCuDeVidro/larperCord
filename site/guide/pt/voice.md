@@ -53,6 +53,7 @@ Os canais em que você não tem permissão para conectar aparecem com cadeado, e
 - **Aperte para falar**: uma tecla ou um botão do mouse. O envio segue por um instante depois de soltar, para não cortar a última palavra. No Linux, só funciona com a janela em foco. No Windows, funciona também com outra janela em foco, como um jogo, e o outro programa continua recebendo a tecla: o app lê sem gancho de teclado. Vale para a maioria das teclas (letras, `F13` a `F24`, os botões laterais do mouse…), e a página avisa quando a escolhida só funciona com a janela em foco.
 - **Filtros**: um passa-altas que tira o ronco abaixo de 90 Hz e uma porta de ruído. Cada um pode ser desligado.
 - **Supressão de ruído**: Desligada ou RNNoise, ligada por padrão e trocável em plena call. Roda no seu computador, atrasa o microfone em 20 ms e custa de 2% a 3,5% de um núcleo num Core i5 de 2011 com o microfone aberto, e menos em processadores mais novos. Desligada, no mudo ou com a tecla do aperte para falar solta, não custa nada.
+- **Cancelamento de eco**: ligado por padrão e trocável em plena call. Na call ele tira do seu microfone o que a call toca na sua caixa de som, para quem usa caixa de som não devolver a call. Leva um ou dois segundos dos outros falando para aprender a sala, acrescenta 10 ms ao microfone e custa cerca de 2% de um núcleo num Core i5 de 2011 durante a call. Desligado ou fora de call não custa nada; com fone não faz diferença. Configurações → Recursos tem o mesmo interruptor.
 - **Tempo de fala**: conta quanto cada um fala na call, você também, pelo anel verde de quem fala, e mostra com barras quando você sai e pelo botão das barrinhas na barra da call durante ela. Só na memória; desliga aqui.
 - **Sons**: uma linha por evento (você entra ou sai, alguém entra ou sai da sua call, mudo, desmudo, ensurdecer, desensurdecer e o toque). Cada um pode ser Desligado, Clássico, Suave, Cristal, Retrô ou um arquivo seu em WAV ou Ogg Opus (até 2 MB e 5 s, 15 s para o toque), com prévia e volume. **Sons da call** continua ligando ou desligando todos os curtos.
 
@@ -79,6 +80,7 @@ O botão de quatro quadradinhos na faixa de voz (`[sons]` no tema de terminal) a
 | Criptografia de ponta a ponta | DAVE sobre MLS, pela libdave e pelo MLSpp |
 | Codec | Opus a 48 kHz estéreo, 20 ms por pacote. Pacotes perdidos viram o packet-loss concealment do Opus |
 | Áudio | O SDL3 mistura. Cada pessoa é um `SDL_AudioStream` no mesmo dispositivo de saída, e o volume dela é o ganho do stream. O microfone é um stream lido a cada 20 ms |
+| O seu microfone | A cada 20 ms: volume de entrada, o passa-altas de 90 Hz, o cancelamento de eco, a supressão de ruído, o nível que o medidor mostra e a porta de ruído, nessa ordem. O cancelamento de eco é o do SpeexDSP (`mdf.c`, um filtro de 200 ms em blocos de 10 ms, mais o supressor de eco residual dele com a supressão de ruído em 0 dB); a referência é a mistura do dispositivo de saída, copiada pelo callback pós-mistura do SDL para um anel sem trava e lida um quadro por quadro do microfone, com uma folga de 5 ms mantida estável (atraso demais por um segundo inteiro encurta; a saída parada espera dois quadros de novo) |
 | Por pessoa, quando ligado | **Tirar ruído** passa o som dela pelo RNNoise de 20 em 20 ms; desligar volta ao som cru em alguns quadros, sem emenda. **Igualar volume** mede só a fala (silêncio e chiado não contam), desce rápido e sobe devagar, vai de rampa dentro de cada quadro e tem um limitador no pico |
 
 Alguns detalhes que deram trabalho para acertar:
@@ -95,6 +97,7 @@ Alguns detalhes que deram trabalho para acertar:
 
 - No Linux, o aperte para falar só funciona com a janela em foco, porque o SDL não tem atalho global portável. No Windows, funciona de qualquer janela.
 - A supressão de ruído cuida de ruído constante. Teclado e pancadas podem passar, e outras vozes continuam.
+- O cancelamento de eco foi testado com sinais sintéticos (um caminho de eco e uma voz), ainda não numa sala de verdade. Ele não dá conta de caixas Bluetooth com atraso maior que 200 ms, e quando você e os outros falam ao mesmo tempo ele pode abaixar a sua voz por um instante.
 - Sem compartilhamento de tela, câmera nem transmissão.
 - Sem teste automático para uma call de verdade. O QA cobre a interface e as configurações, com um dispositivo de áudio falso.
 
