@@ -592,6 +592,8 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
                 add(&items, &n, .{ .label = "Volume do usuário", .en = "User Volume", .id = id_volume, .sep = true });
                 add(&items, &n, .{ .label = "Silenciar para mim", .en = "Mute for Me", .id = id_mute_local, .on = ctx.st.volumes.isMuted(id) });
             }
+            // AO VIVO na call com a gente: assistir à transmissão, ou parar (ui/video_chamada.zig).
+            if (@import("video_chamada.zig").itemMenu(ctx, id)) |it| add(&items, &n, it);
             // Amizade, ignorar e bloquear vão para a conta (ui/conta_menu.zig).
             const conta_at = n;
             n += conta_menu.userItems(ctx, id, items[n..]);
@@ -1053,6 +1055,7 @@ fn choose(ctx: *d.Ctx, kind: state.MenuKind, id: Id, item: u8, r: d.Rect) void {
         160...166 => @import("moderacao.zig").escolheu(ctx, id, item),
         @import("status_voz.zig").id_menu => @import("status_voz.zig").abrir(ctx, id),
         id_palco => @import("palco.zig").abrir(ctx, id),
+        @import("video_chamada.zig").id_assistir, @import("video_chamada.zig").id_parar => @import("video_chamada.zig").escolheu(ctx, id, item),
         id_palco_convidar, id_palco_plateia => if (palcoOutro(ctx, id)) |po| ctx.act(.{ .voz_eventos = .{ .palco_outro = .{ .req = @import("../core/voz_eventos.zig").novoReq(), .guild = po.guild, .channel = po.channel, .user = id, .suppress = item == id_palco_plateia } } }),
         170...174 => @import("servidor.zig").escolheu(ctx, id, item),
         54 => if (ctx.store.channel(id)) |cs| if (cs.info.icon) |h| {

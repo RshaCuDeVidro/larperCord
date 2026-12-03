@@ -644,6 +644,9 @@ pub const Action = union(enum) {
     /// A janela entra (ou sai) da tela cheia do sistema pelo vídeo em tela cheia, e
     /// volta como estava (ui/video.zig, `janela`).
     video_tela_cheia: bool,
+    /// A câmera de alguém ou a transmissão em tela cheia (ui/video_chamada.zig): a janela
+    /// do sistema vai para a tela cheia junto, e volta como estava.
+    video_call_tela_cheia: bool,
     /// Grava as configurações (uma mudança que não passa pela tela delas).
     save_settings,
     reply: Id,
@@ -860,4 +863,6 @@ pub const Action = union(enum) {
     servidor: servidor.Cmd,
     /// Voz e eventos (app_voz_eventos.zig). Textos no c_allocator.
     voz_eventos: voz_eventos.Cmd,
+    /// Assistir à transmissão de alguém da call, ou parar (core/transmissao.zig).
+    transmissao: transmissao.Cmd,
 };

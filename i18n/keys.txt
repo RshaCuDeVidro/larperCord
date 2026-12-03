@@ -1,11 +1,13 @@
 \nPush to talk from a system shortcut: ptt-down on key press and ptt-up on release\n(Settings → Voice → Push to talk). Needs Settings → Advanced → External control on.\nExits with 0 when it worked, 1 when it didn't.\nLARPER_CTL=1 on both sides talks to a demo (--demo) started with it.\nExamples (Hyprland, Sway, KDE, GNOME, waybar, polybar, Windows): docs/ctl.md\n
   (same, not drawn)
+  [camera]
   [LIVE]
   ·  partly clipped
   ·  temporary
  (muted)
  [deaf:srv]
  [deaf]
+ [LIVE]
  [mute:srv]
  [mute]
  and {d} more
@@ -380,6 +382,7 @@ Average / p95
 Back
 Back to chat
 Back to chat (Esc)
+Back to grid
 Back to the main window
 Back to the text box
 Back to voting
@@ -584,6 +587,7 @@ Click to change
 click to change
 Click to change or turn off
 Click to choose; right-click removes it
+Click to focus
 click to load
 click to load · {s}
 Click to open
@@ -653,6 +657,7 @@ Connect through a proxy
 Connecting to Discord...
 Connecting to Discord{s}
 Connecting to the call…
+Connecting to the stream…
 Connecting… you can send once connected
 Connection
 connection removed
@@ -815,6 +820,7 @@ couldn't open the zip
 couldn't paste the image
 couldn't pin
 couldn't play the audio
+Couldn't play the video
 couldn't play the voice message
 couldn't play this video
 couldn't prepare the export
@@ -872,6 +878,7 @@ couldn't unignore
 couldn't unpin
 couldn't update the friendship
 couldn't vote
+Couldn't watch the stream.
 Couldn't write FFmpeg to disk.
 Couldn't write the update files.
 Counters in the server bar
@@ -1088,6 +1095,7 @@ Discord doesn't accept that repetition.
 Discord filtered these conversations as spam.
 Discord gathers your messages, servers, purchases and the rest of the account into a file and emails you the link. It can take up to 30 days, and you can ask again after 30 days.
 Discord is preparing search here
+Discord is rate limiting streams in this server right now.
 Discord is still indexing this server's members. Try again in a few seconds.
 Discord may ask for a captcha. If it does, it opens in a small window (or in your browser).
 Discord may ask for more default channels when enabling; if it does, the reason shows up here.
@@ -1512,6 +1520,7 @@ hand raised: the moderators see your request
 Hang out together with voice and video
 Happening now
 Happy
+Hardware decoding
 HAS
 has
 has a link, image, file…
@@ -1594,6 +1603,7 @@ In a call
 In a call the microphone is in use: leave the call to record audio.
 In a call, the sound also plays in your headphones.
 In a call, the sound also plays in your headphones. Outside a call it always plays only for you.
+In a call, whoever turns on their camera shows up on video in their tile instead of the picture. Off, the video doesn't even arrive: Discord stops sending it.
 in a channel
 In a Community server the filter covers everyone and verification is at least "Low".
 In a folder next to it: profile pictures and images the app already downloaded. Nothing is downloaded now; the rest stays as links.
@@ -3012,6 +3022,7 @@ Show Boost Progress Bar
 Show images from links
 Show Member List
 Show more
+Show other people's cameras
 Show results
 Show the codes
 Show the game you're running
@@ -3151,6 +3162,7 @@ Stop all
 Stop Reading
 Stop test
 Stop using the file
+Stop Watching
 stopped by an error
 stopped reading its input
 Stopped: {s}
@@ -3158,6 +3170,9 @@ Stopping {s}…
 stops the soundboard's sounds
 Stores data
 Strawberry
+Stream paused
+Stream volume
+Stream volume: {d}%
 Streamer Mode
 Streaming
 Streaming 
@@ -3305,6 +3320,7 @@ the connection keeps dropping right after connecting; retrying more slowly
 The connection to Discord dropped.
 The connection to Discord took too long and didn't complete.
 The connection to Discord was refused.
+The connection to the stream dropped.
 The conversation in bubbles, like a messaging app.
 The current one
 The custom look is for the Terminal mascot. Pick the Terminal above to see and use it.
@@ -3431,6 +3447,8 @@ the soundboard's sounds, as JSON
 the stage didn't change: {s}
 The start is in the past.
 the sticker wasn't sent
+The stream ended.
+The stream is full.
 the text changed: right-click the word again
 The three dots show up as a bubble in the chat.
 The three holes at the edge of the page.
@@ -3760,6 +3778,7 @@ username changed
 Username, like ana.exe
 Usernames have at most {d} characters.
 Users will need to confirm they are of legal age to view the content in this channel.
+Uses the graphics card (VA-API on Linux, D3D11VA on Windows) when FFmpeg offers it; otherwise, the CPU.
 Using the file {s}
 uwu
 Vampire
@@ -3780,6 +3799,7 @@ Video
 video
 Video driver
 Video in fullscreen (the one under the mouse or playing)
+Video needs FFmpeg (Settings → Chat → Videos)
 video too large to play here
 Videos
 View Audit Log
@@ -3831,6 +3851,7 @@ wait: another image is still being sent
 wait: another profile change is still being sent
 Wait: {s}
 Waited on the rate limit
+Waiting for the picture…
 Waiting for the response
 Waiting for the response…
 Waiting for you to sign in…
@@ -3841,6 +3862,8 @@ Wants to message you
 Warn before joining a server
 warning
 Warnings
+Watch
+Watch Stream
 watch takes --waybar or --format json|waybar|text
 Watching
 Watching 
@@ -3929,6 +3952,7 @@ With the window unfocused, it waits; if you're gone a long time, it sets up camp
 With {s} from the translations folder on top
 Without a notification server on D-Bus, they go out through notify-send, without buttons.
 Without any field, the text never changes.
+Without FFmpeg, other people's cameras and streams don't show (Settings → Chat → Videos).
 Without it, anyone who learns your password can get in. Discord asks for the code one last time to confirm.
 Wizard
 Word filter
@@ -3950,6 +3974,7 @@ yesterday
 Yesterday at {s}
 yesterday {s}
 you
+You aren't allowed to watch this stream.
 You called?
 You can add friends with their Discord username.
 You can change this channel's permissions, but not the rest.
@@ -4195,6 +4220,7 @@ Zoom
 {s} · this channel doesn't allow external stickers
 {s} · unavailable (the server lost its boost)
 {s} · {d} messages from this computer, {s} to {s}
+{s} · {d} watching
 {s} ✓
 {s}'s server
 {s}'s timeout was removed

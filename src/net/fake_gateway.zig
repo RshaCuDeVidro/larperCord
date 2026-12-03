@@ -351,6 +351,8 @@ pub const Gateway = struct {
     bans_seeded: bool = false,
     timeouts: std.AutoHashMapUnmanaged([2]Id, u32) = .empty,
     vflags: std.AutoHashMapUnmanaged(Id, ev.VoiceFlags) = .empty,
+    /// A transmissão de mentira que estamos vendo (a thread de voz local como `tela`).
+    stream: ?*voice_mod.Voice = null,
     /// O que cada pessoa é da gente agora (amigo, pedido, bloqueado), do que já
     /// saiu: o pedido pelo nome de usuário responde como o Discord (fake_conta.zig).
     rels: std.AutoHashMapUnmanaged(Id, types.Relationship) = .empty,
@@ -364,6 +366,40 @@ pub const Gateway = struct {
     /// Navegador (App.webFrame): uma volta do laço da thread, sem esperar.
     pub fn pump(g: *Gateway) void {
         g.run() catch |err| std.log.err("gateway: {t}", .{err});
+    }
+
+    /// A transmissão de mentira que estamos vendo: a mesma thread de voz local, como
+    /// `tela`, com o padrão VP8 (net/fake_video.zig).
+    fn stopStream(g: *Gateway) void {
+        const vc = g.stream orelse return;
+        vc.stop();
+        vc.deinit();
+        alloc.destroy(vc);
+        g.stream = null;
+    }
+
+    fn watchStream(g: *Gateway, a: @import("../core/transmissao.zig").Alvo) void {
+        g.stopStream();
+        g.emit(.{ .transmissao = .{ .situacao = .{ .user = a.user, .s = .pedindo } } });
+        // Só quem está AO VIVO na call em que estamos (o Discord responderia STREAM_DELETE).
+        const vf = g.vflags.get(a.user) orelse ev.VoiceFlags{};
+        if (!vf.self_stream or g.voice_channel == null or g.voice_channel.? != a.channel or sys.web) {
+            g.emit(.{ .transmissao = .{ .situacao = .{ .user = a.user, .s = .acabou, .motivo = .outro } } });
+            return;
+        }
+        g.emit(.{ .transmissao = .{ .espectadores = .{ .user = a.user, .n = 2, .pausada = false } } });
+        const vc = alloc.create(voice_mod.Voice) catch return;
+        vc.* = voice_mod.Voice.init(g.sink, a.guild, a.channel, me_id, "", "", "", true, false);
+        vc.local = true;
+        vc.tipo = .tela;
+        vc.dono = a.user;
+        vc.demo_video = a.user;
+        vc.start() catch {
+            vc.deinit();
+            alloc.destroy(vc);
+            return;
+        };
+        g.stream = vc;
     }
 
     /// A call da demonstração: só o áudio local (net/voice.zig, `local`).
@@ -382,6 +418,10 @@ pub const Gateway = struct {
         const vc = alloc.create(voice_mod.Voice) catch return;
         vc.* = voice_mod.Voice.init(g.sink, guild, channel, me_id, "", "", "", mute, deaf);
         vc.local = true;
+        // Nas calls com a duda, a câmera dela passa pelo caminho de verdade do vídeo.
+        for (0..guilds.len) |gi| if (channel == channelId(gi, 13)) {
+            vc.demo_video = demo_camera;
+        };
         vc.start() catch {
             vc.deinit();
             alloc.destroy(vc);
@@ -666,6 +706,7 @@ pub const Gateway = struct {
         var cmds: std.ArrayList(ev.Command) = .empty;
         defer cmds.deinit(alloc);
         defer if (!sys.web) g.stopVoice();
+        defer if (!sys.web) g.stopStream();
         defer if (!sys.web) g.frecency.deinit(alloc);
         while (true) {
             const now = nowMs();
@@ -1023,6 +1064,12 @@ pub const Gateway = struct {
                 },
                 .join_voice => |v| {
                     if (call_json.voiceState(&sent.op4, v.guild, v.channel, v.mute, v.deaf)) |p| sent.op4_len.store(p.len, .release);
+                    // Saindo (ou trocando) da call, a transmissão que víamos acaba junto.
+                    if (g.stream) |sv| if (v.channel == null or v.channel.? != sv.channel.load(.acquire)) {
+                        const dono = sv.dono;
+                        g.stopStream();
+                        g.emit(.{ .transmissao = .{ .situacao = .{ .user = dono, .s = .nenhuma } } });
+                    };
                     if (g.voice_channel) |old| if (v.channel != old) g.leaveDemoCall(old);
                     g.emit(.{ .voice_state = .{ .channel = v.channel, .user = me_id, .flags = .{ .self_mute = v.mute, .self_deaf = v.deaf } } });
                     // Saímos do canal em que só nós estávamos: a call dele acaba. Entrando
@@ -1054,6 +1101,14 @@ pub const Gateway = struct {
                 .voice_flags => |f| {
                     if (g.voice) |vc| vc.setFlags(f.mute, f.deaf);
                     g.emit(.{ .voice_state = .{ .channel = g.voice_channel, .user = me_id, .flags = .{ .self_mute = f.mute, .self_deaf = f.deaf } } });
+                },
+                .transmissao => |tc| switch (tc) {
+                    .assistir => |a| g.watchStream(a),
+                    .parar => if (g.stream) |sv| {
+                        const dono = sv.dono;
+                        g.stopStream();
+                        g.emit(.{ .transmissao = .{ .situacao = .{ .user = dono, .s = .nenhuma } } });
+                    },
                 },
                 .voice_volume => |v| {
                     sent.gain_milli.store(@intFromFloat(@round(std.math.clamp(v.volume, 0, 2) * 1000)), .release);
@@ -2387,6 +2442,8 @@ pub const demo_faces = [_]struct { user: Id, nick: ?[]const u8 = null, avatar: b
     .{ .user = 1003, .nick = "Kaká do Zig" },
     .{ .user = 1002, .avatar = true },
 };
+/// Quem está com a câmera ligada na demonstração (nas calls do canal 13 de cada servidor).
+pub const demo_camera: Id = 1005;
 /// A foto do servidor é a "demo:av:N" de outro N: outra cor, outro desenho.
 pub const demo_face_avatar: Id = 90_000;
 
@@ -2403,7 +2460,8 @@ pub const large_old_author: Id = 1009;
 
 const demo_vflags = [_]struct { user: Id, flags: ev.VoiceFlags }{
     .{ .user = 1001, .flags = .{ .self_mute = true } },
-    .{ .user = 1005, .flags = .{ .self_mute = true, .self_deaf = true } },
+    // A duda está com a câmera ligada (o padrão de teste, net/fake_video.zig).
+    .{ .user = 1005, .flags = .{ .self_mute = true, .self_deaf = true, .self_video = true } },
     .{ .user = 1003, .flags = .{ .mute = true, .self_stream = true } },
 };
 

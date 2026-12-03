@@ -128,6 +128,8 @@ pub fn frame(ctx: *d.Ctx, placed: *std.ArrayList(layout.Placed), previews: []con
     fx.beginFrame();
     // Vídeo em tela cheia: só ele, e o resto do app nem é montado (nem gasta).
     if (video.fullscreen()) return videoFull(ctx);
+    // A câmera de alguém ou a transmissão em tela cheia (ui/video_chamada.zig): o mesmo.
+    if (@import("video_chamada.zig").telaCheia()) return videoFull(ctx);
     wallpaper.frame(ctx);
     if (ctx.th.layout) |root| {
         const Look = struct {
@@ -295,7 +297,7 @@ fn videoFull(ctx: *d.Ctx) void {
     @import("editor_imagem.zig").varrer(ctx.st);
     @import("recorte_foto.zig").varrer(ctx.st);
     var sc = insp.scope("video", ctx.win, null, 0, false);
-    video.drawFull(ctx);
+    if (video.fullscreen()) video.drawFull(ctx) else @import("video_chamada.zig").desenharCheia(ctx);
     insp.endScope(sc, 0);
     sc = insp.scope("toast", ctx.win, null, 0, false);
     toast(ctx);

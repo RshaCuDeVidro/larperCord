@@ -346,6 +346,12 @@ pub const Settings = struct {
     /// aqui, na saída da call, com este volume (0 a 100%).
     discord_sounds: bool = true,
     discord_sounds_volume: u8 = 100,
+    /// O vídeo das calls (ui/video_chamada.zig): a câmera de quem está na call no quadro
+    /// dele e a decodificação pela placa de vídeo quando o FFmpeg oferece.
+    video_cameras: bool = true,
+    video_hw: bool = true,
+    /// O volume do som das transmissões que assistimos, em % (0..200).
+    video_stream_volume: u8 = 100,
     /// Mudo da última vez: entrar numa call começa como estava ao sair da anterior
     /// (o atalho, o botão e o menu do dispositivo gravam aqui ao trocar).
     mute_me: bool = false,
