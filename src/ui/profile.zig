@@ -163,7 +163,7 @@ fn efeito(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, uid: Id, sku: Id, st: *FxEs
     const scale = ctx.io.*.DisplayFramebufferScale.x;
     c.ImDrawList_PushClipRect(dl, d.v(r.x, r.y), d.v(r.right(), r.bottom()), true);
     defer c.ImDrawList_PopClipRect(dl);
-    if (anim.instant) {
+    if (!anim.on(.enfeites)) {
         if (ef.parado.len == 0) return;
         switch (ctx.images.getStill(ef.parado, r.w * scale, 880 * k * scale)) {
             .ready => |t| {
@@ -1254,8 +1254,8 @@ pub fn full(ctx: *d.Ctx, uid: Id, gid: Id) void {
         tx += tw + 24;
     }
     // O marcador desliza até a aba escolhida.
-    const ux = anim.glide(anim.id("pf-tab-x", 0), sel_x - right.x, 22);
-    const uw = anim.glide(anim.id("pf-tab-w", 0), sel_w, 22);
+    const ux = anim.g(.navegacao).glide(anim.id("pf-tab-x", 0), sel_x - right.x, 22);
+    const uw = anim.g(.navegacao).glide(anim.id("pf-tab-w", 0), sel_w, 22);
     if (uw > 1) d.rect(dl, .{ .x = right.x + ux, .y = right.y + 27, .w = uw, .h = 2 }, cor(ctx, .accent), 1);
     d.line(dl, right.x, right.y + 30, right.right(), right.y + 30, cor(ctx, .border), 1);
     const content: d.Rect = .{ .x = right.x, .y = right.y + 40, .w = right.w, .h = right.h - 40 };
@@ -1281,7 +1281,7 @@ pub fn full(ctx: *d.Ctx, uid: Id, gid: Id) void {
         },
     }
     // Troca de aba: o conteúdo novo entra com um fade e sobe um pouco.
-    const tk = if (anim.instant) 1 else d.easeOut(@as(f32, @floatFromInt(ctx.now_ms - tab_t0)) / 180);
+    const tk = if (!anim.on(.navegacao)) 1 else d.easeOut(@as(f32, @floatFromInt(ctx.now_ms - tab_t0)) / 180);
     if (tk < 1) {
         anim.active = true;
         d.transformVerts(cdl, cdl_start, d.v(content.x, content.y), 1, 8 * (1 - tk), tk);

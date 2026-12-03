@@ -471,7 +471,7 @@ pub fn nodeColorOpt(ctx: *const d.Ctx, n: *const kdl.Node, key: []const u8) ?Rgb
 /// Fundo com movimento pode pedir redesenho? Só a pedido do tema, nunca com
 /// "reduzir movimento", e só com a janela em foco (em segundo plano, dorme).
 pub fn motionAllowed(ctx: *const d.Ctx, n: *const kdl.Node) bool {
-    if (!d.pflag(n, "motion", false) or anim.instant) return false;
+    if (!d.pflag(n, "motion", false) or !anim.on(.fundo)) return false;
     return ctx.io.*.AppFocusLost == false and windowActive(ctx);
 }
 

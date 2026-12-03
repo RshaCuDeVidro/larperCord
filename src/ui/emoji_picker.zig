@@ -707,7 +707,7 @@ fn drawCell(ctx: *d.Ctx, dl: *c.ImDrawList, cl: Cell, er: d.Rect, sec: Section, 
         hovered = cl;
     }
     // O emoji sob o mouse cresce um pouco (e volta ao sair).
-    const grow = anim.from(anim.id("emoji-cell", si * 4096 + i), 0, if (hb.hovered) 1 else 0, 24);
+    const grow = anim.g(.hover).from(anim.id("emoji-cell", si * 4096 + i), 0, if (hb.hovered) 1 else 0, 24);
     const glyph_start = dl.*.VtxBuffer.Size;
     defer if (grow > 0) d.transformVerts(dl, glyph_start, d.v(er.x + er.w / 2, er.y + er.h / 2), 1 + 0.14 * grow, 0, 1);
     const locked = lockedFor(ctx, cl, guild, target);

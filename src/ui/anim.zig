@@ -16,15 +16,155 @@ pub var instant: bool = false;
 /// lugar ou de tamanho; `none` desliga tudo, como o "Reduzir movimento".
 pub const Style = enum { ease, spring, none };
 pub var style: Style = .spring;
-/// `metrics motion-speed=` do tema: multiplica a velocidade de tudo (0,5 a 2).
+/// `metrics motion-speed=` do tema vezes a velocidade das Configurações → Animações.
 pub var speed_mul: f32 = 1;
 
-/// O app chama a cada quadro, com o "Reduzir movimento" e o que o tema pede.
+/// O tema sozinho, com o "Reduzir movimento" (os testes; o app passa por `resolve`).
 pub fn configure(reduce_motion: bool, st: Style, speed: f32) void {
-    style = st;
-    speed_mul = std.math.clamp(speed, 0.5, 2);
-    instant = reduce_motion or st == .none;
+    apply(resolve(.{ .on = !reduce_motion }, st, speed));
 }
+
+/// A velocidade do tema (0,5 a 2) vezes a da pessoa (0,5 a 2).
+pub const min_speed: f32 = 0.25;
+pub const max_speed: f32 = 4;
+
+// --- Configurações → Animações --------------------------------------------------
+// O interruptor geral é o "Reduzir movimento" da Acessibilidade, ao contrário (um campo
+// só nos dois lugares). "Seguir o sistema" junta o que o GNOME, o KDE ou o Windows dizem;
+// a velocidade multiplica a do tema e o estilo, fora de "Seguir o tema", passa por cima
+// do `motion-style` dele. Cada grupo desliga um pedaço; tudo desligado é instantâneo.
+
+/// Os grupos de animação, na ordem da página.
+pub const Group = enum(u3) {
+    /// Mensagem que chega, enviando → enviada, reações, imagens, esqueleto, "digitando",
+    /// a linha apagada que fecha.
+    conversa,
+    /// Troca de canal, abas, painéis que abrem e fecham, Configurações, o realce do menu
+    /// delas, a barra de novas mensagens e o "ir para o fim".
+    navegacao,
+    /// Abrir e fechar popups e menus.
+    popups,
+    /// Anel de quem fala, a grade da call, quem entra e sai, o painel da call, reações na call.
+    voz,
+    /// Botões, interruptores, caixinhas, a linha da mensagem, dicas, o ícone do servidor,
+    /// o emoji sob o mouse.
+    hover,
+    /// Efeitos de perfil, plaquinhas e decorações animadas, faíscas da super reação.
+    enfeites,
+    /// Os fundos animados do tema.
+    fundo,
+};
+pub const group_count = @typeInfo(Group).@"enum".field_names.len;
+
+/// Os grupos desligados agora (Configurações → Animações).
+var group_off: [group_count]bool = @splat(false);
+
+/// O estilo que a pessoa escolheu: seguir o tema, suave (ease), mola ou nenhum.
+pub const Choice = enum(u8) { tema, suave, mola, nenhum };
+
+/// O que a pessoa escolheu nas Configurações (settings_state.zig) e o que o sistema diz.
+pub const Prefs = struct {
+    /// O interruptor "Animações" (o contrário do "Reduzir movimento").
+    on: bool = true,
+    /// "Seguir o sistema" ligado, e o sistema pedindo menos movimento.
+    follow_system: bool = false,
+    system_reduced: bool = false,
+    /// 0,5 a 2, vezes a do tema.
+    speed: f32 = 1,
+    choice: Choice = .tema,
+    groups: [group_count]bool = @splat(true),
+};
+
+/// O movimento que vale: o estilo, a velocidade, se tudo é instantâneo e os grupos desligados.
+pub const Resolved = struct { instant: bool, style: Style, speed: f32, group_off: [group_count]bool };
+
+/// Junta as Configurações, o sistema e o tema. Sem efeito colateral: o app passa o
+/// resultado para `apply` a cada quadro.
+pub fn resolve(p: Prefs, theme_style: Style, theme_speed: f32) Resolved {
+    const st: Style = switch (p.choice) {
+        .tema => theme_style,
+        .suave => .ease,
+        .mola => .spring,
+        .nenhum => .none,
+    };
+    const user_speed = if (std.math.isFinite(p.speed)) std.math.clamp(p.speed, 0.5, 2) else 1;
+    const th_speed = if (std.math.isFinite(theme_speed)) std.math.clamp(theme_speed, 0.5, 2) else 1;
+    var off: [group_count]bool = undefined;
+    for (&off, p.groups) |*o, g_on| o.* = !g_on;
+    return .{
+        .instant = !p.on or (p.follow_system and p.system_reduced) or st == .none,
+        .style = st,
+        .speed = std.math.clamp(th_speed * user_speed, min_speed, max_speed),
+        .group_off = off,
+    };
+}
+
+/// O que `resolve` decidiu passa a valer.
+pub fn apply(r: Resolved) void {
+    style = r.style;
+    speed_mul = r.speed;
+    instant = r.instant;
+    group_off = r.group_off;
+}
+
+/// As animações do grupo `grp` estão valendo? (Desligado: chega no alvo na hora.)
+pub fn on(grp: Group) bool {
+    return !instant and !group_off[@intFromEnum(grp)];
+}
+
+/// O mesmo movimento de sempre (`to`, `glide`, `since`…), só que do grupo `grp`: com o
+/// grupo desligado nas Configurações, tudo chega no alvo na hora. Uma linha em quem chama:
+/// `anim.g(.hover).to(key, alvo, 18)`.
+pub fn g(grp: Group) G {
+    return .{ .off = group_off[@intFromEnum(grp)] };
+}
+
+const anim_mod = @This();
+
+pub const G = struct {
+    off: bool,
+
+    fn enter(x: G) bool {
+        const was = instant;
+        if (x.off) instant = true;
+        return was;
+    }
+
+    pub fn to(x: G, key: u32, target: f32, speed: f32) f32 {
+        const was = x.enter();
+        defer instant = was;
+        return anim_mod.to(key, target, speed);
+    }
+    pub fn from(x: G, key: u32, start: f32, target: f32, speed: f32) f32 {
+        const was = x.enter();
+        defer instant = was;
+        return anim_mod.from(key, start, target, speed);
+    }
+    pub fn glide(x: G, key: u32, target: f32, speed: f32) f32 {
+        const was = x.enter();
+        defer instant = was;
+        return anim_mod.glide(key, target, speed);
+    }
+    pub fn since(x: G, t0_ms: i64, ms: f32) f32 {
+        const was = x.enter();
+        defer instant = was;
+        return anim_mod.since(t0_ms, ms);
+    }
+    pub fn sinceLinear(x: G, t0_ms: i64, ms: f32) f32 {
+        const was = x.enter();
+        defer instant = was;
+        return anim_mod.sinceLinear(t0_ms, ms);
+    }
+    pub fn changed(x: G, key: u32, value: i64, ms: f32) Change {
+        const was = x.enter();
+        defer instant = was;
+        return anim_mod.changed(key, value, ms);
+    }
+    /// Este grupo está valendo agora?
+    pub fn live(x: G) bool {
+        return !x.off and !instant;
+    }
+};
 /// Relógio do quadro (ms), atualizado pelo app.
 pub var now_ms: i64 = 0;
 /// Próximo redesenho pedido por algo que anda devagar (pontinhos de
@@ -363,6 +503,102 @@ pub fn closing(t0_ms: i64, now: i64, total_ms: f32) ?f32 {
     return 1 - t;
 }
 
+// --- Lugares que mudam (FLIP), o aperto e a imagem que sai da miniatura ----------
+
+const Rect = @import("../theme/layout.zig").Rect;
+
+/// O retângulo a `k` do caminho de `a` até `b` (k fora de 0..1 passa um tico: a mola).
+pub fn lerpRect(a: Rect, b: Rect, k: f32) Rect {
+    return .{ .x = a.x + (b.x - a.x) * k, .y = a.y + (b.y - a.y) * k, .w = a.w + (b.w - a.w) * k, .h = a.h + (b.h - a.h) * k };
+}
+
+fn sameRect(a: Rect, b: Rect) bool {
+    return @abs(a.x - b.x) < 0.5 and @abs(a.y - b.y) < 0.5 and @abs(a.w - b.w) < 0.5 and @abs(a.h - b.h) < 0.5;
+}
+
+const Flip = struct { from: Rect, to: Rect, t0: i64 };
+var flips: std.AutoHashMapUnmanaged(u32, Flip) = .empty;
+
+/// FLIP: o quadro da call (ou qualquer coisa que muda de lugar quando a lista muda) anda
+/// do lugar de antes até o novo em vez de pular. A primeira vez que `key` aparece, já está
+/// no lugar; mudou de lugar no meio do caminho, parte de onde está agora. `live` falso (o
+/// grupo desligado): vai direto, e a próxima mudança também começa do lugar certo.
+pub fn flip(key: u32, target: Rect, ms: f32, live: bool) Rect {
+    if (flips.count() > 512 and !active) flips.clearRetainingCapacity();
+    const gop = flips.getOrPut(std.heap.c_allocator, key) catch return target;
+    if (!gop.found_existing or !live or instant) {
+        gop.value_ptr.* = .{ .from = target, .to = target, .t0 = 0 };
+        return target;
+    }
+    const f = gop.value_ptr;
+    if (!sameRect(f.to, target)) {
+        const here = flipAt(f.*, now_ms, ms);
+        f.* = .{ .from = here, .to = target, .t0 = now_ms };
+    }
+    if (f.t0 == 0) return f.to;
+    const t = sinceLinear(f.t0, ms);
+    if (t >= 1) {
+        f.t0 = 0;
+        return f.to;
+    }
+    return lerpRect(f.from, f.to, curve(t));
+}
+
+/// Onde a animação `f` está em `now` (sem pedir quadro).
+fn flipAt(f: Flip, now: i64, ms: f32) Rect {
+    if (f.t0 == 0) return f.to;
+    const t = fraction(now - f.t0, duration(ms));
+    return if (t >= 1) f.to else lerpRect(f.from, f.to, curve(t));
+}
+
+/// Quanto o botão encolhe apertado (k = 1): uns 4%, o "aperto" do clique.
+pub const press_squish: f32 = 0.04;
+
+/// A escala do botão com o aperto em `k` (0 solto … 1 apertado).
+pub fn pressScale(k: f32) f32 {
+    return 1 - press_squish * std.math.clamp(k, 0, 1);
+}
+
+/// A imagem aberta sai da miniatura dela: o lugar de partida, se a miniatura ainda está
+/// pelo menos metade dentro de `win` (senão, null: a imagem só esmaece).
+pub fn heroFrom(thumb: ?Rect, win: Rect) ?Rect {
+    const t = thumb orelse return null;
+    if (t.w < 1 or t.h < 1) return null;
+    const ix = @max(0, @min(t.right(), win.right()) - @max(t.x, win.x));
+    const iy = @max(0, @min(t.bottom(), win.bottom()) - @max(t.y, win.y));
+    if (ix * iy < t.w * t.h * 0.5) return null;
+    return t;
+}
+
+/// O retângulo da imagem no caminho da miniatura `thumb` até o lugar dela aberta `open`
+/// (k = 0 na miniatura, 1 aberta). Sem a miniatura, fica no lugar e quem chama esmaece.
+pub fn heroRect(thumb: ?Rect, open: Rect, k: f32) Rect {
+    const a = thumb orelse return open;
+    return lerpRect(a, open, k);
+}
+
+/// A largura de cada painel da tela dividida enquanto um entra ou sai: cada um quer
+/// `want[i]` e está a `k[i]` do caminho (0 = fora, 1 = inteiro); o que falta é dividido
+/// entre os outros na proporção deles, e a soma é sempre `total`. Em pixels inteiros.
+pub fn shareWidths(total: f32, want: []const f32, k: []const f32, out: []f32) void {
+    var sum: f32 = 0;
+    for (want, k) |w, kk| sum += w * std.math.clamp(kk, 0, 1);
+    if (sum <= 0) {
+        for (out) |*o| o.* = 0;
+        if (out.len > 0) out[0] = total;
+        return;
+    }
+    var used: f32 = 0;
+    var big: usize = 0;
+    for (out, want, k, 0..) |*o, w, kk, i| {
+        o.* = @round(total * w * std.math.clamp(kk, 0, 1) / sum);
+        used += o.*;
+        if (o.* > out[big]) big = i;
+    }
+    // O arredondamento fica com o maior (nunca com o que está saindo, quase zero).
+    out[big] += total - used;
+}
+
 test "prazo longe não acorda o app a cada segundo" {
     try std.testing.expectEqual(@as(i64, 250), sleepFor(250));
     try std.testing.expectEqual(@as(i64, 1000), sleepFor(30_000));
@@ -617,4 +853,174 @@ test "movimento: o popup que fecha some no tempo certo e solta a cópia" {
     // Relógio para trás ou sem duração ("reduzir movimento" nem começa): acabou.
     try std.testing.expectEqual(@as(?f32, null), closing(1000, 900, 100));
     try std.testing.expectEqual(@as(?f32, null), closing(1000, 1000, 0));
+}
+
+test "animacoes: o interruptor geral, o sistema e o estilo nenhum deixam tudo instantâneo" {
+    // Tudo ligado, seguindo o tema.
+    var r = resolve(.{}, .spring, 1);
+    try std.testing.expect(!r.instant);
+    try std.testing.expectEqual(Style.spring, r.style);
+    // O interruptor "Animações" desligado (o "Reduzir movimento" ligado).
+    r = resolve(.{ .on = false }, .spring, 1);
+    try std.testing.expect(r.instant);
+    // O sistema pede menos movimento: só vale com "Seguir o sistema".
+    r = resolve(.{ .system_reduced = true }, .spring, 1);
+    try std.testing.expect(!r.instant);
+    r = resolve(.{ .follow_system = true, .system_reduced = true }, .spring, 1);
+    try std.testing.expect(r.instant);
+    r = resolve(.{ .follow_system = true, .system_reduced = false }, .ease, 1);
+    try std.testing.expect(!r.instant);
+    // O tema com `motion-style=none`, seguindo o tema.
+    r = resolve(.{}, .none, 1);
+    try std.testing.expect(r.instant);
+}
+
+test "animacoes: o estilo escolhido passa por cima do tema; seguir o tema usa o dele" {
+    try std.testing.expectEqual(Style.ease, resolve(.{ .choice = .tema }, .ease, 1).style);
+    try std.testing.expectEqual(Style.ease, resolve(.{ .choice = .suave }, .spring, 1).style);
+    try std.testing.expectEqual(Style.spring, resolve(.{ .choice = .mola }, .ease, 1).style);
+    // Mola escolhida num tema com `none`: a escolha vale, e anima.
+    const r = resolve(.{ .choice = .mola }, .none, 1);
+    try std.testing.expectEqual(Style.spring, r.style);
+    try std.testing.expect(!r.instant);
+    // Nenhum escolhido num tema com mola: instantâneo.
+    try std.testing.expect(resolve(.{ .choice = .nenhum }, .spring, 1).instant);
+}
+
+test "animacoes: a velocidade da pessoa multiplica a do tema, dentro da faixa" {
+    try std.testing.expectEqual(@as(f32, 1), resolve(.{}, .spring, 1).speed);
+    try std.testing.expectEqual(@as(f32, 3), resolve(.{ .speed = 2 }, .spring, 1.5).speed);
+    try std.testing.expectEqual(@as(f32, 0.25), resolve(.{ .speed = 0.5 }, .spring, 0.5).speed);
+    try std.testing.expectEqual(@as(f32, 4), resolve(.{ .speed = 2 }, .spring, 2).speed);
+    // Valores de um arquivo editado à mão ficam dentro da faixa.
+    try std.testing.expectEqual(@as(f32, 2), resolve(.{ .speed = 50 }, .spring, 1).speed);
+    try std.testing.expectEqual(@as(f32, 1), resolve(.{ .speed = std.math.nan(f32) }, .spring, 1).speed);
+}
+
+test "animacoes: um grupo desligado chega no alvo na hora, os outros continuam" {
+    resetMotion();
+    var groups: [group_count]bool = @splat(true);
+    groups[@intFromEnum(Group.hover)] = false;
+    apply(resolve(.{ .groups = groups }, .spring, 1));
+    defer apply(resolve(.{}, .spring, 1));
+    try std.testing.expect(!on(.hover));
+    try std.testing.expect(on(.conversa));
+    const kh = id("teste-grupo-hover", 1);
+    const kc = id("teste-grupo-conversa", 1);
+    _ = g(.hover).to(kh, 0, 20);
+    _ = g(.conversa).to(kc, 0, 20);
+    active = false;
+    try std.testing.expectEqual(@as(f32, 1), g(.hover).to(kh, 1, 20));
+    try std.testing.expect(!active);
+    const v = g(.conversa).to(kc, 1, 20);
+    try std.testing.expect(v > 0 and v < 1);
+    try std.testing.expect(active);
+    // O desligado não mexe no instantâneo dos outros (o `instant` volta como estava).
+    try std.testing.expect(!instant);
+    try std.testing.expectEqual(@as(f32, 1), g(.hover).since(now_ms - 1, 500));
+    try std.testing.expect(g(.conversa).since(now_ms - 1, 500) < 1);
+    // O interruptor geral desliga até os grupos ligados.
+    apply(resolve(.{ .on = false }, .spring, 1));
+    try std.testing.expect(!on(.conversa));
+    try std.testing.expect(!g(.conversa).live());
+}
+
+test "animacoes: FLIP anda do lugar de antes até o novo e para" {
+    resetMotion();
+    // Na curva sem passar do ponto, para o meio do caminho ficar entre as pontas.
+    style = .ease;
+    defer style = .spring;
+    const key = id("teste-flip", 1);
+    const a: Rect = .{ .x = 0, .y = 0, .w = 100, .h = 50 };
+    const b: Rect = .{ .x = 200, .y = 40, .w = 50, .h = 50 };
+    // Primeira vez: já no lugar, sem pedir quadro.
+    try std.testing.expectEqual(a, flip(key, a, 200, true));
+    try std.testing.expect(!active);
+    // Mudou: começa onde estava.
+    var r = flip(key, b, 200, true);
+    try std.testing.expectEqual(a.x, r.x);
+    try std.testing.expect(active);
+    now_ms += 100;
+    r = flip(key, b, 200, true);
+    try std.testing.expect(r.x > 50 and r.x < 200);
+    try std.testing.expect(r.w < 100 and r.w > 50);
+    // Mudou de novo no meio do caminho: parte de onde está agora, sem pular.
+    const mid = r;
+    r = flip(key, a, 200, true);
+    try std.testing.expectEqual(mid.x, r.x);
+    now_ms += 400;
+    active = false;
+    try std.testing.expectEqual(a, flip(key, a, 200, true));
+    try std.testing.expect(!active);
+    // Grupo desligado: direto.
+    try std.testing.expectEqual(b, flip(key, b, 200, false));
+    try std.testing.expect(!active);
+    // E a próxima mudança parte do lugar certo.
+    r = flip(key, a, 200, true);
+    try std.testing.expectEqual(b.x, r.x);
+}
+
+test "animacoes: o aperto encolhe uns 4% e volta" {
+    resetMotion();
+    try std.testing.expectEqual(@as(f32, 1), pressScale(0));
+    try std.testing.expectEqual(@as(f32, 0.96), pressScale(1));
+    try std.testing.expectEqual(@as(f32, 0.96), pressScale(5));
+    // Apertado: vai a 1 em poucos quadros; solto, volta e some do mapa.
+    const key = id("teste-aperto", 1);
+    try std.testing.expectEqual(@as(f32, 0), from(key, 0, 0, 40));
+    var k: f32 = 0;
+    var n: usize = 0;
+    while (k < 1) : (n += 1) {
+        k = from(key, 0, 1, 40);
+        try std.testing.expect(n < 60);
+    }
+    try std.testing.expect(n < 20);
+    n = 0;
+    while (k > 0) : (n += 1) {
+        k = from(key, 0, 0, 40);
+        try std.testing.expect(n < 60);
+    }
+    try std.testing.expect(!values.contains(key));
+}
+
+test "animacoes: a imagem sai da miniatura, ou só esmaece com ela fora da tela" {
+    const win: Rect = .{ .x = 0, .y = 0, .w = 1000, .h = 800 };
+    const thumb: Rect = .{ .x = 100, .y = 600, .w = 200, .h = 100 };
+    const full: Rect = .{ .x = 200, .y = 100, .w = 600, .h = 300 };
+    try std.testing.expectEqual(thumb, heroFrom(thumb, win).?);
+    // Mais da metade fora (rolou para longe): só esmaece.
+    try std.testing.expectEqual(@as(?Rect, null), heroFrom(.{ .x = 100, .y = 760, .w = 200, .h = 100 }, win));
+    try std.testing.expectEqual(@as(?Rect, null), heroFrom(.{ .x = 100, .y = -500, .w = 200, .h = 100 }, win));
+    try std.testing.expectEqual(@as(?Rect, null), heroFrom(null, win));
+    // Do lugar da miniatura (k = 0) até o aberto (k = 1).
+    try std.testing.expectEqual(thumb, heroRect(thumb, full, 0));
+    try std.testing.expectEqual(full, heroRect(thumb, full, 1));
+    const mid = heroRect(thumb, full, 0.5);
+    try std.testing.expectEqual(@as(f32, 150), mid.x);
+    try std.testing.expectEqual(@as(f32, 400), mid.w);
+    // Sem a miniatura, fica no lugar.
+    try std.testing.expectEqual(full, heroRect(null, full, 0.3));
+}
+
+test "animacoes: a tela dividida reparte a largura com quem entra e quem sai" {
+    var out: [3]f32 = undefined;
+    // Todos inteiros: cada um com o que quer.
+    shareWidths(1000, &.{ 500, 500 }, &.{ 1, 1 }, out[0..2]);
+    try std.testing.expectEqual(@as(f32, 500), out[0]);
+    try std.testing.expectEqual(@as(f32, 500), out[1]);
+    // O novo entrando: começa em 0, o outro com tudo.
+    shareWidths(1000, &.{ 500, 500 }, &.{ 1, 0 }, out[0..2]);
+    try std.testing.expectEqual(@as(f32, 1000), out[0]);
+    try std.testing.expectEqual(@as(f32, 0), out[1]);
+    // No meio: o de 500 a meio caminho fica com um terço; somam sempre o total.
+    shareWidths(1000, &.{ 500, 500 }, &.{ 1, 0.5 }, out[0..2]);
+    try std.testing.expectEqual(@as(f32, 667), out[0]);
+    try std.testing.expectEqual(@as(f32, 333), out[1]);
+    // Três, o do meio saindo: os outros dois dividem o que ele deixa.
+    shareWidths(1201, &.{ 400, 400, 400 }, &.{ 1, 0.25, 1 }, &out);
+    try std.testing.expectEqual(@as(f32, 1201), out[0] + out[1] + out[2]);
+    try std.testing.expect(out[1] < out[0] and @abs(out[0] - out[2]) <= 1);
+    // Nada inteiro (não acontece, mas não divide por zero).
+    shareWidths(800, &.{ 400, 400 }, &.{ 0, 0 }, out[0..2]);
+    try std.testing.expectEqual(@as(f32, 800), out[0] + out[1]);
 }

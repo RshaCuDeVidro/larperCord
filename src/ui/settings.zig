@@ -56,6 +56,7 @@ pub const sections = [_]Section{
         .{ .page = .aparencia, .label = "Aparência", .label_en = "Appearance" },
         .{ .page = .mascote, .label = "Mascote", .label_en = "Mascot" },
         .{ .page = .acessibilidade, .label = "Acessibilidade", .label_en = "Accessibility" },
+        .{ .page = .animacoes, .label = "Animações", .label_en = "Animations" },
         .{ .page = .chat, .label = "Chat", .label_en = "Chat" },
         .{ .page = .voz, .label = "Voz", .label_en = "Voice" },
         .{ .page = .notificacoes, .label = "Notificações", .label_en = "Notifications" },
@@ -674,11 +675,22 @@ const Page = struct {
 
 pub fn draw(ctx: *d.Ctx, previews: []const Preview) void {
     const s = &ctx.st.settings;
-    const k = anim.to(anim.id("settings", 0), if (s.open) 1 else 0, 18);
-    if (k < 0.01) return;
+    // Abrem e fecham esmaecendo, com um leve zoom (Configurações → Animações → Navegação).
+    const k = anim.g(.navegacao).to(anim.id("settings", 0), if (s.open) 1 else 0, 18);
+    if (k < 0.01) {
+        last_dl = null;
+        return;
+    }
+    const z = 1 - (1 - k) * 0.03;
     if (!s.open) {
-        // Desaparecendo: só um véu, sem interação.
-        d.rect(ctx.fg, ctx.win, ctx.col(.surface).alpha(k), 0);
+        // Fechando: o último desenho delas (o ImGui ainda guarda as listas da janela que
+        // não abriu neste quadro) sai encolhendo e apagando, sem nada clicável.
+        const center = d.v(ctx.win.x + ctx.win.w / 2, ctx.win.y + ctx.win.h / 2);
+        if (last_dl) |ldl| {
+            const mv = @import("movimento.zig");
+            mv.replay(ctx.fg, ldl, center, z, k, ctx.images);
+            if (last_cdl) |lc| mv.replay(ctx.fg, lc, center, z, k, ctx.images);
+        } else d.rect(ctx.fg, ctx.win, ctx.col(.surface).alpha(k), 0);
         return;
     }
 
@@ -693,16 +705,15 @@ pub fn draw(ctx: *d.Ctx, previews: []const Preview) void {
     ctx.dl = dl;
     defer ctx.dl = saved_dl;
 
-    // Entra com um leve zoom, como no Discord.
-    const z = 1 - (1 - k) * 0.04;
+    // Entra com um leve zoom, como no Discord (a escala e o esmaecer vão no fim, em tudo).
     const bg = ctx.col(.surface);
     const opaque_bg = d.Rgba{ .r = bg.r, .g = bg.g, .b = bg.b, .a = @max(bg.a, 0.97) };
-    d.rect(dl, win, opaque_bg.alpha(k), 0);
+    d.rect(dl, win, opaque_bg, 0);
 
     const side_w = @max(220, win.w * 0.3);
     const side: d.Rect = .{ .x = win.x, .y = win.y, .w = side_w, .h = win.h };
     const sb = ctx.col(.sidebar);
-    d.rect(dl, side, (d.Rgba{ .r = sb.r, .g = sb.g, .b = sb.b, .a = @max(sb.a, 0.97) }).alpha(k), 0);
+    d.rect(dl, side, d.Rgba{ .r = sb.r, .g = sb.g, .b = sb.b, .a = @max(sb.a, 0.97) }, 0);
 
     // Menu. Numa janela baixa os itens chegam mais perto (e, se precisar, o topo
     // sobe) para o "Sair" do fim continuar à vista.
@@ -762,7 +773,7 @@ pub fn draw(ctx: *d.Ctx, previews: []const Preview) void {
     const cdl = c.ImGui_GetWindowDrawList();
     const o = c.ImGui_GetCursorScreenPos();
     ctx.dl = cdl;
-    var p: Page = .{ .ctx = ctx, .dl = cdl, .x = content.x + 40, .y = o.y + 60 + (1 - z) * 200, .w = cw };
+    var p: Page = .{ .ctx = ctx, .dl = cdl, .x = content.x + 40, .y = o.y + 60, .w = cw };
     const page_start = cdl.*.VtxBuffer.Size;
     page(&p, previews);
     pageEnter(ctx, cdl, page_start, content);
@@ -786,7 +797,19 @@ pub fn draw(ctx: *d.Ctx, previews: []const Preview) void {
     d.text(dl, fam.get(.bold), 12, cx - ew / 2, cr.bottom() + 8, ctx.col(.muted), "ESC");
     // Trocando um atalho, o Esc só cancela a troca (ver Page.keyRowEditable).
     if (hb.clicked or (c.ImGui_IsKeyPressed(c.ImGuiKey_Escape) and !dropdown.ownsEsc() and !teclas.busy())) ctx.act(.close_settings);
+    if (k < 1) {
+        const center = d.v(win.x + win.w / 2, win.y + win.h / 2);
+        d.transformVerts(dl, 0, center, z, 0, k);
+        d.transformVerts(cdl, 0, center, z, 0, k);
+    }
+    last_dl = dl;
+    last_cdl = cdl;
 }
+
+/// As listas de desenho das Configurações no último quadro aberto (a da janela e a da
+/// página), para elas saírem esmaecendo ao fechar.
+var last_dl: ?*c.ImDrawList = null;
+var last_cdl: ?*c.ImDrawList = null;
 
 /// A página que está na tela e quando ela entrou: trocando de página, o conteúdo novo entra
 /// deslizando uns pixels da direita e esmaecendo (uns 160 ms, com a velocidade do tema).
@@ -801,7 +824,7 @@ fn pageEnter(ctx: *d.Ctx, dl: *c.ImDrawList, start: c_int, area: d.Rect) void {
         page_shown = now_page;
     }
     if (page_t0 == 0) return;
-    const k = anim.since(page_t0, 160);
+    const k = anim.g(.navegacao).since(page_t0, 160);
     if (k >= 1) return;
     d.transformVertsXY(dl, start, d.v(area.x, area.y), 1, 14 * (1 - k), 0, @min(1, 0.15 + 0.85 * k));
 }
@@ -1185,6 +1208,7 @@ fn page(p: *Page, previews: []const Preview) void {
             p.title(i18n.tr("Acessibilidade", "Accessibility"));
             p.heading(i18n.tr("Movimento", "Motion"));
             p.toggle(i18n.tr("Reduzir movimento", "Reduce motion"), i18n.tr("Desliga as animações de hover, rolagem e transições.", "Turns off hover, scrolling and transition animations."), &s.reduce_motion);
+            if (p.buttonSoft(i18n.tr("Mais opções em Animações", "More options in Animations"))) s.page = .animacoes;
             p.heading(i18n.tr("Texto", "Text"));
             p.toggle(i18n.tr("Cores dos cargos", "Role colors"), i18n.tr("Pinta os nomes com a cor do cargo no servidor.", "Shows names in their server role color."), &s.role_colors);
             p.toggle(i18n.tr("Sublinhar links", "Underline links"), i18n.tr("Desligado, o sublinhado só aparece com o mouse em cima.", "When off, links are only underlined on hover."), &s.underline_links);
@@ -1377,6 +1401,7 @@ fn page(p: *Page, previews: []const Preview) void {
         .apps => @import("settings_apps.zig").page(p),
         .dispositivos => @import("settings_dispositivos.zig").page(p),
         .conexoes => @import("settings_conexoes.zig").page(p),
+        .animacoes => @import("settings_animacoes.zig").page(p),
         .desempenho => performance(p),
         .lsp => @import("settings_lsp.zig").draw(p),
         .plugins => @import("plugins_page.zig").draw(p),

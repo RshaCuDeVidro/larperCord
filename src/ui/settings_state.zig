@@ -5,6 +5,7 @@ const std = @import("std");
 const L = @import("../core/lsp.zig");
 const sons = @import("../core/sons.zig");
 const kdl_file = @import("../theme/kdl.zig");
+const anim = @import("anim.zig");
 
 pub const Page = enum {
     conta,
@@ -34,6 +35,9 @@ pub const Page = enum {
     apps,
     dispositivos,
     conexoes,
+    /// Animações: o interruptor geral, seguir o sistema, velocidade, estilo e os grupos
+    /// (ui/settings_animacoes.zig).
+    animacoes,
 };
 
 /// Texto curto salvo nas configurações (o proxy). Tamanho fixo: as
@@ -86,6 +90,20 @@ pub const Settings = struct {
     compact: bool = false,
     show_avatars: bool = true,
     reduce_motion: bool = false,
+    /// Configurações → Animações (ui/settings_animacoes.zig). O interruptor geral é o
+    /// `reduce_motion` ao contrário. Seguir o sistema (GNOME, KDE, Windows), a velocidade
+    /// (0,5 a 2, vezes a do tema), o estilo (anim.Choice: 0 = o do tema, 1 = suave, 2 = mola,
+    /// 3 = nenhum) e um interruptor por grupo (anim.Group).
+    anim_follow_system: bool = false,
+    anim_speed: f32 = 1,
+    anim_style: u8 = 0,
+    anim_conversa: bool = true,
+    anim_navegacao: bool = true,
+    anim_popups: bool = true,
+    anim_voz: bool = true,
+    anim_hover: bool = true,
+    anim_enfeites: bool = true,
+    anim_fundo: bool = true,
     clock_24h: bool = true,
     show_member_list: bool = true,
     show_status_bar: bool = true,
@@ -552,6 +570,26 @@ pub fn soundFileC(s: *const Settings, e: sons.Event) *const Text {
     return switch (e) {
         inline else => |k| &@field(s, "sound_" ++ @tagName(k) ++ "_file"),
     };
+}
+
+/// O interruptor do grupo de animações `grp` (anim.Group).
+pub fn animGroup(s: *Settings, grp: anim.Group) *bool {
+    return switch (grp) {
+        inline else => |k| &@field(s, "anim_" ++ @tagName(k)),
+    };
+}
+
+/// O que as Configurações → Animações pedem, com o que o sistema diz (`system_reduced`).
+pub fn animPrefs(s: *const Settings, system_reduced: bool) anim.Prefs {
+    var p: anim.Prefs = .{
+        .on = !s.reduce_motion,
+        .follow_system = s.anim_follow_system,
+        .system_reduced = system_reduced,
+        .speed = s.anim_speed,
+        .choice = @enumFromInt(@min(s.anim_style, 3)),
+    };
+    inline for (@typeInfo(anim.Group).@"enum".field_names, 0..) |name, i| p.groups[i] = @field(s, "anim_" ++ name);
+    return p;
 }
 
 /// Todos os sons como vêm de fábrica (as cópias continuam na pasta).

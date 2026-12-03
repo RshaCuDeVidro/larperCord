@@ -106,7 +106,7 @@ fn folder(ctx: *d.Ctx, dl: *c.ImDrawList, f: *const types.GuildFolder, cx: f32, 
         badge(ctx, dl, ir.right() + 2, ir.bottom() - 16, @intCast(@min(mentions, 999)), anim.id("badge-f", f.id));
     }
     const pill: f32 = if (selected and !open) size * 0.83 else if (hb.hovered) size * 0.42 else if (unread and !open) 8 else 0;
-    const pk = anim.glide(anim.id("f-pill", @truncate(f.id)), pill, 18);
+    const pk = anim.g(.navegacao).glide(anim.id("f-pill", @truncate(f.id)), pill, 18);
     if (pk > 0.5) d.rectFlags(dl, .{ .x = bar.x, .y = y + size / 2 - pk / 2, .w = 4, .h = pk }, ctx.col(.text), 4, c.ImDrawFlags_RoundRight);
     if (isDragged(.{ .folder = f.id })) d.rect(dl, ir, ctx.col(.rail).alpha(0.6), radius);
     var lb: [128]u8 = undefined;
@@ -318,7 +318,7 @@ fn horizontalBar(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect, shape: w.Shape) voi
                 badge(ctx, dl, pr.right() - 2, pr.y + 2, if (open) 0 else @intCast(@min(fst.mentions, 999)), anim.id("badge-hf", f.id));
                 if (isDragged(.{ .folder = f.id })) d.rect(dl, pr, ctx.col(.rail).alpha(0.6), w.shapeRadius(shape, size));
                 const pill: f32 = if (fst.selected and !open) size * 0.6 else if (fst.unread and !open) 8 else 0;
-                const pk = anim.glide(anim.id("hf-pill", @truncate(f.id)), pill, 18);
+                const pk = anim.g(.navegacao).glide(anim.id("hf-pill", @truncate(f.id)), pill, 18);
                 if (show_indicators and pk > 0.5) d.rectFlags(dl, .{ .x = face.x + face.w / 2 - pk / 2, .y = r.bottom() - 4, .w = pk, .h = 3 }, ctx.col(.accent), 3, c.ImDrawFlags_RoundTop);
                 if (!labels and hb.hovered and pastas_ui.dragged() == null) d.tip(ctx, pr, label, true);
             },
@@ -429,9 +429,16 @@ fn icon(ctx: *d.Ctx, dl: *c.ImDrawList, ref: ?GuildRef, cx: f32, y: f32, size: f
     }
 
     const base_r = w.shapeRadius(shape, size);
-    const radius = anim.to(anim.id("g-rad", n), if (active and shape == .circle) size * 0.31 else base_r, 20);
-    const fill = anim.to(anim.id("g-fill", n), if (active) 1 else 0, 20);
-    const press = anim.to(anim.id("g-press", n), if (hb.held) 1 else 0, 30) * 1.5;
+    // Com o mouse em cima ou escolhido, o círculo vira um quadrado de cantos redondos
+    // (e o de cantos redondos fecha um pouco mais), na mola do tema; o quadrado fica.
+    const morph_r = switch (shape) {
+        .circle => size * 0.31,
+        .squircle => size * 0.22,
+        .square => base_r,
+    };
+    const radius = @max(0, anim.g(.hover).glide(anim.id("g-rad", n), if (active) morph_r else base_r, 20));
+    const fill = anim.g(.hover).to(anim.id("g-fill", n), if (active) 1 else 0, 20);
+    const press = anim.g(.hover).to(anim.id("g-press", n), if (hb.held) 1 else 0, 30) * 1.5;
     const dr = ir.inset(press, press);
 
     if (ref) |gr| {
@@ -463,7 +470,7 @@ fn icon(ctx: *d.Ctx, dl: *c.ImDrawList, ref: ?GuildRef, cx: f32, y: f32, size: f
         if (isDragged(.{ .guild = g.id })) d.rect(dl, dr, ctx.col(.rail).alpha(0.6), radius);
 
         const target: f32 = if (selected) size * 0.83 else if (hb.hovered) size * 0.42 else if (g.unread) 8 else 0;
-        const pill = anim.glide(anim.id("g-pill", n), target, 18);
+        const pill = anim.g(.navegacao).glide(anim.id("g-pill", n), target, 18);
         if (show_indicators and pill > 0.5) switch (ind) {
             .left => d.rectFlags(dl, .{ .x = bar.x, .y = y + size / 2 - pill / 2, .w = 4, .h = pill }, ctx.col(.text), 4, c.ImDrawFlags_RoundRight),
             .bottom => d.rectFlags(dl, .{ .x = cx - pill / 2, .y = bar.bottom() - 4, .w = pill, .h = 3 }, ctx.col(.accent), 3, c.ImDrawFlags_RoundTop),
@@ -493,7 +500,7 @@ fn homeMenu(ctx: *d.Ctx) void {
 /// O número de menções no canto do ícone. Chamado também com 0 (sem desenhar nada): é
 /// assim que a menção nova se vê chegando, e o selo dá um pulinho (`key`, anim.zig `changed`).
 fn badge(ctx: *d.Ctx, dl: *c.ImDrawList, right: f32, top: f32, count: u16, key: u32) void {
-    const ch = anim.changed(key, count, 260);
+    const ch = anim.g(.navegacao).changed(key, count, 260);
     if (count == 0) return;
     var buf: [8]u8 = undefined;
     const lbl = std.fmt.bufPrint(&buf, "{d}", .{count}) catch "!";

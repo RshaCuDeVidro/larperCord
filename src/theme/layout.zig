@@ -47,7 +47,14 @@ pub const Placed = struct {
     depth: u8,
     /// Painel que a pessoa pode alargar (ver `Options.sizes`).
     handle: ?Handle = null,
+    /// Painel entrando ou saindo (`Options.partial`): o nó fica na largura inteira e só
+    /// aparece o que cabe aqui.
+    clip: ?Rect = null,
 };
+
+/// Um painel no meio do caminho entre escondido (k = 0) e inteiro (k = 1): ocupa `k` da
+/// largura dele (e do espaço entre ele e o vizinho), e o que ele desenha é cortado.
+pub const Partial = struct { name: []const u8, k: f32 };
 
 /// Alça de um painel ajustável: qual deles (índice em `Options.sizes`), de que
 /// lado fica o espaço que ele troca com a conversa e o x da divisa (no meio do
@@ -88,6 +95,8 @@ pub const Options = struct {
     hides: []const []const u8 = &.{},
     /// Painéis com a largura ajustada pela pessoa.
     sizes: []const Size = &.{},
+    /// Painéis abrindo ou fechando (a lista de membros, a barra de status).
+    partial: []const Partial = &.{},
 
     fn on(o: ?Options, name: []const u8) bool {
         const x = o orelse return true;
@@ -244,6 +253,26 @@ fn sizeIndex(ch: *const kdl.Node, env: Env) ?u8 {
     return null;
 }
 
+/// Quanto do filho aparece: o `k` do painel que só ele segura (1 = inteiro).
+fn partialK(ch: *const kdl.Node, env: Env) f32 {
+    const o = env.opts orelse return 1;
+    for (o.partial) |p| if (onlyHidden(ch, &[_][]const u8{p.name})) return std.math.clamp(p.k, 0, 1);
+    return 1;
+}
+
+/// A parte `k` de um tamanho, em pixels inteiros: a conversa ao lado só mede as
+/// mensagens de novo quando a largura muda de verdade.
+fn partSize(full: f32, k: f32) f32 {
+    return if (k >= 1) full else @round(full * k);
+}
+
+fn clipJoin(a: ?Rect, b: Rect) Rect {
+    const x = a orelse return b;
+    const l = @max(x.x, b.x);
+    const t = @max(x.y, b.y);
+    return .{ .x = l, .y = t, .w = @max(0, @min(x.right(), b.right()) - l), .h = @max(0, @min(x.bottom(), b.bottom()) - t) };
+}
+
 fn sizeDelta(ch: *const kdl.Node, env: Env) f32 {
     const i = sizeIndex(ch, env) orelse return 0;
     return env.opts.?.sizes[i].delta;
@@ -276,6 +305,9 @@ fn place(gpa: std.mem.Allocator, n: *const kdl.Node, rect_in: Rect, env: Env, ou
     var count: usize = 0;
     var fixed: f32 = 0;
     var weights: f32 = 0;
+    var gaps: f32 = 0;
+    // O espaço entre dois vizinhos encolhe com o painel que está entrando ou saindo.
+    var prev_k: ?f32 = null;
     // Só numa `row` a pessoa muda a largura; e o painel precisa de um vizinho
     // flexível de quem tirar o espaço.
     var first_flex: ?usize = null;
@@ -283,30 +315,56 @@ fn place(gpa: std.mem.Allocator, n: *const kdl.Node, rect_in: Rect, env: Env, ou
     for (n.children, 0..) |*ch, i| {
         if (!visible(ch, env)) continue;
         count += 1;
+        const pk = partialK(ch, env);
+        if (prev_k) |pv| gaps += partSize(gap, @min(pv, pk));
+        prev_k = pk;
         if (num(ch, size_key)) |s| {
-            fixed += @max(s + (if (axis == .row) sizeDelta(ch, env) else 0), 0);
+            fixed += partSize(@max(s + (if (axis == .row) sizeDelta(ch, env) else 0), 0), pk);
         } else {
-            weights += num(ch, "flex") orelse 1;
-            if (first_flex == null) first_flex = i;
-            last_flex = i;
+            weights += (num(ch, "flex") orelse 1) * pk;
+            if (pk >= 1) {
+                if (first_flex == null) first_flex = i;
+                last_flex = i;
+            }
         }
     }
     if (count == 0) return;
-    const gaps = gap * @as(f32, @floatFromInt(count - 1));
     const free = @max(0, main_total - fixed - gaps);
 
     var cursor = if (axis == .row) inner.x else inner.y;
+    prev_k = null;
     for (n.children, 0..) |*ch, i| {
         if (!visible(ch, env)) continue;
+        const pk = partialK(ch, env);
+        if (prev_k) |pv| cursor += partSize(gap, @min(pv, pk));
+        prev_k = pk;
         const delta = if (axis == .row) sizeDelta(ch, env) else 0;
-        const size = if (num(ch, size_key)) |s| @max(s + delta, 0) else free * (num(ch, "flex") orelse 1) / @max(weights, 0.0001);
+        const full: ?f32 = if (num(ch, size_key)) |s| @max(s + delta, 0) else null;
+        const size = if (full) |f| partSize(f, pk) else free * (num(ch, "flex") orelse 1) * pk / @max(weights, 0.0001);
         const r: Rect = if (axis == .row)
             .{ .x = cursor, .y = inner.y, .w = size, .h = inner.h }
         else
             .{ .x = inner.x, .y = cursor, .w = inner.w, .h = size };
+        // Entrando ou saindo: o painel fica na largura inteira, preso na borda do lado da
+        // conversa, e só aparece o pedaço `r` (o texto dele não quebra de novo a cada quadro).
+        var content = r;
+        const sliding = pk < 1 and full != null;
+        if (sliding) {
+            const before_flex = if (first_flex) |ff| ff > i else false;
+            if (axis == .row) {
+                content.w = full.?;
+                if (before_flex) content.x = r.right() - full.?;
+            } else {
+                content.h = full.?;
+                if (before_flex) content.y = r.bottom() - full.?;
+            }
+        }
         const at = out.items.len;
-        try place(gpa, ch, r, env, out, depth + 1);
-        if (axis == .row) if (sizeIndex(ch, env)) |si| if (first_flex != null) {
+        try place(gpa, ch, content, env, out, depth + 1);
+        if (sliding) for (out.items[at..]) |*pl| {
+            pl.clip = clipJoin(pl.clip, r);
+        };
+        if (axis == .row and pk >= 1) if (sizeIndex(ch, env)) |si| if (first_flex != null) {
             const after = last_flex.? > i;
             out.items[at].handle = .{
                 .size = si,
@@ -314,7 +372,7 @@ fn place(gpa: std.mem.Allocator, n: *const kdl.Node, rect_in: Rect, env: Env, ou
                 .x = if (after) r.right() + gap / 2 else r.x - gap / 2,
             };
         };
-        cursor += size + gap;
+        cursor += size;
     }
 }
 
@@ -530,4 +588,55 @@ test "coluna só com enfeites em volta do que foi escondido some junto" {
     try solveWith(std.testing.allocator, &nodes[0], .{ .x = 0, .y = 0, .w = 500, .h = 100 }, 500, .{ .ctx = &out, .get = Look.get, .hides = &hides }, &out);
     try std.testing.expectEqual(@as(usize, 2), out.items.len); // row + messages
     try std.testing.expectEqual(@as(f32, 500), out.items[1].rect.w);
+}
+
+test "animacoes: o painel que abre ocupa só a parte dele, na largura inteira e cortado" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const nodes = try sizedNodes(arena.allocator());
+    var out: std.ArrayList(Placed) = .empty;
+    defer out.deinit(std.testing.allocator);
+    const sizes = [_]Size{ .{ .name = "channel-list", .delta = 0 }, .{ .name = "member-list", .delta = 0 } };
+    const find = struct {
+        fn f(list: []const Placed, name: []const u8) ?Placed {
+            for (list) |p| if (std.mem.eql(u8, p.node.name, name)) return p;
+            return null;
+        }
+    }.f;
+    // Inteiro: como sempre.
+    try solveWith(std.testing.allocator, &nodes[0], .{ .x = 0, .y = 0, .w = 1200, .h = 800 }, 1200, .{ .ctx = &out, .get = Noop.get, .sizes = &sizes }, &out);
+    try std.testing.expectEqual(@as(f32, 660), widthOf(out.items, "messages").?);
+    try std.testing.expect(find(out.items, "member-list").?.clip == null);
+    // Na metade: a lista ocupa 100 dos 200 (e metade do espaço antes dela); a conversa fica
+    // com o resto. A lista é desenhada com os 200, presa na borda da conversa, cortada nos 100.
+    const half = [_]Partial{.{ .name = "member-list", .k = 0.5 }};
+    try solveWith(std.testing.allocator, &nodes[0], .{ .x = 0, .y = 0, .w = 1200, .h = 800 }, 1200, .{ .ctx = &out, .get = Noop.get, .sizes = &sizes, .partial = &half }, &out);
+    try std.testing.expectEqual(@as(f32, 1200 - 70 - 240 - 100 - 25), widthOf(out.items, "messages").?);
+    const ml = find(out.items, "member-list").?;
+    try std.testing.expectEqual(@as(f32, 200), ml.rect.w);
+    try std.testing.expectEqual(@as(f32, 1100), ml.rect.x);
+    try std.testing.expectEqual(@as(f32, 1100), ml.clip.?.x);
+    try std.testing.expectEqual(@as(f32, 100), ml.clip.?.w);
+    // Nada dele passa a ser arrastável no meio do caminho.
+    try std.testing.expect(ml.handle == null);
+    // O que está fora dele não é cortado.
+    try std.testing.expect(find(out.items, "messages").?.clip == null);
+    // Quase fechado: arredonda para pixels inteiros.
+    const tiny = [_]Partial{.{ .name = "member-list", .k = 0.0123 }};
+    try solveWith(std.testing.allocator, &nodes[0], .{ .x = 0, .y = 0, .w = 1200, .h = 800 }, 1200, .{ .ctx = &out, .get = Noop.get, .sizes = &sizes, .partial = &tiny }, &out);
+    try std.testing.expectEqual(@as(f32, 2), find(out.items, "member-list").?.clip.?.w);
+}
+
+test "animacoes: um painel à esquerda da conversa desliza preso na borda da direita" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const nodes = try kdl.parse(arena.allocator(), "layout { row { member-list width=200; messages } }", null);
+    var out: std.ArrayList(Placed) = .empty;
+    defer out.deinit(std.testing.allocator);
+    const part = [_]Partial{.{ .name = "member-list", .k = 0.25 }};
+    try solveWith(std.testing.allocator, &nodes[0], .{ .x = 0, .y = 0, .w = 800, .h = 600 }, 800, .{ .ctx = &out, .get = Noop.get, .partial = &part }, &out);
+    try std.testing.expectEqual(@as(f32, -150), out.items[1].rect.x);
+    try std.testing.expectEqual(@as(f32, 0), out.items[1].clip.?.x);
+    try std.testing.expectEqual(@as(f32, 50), out.items[1].clip.?.w);
+    try std.testing.expectEqual(@as(f32, 750), out.items[2].rect.w);
 }

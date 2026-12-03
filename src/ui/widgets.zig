@@ -188,7 +188,7 @@ pub fn avatarAt(ctx: *d.Ctx, dl: *c.ImDrawList, guild: types.Id, cx: f32, cy: f3
         // Com a foto num tamanho fixo (a tela da call), a moldura também: sem pedido novo
         // a cada tamanho.
         const dreq = if (opt.request > 0) opt.request * 1.2 else ds;
-        if (!no_pics) switch (ctx.images.getEx(deco_url, dreq * scale, dreq * scale, big and opt.animate and ctx.st.window_focused and !anim.instant)) {
+        if (!no_pics) switch (ctx.images.getEx(deco_url, dreq * scale, dreq * scale, big and opt.animate and ctx.st.window_focused and anim.on(.enfeites))) {
             .ready => |t| c.ImDrawList_AddImageEx(dl, t.ref, d.v(dr.x, dr.y), d.v(dr.right(), dr.bottom()), d.v(0, 0), d.v(1, 1), d.Rgba.white.col(alpha)),
             else => {},
         };
@@ -417,6 +417,11 @@ pub fn dayLabel(buf: []u8, ts: i64) []const u8 {
 
 /// Três pontinhos animados ("digitando…").
 pub fn typingDots(dl: *c.ImDrawList, x: f32, cy: f32, color: d.Rgba, now_ms: i64) void {
+    // Com a conversa parada (Configurações → Animações), três pontinhos quietos.
+    if (!anim.on(.conversa)) {
+        for (0..3) |i| d.circle(dl, x + @as(f32, @floatFromInt(i)) * 7, cy, 2.4, color.alpha(0.8));
+        return;
+    }
     anim.every(80); // ~12 quadros por segundo bastam para os pontinhos
     for (0..3) |i| {
         const phase = @as(f32, @floatFromInt(@mod(now_ms, 1200))) / 1200.0 * std.math.tau - @as(f32, @floatFromInt(i)) * 0.9;

@@ -167,6 +167,7 @@ test {
     _ = @import("theme/custom.zig");
     _ = @import("theme/layout.zig");
     _ = @import("ui/anim.zig");
+    _ = @import("platform/movimento_sistema.zig");
     _ = @import("ui/mascote_contas.zig");
     _ = @import("ui/mascote_visual.zig");
     _ = @import("ui/mascote_reacoes.zig");

@@ -320,9 +320,9 @@ pub fn tabs(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect) void {
     if (ind_rect) |want| {
         const ik = @as(u32, @truncate(@intFromPtr(n)));
         const ir: d.Rect = .{
-            .x = anim.glide(anim.id("tab-ind-x", ik), want.x, 22),
+            .x = anim.g(.navegacao).glide(anim.id("tab-ind-x", ik), want.x, 22),
             .y = want.y,
-            .w = anim.glide(anim.id("tab-ind-w", ik), want.w, 22),
+            .w = anim.g(.navegacao).glide(anim.id("tab-ind-w", ik), want.w, 22),
             .h = want.h,
         };
         if (underline) {
