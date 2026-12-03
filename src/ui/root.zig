@@ -101,10 +101,20 @@ fn label(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect) void {
 }
 
 fn hidden(ctx: *d.Ctx, name: []const u8) bool {
-    const s = &ctx.st.settings;
-    if (!s.show_member_list and std.mem.eql(u8, name, "member-list")) return true;
-    if (!s.show_status_bar and std.mem.eql(u8, name, "status-bar")) return true;
+    _ = ctx;
+    if (members_k <= 0 and std.mem.eql(u8, name, "member-list")) return true;
+    if (status_k <= 0 and std.mem.eql(u8, name, "status-bar")) return true;
     return false;
+}
+
+/// Quanto aparece da lista de membros e da barra de status (0 escondida … 1 inteira): ligar
+/// ou desligar uma delas a faz deslizar para dentro ou para fora, com a conversa abrindo ou
+/// fechando junto (Configurações → Animações → Navegação e painéis).
+var members_k: f32 = 1;
+var status_k: f32 = 1;
+
+fn panelK(key: u64, on: bool) f32 {
+    return std.math.clamp(anim.g(.navegacao).glide(anim.id("painel", key), if (on) 1 else 0, 16), 0, 1);
 }
 
 pub fn frame(ctx: *d.Ctx, placed: *std.ArrayList(layout.Placed), previews: []const Preview) void {
@@ -138,22 +148,28 @@ pub fn frame(ctx: *d.Ctx, placed: *std.ArrayList(layout.Placed), previews: []con
                 return th.option(name);
             }
         };
-        // O que o usuário desligou sai do layout (a conversa ocupa o espaço).
+        // O que o usuário desligou sai do layout (a conversa ocupa o espaço); no caminho,
+        // entra ou sai deslizando.
+        members_k = panelK(1, ctx.st.settings.show_member_list);
+        status_k = panelK(2, ctx.st.settings.show_status_bar);
         var hides: [2][]const u8 = undefined;
         var n_hides: usize = 0;
-        if (!ctx.st.settings.show_member_list) {
-            hides[n_hides] = "member-list";
-            n_hides += 1;
-        }
-        if (!ctx.st.settings.show_status_bar) {
-            hides[n_hides] = "status-bar";
-            n_hides += 1;
+        var partial: [2]layout.Partial = undefined;
+        var n_partial: usize = 0;
+        for ([_]struct { name: []const u8, k: f32 }{ .{ .name = "member-list", .k = members_k }, .{ .name = "status-bar", .k = status_k } }) |pn| {
+            if (pn.k <= 0) {
+                hides[n_hides] = pn.name;
+                n_hides += 1;
+            } else if (pn.k < 1) {
+                partial[n_partial] = .{ .name = pn.name, .k = pn.k };
+                n_partial += 1;
+            }
         }
         // Painel de plugin aberto: o tema inteiro cabe no que sobra da janela.
         const bounds = search.reserve(plugin_panel.reserve(ctx.win));
         // Largura dos painéis: a da pessoa, com a conversa sempre usável.
         var sizes = resize.sizes(&ctx.st.settings);
-        layout.solveSized(ctx.st.gpa, root, bounds, bounds.w, .{ .ctx = ctx.th, .get = Look.get, .hides = hides[0..n_hides] }, &sizes, "messages", resize.min_chat, placed) catch {};
+        layout.solveSized(ctx.st.gpa, root, bounds, bounds.w, .{ .ctx = ctx.th, .get = Look.get, .hides = hides[0..n_hides], .partial = partial[0..n_partial] }, &sizes, "messages", resize.min_chat, placed) catch {};
         resize.addPanels(ctx, placed.items, &sizes);
         const base_theme = ctx.th;
         defer ctx.th = base_theme;
@@ -173,6 +189,11 @@ pub fn frame(ctx: *d.Ctx, placed: *std.ArrayList(layout.Placed), previews: []con
                 for (ovs) |o| local.colors.set(o.tok, o.color);
                 ctx.th = &local;
             }
+            // Painel entrando ou saindo: tudo dele (o fundo, as janelas filhas e os cliques)
+            // só vale no pedaço que já aparece.
+            const clip = p.clip;
+            if (clip) |cr| c.ImGui_PushClipRect(d.v(cr.x, cr.y), d.v(cr.right(), cr.bottom()), true);
+            defer if (clip != null) c.ImGui_PopClipRect();
             const bg_start = ctx.dl.*.VtxBuffer.Size;
             // Fundo rápido pelo próprio nó: bg=sidebar radius=12
             if (p.node.str("bg")) |bg| if (theme_mod.tokenFromName(bg)) |tok|
@@ -197,6 +218,8 @@ pub fn frame(ctx: *d.Ctx, placed: *std.ArrayList(layout.Placed), previews: []con
             if (d.pflag(p.node, "autohide", false)) autohide(ctx, p, i);
         }
     }
+    // A busca que acabou de fechar sai deslizando.
+    search.drawLeaving(ctx);
     // Por cima dos painéis, por baixo do que flutua (a lista do autocompletar).
     var sc = insp.scope("resize", ctx.win, null, 0, false);
     resize.submit(ctx);

@@ -76,3 +76,59 @@ pub fn shimmer(dl: *c.ImDrawList, area: d.Rect, bars: []const Bar, col: d.Rgba, 
         c.ImDrawList_PopClipRect(dl);
     }
 }
+
+/// Redesenha em `out` o que a lista `src` guardou do último quadro em que foi usada (a de
+/// uma janela do ImGui que deixou de ser aberta neste quadro: o ImGui só limpa a lista
+/// quando a janela abre de novo), encolhendo para `scale` em volta de `origin` e com a
+/// opacidade vezes `alpha`. É assim que as Configurações saem esmaecendo sem copiar nada
+/// a cada quadro e sem rodar o código delas de novo (nada clicável). Só o que tem textura
+/// que ainda existe: a das fontes (se o atlas é o mesmo) e as do cache de imagens.
+pub fn replay(out: *c.ImDrawList, src: *c.ImDrawList, origin: c.ImVec2, scale: f32, alpha: f32, cache: *const images.Cache) void {
+    const atlas = c.ImGui_GetIO().*.Fonts.*.TexData;
+    const cb = &src.*.CmdBuffer;
+    const ib = &src.*.IdxBuffer;
+    const vb = &src.*.VtxBuffer;
+    const a_mul = std.math.clamp(alpha, 0, 1);
+    var ci: c_int = 0;
+    while (ci < cb.Size) : (ci += 1) {
+        const cmd = &cb.Data[@intCast(ci)];
+        if (cmd.UserCallback != null or cmd.ElemCount == 0) continue;
+        if (cmd.TexRef._TexData != null) {
+            if (cmd.TexRef._TexData != atlas) continue;
+        } else if (cmd.TexRef._TexID == 0 or !cache.hasTexture(@ptrFromInt(cmd.TexRef._TexID))) continue;
+        const i_end = cmd.IdxOffset + cmd.ElemCount;
+        if (i_end > @as(u32, @intCast(ib.Size))) continue;
+        const src_idx = ib.Data[cmd.IdxOffset..i_end];
+        var lo: u32 = std.math.maxInt(u32);
+        var hi: u32 = 0;
+        for (src_idx) |ix| {
+            lo = @min(lo, ix);
+            hi = @max(hi, ix);
+        }
+        const v0 = cmd.VtxOffset + lo;
+        const v1 = cmd.VtxOffset + hi + 1;
+        if (v1 > @as(u32, @intCast(vb.Size)) or v1 - v0 > std.math.maxInt(c.ImDrawIdx)) continue;
+        const nv = v1 - v0;
+        const cl = cmd.ClipRect;
+        c.ImDrawList_PushClipRect(out, scaled(d.v(cl.x, cl.y), origin, scale), scaled(d.v(cl.z, cl.w), origin, scale), false);
+        c.ImDrawList_PushTexture(out, cmd.TexRef);
+        c.ImDrawList_PrimReserve(out, @intCast(src_idx.len), @intCast(nv));
+        const base: u32 = out.*._VtxCurrentIdx;
+        const vw = out.*._VtxWritePtr;
+        for (vb.Data[v0..v1], 0..) |vx, i| {
+            const a: f32 = @floatFromInt((vx.col >> 24) & 0xff);
+            vw[i] = .{ .pos = scaled(vx.pos, origin, scale), .uv = vx.uv, .col = (vx.col & 0x00ff_ffff) | (@as(u32, @intFromFloat(a * a_mul)) << 24) };
+        }
+        const iw = out.*._IdxWritePtr;
+        for (src_idx, 0..) |ix, i| iw[i] = @intCast(base + (ix - lo));
+        out.*._VtxWritePtr += nv;
+        out.*._IdxWritePtr += src_idx.len;
+        out.*._VtxCurrentIdx += nv;
+        c.ImDrawList_PopTexture(out);
+        c.ImDrawList_PopClipRect(out);
+    }
+}
+
+fn scaled(p: c.ImVec2, origin: c.ImVec2, scale: f32) c.ImVec2 {
+    return .{ .x = origin.x + (p.x - origin.x) * scale, .y = origin.y + (p.y - origin.y) * scale };
+}

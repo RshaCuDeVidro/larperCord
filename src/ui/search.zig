@@ -311,16 +311,35 @@ pub const draw = view.draw;
 /// O que sobra para o tema com o painel aberto. Janela estreita demais para os dois: o painel
 /// cobre tudo, até fechar.
 pub fn reserve(win: d.Rect) d.Rect {
-    if (!open) return win;
+    // Abre deslizando da direita (a conversa encolhe junto) e fecha do mesmo jeito
+    // (Configurações → Animações → Navegação e painéis).
+    panel_k = std.math.clamp(anim.g(.navegacao).glide(anim.id("painel-busca", 0), if (open) 1 else 0, 16), 0, 1);
+    if (panel_k <= 0) return win;
     const pw = std.math.clamp(win.w * 0.36, 340, 480);
     if (win.w - pw < 440) {
         panel = win;
+        leaving = .{ .x = win.x, .y = win.y, .w = 0, .h = 0 };
         return win;
     }
-    panel = .{ .x = win.right() - pw, .y = win.y, .w = pw, .h = win.h };
+    const shown = if (panel_k >= 1) pw else @round(pw * panel_k);
+    // A janela da busca fica na largura inteira; o que passa da borda fica fora da tela.
+    panel = .{ .x = win.right() - shown, .y = win.y, .w = pw, .h = win.h };
+    leaving = .{ .x = panel.x, .y = win.y, .w = shown, .h = win.h };
     var r = win;
-    r.w -= pw;
+    r.w -= shown;
     return r;
+}
+
+/// Quanto do painel aparece (0..1) e o pedaço dele que aparece.
+var panel_k: f32 = 0;
+var leaving: d.Rect = .{ .x = 0, .y = 0, .w = 0, .h = 0 };
+
+/// Fechada há pouco: o fundo do painel sai deslizando para a direita, sem a lista (que
+/// já foi solta), enquanto a conversa volta a ocupar o lugar.
+pub fn drawLeaving(ctx: *d.Ctx) void {
+    if (open or panel_k <= 0 or leaving.w < 1) return;
+    d.rect(ctx.dl, leaving, ctx.col(.overlay).mix(ctx.col(.elevated), 0.35), 0);
+    d.line(ctx.dl, leaving.x + 0.5, leaving.y, leaving.x + 0.5, leaving.bottom(), ctx.col(.border), 1);
 }
 
 /// O que acontece a cada quadro, antes de desenhar.

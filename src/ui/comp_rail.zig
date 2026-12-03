@@ -429,9 +429,16 @@ fn icon(ctx: *d.Ctx, dl: *c.ImDrawList, ref: ?GuildRef, cx: f32, y: f32, size: f
     }
 
     const base_r = w.shapeRadius(shape, size);
-    const radius = anim.to(anim.id("g-rad", n), if (active and shape == .circle) size * 0.31 else base_r, 20);
-    const fill = anim.to(anim.id("g-fill", n), if (active) 1 else 0, 20);
-    const press = anim.to(anim.id("g-press", n), if (hb.held) 1 else 0, 30) * 1.5;
+    // Com o mouse em cima ou escolhido, o círculo vira um quadrado de cantos redondos
+    // (e o de cantos redondos fecha um pouco mais), na mola do tema; o quadrado fica.
+    const morph_r = switch (shape) {
+        .circle => size * 0.31,
+        .squircle => size * 0.22,
+        .square => base_r,
+    };
+    const radius = @max(0, anim.g(.hover).glide(anim.id("g-rad", n), if (active) morph_r else base_r, 20));
+    const fill = anim.g(.hover).to(anim.id("g-fill", n), if (active) 1 else 0, 20);
+    const press = anim.g(.hover).to(anim.id("g-press", n), if (hb.held) 1 else 0, 30) * 1.5;
     const dr = ir.inset(press, press);
 
     if (ref) |gr| {
