@@ -21,9 +21,11 @@
 //! `local` (a demonstração): só a metade do áudio, sem rede. O microfone, a
 //! detecção de voz e o aviso de falha valem de verdade; nada sai do computador.
 //!
-//! Vídeo (só receber, nesta fase): com a câmera dos outros ligada nas Configurações e um
-//! FFmpeg que decodifique, o IDENTIFY diz `video`, o Select Protocol leva os codecs e o
-//! op 12 sai com o nosso áudio e nenhum vídeo; o resto é de net/video_recebe.zig. A mesma
+//! Vídeo (só receber, nesta fase): com a câmera dos outros ligada nas Configurações, o
+//! IDENTIFY diz `video` e o op 12 sai com o nosso áudio e nenhum vídeo. O FFmpeg não
+//! carrega por isso: quando a primeira câmera aparece na tela, ele carrega numa thread à
+//! parte e os codecs que ele decodifica vão num op 14 (com ele já carregado, no Select
+//! Protocol). O resto é de net/video_recebe.zig. A mesma
 //! thread também serve para assistir a uma transmissão (`tipo` .tela): a segunda conexão,
 //! no servidor da transmissão, sem microfone, sem som da mesa e sem anel de quem fala, com
 //! o vídeo e o som de quem transmite no volume dele (Configurações → Voz → Vídeo).
@@ -310,6 +312,8 @@ const Worker = struct {
     video: ?video_recebe.Recepcao = null,
     /// A conexão abriu sem vídeo porque a câmera dos outros estava desligada.
     sem_video_por_opcao: bool = false,
+    /// Os codecs de vídeo ainda não foram anunciados: o FFmpeg carregando (thread à parte).
+    carregando_ffmpeg: bool = false,
     video_stats_ms: i64 = 0,
     /// A demonstração: a câmera de mentira (net/fake_video.zig).
     demo: ?@import("fake_video.zig").Camera = null,
@@ -433,6 +437,7 @@ const Worker = struct {
             w.applyAudioFlags();
             w.audioPoll(now);
             if (w.v.tipo == .call) w.sons_saida.step(w.out.dev, w.deaf_applied);
+            if (w.v.tipo == .call) w.anunciaCodecs();
             if (w.demo) |*dm| if (w.video) |*vr| dm.passo(now, vr);
             if (now >= w.next_frame) {
                 if (w.v.tipo == .call) w.sendFrame(now);
@@ -615,20 +620,53 @@ const Worker = struct {
         // ligada apareceu na tela: abre de novo, anunciando o vídeo (um soluço no som).
         if (call and w.sem_video_por_opcao and video_quadros.cfg.cameras.load(.monotonic) and video_quadros.querAlgum(.camera)) {
             w.sem_video_por_opcao = false;
-            if (ofertaVideo().alguma()) w.end = .refazer;
+            w.end = .refazer;
         }
+        if (call) w.anunciaCodecs();
     }
 
-    /// O vídeo desta conexão, se der: a transmissão sempre; a call com a câmera dos
-    /// outros ligada nas Configurações. Carrega o FFmpeg para saber o que ele decodifica.
-    fn prepararVideo(w: *Worker) void {
-        if (w.video != null) return;
-        const quer = w.v.tipo == .tela or video_quadros.cfg.cameras.load(.monotonic);
-        w.sem_video_por_opcao = !quer;
-        if (!quer) return;
+    /// A primeira câmera na tela com os codecs ainda não anunciados: carrega o FFmpeg numa
+    /// thread à parte (o dlopen não pode segurar o áudio) e, carregado, manda o op 14.
+    fn anunciaCodecs(w: *Worker) void {
+        const vr = if (w.video) |*x| x else return;
+        if (vr.oferta.alguma() or !video_quadros.querAlgum(.camera)) return;
+        switch (ffmpeg.known() orelse {
+            if (!w.carregando_ffmpeg) {
+                w.carregando_ffmpeg = true;
+                if (c.SDL_CreateThread(carregaFfmpeg, "ffmpeg", null)) |th| c.SDL_DetachThread(th);
+            }
+            return;
+        }) {
+            false => return,
+            true => {},
+        }
         const o = ofertaVideo();
         if (!o.alguma()) return;
-        w.video = video_recebe.Recepcao.init(if (w.v.tipo == .tela) .tela else .camera, o);
+        vr.oferta = o;
+        var out: std.ArrayList(u8) = .empty;
+        defer out.deinit(alloc);
+        vj.writeOp14(&out, alloc, o) catch return;
+        _ = w.sendText(out.items);
+        dbg("vídeo anunciado: H264 {}, VP8 {}, AV1 {}", .{ o.h264, o.vp8, o.av1 });
+    }
+
+    fn carregaFfmpeg(_: ?*anyopaque) callconv(.c) c_int {
+        _ = ffmpeg.videoApi();
+        return 0;
+    }
+
+    /// O vídeo desta conexão, se der: a transmissão sempre (carrega o FFmpeg já, é para
+    /// isso que ela existe); a call com a câmera dos outros ligada nas Configurações, sem
+    /// carregar nada enquanto ninguém aparece em vídeo (os codecs vão depois, no op 14).
+    fn prepararVideo(w: *Worker) void {
+        if (w.video != null) return;
+        const tela = w.v.tipo == .tela;
+        const quer = tela or video_quadros.cfg.cameras.load(.monotonic);
+        w.sem_video_por_opcao = !quer;
+        if (!quer) return;
+        const o: vj.Oferta = if (tela or ffmpeg.known() == true) ofertaVideo() else .{};
+        if (tela and !o.alguma()) return;
+        w.video = video_recebe.Recepcao.init(if (tela) .tela else .camera, o);
         dbg("vídeo: H264 {}, VP8 {}, AV1 {}", .{ o.h264, o.vp8, o.av1 });
     }
 

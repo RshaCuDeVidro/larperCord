@@ -51,6 +51,10 @@ pub var cfg: Cfg = .{};
 pub const visto_ms: i64 = 800;
 /// A thread sem quadro nenhum por mais que isso sai e solta o decodificador.
 const ocioso_ms: i64 = 5000;
+/// Só vídeo maior que isso vai para a placa de vídeo: abrir o dispositivo carrega o driver
+/// dela (VA-API do Mesa: mais de 100 MB de memória aqui), e numa câmera pequena o
+/// processador decodifica com quase nada.
+const hw_px: u64 = 1280 * 720;
 /// A vaga sem desenho nem quadro por mais que isso é esquecida.
 const esquece_ms: i64 = 30_000;
 const max_vagas = 16;
@@ -315,8 +319,11 @@ const Decodificando = struct {
     v: *Vaga,
     dec: ?ffv.Decoder = null,
     codec: rtp.Codec = .h264,
-    /// Com que escolha de hardware o decodificador abriu (mudou nas Configurações: abre de novo).
+    /// Com que escolha de hardware o decodificador abriu (mudou nas Configurações, ou o
+    /// vídeo passou de 720p: abre de novo no próximo quadro-chave).
     hw_aberto: bool = false,
+    /// A última imagem passava de 720p.
+    grande: bool = false,
     /// Depois de um erro: só a partir do próximo quadro-chave.
     espera_chave: bool = true,
     back: []u8 = &.{},
@@ -368,8 +375,10 @@ const Decodificando = struct {
 
     fn um(t: *Decodificando, q: Codificado, mais: bool) void {
         const v = t.v;
-        const hw = cfg.hw.load(.monotonic);
-        if (t.dec == null or t.codec != q.codec or t.hw_aberto != hw) {
+        const hw = cfg.hw.load(.monotonic) and t.grande and q.codec != .av1;
+        // A placa de vídeo entrando ou saindo: só num quadro-chave (pede um).
+        if (t.dec != null and t.codec == q.codec and t.hw_aberto != hw and !q.chave) v.quer_chave.store(true, .monotonic);
+        if (t.dec == null or t.codec != q.codec or (t.hw_aberto != hw and q.chave)) {
             if (t.dec) |*d| d.close();
             t.dec = null;
             const api = ffmpeg.videoApi() orelse return t.falha(.sem_ffmpeg);
@@ -394,6 +403,7 @@ const Decodificando = struct {
         };
         if (!nova) return;
         const src = d.size();
+        t.grande = @as(u64, src[0]) * src[1] > hw_px;
         // Fora da tela, ou já atrasado (vem outro na fila): decodifica e não converte.
         const agora = nowMs();
         const visivel = agora - v.visto.load(.monotonic) <= visto_ms;

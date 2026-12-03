@@ -79,7 +79,8 @@ The official client is a whole browser dressed up as an app. On the same PC:
 - **Watching cameras and streams**: whoever turns on their camera shows up on video in their call tile
   (click for focus or fullscreen), and **Watch Stream** opens someone's Go Live stream over a second voice
   connection with its own DAVE session. H.264, VP8 and AV1 through the system's FFmpeg, loaded at runtime,
-  with hardware decoding when it's offered; only what's on screen is decoded. Sending your own camera or
+  with hardware decoding above 720p when it's offered; only what's on screen is decoded, and FFmpeg only
+  loads once someone's video shows up. Sending your own camera or
   screen isn't there yet.
 - **Calls in DMs and groups**: the phone button in the header calls; an incoming call shows a card with
   Accept and Decline, a ringtone (silent in Do Not Disturb or a muted conversation), a system notification

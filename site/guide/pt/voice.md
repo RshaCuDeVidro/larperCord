@@ -32,7 +32,7 @@ Quando alguém liga a câmera, o quadro dele mostra o vídeo no lugar da foto, d
 
 O vídeo precisa do FFmpeg, o mesmo dos vídeos da conversa (Configurações → Chat → Vídeos); sem ele, o quadro avisa. H.264, VP8 e AV1 são decodificados numa thread para cada vídeo, no tamanho em que ele é desenhado. Só o que está na tela é decodificado: o quadro rolado para fora, outra conversa, a janela minimizada ou a bandeja pausam, e o Discord é avisado para parar de mandar vídeo enquanto nenhum aparece. Com a câmera de ninguém ligada, nada roda.
 
-Configurações → Voz → **Vídeo** tem **Mostrar a câmera dos outros** (desligado, o Discord para de mandar vídeo; ligar durante uma call reconecta a call uma vez), **Decodificar pela placa de vídeo** (VA-API no Linux, D3D11VA ou DXVA2 no Windows, para H.264 e VP8, voltando ao processador quando a placa não dá) e o volume das transmissões. Na demonstração, a duda está com a câmera ligada e o Kaká está transmitindo, com padrões de teste que passam pelo mesmo caminho de uma call de verdade.
+Configurações → Voz → **Vídeo** tem **Mostrar a câmera dos outros** (desligado, o Discord para de mandar vídeo; ligar durante uma call reconecta a call uma vez), **Decodificar pela placa de vídeo** (VA-API no Linux, D3D11VA ou DXVA2 no Windows, para H.264 e VP8 acima de 720p; abrir a placa carrega o driver dela, que custa memória, então os vídeos menores ficam no processador) e o volume das transmissões. Na demonstração, a duda está com a câmera ligada e o Kaká está transmitindo, com padrões de teste que passam pelo mesmo caminho de uma call de verdade.
 
 ## Volume por pessoa
 
@@ -112,6 +112,8 @@ A frase que o Discord mostra embaixo do nome de um canal de voz (o que está rol
 | Criptografia de transporte | RTP com `aead_xchacha20_poly1305_rtpsize` |
 | Criptografia de ponta a ponta | DAVE sobre MLS, pela libdave e pelo MLSpp |
 | Codec | Opus a 48 kHz estéreo, 20 ms por pacote. Pacotes perdidos viram o packet-loss concealment do Opus |
+| Vídeo | Só receber. O IDENTIFY diz `video` e o op 12 anuncia o nosso áudio e nenhum vídeo, sem carregar o FFmpeg; quando a primeira câmera aparece na tela, o FFmpeg carrega numa thread à parte e o op 14 (Session Update) oferece os codecs que ele decodifica (o Select Protocol oferece, se ele já estava carregado). O op 15 pede vídeo só enquanto algum está na tela. Os SSRCs de vídeo (e o RTX) de cada pessoa vêm do op 12 dela. Os pacotes viram quadros de novo (H.264 em NAL único, STAP-A, FU-A; VP8; a agregação e os OBUs do AV1) com uma espera curta para os fora de ordem; uma perda joga o quadro fora e manda um PLI (RTCP) pedindo um quadro-chave. O DAVE sai de cada quadro inteiro, e o libavcodec decodifica |
+| Go Live | Assistir (op 20 do gateway) com a chave da transmissão; o STREAM_CREATE e o STREAM_SERVER_UPDATE abrem uma segunda conexão de voz no servidor da transmissão (o `rtc_server_id` como `server_id`, a mesma sessão) com o grupo do DAVE dela; o op 19 para |
 | Áudio | O SDL3 mistura. Cada pessoa é um `SDL_AudioStream` no mesmo dispositivo de saída, e o volume dela é o ganho do stream. O microfone é um stream lido a cada 20 ms |
 | Por pessoa, quando ligado | **Tirar ruído** passa o som dela pelo RNNoise de 20 em 20 ms; desligar volta ao som cru em alguns quadros, sem emenda. **Igualar volume** mede só a fala (silêncio e chiado não contam), desce rápido e sobe devagar, vai de rampa dentro de cada quadro e tem um limitador no pico |
 

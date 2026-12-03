@@ -588,7 +588,7 @@ pub fn section(p: anytype) void {
     const s = &p.ctx.st.settings;
     p.heading(i18n.tr("Vídeo", "Video"));
     p.toggle(i18n.tr("Mostrar a câmera dos outros", "Show other people's cameras"), i18n.tr("Na call, quem liga a câmera aparece em vídeo no quadro dele, no lugar da foto. Desligado, o vídeo nem chega: o Discord para de mandar.", "In a call, whoever turns on their camera shows up on video in their tile instead of the picture. Off, the video doesn't even arrive: Discord stops sending it."), &s.video_cameras);
-    p.toggle(i18n.tr("Decodificar pela placa de vídeo", "Hardware decoding"), i18n.tr("Usa a placa de vídeo (VA-API no Linux, D3D11VA no Windows) quando o FFmpeg oferece; sem ela, o processador.", "Uses the graphics card (VA-API on Linux, D3D11VA on Windows) when FFmpeg offers it; otherwise, the CPU."), &s.video_hw);
+    p.toggle(i18n.tr("Decodificar pela placa de vídeo", "Hardware decoding"), i18n.tr("Nos vídeos acima de 720p, usa a placa de vídeo (VA-API no Linux, D3D11VA no Windows) quando o FFmpeg oferece. Abrir a placa custa memória, então os menores ficam no processador, que dá conta deles com pouco.", "For videos above 720p, uses the graphics card (VA-API on Linux, D3D11VA on Windows) when FFmpeg offers it. Opening the card costs memory, so smaller ones stay on the CPU, which handles them cheaply."), &s.video_hw);
     var v: f32 = @floatFromInt(s.video_stream_volume);
     p.slider(i18n.tr("Volume das transmissões", "Stream volume"), &v, 0, 200, "{d:.0}%", 1);
     s.video_stream_volume = @intFromFloat(std.math.clamp(@round(v), 0, 200));

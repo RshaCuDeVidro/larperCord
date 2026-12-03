@@ -62,6 +62,15 @@ pub fn writeSelectProtocol(out: *std.ArrayList(u8), a: std.mem.Allocator, ip: []
     try out.appendSlice(a, "}}");
 }
 
+/// Op 14 (Session Update) que mandamos: os codecs de novo, agora com os de vídeo. A call
+/// abre sem carregar o FFmpeg; quando a primeira câmera aparece na tela, ele carrega e os
+/// codecs vão por aqui (a documentação diz que dá para mudar a qualquer hora).
+pub fn writeOp14(out: *std.ArrayList(u8), a: std.mem.Allocator, o: Oferta) !void {
+    try out.appendSlice(a, "{\"op\":14,\"d\":{\"codecs\":");
+    try writeCodecs(out, a, o);
+    try out.appendSlice(a, "}}");
+}
+
 /// Op 12 que mandamos: o nosso SSRC de áudio e nenhum vídeo. Tem que sair antes de receber
 /// vídeo (senão o Discord derruba por SSRC inválido).
 pub fn op12SemVideo(buf: []u8, audio_ssrc: u32) ?[]const u8 {
@@ -298,7 +307,12 @@ test "vídeo: codecs do Select Protocol só com o que decodifica, na ordem da pr
     try t.expect(!(Oferta{}).alguma());
 }
 
-test "vídeo: op 12 e op 15 que mandamos" {
+test "vídeo: op 12, op 14 e op 15 que mandamos" {
+    const a = t.allocator;
+    var out: std.ArrayList(u8) = .empty;
+    defer out.deinit(a);
+    try writeOp14(&out, a, .{ .vp8 = true });
+    try t.expectEqualStrings("{\"op\":14,\"d\":{\"codecs\":[{\"name\":\"opus\",\"type\":\"audio\",\"priority\":1000,\"payload_type\":120},{\"name\":\"VP8\",\"type\":\"video\",\"priority\":1000,\"payload_type\":103,\"rtx_payload_type\":104,\"encode\":false,\"decode\":true}]}}", out.items);
     var b: [128]u8 = undefined;
     try t.expectEqualStrings("{\"op\":12,\"d\":{\"audio_ssrc\":4242,\"video_ssrc\":0,\"rtx_ssrc\":0,\"streams\":[]}}", op12SemVideo(&b, 4242).?);
     try t.expectEqualStrings("{\"op\":15,\"d\":{\"any\":100}}", op15(&b, 100).?);

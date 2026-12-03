@@ -80,7 +80,8 @@ O cliente oficial é um navegador inteiro disfarçado de app. No mesmo PC:
 - **Câmeras e transmissões dos outros**: quem liga a câmera aparece em vídeo no quadro dele na call
   (clique para foco ou tela cheia), e **Assistir transmissão** abre o Go Live de alguém por uma segunda
   conexão de voz, com a sessão DAVE dela. H.264, VP8 e AV1 pelo FFmpeg do sistema, carregado em tempo de
-  execução, com a placa de vídeo quando ele oferece; só o que está na tela é decodificado. Mandar a sua
+  execução, com a placa de vídeo acima de 720p quando ele oferece; só o que está na tela é decodificado, e o
+  FFmpeg só carrega quando o vídeo de alguém aparece. Mandar a sua
   câmera ou a sua tela ainda não dá.
 - **Calls em DM e grupo**: o botão de telefone no cabeçalho liga; uma chamada chegando mostra um cartão
   com Atender e Recusar, um toque (mudo no Não perturbe ou numa conversa silenciada), a notificação do

@@ -1430,6 +1430,7 @@ For a while, only direct messages and mentions notify and mark unread.
 For direct messages and mentions, when you're not looking at the conversation.
 For other members the app keeps only their first 6 roles: if this person has more, some may be missing.
 For this, Discord only accepts a security key (WebAuthn), which this app doesn't use. Do it in the official app or website, or turn on another way to confirm on the account.
+For videos above 720p, uses the graphics card (VA-API on Linux, D3D11VA on Windows) when FFmpeg offers it. Opening the card costs memory, so smaller ones stay on the CPU, which handles them cheaply.
 Forest
 Forget the folder
 FORMAT
@@ -3778,7 +3779,6 @@ username changed
 Username, like ana.exe
 Usernames have at most {d} characters.
 Users will need to confirm they are of legal age to view the content in this channel.
-Uses the graphics card (VA-API on Linux, D3D11VA on Windows) when FFmpeg offers it; otherwise, the CPU.
 Using the file {s}
 uwu
 Vampire
