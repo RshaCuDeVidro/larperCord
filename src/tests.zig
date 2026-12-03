@@ -218,6 +218,8 @@ test {
     _ = @import("net/call_json.zig");
     _ = @import("core/video_rtp.zig");
     _ = @import("core/video_amostras.zig");
+    _ = @import("core/transmissao.zig");
+    _ = @import("net/video_json.zig");
     _ = @import("platform/ffmpeg_video.zig");
     _ = @import("net/rpc_proto.zig");
     _ = @import("ui/apng.zig");

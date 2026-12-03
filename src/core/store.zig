@@ -473,6 +473,8 @@ pub const Store = struct {
     /// Palcos ao vivo, status dos canais de voz, os sons da mesa do Discord, os eventos
     /// marcados e as reações recentes nas calls (core/voz_eventos.zig).
     ve: @import("voz_eventos.zig").Estado = .{},
+    /// A transmissão (Go Live) que estamos vendo (core/transmissao.zig).
+    tr: @import("transmissao.zig").Estado = .{},
 
     pub fn init(gpa: std.mem.Allocator) Store {
         return .{ .gpa = gpa };
@@ -1408,7 +1410,7 @@ pub const Store = struct {
     pub fn apply(s: *Store, ev: Event, now_ms: i64) !void {
         // O que chega o tempo todo e não aparece na caixa de entrada não conta.
         switch (ev) {
-            .typing_start, .presence_update, .member_face, .voice_state, .voice_member_flags, .voice_speaking, .voice_ping, .voice_audio, .voice_status, .call, .channel_info, .voice_start, .latency, .status, .net_fail, .notice, .member_list, .profile, .relationship, .note, .app_icon, .profile_effect, .colecionaveis, .pins, .pins_changed, .invite, .read, .thread_members, .thread_joined, .thread_open, .threads_page, .conta, .seguranca, .member_search, .servidor, .voz_eventos => {},
+            .typing_start, .presence_update, .member_face, .voice_state, .voice_member_flags, .voice_speaking, .voice_ping, .voice_audio, .voice_status, .call, .channel_info, .voice_start, .latency, .status, .net_fail, .notice, .member_list, .profile, .relationship, .note, .app_icon, .profile_effect, .colecionaveis, .pins, .pins_changed, .invite, .read, .thread_members, .thread_joined, .thread_open, .threads_page, .conta, .seguranca, .member_search, .servidor, .voz_eventos, .transmissao => {},
             else => s.rev +%= 1,
         }
         if (ev == .presence_update or ev == .relationship or ev == .ready) s.people_rev +%= 1;
@@ -2160,6 +2162,7 @@ pub const Store = struct {
             .thread_edited => |e| s.applyThreadEdit(e, now_ms),
             // O som que chegou o app já mandou tocar (app_voz_eventos.zig, antes daqui).
             .voz_eventos => |x| _ = s.ve.apply(s.gpa, x, s.me, now_ms),
+            .transmissao => |x| s.tr.apply(x),
         }
     }
 

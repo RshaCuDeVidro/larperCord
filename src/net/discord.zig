@@ -68,6 +68,7 @@ const seguranca_net = @import("seguranca_net.zig");
 const seguranca = @import("../core/seguranca.zig");
 const servidor_net = @import("servidor_net.zig");
 const voz_eventos_net = @import("voz_eventos_net.zig");
+const transmissao_net = @import("transmissao_net.zig");
 const voz_eventos_json = @import("voz_eventos_json.zig");
 const servidor = @import("../core/servidor.zig");
 const social = @import("social.zig");
@@ -149,6 +150,8 @@ pub const Gateway = struct {
     conta: conta_net.NetState = .{},
     /// Os servidores esperando o op 31 (os sons da mesa de sons do Discord).
     sons_op31: voz_eventos_net.Op31 = .{},
+    /// A transmissão que estamos vendo e a conexão de voz dela (net/transmissao_net.zig).
+    tr: transmissao_net.Estado = .{},
     /// O próximo pedido não repete sozinho nem com rate limit (pedido de amizade).
     no_retry: bool = false,
     /// Rich Presence: a atividade de agora, que vai junto com o status.
@@ -585,6 +588,7 @@ pub const Gateway = struct {
             .servidor => |sc| g.emit(.{ .servidor = servidor_net.dropped(sc) }),
             .seguranca => |sc| g.emit(.{ .seguranca = .{ .feito = .{ .op = sc.op(), .ok = false } } }),
             .voz_eventos => |vc| if (voz_eventos_net.dropped(vc)) |e| g.emit(.{ .voz_eventos = e }),
+            .transmissao => {},
             .search_members => |q| if (q.len > 0) g.emit(.{ .member_search = .{ .q = q, .result = .dropped } }),
             .interaction => |ic| switch (ic) {
                 .send => |s| g.emit(.{ .interaction = .{ .failed = .{ .nonce = s.nonce } } }),
@@ -757,7 +761,7 @@ pub const Gateway = struct {
             // Dorme até chegar algo no socket, um comando ou o próximo
             // heartbeat. Em call, a thread de voz é conferida 20x por segundo.
             const now = nowMs();
-            const voice_busy = g.voice != null or g.voice_wait_until != 0;
+            const voice_busy = g.voice != null or g.voice_wait_until != 0 or g.tr.voice != null or g.tr.n > 0 or g.tr.espera_ate != 0;
             const cap: i64 = if (voice_busy or !sys.valid(g.wake.read)) 50 else 1000;
             // (A fila vai no relógio monotônico: aqui só importa quanto falta.)
             const queued = if (g.ws_ready) blk: {
@@ -1604,6 +1608,8 @@ pub const Gateway = struct {
         // Palcos, a mesa de sons, reações na call, status dos canais de voz e eventos
         // marcados (net/voz_eventos_net.zig).
         if (voz_eventos_net.dispatch(g, t, d)) return;
+        // As transmissões (Go Live) que estamos vendo (net/transmissao_net.zig).
+        if (transmissao_net.dispatch(g, t, d)) return;
         // Limite de um op específico: o op 8 volta para a fila e espera; o resto só registra.
         if (std.mem.eql(u8, t, "RATE_LIMITED")) {
             const op = j.int(j.get(d, "opcode")) orelse -1;
@@ -4387,6 +4393,7 @@ pub const Gateway = struct {
             .deaf = on(vs, "deaf"),
             .suppress = on(vs, "suppress"),
             .self_stream = on(vs, "self_stream"),
+            .self_video = on(vs, "self_video"),
             .hand = voz_eventos_json.maoLevantada(vs),
         };
     }
@@ -4454,6 +4461,7 @@ pub const Gateway = struct {
     /// o servidor novo por alguns segundos; se não vier, tenta de novo com o
     /// que tem e, na falha, avisa que caiu.
     fn voiceTick(g: *Gateway) void {
+        transmissao_net.tick(g);
         if (g.voice) |vc| switch (vc.ended.load(.acquire)) {
             .running => return,
             .moved => {
@@ -4498,6 +4506,8 @@ pub const Gateway = struct {
     }
 
     fn stopVoice(g: *Gateway) void {
+        // A transmissão que estávamos vendo é desta call: acaba junto.
+        transmissao_net.saiuDaCall(g);
         g.killVoice();
         g.voice_wait_until = 0;
         g.voice_moved.clear();
@@ -5121,6 +5131,7 @@ pub const Gateway = struct {
             .seguranca => |sc| seguranca_net.execute(g, sc),
             .servidor => |sc| servidor_net.execute(g, sc),
             .voz_eventos => |vc| voz_eventos_net.execute(g, vc),
+            .transmissao => |tc| transmissao_net.execute(g, tc),
             .moderate => |m| g.moderate(m),
             .fetch_bans => |fb| g.fetchBans(fb.req, fb.guild),
             .member_role => |mr| {
