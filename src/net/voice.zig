@@ -41,6 +41,7 @@ const voz_audio = @import("voz_audio.zig");
 const mesa = @import("../core/mesa_som.zig");
 const mesa_audio = @import("mesa_audio.zig");
 const sons_audio = @import("sons_audio.zig");
+const eco_audio = @import("eco_audio.zig");
 
 const Id = types.Id;
 const alloc = std.heap.c_allocator;
@@ -275,6 +276,8 @@ const Worker = struct {
     n_sources: usize = 0,
     // Detecção de fala (nossa).
     cap: voz.Capture = .{},
+    /// A referência do cancelamento de eco: o que a saída tocou (net/eco_audio.zig).
+    eco: eco_audio.Eco = .{},
     talk: voz.Talk = .{},
     speaking_now: bool = false,
     speaking_emit_ms: i64 = 0,
@@ -443,6 +446,8 @@ const Worker = struct {
         w.cap.release();
         w.mic.close();
         w.out.close();
+        // Com a saída fechada o callback dela não roda mais: o anel pode sair.
+        w.eco.deinit();
         if (w.audio_on) voz_audio.release();
         if (w.encoder) |e| c.opus_encoder_destroy(e);
         if (w.dave) |*d| d.deinit();
@@ -948,12 +953,20 @@ const Worker = struct {
         // Aperte para falar com a tecla solta: o microfone segue sendo lido (o
         // som velho não pode sair quando a tecla descer), mas nada é tratado.
         const idle = w.talk.pttIdle(now, ptt, key);
-        // Mudo não gasta nada com o supressor: nem o estado fica.
-        if (blocked or w.mic.stream == null or idle) w.cap.release();
+        // Mudo não gasta nada com o supressor: nem o estado fica. O do eco fica até o fim
+        // da call (aprender a sala de novo a cada aperto da tecla levaria segundos).
+        if (blocked or w.mic.stream == null or idle) w.cap.idle();
+        // A referência do eco anda junto com o microfone: um quadro dela para cada quadro
+        // lido, também com a tecla solta (o alinhamento entre os dois não se perde).
+        w.eco.sync(w.out.dev, sh.echo.load(.monotonic), debugOn());
+        var far: [frame_samples]i16 = undefined;
+        const far_frame = if (have) w.eco.far(&far) else null;
         var voice = false;
         var db: f32 = voz.db_silence;
         if (have and !idle) {
-            const res = w.cap.process(&pcm, sh.captureCfg());
+            var cfg = sh.captureCfg();
+            cfg.far = far_frame;
+            const res = w.cap.process(&pcm, cfg);
             voice = res.voice;
             db = res.db;
             sh.call_threshold_db.store(res.threshold_db, .monotonic);
@@ -974,7 +987,8 @@ const Worker = struct {
         const talking = mic_talking or sounding;
         if (debugOn() and now - w.stats_ms >= 3000) {
             dbg("recebido: {d} pacotes de {d} pessoas, fora de ordem {d}, perdidos refeitos {d}, inventados {d}, fila vazia {d}, pausas de quem fala {d}, maior vão {d} ms, descartados {d}, recomeços {d}, sem decifrar {d}; thread: acordou atrasada até {d} ms, ocupada até {d} ms", .{ w.stats.packets, w.n_sources, w.stats.late, w.stats.rebuilt, w.stats.concealed, w.stats.starved, w.stats.paused, w.stats.gap_max_ms, w.stats.skipped, w.stats.cleared, w.stats.undecrypted, w.stats.wake_late_ms, w.stats.busy_ms });
-            dbg("extra: com padding {d}, silêncios decodificados {d}, quadros quase no limite {d}, mistura estourou {d} amostras", .{ w.stats.padded, w.stats.silence_frames, w.stats.near_full, mix_over.swap(0, .monotonic) });
+            dbg("extra: com padding {d}, silêncios decodificados {d}, quadros quase no limite {d}, mistura estourou {d} amostras", .{ w.stats.padded, w.stats.silence_frames, w.stats.near_full, eco_audio.mix_over.swap(0, .monotonic) });
+            if (w.eco.ligado) if (w.eco.ref) |r| dbg("eco: {d} ms de referência na fila, folga encurtada {d} vezes, pulos {d}, secas {d}, amostras perdidas {d}", .{ r.folga() / 48, r.ajustes, r.pulos, r.secas, r.perdidas.load(.monotonic) });
             dbg("fila: seca {d} vezes no meio da fala (cada uma ~20 ms de corte), maior {d} ms, vãos de 60 ms ou mais {d}, voltas logo depois do silêncio {d}", .{ w.stats.dry, w.stats.queue_max_ms, w.stats.net_gaps, w.stats.resumed });
             w.stats = .{};
             dbg("mic: {s}, rms máx {d:.0}, {d} quadros enviados, DAVE {s}", .{ if (w.mic.stream == null) "sem microfone" else if (blocked) "mudo" else "ligado", w.mic_peak_rms, w.sent_frames, if (w.dave) |dv| (if (dv.enabled) "cifrando" else "esperando") else "não" });
@@ -1453,7 +1467,8 @@ const Worker = struct {
         if (w.out.dev == 0 or !c.SDL_GetAudioDeviceFormat(w.out.dev, &fmt, &frames) or frames <= 0 or fmt.freq <= 0) return;
         w.pull_ms = @intCast(@divTrunc(frames * 1000, fmt.freq) + 1);
         dbg("saída: {d} Hz, {d} quadros de cada vez ({d} ms)", .{ fmt.freq, frames, w.pull_ms });
-        if (debugOn()) _ = c.SDL_SetAudioPostmixCallback(w.out.dev, mixCheck, null);
+        // O callback depois da mistura: a referência do eco e, na depuração, o que estourou.
+        w.eco.sync(w.out.dev, voz_audio.sh.echo.load(.monotonic), debugOn());
         for (w.sources[0..w.n_sources]) |*s| s.jitter.pull_ms = w.pull_ms;
     }
 
@@ -1467,18 +1482,6 @@ const Worker = struct {
         };
     }
 };
-
-/// Amostras da mistura final fora de -1..1 (o SDL corta seco): a soma das vozes estourou.
-var mix_over: std.atomic.Value(u32) = .init(0);
-
-fn mixCheck(_: ?*anyopaque, _: [*c]const c.SDL_AudioSpec, buffer: [*c]f32, buflen: c_int) callconv(.c) void {
-    const n: usize = @intCast(@divTrunc(buflen, @sizeOf(f32)));
-    var over: u32 = 0;
-    for (buffer[0..n]) |v| {
-        if (@abs(v) > 1) over += 1;
-    }
-    if (over > 0) _ = mix_over.fetchAdd(over, .monotonic);
-}
 
 /// O que aconteceu com o áudio desde o último relatório (LARPER_VOICE_DEBUG=1).
 const Stats = struct {

@@ -1364,6 +1364,8 @@ fn page(p: *Page, previews: []const Preview) void {
                 p.toggleIf(i18n.tr("Controle externo (larpercord ctl)", "External control (larpercord ctl)"), i18n.tr("Scripts e atalhos do sistema controlam o app aberto com o larpercord ctl: mutar, aperte para falar, mostrar a janela, abrir um canal, contar as não lidas. Só o seu usuário deste computador consegue usar.", "Scripts and system shortcuts control the running app with larpercord ctl: mute, push to talk, show the window, open a channel, count unread messages. Only your user on this computer can use it."), &s.external_control, ctl_ok);
                 if (!ctl_ok) p.note(i18n.tr("Na demonstração, só com LARPER_CTL=1 (para testes).", "In the demo, only with LARPER_CTL=1 (for testing)."));
             }
+            // Abrir com o computador (e os links discord://): ui/settings_sistema.zig.
+            @import("settings_sistema.zig").section(p, has_tray);
             textSection(p);
             debugSection(p);
             dataSection(p);

@@ -523,13 +523,18 @@ fn toggle(app: *App, _: *const proto.Args, out: *Out) Error!void {
     });
 }
 
-/// Um link de mensagem ou de canal do Discord (o mesmo do clique num link da conversa)
-/// ou o ID do canal, e a janela vem para a frente.
+/// Um link de mensagem ou de canal do Discord (o mesmo do clique num link da conversa,
+/// também na forma discord://-/channels/…) ou o ID do canal, e a janela vem para a frente.
 fn open(app: *App, args: *const proto.Args, out: *Out) Error!void {
     const what = args.arg(0) orelse return out.fail(.usage, "open needs a Discord link or a channel ID");
     var ch: Id = 0;
     var msg: Id = 0;
-    if (links.parseMessage(what)) |l| {
+    var pb: [512]u8 = undefined;
+    const deep: ?links.MessageLink = if (links.parseDestino(&pb, what)) |dest| switch (dest) {
+        .canal => |l| l,
+        else => null,
+    } else null;
+    if (links.parseMessage(what) orelse deep) |l| {
         ch = l.channel;
         msg = l.message;
     } else ch = std.fmt.parseInt(Id, what, 10) catch return out.fail(.usage, "not a Discord message or channel link, nor a channel ID");

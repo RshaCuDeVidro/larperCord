@@ -242,6 +242,7 @@ Add to Favorites
 Add to Folder…
 Address
 Address, link or place
+Adds it to the programs that open with Windows (Task Manager also shows and turns it off).
 Adjust…
 Administrator
 Administrator grants every permission and bypasses channel overwrites.
@@ -797,6 +798,7 @@ Couldn't load what your account owns from the Shop.
 couldn't load who reacted
 couldn't load who voted
 Couldn't load.
+Couldn't make larperCord open discord:// links.
 couldn't mark as read
 couldn't mark as unread
 Couldn't measure the length here: Discord checks it on upload.
@@ -811,6 +813,7 @@ Couldn't open the check. The request was left as it was.
 couldn't open the conversation
 couldn't open the floating window
 couldn't open the image
+couldn't open the profile from that link
 couldn't open the voice connection
 couldn't open the zip
 couldn't paste the image
@@ -876,6 +879,7 @@ couldn't update the friendship
 couldn't vote
 Couldn't write FFmpeg to disk.
 Couldn't write the update files.
+Couldn't write to ~/.config/autostart.
 Counters in the server bar
 Counts how long each person talked, you included, from the green speaking ring. When you leave the call, a summary with bars; during it, from the button on the call bar. Stays in memory only and never leaves your computer.
 Cover image
@@ -1162,6 +1166,7 @@ done
 done {s}
 Done. Going back to larperCord…
 done: Discord accepted it after the check
+Done: discord:// links open in larperCord.
 Done: the rules are answered. You can talk in the server now.
 Done: your choices are saved.
 Dots
@@ -1218,6 +1223,7 @@ Ear size
 earlier message (not in this file)
 Earring
 Ears
+Echo cancellation
 Edit
 Edit alt text
 Edit Category…
@@ -1603,6 +1609,8 @@ In a Community server the filter covers everyone and verification is at least "L
 In a folder next to it: profile pictures and images the app already downloaded. Nothing is downloaded now; the rest stays as links.
 In call: {s}
 In calls
+In calls, removes from the mic the others' voices coming out of your speakers, before noise suppression. With headphones it makes no difference; applies right away, mid-call.
+In calls, removes from your mic the others' voices coming out of your speakers. Runs on this computer.
 in Credential Manager
 In someone's profile in a server, when they last wrote there, with a click that jumps to it. Asks Discord's search when the profile opens.
 In the demo, only with LARPER_CTL=1 (for testing).
@@ -1774,6 +1782,8 @@ larper.thread: that message already has a thread
 LARPER_NO_FFMPEG is set: the app doesn't load FFmpeg.
 LARPER_NO_TESSERACT is set: Tesseract isn't loaded.
 LARPERCORD
+larperCord already opens this computer's discord:// links: the browser's "Open in app" and links from other programs come here, to the window that's open.
+larperCord can't open this kind of link
 larperCord closes right after.
 larpercord ctl may click and type on your account until you close the app
 larpercord ctl — controls the larperCord that is running\n\nusage: larpercord ctl COMMAND [ARGUMENTS]\n\n
@@ -2076,6 +2086,7 @@ Natural
 Near the limit, shows how much you've written (1850/2000), in red when it's over.
 Needs "Timeout Members" (and Discord only allows it on keyword and mention rules).
 Needs a phone number on the account. Adding a phone isn't available here: use the official app or website.
+Needs Close to tray on: without the icon, the window is the only way back.
 Nerd
 Network
 Network log: recent requests ({d})
@@ -2128,6 +2139,7 @@ No active threads.
 No activity right now.
 No announcement channel from another server posts here. Follow one from its channel menu ("Follow Channel…").
 No answer from Discord
+No app has been chosen for discord:// links yet. The button picks larperCord.
 No archived posts.
 No archived private threads.
 No archived threads.
@@ -2365,6 +2377,7 @@ Opaque background
 Open
 Open a server or a conversation to search Discord.
 Open at least one channel before saving.
+Open at startup
 Open at the first unread
 Open channel in a new tab
 Open channels as a table of contents above the conversation.
@@ -2374,6 +2387,7 @@ Open conversation
 Open conversation in floating window
 Open Discord's page
 Open discord.com/app in your browser and log in.
+Open discord:// links with larperCord
 Open folder
 Open grin
 Open in Browser
@@ -2381,6 +2395,7 @@ Open in browser
 Open in Floating Window
 Open in New Tab
 Open larperCord
+Open larperCord when the computer starts
 Open Network
 Open panel
 open the Elements tab to capture frames
@@ -2402,6 +2417,7 @@ Opening the gateway connection
 Opening the microphone…
 opens a Discord link or a channel ID
 Opens addresses in the browser when you click something of its own
+Opens larperCord when the computer starts, optionally minimized to the tray.
 Opens links
 Opens {s} in your browser with the image's address
 Option (up to 50 characters)
@@ -2779,6 +2795,7 @@ Revoking…
 Rich Presence: couldn't open discord-ipc (is the official Discord using all of them?)
 right button
 Right eye
+Right now they open in {s}. The button switches them to larperCord.
 Right-click a message → Remind Me…
 Right-click a message → Save Message.
 Right-click someone → Ignore. People ignored before stay on this computer only.
@@ -3131,6 +3148,7 @@ Stars and moons drift very slowly, at 10 frames per second. Turns itself off wit
 Start
 Start call
 Start Event
+Start minimized to the tray
 Start Stage
 Start Stage…
 Start the check
@@ -3650,6 +3668,7 @@ Unarchive Thread
 unavailable
 unavailable in this server
 Unavailable: no system panel shows icons right now (StatusNotifier), so closing the window quits the app. While on, the icon appears once there is one.
+Unavailable: no system panel shows icons right now.
 Unavailable: the server lost the boost level for this slot.
 Unban
 Unbanning…
@@ -3892,6 +3911,7 @@ When a friend starts an activity, it'll show up here.
 When a game from the list is running, your status shows "Playing …" with the time played, like the Discord desktop app. Works for games without Rich Presence. Off: nothing looks at your processes.
 When a new version is found, it downloads and installs in the background; it opens the next time the app starts. Only versions with the right signature go in.
 when inside when
+When it opens with the computer, only the tray icon shows, already connected. With no tray at that moment, the window shows.
 When off, links are only underlined on hover.
 When someone in the call plays a sound from Discord's soundboard (you too), it plays here, through the call output. Deafened, nothing plays.
 When someone mentions you, it shows up here.
@@ -3916,6 +3936,7 @@ Window
 Window and textures (SDL)
 Window and theme
 Windows didn't accept notifications with buttons: they go out as before, without buttons.
+Windows didn't allow changing the programs that open with it.
 Windows has no SAPI voice here
 Windows has no SAPI voice on this computer.
 Windows has no spell checker for "{s}": add the language in Settings → Time & language → Language.
@@ -3953,6 +3974,7 @@ Write at least one answer.
 Write at least one rule to turn screening on.
 Write the question.
 Write your post…
+Writes dev.larpercord.desktop to ~/.config/autostart, which your desktop opens at login; turning it off deletes the file.
 Writes in the box
 wrong arguments (see larpercord ctl help)
 wrong or missing key
@@ -4003,6 +4025,7 @@ You're in demo mode. Logging out takes you to the sign-in screen.
 you're in the audience
 you're muted: nothing goes out
 you're muted: the sound wouldn't go out
+you're not in that server
 you're now a speaker on the stage
 You're on the latest version.
 You're timed out in this server: {s} left.

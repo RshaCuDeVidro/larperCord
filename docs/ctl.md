@@ -33,7 +33,7 @@ is handled between the app's events, without drawing anything.
 | `ptt-down` / `ptt-up` | Press and release push to talk |
 | `ptt-toggle` | Press, or release if pressed (for shortcuts that can't send the key release) |
 | `show` / `hide` / `toggle` | The window, like the tray menu and a click on the tray icon |
-| `open <link or id>` | Opens a Discord message or channel link (`https://discord.com/channels/…`) or a channel ID, and brings the window up |
+| `open <link or id>` | Opens a Discord message or channel link (`https://discord.com/channels/…` or `discord://-/channels/…`, threads too) or a channel ID, and brings the window up |
 | `watch` | Keeps running and prints one line each time the status, the unread counts or the call change |
 | `watch --waybar` | The same, as JSON for a waybar custom module |
 | `watch --format text` | The same, as a plain line (polybar and others) |

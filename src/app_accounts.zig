@@ -72,6 +72,11 @@ fn lookupMain(_: ?*anyopaque) callconv(.c) c_int {
     return 0;
 }
 
+/// A procura da conta guardada (no chaveiro) ainda não voltou.
+pub fn lookupRunning() bool {
+    return lookup_running;
+}
+
 pub fn abandonStartupLookup() void {
     lookup_wanted = false;
 }

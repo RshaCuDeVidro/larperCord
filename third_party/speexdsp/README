@@ -1,0 +1,22 @@
+SpeexDSP 1.2.1 (https://www.speex.org, licença BSD de 3 cláusulas: ver COPYING)
+Pacote oficial da versão: https://downloads.xiph.org/releases/speex/speexdsp-1.2.1.tar.gz
+sha256 8c777343e4a6399569c72abc38a95b24db56882c83dbdb6c6424a5f4aeb54d3d
+
+O sha256 confere com o publicado pela Xiph em
+https://downloads.xiph.org/releases/speex/SHA256SUMS.txt (conferido em 2026-12-02).
+
+Usado: o cancelador de eco (mdf.c) e o pré-processador (preprocess.c), que tira o eco
+que sobra depois do filtro linear; o app desliga a supressão de ruído dele (fica com o
+RNNoise) e usa só a parte do eco (src/core/eco.zig). Ponto flutuante, com a FFT do
+OggVorbis (smallft.c), o padrão do pacote nesse modo. Nada é lido do disco nem da rede
+em tempo de execução.
+
+Só os arquivos usados, sem alterações: src/ (mdf.c, preprocess.c, fftwrap.c, filterbank.c,
+smallft.c e os cabeçalhos que eles incluem) e include/speex/ (speex_echo.h,
+speex_preprocess.h, speexdsp_types.h). Ficaram de fora o reamostrador, o buffer de jitter,
+a outra FFT (kiss_fft), os caminhos de ponto fixo e de assembly, os testes e o autotools.
+
+Nossos, no lugar do que o configure geraria: compat/config.h (FLOATING_POINT, USE_SMALLFT
+e EXPORT vazio) e include/speex/speexdsp_config_types.h (os tipos pelo stdint.h).
+
+README.upstream é o README do pacote.

@@ -84,6 +84,8 @@ const app_accounts = @import("app_accounts.zig");
 const app_chamada = @import("app_chamada.zig");
 const app_presenca = @import("app_presenca.zig");
 const app_ausente = @import("app_ausente.zig");
+const app_iniciar = @import("app_iniciar.zig");
+const app_links = @import("app_links.zig");
 const app_flutuante = @import("app_flutuante.zig");
 const app_ctl = @import("app_ctl.zig");
 const app_notificacao = @import("app_notificacao.zig");
@@ -150,6 +152,11 @@ pub const Options = struct {
     ctl: enum { off, app, demo } = .off,
     /// Abre com o Inspetor aberto e gravando desde o começo (os pedidos da abertura também).
     inspect: bool = false,
+    /// --hidden: só o ícone na bandeja, quando dá para voltar por ele (app_iniciar.zig).
+    hidden: bool = false,
+    /// Um link discord:// (ou https:// do Discord) do argumento: abre quando a conta
+    /// estiver pronta (app_links.zig).
+    link: ?[]const u8 = null,
 };
 
 var wake_type_global: u32 = 0;
@@ -358,6 +365,8 @@ pub const App = struct {
             @memcpy(rz[0..name.len], name);
             break :blk @as([*:0]const u8, @ptrCast(&rz));
         };
+        // Os prints e o QA sempre com a janela à vista.
+        platform.start_hidden = opts.hidden and opts.shot == null and !opts.qa;
         const win = platform.Window.init("larperCord", 1280, 800, wanted);
         @import("platform/fc_warm.zig").join(fc_warm);
         app.win = try win;
@@ -509,11 +518,15 @@ pub const App = struct {
         updater.offline = opts.qa;
         updater.cleanLeftovers();
         if (opts.qa) tray.fake = false;
+        // O QA e os prints não mexem no início automático nem nos links de quem roda.
+        if (opts.qa or opts.shot != null) @import("platform/iniciar.zig").simular = true;
         @import("platform/ctl.zig").allowed = opts.ctl != .off;
         // O ícone da bandeja espera a janela aparecer: perguntar pelo painel e abrir
         // o processo do ícone não atrasam o primeiro quadro.
         app.tray_on_was = app.st.settings.close_to_tray;
         app.tray_retry_ms = c.SDL_GetTicks() + 1500;
+        app_iniciar.comecar(app);
+        if (opts.link) |l| app_links.pedir(app, l);
         timeline.mark(.create_fim);
         return app;
     }
@@ -555,6 +568,17 @@ pub const App = struct {
         app.tray_misses = 0;
         // Um desligamento com a janela escondida pode nem passar por destroy.
         app.saveSettings();
+        return true;
+    }
+
+    /// Aberto com --hidden (app_iniciar.zig): a janela nunca apareceu, então só falta o
+    /// ícone. Falso: sem ícone, e quem chama mostra a janela.
+    pub fn startInTray(app: *App) bool {
+        if (!app.trayShow(true)) return false;
+        app.in_tray = true;
+        app.tray_misses = 0;
+        app.st.window_focused = false;
+        identidade.setFocused(false);
         return true;
     }
 
@@ -4013,6 +4037,11 @@ pub const App = struct {
                             app.gate.redraw();
                             pending = 3;
                         },
+                        // Um segundo larperCord mandou um link discord:// (app_links.zig).
+                        .link => {
+                            app_links.recebido(app);
+                            pending = 3;
+                        },
                         .toggle => {
                             app.toggleWindow();
                             app.gate.redraw();
@@ -4201,6 +4230,10 @@ pub const App = struct {
             app.applyMascot();
             app.loginAfterReady();
             if (running) app.syncTray();
+            // Aberto com --hidden: a janela fica escondida ou aparece (app_iniciar.zig).
+            app_iniciar.tick(app);
+            // Um link discord:// esperando a conta ficar pronta (app_links.zig).
+            app_links.tick(app);
 
             app.images.now_ms = images.clockMs(now());
             if (app.images.pump()) {
@@ -4735,7 +4768,7 @@ pub const App = struct {
                         wl.pending = @max(wl.pending, 2);
                     },
                     .quit => return false,
-                    .theme, .token, .show, .toggle, .tray_gone, .mascot, .jogo, .ctl, .notificacao, .i18n, .qr, .webview => {},
+                    .theme, .token, .show, .toggle, .tray_gone, .mascot, .jogo, .ctl, .notificacao, .i18n, .qr, .webview, .link => {},
                 }
                 continue;
             }

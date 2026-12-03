@@ -4,7 +4,9 @@
 //! A exclusão é uma trava de arquivo (`instance.lock`, sys.lockFile): atômica, e
 //! o sistema solta se o processo morrer. O aviso vai por TCP em 127.0.0.1, numa
 //! porta livre escrita em `instance.port` com um segredo: o mesmo código nos dois
-//! sistemas, e nenhum outro programa consegue chamar a janela.
+//! sistemas, e nenhum outro programa consegue chamar a janela. Um segundo aberto com um
+//! link discord:// manda o link pelo mesmo caminho (core/janela.zig `Instance.linkLine`),
+//! e o primeiro abre (app_links.zig).
 const std = @import("std");
 const c = @import("c");
 const sys = @import("sys.zig");
@@ -39,7 +41,9 @@ var nonce: [Instance.nonce_len]u8 = undefined;
 
 /// Antes de abrir a janela. `restarted`: o processo antigo está fechando para
 /// este tomar o lugar, então não adianta chamar por ele: só espera a trava.
-pub fn begin(restarted: bool) Outcome {
+/// `quieto` (--hidden, o início automático): com outro aberto, sai sem trazer a janela
+/// dele para a frente. `link`: o link discord:// para o outro abrir.
+pub fn begin(restarted: bool, quieto: bool, link: ?[]const u8) Outcome {
     var lb: [512]u8 = undefined;
     const dir = fsutil.configPath(&lb, "") orelse return .alone;
     if (!fsutil.ensureDir(dir)) return .alone;
@@ -56,12 +60,13 @@ pub fn begin(restarted: bool) Outcome {
             .failed => return .alone,
             .held => {},
         }
-        if (!restarted and signal()) return .signaled;
+        if (quieto and !restarted) return .signaled;
+        if (!restarted and signal(link)) return .signaled;
         if (c.SDL_GetTicks() >= deadline) break;
         c.SDL_Delay(100);
     }
     // O reinício desistiu e o antigo continua de pé: que ele apareça.
-    return if (signal()) .signaled else .stuck;
+    return if (signal(link)) .signaled else .stuck;
 }
 
 /// Abre a porta e escreve onde ela está. Quem chamar antes de `listen` fica na
@@ -79,8 +84,9 @@ fn publish() void {
     _ = fsutil.writePrivate(path, text);
 }
 
-/// Avisa o primeiro. Verdadeiro só com a resposta dele.
-fn signal() bool {
+/// Avisa o primeiro. Verdadeiro só com a resposta dele. Com `link`, ele vai depois do
+/// "ok" (um primeiro de antes da 0.7.1 já fechou a conexão: só a janela aparece).
+fn signal(link: ?[]const u8) bool {
     var pb: [512]u8 = undefined;
     const path = fsutil.configPath(&pb, "instance.port") orelse return false;
     var size: usize = 0;
@@ -92,7 +98,56 @@ fn signal() bool {
     sys.allowForeground();
     sys.tcpSend(s, info.nonce);
     var buf: [8]u8 = undefined;
-    return std.mem.eql(u8, sys.tcpRecv(s, &buf, 1000), "ok");
+    if (!std.mem.eql(u8, sys.tcpRecv(s, &buf, 1000), "ok")) return false;
+    if (link) |l| {
+        var lb: [Instance.link_max + 8]u8 = undefined;
+        if (Instance.linkLine(&lb, l)) |line| if (sys.tcpSendAll(s, line)) {
+            // A confirmação de que ele guardou (no Windows, fechar antes podia cortar o envio).
+            _ = sys.tcpRecv(s, &buf, 1000);
+        };
+    }
+    return true;
+}
+
+// --- O link que chegou ------------------------------------------------------------------
+
+var link_buf: [Instance.link_max]u8 = undefined;
+var link_len: usize = 0;
+var link_ready = std.atomic.Value(bool).init(false);
+
+/// A linha do link depois do "ok", se vier: quem não tem link fecha a conexão na hora (o
+/// recv volta vazio), então não há espera.
+fn readLink(client: sys.Socket, buf: []u8) ?[]const u8 {
+    var n: usize = 0;
+    const deadline = c.SDL_GetTicks() + 1000;
+    while (n < buf.len) {
+        const left = deadline -| c.SDL_GetTicks();
+        if (left == 0) return null;
+        const got = sys.tcpRecv(client, buf[n..], @intCast(@min(left, 1000)));
+        if (got.len == 0) return null;
+        n += got.len;
+        if (std.mem.indexOfScalar(u8, buf[0..n], '\n') != null) break;
+    }
+    return Instance.parseLinkLine(buf[0..n]);
+}
+
+/// Guarda para a interface. Falso: o anterior ainda não foi pego (fica ele).
+fn keepLink(url: []const u8) bool {
+    if (link_ready.load(.acquire)) return false;
+    const n = @min(url.len, link_buf.len);
+    @memcpy(link_buf[0..n], url[0..n]);
+    link_len = n;
+    link_ready.store(true, .release);
+    return true;
+}
+
+/// Na thread da interface, com o Wake.link: o link que um segundo larperCord mandou.
+pub fn takeLink(out: []u8) ?[]const u8 {
+    if (!link_ready.load(.acquire)) return null;
+    const n = @min(link_len, out.len);
+    @memcpy(out[0..n], link_buf[0..n]);
+    link_ready.store(false, .release);
+    return out[0..n];
 }
 
 /// Com o app de pé: atende os próximos chamados (`.show` no laço principal).
@@ -117,6 +172,12 @@ fn listenMain(_: ?*anyopaque) callconv(.c) c_int {
         var buf: [Instance.nonce_len + 1]u8 = undefined;
         if (!std.mem.eql(u8, sys.tcpRecv(client, &buf, 500), &nonce)) continue;
         sys.tcpSend(client, "ok");
+        var lb: [Instance.link_max + 8]u8 = undefined;
+        if (readLink(client, &lb)) |url| if (keepLink(url)) {
+            sys.tcpSend(client, "ok");
+            platform.Window.wake(wake_type, .link);
+            continue;
+        };
         platform.Window.wake(wake_type, .show);
     }
 }

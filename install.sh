@@ -16,6 +16,8 @@ if [ "${1:-}" = "--uninstall" ] || [ "${1:-}" = "--purge" ]; then
         pkill -x larpercord 2>/dev/null && sleep 1 || true
     fi
     rm -f "$bin_dir/larpercord" "$bin_dir/larpercord.old" "$app_dir/dev.larpercord.desktop" "$app_dir/larpercord.desktop" "$icon_dir/larpercord.png"
+    # "Open larperCord when the computer starts" (Settings → Advanced) leaves this behind.
+    rm -f "${XDG_CONFIG_HOME:-$HOME/.config}/autostart/dev.larpercord.desktop"
     if [ "$1" = "--purge" ]; then
         rm -rf "${XDG_CONFIG_HOME:-$HOME/.config}/larpercord" "${XDG_CACHE_HOME:-$HOME/.cache}/larpercord"
         # Saved accounts: one keyring entry each, plus the one from before multiple accounts.
@@ -49,17 +51,21 @@ install -m 755 "$tmp/larpercord-linux-x86_64" "$bin_dir/larpercord"
 curl -fsSL --proto '=https' -o "$icon_dir/larpercord.png" "https://raw.githubusercontent.com/$repo/main/docs/assets/icon-180.png" || true
 # Taskbars find the icon through the window's app ID, so the file carries that name.
 rm -f "$app_dir/larpercord.desktop"
+# %u and MimeType: larperCord can open discord:// links. It only becomes the app for them
+# when you pick it (Settings > Advanced > "Open discord:// links with larperCord").
 cat > "$app_dir/dev.larpercord.desktop" <<DESK
 [Desktop Entry]
 Type=Application
 Name=larperCord
 Comment=Native Discord client
-Exec=$bin_dir/larpercord
+Exec="$bin_dir/larpercord" %u
 Icon=larpercord
 Terminal=false
 Categories=Network;InstantMessaging;
+MimeType=x-scheme-handler/discord;
 StartupWMClass=dev.larpercord
 DESK
+command -v update-desktop-database >/dev/null && update-desktop-database "$app_dir" 2>/dev/null || true
 
 # SDL3, curl and OpenSSL come inside the binary. The rest comes from the system:
 # report what is missing and how to get it.

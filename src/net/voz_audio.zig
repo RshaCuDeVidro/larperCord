@@ -70,6 +70,8 @@ pub const Shared = struct {
     highpass: Atomic(bool) = .init(true),
     gate: Atomic(bool) = .init(false),
     denoise: Atomic(ruido.Mode) = .init(ruido.Mode.default),
+    /// Cancelamento de eco na call (core/eco.zig, net/eco_audio.zig).
+    echo: Atomic(bool) = .init(true),
     sounds: Atomic(bool) = .init(true),
     /// Por evento (core/sons.zig Event): a variante e o volume (%) escolhidos.
     variant: [sons.Event.count]Atomic(u8) = defaultVariants(),
@@ -163,6 +165,8 @@ pub const Shared = struct {
             .highpass = s.highpass.load(.monotonic),
             .gate = s.gate.load(.monotonic),
             .denoise = s.denoise.load(.monotonic),
+            // Só vale com a referência da call (net/voice.zig põe o `far`).
+            .echo = s.echo.load(.monotonic),
         };
     }
 };
@@ -211,6 +215,7 @@ pub fn apply(set: *const S.Settings) void {
     sh.highpass.store(set.voice_highpass, .monotonic);
     sh.gate.store(set.voice_gate, .monotonic);
     sh.denoise.store(ruido.Mode.fromByte(set.voice_denoise), .monotonic);
+    sh.echo.store(set.voice_echo, .monotonic);
     sh.sounds.store(set.voice_sounds, .monotonic);
     for (std.enums.values(sons.Event), 0..) |e, i| {
         sh.variant[i].store(S.soundVariantC(set, e), .monotonic);

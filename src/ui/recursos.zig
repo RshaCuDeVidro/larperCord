@@ -16,6 +16,7 @@ const lista = @import("recursos_lista.zig");
 const S = @import("settings_state.zig");
 const version = @import("../core/version.zig");
 const busca_imagem = @import("../core/busca_imagem.zig");
+const iniciar = @import("../platform/iniciar.zig");
 
 var query: [96:0]u8 = @splat(0);
 
@@ -92,13 +93,14 @@ fn card(p: anytype, r: lista.Recurso, i: usize, name: []const u8, desc: []const 
     const w = p.w - 2 * pad;
     const top = p.y;
     var y = top + 12;
-    const on = lista.isOn(s, i);
+    const on = if (r.externo) |e| externoOn(ctx, e) else lista.isOn(s, i);
 
     c.ImDrawList_ChannelsSplit(dl, 2);
     c.ImDrawList_ChannelsSetCurrent(dl, 1);
 
     // Linha de cima: nome, o selo de novo e o interruptor (ou "sempre ligado").
-    const right_w: f32 = if (r.setting != null) 40 else @min(w * 0.4, d.width(p.font(.medium), 12.5, alwaysOn()) + 4);
+    const tem_chave = r.setting != null or r.externo != null;
+    const right_w: f32 = if (tem_chave) 40 else @min(w * 0.4, d.width(p.font(.medium), 12.5, alwaysOn()) + 4);
     const sw_x = x + w - right_w;
     const title_room = sw_x - x - 12;
     var badge_w: f32 = 0;
@@ -112,7 +114,7 @@ fn card(p: anytype, r: lista.Recurso, i: usize, name: []const u8, desc: []const 
         d.text(dl, p.font(.bold), 11, br.x + 7, d.centerY(br, 11), ctx.col(.accent_text), new_label);
         qa.mark(br, "feature-new:{s}", .{r.id});
     }
-    if (r.setting != null) {
+    if (tem_chave) {
         switchButton(p, sw_x, y, i, on);
     } else {
         const t = alwaysOn();
@@ -185,7 +187,22 @@ fn switchButton(p: anytype, x: f32, y: f32, i: usize, on_now: bool) void {
         d.line(dl, kx + 3, sw.y + 9, kx - 3, sw.y + 15, ink, 2);
     }
     d.tip(ctx, sw, if (on_now) i18n.tr("Desligar", "Turn off") else i18n.tr("Ligar", "Turn on"), hb.hovered);
-    if (hb.clicked) lista.set(&ctx.st.settings, i, !on_now);
+    if (hb.clicked) {
+        if (lista.lista[i].externo) |e| externoSet(ctx, e, !on_now) else lista.set(&ctx.st.settings, i, !on_now);
+    }
+}
+
+/// Os recursos ligados fora das configurações: o estado de verdade, lido de onde ele mora.
+fn externoOn(ctx: *d.Ctx, e: lista.Externo) bool {
+    return switch (e) {
+        .iniciar_com_sistema => iniciar.estado(ctx.now_ms).ligado,
+    };
+}
+
+fn externoSet(ctx: *d.Ctx, e: lista.Externo, on: bool) void {
+    switch (e) {
+        .iniciar_com_sistema => @import("settings_sistema.zig").aplicar(ctx, .{ .ligado = on, .escondido = iniciar.estado(ctx.now_ms).escondido }),
+    }
 }
 
 /// O nome da página de destino (a dica do "Ajustar…"), o mesmo do menu da esquerda.

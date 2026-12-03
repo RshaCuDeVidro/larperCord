@@ -86,11 +86,13 @@ test {
     _ = @import("ui/eventos_tempo.zig");
     _ = @import("core/ocr.zig");
     _ = @import("core/janela.zig");
+    _ = @import("core/iniciar.zig");
     _ = @import("core/ctl.zig");
     _ = @import("core/flutuante.zig");
     _ = @import("core/bandeja.zig");
     _ = @import("core/notificacao.zig");
     _ = @import("core/ruido.zig");
+    _ = @import("core/eco.zig");
     _ = @import("core/nivel.zig");
     _ = @import("core/lsp.zig");
     _ = @import("ui/rascunhos.zig");
