@@ -41,6 +41,9 @@ pub const Fase = enum {
     falhou,
     /// A pessoa fechou a janelinha (só a entrada mostra).
     cancelada,
+    /// Entrada: a pessoa entrou na página do Discord, mas o token não foi pego; a janelinha
+    /// fechou mesmo assim (nunca fica o app do Discord rodando nela).
+    nao_capturou,
 };
 
 pub const Estado = struct {
@@ -196,6 +199,7 @@ pub fn pump(app: *App) void {
         .cancelado, .expirou => .cancelada,
         .sem_webview => .sem_webview,
         .falhou, .pedido => .falhou,
+        .nao_capturou => .nao_capturou,
     };
     if (pendente) |p| {
         pendente = null;

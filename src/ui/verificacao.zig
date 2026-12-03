@@ -44,7 +44,7 @@ pub fn draw(ctx: *d.Ctx) void {
         .aberta => i18n.tr("Resolva o captcha na janela que abriu. Ela fecha sozinha quando terminar.", "Solve the captcha in the window that opened. It closes by itself when you're done."),
         .sem_webview => verif.faltaTexto(),
         .falhou => i18n.tr("Não consegui abrir a verificação. O pedido ficou como estava.", "Couldn't open the check. The request was left as it was."),
-        .cancelada, .nada => "",
+        .cancelada, .nada, .nao_capturou => "",
     };
     const erro = e.fase == .sem_webview or e.fase == .falhou;
     if (e.fase == .aberta) {

@@ -30,6 +30,7 @@ const Api = struct {
     g_error_free: *const fn (*GError) callconv(.c) void,
     g_set_prgname: *const fn ([*:0]const u8) callconv(.c) void,
     g_type_check_instance_is_a: *const fn (Obj, GType) callconv(.c) c_int,
+    g_unix_signal_add: *const fn (c_int, *const fn (?*anyopaque) callconv(.c) c_int, ?*anyopaque) callconv(.c) c_uint,
 
     // GTK 3 recebe (argc, argv) e o tipo da janela; o 4 não recebe nada: os argumentos a
     // mais não fazem mal na convenção do C.
@@ -45,6 +46,15 @@ const Api = struct {
     webkit_web_view_get_uri: *const fn (Obj) callconv(.c) ?[*:0]const u8,
     webkit_web_view_get_settings: *const fn (Obj) callconv(.c) ?Obj,
     webkit_web_view_get_user_content_manager: *const fn (Obj) callconv(.c) ?Obj,
+    webkit_web_view_stop_loading: *const fn (Obj) callconv(.c) void,
+    webkit_web_view_terminate_web_process: *const fn (Obj) callconv(.c) void,
+    // O 4.1 não tem o terceiro argumento (o mundo do script); a mais, não faz mal.
+    webkit_user_content_manager_register_script_message_handler: *const fn (Obj, [*:0]const u8, ?[*:0]const u8) callconv(.c) c_int,
+    webkit_web_resource_get_uri: *const fn (Obj) callconv(.c) ?[*:0]const u8,
+    webkit_web_resource_get_response: *const fn (Obj) callconv(.c) ?Obj,
+    webkit_uri_response_get_status_code: *const fn (Obj) callconv(.c) c_uint,
+    webkit_web_resource_get_data: *const fn (Obj, ?Obj, *const fn (?Obj, Obj, ?*anyopaque) callconv(.c) void, ?*anyopaque) callconv(.c) void,
+    webkit_web_resource_get_data_finish: *const fn (Obj, Obj, *usize, *?*GError) callconv(.c) ?[*]u8,
     webkit_web_view_evaluate_javascript: *const fn (Obj, [*:0]const u8, isize, ?[*:0]const u8, ?[*:0]const u8, ?Obj, *const fn (?Obj, Obj, ?*anyopaque) callconv(.c) void, ?*anyopaque) callconv(.c) void,
     webkit_web_view_evaluate_javascript_finish: *const fn (Obj, Obj, *?*GError) callconv(.c) ?Obj,
     jsc_value_is_string: *const fn (Obj) callconv(.c) c_int,
@@ -99,6 +109,7 @@ const Api = struct {
 /// Só do webkitgtk-6.0 (GTK 4): a sessão de rede efêmera vai na construção da view.
 const Api6 = struct {
     gtk_window_set_child: *const fn (Obj, ?Obj) callconv(.c) void,
+    gtk_window_destroy: *const fn (Obj) callconv(.c) void,
     webkit_network_session_new_ephemeral: *const fn () callconv(.c) ?Obj,
     webkit_network_session_get_type: *const fn () callconv(.c) GType,
     webkit_network_session_set_proxy_settings: *const fn (Obj, c_int, ?Obj) callconv(.c) void,
@@ -114,6 +125,7 @@ const Api6 = struct {
 const Api41 = struct {
     gtk_container_add: *const fn (Obj, Obj) callconv(.c) void,
     gtk_widget_show_all: *const fn (Obj) callconv(.c) void,
+    gtk_widget_destroy: *const fn (Obj) callconv(.c) void,
     webkit_web_context_new_ephemeral: *const fn () callconv(.c) ?Obj,
     webkit_web_view_new_with_context: *const fn (Obj) callconv(.c) ?Obj,
     webkit_web_context_get_website_data_manager: *const fn (Obj) callconv(.c) ?Obj,
@@ -135,6 +147,10 @@ const inject_start = 0;
 const tls_fail = 1;
 const proxy_custom = 2;
 const credential_none = 0;
+/// WEBKIT_WEB_PROCESS_TERMINATED_BY_API: fomos nós (o desmonte).
+const terminado_por_nos = 2;
+/// SIGHUP, SIGINT e SIGTERM: saem pelo mesmo desmonte.
+const sinais = [_]c_int{ 1, 2, 15 };
 /// WEBKIT_HARDWARE_ACCELERATION_POLICY_NEVER: 1 no 6.0, 2 no 4.1. Sem aceleração não há
 /// EGL nem DMA-BUF para dar errado (Wayland, máquina virtual, Xvfb).
 fn semAceleracao() c_int {
@@ -148,7 +164,21 @@ var gtk4 = false;
 var ctx: *Ctx = undefined;
 var loop: Obj = undefined;
 var view: Obj = undefined;
+var win: Obj = undefined;
 var querying = false;
+/// Quando a última pergunta à página saiu (uma que não volta não trava as seguintes).
+var query_ms: i64 = 0;
+/// A trava: o documento de cima foi para o app do Discord; até quando esperar o estado.
+var guarda_ms: i64 = 0;
+/// Pediram o estado "agora" com outra pergunta no caminho: vai assim que ela voltar.
+var quer_agora = false;
+/// LARPER_WEBVIEW_DEBUG: quando a sonda dos ganchos rodou por último.
+var sonda_ms: i64 = 0;
+/// LARPER_WEBVIEW_DEBUG com LARPER_WEBVIEW_TESTE_ROTA ("vazio" ou "guardado"): depois de a
+/// ponte aparecer, a página faz um pushState para /channels/@me (com um token de mentira no
+/// localStorage, no "guardado"), como o Discord faz quando a pessoa entra. Confere a trava e o
+/// que a página guardou sem entrar em conta nenhuma (tools/webview_orfaos.sh não usa).
+var teste_rota_feito = false;
 /// LARPER_WEBVIEW_DEBUG: o que a última pergunta à página achou (uma linha a cada mudança).
 var ponte: enum { nada, ausente, pronta } = .nada;
 /// O login e a senha do proxy (para quando o proxy pedir), decodificados.
@@ -191,13 +221,27 @@ fn uriDe(p: ?[*:0]const u8) []const u8 {
     return if (p) |s| std.mem.span(s) else "";
 }
 
-fn sair() void {
-    api.g_main_loop_quit(loop);
+/// O começo da saída, por qualquer caminho (entregou, cancelou, prazo, erro, entrada
+/// fechada, sinal): para a página e termina o processo dela na hora (nada do app do Discord
+/// continua rodando). O relógio fecha a janela e sai do laço quando o processo avisar que
+/// acabou, ou no teto (proto.Desmonte).
+fn iniciarSaida() void {
+    if (!ctx.desmonte.pedir(Ctx.agora())) return;
+    ctx.log("saindo:", "parando a página e o processo dela");
+    api.webkit_web_view_stop_loading(view);
+    api.webkit_web_view_terminate_web_process(view);
 }
 
 fn entregar(r: proto.Resultado) void {
     ctx.entregar(r);
-    sair();
+    iniciarSaida();
+}
+
+/// O fim do desmonte: a janela some e o laço acaba (o resto do grupo recebe o SIGTERM na
+/// saída do processo, em webview.zig).
+fn fechar() void {
+    if (gtk4) api6.gtk_window_destroy(win) else api41.gtk_widget_destroy(win);
+    api.g_main_loop_quit(loop);
 }
 
 /// false: este sistema não tem o WebKitGTK (quem chamou diz qual pacote instalar).
@@ -218,11 +262,16 @@ pub fn run(cx: *Ctx) bool {
     };
     ajustes();
     if (api.webkit_web_view_get_user_content_manager(view)) |ucm| {
+        // No começo do documento de cima, antes de qualquer script da página.
         const allow = [_:null]?[*:0]const u8{"https://discord.com/*"};
         if (api.webkit_user_script_new(ctx.script.ptr, inject_top_frame, inject_start, &allow, null)) |s| {
             api.webkit_user_content_manager_add_script(ucm, s);
             api.webkit_user_script_unref(s);
         }
+        // Só um "acorda" (o que veio junto é ignorado): o resultado sempre sai pela pergunta
+        // ao quadro principal, que confere a capacidade.
+        if (api.webkit_user_content_manager_register_script_message_handler(ucm, "larper", null) != 0)
+            connect(ucm, "script-message-received::larper", @ptrCast(&acordou));
     }
     connect(view, "decide-policy", @ptrCast(&decidePolicy));
     connect(view, "create", @ptrCast(&criarJanela));
@@ -235,9 +284,14 @@ pub fn run(cx: *Ctx) bool {
     connect(view, "show-notification", @ptrCast(&engolir));
     connect(view, "close", @ptrCast(&fechouPagina));
     connect(view, "web-process-terminated", @ptrCast(&processoCaiu));
-    if (ctx.tipo == .login) connect(view, "resource-load-started", @ptrCast(&recursoComecou));
+    if (ctx.tipo == .login) {
+        connect(view, "resource-load-started", @ptrCast(&recursoComecou));
+        // A trava: o endereço do documento de cima muda também no pushState.
+        connect(view, "notify::uri", @ptrCast(&uriMudou));
+    }
+    for (sinais) |sg| _ = api.g_unix_signal_add(sg, &sinal, null);
 
-    const win = api.gtk_window_new(0) orelse return false;
+    win = api.gtk_window_new(0) orelse return false;
     var tb: [700]u8 = undefined;
     const titulo = std.fmt.bufPrintSentinel(&tb, "{s}", .{if (ctx.pedido.titulo.len > 0) ctx.pedido.titulo else "larperCord"}, 0) catch "larperCord";
     api.gtk_window_set_title(win, titulo.ptr);
@@ -258,7 +312,7 @@ pub fn run(cx: *Ctx) bool {
         .login => api.webkit_web_view_load_uri(view, proto.pagina_login),
     }
     api.gtk_window_present(win);
-    _ = api.g_timeout_add(150, &tick, null);
+    _ = api.g_timeout_add(100, &tick, null);
     api.g_main_loop_run(loop);
     return true;
 }
@@ -355,6 +409,12 @@ fn decidePolicy(_: Obj, decision: Obj, kind: c_int, _: ?*anyopaque) callconv(.c)
             const action = api.webkit_navigation_policy_decision_get_navigation_action(decision) orelse break :blk false;
             const req = api.webkit_navigation_action_get_request(action) orelse break :blk false;
             const uri = uriDe(api.webkit_uri_request_get_uri(req));
+            // Entrada: o app do Discord não carrega aqui; a janelinha pega o estado e sai.
+            if (ctx.tipo == .login and proto.rotaDoApp(proto.caminho(uri))) {
+                ctx.log("app do Discord barrado:", uri);
+                guardar();
+                break :blk false;
+            }
             const ok = proto.navegacao(ctx.tipo, uri);
             ctx.log(if (ok) "vai" else "barrado", uri);
             break :blk ok;
@@ -429,20 +489,56 @@ fn fechouPagina(_: Obj, _: ?*anyopaque) callconv(.c) void {
     entregar(.{ .nao = .cancelado });
 }
 
-fn processoCaiu(_: Obj, _: c_int, _: ?*anyopaque) callconv(.c) void {
+fn processoCaiu(_: Obj, motivo: c_int, _: ?*anyopaque) callconv(.c) void {
+    ctx.desmonte.webTerminou();
+    if (motivo == terminado_por_nos and ctx.desmonte.saindo()) return;
+    ctx.log("o processo da página caiu:", if (motivo == 1) "memória" else "erro");
     entregar(.{ .nao = .falhou });
 }
 
+/// Fechar a janela é cancelar; ela só some depois do desmonte (o processo da página antes).
 fn fechouJanela(_: Obj) callconv(.c) c_int {
     entregar(.{ .nao = .cancelado });
+    return 1;
+}
+
+/// SIGHUP, SIGINT, SIGTERM: o mesmo desmonte, sem resultado.
+fn sinal(_: ?*anyopaque) callconv(.c) c_int {
+    iniciarSaida();
     return 0;
 }
 
-/// Entrada: um pedido da página à API do Discord leva o token no Authorization.
-fn recursoComecou(_: Obj, _: Obj, req: Obj, _: ?*anyopaque) callconv(.c) void {
-    if (ctx.resultado != null) return;
+/// A página mandou algo para a fila: pergunta já, sem esperar o relógio.
+fn acordou(_: Obj, _: ?Obj, _: ?*anyopaque) callconv(.c) void {
+    consultar(false);
+}
+
+/// Entrada: o endereço do documento de cima mudou (navegação, pushState, voltar). Foi para o
+/// app do Discord: para a página e pega o estado.
+fn uriMudou(_: Obj, _: ?*anyopaque, _: ?*anyopaque) callconv(.c) void {
+    if (ctx.desmonte.saindo()) return;
+    const uri = uriDe(api.webkit_web_view_get_uri(view));
+    if (!proto.rotaDoApp(proto.caminho(uri))) return;
+    ctx.log("o documento foi para o app do Discord:", uri);
+    api.webkit_web_view_stop_loading(view);
+    guardar();
+}
+
+/// A trava: pergunta à página o endereço de agora e o que ela guardou; sem resposta até o
+/// teto, a entrada falha (e a janelinha sai mesmo assim).
+fn guardar() void {
+    if (guarda_ms != 0 or ctx.desmonte.saindo()) return;
+    guarda_ms = Ctx.agora();
+    consultar(true);
+}
+
+/// Entrada: um pedido da página à API do Discord leva o token no Authorization; e a
+/// resposta de um pedido de entrada (login, segundo fator) traz o token.
+fn recursoComecou(_: Obj, recurso: Obj, req: Obj, _: ?*anyopaque) callconv(.c) void {
+    if (ctx.resultado != null or ctx.desmonte.saindo()) return;
     const uri = uriDe(api.webkit_uri_request_get_uri(req));
     if (!proto.apiDiscord(uri)) return;
+    if (proto.apiEntrada(uri)) connect(recurso, "finished", @ptrCast(&recursoTerminou));
     const hs = api.webkit_uri_request_get_http_headers(req) orelse return;
     const valor = uriDe(api.soup_message_headers_get_one(hs, "Authorization"));
     if (valor.len == 0) return;
@@ -450,39 +546,111 @@ fn recursoComecou(_: Obj, _: Obj, req: Obj, _: ?*anyopaque) callconv(.c) void {
     if (ctx.entrega.cabecalho(Ctx.agora(), uri, here, valor)) |r| entregar(r);
 }
 
+fn recursoTerminou(recurso: Obj, _: ?*anyopaque) callconv(.c) void {
+    if (ctx.resultado != null or ctx.desmonte.saindo()) return;
+    api.webkit_web_resource_get_data(recurso, null, &dadosVieram, null);
+}
+
+fn dadosVieram(fonte: ?Obj, res: Obj, _: ?*anyopaque) callconv(.c) void {
+    const recurso = fonte orelse return;
+    var len: usize = 0;
+    var err: ?*GError = null;
+    const dados = api.webkit_web_resource_get_data_finish(recurso, res, &len, &err);
+    if (err) |e| api.g_error_free(e);
+    const d = dados orelse return;
+    defer {
+        std.crypto.secureZero(u8, d[0..len]);
+        api.g_free(d);
+    }
+    if (ctx.resultado != null or ctx.desmonte.saindo()) return;
+    const uri = uriDe(api.webkit_web_resource_get_uri(recurso));
+    const status: i64 = if (api.webkit_web_resource_get_response(recurso)) |r| api.webkit_uri_response_get_status_code(r) else 0;
+    ctx.log("resposta de entrada (nativo):", uri);
+    var arena = std.heap.ArenaAllocator.init(std.heap.c_allocator);
+    defer arena.deinit();
+    const here = uriDe(api.webkit_web_view_get_uri(view));
+    if (ctx.entrega.resposta(arena.allocator(), Ctx.agora(), uri, here, status, d[0..@min(len, proto.max_corpo + 1)])) |r| entregar(r);
+}
+
 // --- O relógio --------------------------------------------------------------------------
 
 fn tick(_: ?*anyopaque) callconv(.c) c_int {
-    if (ctx.resultado != null) {
-        sair();
+    const agora = Ctx.agora();
+    if (ctx.desmonte.saindo()) {
+        if (!ctx.desmonte.podeSair(agora)) return 1;
+        fechar();
         return 0;
     }
     // O app fechou a entrada: desistiu (sai sem resultado).
     if (ctx.entradaFechou()) {
-        sair();
-        return 0;
+        iniciarSaida();
+        return 1;
     }
-    if (Ctx.agora() - ctx.entrega.aberta_ms >= proto.vida_ms(ctx.tipo)) {
+    if (agora - ctx.entrega.aberta_ms >= proto.vida_ms(ctx.tipo)) {
         entregar(.{ .nao = .expirou });
-        return 0;
+        return 1;
     }
-    if (!querying and proto.documento(ctx.tipo, uriDe(api.webkit_web_view_get_uri(view)))) {
-        querying = true;
-        api.webkit_web_view_evaluate_javascript(view, ctx.pegar.ptr, -1, null, null, null, &pegou, null);
+    // A trava sem resposta da página (os ganchos não estavam lá): falha, e sai.
+    if (guarda_ms != 0 and agora - guarda_ms >= proto.Desmonte.max_ms) {
+        entregar(.{ .nao = .nao_capturou });
+        return 1;
+    }
+    const uri = uriDe(api.webkit_web_view_get_uri(view));
+    if (ctx.tipo == .login and proto.rotaDoApp(proto.caminho(uri))) guardar();
+    if (proto.documento(ctx.tipo, uri)) consultar(false);
+    if (ctx.debug and ctx.tipo == .login and ponte == .pronta and !teste_rota_feito) if (c.SDL_getenv("LARPER_WEBVIEW_TESTE_ROTA")) |modo| {
+        teste_rota_feito = true;
+        const js: [*:0]const u8 = if (std.mem.eql(u8, std.mem.span(modo), "guardado"))
+            "(() => { localStorage.setItem('token', JSON.stringify('TESTE' + '0'.repeat(22) + '.' + 'A'.repeat(6) + '.' + 'z'.repeat(38))); history.pushState({}, '', '/channels/@me'); })()"
+        else
+            "history.pushState({}, '', '/channels/@me')";
+        ctx.log("teste: pushState para", "/channels/@me");
+        api.webkit_web_view_evaluate_javascript(view, js, -1, null, null, null, &sondou, null);
+    };
+    if (ctx.debug and ctx.tipo == .login and agora - sonda_ms >= 3000) {
+        sonda_ms = agora;
+        api.webkit_web_view_evaluate_javascript(view, ctx.sonda.ptr, -1, null, null, null, &sondou, null);
     }
     return 1;
 }
 
+/// LARPER_WEBVIEW_DEBUG: o que os ganchos da página viram até agora (só contagens).
+fn sondou(_: ?Obj, res: Obj, _: ?*anyopaque) callconv(.c) void {
+    var err: ?*GError = null;
+    const v = api.webkit_web_view_evaluate_javascript_finish(view, res, &err);
+    if (err) |e| api.g_error_free(e);
+    const value = v orelse return;
+    defer api.g_object_unref(value);
+    const s = api.jsc_value_to_string(value) orelse return;
+    defer api.g_free(s);
+    ctx.log("ganchos da página viram:", std.mem.span(s));
+}
+
+/// Pergunta à página o que ela juntou (`agora`: com o endereço de agora e o que ela guardou).
+fn consultar(agora_: bool) void {
+    if (ctx.desmonte.saindo()) return;
+    const agora = Ctx.agora();
+    if (querying and agora - query_ms < 2000) {
+        if (agora_) quer_agora = true;
+        return;
+    }
+    querying = true;
+    query_ms = agora;
+    if (agora_) quer_agora = false;
+    api.webkit_web_view_evaluate_javascript(view, (if (agora_) ctx.pegar_agora else ctx.pegar).ptr, -1, null, null, null, &pegou, null);
+}
+
 fn pegou(_: ?Obj, res: Obj, _: ?*anyopaque) callconv(.c) void {
     querying = false;
+    defer if (quer_agora and !ctx.desmonte.saindo()) consultar(true);
     var err: ?*GError = null;
     const v = api.webkit_web_view_evaluate_javascript_finish(view, res, &err);
     if (err) |e| api.g_error_free(e);
     const value = v orelse return;
     defer api.g_object_unref(value);
     if (ctx.debug) {
-        // null: a função da página está lá e não tem nada ainda; false: não está (ainda).
-        const agora_ponte: @TypeOf(ponte) = if (api.jsc_value_is_null(value) != 0) .pronta else .ausente;
+        // null ou o lote: a função da página está lá; false: não está (ainda).
+        const agora_ponte: @TypeOf(ponte) = if (api.jsc_value_is_null(value) != 0 or api.jsc_value_is_string(value) != 0) .pronta else .ausente;
         if (agora_ponte != ponte) {
             ponte = agora_ponte;
             ctx.log(if (ponte == .pronta) "ponte da página pronta em" else "ponte da página ausente em", uriDe(api.webkit_web_view_get_uri(view)));
@@ -495,6 +663,32 @@ fn pegou(_: ?Obj, res: Obj, _: ?*anyopaque) callconv(.c) void {
         std.crypto.secureZero(u8, body);
         api.g_free(s);
     }
+    if (ctx.desmonte.saindo()) return;
     const here = uriDe(api.webkit_web_view_get_uri(view));
-    if (ctx.entrega.aceitar(Ctx.agora(), here, body)) |r| entregar(r);
+    switch (ctx.tipo) {
+        .captcha => if (ctx.entrega.aceitar(Ctx.agora(), here, body)) |r| entregar(r),
+        .login => {
+            if (ctx.debug) resumir(body);
+            var arena = std.heap.ArenaAllocator.init(std.heap.c_allocator);
+            defer arena.deinit();
+            if (ctx.entrega.lote(arena.allocator(), Ctx.agora(), here, body)) |r| entregar(r);
+        },
+    }
+}
+
+/// LARPER_WEBVIEW_DEBUG: o que veio da página, sem os valores (o tipo e o caminho).
+fn resumir(lote: []const u8) void {
+    var it = std.mem.splitScalar(u8, lote, '\n');
+    while (it.next()) |linha| {
+        const k = campo(linha, "\"k\":\"") orelse continue;
+        const extra = campo(linha, "\"url\":\"") orelse campo(linha, "\"path\":\"") orelse "";
+        const sem_consulta = extra[0 .. std.mem.indexOfAny(u8, extra, "?#") orelse extra.len];
+        std.debug.print("webview: página: {s} {s}{s}\n", .{ k, sem_consulta, if (std.mem.indexOf(u8, linha, "\"guardado\":\"") != null) " (com algo guardado)" else "" });
+    }
+}
+
+fn campo(linha: []const u8, chave: []const u8) ?[]const u8 {
+    const at = std.mem.indexOf(u8, linha, chave) orelse return null;
+    const resto = linha[at + chave.len ..];
+    return resto[0 .. std.mem.indexOfScalar(u8, resto, '"') orelse return null];
 }

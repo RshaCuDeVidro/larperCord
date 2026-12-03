@@ -998,10 +998,11 @@ fn webCard(f: *Frame, x: f32, y0: f32, w: f32) ?Result {
             f.centered(.regular, 14, cx, y, f.p.muted, i18n.tr("Esperando você entrar…", "Waiting for you to sign in…"));
             y += 30;
         },
-        .sem_webview, .falhou, .cancelada, .nada => {
+        .sem_webview, .falhou, .cancelada, .nada, .nao_capturou => {
             const msg = switch (e.fase) {
                 .sem_webview => verif.faltaTexto(),
                 .falhou => i18n.tr("Não consegui abrir a página do Discord.", "Couldn't open Discord's page."),
+                .nao_capturou => i18n.tr("Não consegui pegar a entrada na página do Discord. Entre com o QR code ou cole o token.", "Couldn't capture the sign-in on Discord's page. Sign in with the QR code or paste a token."),
                 else => "",
             };
             if (msg.len > 0) y += inbox.wrapText(dl, f.font(.regular), 14, x, y, w, msg, 4, f.p.danger.alpha(f.a)) + 14;
