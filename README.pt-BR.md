@@ -83,8 +83,10 @@ O cliente oficial é um navegador inteiro disfarçado de app. No mesmo PC:
   execução, com a placa de vídeo acima de 720p quando ele oferece; só o que está na tela é decodificado, e o
   FFmpeg só carrega quando o vídeo de alguém aparece. O botão da câmera na barra da call manda **a sua
   câmera** (V4L2 no Linux, Media Foundation no Windows), codificada em H.264 pela placa de vídeo ou pelo
-  processador, ou em VP8, com o DAVE em cada quadro; o seu quadro mostra ela espelhada. Compartilhar a sua
-  tela ainda não dá.
+  processador, ou em VP8, com o DAVE em cada quadro; o seu quadro mostra ela espelhada. **Compartilhar a
+  tela** transmite uma tela ou janela (a escolha do sistema pelo portal e o PipeWire no Linux; o Windows
+  Graphics Capture, ou a duplicação do DXGI, no Windows) em 720p 30 ou, com Nitro, 1080p 30/60, com o som
+  dela se você quiser.
 - **Calls em DM e grupo**: o botão de telefone no cabeçalho liga; uma chamada chegando mostra um cartão
   com Atender e Recusar, um toque (mudo no Não perturbe ou numa conversa silenciada), a notificação do
   sistema e a barra de tarefas piscando, mesmo da bandeja. Botão direito no microfone ou no fone troca o
@@ -358,8 +360,8 @@ Remove-Item Env:LARPER_TOKEN
 A variável só vale quando o app abre: se o larperCord já estiver aberto, mesmo só na bandeja,
 encerre antes (**Sair** no menu do ícone da bandeja).
 
-`--demo` força o modo demonstração mesmo com token. Ainda não tem: compartilhar a sua tela
-(assistir às transmissões dos outros já dá). Canais
+`--demo` força o modo demonstração mesmo com token. O vídeo e o compartilhamento de tela só foram
+testados com fontes sintéticas até agora, não com o Discord de verdade. Canais
 sem acesso só mostram um aviso. As notificações passam pelo `notify-send` no Linux (do libnotify) e
 pela bandeja no Windows, e clicar numa delas ainda não abre o canal. A voz usa o backend de áudio do
 sistema via SDL3 e só sobe a thread quando você entra numa call.

@@ -82,7 +82,9 @@ The official client is a whole browser dressed up as an app. On the same PC:
   with hardware decoding above 720p when it's offered; only what's on screen is decoded, and FFmpeg only
   loads once someone's video shows up. The camera button on the call bar sends **your own camera**
   (V4L2 on Linux, Media Foundation on Windows), encoded as H.264 on the graphics card or the CPU, or as
-  VP8, with DAVE on each frame; your tile shows it mirrored. Sharing your screen isn't there yet.
+  VP8, with DAVE on each frame; your tile shows it mirrored. **Share Your Screen** goes live with a screen
+  or window (the system's picker through the portal and PipeWire on Linux; Windows Graphics Capture, or
+  DXGI duplication, on Windows) at 720p 30 or, with Nitro, 1080p 30/60, optionally with its sound.
 - **Calls in DMs and groups**: the phone button in the header calls; an incoming call shows a card with
   Accept and Decline, a ringtone (silent in Do Not Disturb or a muted conversation), a system notification
   and a taskbar flash, even from the tray. Right-click the mic or headphone button to switch devices
@@ -349,8 +351,8 @@ Remove-Item Env:LARPER_TOKEN
 The variable only counts when the app starts: if larperCord is already open, even only in the tray,
 quit it first (**Quit** in the tray icon's menu).
 
-`--demo` forces demo mode even with a token. Still missing: sharing your screen
-(watching other people's streams works). Channels
+`--demo` forces demo mode even with a token. Video and screen sharing were only tested with
+synthetic sources so far, not against the real Discord. Channels
 without access only show a notice. Notifications go through `notify-send` on Linux (from libnotify)
 and through the tray on Windows, and clicking one doesn't open the channel yet. Voice uses the
 system's audio backend through SDL3 and only starts its thread when you join a call.
