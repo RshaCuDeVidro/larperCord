@@ -44,7 +44,8 @@ var falha: ?ui.Falha = null;
 var acao_req: u32 = 0;
 var acao: Acao = .nada;
 var acao_falha: ?ui.Falha = null;
-/// O Discord pediu o código de dois fatores do dono para mudar o 2FA.
+/// O Discord pediu a autenticação em dois fatores e a conta não tem (o 60003 sem o
+/// ticket; com o ticket, a janela "Confirme que é você" abre e o pedido sai de novo).
 var mfa_pede_codigo = false;
 
 const Acao = enum {
@@ -134,8 +135,9 @@ pub fn feito(st: *State, f: sv.Feito, now_ms: i64) bool {
             st.showToast(now_ms, false, "feito", "done", .{});
         } else {
             acao_falha = ui.Falha.de(f);
-            // O Discord pede o código do autenticador do dono (60003): o app não manda.
-            mfa_pede_codigo = acao == .mfa and f.code == 60003;
+            // 60003 sem a janela: a conta não tem a autenticação em dois fatores. (A
+            // janela cancelada ou recusada mostra o motivo na linha do erro.)
+            mfa_pede_codigo = acao == .mfa and f.code == 60003 and !f.sem_autenticacao;
             const er = sv.erro(f.status, f.code);
             st.showToast(now_ms, true, "{s}", "{s}", .{i18n.tr(er.pt, er.en)});
         }
@@ -426,7 +428,7 @@ pub fn seguranca(p: *ui.Pg) void {
     }
     if (acao == .mfa) {
         if (mfa_pede_codigo) {
-            const t = i18n.tr("O Discord pede o código de dois fatores da sua conta para mudar isso, e o larperCord ainda não manda esse código. Mude pelo site ou pelo aplicativo do Discord.", "Discord asks for your account's two-factor code to change this, and larperCord can't send that code yet. Change it on the Discord website or app.");
+            const t = i18n.tr("O Discord pede a autenticação em dois fatores na sua conta para mudar isso. Ative em Configurações → Minha conta e tente de novo.", "Discord requires two-factor authentication on your account to change this. Turn it on in Settings → My Account and try again.");
             const h = inbox.wrapText(p.dl, p.font(.medium), 13.5, p.x, p.y, p.w, t, 4, ctx.col(.danger));
             qa.mark(.{ .x = p.x, .y = p.y, .w = p.w, .h = h }, "sv-mfa-codigo", .{});
             p.y += h + 10;

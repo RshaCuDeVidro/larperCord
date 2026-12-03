@@ -1107,6 +1107,16 @@ pub fn freeCmd(gpa: std.mem.Allocator, cmd: Cmd) void {
     }
 }
 
+/// O comando não leva nada alocado: a cópia é o próprio valor. Só estes esperam a
+/// autenticação que o Discord pede (net/seguranca_net.zig guarda a cópia até a janela
+/// responder); os outros ficam com o erro (60003) como antes. A lista é a de `freeCmd`.
+pub fn copiavel(cmd: Cmd) bool {
+    return switch (cmd) {
+        .criar_canal, .editar_canal, .criar_cargo, .editar_cargo, .posicoes, .criar_emoji, .renomear_emoji, .criar_figurinha, .editar_figurinha, .criar_servidor, .mover_canais, .sincronizar, .salvar_regra, .criar_webhook, .editar_webhook, .criar_modelo, .contar_poda, .podar, .salvar_tela, .salvar_triagem, .salvar_onboarding, .criar_som, .editar_som => false,
+        else => true,
+    };
+}
+
 /// O porquê que o Discord escreveu numa recusa (o `_errors` do campo, ou o `message`), em
 /// inglês como ele manda, cortado sem partir caractere.
 pub const Motivo = struct {
@@ -1128,7 +1138,9 @@ pub const Motivo = struct {
 
 /// Como um pedido de mudança terminou: `status` HTTP (0 = nem chegou), o `code` do
 /// erro do Discord, o porquê dele e o ID do que nasceu (canal, cargo, servidor).
-pub const Feito = struct { req: u32, ok: bool, status: u16 = 0, code: u32 = 0, id: Id = 0, motivo: Motivo = .{} };
+/// `sem_autenticacao`: o Discord pediu a autenticação em duas etapas e ela não foi
+/// confirmada na janela (cancelada ou recusada; net/seguranca_net.zig).
+pub const Feito = struct { req: u32, ok: bool, status: u16 = 0, code: u32 = 0, id: Id = 0, motivo: Motivo = .{}, sem_autenticacao: bool = false };
 
 /// Respostas (rede -> interface). As listas passam para quem recebe.
 pub const Event = union(enum) {
@@ -1663,4 +1675,34 @@ test "servidor: pedidos de visão geral, segurança, membros, comunidade e sons"
     try testing.expect(try pedido(a, .{ .membros = .{ .req = 1, .guild = 5, .busca = .{} } }) == null);
     try testing.expect(try pedido(a, .{ .criar_som = .{ .req = 1, .guild = 5, .nome = "x", .volume = 1, .emoji = "", .arquivo = "a.mp3" } }) == null);
     try testing.expect(std.mem.indexOf(u8, erro(400, 50074).en, "Community") != null);
+}
+
+test "servidor: só o comando sem textos alocados espera a autenticação" {
+    try testing.expect(copiavel(.{ .mfa = .{ .req = 1, .guild = 2, .nivel = 1 } }));
+    try testing.expect(copiavel(.{ .salvar_vanity = .{ .req = 1, .guild = 2, .code = InviteCode.init("x") } }));
+    try testing.expect(copiavel(.{ .apagar_canal = .{ .req = 1, .channel = 3 } }));
+    try testing.expect(copiavel(.{ .recurso = .{ .req = 1, .guild = 2, .r = std.meta.tags(geral.Recurso)[0], .on = true } }));
+    try testing.expect(!copiavel(.{ .criar_canal = .{ .req = 1, .guild = 2, .tipo = .texto, .nome = "x" } }));
+    try testing.expect(!copiavel(.{ .salvar_tela = .{ .req = 1, .guild = 2, .corpo = "{}" } }));
+    // Todo comando que `freeCmd` solta fica de fora (a cópia dividiria a memória).
+    const info = @typeInfo(Cmd).@"union";
+    inline for (info.field_names, info.field_types) |nome, T| {
+        var tem_fatia = false;
+        inline for (@typeInfo(T).@"struct".field_types) |FT| {
+            switch (@typeInfo(FT)) {
+                .pointer => |pt| if (pt.size == .slice) {
+                    tem_fatia = true;
+                },
+                .optional => |o| if (@typeInfo(o.child) == .pointer) {
+                    tem_fatia = true;
+                },
+                .@"struct" => if (@hasDecl(FT, "deinit")) {
+                    tem_fatia = true;
+                },
+                else => {},
+            }
+        }
+        // `copiavel` só olha a etiqueta: o conteúdo nem é lido.
+        if (tem_fatia) try testing.expect(!copiavel(@unionInit(Cmd, nome, undefined)));
+    }
 }
