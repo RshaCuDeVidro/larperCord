@@ -215,7 +215,8 @@ pub const Video = struct {
     guardado: ?*PwBuffer = null,
     /// Quantos chegaram (o worker sabe se há quadro novo sem travar).
     chegou: std.atomic.Value(u32) = .init(0),
-    params: [2][256]u8 align(8) = undefined,
+    // O EnumFormat do vídeo (tipo, 4 formatos, tamanho, quadros e máximo) passa de 256 bytes.
+    params: [2][1024]u8 align(8) = undefined,
 
     /// Liga no nó `node` pelo fd do portal (o fd passa a ser do PipeWire, mesmo na falha).
     pub fn abre(gpa: std.mem.Allocator, fd: c_int, node: u32, qps: u32) !*Video {
