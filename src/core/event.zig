@@ -14,6 +14,7 @@ const UrlPair = @import("media_refresh.zig").Pair;
 const moderacao = @import("moderacao.zig");
 const servidor = @import("servidor.zig");
 const voz_eventos = @import("voz_eventos.zig");
+const transmissao = @import("transmissao.zig");
 const entrada = @import("entrada.zig");
 const interaction = @import("interaction.zig");
 const member_search = @import("../net/member_search.zig");
@@ -289,12 +290,20 @@ pub const Event = union(enum) {
     /// Palcos, a mesa de sons do Discord, reações na call, status do canal de voz e
     /// eventos marcados (core/voz_eventos.zig).
     voz_eventos: voz_eventos.Event,
+    /// A transmissão que estamos vendo (core/transmissao.zig).
+    transmissao: transmissao.Event,
 };
 
 /// `rejected`: o Discord recusou o token (4004). Vem logo antes de `failed`.
 pub const Connection = enum { connecting, ready, reconnecting, rejected, failed, offline };
 
 pub const VoiceStatus = enum { disconnected, connecting, connected };
+
+pub const CameraAcao = enum { alternar, desligar, previa_abrir, previa_fechar };
+
+/// A nossa tela (ui/tela_ui.zig): transmitir (a fonte escolhida no painel), pausar, voltar
+/// e encerrar.
+pub const TelaAcao = enum { transmitir, pausar, voltar, encerrar };
 
 /// Call numa DM ou grupo. `ringing_me`: está tocando para nós; `ringing`:
 /// quantos outros ainda estão sendo chamados. `ended`: a call acabou.
@@ -313,7 +322,8 @@ pub const VoiceFlags = packed struct(u8) {
     /// Num palco, `request_to_speak_timestamp` não é null: a mão levantada na plateia ou,
     /// sem `suppress`, o convite para falar ainda sem resposta (core/palco.zig).
     hand: bool = false,
-    _pad: u1 = 0,
+    /// Câmera ligada (`self_video`): o quadro da pessoa mostra o vídeo dela.
+    self_video: bool = false,
 
     pub fn serverMuted(f: VoiceFlags) bool {
         return f.mute or f.suppress;
@@ -339,6 +349,7 @@ test "flags iniciais da call: transmitir sem estar mudo também vai" {
     try std.testing.expect((VoiceFlags{ .self_stream = true }).worthSending());
     // A mão levantada num palco também (a plateia vê quem pediu para falar).
     try std.testing.expect((VoiceFlags{ .hand = true }).worthSending());
+    try std.testing.expect((VoiceFlags{ .self_video = true }).worthSending());
     try std.testing.expect((VoiceFlags{ .self_mute = true }).worthSending());
     try std.testing.expect(!(VoiceFlags{}).worthSending());
 }
@@ -427,6 +438,8 @@ pub const Command = union(enum) {
     join_voice: struct { guild: Id, channel: ?Id, mute: bool = false, deaf: bool = false },
     /// Mudou mudo/ensurdecer com a call já conectada.
     voice_flags: struct { mute: bool, deaf: bool },
+    /// A nossa câmera ligou ou desligou na call (`self_video` no op 4; a conexão de voz manda).
+    camera: bool,
     /// Volume individual de quem está falando (0..2).
     voice_volume: struct { user: Id, volume: f32 },
     /// "Tirar ruído" e "Igualar volume" de uma pessoa (mixer da call).
@@ -587,6 +600,8 @@ pub const Command = union(enum) {
     servidor: servidor.Cmd,
     /// Palcos, sons, reações, status do canal de voz e eventos (core/voz_eventos.zig).
     voz_eventos: voz_eventos.Cmd,
+    /// Assistir ou parar de assistir a transmissão de alguém da call (core/transmissao.zig).
+    transmissao: transmissao.Cmd,
     shutdown,
 };
 
@@ -637,6 +652,14 @@ pub const Action = union(enum) {
     /// A janela entra (ou sai) da tela cheia do sistema pelo vídeo em tela cheia, e
     /// volta como estava (ui/video.zig, `janela`).
     video_tela_cheia: bool,
+    /// A câmera de alguém ou a transmissão em tela cheia (ui/video_chamada.zig): a janela
+    /// do sistema vai para a tela cheia junto, e volta como estava.
+    video_call_tela_cheia: bool,
+    /// A nossa câmera (ui/camera_ui.zig): ligar ou desligar na call, e a prévia das
+    /// Configurações (só quando a pessoa clica).
+    camera: CameraAcao,
+    /// A nossa tela (app_tela.zig).
+    tela: TelaAcao,
     /// Grava as configurações (uma mudança que não passa pela tela delas).
     save_settings,
     reply: Id,
@@ -856,4 +879,6 @@ pub const Action = union(enum) {
     servidor: servidor.Cmd,
     /// Voz e eventos (app_voz_eventos.zig). Textos no c_allocator.
     voz_eventos: voz_eventos.Cmd,
+    /// Assistir à transmissão de alguém da call, ou parar (core/transmissao.zig).
+    transmissao: transmissao.Cmd,
 };

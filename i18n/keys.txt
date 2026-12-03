@@ -1,11 +1,13 @@
 \nPush to talk from a system shortcut: ptt-down on key press and ptt-up on release\n(Settings → Voice → Push to talk). Needs Settings → Advanced → External control on.\nExits with 0 when it worked, 1 when it didn't.\nLARPER_CTL=1 on both sides talks to a demo (--demo) started with it.\nExamples (Hyprland, Sway, KDE, GNOME, waybar, polybar, Windows): docs/ctl.md\n
   (same, not drawn)
+  [camera]
   [LIVE]
   ·  partly clipped
   ·  temporary
  (muted)
  [deaf:srv]
  [deaf]
+ [LIVE]
  [mute:srv]
  [mute]
  and {d} more
@@ -100,6 +102,8 @@
 [attachments]
 [audio]
 [call]
+[camera ●]
+[camera]
 [chat]
 [file] {s}
 [hand raised]
@@ -117,6 +121,8 @@
 [poll] {s}
 [pop out]
 [react]
+[screen ●]
+[screen]
 [sounds]
 [sticker: {s}]
 [sticker] {s}
@@ -186,6 +192,7 @@ A webhook lets a service (a CI bot, a feed, a form) post in a channel without be
 About
 ABOUT ME
 About me
+Above 720p at 30 fps, Discord requires Nitro.
 Above 96 kbps needs server boosts (level 1: 128, level 2: 256, level 3: 384).
 Accent
 Accent color
@@ -333,6 +340,7 @@ Archived private threads
 Archived Threads
 Armenian
 ASCII logo
+Ask again next time
 Ask before deleting again
 Ask during onboarding
 Asks GitHub for a new version when the app opens.
@@ -381,6 +389,7 @@ Average / p95
 Back
 Back to chat
 Back to chat (Esc)
+Back to grid
 Back to the main window
 Back to the text box
 Back to voting
@@ -469,6 +478,8 @@ Call {s}
 Call {s} so far
 Calm
 Came from cache
+CAMERA
+Camera isn't supported on this system.
 Can't reach Discord — try a proxy?
 Can: {s}
 Cancel
@@ -586,6 +597,7 @@ Click to change
 click to change
 Click to change or turn off
 Click to choose; right-click removes it
+Click to focus
 click to load
 click to load · {s}
 Click to open
@@ -655,6 +667,7 @@ Connect through a proxy
 Connecting to Discord...
 Connecting to Discord{s}
 Connecting to the call…
+Connecting to the stream…
 Connecting… you can send once connected
 Connection
 connection removed
@@ -712,6 +725,7 @@ couldn't accept the request
 couldn't add the super reaction
 couldn't add to the group
 couldn't block
+couldn't capture the screen
 Couldn't capture the sign-in on Discord's page. Sign in with the QR code or paste a token.
 couldn't change notifications
 couldn't change the avatar
@@ -754,9 +768,11 @@ Couldn't find channel "{s}" in this server.
 couldn't find that account's token in the keyring
 Couldn't find that account's token in the keyring.
 couldn't find the Downloads folder
+couldn't find the screen sharing portal (xdg-desktop-portal)
 couldn't follow the channel
 couldn't forward the message
 Couldn't generate the key here.
+Couldn't go live.
 couldn't ignore
 couldn't join the thread
 Couldn't join. Try again in a moment.
@@ -820,6 +836,7 @@ couldn't open the zip
 couldn't paste the image
 couldn't pin
 couldn't play the audio
+Couldn't play the video
 couldn't play the voice message
 couldn't play this video
 couldn't prepare the export
@@ -878,6 +895,7 @@ couldn't unignore
 couldn't unpin
 couldn't update the friendship
 couldn't vote
+Couldn't watch the stream.
 Couldn't write FFmpeg to disk.
 Couldn't write the update files.
 Couldn't write to ~/.config/autostart.
@@ -1096,6 +1114,7 @@ Discord doesn't accept that repetition.
 Discord filtered these conversations as spam.
 Discord gathers your messages, servers, purchases and the rest of the account into a file and emails you the link. It can take up to 30 days, and you can ask again after 30 days.
 Discord is preparing search here
+Discord is rate limiting streams in this server right now.
 Discord is still indexing this server's members. Try again in a few seconds.
 Discord may ask for a captcha. If it does, it opens in a small window (or in your browser).
 Discord may ask for more default channels when enabling; if it does, the reason shows up here.
@@ -1282,6 +1301,7 @@ Enable Welcome Screen
 Enabled: codes can also arrive by SMS at {s}.
 Enabled: signing in and sensitive actions ask for your authenticator app's code.
 Enabling…
+Encoding with {s}.
 encrypted
 Encryption (OpenSSL)
 End Event
@@ -1433,8 +1453,10 @@ For a while, only direct messages and mentions notify and mark unread.
 For direct messages and mentions, when you're not looking at the conversation.
 For other members the app keeps only their first 6 roles: if this person has more, some may be missing.
 For this, Discord only accepts a security key (WebAuthn), which this app doesn't use. Do it in the official app or website, or turn on another way to confirm on the account.
+For videos above 720p, uses the graphics card (VA-API on Linux, D3D11VA on Windows) when FFmpeg offers it. Opening the card costs memory, so smaller ones stay on the CPU, which handles them cheaply.
 Forest
 Forget the folder
+Forgets the screen the system remembered.
 FORMAT
 Formatting bar
 Forum
@@ -1444,6 +1466,7 @@ Forwarded
 Found on PATH (not run): {s}
 Found {s}, but it didn't load (another architecture or a version that's too old).
 Frame (last)
+FRAME RATE
 frame {d} · {d} elements · {d} layout pieces · built in {d} µs
 Frames by type
 Frames in the last second
@@ -1497,10 +1520,12 @@ Glasses
 Glow
 Glyphs (FreeType)
 Go idle automatically
+Go Live
 Go to a channel, server, DM, theme, action or option…
 Go to server
 Go to tab N
 goes as an image
+Going live…
 Good connection to the voice server
 GPU and memory
 Gradient
@@ -1524,6 +1549,8 @@ hand raised: the moderators see your request
 Hang out together with voice and video
 Happening now
 Happy
+Hardware decoding
+Hardware encoding
 HAS
 has
 has a link, image, file…
@@ -1606,6 +1633,7 @@ In a call
 In a call the microphone is in use: leave the call to record audio.
 In a call, the sound also plays in your headphones.
 In a call, the sound also plays in your headphones. Outside a call it always plays only for you.
+In a call, whoever turns on their camera shows up on video in their tile instead of the picture. Off, the video doesn't even arrive: Discord stops sending it.
 in a channel
 In a Community server the filter covers everyone and verification is at least "Low".
 In a folder next to it: profile pictures and images the app already downloaded. Nothing is downloaded now; the rest stays as links.
@@ -1728,6 +1756,8 @@ Its own side panel
 Javanese
 Join
 join a call to play sounds
+Join a call to share your screen.
+Join a call to turn on your camera.
 Join a Server
 Join a server
 Join a server with an invite
@@ -1904,6 +1934,7 @@ Login (optional)
 Look
 Look inside .zip files
 Looked for {s}.
+Looking for cameras…
 Looking for Tesseract…
 Looking for the dictionary…
 Looking for the system voice…
@@ -2148,6 +2179,7 @@ No archived threads.
 No authorized apps.
 No avatar
 No body (the request is just the URL).
+No camera found.
 no captured frame to answer with
 No category
 no channel from “{s}” is available
@@ -2224,6 +2256,7 @@ no role grants it, no overwrite allows it
 No rules yet.
 No running process matches that.
 No saved messages yet.
+No screen or window found.
 No Send Messages: no attachments, links, @everyone or text-to-speech either
 No server where you can manage webhooks.
 no shortcut
@@ -2512,6 +2545,7 @@ Pick the category. The channel goes to the end of it.
 Pick the channel for every row.
 Pick the channel.
 Pick the default channels to turn onboarding on.
+Pick the screen in the system dialog…
 Pick up to 2 colors
 Pick what shows in your channel list in {s}.
 Piece
@@ -2616,6 +2650,7 @@ Push to talk
 Push to talk: choose a shortcut
 Puts text in the message box when you ask; never sends it
 QA mark
+QUALITY
 quarantines
 QUESTION
 Question {d}
@@ -2777,6 +2812,7 @@ Reset
 Reset panel sizes
 Reset theme
 Reset to default
+RESOLUTION
 Response
 Response headers
 Restart
@@ -2786,6 +2822,7 @@ restarting
 Result: {d} × {d}
 RESULTS
 Results so far
+Resume
 Resume DMs
 Resume Invites
 Retro
@@ -2882,6 +2919,12 @@ Scanlines and vignette, like a CRT.
 Scans media from everyone.
 Scans media from members without a role.
 Scarf
+Screen
+Screen sharing isn't available in the browser.
+Screen sharing isn't supported on this system.
+screen sharing needs FFmpeg (Settings → Chat → Videos)
+Screen sharing needs FFmpeg (Settings → Chat → Videos).
+screen sharing needs PipeWire
 Scripts and system shortcuts control the app with larpercord ctl.
 Scripts and system shortcuts control the running app with larpercord ctl: mute, push to talk, show the window, open a channel, count unread messages. Only your user on this computer can use it.
 Scroll down / up
@@ -2960,7 +3003,10 @@ Sending in parts: {d} of {d}
 Sending too fast: Discord asks for {s} before the next one.
 Sending…
 Sends credentials (Authorization, X-API-Key) to {s}. Only approve if you trust it with that account.
+Sends what plays on your default sound output along with the screen, including the call: leave it off if the call would echo back to viewers.
 Sends when you ask
+Sends your camera as H.264 through the graphics card when FFmpeg offers it (VA-API, NVENC or Quick Sync on Linux; Media Foundation, NVENC, Quick Sync or AMF on Windows); otherwise on the CPU (libopenh264, libx264 or, as VP8, libvpx).
+Sends your computer's sound with the screen, without larperCord's own sound (on Windows older than build 20348, everything goes, including the call).
 Sensitive content
 Sensitive Media
 SENSITIVITY
@@ -3024,6 +3070,8 @@ Settings: {s}
 Sexual Content
 Share my activity
 Share my activity (Rich Presence)
+Share sound
+Share Your Screen
 she/her, he/him…
 Ship console: graphite, mint, system numbering and servers in the bottom strip.
 Short cues when you join, leave, mute, deafen and when someone joins or leaves. The ringtone follows its own choice below.
@@ -3038,6 +3086,7 @@ Show Boost Progress Bar
 Show images from links
 Show Member List
 Show more
+Show other people's cameras
 Show results
 Show the codes
 Show the game you're running
@@ -3155,6 +3204,7 @@ Start Stage
 Start Stage…
 Start the check
 Started
+Starting the capture…
 Starting {s}…
 Startled
 Starts (local date and time)
@@ -3175,9 +3225,12 @@ Still connecting: your message stays in the box and you can send it once connect
 Still phosphor contour lines behind the panels.
 Still stars behind the panels (generated once, costs nothing).
 Stop all
+Stop Preview
 Stop Reading
+Stop Streaming
 Stop test
 Stop using the file
+Stop Watching
 stopped by an error
 stopped reading its input
 Stopped: {s}
@@ -3185,6 +3238,9 @@ Stopping {s}…
 stops the soundboard's sounds
 Stores data
 Strawberry
+Stream paused
+Stream volume
+Stream volume: {d}%
 Streamer Mode
 Streaming
 Streaming 
@@ -3244,6 +3300,7 @@ Tesseract isn't installed (Settings → Privacy shows how)
 Tesseract isn't ready
 Tesseract {s} found, but no language (.traineddata). Install at least one:
 Tesseract {s} · installed languages: {s} · reading with: {s}
+Test
 Test microphone
 Text
 Text box
@@ -3315,6 +3372,9 @@ the call didn't answer on UDP (firewall/NAT?)
 the call dropped
 the call dropped (code {d}).
 the call dropped and didn't come back
+The call is still connecting.
+The camera didn't open (another app is using it, or no permission).
+The camera needs FFmpeg (Settings → Chat → Videos).
 the captcha answer can't go in the request
 The channel filter only works inside a server.
 The channel keeps the permissions it has.
@@ -3332,6 +3392,7 @@ the connection keeps dropping right after connecting; retrying more slowly
 The connection to Discord dropped.
 The connection to Discord took too long and didn't complete.
 The connection to Discord was refused.
+The connection to the stream dropped.
 The conversation in bubbles, like a messaging app.
 The current one
 The custom look is for the Terminal mascot. Pick the Terminal above to see and use it.
@@ -3366,6 +3427,7 @@ The file is over 512 KB.
 the file is over {d} KB
 The file is too large.
 The fine oscilloscope grid behind the text.
+The first one found
 the floating window isn't available in the browser
 The folder change applies the next time the app starts: the FFmpeg already loaded stays until then.
 the folder has FFmpeg, but it didn't load: the reason is under Videos
@@ -3458,6 +3520,12 @@ the soundboard's sounds, as JSON
 the stage didn't change: {s}
 The start is in the past.
 the sticker wasn't sent
+The stream connection dropped.
+The stream ended.
+The stream is full.
+The stream was stopped.
+The system asks which screen or window to share.
+the system stopped sharing the screen
 the text changed: right-click the word again
 The three dots show up as a bubble in the chat.
 The three holes at the edge of the page.
@@ -3465,7 +3533,10 @@ The timeout is 1 second to 4 weeks.
 the token changed: replace LARPER_TOKEN, the old one no longer works
 The update didn't work.
 The update's signature doesn't match: nothing was installed.
+the video encoder didn't open
+The video encoder didn't open.
 the voice mode isn't push to talk (Settings → Voice)
+The voice server didn't accept video in this call.
 the voice session is no longer valid; join the call again.
 The window asks for attention until you come back.
 the zig folks too: https://discord.gg/zigbr
@@ -3484,6 +3555,7 @@ There are at most 15 questions.
 There are at most 16 rules.
 There are no pending friend requests.
 There's already a set with that name.
+There's no camera in the browser.
 There's still a link: discord.gg/{s}
 These live in your Discord account and apply on every device. The app's own ones are on the Privacy page.
 They can talk in {s} again right away.
@@ -3503,6 +3575,8 @@ This downloads {d} MB from {s}, a third-party project unrelated to larperCord. T
 this emoji is unavailable in its server
 this emoji requires Nitro: it's animated or from another server
 this emoji's server only lets some roles use it
+this FFmpeg has no H.264 or VP8 encoder
+This FFmpeg has no H.264 or VP8 encoder (install libx264 or libvpx).
 this image has no web address
 This interaction failed
 This invite no longer exists or has expired.
@@ -3641,10 +3715,12 @@ Tuesday
 Tufts
 Tunnel map
 Turn off
+Turn Off Camera
 Turn Off Data Saver
 Turn off: {s}
 Turn on
 Turn on at least one list.
+Turn On Camera
 Turn On Data Saver
 Turn on previews
 Turn on: {s}
@@ -3810,6 +3886,7 @@ Video
 video
 Video driver
 Video in fullscreen (the one under the mouse or playing)
+Video needs FFmpeg (Settings → Chat → Videos)
 video too large to play here
 Videos
 View Audit Log
@@ -3826,6 +3903,7 @@ View Profile
 View Reactions
 View Server Insights
 View Threads
+View Your Stream
 Viking
 Vim navigation
 Vim-style navigation
@@ -3862,6 +3940,7 @@ wait: another image is still being sent
 wait: another profile change is still being sent
 Wait: {s}
 Waited on the rate limit
+Waiting for the picture…
 Waiting for the response
 Waiting for the response…
 Waiting for you to sign in…
@@ -3872,6 +3951,8 @@ Wants to message you
 Warn before joining a server
 warning
 Warnings
+Watch
+Watch Stream
 watch takes --waybar or --format json|waybar|text
 Watching
 Watching 
@@ -3901,6 +3982,7 @@ What people call you
 What the app asked the network
 What the interface asked the app
 What the server is about
+WHAT TO SHARE
 What you pick changes the channels and roles you get here.
 What's going on here?
 What's it about?
@@ -3962,6 +4044,8 @@ With the window unfocused, it waits; if you're gone a long time, it sets up camp
 With {s} from the translations folder on top
 Without a notification server on D-Bus, they go out through notify-send, without buttons.
 Without any field, the text never changes.
+Without FFmpeg, other people's cameras and streams don't show (Settings → Chat → Videos).
+Without FFmpeg, the camera can't send video (Settings → Chat → Videos).
 Without it, anyone who learns your password can get in. Discord asks for the code one last time to confirm.
 Without Nitro, animated emoji and emoji from another server, and stickers from another server (or from a server that lost its boosts), go as images: the emoji as a link Discord shows as the image, the sticker as an attached image (an APNG becomes an animated WebP). What the channel or server blocks stays locked: outside emoji and stickers, emoji only for some roles, and channels without embedded links or attachments. Reactions don't change.
 Without Nitro, outside or animated emoji go as a link and stickers as an attached image. What the channel blocks stays locked.
@@ -3986,6 +4070,8 @@ yesterday
 Yesterday at {s}
 yesterday {s}
 you
+You aren't allowed to stream in this channel.
+You aren't allowed to watch this stream.
 You called?
 You can add friends with their Discord username.
 You can change this channel's permissions, but not the rest.
@@ -4025,6 +4111,7 @@ you're alone in the call
 You're already friends with that user!
 You're in demo mode. Logging out takes you to the sign-in screen.
 you're in the audience
+You're live
 you're muted: nothing goes out
 you're muted: the sound wouldn't go out
 you're not in that server
@@ -4039,6 +4126,8 @@ Your account doesn't own any of these.
 your account is quarantined: Discord won't let it start new conversations
 Your account's limit: {d} characters
 Your account, DMs and profile go away. Discord keeps the account for a few days before deleting it for good: signing in again within that time cancels it. Server owners must transfer or delete their servers first.
+Your camera
+Your camera is on in the call. Changes here apply right away.
 Your current email isn't verified yet: Discord changes it without the code.
 Your Data
 Your Discord password
@@ -4054,6 +4143,9 @@ Your own colors
 Your own sounds played into your microphone in a call, from the button on the voice bar, shortcuts or larpercord ctl. Playing a sound transmits, even with voice activity idle or the push-to-talk key up; muted, nothing goes out.
 Your own sounds played into your microphone in a call, from the voice bar, shortcuts or larpercord ctl.
 Your status, mic and headphones, connection, theme, RAM and clock, tucked away at the bottom.
+Your Stream
+Your stream ended
+Your stream · {d} watching
 Your token never goes in the file. It has channel and server IDs, media file names and call data, so take a look before you send it.
 your token stays on this computer and is only ever sent to Discord
 your-server
@@ -4118,6 +4210,7 @@ Zoom
 {d} threads
 {d} unread
 {d} votes
+{d} watching
 {d} week
 {d} words in your dictionary ({s}).
 {d} years ago
@@ -4235,6 +4328,9 @@ Zoom
 {s} · unavailable (the server lost its boost)
 {s} · unavailable on its server · sent as an attached image
 {s} · {d} messages from this computer, {s} to {s}
+{s} · {d} watching
+{s} · {s}
+{s} · {s} · with sound
 {s} ✓
 {s}'s server
 {s}'s timeout was removed

@@ -32,7 +32,8 @@ larperCord is a young project: version 0.6.5, with its first commit on November 
 | First run | partial | Sign-in screen and demo mode, no introduction to the app |
 | Platforms | partial | Linux and Windows. The Linux build needs glibc 2.34 or newer. It's used daily on Arch with Hyprland, and opened in Ubuntu, Debian, Fedora, openSUSE and Arch containers, in demo mode, before each release. The Windows build has only been run in CI and in a sandbox, in demo mode |
 | Joining a server by invite | **works** | From an invite card, a link or a code, with a warning first. Servers with rules or onboarding open them in the app |
-| Screen sharing and camera | missing | |
+| Camera | partial | Watching other people's cameras and Go Live streams, and sending your own camera. Tested with synthetic video (test patterns and the demo's loopback), not yet against the real Discord or a real camera |
+| Screen sharing | partial | Go Live with a screen or window and its sound (portal and PipeWire on Linux, Windows Graphics Capture or DXGI on Windows). Tested with a synthetic screen looped back in the demo and with mock portal replies and PipeWire buffers, not yet against the real Discord, a real portal or a real Windows capture |
 
 ## Roadmap
 

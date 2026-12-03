@@ -77,6 +77,16 @@ O cliente oficial é um navegador inteiro disfarçado de app. No mesmo PC:
 - **Chamadas de voz** de verdade: gateway de voz v8, UDP/RTP, Opus 48 kHz estéreo, **DAVE (E2EE)** via
   libdave/MLS, mic e saída pelo SDL3, mudo/ensurdecer, anel de "falando" e **mixer com volume
   individual** de cada pessoa. A thread de voz só nasce quando você entra numa call.
+- **Câmeras e transmissões**: quem liga a câmera aparece em vídeo no quadro dele na call
+  (clique para foco ou tela cheia), e **Assistir transmissão** abre o Go Live de alguém por uma segunda
+  conexão de voz, com a sessão DAVE dela. H.264, VP8 e AV1 pelo FFmpeg do sistema, carregado em tempo de
+  execução, com a placa de vídeo acima de 720p quando ele oferece; só o que está na tela é decodificado, e o
+  FFmpeg só carrega quando o vídeo de alguém aparece. O botão da câmera na barra da call manda **a sua
+  câmera** (V4L2 no Linux, Media Foundation no Windows), codificada em H.264 pela placa de vídeo ou pelo
+  processador, ou em VP8, com o DAVE em cada quadro; o seu quadro mostra ela espelhada. **Compartilhar a
+  tela** transmite uma tela ou janela (a escolha do sistema pelo portal e o PipeWire no Linux; o Windows
+  Graphics Capture, ou a duplicação do DXGI, no Windows) em 720p 30 ou, com Nitro, 1080p 30/60, com o som
+  dela se você quiser.
 - **Calls em DM e grupo**: o botão de telefone no cabeçalho liga; uma chamada chegando mostra um cartão
   com Atender e Recusar, um toque (mudo no Não perturbe ou numa conversa silenciada), a notificação do
   sistema e a barra de tarefas piscando, mesmo da bandeja. Botão direito no microfone ou no fone troca o
@@ -350,7 +360,8 @@ Remove-Item Env:LARPER_TOKEN
 A variável só vale quando o app abre: se o larperCord já estiver aberto, mesmo só na bandeja,
 encerre antes (**Sair** no menu do ícone da bandeja).
 
-`--demo` força o modo demonstração mesmo com token. Ainda não tem: compartilhar tela e câmera. Canais
+`--demo` força o modo demonstração mesmo com token. O vídeo e o compartilhamento de tela só foram
+testados com fontes sintéticas até agora, não com o Discord de verdade. Canais
 sem acesso só mostram um aviso. As notificações passam pelo `notify-send` no Linux (do libnotify) e
 pela bandeja no Windows, e clicar numa delas ainda não abre o canal. A voz usa o backend de áudio do
 sistema via SDL3 e só sobe a thread quando você entra numa call.

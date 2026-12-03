@@ -10,7 +10,9 @@
 //! voltar para a conversa (Esc também volta), e os botões da faixa de voz, numa barra
 //! com o tempo da call, ficam no lugar da caixa de mensagem. Numa call de DM ou grupo,
 //! a mesma grade fica numa faixa em cima da conversa. Nos temas de terminal, uma
-//! lista em texto. Sem câmera nem transmissão: só quem está e como está. Nada aqui
+//! lista em texto. Quem liga a câmera aparece em vídeo no quadro dele (clicar põe em
+//! foco, com tela cheia), e quem está AO VIVO ganha o "Assistir transmissão": a
+//! transmissão toma o lugar da grade (ui/video_chamada.zig). Fora o vídeo, nada aqui
 //! anima sozinho: a tela muda quando alguém fala, entra ou sai, como a lista de canais.
 const std = @import("std");
 const c = @import("c");
@@ -39,6 +41,9 @@ const palco_ui = @import("palco.zig");
 const sons_ui = @import("sons_discord.zig");
 const efeitos_ui = @import("efeitos_voz.zig");
 const status_ui = @import("status_voz.zig");
+const video_chamada = @import("video_chamada.zig");
+const camera_ui = @import("camera_ui.zig");
+const tela_ui = @import("tela_ui.zig");
 const ChannelState = @import("../core/store.zig").ChannelState;
 const Id = types.Id;
 
@@ -139,6 +144,8 @@ fn tile(ctx: *d.Ctx, dl: *c.ImDrawList, look: Look, guild: Id, uid: Id, r: d.Rec
     const radius = if (look.style) |st| st.radius else @max(ctx.th.radius + 2, 8);
     const av = std.math.clamp(@min(r.h * 0.42, r.w * 0.34), 28, 120);
     const scale = ctx.io.*.DisplayFramebufferScale.x;
+    // A câmera ligada: o vídeo no lugar da foto (ui/video_chamada.zig).
+    const cam = video_chamada.cameraDe(ctx, uid);
     var ub: [192]u8 = undefined;
     const url = w.avatarUrl(ctx, &ub, guild, uid);
     // O fundo é o do tema (o estilo `call-style` ou o `elevated`), com um toque da
@@ -147,31 +154,52 @@ fn tile(ctx: *d.Ctx, dl: *c.ImDrawList, look: Look, guild: Id, uid: Id, r: d.Rec
     const tint = photo orelse ctx.th.role(if (u) |x| x.role else 0);
     const base = if (look.style) |st| st.bg orelse ctx.col(.surface) else ctx.col(.elevated);
     const fill = base.mix(tint, look.tint);
-    if (look.style) |st| {
+    if (cam) {
+        video_chamada.camera(ctx, dl, uid, r, radius);
+    } else if (look.style) |st| {
         d.drawStyle(ctx, dl, st, r, 8900 + idx);
         d.rect(dl, r, tint.alpha(look.tint), radius);
     } else {
         d.rect(dl, r, fill, radius);
         d.border(dl, r, ctx.col(.border).alpha(0.6), radius, 1);
     }
-    const ink = inkOn(ctx, fill);
+    const ink = if (cam) d.Rgba.white else inkOn(ctx, fill);
     if (qa.compiled and mine) qa_tile = .{ .set = true, .fill = fill, .base = base, .tint = look.tint };
+    // O "Assistir transmissão" antes do clique do quadro, para ganhar dele.
+    const assistir = if (vf.self_stream) video_chamada.botaoQuadro(ctx, uid, r, idx, cam) else null;
     const hb = d.hit(ctx, 8900 + idx, r);
     if (hb.hovered) d.rect(dl, r, ink.alpha(0.06), radius);
     qa.mark(r, "grid-tile:{d}", .{uid});
-    if (hb.clicked or hb.right) openMenu(ctx, uid);
+    // Com a câmera, o clique põe o vídeo em foco; o botão direito abre o menu.
+    if (cam) {
+        if (hb.clicked) video_chamada.focar(uid);
+        if (hb.right) openMenu(ctx, uid);
+        d.tip(ctx, r, i18n.tr("Clique para pôr em foco", "Click to focus"), hb.hovered);
+    } else if (hb.clicked or hb.right) openMenu(ctx, uid);
 
     const cx = r.x + r.w / 2;
     const cy = r.y + r.h * 0.42;
     if (speaking) {
         d.border(dl, r.inset(1, 1), ctx.col(.online), radius, 3);
-        ring(dl, look.shape, cx, cy, av, ctx.col(.online), movimento.speakingPulse(ctx, uid));
+        if (!cam) ring(dl, look.shape, cx, cy, av, ctx.col(.online), movimento.speakingPulse(ctx, uid));
         qa.mark(r, "grid-speaking:{d}", .{uid});
     }
-    w.avatarAt(ctx, dl, guild, cx, cy, av, uid, look.shape, null, 1, .{ .animate = false, .request = photo_px });
-
-    // O nome e, embaixo, a atividade, centrados (no seu quadro, acima do medidor).
     const name = ctx.store.nameIn(guild, uid) orelse "?";
+    if (cam) {
+        // Com a câmera: o nome numa pílula embaixo, por cima do vídeo.
+        video_chamada.nome(ctx, dl, r, name);
+        w.markName(.{ .x = r.x + 8, .y = r.bottom() - 30, .w = r.w - 16, .h = 22 }, "tile", uid, name);
+    } else tileNome(ctx, dl, u, guild, uid, r, cx, cy, av, ink, mine, look, name, assistir == null);
+    tileCantos(ctx, dl, uid, vf, r, assistir);
+    if (mine) meter(ctx, dl, r, ink, hb.hovered);
+    // As reações com emoji que a pessoa mandou na call sobem em cima do quadro.
+    efeitos_ui.sobreQuadro(ctx, dl, uid, r);
+}
+
+/// A foto, o nome e, embaixo, a atividade, centrados (no seu quadro, acima do medidor).
+/// `atividade`: sem o botão de assistir no lugar dela.
+fn tileNome(ctx: *d.Ctx, dl: *c.ImDrawList, u: anytype, guild: Id, uid: Id, r: d.Rect, cx: f32, cy: f32, av: f32, ink: d.Rgba, mine: bool, look: Look, name: []const u8, atividade: bool) void {
+    w.avatarAt(ctx, dl, guild, cx, cy, av, uid, look.shape, null, 1, .{ .animate = false, .request = photo_px });
     const fs = std.math.clamp(r.h * 0.13, 13, 18);
     const nf = ctx.ui.get(.semibold);
     const room = r.w - 24;
@@ -179,7 +207,7 @@ fn tile(ctx: *d.Ctx, dl: *c.ImDrawList, look: Look, guild: Id, uid: Id, r: d.Rec
     const ny = cy + av / 2 + @max(6, r.h * 0.05);
     _ = d.textClipped(dl, nf, fs, cx - nw / 2, ny, ink.alpha(0.95), name, room);
     w.markName(.{ .x = cx - nw / 2, .y = ny, .w = nw, .h = fs + 4 }, "tile", uid, name);
-    if (u) |x| if (x.activity) |act| if (act.len > 0) {
+    if (atividade) if (u) |x| if (x.activity) |act| if (act.len > 0) {
         const afs = fs - 2.5;
         const ay = ny + fs + 4;
         if (ay + afs + (if (mine) @as(f32, 14) else 4) <= r.bottom()) {
@@ -189,7 +217,10 @@ fn tile(ctx: *d.Ctx, dl: *c.ImDrawList, look: Look, guild: Id, uid: Id, r: d.Rec
             qa.mark(.{ .x = cx - aw / 2, .y = ay, .w = aw, .h = afs + 4 }, "grid-activity:{d}", .{uid});
         }
     };
+}
 
+/// Os cantos do quadro: microfone e fone desligados, o selo AO VIVO e o botão de assistir.
+fn tileCantos(ctx: *d.Ctx, dl: *c.ImDrawList, uid: Id, vf: @import("../core/event.zig").VoiceFlags, r: d.Rect, assistir: ?video_chamada.Botao) void {
     // Microfone e fone desligados, no canto de cima (longe do nome e da atividade;
     // vermelho: foi o servidor), numa pílula com o fundo do tema.
     const mic_off = vf.self_mute or vf.serverMuted();
@@ -214,7 +245,7 @@ fn tile(ctx: *d.Ctx, dl: *c.ImDrawList, look: Look, guild: Id, uid: Id, r: d.Rec
         }
     }
 
-    // Transmitindo: só o selo (assistir fica de fora).
+    // Transmitindo: o selo e, se dá para assistir (ou já assistindo), o botão embaixo.
     if (vf.self_stream) {
         const lt = i18n.tr("AO VIVO", "LIVE");
         const lf = ctx.ui.get(.bold);
@@ -223,10 +254,7 @@ fn tile(ctx: *d.Ctx, dl: *c.ImDrawList, look: Look, guild: Id, uid: Id, r: d.Rec
         d.text(dl, lf, 11, lr.x + 6, d.centerY(lr, 11), d.Rgba.white, lt);
         qa.mark(lr, "grid-live:{d}", .{uid});
     }
-
-    if (mine) meter(ctx, dl, r, ink, hb.hovered);
-    // As reações com emoji que a pessoa mandou na call sobem em cima do quadro.
-    efeitos_ui.sobreQuadro(ctx, dl, uid, r);
+    if (assistir) |b| video_chamada.desenhaBotao(ctx, dl, b);
 }
 
 /// O fundo do seu quadro no último quadro desenhado (o QA confere que é o do tema).
@@ -309,7 +337,7 @@ fn line(ctx: *d.Ctx, dl: *c.ImDrawList, font: *c.ImFont, fs: f32, guild: Id, uid
         channels.voiceFlagsTty(vf),
         if (act.len > 0) "  · " else "",
         act,
-        if (vf.self_stream) i18n.tr("  [AO VIVO]", "  [LIVE]") else "",
+        if (vf.self_stream) i18n.tr("  [AO VIVO]", "  [LIVE]") else if (video_chamada.cameraDe(ctx, uid)) i18n.tr("  [câmera]", "  [camera]") else "",
     }) catch name;
     const hb = d.hit(ctx, 8900 + idx, r);
     if (hb.hovered) d.rect(dl, r, ctx.col(.hover), 0);
@@ -329,6 +357,13 @@ fn line(ctx: *d.Ctx, dl: *c.ImDrawList, font: *c.ImFont, fs: f32, guild: Id, uid
 fn people(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect, cs: *ChannelState, tty: bool, region: [*:0]const u8) void {
     // Num palco: quem fala em cima, a plateia embaixo.
     if (cs.info.stage and cs.voice_members.items.len > 0) return peoplePalco(ctx, n, r, cs, tty, region);
+    // A transmissão que estamos vendo, ou uma câmera em foco, no lugar da grade (não na
+    // janela flutuante: lá a grade continua).
+    if (!ctx.pip) {
+        if (tela_ui.telaNossa(ctx, ctx.dl, r)) return;
+        if (video_chamada.telaTransmissao(ctx, ctx.dl, r)) return;
+        if (!tty and video_chamada.emFoco(ctx, ctx.dl, r)) return;
+    }
     const list = cs.voice_members.items;
     const guild = cs.info.guild;
     const dl = d.beginRegion(ctx, region, r, 0);
@@ -524,7 +559,8 @@ fn aloneLine(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, fs: f32, cs: *Chann
 pub fn page(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect, cs: *ChannelState) void {
     // Esc volta para a conversa, se não for para fechar outra coisa (menu, paleta,
     // Configurações, a imagem aberta, a busca) nem estiver digitando.
-    if (c.ImGui_IsKeyPressed(c.ImGuiKey_Escape) and escFree(ctx)) ctx.act(.{ .show_call = 0 });
+    // (Com uma câmera em foco ou em tela cheia, o Esc sai dela primeiro.)
+    if (c.ImGui_IsKeyPressed(c.ImGuiKey_Escape) and escFree(ctx) and !video_chamada.esc()) ctx.act(.{ .show_call = 0 });
     qa.mark(r, "grid-view", .{});
     people(ctx, n, r, cs, d.is(n, "variant", "irc", ""), "##call-grid");
 }
@@ -608,6 +644,12 @@ fn textButton(ctx: *d.Ctx, dl: *c.ImDrawList, font: *c.ImFont, fs: f32, x: f32, 
     return .{ .w = bw, .clicked = hb.clicked };
 }
 
+/// O botão da câmera aparece na barra: numa call, fora do navegador e fora da janela
+/// flutuante (lá não há espaço; a câmera continua como estava).
+fn camera_ui_on(ctx: *const d.Ctx) bool {
+    return ctx.st.voice != null and !@import("../platform/sys.zig").web and !ctx.pip;
+}
+
 fn buttons(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, r: d.Rect, tty: bool, cs: ?*ChannelState) void {
     var tb: [48]u8 = undefined;
     if (tty) {
@@ -625,6 +667,18 @@ fn buttons(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, r: d.Rect, tty: bool,
             qa.mark(br, "{s}", .{tag});
             _ = devices.toggle(ctx, dl, font, fs, k, br, .tty, 8950 + i * 2, tag);
             x += br.w + 8;
+        }
+        // A nossa câmera (ui/camera_ui.zig).
+        if (camera_ui_on(ctx)) {
+            const cl = camera_ui.rotuloTty(ctx);
+            const tb_cam = textButton(ctx, dl, font, fs, x, y, h, cl, "grid-camera-button", if (ctx.st.camera) ctx.col(.accent) else ctx.col(.muted), camera_ui.id_barra);
+            camera_ui.cliqueTty(ctx, tb_cam.clicked, .{ .x = x, .y = y, .w = tb_cam.w, .h = h }, ctx.mouse.x >= x and ctx.mouse.x < x + tb_cam.w and ctx.mouse.y >= y and ctx.mouse.y < y + h);
+            x += tb_cam.w + 8;
+            // A nossa tela (ui/tela_ui.zig).
+            const tl = tela_ui.rotuloTty(ctx);
+            const tb_tela = textButton(ctx, dl, font, fs, x, y, h, tl, "grid-screen-button", if (ctx.store.tr.nossa.ativa()) ctx.col(.danger) else ctx.col(.muted), tela_ui.id_barra);
+            tela_ui.cliqueTty(ctx, tb_tela.clicked, .{ .x = x, .y = y, .w = tb_tela.w, .h = h }, ctx.mouse.x >= x and ctx.mouse.x < x + tb_tela.w and ctx.mouse.y >= y and ctx.mouse.y < y + h);
+            x += tb_tela.w + 8;
         }
         const mix = textButton(ctx, dl, font, fs, x, y, h, i18n.tr("[mixer]", "[mixer]"), "grid-mixer", ctx.col(.muted), 8960);
         if (mix.clicked) openMixer(ctx, r);
@@ -684,13 +738,16 @@ fn buttons(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, r: d.Rect, tty: bool,
     // A mesa de sons do Discord e as reações, numa call qualquer.
     const extras_on = ctx.st.voice != null;
     const extras_w: f32 = if (extras_on) (b + gap) * 2 else 0;
+    // A nossa câmera e a nossa tela, ao lado do fone.
+    const cam_on = camera_ui_on(ctx);
+    const cam_w: f32 = if (cam_on) (b + gap) * 2 else 0;
     // Os botões do palco, com o texto (ui/palco.zig).
     var acoes_buf: [4]palco_ui.Acao = undefined;
     const acoes: []palco_ui.Acao = if (cs) |pcs| (if (pcs.info.stage) palco_ui.acoes(ctx, pcs, &acoes_buf) else acoes_buf[0..0]) else acoes_buf[0..0];
     const pill_font = fam.get(.semibold);
     var acoes_w: f32 = 0;
     for (acoes) |a| acoes_w += d.width(pill_font, 13, i18n.tr(a.pt, a.en)) + 24 + gap;
-    const total = timer_w + dev_w * 2 + b + leave_w + gap * 3 + pip_w + talk_w + extras_w + acoes_w;
+    const total = timer_w + dev_w * 2 + b + leave_w + gap * 3 + pip_w + talk_w + extras_w + acoes_w + cam_w;
     const bar: d.Rect = .{ .x = @round(r.x + (r.w - total) / 2 - inset), .y = @round(r.y + (r.h - b) / 2 - inset), .w = total + inset * 2, .h = b + inset * 2 };
     const bar_r = std.math.clamp(ctx.th.radius * 2, 4, bar.h / 2);
     d.rect(dl, bar, ctx.col(.bg).mix(ctx.col(.elevated), 0.45), bar_r);
@@ -726,6 +783,12 @@ fn buttons(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, r: d.Rect, tty: bool,
         qa.mark(br, "{s}", .{tag});
         _ = devices.toggle(ctx, dl, font, fs, k, br, .icon, 8950 + i * 2, tag);
         x += dev_w + gap;
+    }
+    if (cam_on) {
+        camera_ui.botao(ctx, dl, .{ .x = x, .y = y, .w = b, .h = b }, btn_r);
+        x += b + gap;
+        tela_ui.botao(ctx, dl, .{ .x = x, .y = y, .w = b, .h = b }, btn_r);
+        x += b + gap;
     }
     // Mixer: os três faders da faixa de voz.
     {

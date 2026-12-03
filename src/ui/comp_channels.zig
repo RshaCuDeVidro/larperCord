@@ -6,6 +6,7 @@
 //! user-panel:
 //!   variant = discord | tty
 const std = @import("std");
+const video_chamada = @import("video_chamada.zig");
 const c = @import("c");
 const kdl = @import("../theme/kdl.zig");
 const enfeites = @import("enfeites.zig");
@@ -537,6 +538,11 @@ fn row(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, variant: Variant, cs: any
             const vf = ctx.store.voiceFlags(uid);
             // Clicar em quem está na call abre o perfil (botão direito: menu).
             const vr: d.Rect = .{ .x = rr.x + 26, .y = y2, .w = rr.w - 26, .h = if (variant == .tree) 20 else 26 };
+            // O selo AO VIVO, à esquerda do mudo e do surdo: de dentro da call, clicar
+            // assiste (ui/video_chamada.zig). O clique dele vem antes do da linha.
+            const fw = voiceFlagIconsWidth(vf);
+            const selo_r: ?d.Rect = if (variant == .tree) null else video_chamada.seloLinha(ctx, uid, vr.right() - 6 - fw - (if (fw > 0) @as(f32, 4) else 0), y2 + 13);
+            const selo_h = if (selo_r) |sr| video_chamada.cliqueSelo(ctx, uid, ch.id, sr) else no_hit;
             const vh = d.hit(ctx, @truncate(uid *% 31 +% ch.id), vr);
             qa.mark(vr, "voice-member:{d}:{d}", .{ ch.id, uid });
             if (speaking) qa.mark(vr, "voice-speaking:{d}", .{uid});
@@ -555,7 +561,7 @@ fn row(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, variant: Variant, cs: any
             switch (variant) {
                 .tree => {
                     var buf: [80]u8 = undefined;
-                    const t = std.fmt.bufPrint(&buf, "{s}   {s} {s}{s}{s}", .{ if (last) " " else "│", if (speaking) "◉" else "○", name, w.botSuffix(u), voiceFlagsTty(vf) }) catch name;
+                    const t = std.fmt.bufPrint(&buf, "{s}   {s} {s}{s}{s}{s}", .{ if (last) " " else "│", if (speaking) "◉" else "○", name, w.botSuffix(u), voiceFlagsTty(vf), if (vf.self_stream) i18n.tr(" [AO VIVO]", " [LIVE]") else "" }) catch name;
                     d.text(dl, fam.get(parts.weightOr(vl, .regular)), fs - 2, rr.x + 4, y2 + 2, parts.colorOr(ctx, vl.color, if (speaking) ctx.col(.online) else ctx.col(.muted)), t);
                     w.markName(vr, "voice", uid, name);
                     y2 += 20;
@@ -565,7 +571,12 @@ fn row(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, variant: Variant, cs: any
                     const acy = y2 + 13;
                     if (speaking) movimento.speakingRing(dl, ax, acy, 12.5, 2, ctx.col(.online), movimento.speakingPulse(ctx, uid));
                     w.avatarIn(ctx, dl, ch.guild, ax, acy, 21, uid, .circle, null, 1);
-                    const icons_w = voiceFlagIcons(ctx, dl, vf, vr.right() - 6, acy);
+                    var icons_w = voiceFlagIcons(ctx, dl, vf, vr.right() - 6, acy);
+                    if (selo_r) |sr| {
+                        video_chamada.desenhaSelo(ctx, dl, sr, selo_h.hovered);
+                        qa.mark(sr, "voice-live:{d}", .{uid});
+                        icons_w = vr.right() - 6 - sr.x + 4;
+                    }
                     // Num palco: a mão levantada (ou o convite) ao lado do nome.
                     const mao = ch.stage and vf.hand;
                     const mao_w: f32 = if (mao) 20 else 0;
@@ -686,6 +697,14 @@ fn badgeWidth(fam: *d.Family, count: u16) f32 {
     var buf: [8]u8 = undefined;
     const t = std.fmt.bufPrint(&buf, "{d}", .{count}) catch "";
     return d.width(fam.get(.bold), 11, t) + 10;
+}
+
+/// A largura que `voiceFlagIcons` vai ocupar (sem desenhar).
+fn voiceFlagIconsWidth(f: ev.VoiceFlags) f32 {
+    var x: f32 = 0;
+    if (f.deafened()) x += 22;
+    if (f.self_mute or f.serverMuted()) x += 18;
+    return x;
 }
 
 /// Mudo e surdo de alguém na lista da call; devolve a largura ocupada.

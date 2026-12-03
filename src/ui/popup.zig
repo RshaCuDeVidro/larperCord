@@ -195,6 +195,7 @@ fn popupKey(p: state.Popup) u64 {
         .palco => |t| 101 +% t.channel *% 31,
         .sons_discord => 103,
         .efeitos_voz => 107,
+        .tela => 137,
         .status_voz => |t| 109 +% t.channel *% 31,
         .eventos => |t| 131 +% t.guild *% 31,
     };
@@ -280,6 +281,7 @@ pub fn draw(ctx: *d.Ctx) void {
         .palco => |t| @import("palco.zig").draw(ctx, t.channel),
         .sons_discord => |m| @import("sons_discord.zig").draw(ctx, m.x, m.y),
         .efeitos_voz => |m| @import("efeitos_voz.zig").draw(ctx, m.x, m.y),
+        .tela => |m| @import("tela_ui.zig").draw(ctx, m.x, m.y),
         .status_voz => |t| @import("status_voz.zig").draw(ctx, t.channel),
         .eventos => |t| @import("eventos.zig").draw(ctx, t.guild),
         .inbox => |ib| @import("inbox.zig").draw(ctx, ib.tab),
@@ -592,6 +594,8 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
                 add(&items, &n, .{ .label = "Volume do usuário", .en = "User Volume", .id = id_volume, .sep = true });
                 add(&items, &n, .{ .label = "Silenciar para mim", .en = "Mute for Me", .id = id_mute_local, .on = ctx.st.volumes.isMuted(id) });
             }
+            // AO VIVO na call com a gente: assistir à transmissão, ou parar (ui/video_chamada.zig).
+            if (@import("video_chamada.zig").itemMenu(ctx, id)) |it| add(&items, &n, it);
             // Amizade, ignorar e bloquear vão para a conta (ui/conta_menu.zig).
             const conta_at = n;
             n += conta_menu.userItems(ctx, id, items[n..]);
@@ -1055,6 +1059,7 @@ fn choose(ctx: *d.Ctx, kind: state.MenuKind, id: Id, item: u8, r: d.Rect) void {
         160...166 => @import("moderacao.zig").escolheu(ctx, id, item),
         @import("status_voz.zig").id_menu => @import("status_voz.zig").abrir(ctx, id),
         id_palco => @import("palco.zig").abrir(ctx, id),
+        @import("video_chamada.zig").id_assistir, @import("video_chamada.zig").id_parar => @import("video_chamada.zig").escolheu(ctx, id, item),
         @import("eventos.zig").id_menu => if (kind == .guild) @import("eventos.zig").abrirCriar(ctx, id),
         id_palco_convidar, id_palco_plateia => if (palcoOutro(ctx, id)) |po| ctx.act(.{ .voz_eventos = .{ .palco_outro = .{ .req = @import("../core/voz_eventos.zig").novoReq(), .guild = po.guild, .channel = po.channel, .user = id, .suppress = item == id_palco_plateia } } }),
         170...174 => @import("servidor.zig").escolheu(ctx, id, item),

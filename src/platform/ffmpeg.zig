@@ -100,6 +100,8 @@ const sets = busca.sets;
 
 var api: Api = undefined;
 var loaded: Set = undefined;
+/// As bibliotecas carregadas (o vídeo das calls procura as funções dele nelas).
+var loaded_libs: [4]*c.SDL_SharedObject = undefined;
 var rgba_fmt: c_int = -1;
 /// 0 = não tentou, 1 = carregando, 2 = pronto, 3 = não tem.
 var state: std.atomic.Value(u8) = .init(0);
@@ -470,7 +472,94 @@ fn loadSet(s: Set, dir: ?[]const u8, dg: *Diag) bool {
         return false;
     }
     api = tmp;
+    loaded_libs = libs;
     return true;
+}
+
+// --- O vídeo das calls (platform/ffmpeg_video.zig) ---------------------------------
+
+const ffv = @import("ffmpeg_video.zig");
+var video_api: ffv.Api = undefined;
+/// 0 = não tentou, 2 = pronto, 3 = falta alguma função.
+var video_state: std.atomic.Value(u8) = .init(0);
+var video_lock: std.atomic.Value(bool) = .init(false);
+
+fn lookupSym(libs: *const [4]*c.SDL_SharedObject, name: [:0]const u8) ?*anyopaque {
+    for (libs) |l| if (c.SDL_LoadFunction(l, name.ptr)) |f| return @ptrFromInt(@intFromPtr(f));
+    return null;
+}
+
+/// As funções do vídeo das calls, carregando o FFmpeg se preciso. null: sem FFmpeg, ou um
+/// FFmpeg sem alguma delas.
+pub fn videoApi() ?*const ffv.Api {
+    switch (video_state.load(.acquire)) {
+        2 => return &video_api,
+        3 => return null,
+        else => {},
+    }
+    _ = get() orelse return null;
+    lockFlag(&video_lock);
+    defer video_lock.store(false, .release);
+    if (video_state.load(.acquire) == 0) {
+        if (ffv.Api.fill(&loaded_libs, lookupSym)) |a| {
+            video_api = a;
+            video_state.store(2, .release);
+        } else video_state.store(3, .release);
+    }
+    return if (video_state.load(.acquire) == 2) &video_api else null;
+}
+
+// --- A nossa câmera (platform/ffmpeg_codifica.zig) ----------------------------------
+
+const ffc = @import("ffmpeg_codifica.zig");
+var cod_api: ffc.Api = undefined;
+var cod_state: std.atomic.Value(u8) = .init(0);
+var cod_lock: std.atomic.Value(bool) = .init(false);
+
+/// As funções de codificar a câmera, carregando o FFmpeg se preciso. null: sem FFmpeg, ou
+/// um FFmpeg sem alguma delas.
+pub fn codificaApi() ?*const ffc.Api {
+    switch (cod_state.load(.acquire)) {
+        2 => return &cod_api,
+        3 => return null,
+        else => {},
+    }
+    _ = get() orelse return null;
+    lockFlag(&cod_lock);
+    defer cod_lock.store(false, .release);
+    if (cod_state.load(.acquire) == 0) {
+        if (ffc.Api.fill(&loaded_libs, lookupSym)) |a| {
+            cod_api = a;
+            cod_state.store(2, .release);
+        } else cod_state.store(3, .release);
+    }
+    return if (cod_state.load(.acquire) == 2) &cod_api else null;
+}
+
+// --- A nossa tela (platform/ffmpeg_tela.zig) ---------------------------------------
+
+const fft = @import("ffmpeg_tela.zig");
+var tela_api: fft.Api = undefined;
+var tela_state: std.atomic.Value(u8) = .init(0);
+var tela_lock: std.atomic.Value(bool) = .init(false);
+
+/// O swscale da tela que compartilhamos, carregando o FFmpeg se preciso. null: sem FFmpeg.
+pub fn telaApi() ?*const fft.Api {
+    switch (tela_state.load(.acquire)) {
+        2 => return &tela_api,
+        3 => return null,
+        else => {},
+    }
+    _ = get() orelse return null;
+    lockFlag(&tela_lock);
+    defer tela_lock.store(false, .release);
+    if (tela_state.load(.acquire) == 0) {
+        if (fft.Api.fill(&loaded_libs, lookupSym)) |a| {
+            tela_api = a;
+            tela_state.store(2, .release);
+        } else tela_state.store(3, .release);
+    }
+    return if (tela_state.load(.acquire) == 2) &tela_api else null;
 }
 
 // --- Campos lidos direto (deslocamentos das versões acima, 64 bits) ----------

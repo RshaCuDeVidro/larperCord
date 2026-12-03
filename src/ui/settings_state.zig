@@ -353,6 +353,26 @@ pub const Settings = struct {
     /// aqui, na saída da call, com este volume (0 a 100%).
     discord_sounds: bool = true,
     discord_sounds_volume: u8 = 100,
+    /// O vídeo das calls (ui/video_chamada.zig): a câmera de quem está na call no quadro
+    /// dele e a decodificação pela placa de vídeo quando o FFmpeg oferece.
+    video_cameras: bool = true,
+    video_hw: bool = true,
+    /// O volume do som das transmissões que assistimos, em % (0..200).
+    video_stream_volume: u8 = 100,
+    /// A nossa câmera (ui/camera_ui.zig): qual (o caminho no Linux, o link no Windows;
+    /// vazio = a primeira), o nome dela para mostrar, a resolução (0 = 480p, 1 = 720p), os
+    /// quadros por segundo (0 = 15, 1 = 30) e se codifica pela placa de vídeo.
+    video_camera: Text = .{},
+    video_camera_nome: Text = .{},
+    video_res: u8 = 1,
+    video_fps: u8 = 1,
+    video_hw_encode: bool = true,
+    /// A nossa tela (ui/tela_ui.zig): a qualidade (core/tela_formato.zig Qualidade: 0 =
+    /// 720p 30, 1 = 1080p 30, 2 = 1080p 60; acima de 720p 30 só com Nitro), compartilhar o
+    /// som junto e o token da escolha lembrada pelo portal (Linux; vazio: nenhum).
+    tela_qualidade: u8 = 0,
+    tela_som: bool = false,
+    tela_token: Text = .{},
     /// Mudo da última vez: entrar numa call começa como estava ao sair da anterior
     /// (o atalho, o botão e o menu do dispositivo gravam aqui ao trocar).
     mute_me: bool = false,

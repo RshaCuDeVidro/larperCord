@@ -68,6 +68,7 @@ const seguranca_net = @import("seguranca_net.zig");
 const seguranca = @import("../core/seguranca.zig");
 const servidor_net = @import("servidor_net.zig");
 const voz_eventos_net = @import("voz_eventos_net.zig");
+const transmissao_net = @import("transmissao_net.zig");
 const voz_eventos_json = @import("voz_eventos_json.zig");
 const servidor = @import("../core/servidor.zig");
 const social = @import("social.zig");
@@ -125,6 +126,8 @@ pub const Gateway = struct {
     voice_channel: Id = 0,
     voice_mute: bool = false,
     voice_deaf: bool = false,
+    /// A nossa câmera ligada na call (`self_video` no op 4; a conexão de voz manda o vídeo).
+    voice_video: bool = false,
     voice_session: [128]u8 = @splat(0),
     voice_session_len: usize = 0,
     voice_endpoint: [256]u8 = @splat(0),
@@ -149,6 +152,8 @@ pub const Gateway = struct {
     conta: conta_net.NetState = .{},
     /// Os servidores esperando o op 31 (os sons da mesa de sons do Discord).
     sons_op31: voz_eventos_net.Op31 = .{},
+    /// A transmissão que estamos vendo e a conexão de voz dela (net/transmissao_net.zig).
+    tr: transmissao_net.Estado = .{},
     /// O próximo pedido não repete sozinho nem com rate limit (pedido de amizade).
     no_retry: bool = false,
     /// Rich Presence: a atividade de agora, que vai junto com o status.
@@ -585,6 +590,8 @@ pub const Gateway = struct {
             .servidor => |sc| g.emit(.{ .servidor = servidor_net.dropped(sc) }),
             .seguranca => |sc| g.emit(.{ .seguranca = .{ .feito = .{ .op = sc.op(), .ok = false } } }),
             .voz_eventos => |vc| if (voz_eventos_net.dropped(vc)) |e| g.emit(.{ .voz_eventos = e }),
+            // A nossa transmissão pedida sem gateway: a tela conta que não deu.
+            .transmissao => |tc| if (tc == .transmitir) g.emit(.{ .transmissao = .{ .nossa = .{ .s = .acabou, .motivo = .caiu } } }),
             .search_members => |q| if (q.len > 0) g.emit(.{ .member_search = .{ .q = q, .result = .dropped } }),
             .interaction => |ic| switch (ic) {
                 .send => |s| g.emit(.{ .interaction = .{ .failed = .{ .nonce = s.nonce } } }),
@@ -757,7 +764,7 @@ pub const Gateway = struct {
             // Dorme até chegar algo no socket, um comando ou o próximo
             // heartbeat. Em call, a thread de voz é conferida 20x por segundo.
             const now = nowMs();
-            const voice_busy = g.voice != null or g.voice_wait_until != 0;
+            const voice_busy = g.voice != null or g.voice_wait_until != 0 or g.tr.voice != null or g.tr.n > 0 or g.tr.espera_ate != 0 or g.tr.envio.voice != null or g.tr.envio.espera_ate != 0;
             const cap: i64 = if (voice_busy or !sys.valid(g.wake.read)) 50 else 1000;
             // (A fila vai no relógio monotônico: aqui só importa quanto falta.)
             const queued = if (g.ws_ready) blk: {
@@ -986,7 +993,7 @@ pub const Gateway = struct {
             .voice => |v| {
                 // Numa DM ou grupo (`guild` 0) o guild_id vai null (net/call_json.zig).
                 var out: [256]u8 = undefined;
-                const p = call_json.voiceState(&out, v.guild, v.channel, v.mute, v.deaf) orelse return true;
+                const p = call_json.voiceState(&out, v.guild, v.channel, v.mute, v.deaf, v.video) orelse return true;
                 std.log.debug("voz: op4 canal={d}", .{v.channel orelse 0});
                 if (!g.writeWs(p)) return false;
                 g.voice_unconfirmed = v;
@@ -1605,6 +1612,8 @@ pub const Gateway = struct {
         // Palcos, a mesa de sons, reações na call, status dos canais de voz e eventos
         // marcados (net/voz_eventos_net.zig).
         if (voz_eventos_net.dispatch(g, t, d)) return;
+        // As transmissões (Go Live) que estamos vendo (net/transmissao_net.zig).
+        if (transmissao_net.dispatch(g, t, d)) return;
         // Limite de um op específico: o op 8 volta para a fila e espera; o resto só registra.
         if (std.mem.eql(u8, t, "RATE_LIMITED")) {
             const op = j.int(j.get(d, "opcode")) orelse -1;
@@ -3392,7 +3401,7 @@ pub const Gateway = struct {
     /// Comando que é escrito no WebSocket (não passa pelo REST).
     fn usesGateway(cmd: ev.Command) bool {
         return switch (cmd) {
-            .subscribe_guild, .channel_info, .set_status, .set_activity, .set_game, .set_music, .join_voice, .voice_flags => true,
+            .subscribe_guild, .channel_info, .set_status, .set_activity, .set_game, .set_music, .join_voice, .voice_flags, .camera => true,
             // Os sons dos servidores saem pelo op 31.
             .voz_eventos => |vc| vc == .sons,
             // Os eventos da interação vão para a sessão do READY (session_id).
@@ -4388,6 +4397,7 @@ pub const Gateway = struct {
             .deaf = on(vs, "deaf"),
             .suppress = on(vs, "suppress"),
             .self_stream = on(vs, "self_stream"),
+            .self_video = on(vs, "self_video"),
             .hand = voz_eventos_json.maoLevantada(vs),
         };
     }
@@ -4406,7 +4416,7 @@ pub const Gateway = struct {
     /// Op 4 do gateway principal: entra/sai do canal de voz (numa DM ou
     /// grupo, `guild_id` vai null).
     fn sendVoiceState(g: *Gateway, channel: ?Id) void {
-        g.queueOp(.{ .voice = .{ .guild = g.voice_guild, .channel = channel, .mute = g.voice_mute, .deaf = g.voice_deaf } });
+        g.queueOp(.{ .voice = .{ .guild = g.voice_guild, .channel = channel, .mute = g.voice_mute, .deaf = g.voice_deaf, .video = g.voice_video and channel != null } });
     }
 
     /// O gateway de voz só abre quando já temos endpoint, token e session_id.
@@ -4431,6 +4441,7 @@ pub const Gateway = struct {
         while (it.next()) |kv| vc.setVolume(kv.key_ptr.*, kv.value_ptr.*);
         var dit = g.voice_dsp.iterator();
         while (dit.next()) |kv| vc.setDsp(kv.key_ptr.*, kv.value_ptr.*);
+        vc.camera.store(g.voice_video, .release);
         vc.start() catch {
             vc.deinit();
             alloc.destroy(vc);
@@ -4455,6 +4466,7 @@ pub const Gateway = struct {
     /// o servidor novo por alguns segundos; se não vier, tenta de novo com o
     /// que tem e, na falha, avisa que caiu.
     fn voiceTick(g: *Gateway) void {
+        transmissao_net.tick(g);
         if (g.voice) |vc| switch (vc.ended.load(.acquire)) {
             .running => return,
             .moved => {
@@ -4499,6 +4511,8 @@ pub const Gateway = struct {
     }
 
     fn stopVoice(g: *Gateway) void {
+        // A transmissão que estávamos vendo é desta call: acaba junto.
+        transmissao_net.saiuDaCall(g);
         g.killVoice();
         g.voice_wait_until = 0;
         g.voice_moved.clear();
@@ -5122,6 +5136,7 @@ pub const Gateway = struct {
             .seguranca => |sc| seguranca_net.execute(g, sc),
             .servidor => |sc| servidor_net.execute(g, sc),
             .voz_eventos => |vc| voz_eventos_net.execute(g, vc),
+            .transmissao => |tc| transmissao_net.execute(g, tc),
             .moderate => |m| g.moderate(m),
             .fetch_bans => |fb| g.fetchBans(fb.req, fb.guild),
             .member_role => |mr| {
@@ -5272,6 +5287,8 @@ pub const Gateway = struct {
                 g.voice_guild = v.guild;
                 g.voice_mute = v.mute;
                 g.voice_deaf = v.deaf;
+                // Entrar noutra call ou sair: a câmera nunca vai junto.
+                g.voice_video = false;
                 if (v.channel) |ch| {
                     g.voice_channel = ch;
                     g.voice_session_len = 0;
@@ -5289,6 +5306,11 @@ pub const Gateway = struct {
                 g.voice_mute = f.mute;
                 g.voice_deaf = f.deaf;
                 if (g.voice) |vc| vc.setFlags(f.mute, f.deaf);
+                if (g.voice_channel != 0) g.sendVoiceState(g.voice_channel);
+            },
+            .camera => |on| {
+                g.voice_video = on and g.voice_channel != 0;
+                if (g.voice) |vc| vc.camera.store(g.voice_video, .release);
                 if (g.voice_channel != 0) g.sendVoiceState(g.voice_channel);
             },
             .voice_volume => |v| {
