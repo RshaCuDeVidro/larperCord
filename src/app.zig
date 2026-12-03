@@ -51,6 +51,7 @@ const envio = @import("core/envio.zig");
 const polls_mod = @import("core/polls.zig");
 const envio_json = @import("net/envio_json.zig");
 const temporarios = @import("platform/temporarios.zig");
+const artwork = @import("core/artwork.zig");
 const autocomplete = @import("ui/autocomplete.zig");
 const ime = @import("ui/ime.zig");
 const interact = @import("ui/interact.zig");
@@ -68,6 +69,7 @@ const dividir = @import("core/dividir.zig");
 const msg_cache = @import("net/msg_cache.zig");
 const busca_local = @import("net/busca_local.zig");
 const gif_clips = @import("ui/gif_clips.zig");
+const figurinha_imagem = @import("ui/figurinha_imagem.zig");
 const state_cache = @import("net/state_cache.zig");
 const state_snapshot = @import("core/state_snapshot.zig");
 const insp_cap = @import("inspect/captura.zig");
@@ -460,6 +462,8 @@ pub const App = struct {
         @import("ui/exportar.zig").init(app.win.wake_type);
         // Os clipes dos GIFs favoritos (o QA em qa-out/, nunca no cache de verdade).
         gif_clips.init(app.win.wake_type, opts.qa);
+        // A figurinha como imagem: uma thread só dela, nem a da interface nem a da rede.
+        figurinha_imagem.init(app.win.wake_type);
 
         // Com token salvo: conecta direto (a tela de abertura aparece enquanto
         // isso). Sem token: a tela de login. Prints e QA usam a demonstração.
@@ -820,6 +824,9 @@ pub const App = struct {
         // O editor de imagem aberto, e o que sobrou na pasta temporária nossa (a rede já parou).
         @import("ui/editor_imagem.zig").fechar();
         @import("ui/recorte_foto.zig").fechar();
+        // A figurinha sendo preparada para (o arquivo dela mora na pasta temporária, e a
+        // thread usa o libcurl).
+        figurinha_imagem.deinit();
         temporarios.limparTudo();
         // Exportação ou "Salvar" andando: cancela e espera (só fica o .part, que elas apagam).
         @import("ui/exportar.zig").shutdown();
@@ -1790,6 +1797,28 @@ pub const App = struct {
         if (app.store.askChannelInfo(app.st.guild)) app.cmd(.{ .channel_info = app.st.guild });
     }
 
+    /// A figurinha que só iria com Nitro, pronta como imagem (ui/figurinha_imagem.zig): vai
+    /// pelo envio comum de anexos, com a cópia pendente já mostrando a imagem. A thread da
+    /// rede só sobe o arquivo. true = mudou alguma coisa na tela.
+    fn pumpStickerImages(app: *App) bool {
+        var changed = false;
+        while (figurinha_imagem.pump()) |r| {
+            changed = true;
+            const path = r.path orelse {
+                app.st.showToast(now(), true, "não deu para preparar a figurinha como imagem", "couldn't prepare the sticker as an image", .{});
+                continue;
+            };
+            const up: @import("ui/state.zig").Upload = .{ .path = path, .size = r.size, .width = r.w, .height = r.h };
+            // Trocou de conta, ou o canal sumiu, enquanto baixava: não vai.
+            if (r.pedido.conta != app.store.me or app.store.channel(r.pedido.channel) == null) {
+                dropUpload(up);
+                continue;
+            }
+            if (!app.sendFiles(r.pedido.channel, "", 0, &.{up}, .{})) dropUpload(up);
+        }
+        return changed;
+    }
+
     /// Dá para mandar neste canal agora? Não dando (castigo, permissão, modo
     /// lento…), avisa o motivo e quem chamou não manda.
     fn sendAllowed(app: *App, ch: types.Id) bool {
@@ -2008,6 +2037,11 @@ pub const App = struct {
             }
             opts.tts = true;
             body = rest;
+        };
+        // Só um emoji como link no lugar do Nitro (core/artwork.zig): vai o endereço
+        // sozinho, que o Discord mostra só como a imagem, sem o nome do link em cima.
+        if (st.uploads.items.len == 0) if (artwork.soUmLink(body)) |link| {
+            body = link;
         };
         if (body.len == 0 and st.uploads.items.len == 0) return;
         // Longa demais para a conta (as menções viram <@id> e crescem): o Discord recusaria.
@@ -2378,6 +2412,13 @@ pub const App = struct {
                 st.nonce +%= 1;
                 app.cmd(.{ .send_sticker = .{ .channel = sk.channel, .sticker = sk.sticker, .nonce = st.nonce } });
                 send_limits.noteSent(&app.store, sk.channel, now());
+            },
+            .send_sticker_image => |sk| {
+                // Também é mensagem: castigo, thread trancada e modo lento valem já no
+                // clique (e de novo quando a imagem fica pronta, no envio comum).
+                if (!app.sendAllowed(sk.channel)) return;
+                if (!figurinha_imagem.pedir(.{ .channel = sk.channel, .sticker = sk.sticker, .format = sk.format, .conta = app.store.me, .demo = app.store.demo }))
+                    st.showToast(now(), true, "espere as figurinhas de antes saírem", "wait for the earlier stickers to go out", .{});
             },
             .gif_favorites => {
                 app.store.gif_favorites.req +%= 1;
@@ -4167,6 +4208,7 @@ pub const App = struct {
                 app_flutuante.marcar(app);
             }
             if (gif_clips.pump(&app.images, &app.store)) bg_dirty = true;
+            if (app.pumpStickerImages()) bg_dirty = true;
             // Texto dentro das imagens: o que foi lido e o que as threads de mídia guardaram.
             @import("app_ocr.zig").pump(app);
             if (app.images.takeCopied()) |ok| {
@@ -4727,6 +4769,7 @@ pub const App = struct {
         app.images.now_ms = now_ms;
         if (app.images.pump()) wl.bg_dirty = true;
         if (gif_clips.pump(&app.images, &app.store)) wl.bg_dirty = true;
+        if (app.pumpStickerImages()) wl.bg_dirty = true;
         const due = @min(@min(@min(app.images.next_frame_ms, anim.next_wake_ms), @min(@min(app.sub_wait.due(), app_pastas.due()), app_dividir.due())), @min(anim.clock_wake_ms, app_autodestruir.wakeAt(app)));
         if (wl.pending == 0 and !wl.bg_dirty and !wl.was_active and !app.login.visible() and now_ms < due and wl.shot == null) return true;
         wl.bg_dirty = false;

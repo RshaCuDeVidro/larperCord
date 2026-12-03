@@ -180,6 +180,10 @@ pub const Settings = struct {
     autoplay_gifs: bool = true,
     /// Imagens e GIFs que vêm de links (embeds).
     show_embeds: bool = true,
+    /// Emoji e figurinha que só o Nitro mandaria vão como imagem: o emoji como link do
+    /// CDN, a figurinha como imagem anexada (core/artwork.zig). Desligado de começo; o
+    /// que o canal ou o servidor bloqueia fica trancado de qualquer jeito.
+    nitro_as_image: bool = false,
     /// Modo economia: imagens, avatares e anexos só baixam ao clicar.
     data_saver: bool = false,
     /// Prévia do markdown acima da caixa de texto, quando tem formatação.

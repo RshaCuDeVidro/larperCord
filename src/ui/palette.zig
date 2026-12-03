@@ -192,6 +192,7 @@ const toggle_names = [_]struct { field: []const u8, pt: []const u8, en: []const 
     .{ .field = "autoplay_gifs", .pt = "Reproduzir GIFs automaticamente", .en = "Automatically play GIFs" },
     .{ .field = "show_embeds", .pt = "Mostrar imagens de links", .en = "Show images from links" },
     .{ .field = "audio_visualizer", .pt = "Visualizador de áudio", .en = "Audio visualizer" },
+    .{ .field = "nitro_as_image", .pt = "Emojis e figurinhas do Nitro como imagem", .en = "Nitro emoji and stickers as images" },
     .{ .field = "show_spoilers", .pt = "Sempre mostrar spoilers", .en = "Always show spoilers" },
     .{ .field = "md_preview", .pt = "Prévia do markdown", .en = "Markdown preview" },
     .{ .field = "md_bar", .pt = "Barra de formatação", .en = "Formatting bar" },

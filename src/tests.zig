@@ -119,6 +119,7 @@ test {
     _ = @import("core/audio_bandas.zig");
     _ = @import("core/audio_pcm.zig");
     _ = @import("core/stickers.zig");
+    _ = @import("core/artwork.zig");
     _ = @import("core/reply_preview.zig");
     _ = @import("core/exportar.zig");
     _ = @import("core/salvar.zig");

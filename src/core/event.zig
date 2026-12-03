@@ -846,6 +846,9 @@ pub const Action = union(enum) {
     fetch_sticker_packs,
     /// Um clique numa figurinha do seletor: manda na conversa.
     send_sticker: struct { channel: Id, sticker: Id },
+    /// Um clique numa figurinha que só iria com Nitro, com "Emojis e figurinhas do Nitro
+    /// como imagem" ligado: vai como imagem anexada (ui/figurinha_imagem.zig).
+    send_sticker_image: struct { channel: Id, sticker: Id, format: u8 },
     /// Um clique num botão, uma escolha num menu, um modal ou um comando:
     /// sempre um pedido só (ui/interact.zig). Textos no c_allocator.
     interaction: interaction.Cmd,
