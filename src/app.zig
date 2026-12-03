@@ -1986,6 +1986,18 @@ pub const App = struct {
             opts.silent = true;
             body = rest;
         }
+        // "/tts texto": vai com `tts: true`, se o canal deixa (Enviar mensagens de TTS) e a
+        // opção do Discord "Permitir o /tts" está ligada (core/fala.zig).
+        if (st.settings.tts) if (@import("core/fala.zig").stripTts(body)) |rest| {
+            const cs = app.store.channel(ch) orelse return;
+            if (app.store.channelPermissions(&cs.info) & @import("core/permissoes.zig").bit.send_tts_messages == 0) {
+                app.keepDraft(text);
+                st.showToast(now(), true, "você não pode mandar mensagens de TTS aqui", "you can't send TTS messages here", .{});
+                return;
+            }
+            opts.tts = true;
+            body = rest;
+        };
         if (body.len == 0 and st.uploads.items.len == 0) return;
         // Longa demais para a conta (as menções viram <@id> e crescem): o Discord recusaria.
         const limit = dividir.limitFor(app.store.premium_type);
@@ -2390,6 +2402,8 @@ pub const App = struct {
             .servidor => |sc| @import("app_servidor.zig").handle(app, sc),
             .join_invite => |code| app.cmd(.{ .join_invite = code }),
             .entrada => |e| if (app.net == .none) @import("core/entrada.zig").freeCmd(std.heap.c_allocator, e) else app.cmd(.{ .entrada = e }),
+            .emoji_fav => |e| if (app.net == .none) @import("core/emoji_favoritos.zig").freeCmd(std.heap.c_allocator, e) else app.cmd(.{ .emoji_fav = e }),
+            .denuncia => |e| if (app.net == .none) @import("core/denuncia.zig").freeCmd(std.heap.c_allocator, e) else app.cmd(.{ .denuncia = e }),
             .create_invite => |ci| app.cmd(.{ .create_invite = ci }),
             .open_pins => |id| {
                 st.popup = .{ .pins = .{ .channel = id } };
@@ -2675,6 +2689,23 @@ pub const App = struct {
                 if (!mine) @import("ui/mascote_pet.zig").onEmoji(r.emoji.text(), now());
                 app.cmd(.{ .react = .{ .channel = f.cs.info.id, .id = r.id, .emoji = r.emoji, .add = !mine } });
             },
+            .speak_message => |id| if (id == 0) @import("app_fala.zig").parar() else @import("app_fala.zig").lerMensagem(app, id),
+            .super_react => |r_in| {
+                const f = app.store.findAny(r_in.id) orelse return;
+                if (f.m.msg.id == 0) return;
+                var r = r_in.emoji;
+                r.burst = 1;
+                r.burst_rgb = 0;
+                r.count = 0;
+                var mine = false;
+                for (f.m.reactionSlice()) |*x| if (x.same(&r)) {
+                    mine = x.me_burst;
+                };
+                // Só muda quando o gateway confirma (MESSAGE_REACTION_ADD com type 1): o
+                // Discord recusa sem Nitro, e a contagem não fica mentindo.
+                if (!mine) @import("ui/mascote_pet.zig").onEmoji(r.text(), now());
+                app.cmd(.{ .react = .{ .channel = f.cs.info.id, .id = r_in.id, .emoji = r, .add = !mine } });
+            },
             .open_dm => |user| {
                 for (app.store.channelsOf(0)) |id| if (app.store.channel(id)) |cs| if (!cs.info.group and cs.info.recipient == user) {
                     return app.openChannel(id, false);
@@ -2769,6 +2800,8 @@ pub const App = struct {
             .toggle_deafen => {
                 st.deafened = !st.deafened;
                 if (st.deafened) st.muted = true;
+                // Ensurdecido não ouve a leitura também.
+                if (st.deafened) @import("app_fala.zig").parar();
                 st.settings.mute_me = st.muted;
                 if (st.voice != null) voz_audio.play(if (st.deafened) .deafen else .undeafen);
                 if (st.voice != null) app.cmd(.{ .voice_flags = .{ .mute = st.muted, .deaf = st.deafened } });
@@ -3015,6 +3048,16 @@ pub const App = struct {
                 @import("app_servidor.zig").onEvent(app, e.servidor);
                 continue;
             }
+            // Os emojis favoritos são do seletor (ui/emoji_fav.zig), que libera a lista.
+            if (e == .emoji_favs) {
+                @import("ui/emoji_fav.zig").deliver(e.emoji_favs);
+                continue;
+            }
+            // A denúncia é da janela dela (ui/denuncia.zig), que libera o corpo.
+            if (e == .denuncia) {
+                @import("ui/denuncia.zig").deliver(e.denuncia);
+                continue;
+            }
             if (e == .status and e.status == .ready) reconnected = true;
             if (e == .ready and was_ready) new_session = true;
             if (e == .notice) {
@@ -3182,8 +3225,14 @@ pub const App = struct {
         switch (e) {
             .message_delete => |x| if (!x.local and x.channel == (st.activeChannel() orelse 0)) @import("ui/mascote_pet.zig").onMessageDeleted(),
             .message_update => |x| if (!x.local and x.content != null and x.channel == (st.activeChannel() orelse 0)) @import("ui/mascote_pet.zig").onMessageEdited(),
-            // A última mensagem de alguém no perfil acompanha o que chega ao vivo.
-            .message_create => |m| ultima_msg.seen(app.store.guildOfChannel(m.channel), m.author, m.channel, m.id),
+            // A última mensagem de alguém no perfil acompanha o que chega ao vivo; a que vem
+            // com TTS é lida, se as opções deixam (app_fala.zig).
+            .message_create => |m| {
+                ultima_msg.seen(app.store.guildOfChannel(m.channel), m.author, m.channel, m.id);
+                @import("app_fala.zig").chegou(app, &m);
+            },
+            // Super reação ao vivo: o chip dela estoura (ui/super_reacao.zig).
+            .reaction => |r| if (r.add and r.emoji.burst > 0) @import("ui/super_reacao.zig").arrived(r.id, &r.emoji, now()),
             else => {},
         }
         switch (e) {

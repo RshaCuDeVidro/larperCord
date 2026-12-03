@@ -82,6 +82,8 @@ const Value = std.json.Value;
 const alloc = std.heap.c_allocator;
 const links = @import("../core/links.zig");
 const entrada = @import("../core/entrada.zig");
+const emoji_fav = @import("../core/emoji_favoritos.zig");
+const denuncia = @import("../core/denuncia.zig");
 /// A API e o gateway (fixos; no executável do QA, o Discord de mentira local).
 const enderecos = @import("enderecos.zig");
 /// Query do gateway: JSON + compressão zlib-stream (a mesma do cliente oficial).
@@ -573,6 +575,8 @@ pub const Gateway = struct {
             .fetch_bans => |fb| g.emit(.{ .bans = .{ .req = fb.req, .guild = fb.guild, .ok = false } }),
             .fetch_threads => |ft| g.emit(.{ .threads_page = .{ .channel = ft.channel, .archived = ft.archived, .private = ft.private, .failed = true } }),
             .entrada => |e| g.emit(.{ .entrada = entrada.dropped(e) }),
+            .emoji_fav => |e| g.emit(.{ .emoji_favs = .{ .req = emoji_fav.reqOf(e), .ok = false } }),
+            .denuncia => |e| g.emit(.{ .denuncia = denuncia.dropped(e) }),
             .servidor => |sc| g.emit(.{ .servidor = servidor_net.dropped(sc) }),
             .seguranca => |sc| g.emit(.{ .seguranca = .{ .feito = .{ .op = sc.op(), .ok = false } } }),
             .search_members => |q| if (q.len > 0) g.emit(.{ .member_search = .{ .q = q, .result = .dropped } }),
@@ -1972,8 +1976,11 @@ pub const Gateway = struct {
             // hora, e o que veio de outro aparelho entra.
             const emoji = j.get(d, "emoji") orelse return;
             var r = emojiOf(emoji);
-            // type 1 = super reação (BURST).
-            if (j.int(j.get(d, "type")) == 1) r.burst = 1;
+            // type 1 = super reação (BURST), com a cor dela.
+            if (j.int(j.get(d, "type")) == 1) {
+                r.burst = 1;
+                r.burst_rgb = envio_json.burstColor(d);
+            }
             g.emit(.{ .reaction = .{
                 .channel = j.id(j.get(d, "channel_id")) orelse return,
                 .id = j.id(j.get(d, "message_id")) orelse return,
@@ -2545,6 +2552,7 @@ pub const Gateway = struct {
             .thread = thread,
             .flags = @truncate(@as(u64, @bitCast(j.int(j.get(m, "flags")) orelse 0))),
             .app = j.id(j.get(m, "application_id")) orelse 0,
+            .tts = if (j.get(m, "tts")) |t| t == .bool and t.bool else false,
         };
     }
 
@@ -4002,6 +4010,8 @@ pub const Gateway = struct {
                 alloc.free(m.tags);
             },
             .entrada => |e| entrada.freeCmd(alloc, e),
+            .emoji_fav => |e| emoji_fav.freeCmd(alloc, e),
+            .denuncia => |e| denuncia.freeCmd(alloc, e),
             else => {},
         }
     }
@@ -4177,6 +4187,89 @@ pub const Gateway = struct {
             // A resposta traz o arquivo como ficou; sem ele, vale o que foi mandado.
             const saved = if (v) |x| if (j.str(j.get(x, "settings"))) |st| decodeSettings(a, st) else null else null;
             return g.emitFavorites(req, saved orelse out);
+        }
+    }
+
+    /// Denunciar uma mensagem (core/denuncia.zig): o menu de denúncia de mensagens do
+    /// Discord e o envio do caminho escolhido. Só de um clique na janela da denúncia.
+    fn denunciar(g: *Gateway, cmd: denuncia.Cmd) void {
+        switch (cmd) {
+            .menu => |req| {
+                var resp = g.request("GET", "/reporting/menu/message", null) orelse return g.emit(.{ .denuncia = denuncia.dropped(cmd) });
+                if (resp.status != 200 or resp.body.items.len == 0) {
+                    resp.body.deinit(alloc);
+                    return g.emit(.{ .denuncia = denuncia.dropped(cmd) });
+                }
+                const body = resp.body.toOwnedSlice(alloc) catch {
+                    resp.body.deinit(alloc);
+                    return g.emit(.{ .denuncia = denuncia.dropped(cmd) });
+                };
+                g.emit(.{ .denuncia = .{ .menu = .{ .req = req, .status = .ok, .body = body } } });
+            },
+            .enviar => |e| {
+                var resp = g.request("POST", "/reporting/message", e.body) orelse return g.emit(.{ .denuncia = denuncia.dropped(cmd) });
+                defer resp.body.deinit(alloc);
+                if (resp.status < 300) return g.emit(.{ .denuncia = .{ .enviado = .{ .req = e.req, .status = .ok, .http = @intCast(resp.status) } } });
+                // O porquê do Discord (e-mail não verificado, denúncia repetida…).
+                var arena = std.heap.ArenaAllocator.init(alloc);
+                defer arena.deinit();
+                var motivo: []const u8 = "";
+                if (std.json.parseFromSliceLeaky(Value, arena.allocator(), resp.body.items, .{})) |root| {
+                    if (j.str(j.get(root, "message"))) |msg| motivo = alloc.dupe(u8, msg[0..@min(msg.len, 300)]) catch "";
+                } else |_| {}
+                g.emit(.{ .denuncia = .{ .enviado = .{ .req = e.req, .status = .failed, .http = @intCast(@min(resp.status, 999)), .motivo = motivo } } });
+            },
+        }
+    }
+
+    /// Emojis favoritos: como as estrelas dos GIFs, sempre uma cópia nova das configurações
+    /// (outro aparelho pode ter mudado algo), só a lista no PATCH, com a versão lida, e uma
+    /// segunda volta se outro aparelho gravou no meio. A resposta é a lista como ficou (ou
+    /// como está na conta, se não deu para gravar).
+    fn emojiFavorites(g: *Gateway, cmd: emoji_fav.Cmd) void {
+        var arena = std.heap.ArenaAllocator.init(alloc);
+        defer arena.deinit();
+        const a = arena.allocator();
+        const req = emoji_fav.reqOf(cmd);
+        const failed: ev.Event = .{ .emoji_favs = .{ .req = req, .ok = false } };
+        const set = switch (cmd) {
+            .fetch => {
+                const raw = g.frecency(a) orelse return g.emit(failed);
+                return g.emit(.{ .emoji_favs = emoji_fav.listaOf(alloc, req, raw) });
+            },
+            .set => |x| x,
+        };
+        const what = i18n.tr("não deu para salvar o emoji favorito", "couldn't save the favorite emoji");
+        var tries: u8 = 0;
+        while (true) : (tries += 1) {
+            const raw = g.frecency(a) orelse {
+                g.notice("{s}", "{s}", .{what});
+                return g.emit(failed);
+            };
+            const out = emoji_fav.edit(a, raw, if (set.add) .{ .add = set.key } else .{ .remove = set.key }) catch {
+                g.notice("{s}: as configurações da conta vieram num formato que o app não entende", "{s}: the account settings came in a format the app doesn't understand", .{what});
+                return g.emit(.{ .emoji_favs = emoji_fav.listaOf(alloc, req, raw) });
+            } orelse return g.emit(.{ .emoji_favs = emoji_fav.listaOf(alloc, req, raw) });
+            const version = status_proto.dataVersion(raw) catch null;
+            const body = emoji_fav.patchBody(a, out, version) catch return g.emit(.{ .emoji_favs = emoji_fav.listaOf(alloc, req, raw) });
+            var resp = g.request("PATCH", "/users/@me/settings-proto/2", body) orelse {
+                g.notice("{s}", "{s}", .{what});
+                return g.emit(.{ .emoji_favs = emoji_fav.listaOf(alloc, req, raw) });
+            };
+            defer resp.body.deinit(alloc);
+            if (resp.status >= 300) {
+                g.noticeHttp(what, &resp);
+                return g.emit(.{ .emoji_favs = emoji_fav.listaOf(alloc, req, raw) });
+            }
+            const v = std.json.parseFromSliceLeaky(Value, a, resp.body.items, .{}) catch null;
+            const stale = if (v) |x| if (j.get(x, "out_of_date")) |o| o == .bool and o.bool else false else false;
+            if (stale) {
+                if (tries == 0) continue;
+                g.notice("as configurações mudaram em outro aparelho: tente de novo", "the settings changed on another device: try again", .{});
+                return g.emit(.{ .emoji_favs = emoji_fav.listaOf(alloc, req, g.frecency(a) orelse raw) });
+            }
+            const saved = if (v) |x| if (j.str(j.get(x, "settings"))) |st| decodeSettings(a, st) else null else null;
+            return g.emit(.{ .emoji_favs = emoji_fav.listaOf(alloc, req, saved orelse out) });
         }
     }
 
@@ -4694,6 +4787,9 @@ pub const Gateway = struct {
             .join_invite => |code| g.joinInvite(code, null),
             .captcha_retry => |r| g.captchaRetry(r),
             .entrada => |e| g.entradaCmd(e),
+            // (O nome e o corpo saem no `freeCommand` do fim.)
+            .emoji_fav => |e| g.emojiFavorites(e),
+            .denuncia => |e| g.denunciar(e),
             .create_invite => |ci| {
                 const failed: ev.Event = .{ .invite_created = .{ .req = ci.req, .status = .failed } };
                 var body_buf: [128]u8 = undefined;
@@ -4841,13 +4937,15 @@ pub const Gateway = struct {
             },
             .react => |r| {
                 // Personalizado: a API pede `nome:id`; o nome só tem letras,
-                // números e _, e os dois-pontos vão como estão.
-                var enc: [128]u8 = undefined;
-                const emoji = j.reactionKey(&enc, r.emoji.text(), r.emoji.custom);
-                const path = std.fmt.bufPrint(&path_buf, "/channels/{d}/messages/{d}/reactions/{s}/@me", .{ r.channel, r.id, emoji }) catch return;
-                var resp = g.request(if (r.add) "PUT" else "DELETE", path, null) orelse return;
+                // números e _, e os dois-pontos vão como estão. A super reação
+                // (`burst`) é outro tipo: sem Nitro ou sem super reações sobrando, o
+                // Discord recusa, e o porquê dele aparece no aviso.
+                var big: [320]u8 = undefined;
+                const rq = envio_json.reactRequest(&big, r.channel, r.id, &r.emoji, r.add);
+                if (rq.path.len == 0) return;
+                var resp = g.request(rq.method, rq.path, null) orelse return;
                 defer resp.body.deinit(alloc);
-                if (resp.status >= 300 and resp.status != 404) g.noticeHttp(i18n.tr("não foi possível reagir", "couldn't react"), &resp);
+                if (resp.status >= 300 and resp.status != 404) g.noticeHttp(if (r.emoji.burst > 0) i18n.tr("não deu para dar a super reação", "couldn't add the super reaction") else i18n.tr("não foi possível reagir", "couldn't react"), &resp);
             },
             .typing => |ch| {
                 const path = std.fmt.bufPrint(&path_buf, "/channels/{d}/typing", .{ch}) catch return;
@@ -5436,6 +5534,8 @@ pub const Gateway = struct {
                 r.count = @intCast(std.math.clamp(j.int(j.get(rv, "count")) orelse 1, 0, 65535));
                 r.me = if (j.get(rv, "me")) |me| me == .bool and me.bool else false;
                 r.burst = @min(envio_json.burstCount(rv), r.count);
+                r.me_burst = if (j.get(rv, "me_burst")) |mb| mb == .bool and mb.bool else false;
+                r.burst_rgb = envio_json.burstColor(rv);
                 g.emit(.{ .reaction_set = .{ .channel = ch, .id = mid, .reaction = r } });
             }
             g.emitPoll(m);

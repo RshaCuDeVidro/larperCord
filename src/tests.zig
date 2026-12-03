@@ -26,6 +26,10 @@ test {
     _ = @import("core/resample.zig");
     _ = @import("core/plain_letters.zig");
     _ = @import("core/gif_favorites.zig");
+    _ = @import("core/emoji_favoritos.zig");
+    _ = @import("core/ortografia.zig");
+    _ = @import("core/fala.zig");
+    _ = @import("core/denuncia.zig");
     _ = @import("core/pastas.zig");
     _ = @import("core/gif_clipe.zig");
     _ = @import("core/gif_quadros.zig");

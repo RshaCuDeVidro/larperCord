@@ -13,7 +13,10 @@ Everything here works in demo mode, except where it needs the real network. For 
 - **Multi-line composer**: wraps long text and grows up to 10 lines. `Enter` sends and `Shift+Enter` adds a line. Arabic and Hebrew you type show in the right order and line up to the right, like in sent messages, and the cursor, clicking, selecting, `Backspace`, `←` and `→` follow the text on screen.
 - **Long messages**: past your account's limit (2000 characters, 4000 with Nitro), **Send as N messages** above the box sends the text in several parts, cut between paragraphs, then lines, sentences and words. A code block is only split when there's no other way, and then it's closed and reopened with its language; bold, underline, strikethrough and spoilers are closed and reopened too. The parts go in order, each after the previous one is confirmed, waiting out slowmode. From 80% of the limit a counter (`1850/2000`) shows above the box, red when it's over.
 - **Formatting bar**: select text in the box and a bar appears above it with bold, italic, underline, strikethrough, spoiler, inline code, code block, quote and link. The same button takes the formatting off.
+- **Spellcheck**: misspelled words in the box get a red squiggle once you stop typing; right-click one for the dictionary's suggestions or **Add to dictionary**. Code, links, mentions and emoji are skipped. Linux uses Hunspell with your installed dictionaries (Settings → Chat says which package to install when there's none); Windows uses its own spell checker.
 - **Mention button**: the **@** on the hover bar of someone else's message puts a real mention of them in the box, at the cursor.
+- **Text-to-speech**: `/tts text` sends a message to be read aloud, and messages that arrive that way are read in the system voice (Settings → Accessibility → Text-to-speech: never, the current channel or all channels, your own too, voice, speed and volume). **Read Aloud** in a message's menu reads any message. Linux uses espeak-ng (or speech-dispatcher); Windows, its SAPI voices.
+- **Report Message…**: in the menu of someone else's message, Discord's own report flow (its screens, choices and boxes, then **Submit Report**). Nothing goes out before that click.
 - **Drafts** per channel: unsent text comes back when you return to the channel, even after closing the app.
 - **History** loads as you scroll up, without jumping the screen, on a virtualized list.
 - **System messages**: joins, calls, pins, boosts.
@@ -37,7 +40,9 @@ Everything here works in demo mode, except where it needs the real network. For 
 
 - **Custom emoji** show as images, animated ones too, large when a message is only emoji, and in reactions. PNG, APNG and GIF **stickers** show as images, and the GIF picker's **Stickers** tab sends them.
 - **The picker** has the full Unicode list, search in Portuguese and English, recents and your servers' emoji, and it warns when an emoji needs Nitro.
+- **Favorite emoji**: the star on an emoji under the mouse in the picker (or right-click it) adds it to your account's favorites, the same list Discord shows on your other devices, and they sit in a **Favorites** row at the top of the picker.
 - **Autocomplete**: in the text box, `@`, `#`, `:ab` and `/` open a list (`/` lists the slash commands of the server's bots and of your apps). Use the arrows, then `Tab` or `Enter`, `Esc` or a click. Names with spaces become real mentions when you send.
+- **Super Reactions**: **Add Super Reaction** in a message's menu, the **Super** button at the top of the picker when reacting, or **Super React** at the bottom of the who-reacted list. They get a chip of their own in Discord's color for them, and one that arrives while you're looking bursts into sparks (not with Reduce motion). Discord only takes them from Nitro accounts or with super reactions left, and its reason shows when it refuses.
 - **Data saver** shows custom emoji as `:name:` and downloads nothing.
 
 ![The emoji picker](shot:f-emoji)

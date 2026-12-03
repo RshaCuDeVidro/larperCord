@@ -189,6 +189,8 @@ fn popupKey(p: state.Popup) u64 {
         .tempo_fala => 79,
         .verificacao => 89,
         .seguranca => |t| 97 +% @as(u64, @intFromEnum(t.kind)) *% 7,
+        .corretor => 113,
+        .denuncia => |t| 127 +% t.message *% 31,
     };
 }
 
@@ -265,7 +267,7 @@ pub fn draw(ctx: *d.Ctx) void {
         .menu => |m| menu(ctx, m.kind, m.id, m.x, m.y),
         .profile => |p| profile.card(ctx, p.user, p.x, p.y, p.guild orelse ctx.st.guild),
         .profile_full => |p| profile.full(ctx, p.user, p.guild orelse ctx.st.guild),
-        .emoji => |e| @import("emoji_picker.zig").draw(ctx, e.target, e.x, e.y),
+        .emoji => |e| @import("emoji_picker.zig").draw(ctx, e.target, e.x, e.y, e.burst),
         .gif => |g| @import("gif_picker.zig").draw(ctx, g.x, g.y),
         .mixer => |m| mixer(ctx, m.x, m.y),
         .mesa_som => |m| @import("mesa_som.zig").draw(ctx, m.x, m.y),
@@ -304,6 +306,8 @@ pub fn draw(ctx: *d.Ctx) void {
         .tempo_fala => |t| @import("tempo_fala.zig").drawPopup(ctx, t.x, t.y),
         .verificacao => @import("verificacao.zig").draw(ctx),
         .seguranca => |t| @import("seguranca_dialogos.zig").draw(ctx, t.kind),
+        .corretor => |t| @import("corretor.zig").drawPopup(ctx, t.x, t.y),
+        .denuncia => |t| @import("denuncia.zig").draw(ctx, t.message),
         .none => {},
     }
     defer n_tracked = 0;
@@ -359,6 +363,11 @@ const id_new_poll: u8 = 184;
 /// Canal de anúncios: "Seguir canal…" (no menu do canal) e "Publicar" (no da mensagem).
 const id_follow: u8 = 185;
 const id_publish: u8 = 186;
+/// No menu da mensagem: "Adicionar super reação", "Ler em voz alta" e "Denunciar
+/// mensagem" (141 a 143, longe dos outros e dos 200+ dos plugins).
+const id_super_react: u8 = 141;
+const id_read_aloud: u8 = 142;
+const id_report: u8 = 143;
 /// Salvar a mídia clicada e exportar a conversa (ui/exportar.zig).
 const id_save_as: u8 = 18;
 const id_save_downloads: u8 = 19;
@@ -480,6 +489,8 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
             add(&items, &n, .{ .label = "Responder", .en = "Reply", .id = 1, .sep = media });
             if (own) add(&items, &n, .{ .label = "Editar mensagem", .en = "Edit Message", .id = 2 });
             add(&items, &n, .{ .label = "Adicionar reação", .en = "Add Reaction", .id = 3 });
+            // A super reação: o seletor abre com ela ligada (o Discord confere se pode).
+            if (found.m.msg.id != 0) add(&items, &n, .{ .label = "Adicionar super reação", .en = "Add Super Reaction", .id = id_super_react });
             // Quem reagiu: buscado só ao abrir (ui/reactors.zig).
             if (found.m.n_reactions > 0 and found.m.msg.id != 0) add(&items, &n, .{ .label = "Ver reações", .en = "View Reactions", .id = 15 });
             if (found.m.msg.id != 0 and found.m.msg.system == .none) add(&items, &n, .{ .label = "Encaminhar", .en = "Forward", .id = 14 });
@@ -518,11 +529,19 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
             // A enquete que criamos, ainda aberta: acabar agora (o Discord só deixa quem criou).
             if (own) if (ctx.store.polls.get(id)) |p| if (!p.ended(@divTrunc(ctx.now_ms, 1000)))
                 add(&items, &n, .{ .label = "Encerrar enquete agora", .en = "End Poll Now", .id = id_end_poll });
+            // Texto em voz alta (Configurações → Acessibilidade): parar, se já está lendo.
+            if (ctx.st.settings.tts and found.m.msg.content.len > 0) add(&items, &n, if (@import("../platform/fala.zig").ocupado())
+                .{ .label = "Parar de ler", .en = "Stop Reading", .id = id_read_aloud }
+            else
+                .{ .label = "Ler em voz alta", .en = "Read Aloud", .id = id_read_aloud });
             if (dev) add(&items, &n, .{ .label = "Copiar ID da mensagem", .en = "Copy Message ID", .id = 8 });
             // Dos outros também, para quem pode gerenciar mensagens no servidor.
             const mod = found.m.msg.id != 0 and ctx.store.can(found.cs.info.guild, types.perm.manage_messages);
             // Apagar sozinha depois de um tempo (ui/autodestruir.zig).
             n += @import("autodestruir.zig").messageItems(ctx, id, own, items[n..]);
+            // Denunciar ao Discord: só a dos outros (o Discord não aceita a nossa).
+            if (!own and found.m.msg.id != 0 and found.m.msg.author != 0 and found.m.msg.author != ctx.store.me and found.m.msg.system == .none)
+                add(&items, &n, .{ .label = "Denunciar mensagem…", .en = "Report Message…", .id = id_report, .danger = true, .sep = true });
             if (own or mod) add(&items, &n, .{ .label = "Excluir mensagem", .en = "Delete Message", .id = 9, .danger = true, .sep = true });
         },
         .user => {
@@ -939,6 +958,9 @@ fn choose(ctx: *d.Ctx, kind: state.MenuKind, id: Id, item: u8, r: d.Rect) void {
         1 => ctx.act(.{ .reply = id }),
         2 => ctx.act(.{ .edit_message = id }),
         3 => st.popup = .{ .emoji = .{ .target = id, .x = r.x, .y = r.y } },
+        id_super_react => st.popup = .{ .emoji = .{ .target = id, .x = r.x, .y = r.y, .burst = true } },
+        id_report => @import("denuncia.zig").open(ctx, id),
+        id_read_aloud => ctx.act(.{ .speak_message = if (@import("../platform/fala.zig").ocupado()) 0 else id }),
         15 => @import("reactors.zig").openReactions(ctx, id, 0, r.x, r.y),
         4 => if (!st.selection.empty()) {
             if (selectionText(ctx)) |s| ctx.act(.{ .copy = s });

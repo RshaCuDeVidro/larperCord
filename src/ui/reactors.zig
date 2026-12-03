@@ -34,12 +34,17 @@ fn want(ctx: *d.Ctx, q: ev.PeopleQuery) void {
 
 /// Abre a lista de quem reagiu com a reação `index` da mensagem.
 pub fn openReactions(ctx: *d.Ctx, msg: Id, index: usize, x: f32, y: f32) void {
+    openReactionsKind(ctx, msg, index, false, x, y);
+}
+
+/// O mesmo, já na lista das super reações (`super`: o botão direito no chip delas).
+pub fn openReactionsKind(ctx: *d.Ctx, msg: Id, index: usize, super: bool, x: f32, y: f32) void {
     const f = ctx.store.findAny(msg) orelse return;
     if (f.m.n_reactions == 0 or f.m.msg.id == 0) return;
     sel = @intCast(@min(index, f.m.n_reactions - 1));
-    burst = false;
+    burst = super and f.m.reactionSlice()[sel].burst > 0;
     ctx.popup(.{ .reactions = .{ .message = msg, .x = x, .y = y } });
-    want(ctx, .{ .channel = f.cs.info.id, .id = msg, .emoji = f.m.reactionSlice()[sel] });
+    want(ctx, .{ .channel = f.cs.info.id, .id = msg, .emoji = f.m.reactionSlice()[sel], .burst = burst });
 }
 
 /// Abre a lista de quem votou na opção `answer` da enquete da mensagem.
@@ -153,7 +158,28 @@ pub fn drawReactions(ctx: *d.Ctx, msg: Id, x: f32, y: f32) void {
         top += 32;
     }
     d.line(dl, r.x, top, r.right(), top, ctx.col(.border), 1);
-    list(ctx, dl, .{ .x = r.x + 1, .y = top + 1, .w = r.w - 2, .h = r.bottom() - top - 6 }, f.cs.info.guild);
+    // No pé: pôr (ou tirar) a nossa super reação com este emoji. A contagem muda quando o
+    // Discord confirma; sem Nitro (ou sem super reações sobrando), ele recusa e diz por quê.
+    const foot_h: f32 = 38;
+    const foot_y = r.bottom() - foot_h;
+    d.line(dl, r.x, foot_y, r.right(), foot_y, ctx.col(.border), 1);
+    {
+        const lbl = if (cur.me_burst) i18n.tr("Tirar super reação", "Remove Super Reaction") else i18n.tr("Super reação", "Super React");
+        const glyph = "✦";
+        const gw = d.width(fam.get(.regular), 12.5, glyph);
+        const bw = @min(gw + 5 + d.width(fam.get(.semibold), 12.5, lbl) + 18, r.w - 20);
+        const br: d.Rect = .{ .x = r.right() - 10 - bw, .y = foot_y + 7, .w = bw, .h = 24 };
+        const hb = d.hit(ctx, 0x5e50, br);
+        qa.mark(br, "reactors-super", .{});
+        const tint = if (cur.burst_rgb != 0) d.Rgba.hex(cur.burst_rgb) else @import("emoji_picker.zig").burstTint(ctx);
+        d.rect(dl, br, tint.alpha(if (cur.me_burst) 0.3 else if (hb.hovered) 0.2 else 0.1), 12);
+        d.border(dl, br, tint.alpha(if (hb.hovered or cur.me_burst) 1 else 0.6), 12, 1);
+        const ink = tint.mix(ctx.col(.text), 0.35);
+        d.text(dl, fam.get(.regular), 12.5, br.x + 9, d.centerY(br, 12.5), ink, glyph);
+        _ = d.textClipped(dl, fam.get(.semibold), 12.5, br.x + 9 + gw + 5, d.centerY(br, 12.5), ink, lbl, br.w - gw - 23);
+        if (hb.clicked) ctx.act(.{ .super_react = .{ .id = msg, .emoji = cur.* } });
+    }
+    list(ctx, dl, .{ .x = r.x + 1, .y = top + 1, .w = r.w - 2, .h = foot_y - top - 2 }, f.cs.info.guild);
 }
 
 pub fn drawVoters(ctx: *d.Ctx, msg: Id, answer: u32, x: f32, y: f32) void {

@@ -1254,73 +1254,119 @@ fn emojiW(ctx: *d.Ctx, rc: *const types.Reaction) f32 {
 const react_pop_ms: f32 = 220;
 const react_roll_ms: f32 = 180;
 
+/// Um chip da fileira: a reação `i` da mensagem, a parte normal ou a das super reações
+/// (que, como no Discord, ganha um chip só dela, antes do normal).
+const Chip = struct { i: u8, burst: bool };
+
+fn chipCount(rc: *const types.Reaction, burst: bool) u16 {
+    return if (burst) rc.burst else rc.count -| rc.burst;
+}
+
 fn reactions(ctx: *d.Ctx, dl: *c.ImDrawList, m: *StoredMessage, x: f32, y: f32, show_add: bool, right_to_left: bool, right: f32) void {
     var buf: [24]u8 = undefined;
     const fam = ctx.ui;
     var xx = x;
-    var widths: [9]f32 = undefined;
+    var chips: [StoredMessage.max_reactions * 2]Chip = undefined;
+    var widths: [StoredMessage.max_reactions * 2]f32 = undefined;
+    var n_chips: usize = 0;
     var total: f32 = 0;
     for (m.reactionSlice(), 0..) |*rc, i| {
-        const cnt = std.fmt.bufPrint(&buf, "{d}", .{rc.count}) catch "";
-        widths[i] = 6 + emojiW(ctx, rc) + 6 + d.width(fam.get(.semibold), 13, cnt) + 10;
-        total += widths[i] + 4;
+        // A parte super primeiro; a normal só com alguém nela (ou a nossa).
+        const normal = rc.count -| rc.burst;
+        for ([2]bool{ true, false }) |burst| {
+            if (burst and rc.burst == 0) continue;
+            if (!burst and rc.burst > 0 and normal == 0 and !rc.me) continue;
+            const cnt = std.fmt.bufPrint(&buf, "{d}", .{chipCount(rc, burst)}) catch "";
+            chips[n_chips] = .{ .i = @intCast(i), .burst = burst };
+            widths[n_chips] = 6 + emojiW(ctx, rc) + 6 + d.width(fam.get(.semibold), 13, cnt) + 10;
+            total += widths[n_chips] + 4;
+            n_chips += 1;
+        }
     }
     if (right_to_left) xx = right - total - (if (show_add) @as(f32, 36) else 0);
     // Reação nova na mensagem (a nossa ou de alguém) e a nossa ligada: o chip dá um
     // pulinho. A contagem que muda rola para cima (ou para baixo). Nada disso na primeira
-    // vez que a mensagem aparece (anim.zig `changed`).
+    // vez que a mensagem aparece (anim.zig `changed`). A super reação que chega ao vivo
+    // estoura (ui/super_reacao.zig).
     const n_now: i64 = @intCast(m.reactionSlice().len);
     const grew = anim.changed(anim.id("react-n", m.msg.id), n_now, react_pop_ms);
-    for (m.reactionSlice(), 0..) |*rc, i| {
-        const cnt = std.fmt.bufPrint(&buf, "{d}", .{rc.count}) catch "";
-        const cr: d.Rect = .{ .x = xx, .y = y + 3, .w = widths[i], .h = 24 };
+    const tint_default = @import("emoji_picker.zig").burstTint(ctx);
+    for (chips[0..n_chips], widths[0..n_chips]) |chip, cw| {
+        const i: usize = chip.i;
+        const rc = &m.reactionSlice()[i];
+        const burst = chip.burst;
+        const mine_on = if (burst) rc.me_burst else rc.me;
+        const cnt = std.fmt.bufPrint(&buf, "{d}", .{chipCount(rc, burst)}) catch "";
+        const cr: d.Rect = .{ .x = xx, .y = y + 3, .w = cw, .h = 24 };
         const chip_start = dl.*.VtxBuffer.Size;
         const rkey = m.msg.id *% 31 +% (if (rc.custom != 0) rc.custom else std.hash.Wyhash.hash(0, rc.text()));
-        const mine = anim.changed(anim.id("react-me", rkey), @intFromBool(rc.me), react_pop_ms);
-        const roll = anim.changed(anim.id("react-count", rkey), rc.count, react_roll_ms);
+        const tint = if (rc.burst_rgb != 0) d.Rgba.hex(rc.burst_rgb) else tint_default;
+        const mine = anim.changed(if (burst) anim.id("react-me-burst", rkey) else anim.id("react-me", rkey), @intFromBool(mine_on), react_pop_ms);
+        const roll = anim.changed(if (burst) anim.id("react-count-burst", rkey) else anim.id("react-count", rkey), chipCount(rc, burst), react_roll_ms);
         const fresh = grew.t < 1 and grew.prev < n_now and @as(i64, @intCast(i)) >= grew.prev;
-        const pop_t: f32 = if (fresh) grew.t else if (rc.me and mine.prev == 0) mine.t else 1;
-        const hb = d.hit(ctx, @truncate((m.msg.id *% 31) +% i), cr);
+        var pop_t: f32 = if (fresh) grew.t else if (mine_on and mine.prev == 0) mine.t else 1;
+        // O id do clique: o normal fica com o de sempre; o super, com outro só dele.
+        const hb = d.hit(ctx, if (burst) @truncate((m.msg.id *% 37) +% i +% 0x5b00) else @truncate((m.msg.id *% 31) +% i), cr);
         // Arrastar a reação até o mascote do canto: ele come o emoji.
         mascote_pet.dragTreat(ctx, rc);
         // Só o que dá para clicar: atrás do cabeçalho ou da caixa, o clique seria deles.
         if (qa.on()) {
             const lo = c.ImDrawList_GetClipRectMin(dl);
             const hi = c.ImDrawList_GetClipRectMax(dl);
-            if (cr.y + cr.h / 2 > lo.y and cr.y + cr.h / 2 < hi.y) qa.mark(cr, "chip:{d}:{d}", .{ m.msg.id, i });
+            if (cr.y + cr.h / 2 > lo.y and cr.y + cr.h / 2 < hi.y) {
+                if (burst) qa.mark(cr, "chip-burst:{d}:{d}", .{ m.msg.id, i }) else qa.mark(cr, "chip:{d}:{d}", .{ m.msg.id, i });
+            }
         }
-        if (hb.clicked) ctx.act(.{ .react = .{ .id = m.msg.id, .emoji = rc.* } });
-        // Botão direito: quem reagiu (buscado só agora, ui/reactors.zig).
-        if (hb.right) reactors.openReactions(ctx, m.msg.id, i, ctx.mouse.x, ctx.mouse.y);
-        const bg = if (rc.me) ctx.col(.accent).alpha(0.2) else ctx.col(.elevated);
+        if (hb.clicked) {
+            if (burst) ctx.act(.{ .super_react = .{ .id = m.msg.id, .emoji = rc.* } }) else ctx.act(.{ .react = .{ .id = m.msg.id, .emoji = rc.* } });
+        }
+        // Botão direito: quem reagiu (buscado só agora, ui/reactors.zig), já na lista certa.
+        if (hb.right) reactors.openReactionsKind(ctx, m.msg.id, i, burst, ctx.mouse.x, ctx.mouse.y);
         const cr_r = @min(8, ctx.th.radius + 2);
-        d.rect(dl, cr, if (hb.hovered) bg.mix(ctx.col(.text), 0.06) else bg, cr_r);
-        if (rc.me or hb.hovered) d.border(dl, cr, if (rc.me) ctx.col(.accent) else ctx.col(.border).mix(ctx.col(.text), 0.1), cr_r, 1);
+        if (burst) {
+            // A super reação: um brilho em volta, o fundo e a borda na cor dela.
+            d.shadow(dl, cr, cr_r, 6, tint.alpha(if (mine_on) 0.45 else 0.25));
+            const fill = tint.alpha(if (mine_on) 0.32 else 0.16);
+            d.rect(dl, cr, if (hb.hovered) fill.mix(ctx.col(.text), 0.06) else fill, cr_r);
+            // A metade de cima mais clara, como uma luz.
+            d.rectFlags(dl, .{ .x = cr.x, .y = cr.y, .w = cr.w, .h = cr.h / 2 }, d.Rgba.white.alpha(0.07), cr_r, c.ImDrawFlags_RoundCornersTop);
+            d.border(dl, cr, tint.alpha(if (mine_on or hb.hovered) 1 else 0.7), cr_r, if (mine_on) 1.5 else 1);
+        } else {
+            const bg = if (rc.me) ctx.col(.accent).alpha(0.2) else ctx.col(.elevated);
+            d.rect(dl, cr, if (hb.hovered) bg.mix(ctx.col(.text), 0.06) else bg, cr_r);
+            if (rc.me or hb.hovered) d.border(dl, cr, if (rc.me) ctx.col(.accent) else ctx.col(.border).mix(ctx.col(.text), 0.1), cr_r, 1);
+        }
         // O lugar do emoji: no meio da altura do chip, com 6 de folga dos lados.
         const eb: d.Rect = .{ .x = cr.x + 6, .y = cr.y + 3, .w = emojiW(ctx, rc), .h = 18 };
+        var tb: [160]u8 = undefined;
         if (rc.custom != 0) {
             var nb: [40]u8 = undefined;
             const shown = colonName(&nb, rc);
             if (emoji_img.enabled(ctx)) {
                 emoji_img.draw(ctx, dl, rc.custom, rc.animated, eb, 1, hb.hovered, true);
             } else d.text(dl, fam.get(.medium), 12, cr.x + 6, d.centerY(cr, 12), ctx.col(.text).mix(ctx.col(.muted), 0.3), shown);
-            var tb: [96]u8 = undefined;
-            d.tip(ctx, cr, i18n.fmt(&tb, "{s}  ·  botão direito: quem reagiu", "{s}  ·  right-click: who reacted", .{shown}), hb.hovered);
+            d.tip(ctx, cr, if (burst)
+                i18n.fmt(&tb, "{s}  ·  super reação  ·  botão direito: quem reagiu", "{s}  ·  Super Reaction  ·  right-click: who reacted", .{shown})
+            else
+                i18n.fmt(&tb, "{s}  ·  botão direito: quem reagiu", "{s}  ·  right-click: who reacted", .{shown}), hb.hovered);
         } else {
             // Pelo desenho de verdade, seja qual for a fonte de emoji. Sequência (família,
             // bandeira): cada pedaço é um desenho, e tudo encolhe para caber no lugar.
             const pick = @import("emoji_picker.zig");
             const g = pick.drawable(rc.text());
             const ink = pick.drawCentered(dl, fam.get(.regular), g.slice(), 15, eb, d.Rgba.white);
-            if (qa.on()) {
+            if (qa.on() and !burst) {
                 qa.mark(ink, "chip-ink:{d}:{d}", .{ m.msg.id, i });
                 qa.mark(eb, "chip-emoji:{d}:{d}", .{ m.msg.id, i });
             }
-            d.tip(ctx, cr, i18n.tr("Botão direito: quem reagiu", "Right-click: who reacted"), hb.hovered);
+            d.tip(ctx, cr, if (burst)
+                i18n.tr("Super reação  ·  botão direito: quem reagiu", "Super Reaction  ·  right-click: who reacted")
+            else
+                i18n.tr("Botão direito: quem reagiu", "Right-click: who reacted"), hb.hovered);
         }
-        const cnt_ink = if (rc.me) ctx.col(.accent).mix(ctx.col(.text), 0.3) else ctx.col(.muted);
+        const cnt_ink = if (burst) tint.mix(ctx.col(.text), 0.35) else if (rc.me) ctx.col(.accent).mix(ctx.col(.text), 0.3) else ctx.col(.muted);
         const cnt_x = cr.x + 12 + emojiW(ctx, rc);
-        const count: i64 = rc.count;
+        const count: i64 = chipCount(rc, burst);
         if (roll.t < 1 and roll.prev != count) {
             // O número de antes sai e o novo entra, rolando dentro do chip.
             const k = @min(1, anim.curve(roll.t));
@@ -1332,7 +1378,10 @@ fn reactions(ctx: *d.Ctx, dl: *c.ImDrawList, m: *StoredMessage, x: f32, y: f32, 
             d.text(dl, fam.get(.semibold), 13, cnt_x, d.centerY(cr, 13) + 9 * dir * (1 - k), cnt_ink.alpha(k), cnt);
             c.ImDrawList_PopClipRect(dl);
         } else d.text(dl, fam.get(.semibold), 13, cnt_x, d.centerY(cr, 13), cnt_ink, cnt);
-        if (pop_t < 1) d.transformVerts(dl, chip_start, d.v(cr.x + cr.w / 2, cr.y + cr.h / 2), anim.pop(pop_t, 0.16), 0, 1);
+        if (burst) if (@import("super_reacao.zig").draw(dl, m.msg.id, rc, cr, tint)) |bt| {
+            pop_t = @min(pop_t, bt);
+        };
+        if (pop_t < 1) d.transformVerts(dl, chip_start, d.v(cr.x + cr.w / 2, cr.y + cr.h / 2), anim.pop(pop_t, if (burst) 0.24 else 0.16), 0, 1);
         xx += cr.w + 4;
     }
     if (show_add) {
@@ -2458,6 +2507,8 @@ pub fn composer(ctx: *d.Ctx, n: *const kdl.Node, r_in: d.Rect) void {
         sel_y = larper_input_caret[1];
     }
     lsp_ui.afterInput(ctx, dl, fam.get(.regular), .{ .x = input_x, .y = input_y, .w = input_w, .h = frame_h }, font_px, active, grown == composer_extra);
+    // A correção ortográfica: embaixo das palavras erradas e as sugestões no botão direito.
+    @import("corretor.zig").afterInput(ctx, dl, fam.get(.regular), .{ .x = input_x, .y = input_y, .w = input_w, .h = frame_h }, font_px, active, grown == composer_extra);
     // Barra de formatação: com trecho selecionado na caixa, aparece em cima dele (no lado
     // do caret, a ponta que se move) e cada botão põe ou tira o Markdown (core/formatar.zig).
     // O clique em cima dela solta a caixa no MESMO quadro (o ImGui desativa o campo no

@@ -155,6 +155,10 @@ pub const Event = union(enum) {
     invite: struct { code: InviteCode, invite: types.Invite },
     /// Regras e boas-vindas de um servidor (core/entrada.zig).
     entrada: entrada.Event,
+    /// Os emojis favoritos da conta (core/emoji_favoritos.zig), para ui/emoji_fav.zig.
+    emoji_favs: @import("emoji_favoritos.zig").Lista,
+    /// O menu de denúncia e a resposta do envio (core/denuncia.zig), para ui/denuncia.zig.
+    denuncia: @import("denuncia.zig").Event,
     /// Reações removidas de uma vez (emoji = null limpa todas).
     reaction_clear: struct { channel: Id, id: Id, emoji: ?types.Reaction },
     /// Estado da conexão, para a barra de status.
@@ -535,6 +539,10 @@ pub const Command = union(enum) {
     create_invite: CreateInvite,
     /// Regras e boas-vindas de um servidor, sempre de um clique (core/entrada.zig).
     entrada: entrada.Cmd,
+    /// Emojis favoritos: ler ou ligar/desligar uma estrela (core/emoji_favoritos.zig).
+    emoji_fav: @import("emoji_favoritos.zig").Cmd,
+    /// Denunciar uma mensagem: o menu do Discord e o envio (core/denuncia.zig).
+    denuncia: @import("denuncia.zig").Cmd,
     /// Uma página de threads de um canal. Ativas: por `offset`; arquivadas:
     /// as de antes de `before` (s; 0 = as mais recentes).
     /// `private`: as privadas arquivadas; com `manage` (gerenciar threads),
@@ -644,6 +652,11 @@ pub const Action = union(enum) {
     /// "Apagar todos os dados", confirmado (ui/settings.zig): apaga e fecha o app.
     wipe_data,
     react: struct { id: Id, emoji: types.Reaction },
+    /// "Ler em voz alta" no menu da mensagem (app_fala.zig); 0 = parar de ler.
+    speak_message: Id,
+    /// Põe ou tira a nossa super reação com esse emoji (a contagem muda quando o
+    /// gateway confirma: sem Nitro, o Discord recusa e nada muda).
+    super_react: struct { id: Id, emoji: types.Reaction },
     open_dm: Id,
     send_dm: struct { user: Id, text: []const u8 },
     /// A caixa da janela flutuante: manda na conversa que ela segue, seja qual for a
@@ -710,6 +723,10 @@ pub const Action = union(enum) {
     create_invite: CreateInvite,
     /// Buscar ou enviar as regras e as boas-vindas (o corpo vai alocado com o c_allocator).
     entrada: entrada.Cmd,
+    /// Emojis favoritos (ui/emoji_fav.zig; o nome vai alocado com o c_allocator).
+    emoji_fav: @import("emoji_favoritos.zig").Cmd,
+    /// Denúncia (ui/denuncia.zig; o corpo vai alocado com o c_allocator).
+    denuncia: @import("denuncia.zig").Cmd,
     /// Link de convite na tela: busca o cartão (uma vez por código).
     want_invite: InviteCode,
     /// Liga/desliga uma opção do tema atual (índice em `Theme.options`).

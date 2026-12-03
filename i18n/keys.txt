@@ -155,6 +155,7 @@ A picture from your computer behind the theme. It stays here: nothing goes onlin
 a plural form is a text in quotes
 A question before accepting an invite.
 A question has at most 50 options.
+A red squiggle under misspelled words, checked once you stop typing; right-click one for suggestions and "Add to dictionary". Skips code, links, mentions and emoji. Uses the system dictionary for the interface (or system) language.
 A rules channel
 A Santa hat at Christmas, a witch hat at Halloween and a party hat at New Year, when it has no hat picked.
 A short cue for direct messages and mentions, also while the window is unfocused or in the tray. Silent for the conversation you're looking at and in Do Not Disturb.
@@ -224,6 +225,8 @@ Add Role…
 Add Rule
 Add running process
 Add sound…
+Add Super Reaction
+Add to dictionary
 Add to Favorites
 Add to Folder…
 Address
@@ -246,6 +249,7 @@ Aligned stems
 All
 All actions
 All caught up!
+All channels
 All files
 ALL FRIENDS — {d}
 All members
@@ -255,6 +259,7 @@ All users
 All your friends are already here.
 Allocated / free not returned
 Allow
+Allow /tts and playback
 Allow anyone to @mention this role
 Allow Direct Messages
 Allow direct messages from server members
@@ -340,6 +345,7 @@ Authenticator app
 Authenticator app code
 Authorized Apps
 Automatic
+Automatic (interface language)
 Automatic sensitivity
 Automatically play GIFs
 AutoMod
@@ -683,6 +689,7 @@ Cotton Candy
 Cotton candy
 could not start: check the command
 couldn't accept the request
+couldn't add the super reaction
 couldn't add to the group
 couldn't block
 couldn't change notifications
@@ -735,6 +742,7 @@ Couldn't join. Try again in a moment.
 couldn't leave the group
 couldn't leave the server
 couldn't leave the thread
+Couldn't load Discord's report menu.
 couldn't load more pinned messages
 couldn't load that message
 Couldn't load the apps.
@@ -812,12 +820,14 @@ couldn't save
 couldn't save the audio to send
 couldn't save the codes
 couldn't save the edited image
+couldn't save the favorite emoji
 couldn't save the favorite GIF
 couldn't save the file
 couldn't save the folders
 couldn't save the new token: sign in again next time
 couldn't save the note
 couldn't save the onboarding answers
+couldn't save the personal dictionary
 couldn't save the profile
 couldn't save the server profile
 couldn't save the status
@@ -885,6 +895,7 @@ Ctrl+Alt with a letter, number or symbol is AltGr on many keyboards: it would fi
 Ctrl+Click
 current
 CURRENT ACTIVITY
+Current channel
 Current email: {s}.
 Current password
 current password
@@ -1037,6 +1048,7 @@ Discord blocked requests for {d} min; will try again after that
 Discord blocked this friend request.
 Discord challenges
 Discord decides what is spam: there's nothing to set here.
+Discord didn't accept the report (or the connection dropped).
 Discord didn't give the audio a place to upload
 Discord didn't let this account join. It may be banned from the server or need verification.
 Discord didn't let this account search this server or conversation.
@@ -1206,7 +1218,9 @@ Embed Links
 EMOJI
 Emoji
 Emoji (optional)
+emoji added to favorites
 Emoji and text
+emoji removed from favorites
 emoji_name
 empty = your username
 Empty response.
@@ -1233,6 +1247,7 @@ error
 error('file larger than 256 KB')
 Errors
 Errors only
+espeak-ng voice ({d} voices), through the app's audio output.
 Ethiopic
 Even out volume
 event
@@ -1283,7 +1298,9 @@ failed
 Failed. Try again
 Fair connection to the voice server
 False
+Favorite  (right-click the emoji)
 Favorite GIFs kept to open instantly: {d}, {s} on disk.
+FAVORITES
 Favorites
 Features
 Feedback
@@ -1492,6 +1509,7 @@ How to update
 How to write a mascot
 HTTP, HTTPS, SOCKS5 or SOCKS5h proxy, with a login and password if it asks for one. Tor: SOCKS5h, 127.0.0.1, port 9050. Pasting the full URL into the address fills in every field.
 HTTPS only, only to the hosts below, and after you approve
+Hunspell isn't installed: install your distribution's hunspell package.
 I didn't understand this filter: {s}. Dates look like 2026-11-06 or 06/11/2026.
 I've read and agree to the rules
 Icon
@@ -1630,6 +1648,7 @@ it didn't work
 it doesn't fit in the box
 It doesn't see your token or email, and can't open files, programs or connections on its own.
 It doesn't write to your account in the background: sending a message only works directly from its command, keybind, button or menu, or from a click on a message.
+It goes to Discord's Trust & Safety team. The author isn't told who reported it.
 It has grown for {d} of 30 days.
 It sits behind the panels, which turn translucent only as far as text stays easy to read. The theme's animated background steps aside while there's an image.
 It's archived: saving also unarchives it.
@@ -1758,6 +1777,7 @@ light
 Light mode
 Light/dark: follow system
 lightweight client · zig
+Like Discord: "/tts text" in the box sends the message to be read aloud, and the ones that arrive that way are read in the system voice. "Read Aloud" in a message's menu reads any message.
 Like the Discord desktop app: games Discord knows show up with their name and picture, without adding them here. Discord's list (a few MB) is only downloaded while this is on, at most once a day, and it's compared with what you have open on this computer.
 Lime
 limit of {d} messages set to self-destruct
@@ -1765,6 +1785,7 @@ limit of {d} reminders
 limit of {d} saved messages
 Line: 16.7 ms (60 per second). Light bar: the frame came out the same and wasn't drawn.
 Link
+link
 Links are sent without the preview card
 list is full ({d} at most)
 Listening to
@@ -1787,6 +1808,7 @@ loading
 Loading apps…
 Loading connections…
 Loading devices…
+loading Discord's report menu…
 LOADING MEMBERS…
 Loading mentions…
 Loading servers and direct messages
@@ -1809,6 +1831,8 @@ Look
 Look inside .zip files
 Looked for {s}.
 Looking for Tesseract…
+Looking for the dictionary…
+Looking for the system voice…
 Looking on this computer…
 Low
 low
@@ -1840,6 +1864,7 @@ Mark Folder as Read
 Mark server as read
 Mark Unread
 Markdown preview
+Marks misspelled words in the message box, with suggestions on right-click. Uses the system dictionary.
 Mascot
 Mascot files
 mascot reloaded: {s}
@@ -2017,6 +2042,7 @@ Newcomers can only message, react or talk in voice after accepting the rules.
 Newcomers pick channels and roles by answering the questions; everyone gets the default channels.
 Newest
 Newest first
+Next
 Next  ›
 Next / previous channel
 Next image (→)
@@ -2028,6 +2054,7 @@ Next theme
 Next week
 Nickname
 no
+No "{s}" dictionary installed. Arch: {s} · Debian and Ubuntu: {s} · Fedora: {s}. Or put the .aff and .dic files in {s}.
 No active invites.
 No active threads.
 No activity right now.
@@ -2120,8 +2147,11 @@ No slots left: a higher boost level gives more.
 No sound from the microphone.
 No sounds yet.
 No sounds yet: add one with Add sound…
+No speech engine: install espeak-ng (Arch: espeak-ng · Debian and Ubuntu: espeak-ng · Fedora: espeak-ng) or speech-dispatcher.
+no speech engine: install espeak-ng (or speech-dispatcher)
 No stickers here.
 No stickers yet.
+No suggestions
 No System Messages
 no tab sets saved
 no text found in the image
@@ -2374,6 +2404,7 @@ Pick a channel.
 Pick a channel…
 Pick a date and time
 Pick an element in the tree or on screen (Ctrl+Shift+E).
+Pick an option
 Pick as many as you like
 Pick at least one action.
 Pick at least one tag.
@@ -2402,6 +2433,7 @@ Pixelate
 Pixels
 Platform icons
 Play
+Play a sample
 Play audio
 Play or pause the audio under the mouse
 Play or pause the fullscreen video
@@ -2501,15 +2533,18 @@ Random look
 Rate limit
 Rating
 Raw
-react
+React with a Super Reaction
 Reactions {d}
 Reacts to what you type
 Reacts, edits yours, pins and starts threads when you ask; deleting asks you first unless you turn on Delete without asking below
+Read Aloud
 Read and answer each item. Nothing is filled in for you.
 Read Message History
+Read my own messages
 Read the rules
 Read this conversation's images
 Read this session: {d} images.
+READ TTS MESSAGES
 Read up to
 Reading
 Reading Discord's game list…
@@ -2517,6 +2552,7 @@ Reading the list of files (only the end of the zip)…
 reading the text from the image…
 reading {d} images, one at a time
 Reads messages
+Reads messages sent with /tts and the ones you pick with "Read Aloud", in the system voice. /tts sends yours.
 Reads messages, sends when you ask, shows notices and proposes programs
 Reads the text with this computer's Tesseract (nothing leaves it) and copies it
 Reads your messages and opens addresses when you click. Only turn it on if you trust who made it.
@@ -2573,6 +2609,7 @@ Remove Color
 Remove Colors
 Remove Folder
 Remove from Favorites
+Remove from Favorites  (right-click the emoji)
 Remove from Folder
 Remove from Saved
 Remove from the soundboard
@@ -2589,6 +2626,7 @@ Remove SMS codes
 Remove SMS…
 Remove spoiler
 Remove Style
+Remove Super Reaction
 Remove this filter
 Remove Timeout
 Remove timeout (ends {s})
@@ -2613,6 +2651,9 @@ Reply not sent
 Reply to {s}…
 Replying to a message
 Replying to {s}
+Report Message
+Report Message…
+Report sent to Discord.
 Request all of my data
 Request All of My Data…
 Request data
@@ -2981,7 +3022,9 @@ Sparkles
 Sparkly
 Speak
 speaking
+speech-dispatcher voice, through its own output.
 Speed
+Spellcheck
 Split long messages
 Spoiler
 spoiler
@@ -3013,6 +3056,7 @@ Still connecting: your message stays in the box and you can send it once connect
 Still phosphor contour lines behind the panels.
 Still stars behind the panels (generated once, costs nothing).
 Stop all
+Stop Reading
 Stop test
 Stop using the file
 stopped by an error
@@ -3028,6 +3072,7 @@ Streaming
 Strikethrough
 Structured data (IDs, times, attachments, replies), for programs.
 Submit
+Submit Report
 Subtle scanlines over everything.
 Subtle scanlines over the glass.
 Subtle texture
@@ -3036,6 +3081,10 @@ Suggests as you type
 Sun
 Sunglasses
 Sunset
+Super
+Super React
+Super Reaction  ·  right-click: who reacted
+Super Reaction on: the emoji you pick goes with the effect (Discord asks for Nitro or super reactions left)
 Super Reactions {d}
 Suppress @everyone and @here
 Suppress All Role @mentions
@@ -3089,6 +3138,7 @@ text too long (name 32, pronouns 40, about me 190)
 text too long (nickname 32, pronouns 40, about me 190)
 Text weight
 Text with Discord's formatting, good for notes.
+Text-to-speech
 Texture
 Thai
 That ban no longer exists.
@@ -3229,6 +3279,7 @@ The name is over 100 characters.
 The name needs 2 to 30 characters, the word 1 to 200 and the description, if any, 2 to 100.
 the name needs 2 to 32 letters, numbers and _
 The new message sound is turned on and off in Notifications, apart from the call sounds.
+The ones you send with /tts are read here too. While deafened, nothing is read.
 The open tab goes into the set. While it's in use, whatever you open or close is saved in it.
 The orbit diagram in the background.
 the pinned rule is this one: https://discord.com/channels/{d}/{d}/{d}
@@ -3281,6 +3332,7 @@ the soundboard already has {d} sounds
 the soundboard is off (Settings → Features)
 the soundboard's sounds, as JSON
 the sticker wasn't sent
+the text changed: right-click the word again
 The three dots show up as a bubble in the chat.
 The three holes at the edge of the page.
 The timeout is 1 second to 4 weeks.
@@ -3292,6 +3344,7 @@ the voice session is no longer valid; join the call again.
 The window asks for attention until you come back.
 the zig folks too: https://discord.gg/zigbr
 The {d} open tabs go into the set. While it's in use, whatever you open or close is saved in it.
+The {s} dictionary didn't open (a damaged file or an encoding the app doesn't read).
 Theme
 Theme color
 Theme colors — {s} ({s})
@@ -3326,6 +3379,7 @@ this image has no web address
 This interaction failed
 This invite no longer exists or has expired.
 this is **really** good 😍
+This is how messages read aloud will sound.
 This is how your card looks here
 This is taking longer than usual. Check your connection.
 This is the beginning of your conversation with {s}.
@@ -3338,6 +3392,7 @@ this list
 This list wins over Discord's: a game here shows up with the name you gave it, and one switched off here doesn't show up. Nothing else you have open leaves your computer.
 This member's own overwrite in this channel
 This message deletes itself in {s}
+this message has no text to read
 This needs Microsoft's WebView2 Runtime (it comes with up-to-date Windows 10 and 11).
 This needs two-factor authentication: confirm with your code, or turn on 2FA in Settings → My Account.
 This needs WebKitGTK: install webkitgtk-6.0 (Arch), libwebkitgtk-6.0-4 (Debian and Ubuntu) or webkitgtk6.0 (Fedora).
@@ -3355,6 +3410,7 @@ this sound's file isn't in the soundboard folder
 This system's notification server doesn't show buttons.
 This theme has a place for the image and picks its fit under "Theme"; "Dim" only darkens it further than the theme does.
 This thread is locked.
+This version of Windows has no spell checker (it needs Windows 8 or newer).
 This zip's list is too big to show here.
 Thread name
 Thread options
@@ -3642,6 +3698,7 @@ Vim navigation
 Vim-style navigation
 Visor
 Visual
+VOICE
 Voice
 Voice activity
 Voice and system
@@ -3653,6 +3710,7 @@ Voice Connected
 Voice message
 Voice Settings
 Voice settings · right-click: devices
+Voice volume
 Voice: received / sent
 Volume
 volume {d}%
@@ -3736,6 +3794,10 @@ Window
 Window and textures (SDL)
 Window and theme
 Windows didn't accept notifications with buttons: they go out as before, without buttons.
+Windows has no SAPI voice here
+Windows has no SAPI voice on this computer.
+Windows has no spell checker for "{s}": add the language in Settings → Time & language → Language.
+Windows voice (SAPI, {d} voices), through Windows' default output.
 Wink
 Witch hat
 With "Reduce motion" on (Accessibility), it doesn't react to what you type or play games.
@@ -3790,6 +3852,7 @@ you can't follow into that channel
 You can't join this channel
 you can't join {s}
 you can't publish this message
+you can't send TTS messages here
 you don't have access to #{s}
 You don't have access to that conversation.
 You don't have access to this channel
@@ -3901,6 +3964,7 @@ Zoom
 {d} unread
 {d} votes
 {d} week
+{d} words in your dictionary ({s}).
 {d} years ago
 {d}/{d} characters: use "Send as {d} messages", above the box
 {d}d left
@@ -3908,6 +3972,7 @@ Zoom
 {d}{s} new messages · jump to the first
 {s}
 {s}  ·  right-click: who reacted
+{s}  ·  Super Reaction  ·  right-click: who reacted
 {s}  ·  uses: {s}  ·  {s}{s}
 {s}  ·  {s}  ·  {d} KB  ·  slow: skipped {d} messages
 {s} (current)
@@ -3946,6 +4011,8 @@ Zoom
 {s} deleted the sticker {s}
 {s} deleted the thread {s}
 {s} deleted the webhook {s}
+{s} dictionary, from the Windows spell checker.
+{s} dictionary, through Hunspell.
 {s} did action {d}
 {s} disconnected members from voice
 {s} doesn't have FFmpeg's libraries.
@@ -3989,6 +4056,7 @@ Zoom
 {s} removed permissions from {s}
 {s} revoked the invite {s}
 {s} rules
+{s} said: {s}
 {s} servers
 {s} set the status of {s}
 {s} set up onboarding
@@ -4023,6 +4091,8 @@ Zoom
 {s}: {s}; trying again
 {s}; trying again ({d}/3)
 — (demo)
+“{s}”
+“{s}” added to your dictionary
 “{s}” is the only tab set
 “{s}”: one channel is no longer available and was left out
 “{s}”: {d} channels are no longer available and were left out

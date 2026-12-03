@@ -132,3 +132,15 @@ extern "C" const char* larper_input_active_text() {
 extern "C" void larper_freetype_set_alloc(void* (*alloc_func)(size_t, void*), void (*free_func)(void*, void*)) {
     ImGuiFreeType::SetAllocatorFunctions(alloc_func, free_func, nullptr);
 }
+
+// Onde a linha 0 do texto do campo ativo está na tela neste quadro (já com a rolagem de
+// dentro dele): a correção ortográfica (ui/corretor.zig) desenha embaixo das palavras e acha
+// a palavra sob o clique com as mesmas posições que o ImGui usou para o texto.
+extern "C" bool larper_input_origin(float* x, float* y) {
+    ImGuiContext& g = *GImGui;
+    const ImGuiInputTextState& st = g.InputTextState;
+    if (st.ID == 0 || st.ID != g.ActiveId || st.TextDrawList == NULL) return false;
+    *x = st.TextDrawPos.x - st.TextDrawScroll.x;
+    *y = st.TextDrawPos.y - st.TextDrawScroll.y;
+    return true;
+}

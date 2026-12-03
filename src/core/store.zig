@@ -1417,6 +1417,10 @@ pub const Store = struct {
             .servidor => |x| @import("servidor.zig").freeEvent(ev_alloc, x),
             // Quem cuida é o autocompletar (ui/autocomplete.zig): os membros já vieram antes.
             .member_search => {},
+            // Quem cuida é o seletor de emoji (ui/emoji_fav.zig, pelo App.drainEvents); aqui
+            // só chega o que sobrou.
+            .emoji_favs => |l| @import("emoji_favoritos.zig").freeLista(ev_alloc, l),
+            .denuncia => |x| @import("denuncia.zig").freeEvent(ev_alloc, x),
             // O castigo aparece na hora (a lista de membros confirma depois).
             .moderated => |m| if (m.ok and (m.acao == .timeout or m.acao == .untimeout))
                 s.setTimeout(m.guild, m.user, if (m.acao == .timeout) m.ate_s else 0),
@@ -2713,16 +2717,22 @@ pub const Store = struct {
     /// Soma ou tira uma reação. `mine` indica se foi a gente.
     pub fn react(s: *Store, m: *StoredMessage, emoji: types.Reaction, mine: bool, add: bool) void {
         // Super reação: conta no total e nas super, sem mexer no nosso `me` (o da normal).
+        // A nossa tem a marca dela (`me_burst`): o eco do gateway não conta duas vezes.
         const burst = emoji.burst > 0;
         for (m.reactionsMut(), 0..) |*r, i| if (r.same(&emoji)) {
             if (add) {
-                if (mine and r.me and !burst) return;
+                if (mine and !burst and r.me) return;
+                if (mine and burst and r.me_burst) return;
                 r.count +|= 1;
                 if (burst) r.burst +|= 1 else if (mine) r.me = true;
+                if (burst and mine) r.me_burst = true;
+                if (burst and emoji.burst_rgb != 0) r.burst_rgb = emoji.burst_rgb;
             } else {
-                if (mine and !r.me and !burst) return;
+                if (mine and !burst and !r.me) return;
+                if (mine and burst and !r.me_burst) return;
                 r.count -|= 1;
                 if (burst) r.burst -|= 1 else if (mine) r.me = false;
+                if (burst and mine) r.me_burst = false;
                 if (r.count == 0) m.removeReaction(i);
             }
             m.layout_w = -1;
@@ -2732,6 +2742,7 @@ pub const Store = struct {
         var r = emoji;
         r.count = 1;
         r.me = mine and !burst;
+        r.me_burst = mine and burst;
         r.burst = @intFromBool(burst);
         if (s.addReaction(m, r)) m.layout_w = -1;
     }
@@ -3464,10 +3475,39 @@ test "super reações contam à parte e não mexem no nosso voto normal" {
     try std.testing.expectEqual(@as(u16, 2), m.reactionSlice()[0].count);
     try std.testing.expectEqual(@as(u16, 1), m.reactionSlice()[0].burst);
     try std.testing.expect(m.reactionSlice()[0].me);
+    try std.testing.expect(m.reactionSlice()[0].me_burst);
     try s.apply(.{ .reaction = .{ .channel = 10, .id = 7, .emoji = burst, .user = 1, .add = false } }, 0);
     try std.testing.expectEqual(@as(u16, 1), m.reactionSlice()[0].count);
     try std.testing.expectEqual(@as(u16, 0), m.reactionSlice()[0].burst);
     try std.testing.expect(m.reactionSlice()[0].me);
+    try std.testing.expect(!m.reactionSlice()[0].me_burst);
+}
+
+test "super reações: o eco da nossa não conta duas vezes, a de outro guarda a cor" {
+    var s = Store.init(std.testing.allocator);
+    defer s.deinit();
+    try pollStore(&s);
+    var burst = types.Reaction.init("⭐");
+    burst.burst = 1;
+    burst.burst_rgb = 0xf0ca59;
+    // A nossa (o gateway manda de volta a mesma: só a primeira conta).
+    try s.apply(.{ .reaction = .{ .channel = 10, .id = 7, .emoji = burst, .user = 1, .add = true } }, 0);
+    try s.apply(.{ .reaction = .{ .channel = 10, .id = 7, .emoji = burst, .user = 1, .add = true } }, 0);
+    const m = s.find(s.channel(10).?, 7).?;
+    const r = &m.reactionSlice()[0];
+    try std.testing.expectEqual(@as(u16, 1), r.count);
+    try std.testing.expectEqual(@as(u16, 1), r.burst);
+    try std.testing.expect(r.me_burst and !r.me);
+    try std.testing.expectEqual(@as(u32, 0xf0ca59), r.burst_rgb);
+    // A de outra pessoa soma, sem mexer na nossa marca.
+    try s.apply(.{ .reaction = .{ .channel = 10, .id = 7, .emoji = burst, .user = 2, .add = true } }, 0);
+    try std.testing.expectEqual(@as(u16, 2), m.reactionSlice()[0].burst);
+    // Tirar a nossa duas vezes (o clique e o eco) tira uma só.
+    try s.apply(.{ .reaction = .{ .channel = 10, .id = 7, .emoji = burst, .user = 1, .add = false } }, 0);
+    try s.apply(.{ .reaction = .{ .channel = 10, .id = 7, .emoji = burst, .user = 1, .add = false } }, 0);
+    try std.testing.expectEqual(@as(u16, 1), m.reactionSlice()[0].burst);
+    try std.testing.expectEqual(@as(u16, 1), m.reactionSlice()[0].count);
+    try std.testing.expect(!m.reactionSlice()[0].me_burst);
 }
 
 test "enquete: chega à parte, conta os votos e some com a mensagem" {
