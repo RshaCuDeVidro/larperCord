@@ -50,11 +50,20 @@ pub const Ctx = struct {
     script: [:0]const u8,
     /// O que o lado nativo roda no quadro principal para pegar o resultado.
     pegar: [:0]const u8,
+    /// Na entrada: o mesmo, pedindo também onde o documento de cima está e o que a página
+    /// guardou (o lado nativo viu uma rota do app do Discord).
+    pegar_agora: [:0]const u8,
+    /// LARPER_WEBVIEW_DEBUG, na entrada: quantos pedidos e rotas os ganchos da página viram.
+    sonda: [:0]const u8,
     /// O pedido veio pela entrada padrão: fechada, o app desistiu.
     vigiar_entrada: bool,
     /// LARPER_WEBVIEW_DEBUG: o que foi barrado vai para a saída de erro (sem consulta).
     debug: bool,
     resultado: ?proto.Resultado = null,
+    /// A linha já foi para o app.
+    escrito: bool = false,
+    /// A saída, por qualquer caminho: uma vez, esperando o processo da página acabar.
+    desmonte: proto.Desmonte = .{},
     /// O texto do resultado (copiado: o de onde veio é solto logo depois).
     buf: [proto.max_linha]u8 = undefined,
 
@@ -62,7 +71,8 @@ pub const Ctx = struct {
         return @intCast(c.SDL_GetTicks());
     }
 
-    /// Guarda o resultado (uma vez). As implementações saem do laço depois disto.
+    /// Guarda o resultado (uma vez) e já manda a linha para o app: ele não espera a
+    /// janelinha terminar de fechar. Quem chama começa o desmonte em seguida.
     pub fn entregar(ctx: *Ctx, r: proto.Resultado) void {
         if (ctx.resultado != null) return;
         ctx.resultado = switch (r) {
@@ -71,6 +81,10 @@ pub const Ctx = struct {
             .nao => r,
         };
         ctx.entrega.fechar();
+        // Só o tipo do resultado (nunca o token nem a resposta).
+        if (ctx.debug) std.debug.print("webview: resultado {s} {s}\n", .{ @tagName(ctx.resultado.?), if (ctx.resultado.? == .nao) @tagName(ctx.resultado.?.nao) else "" });
+        escreverResultado(ctx.resultado.?);
+        ctx.escrito = true;
     }
 
     fn copia(ctx: *Ctx, s: []const u8) []const u8 {
@@ -118,7 +132,10 @@ pub const Ctx = struct {
 /// lista de processos). Escreve uma linha e sai.
 pub fn main(tipo: proto.Tipo, arg: []const u8) noreturn {
     const gpa = std.heap.c_allocator;
-    var saida = Saida.abrir();
+    saida = Saida.abrir();
+    // Um grupo de processos só nosso (o WebKit e o bwrap dele ficam nele): no fim, e se o
+    // app precisar matar, vai tudo junto e nada fica rodando sozinho.
+    if (comptime builtin.os.tag == .linux) grupo_proprio = std.c.setsid() != -1;
     var linha_buf: [16 * 1024 + 1]u8 = undefined;
     const do_stdin = std.mem.eql(u8, arg, "-");
     const linha = if (do_stdin) lerLinha(&linha_buf) else arg;
@@ -134,9 +151,12 @@ pub fn main(tipo: proto.Tipo, arg: []const u8) noreturn {
 
     const ar = arena.allocator();
     const script = montarScript(ar, &pedido, &cap) catch return saida.fim(.{ .nao = .falhou }, 1);
-    const pegar = std.fmt.allocPrintSentinel(ar,
-        \\(() => {{ if (window !== window.top) return null; const f = window["__larper_take_{s}"]; if (typeof f !== "function") return false; const v = f(); return typeof v === "string" && v.length <= {d} ? v : null; }})()
-    , .{ &cap, proto.max_linha }, 0) catch return saida.fim(.{ .nao = .falhou }, 1);
+    const teto: usize = if (tipo == .login) proto.max_lote else proto.max_linha;
+    const pegar = scriptPegar(ar, &cap, teto, false) catch return saida.fim(.{ .nao = .falhou }, 1);
+    const pegar_agora = scriptPegar(ar, &cap, teto, true) catch return saida.fim(.{ .nao = .falhou }, 1);
+    const sonda = std.fmt.allocPrintSentinel(ar,
+        \\(() => {{ const f = window["__larper_sonda_{s}"]; return typeof f === "function" ? f() : "sem ganchos"; }})()
+    , .{&cap}, 0) catch return saida.fim(.{ .nao = .falhou }, 1);
 
     const ctx = gpa.create(Ctx) catch return saida.fim(.{ .nao = .falhou }, 1);
     ctx.* = .{
@@ -145,6 +165,8 @@ pub fn main(tipo: proto.Tipo, arg: []const u8) noreturn {
         .entrega = proto.Entrega.init(tipo, &cap, Ctx.agora()),
         .script = script,
         .pegar = pegar,
+        .pegar_agora = pegar_agora,
+        .sonda = sonda,
         .vigiar_entrada = do_stdin,
         .debug = c.SDL_getenv("LARPER_WEBVIEW_DEBUG") != null,
     };
@@ -154,10 +176,29 @@ pub fn main(tipo: proto.Tipo, arg: []const u8) noreturn {
         @import("webview_gtk.zig").run(ctx)
     else
         false;
-    if (!ok and ctx.resultado == null) ctx.resultado = .{ .nao = .sem_webview };
-    // Sem resultado: o app fechou a entrada (desistiu). Sai calado.
-    const r = ctx.resultado orelse saida.sair(0);
-    saida.fim(r, 0);
+    if (!ok and ctx.resultado == null) ctx.entregar(.{ .nao = .sem_webview });
+    // Sem resultado: o app fechou a entrada (desistiu), ou um sinal. Sai calado.
+    if (ctx.resultado) |r| if (!ctx.escrito) escreverResultado(r);
+    std.crypto.secureZero(u8, &ctx.buf);
+    saida.sair(0);
+}
+
+var saida: Saida = undefined;
+/// O `setsid` deu certo: o grupo de processos é só nosso (e dos filhos do WebKit).
+var grupo_proprio = false;
+
+fn escreverResultado(r: proto.Resultado) void {
+    var buf: [proto.max_linha]u8 = undefined;
+    defer std.crypto.secureZero(u8, &buf);
+    saida.escrever(proto.escreverResultado(&buf, r));
+}
+
+/// O que o lado nativo roda no quadro principal: a fila da página (`agora`: com o endereço de
+/// agora e o que ela guardou). `false`: a função da página não está lá (ainda).
+fn scriptPegar(ar: std.mem.Allocator, cap: *const [proto.cap_len]u8, teto: usize, agora: bool) ![:0]const u8 {
+    return std.fmt.allocPrintSentinel(ar,
+        \\(() => {{ if (window !== window.top) return null; const f = window["__larper_take_{s}"]; if (typeof f !== "function") return false; const v = f({s}); return typeof v === "string" && v.length <= {d} ? v : null; }})()
+    , .{ cap, if (agora) "true" else "false", teto }, 0);
 }
 
 /// O script do documento de cima: a configuração (captcha) ou a capacidade (entrada).
@@ -244,9 +285,14 @@ const Saida = struct {
         s.sair(code);
     }
 
-    /// Sai na hora: o WebKit e o WebView2 percebem que a janela sumiu e fecham os deles.
+    /// Sai na hora. No Linux, antes, o resto do grupo (o WebKit, o bwrap) recebe um SIGTERM:
+    /// o desmonte já terminou o processo da página, isto pega o que sobrou.
     fn sair(_: Saida, code: u8) noreturn {
         if (comptime builtin.os.tag == .windows) std.process.exit(code);
+        if (comptime builtin.os.tag == .linux) if (grupo_proprio) {
+            _ = c.signal(c.SIGTERM, c.SIG_IGN);
+            _ = std.c.kill(0, .TERM);
+        };
         std.c._exit(code);
     }
 };

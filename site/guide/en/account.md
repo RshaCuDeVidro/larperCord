@@ -41,9 +41,9 @@ Without a token, the app opens the sign-in screen (`--login` forces it). You can
 
 **Sign in with QR code** shows a code to scan in the Discord mobile app (your avatar → Scan QR Code). After you confirm on the phone, the token arrives encrypted to a key made for that one attempt.
 
-**Sign in with email and password** opens Discord's own login page in a small window of its own. Your email, password, captcha and two-factor code all stay on Discord's page: the app never sees them. Once you're in, the window closes and the token is used and saved like a pasted one. That window:
+**Sign in with email and password** opens Discord's own login page in a small window of its own. Your email, password, captcha and two-factor code all stay on Discord's page: the app never sees them. The token comes from Discord's own answer to the sign-in (or to the two-factor code), and the window closes right there, before Discord's web app starts loading; the token is then used and saved like a pasted one. If Discord moves on to its app without the token showing up, the window closes at once anyway and the sign-in screen suggests the QR code or a pasted token. That window:
 
-- runs as a separate process, so its browser engine never stays in the app's memory;
+- runs as a separate process, so its browser engine never stays in the app's memory, and closing it, cancelling or quitting the app ends every process it started;
 - uses a private session: nothing from it (cookies, cache, history) is kept on disk;
 - only goes to `discord.com` and `hcaptcha.com` over HTTPS, opens no other windows, downloads nothing, has no developer tools and asks for no permissions;
 - shows itself as the same browser as the rest of the app, and uses the app's proxy when the proxy is set for Discord too (on Windows, without the proxy's username and password).

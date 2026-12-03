@@ -99,6 +99,9 @@ pub const Porque = enum {
     sem_webview,
     /// O pedido chegou estragado.
     pedido,
+    /// Entrada: a pessoa entrou na página do Discord, mas o token não foi pego (nem da
+    /// resposta, nem do cabeçalho, nem do que a página guardou). A janela fecha mesmo assim.
+    nao_capturou,
 };
 
 pub const Resultado = union(enum) {
@@ -349,6 +352,97 @@ pub fn documento(tipo: Tipo, url: []const u8) bool {
     };
 }
 
+// --- A página de entrada ------------------------------------------------------------------
+
+/// As rotas da entrada do Discord: enquanto o documento de cima estiver numa delas, a pessoa
+/// ainda está entrando (o código de dois fatores é um passo de /login). Saiu delas, entrou.
+pub fn rotaDeEntrada(path_in: []const u8) bool {
+    const path = path_in[0 .. std.mem.indexOfAny(u8, path_in, "?#") orelse path_in.len];
+    const rotas = [_][]const u8{ "/login", "/register", "/reset", "/verify", "/mfa", "/authorize", "/oauth2/authorize" };
+    for (rotas) |r| {
+        if (std.mem.eql(u8, path, r)) return true;
+        if (path.len > r.len and std.mem.startsWith(u8, path, r) and path[r.len] == '/') return true;
+    }
+    return false;
+}
+
+/// O app do Discord (a parte que pesa: /channels, /app…). A trava do lado nativo: com o
+/// documento de cima numa destas, a janelinha para na hora, com ou sem os ganchos da página.
+pub fn rotaDoApp(path_in: []const u8) bool {
+    const path = path_in[0 .. std.mem.indexOfAny(u8, path_in, "?#") orelse path_in.len];
+    const rotas = [_][]const u8{ "/app", "/channels", "/store", "/shop", "/library", "/discovery", "/guild-discovery", "/quest-home", "/activities", "/developers" };
+    for (rotas) |r| {
+        if (std.mem.eql(u8, path, r)) return true;
+        if (path.len > r.len and std.mem.startsWith(u8, path, r) and path[r.len] == '/') return true;
+    }
+    return false;
+}
+
+/// O caminho de um endereço do Discord ("" se não for um).
+pub fn caminho(url: []const u8) []const u8 {
+    if (!origemDiscord(url)) return "";
+    return partes(url).?.path;
+}
+
+/// Um pedido de entrada à API: `/api/v<N>/auth/login` ou `/api/v<N>/auth/mfa/<tipo>` (totp,
+/// sms, backup, webauthn…). A resposta deles é que traz o token.
+pub fn apiEntrada(url: []const u8) bool {
+    if (!apiDiscord(url)) return false;
+    const p = partes(url).?.path;
+    const resto = p[std.mem.indexOfScalarPos(u8, p, 1, '/').? ..];
+    const depois = resto[std.mem.indexOfScalarPos(u8, resto, 1, '/') orelse return false ..];
+    if (std.mem.eql(u8, depois, "/auth/login")) return true;
+    const mfa = "/auth/mfa/";
+    if (!std.mem.startsWith(u8, depois, mfa) or depois.len == mfa.len) return false;
+    for (depois[mfa.len..]) |ch| if (!std.ascii.isLower(ch) and ch != '_' and ch != '-') return false;
+    return true;
+}
+
+/// O que a resposta de um pedido de entrada diz.
+pub const Resposta = union(enum) {
+    /// Entrou: o token (aponta para `corpo`).
+    token: []const u8,
+    /// Falta o segundo fator (`mfa: true` com um `ticket`): o próximo pedido traz o token.
+    mfa,
+    /// Erro, captcha, senha errada, JSON estranho: nada a fazer, a página mostra.
+    nada,
+};
+
+pub fn lerResposta(arena: std.mem.Allocator, status: i64, corpo: []const u8) Resposta {
+    if (status != 200 or corpo.len == 0 or corpo.len > max_corpo) return .nada;
+    const v = std.json.parseFromSliceLeaky(std.json.Value, arena, corpo, .{}) catch return .nada;
+    if (v != .object) return .nada;
+    if (v.object.get("token")) |tk| if (tk == .string and tokenOk(tk.string)) return .{ .token = tk.string };
+    if (v.object.get("mfa")) |m| if (m == .bool and m.bool) if (v.object.get("ticket")) |tk| if (tk == .string) return .mfa;
+    return .nada;
+}
+
+/// O corpo de resposta que a página (ou o lado nativo) passa adiante: o do login com o
+/// `user_settings` cabe folgado.
+pub const max_corpo = 32 * 1024;
+/// O que a função da página devolve de uma vez (várias mensagens, uma por linha).
+pub const max_lote = 96 * 1024;
+
+/// Uma mensagem da página de entrada (src/platform/webview/login.js), em JSON.
+const Msg = struct {
+    /// "resposta" (de um pedido de entrada), "cabecalho" (o Authorization de um pedido à
+    /// API) ou "rota" (o documento de cima mudou de endereço, com o token que a página guardou).
+    k: []const u8,
+    url: ?[]const u8 = null,
+    status: ?i64 = null,
+    corpo: ?[]const u8 = null,
+    valor: ?[]const u8 = null,
+    path: ?[]const u8 = null,
+    guardado: ?[]const u8 = null,
+};
+
+/// O `localStorage.token` do Discord: o token em JSON (uma string entre aspas).
+pub fn tokenGuardado(arena: std.mem.Allocator, guardado: []const u8) ?[]const u8 {
+    if (guardado.len == 0 or guardado.len > 512) return null;
+    const tk = std.json.parseFromSliceLeaky([]const u8, arena, guardado, .{}) catch return null;
+    return if (tokenOk(tk)) tk else null;
+}
+
 // --- A entrega ----------------------------------------------------------------------------
 
 /// A capacidade da janelinha: 32 bytes sorteados, em hexadecimal. A página só entrega o
@@ -366,6 +460,8 @@ pub const Entrega = struct {
     aberta_ms: i64,
     entregue: bool = false,
     fechada: bool = false,
+    /// Entrada: o login respondeu pedindo o segundo fator (só para o registro).
+    mfa: bool = false,
 
     pub fn init(tipo: Tipo, cap: *const [cap_len]u8, agora_ms: i64) Entrega {
         return .{ .tipo = tipo, .cap = cap.*, .aberta_ms = agora_ms };
@@ -420,6 +516,105 @@ pub const Entrega = struct {
         if (!tokenOk(tk)) return null;
         e.entregue = true;
         return .{ .token = tk };
+    }
+
+    /// Na entrada: a resposta de um pedido de entrada (`/auth/login`, `/auth/mfa/…`), vista
+    /// pela página ou pelo lado nativo. Com o token, entrega na hora: a janelinha fecha antes
+    /// de o app do Discord começar a carregar.
+    pub fn resposta(e: *Entrega, arena: std.mem.Allocator, agora_ms: i64, url: []const u8, uri: []const u8, status: i64, corpo: []const u8) ?Resultado {
+        if (e.tipo != .login or !e.ativa(agora_ms)) return null;
+        if (!apiEntrada(url) or !origemDiscord(uri)) return null;
+        switch (lerResposta(arena, status, corpo)) {
+            .token => |tk| {
+                e.entregue = true;
+                return .{ .token = tk };
+            },
+            .mfa => e.mfa = true,
+            .nada => {},
+        }
+        return null;
+    }
+
+    /// Na entrada: o documento de cima foi para `path` (pushState, replaceState, voltar ou
+    /// uma navegação). Ainda numa rota de entrada, nada. Saiu dela: a pessoa entrou e o app do
+    /// Discord vai carregar, então a janelinha acaba aqui: com o token que a página guardou
+    /// (`guardado`, o `localStorage.token`), ou sem ele (`nao_capturou`).
+    pub fn rota(e: *Entrega, arena: std.mem.Allocator, agora_ms: i64, path: []const u8, guardado: ?[]const u8) ?Resultado {
+        if (e.tipo != .login or !e.ativa(agora_ms)) return null;
+        if (rotaDeEntrada(path)) return null;
+        e.entregue = true;
+        if (guardado) |g| if (tokenGuardado(arena, g)) |tk| return .{ .token = tk };
+        return .{ .nao = .nao_capturou };
+    }
+
+    /// Na entrada: um lote do que a página juntou (`<cap>:<json>` por linha, na ordem em
+    /// que aconteceu). Linhas sem a capacidade, estragadas ou depois da entrega são ignoradas.
+    /// Os textos do resultado apontam para `arena`.
+    pub fn lote(e: *Entrega, arena: std.mem.Allocator, agora_ms: i64, uri: []const u8, texto: []const u8) ?Resultado {
+        if (e.tipo != .login or texto.len > max_lote) return null;
+        var it = std.mem.splitScalar(u8, texto, '\n');
+        while (it.next()) |linha| {
+            if (!e.ativa(agora_ms) or !origemDiscord(uri)) return null;
+            if (linha.len <= cap_len + 1 or linha[cap_len] != ':') continue;
+            if (!std.crypto.timing_safe.eql([cap_len]u8, linha[0..cap_len].*, e.cap)) continue;
+            const m = std.json.parseFromSliceLeaky(Msg, arena, linha[cap_len + 1 ..], .{ .ignore_unknown_fields = true }) catch continue;
+            const r = if (std.mem.eql(u8, m.k, "resposta"))
+                e.resposta(arena, agora_ms, m.url orelse continue, uri, m.status orelse continue, m.corpo orelse continue)
+            else if (std.mem.eql(u8, m.k, "cabecalho"))
+                e.cabecalho(agora_ms, m.url orelse continue, uri, m.valor orelse continue)
+            else if (std.mem.eql(u8, m.k, "rota"))
+                e.rota(arena, agora_ms, m.path orelse continue, m.guardado)
+            else
+                null;
+            if (r) |x| return x;
+        }
+        return null;
+    }
+};
+
+// --- Fechar sem deixar nada para trás ------------------------------------------------------
+
+/// A saída da janelinha, por qualquer caminho (entregou, cancelou, prazo, erro, entrada
+/// fechada, sinal): uma vez só, para a página, termina o processo dela, fecha a janela e
+/// espera o processo da página acabar (até `max_ms`) antes de sair. Nunca sobra um
+/// WebKitWebProcess rodando o app do Discord sozinho.
+pub const Desmonte = struct {
+    fase: enum { rodando, desmontando, pronto } = .rodando,
+    desde_ms: i64 = 0,
+    /// O processo da página ainda não avisou que acabou.
+    web_vivo: bool = true,
+
+    pub const max_ms: i64 = 1500;
+
+    /// Pede para sair. true só na primeira vez: quem chamou para a carga, termina o
+    /// processo da página e fecha a janela; as outras vezes não fazem nada.
+    pub fn pedir(d: *Desmonte, agora_ms: i64) bool {
+        if (d.fase != .rodando) return false;
+        d.fase = .desmontando;
+        d.desde_ms = agora_ms;
+        return true;
+    }
+
+    pub fn saindo(d: *const Desmonte) bool {
+        return d.fase != .rodando;
+    }
+
+    /// O processo da página acabou (o "web-process-terminated").
+    pub fn webTerminou(d: *Desmonte) void {
+        d.web_vivo = false;
+    }
+
+    /// A cada volta do laço: true quando já dá para sair (o processo da página acabou, ou
+    /// passou do tempo; quem chamou mata o grupo de processos antes de sair).
+    pub fn podeSair(d: *Desmonte, agora_ms: i64) bool {
+        switch (d.fase) {
+            .rodando => return false,
+            .pronto => return true,
+            .desmontando => {},
+        }
+        if (d.web_vivo and agora_ms - d.desde_ms < max_ms) return false;
+        d.fase = .pronto;
+        return true;
     }
 };
 
@@ -709,4 +904,181 @@ test "webview: o token de teste tem a cara certa e o resto não" {
     try t.expect(!tokenOk(rep('a', 30) ++ "." ++ rep('a', 30) ++ "\""));
     try t.expect(!tokenOk(rep('a', 30) ++ ". " ++ rep('a', 30)));
     try t.expect(!tokenOk(rep('a', 100) ++ "." ++ rep('a', 100)));
+}
+
+// --- Testes da entrada com e-mail -----------------------------------------------------------
+
+/// Uma linha como a página manda: a capacidade e o JSON da mensagem.
+fn linhaTeste(arena: std.mem.Allocator, cap: *const [cap_len]u8, m: Msg) ![]const u8 {
+    const json = try std.json.Stringify.valueAlloc(arena, m, .{ .emit_null_optional_fields = false });
+    return std.fmt.allocPrint(arena, "{s}:{s}", .{ cap, json });
+}
+
+fn capTeste() [cap_len]u8 {
+    var raw: [32]u8 = undefined;
+    for (&raw, 0..) |*b, i| b.* = @intCast(i * 5 + 3);
+    var cap: [cap_len]u8 = undefined;
+    capacidade(&raw, &cap);
+    return cap;
+}
+
+test "webview: entrada sem segundo fator, o token vem na resposta do login" {
+    var arena = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const cap = capTeste();
+    var e = Entrega.init(.login, &cap, 0);
+    const corpo = "{\"user_id\":\"1\",\"token\":\"" ++ token_teste ++ "\",\"user_settings\":{\"locale\":\"pt-BR\",\"theme\":\"dark\"}}";
+    const l = try linhaTeste(a, &cap, .{ .k = "resposta", .url = "https://discord.com/api/v9/auth/login", .status = 200, .corpo = corpo });
+    try t.expectEqualStrings(token_teste, e.lote(a, 1, pagina_login, l).?.token);
+    // Entregou: o resto (a rota que veio depois, outro token) não muda nada.
+    const depois = try linhaTeste(a, &cap, .{ .k = "rota", .path = "/channels/@me" });
+    try t.expect(e.lote(a, 2, "https://discord.com/channels/@me", depois) == null);
+}
+
+test "webview: entrada com segundo fator, login, código e o token na resposta do mfa" {
+    var arena = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const cap = capTeste();
+    var e = Entrega.init(.login, &cap, 0);
+    // Senha errada, depois captcha: nada.
+    const errada = try linhaTeste(a, &cap, .{ .k = "resposta", .url = "https://discord.com/api/v9/auth/login", .status = 400, .corpo = "{\"code\":50035,\"errors\":{}}" });
+    try t.expect(e.lote(a, 1, pagina_login, errada) == null);
+    const cap400 = try linhaTeste(a, &cap, .{ .k = "resposta", .url = "https://discord.com/api/v9/auth/login", .status = 400, .corpo = "{\"captcha_key\":[\"captcha-required\"],\"captcha_sitekey\":\"x\"}" });
+    try t.expect(e.lote(a, 2, pagina_login, cap400) == null);
+    // O login pede o segundo fator.
+    const login = try linhaTeste(a, &cap, .{ .k = "resposta", .url = "https://discord.com/api/v9/auth/login", .status = 200, .corpo = "{\"user_id\":\"1\",\"mfa\":true,\"sms\":false,\"ticket\":\"WzEsIm1mYSJd.abc\",\"backup\":true,\"totp\":true,\"webauthn\":null,\"token\":null}" });
+    try t.expect(e.lote(a, 3, pagina_login, login) == null);
+    try t.expect(e.mfa);
+    // Código errado (400), depois o certo: o token.
+    const ruim = try linhaTeste(a, &cap, .{ .k = "resposta", .url = "https://discord.com/api/v9/auth/mfa/totp", .status = 400, .corpo = "{\"message\":\"Invalid two-factor code\",\"code\":60008}" });
+    const boa = try linhaTeste(a, &cap, .{ .k = "resposta", .url = "https://discord.com/api/v9/auth/mfa/totp", .status = 200, .corpo = "{\"token\":\"" ++ token_teste ++ "\",\"user_settings\":{\"locale\":\"en-US\"}}" });
+    const juntas = try std.fmt.allocPrint(a, "{s}\n{s}", .{ ruim, boa });
+    try t.expectEqualStrings(token_teste, e.lote(a, 4, pagina_login, juntas).?.token);
+}
+
+test "webview: entrou sem token visto, o que a página guardou, ou falha clara" {
+    var arena = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const cap = capTeste();
+    // Ainda na entrada: nada (o replaceState do próprio /login, o passo do código).
+    var e = Entrega.init(.login, &cap, 0);
+    for ([_][]const u8{ "/login", "/login?redirect_to=%2Fchannels%2F%40me", "/login/handoff", "/register", "/mfa" }) |p| {
+        const l = try linhaTeste(a, &cap, .{ .k = "rota", .path = p });
+        try t.expect(e.lote(a, 1, pagina_login, l) == null);
+    }
+    // pushState para o app: o token que a página guardou no localStorage (em JSON).
+    const guardado = "\"" ++ token_teste ++ "\"";
+    const l1 = try linhaTeste(a, &cap, .{ .k = "rota", .path = "/channels/@me", .guardado = guardado });
+    try t.expectEqualStrings(token_teste, e.lote(a, 2, "https://discord.com/channels/@me", l1).?.token);
+
+    // Sem nada guardado: falha, e a janelinha fecha mesmo assim.
+    var f = Entrega.init(.login, &cap, 0);
+    const l2 = try linhaTeste(a, &cap, .{ .k = "rota", .path = "/app" });
+    try t.expectEqual(Porque.nao_capturou, f.lote(a, 2, "https://discord.com/app", l2).?.nao);
+    // Guardado estragado (sem aspas, curto, com espaço): também falha.
+    for ([_][]const u8{ token_teste, "\"curto\"", "\"a b\"", "null", "" }) |g| {
+        var x = Entrega.init(.login, &cap, 0);
+        const l = try linhaTeste(a, &cap, .{ .k = "rota", .path = "/channels/@me", .guardado = g });
+        try t.expectEqual(Porque.nao_capturou, x.lote(a, 2, "https://discord.com/channels/@me", l).?.nao);
+    }
+}
+
+test "webview: o lote só aceita o que é da página certa" {
+    var arena = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const cap = capTeste();
+    var e = Entrega.init(.login, &cap, 0);
+    const corpo = "{\"token\":\"" ++ token_teste ++ "\"}";
+    // Outra capacidade, sem os dois pontos, JSON estragado, tipo desconhecido.
+    var outra = cap;
+    outra[5] = if (outra[5] == 'a') 'b' else 'a';
+    const l_outra = try linhaTeste(a, &outra, .{ .k = "resposta", .url = "https://discord.com/api/v9/auth/login", .status = 200, .corpo = corpo });
+    try t.expect(e.lote(a, 1, pagina_login, l_outra) == null);
+    try t.expect(e.lote(a, 1, pagina_login, try std.fmt.allocPrint(a, "{s}{{}}", .{&cap})) == null);
+    try t.expect(e.lote(a, 1, pagina_login, try std.fmt.allocPrint(a, "{s}:{{\"k\":", .{&cap})) == null);
+    try t.expect(e.lote(a, 1, pagina_login, try linhaTeste(a, &cap, .{ .k = "outra", .corpo = corpo })) == null);
+    // Um pedido que não é de entrada (o token num perfil, num webhook…), ou fora do Discord.
+    for ([_][]const u8{
+        "https://discord.com/api/v9/users/@me",
+        "https://discord.com/api/v9/auth/logout",
+        "https://discord.com/api/v9/auth/mfa/",
+        "https://discord.com/api/v9/auth/mfa/totp/x",
+        "https://discord.com.evil.test/api/v9/auth/login",
+        "http://discord.com/api/v9/auth/login",
+        "https://evil.test/api/v9/auth/login",
+    }) |u| try t.expect(e.lote(a, 1, pagina_login, try linhaTeste(a, &cap, .{ .k = "resposta", .url = u, .status = 200, .corpo = corpo })) == null);
+    // A janelinha fora do Discord, ou depois do prazo.
+    const boa = try linhaTeste(a, &cap, .{ .k = "resposta", .url = "https://discord.com/api/v9/auth/login", .status = 200, .corpo = corpo });
+    try t.expect(e.lote(a, 1, "https://hcaptcha.com/", boa) == null);
+    try t.expect(e.lote(a, vida_ms(.login) + 1, pagina_login, boa) == null);
+    // O captcha não lê lote nenhum.
+    var c = Entrega.init(.captcha, &cap, 0);
+    try t.expect(c.lote(a, 1, pagina_captcha, boa) == null);
+    // E a certa, por fim.
+    try t.expectEqualStrings(token_teste, e.lote(a, 2, pagina_login, boa).?.token);
+}
+
+test "webview: rotas da entrada, do app e os pedidos de entrada" {
+    try t.expect(rotaDeEntrada("/login"));
+    try t.expect(rotaDeEntrada("/login?x=1"));
+    try t.expect(!rotaDeEntrada("/loginx"));
+    try t.expect(!rotaDeEntrada("/channels/@me"));
+    try t.expect(!rotaDeEntrada("/"));
+    try t.expect(rotaDoApp("/channels/@me"));
+    try t.expect(rotaDoApp("/channels/1/2"));
+    try t.expect(rotaDoApp("/app"));
+    try t.expect(rotaDoApp("/app?x"));
+    try t.expect(!rotaDoApp("/application"));
+    try t.expect(!rotaDoApp("/login"));
+    try t.expectEqualStrings("/channels/@me", caminho("https://discord.com/channels/@me?x=1"));
+    try t.expectEqualStrings("", caminho("https://evil.test/channels/@me"));
+    try t.expect(apiEntrada("https://discord.com/api/v9/auth/login"));
+    try t.expect(apiEntrada("https://discord.com/api/v10/auth/mfa/totp"));
+    try t.expect(apiEntrada("https://discord.com/api/v9/auth/mfa/webauthn?x=1"));
+    try t.expect(!apiEntrada("https://discord.com/api/v9/auth/register"));
+    try t.expect(!apiEntrada("https://discord.com/api/v9/auth/login/x"));
+    try t.expect(!apiEntrada("https://discord.com/api/v9/auth/mfa/TOTP"));
+    var arena = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    try t.expect(lerResposta(a, 200, "{\"token\":\"" ++ token_teste ++ "\"}") == .token);
+    try t.expect(lerResposta(a, 200, "{\"mfa\":true,\"ticket\":\"x\",\"token\":null}") == .mfa);
+    try t.expect(lerResposta(a, 200, "{\"mfa\":true}") == .nada);
+    try t.expect(lerResposta(a, 201, "{\"token\":\"" ++ token_teste ++ "\"}") == .nada);
+    try t.expect(lerResposta(a, 200, "[1]") == .nada);
+    try t.expect(lerResposta(a, 200, "{\"token\":\"curto\"}") == .nada);
+}
+
+test "webview: o desmonte é um só, espera o processo da página e tem teto" {
+    var d: Desmonte = .{};
+    try t.expect(!d.saindo());
+    try t.expect(!d.podeSair(10));
+    // O primeiro pedido desmonta; os outros (o cancelamento depois da entrega, o sinal, a
+    // entrada fechada) não fazem nada de novo.
+    try t.expect(d.pedir(100));
+    try t.expect(d.saindo());
+    try t.expect(!d.pedir(110));
+    try t.expect(!d.pedir(5000));
+    // Espera o processo da página…
+    try t.expect(!d.podeSair(200));
+    d.webTerminou();
+    try t.expect(d.podeSair(201));
+    try t.expect(d.podeSair(202));
+
+    // …ou o teto, se ele não avisar.
+    var e: Desmonte = .{};
+    try t.expect(e.pedir(0));
+    try t.expect(!e.podeSair(Desmonte.max_ms - 1));
+    try t.expect(e.podeSair(Desmonte.max_ms));
+
+    // O processo da página caiu antes de alguém pedir para sair: sai assim que pedir.
+    var f: Desmonte = .{};
+    f.webTerminou();
+    try t.expect(!f.podeSair(0));
+    try t.expect(f.pedir(0));
+    try t.expect(f.podeSair(0));
 }

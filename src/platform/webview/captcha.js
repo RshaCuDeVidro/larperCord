@@ -13,6 +13,9 @@
     if (enviado) return;
     enviado = true;
     pendente = cfg.cap + ":" + tipo + ":" + (valor || "");
+    // Só acorda o lado nativo: ele pega o resultado pela pergunta ao quadro principal.
+    try { window.webkit.messageHandlers.larper.postMessage(1); } catch (_) {}
+    try { window.chrome.webview.postMessage(1); } catch (_) {}
   };
   Object.defineProperty(window, "__larper_take_" + cfg.cap, {
     value: () => {

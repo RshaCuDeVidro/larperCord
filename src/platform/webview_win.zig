@@ -45,6 +45,11 @@ const iid_process_failed = guid(0x79e0aea4, 0x990b, 0x42d9, .{ 0xaa, 0x1d, 0x0f,
 const iid_close = guid(0x5c19e9e0, 0x092f, 0x486b, .{ 0xaf, 0xfa, 0xca, 0x82, 0x31, 0x91, 0x30, 0x39 });
 const iid_exec = guid(0x49511172, 0xcc67, 0x4bca, .{ 0x99, 0x23, 0x13, 0x71, 0x12, 0xf4, 0xc4, 0xcc });
 const iid_add_script = guid(0xb99369f3, 0x9b11, 0x47b5, .{ 0xbc, 0x6f, 0x8e, 0x78, 0x95, 0xfc, 0xea, 0x17 });
+const iid_webview2 = guid(0x9e8f0cf8, 0xe670, 0x4b5e, .{ 0xb2, 0xbc, 0x73, 0xe0, 0x61, 0xe3, 0x18, 0x4c });
+const iid_response_received = guid(0x7de9898a, 0x24f5, 0x40c3, .{ 0xa2, 0xde, 0xd4, 0xf4, 0x58, 0xe6, 0x98, 0x28 });
+const iid_get_content = guid(0x875738e1, 0x9fa2, 0x40e3, .{ 0x8b, 0x74, 0x2e, 0x89, 0x72, 0xdd, 0x6f, 0xe7 });
+const iid_source_changed = guid(0x3c067f9f, 0x5388, 0x4772, .{ 0x8b, 0x48, 0x79, 0xf7, 0xef, 0x1a, 0xb3, 0x7c });
+const iid_web_message = guid(0x57213f19, 0x00e6, 0x49fa, .{ 0x8e, 0x07, 0x89, 0x8e, 0xa0, 0x1e, 0xcb, 0xd2 });
 
 /// Um objeto COM qualquer: só a tabela de funções.
 const Com = extern struct { vtbl: [*]const ?*const anyopaque };
@@ -96,7 +101,23 @@ const View = struct {
     const add_web_resource_requested = 55;
     const add_web_resource_requested_filter = 57;
     const add_window_close_requested = 59;
+    const add_source_changed = 11;
+    const add_web_message_received = 34;
+    const stop = 43;
 };
+const View2 = struct {
+    const add_web_resource_response_received = 61;
+};
+const ResponseArgs = struct {
+    const get_request = 3;
+    const get_response = 4;
+};
+const ResponseView = struct {
+    const get_status_code = 4;
+    const get_content = 6;
+};
+/// ISequentialStream::Read.
+const stream_read = 3;
 const View4 = struct {
     const add_download_starting = 75;
 };
@@ -244,6 +265,11 @@ var env: ?*Com = null;
 var controller: ?*Com = null;
 var wv: ?*Com = null;
 var querying = false;
+/// Quando a última pergunta à página saiu (uma que não volta não trava as seguintes).
+var query_ms: i64 = 0;
+/// A trava: o documento de cima foi para o app do Discord; até quando esperar o estado.
+var guarda_ms: i64 = 0;
+var quer_agora = false;
 var shlwapi_mem_stream: ?*const fn (?[*]const u8, c_uint) callconv(.c) ?*Com = null;
 const timer_id = 1;
 
@@ -445,19 +471,42 @@ fn tick() void {
     if (ctx.resultado != null) return;
     if (ctx.entradaFechou()) {
         // O app desistiu: sai sem resultado.
-        if (hwnd != null) _ = c.DestroyWindow(hwnd);
+        if (hwnd != null) _ = c.PostMessageW(hwnd, c.WM_CLOSE, 0, 0);
         return;
     }
     if (agora() - ctx.entrega.aberta_ms >= proto.vida_ms(ctx.tipo)) return entregar(.{ .nao = .expirou });
-    const v = wv orelse return;
-    if (querying) return;
+    // A trava sem resposta da página: falha, e sai.
+    if (guarda_ms != 0 and agora() - guarda_ms >= proto.Desmonte.max_ms) return entregar(.{ .nao = .nao_capturou });
     var ub: [2048]u8 = undefined;
-    if (!proto.documento(ctx.tipo, fonte(&ub))) return;
+    const uri = fonte(&ub);
+    if (ctx.tipo == .login and proto.rotaDoApp(proto.caminho(uri))) guardar();
+    if (proto.documento(ctx.tipo, uri)) consultar(false);
+}
+
+/// Pergunta à página o que ela juntou (`agora_`: com o endereço de agora e o que ela guardou).
+fn consultar(agora_: bool) void {
+    if (ctx.resultado != null) return;
+    const v = wv orelse return;
+    if (querying and agora() - query_ms < 2000) {
+        if (agora_) quer_agora = true;
+        return;
+    }
     var sb: [512:0]u16 = @splat(0);
-    const n = std.unicode.utf8ToUtf16Le(sb[0 .. sb.len - 1], ctx.pegar) catch return;
+    const n = std.unicode.utf8ToUtf16Le(sb[0 .. sb.len - 1], if (agora_) ctx.pegar_agora else ctx.pegar) catch return;
     sb[n] = 0;
     querying = true;
+    query_ms = agora();
+    if (agora_) quer_agora = false;
     if (m(*const fn (*Com, [*:0]const u16, *Com) callconv(.c) HRESULT, v, View.execute_script)(v, &sb, ExecDone.ptr()) != S_OK) querying = false;
+}
+
+/// A trava: o documento de cima foi para o app do Discord. Para a página, pergunta o estado e,
+/// sem resposta até o teto, a entrada falha (e a janelinha sai mesmo assim).
+fn guardar() void {
+    if (guarda_ms != 0 or ctx.resultado != null) return;
+    guarda_ms = agora();
+    if (wv) |v| _ = m(*const fn (*Com) callconv(.c) HRESULT, v, View.stop)(v);
+    consultar(true);
 }
 
 // --- Os handlers ---------------------------------------------------------------------------
@@ -504,6 +553,17 @@ fn ctrlDone(_: *Com, hr: HRESULT, ct: ?*Com) callconv(.c) HRESULT {
     _ = m(Add, v, View.add_permission_requested)(v, Permission.ptr(), &tok);
     _ = m(Add, v, View.add_process_failed)(v, ProcessFailed.ptr(), &tok);
     _ = m(Add, v, View.add_window_close_requested)(v, CloseRequested.ptr(), &tok);
+    // Só um "acorda" da página: o resultado sai pela pergunta ao quadro principal.
+    _ = m(Add, v, View.add_web_message_received)(v, WebMessage.ptr(), &tok);
+    if (ctx.tipo == .login) {
+        // A trava: o endereço do documento de cima muda também no pushState.
+        _ = m(Add, v, View.add_source_changed)(v, SourceChanged.ptr(), &tok);
+        // A resposta dos pedidos de entrada (login, segundo fator), que traz o token.
+        if (query(v, &iid_webview2)) |v2| {
+            _ = m(Add, v2, View2.add_web_resource_response_received)(v2, ResponseReceived.ptr(), &tok);
+            release(v2);
+        }
+    }
     if (query(v, &iid_webview4)) |v4| {
         _ = m(Add, v4, View4.add_download_starting)(v4, Download.ptr(), &tok);
         release(v4);
@@ -535,8 +595,9 @@ fn ajustes(v: *Com) void {
     _ = m(Put, st, Settings.put_are_default_context_menus_enabled)(st, 0);
     _ = m(Put, st, Settings.put_is_status_bar_enabled)(st, 0);
     _ = m(Put, st, Settings.put_are_host_objects_allowed)(st, 0);
-    // O resultado é pego pelo ExecuteScript no quadro principal: postMessage não serve para nada.
-    _ = m(Put, st, Settings.put_is_web_message_enabled)(st, 0);
+    // O postMessage da página só acorda o lado nativo; o resultado é pego pelo
+    // ExecuteScript no quadro principal, com a capacidade conferida.
+    _ = m(Put, st, Settings.put_is_web_message_enabled)(st, 1);
     if (query(st, &iid_settings2)) |s2| {
         defer release(s2);
         // A página vê o mesmo navegador que o resto do app (net/web_client.zig).
@@ -572,6 +633,13 @@ fn navegar(args: *Com, topo: bool) HRESULT {
     var p: ?[*:0]u16 = null;
     var ub: [4096]u8 = undefined;
     const uri = if (m(*const fn (*Com, *?[*:0]u16) callconv(.c) HRESULT, args, NavArgs.get_uri)(args, &p) == S_OK) utf8De(p, &ub) else "";
+    // Entrada: o app do Discord não carrega aqui; a janelinha pega o estado e sai.
+    if (ctx.tipo == .login and proto.rotaDoApp(proto.caminho(uri))) {
+        ctx.log("app do Discord barrado:", uri);
+        _ = m(*const fn (*Com, BOOL) callconv(.c) HRESULT, args, NavArgs.put_cancel)(args, 1);
+        guardar();
+        return S_OK;
+    }
     const ok = if (topo) proto.documento(ctx.tipo, uri) else proto.navegacao(ctx.tipo, uri);
     ctx.log(if (ok) "vai" else "barrado", uri);
     if (!ok) _ = m(*const fn (*Com, BOOL) callconv(.c) HRESULT, args, NavArgs.put_cancel)(args, 1);
@@ -666,22 +734,148 @@ fn responder(args: *Com, pagina: bool) void {
     _ = m(*const fn (*Com, *Com) callconv(.c) HRESULT, args, ResourceArgs.put_response)(args, rp);
 }
 
-/// O que a página guardou (um texto JSON: `null` ou a string).
+/// O que a página guardou (um texto JSON: `null`, `false` ou a string).
 const ExecDone = Handler(iid_exec, execDone);
 fn execDone(_: *Com, hr: HRESULT, json: ?[*:0]const u16) callconv(.c) HRESULT {
     querying = false;
+    defer if (quer_agora and ctx.resultado == null) consultar(true);
     if (hr < 0 or ctx.resultado != null) return S_OK;
     const jw = std.mem.span(json orelse return S_OK);
-    if (jw.len < 2 or jw.len > proto.max_linha * 2) return S_OK;
-    var raw: [proto.max_linha * 2]u8 = undefined;
-    defer std.crypto.secureZero(u8, &raw);
-    if (std.unicode.calcWtf8Len(jw) > raw.len) return S_OK;
-    const n = std.unicode.wtf16LeToWtf8(&raw, jw);
-    var mem: [proto.max_linha * 3]u8 = undefined;
-    defer std.crypto.secureZero(u8, &mem);
-    var fba = std.heap.FixedBufferAllocator.init(&mem);
-    const body = std.json.parseFromSliceLeaky([]const u8, fba.allocator(), raw[0..n], .{}) catch return S_OK;
+    const teto: usize = if (ctx.tipo == .login) proto.max_lote else proto.max_linha;
+    if (jw.len < 2 or jw.len > teto * 2) return S_OK;
+    var arena = std.heap.ArenaAllocator.init(std.heap.c_allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const raw = a.alloc(u8, std.unicode.calcWtf8Len(jw)) catch return S_OK;
+    defer std.crypto.secureZero(u8, raw);
+    const n = std.unicode.wtf16LeToWtf8(raw, jw);
+    const body = std.json.parseFromSliceLeaky([]const u8, a, raw[0..n], .{}) catch return S_OK;
+    defer std.crypto.secureZero(u8, @constCast(body));
     var ub: [2048]u8 = undefined;
-    if (ctx.entrega.aceitar(agora(), fonte(&ub), body)) |r| entregar(r);
+    const here = fonte(&ub);
+    const r = switch (ctx.tipo) {
+        .captcha => ctx.entrega.aceitar(agora(), here, body),
+        .login => ctx.entrega.lote(a, agora(), here, body),
+    };
+    if (r) |x| entregar(x);
     return S_OK;
 }
+
+/// A página mandou algo para a fila: pergunta já, sem esperar o relógio.
+const WebMessage = Handler(iid_web_message, webMessage);
+fn webMessage(_: *Com, _: *Com, _: *Com) callconv(.c) HRESULT {
+    consultar(false);
+    return S_OK;
+}
+
+/// Entrada: o endereço do documento de cima mudou (navegação ou pushState).
+const SourceChanged = Handler(iid_source_changed, sourceChanged);
+fn sourceChanged(_: *Com, _: *Com, _: ?*Com) callconv(.c) HRESULT {
+    var ub: [2048]u8 = undefined;
+    const uri = fonte(&ub);
+    if (proto.rotaDoApp(proto.caminho(uri))) {
+        ctx.log("o documento foi para o app do Discord:", uri);
+        guardar();
+    }
+    return S_OK;
+}
+
+/// Entrada: a resposta de um pedido à API. Dos de entrada (login, segundo fator), o corpo
+/// é lido (GetContent) e conferido como o que a página manda.
+const ResponseReceived = Handler(iid_response_received, responseReceived);
+fn responseReceived(_: *Com, _: *Com, args: *Com) callconv(.c) HRESULT {
+    if (ctx.resultado != null) return S_OK;
+    var req: ?*Com = null;
+    if (m(*const fn (*Com, *?*Com) callconv(.c) HRESULT, args, ResponseArgs.get_request)(args, &req) != S_OK) return S_OK;
+    const r = req orelse return S_OK;
+    defer release(r);
+    var up: ?[*:0]u16 = null;
+    var ub: [2048]u8 = undefined;
+    const uri = if (m(*const fn (*Com, *?[*:0]u16) callconv(.c) HRESULT, r, Request.get_uri)(r, &up) == S_OK) utf8De(up, &ub) else "";
+    if (!proto.apiEntrada(uri)) return S_OK;
+    var resp: ?*Com = null;
+    if (m(*const fn (*Com, *?*Com) callconv(.c) HRESULT, args, ResponseArgs.get_response)(args, &resp) != S_OK) return S_OK;
+    const rv = resp orelse return S_OK;
+    defer release(rv);
+    var status: c_int = 0;
+    _ = m(*const fn (*Com, *c_int) callconv(.c) HRESULT, rv, ResponseView.get_status_code)(rv, &status);
+    const pedido = Conteudo.novo(uri, status) orelse return S_OK;
+    _ = m(*const fn (*Com, *Com) callconv(.c) HRESULT, rv, ResponseView.get_content)(rv, pedido.com());
+    // A nossa referência: o runtime segura a dele enquanto precisar (e solta no fim).
+    _ = Conteudo.solta(pedido.com());
+    return S_OK;
+}
+
+/// O handler do GetContent de uma resposta: um objeto por pedido (com o endereço e o
+/// status), contado de verdade, solto quando o runtime largar.
+const Conteudo = extern struct {
+    vtbl: [*]const ?*const anyopaque,
+    refs: u32,
+    status: c_int,
+    url_len: u32,
+    url: [2048]u8,
+
+    const tabela = [_]?*const anyopaque{ @ptrCast(&qi), @ptrCast(&ref), @ptrCast(&solta), @ptrCast(&invoke) };
+
+    fn novo(url: []const u8, status: c_int) ?*Conteudo {
+        if (url.len > 2048) return null;
+        const o = std.heap.c_allocator.create(Conteudo) catch return null;
+        o.* = .{ .vtbl = &tabela, .refs = 1, .status = status, .url_len = @intCast(url.len), .url = undefined };
+        @memcpy(o.url[0..url.len], url);
+        return o;
+    }
+
+    fn com(o: *Conteudo) *Com {
+        return @ptrCast(o);
+    }
+
+    fn de(c_: *Com) *Conteudo {
+        return @ptrCast(@alignCast(c_));
+    }
+
+    fn qi(self: *Com, riid: *const Guid, out: *?*anyopaque) callconv(.c) HRESULT {
+        if (std.mem.eql(u8, std.mem.asBytes(riid), std.mem.asBytes(&iid_unknown)) or std.mem.eql(u8, std.mem.asBytes(riid), std.mem.asBytes(&iid_get_content))) {
+            _ = ref(self);
+            out.* = self;
+            return S_OK;
+        }
+        out.* = null;
+        return E_NOINTERFACE;
+    }
+
+    fn ref(self: *Com) callconv(.c) u32 {
+        const o = de(self);
+        o.refs += 1;
+        return o.refs;
+    }
+
+    fn solta(self: *Com) callconv(.c) u32 {
+        const o = de(self);
+        o.refs -= 1;
+        const n = o.refs;
+        if (n == 0) std.heap.c_allocator.destroy(o);
+        return n;
+    }
+
+    fn invoke(self: *Com, hr: HRESULT, stream: ?*Com) callconv(.c) HRESULT {
+        const o = de(self);
+        if (hr < 0 or ctx.resultado != null) return S_OK;
+        const st = stream orelse return S_OK;
+        var arena = std.heap.ArenaAllocator.init(std.heap.c_allocator);
+        defer arena.deinit();
+        const a = arena.allocator();
+        const buf = a.alloc(u8, proto.max_corpo + 1) catch return S_OK;
+        defer std.crypto.secureZero(u8, buf);
+        var len: usize = 0;
+        while (len < buf.len) {
+            var got: u32 = 0;
+            const rc = m(*const fn (*Com, [*]u8, u32, *u32) callconv(.c) HRESULT, st, stream_read)(st, buf.ptr + len, @intCast(buf.len - len), &got);
+            if (rc < 0 or got == 0) break;
+            len += got;
+        }
+        var ub: [2048]u8 = undefined;
+        ctx.log("resposta de entrada (nativo):", o.url[0..o.url_len]);
+        if (ctx.entrega.resposta(a, agora(), o.url[0..o.url_len], fonte(&ub), o.status, buf[0..len])) |r| entregar(r);
+        return S_OK;
+    }
+};

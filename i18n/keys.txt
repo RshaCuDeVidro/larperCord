@@ -712,6 +712,7 @@ couldn't accept the request
 couldn't add the super reaction
 couldn't add to the group
 couldn't block
+Couldn't capture the sign-in on Discord's page. Sign in with the QR code or paste a token.
 couldn't change notifications
 couldn't change the avatar
 couldn't change the banner

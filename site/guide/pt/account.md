@@ -41,9 +41,9 @@ Sem token, o app abre a tela de login (`--login` força). Você pode colar um to
 
 **Entrar com o QR code** mostra um código para escanear no app do Discord no celular (a sua foto → Escanear QR code). Depois de confirmar no celular, o token chega cifrado para uma chave feita só para aquela tentativa.
 
-**Entrar com e-mail e senha** abre a página de entrada do próprio Discord numa janelinha só dela. O e-mail, a senha, o captcha e o código de dois fatores ficam todos na página do Discord: o app nunca vê nada disso. Assim que você entra, a janela fecha e o token é usado e guardado como um colado. Essa janela:
+**Entrar com e-mail e senha** abre a página de entrada do próprio Discord numa janelinha só dela. O e-mail, a senha, o captcha e o código de dois fatores ficam todos na página do Discord: o app nunca vê nada disso. O token vem da resposta do próprio Discord à entrada (ou ao código de dois fatores), e a janela fecha ali mesmo, antes de o app web do Discord começar a carregar; o token é então usado e guardado como um colado. Se o Discord for para o app sem o token aparecer, a janela fecha na hora mesmo assim e a tela de login sugere o QR code ou um token colado. Essa janela:
 
-- roda num processo à parte, então o motor de navegador nunca fica na memória do app;
+- roda num processo à parte, então o motor de navegador nunca fica na memória do app, e fechar ela, cancelar ou sair do app encerra todos os processos que ela abriu;
 - usa uma sessão privada: nada dela (cookies, cache, histórico) fica no disco;
 - só vai ao `discord.com` e ao `hcaptcha.com` por HTTPS, não abre outras janelas, não baixa nada, não tem ferramentas de desenvolvedor e não pede permissão nenhuma;
 - se apresenta como o mesmo navegador do resto do app e usa o proxy do app quando ele vale também para o Discord (no Windows, sem o usuário e a senha do proxy).

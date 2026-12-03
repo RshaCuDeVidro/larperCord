@@ -1,7 +1,10 @@
 //! O lado do app da janelinha web (platform/webview.zig): abre o processo dela, manda o
 //! pedido numa linha pela entrada padrão, espera a linha do resultado numa thread (com o
-//! prazo de platform/webview_proto.zig) e acorda a interface (`Wake.webview`). Cancelar
-//! fecha a entrada dela e mata o processo. Uma janelinha por vez.
+//! prazo de platform/webview_proto.zig) e acorda a interface (`Wake.webview`) assim que a
+//! linha chega. Depois, sempre: fecha a entrada dela (o sinal para ela desmontar), espera
+//! ela sair até `graca_ms` e mata o grupo de processos dela (ela faz `setsid`: o WebKit e o
+//! bwrap estão no grupo), para nada ficar rodando sozinho. Cancelar é só fechar a entrada.
+//! Uma janelinha por vez.
 //!
 //! O processo herda o ambiente do app (a tela, o idioma). Com LARPER_WEBVIEW_DEBUG, a saída
 //! de erro dele aparece junto da do app.
@@ -14,25 +17,49 @@ const proto = @import("webview_proto.zig");
 var proc: ?*c.SDL_Process = null;
 var thread: ?*c.SDL_Thread = null;
 var cancelar = std.atomic.Value(bool).init(false);
+/// O resultado chegou (ou a espera acabou): a interface já pode colher.
 var terminou = std.atomic.Value(bool).init(false);
+/// A thread acabou de fechar o processo: o que sobrou dela pode ser solto.
+var limpo = std.atomic.Value(bool).init(false);
+/// Quem fechar a entrada primeiro (a interface ao cancelar, ou a thread) fecha; o outro não.
+var entrada_fechada = std.atomic.Value(bool).init(false);
+/// O resultado já foi colhido.
+var colhido = false;
+/// O processo da janelinha (e o grupo dele, no Linux).
+var pid: i64 = 0;
+/// Quanto a janelinha tem para sair sozinha depois do fim, antes do SIGKILL no grupo.
+pub const graca_ms: i64 = 2000;
 /// Da thread até `terminou`; depois, de quem colher.
 var espera: proto.Espera = undefined;
 var fim: proto.Fim = .sumiu;
 var wake_type: u32 = 0;
 
-/// Tem uma janelinha aberta (ou um resultado esperando quem colha).
+/// Tem uma janelinha aberta (ou um resultado esperando quem colha, ou o processo dela ainda
+/// fechando).
 pub fn ativo() bool {
+    recolher();
     return proc != null;
 }
 
-/// O resultado já chegou (o `Wake.webview` pode ter se perdido com a fila cheia).
+/// O resultado já chegou e ninguém colheu (o `Wake.webview` pode ter se perdido com a fila
+/// cheia).
 pub fn pronto() bool {
-    return proc != null and terminou.load(.acquire);
+    return proc != null and !colhido and terminou.load(.acquire);
+}
+
+/// A thread terminou de fechar o processo: solta o que sobrou.
+fn recolher() void {
+    if (proc == null or !limpo.load(.acquire)) return;
+    if (thread) |t| c.SDL_WaitThread(t, null);
+    thread = null;
+    if (proc) |p| c.SDL_DestroyProcess(p);
+    proc = null;
 }
 
 /// Abre a janelinha com `pedido`. false: já tem uma, ou o processo não abriu.
 pub fn abrir(wake: u32, pedido: proto.Pedido) bool {
     if (comptime sys.web) return false;
+    recolher();
     if (proc != null) return false;
     wake_type = wake;
     var linha_buf: [20 * 1024]u8 = undefined;
@@ -70,6 +97,10 @@ pub fn abrir(wake: u32, pedido: proto.Pedido) bool {
     }
     cancelar.store(false, .release);
     terminou.store(false, .release);
+    limpo.store(false, .release);
+    entrada_fechada.store(false, .release);
+    colhido = false;
+    pid = c.SDL_GetNumberProperty(c.SDL_GetProcessProperties(p), c.SDL_PROP_PROCESS_PID_NUMBER, 0);
     espera = proto.Espera.init(agora(), pedido.tipo);
     proc = p;
     thread = c.SDL_CreateThread(leitor, "webview", p) orelse {
@@ -137,22 +168,48 @@ fn leitor(data: ?*anyopaque) callconv(.c) c_int {
     };
     std.crypto.secureZero(u8, &buf);
     fim = f;
-    // Entregou e já está saindo; sem entregar (prazo, cancelado, lixo), sai à força.
-    _ = c.SDL_KillProcess(p, f != .veio);
-    _ = c.SDL_WaitProcess(p, true, null);
+    // A interface já pode usar o resultado: o resto é só fechar.
     terminou.store(true, .release);
     platform.Window.wake(wake_type, .webview);
+    encerrarProcesso(p);
+    limpo.store(true, .release);
+    platform.Window.wake(wake_type, .webview);
     return 0;
+}
+
+/// Fecha a entrada (a janelinha desmonta e sai sozinha), espera até `graca_ms` e mata o
+/// grupo inteiro: o que ainda estiver lá (o WebKit, o bwrap, ou ela mesma travada) vai junto.
+fn encerrarProcesso(p: *c.SDL_Process) void {
+    fecharEntrada(p);
+    const ate = agora() + graca_ms;
+    var saiu = false;
+    while (agora() < ate) {
+        if (c.SDL_WaitProcess(p, false, null)) {
+            saiu = true;
+            break;
+        }
+        c.SDL_Delay(25);
+    }
+    // O grupo é o da janelinha (o `setsid` dela): depois de ela sair, só sobra o que ela
+    // deixou para trás.
+    if (comptime !sys.windows and !sys.web) if (pid > 0) {
+        _ = std.c.kill(@intCast(-pid), .KILL);
+    };
+    if (!saiu) _ = c.SDL_KillProcess(p, true);
+    _ = c.SDL_WaitProcess(p, true, null);
+}
+
+fn fecharEntrada(p: *c.SDL_Process) void {
+    if (entrada_fechada.swap(true, .acq_rel)) return;
+    if (c.SDL_GetProcessInput(p)) |in| _ = c.SDL_CloseIO(in);
 }
 
 /// O resultado, uma vez, depois de `pronto`: os textos copiados para `out` (o buffer da
 /// espera é zerado aqui).
 pub fn colher(out: *[proto.max_linha]u8) ?proto.Fim {
+    defer recolher();
     if (!pronto()) return null;
-    if (thread) |t| c.SDL_WaitThread(t, null);
-    thread = null;
-    if (proc) |p| c.SDL_DestroyProcess(p);
-    proc = null;
+    colhido = true;
     var f = fim;
     if (f == .veio) switch (f.veio) {
         .captcha => |k| {
@@ -170,18 +227,18 @@ pub fn colher(out: *[proto.max_linha]u8) ?proto.Fim {
     return f;
 }
 
-/// Larga a janelinha aberta: fecha a entrada dela (ela sai sozinha) e mata o processo. O
-/// resultado (`cancelado`) chega pelo mesmo caminho, e `colher` limpa.
+/// Larga a janelinha aberta: fecha a entrada dela, e ela desmonta e sai sozinha (a thread dá
+/// `graca_ms` a ela antes do SIGKILL no grupo). O resultado (`cancelado`) chega pelo mesmo
+/// caminho, e `colher` limpa.
 pub fn cancel() void {
     const p = proc orelse return;
     if (terminou.load(.acquire)) return;
     // Uma vez basta (o app chama de novo a cada quadro até o resultado chegar).
     if (cancelar.swap(true, .acq_rel)) return;
-    if (c.SDL_GetProcessInput(p)) |in| _ = c.SDL_CloseIO(in);
-    _ = c.SDL_KillProcess(p, false);
+    fecharEntrada(p);
 }
 
-/// O app está fechando: cancela e espera a thread (no máximo o que ela leva para ver).
+/// O app está fechando: cancela e espera a thread fechar o processo (no máximo `graca_ms`).
 pub fn encerrar() void {
     if (proc == null) return;
     cancel();
