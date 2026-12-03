@@ -38,6 +38,8 @@ On Windows, these folders are inside your user profile, which other users can't 
 
 The only request that isn't to Discord or its CDNs is the update check: when the app opens (if "Check when opening" is on) or when you press the button, it asks `api.github.com` for the latest version, and sends no account data. Downloads come from GitHub and are checked against a signed list.
 
+The soundboard's **Find sounds** tab talks to `www.myinstants.com` or `soundbuttonsworld.com`, only while you have it open, through the proxy in your settings, with no cookies and no account data.
+
 On Windows there's one more, only when you click it: Settings → Chat → **Download FFmpeg** downloads about 80 MB from `github.com/BtbN/FFmpeg-Builds`, a third-party project, and checks it against a SHA-256 written into the app. On Linux, FFmpeg comes from your system's packages and the app downloads nothing.
 
 - **Discord**: gateway, REST and media.

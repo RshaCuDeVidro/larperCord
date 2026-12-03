@@ -95,6 +95,7 @@ The four-pad button on the voice bar (`[sounds]` in the terminal theme) opens th
 - For a shortcut that works with another window focused, bind `larpercord ctl sound-play <name>` in your desktop (see [`larpercord ctl`](https://github.com/RshaCuDeVidro/larperCord/blob/main/docs/ctl.md)).
 - Files are decoded before they play, on the app's sound thread, never on the call's thread, which only adds the samples. With nothing playing, the soundboard costs nothing.
 - Settings → Features → Soundboard hides the button and turns the shortcuts off.
+- **Find sounds**, the panel's second tab, browses MyInstants (trending in a region you pick; Brazil by default with the app in Portuguese, otherwise the United States) or SoundButtonsWorld, by category or search, with **Load more**. Click a sound's colored button to hear a preview only you hear (never in the call); **+** downloads it into the `mesa` folder with the site's name, within the same 10 MB and 60 s. Nothing goes to those sites until you open the tab, and closing it cancels what's loading.
 
 ## Stage channels
 

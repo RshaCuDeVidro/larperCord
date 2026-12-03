@@ -440,6 +440,11 @@ pub const Mixer = struct {
         for (0..max_voices) |i| m.drop(i);
     }
 
+    /// Para só o que toca no lugar `slot` (a prévia de Buscar sons: ui/sons_busca_ui.zig).
+    pub fn stopSlot(m: *Mixer, slot: u8) void {
+        for (0..max_voices) |i| if (m.voices[i]) |v| if (v.slot == slot) m.drop(i);
+    }
+
     pub fn active(m: *const Mixer) bool {
         for (m.voices) |v| if (v != null) return true;
         return false;
@@ -601,6 +606,23 @@ test "mesa de som: um por vez ou por cima, o mais velho sai quando lota, parar t
     var quiet: [4]f32 = @splat(1);
     try t.expect(!m.render(&quiet));
     try t.expectEqual(@as(f32, 0), quiet[0]);
+}
+
+test "mesa de som: parar um lugar só (a prévia) deixa os outros sons tocando" {
+    const gpa = t.allocator;
+    var m = Mixer.init(gpa);
+    defer m.deinit();
+    m.start(try clip(gpa, 4, 1000), 1, 2, false);
+    m.start(try clip(gpa, 4, 500), 1, 63, true);
+    try t.expectEqual(@as(u64, (1 << 2) | (1 << 63)), m.playingMask());
+    m.stopSlot(63);
+    try t.expectEqual(@as(u64, 1 << 2), m.playingMask());
+    // Um lugar que não toca: nada muda.
+    m.stopSlot(5);
+    try t.expectEqual(@as(u64, 1 << 2), m.playingMask());
+    var out: [8]f32 = undefined;
+    try t.expect(m.render(&out));
+    try t.expectEqual(@as(f32, 1000), out[0]);
 }
 
 test "mesa de som: mudo para tudo e não mistura; sem voz, só o som sai" {

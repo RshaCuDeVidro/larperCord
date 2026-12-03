@@ -473,6 +473,8 @@ pub const App = struct {
         gif_clips.init(app.win.wake_type, opts.qa);
         // A figurinha como imagem: uma thread só dela, nem a da interface nem a da rede.
         figurinha_imagem.init(app.win.wake_type);
+        // Buscar sons da mesa de som: nada roda até a aba abrir.
+        @import("net/sons_busca_net.zig").init(app.win.wake_type);
 
         // Com token salvo: conecta direto (a tela de abertura aparece enquanto
         // isso). Sem token: a tela de login. Prints e QA usam a demonstração.
@@ -857,6 +859,8 @@ pub const App = struct {
         // A figurinha sendo preparada para (o arquivo dela mora na pasta temporária, e a
         // thread usa o libcurl).
         figurinha_imagem.deinit();
+        // Buscar sons: os pedidos no ar param antes do curl sair.
+        @import("net/sons_busca_net.zig").shutdown();
         temporarios.limparTudo();
         // Exportação ou "Salvar" andando: cancela e espera (só fica o .part, que elas apagam).
         @import("ui/exportar.zig").shutdown();

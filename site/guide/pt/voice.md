@@ -95,6 +95,7 @@ O botão de quatro quadradinhos na faixa de voz (`[sons]` no tema de terminal) a
 - Para um atalho que funciona com outra janela em foco, ligue o `larpercord ctl sound-play <nome>` no seu sistema (veja o [`larpercord ctl`](https://github.com/RshaCuDeVidro/larperCord/blob/main/docs/ctl.pt-BR.md)).
 - Os arquivos são decodificados antes de tocar, na thread dos sons do app, nunca na da call, que só soma as amostras. Sem nada tocando, a mesa não custa nada.
 - Configurações → Recursos → Mesa de som esconde o botão e desliga os atalhos.
+- **Buscar sons**, a segunda aba do painel, mostra o MyInstants (os do momento numa região que você escolhe; Brasil de começo com o app em português, senão Estados Unidos) ou o SoundButtonsWorld, por categoria ou busca, com **Carregar mais**. Clique na bolinha colorida de um som para ouvir uma prévia que só você escuta (nunca na call); o **+** baixa o som para a pasta `mesa` com o nome do site, dentro dos mesmos 10 MB e 60 s. Nada vai para esses sites antes de você abrir a aba, e fechar cancela o que está carregando.
 
 ## Canais de palco
 

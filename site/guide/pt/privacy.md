@@ -38,6 +38,8 @@ No Windows, essas pastas ficam dentro do seu perfil de usuário, que os outros u
 
 A única requisição que não vai para o Discord nem para os CDNs dele é a verificação de atualização: ao abrir o app (com "Verificar ao abrir" ligado) ou quando você aperta o botão, ele pergunta a última versão a `api.github.com`, sem nenhum dado da conta. Os downloads vêm do GitHub e são conferidos com uma lista assinada.
 
+A aba **Buscar sons** da mesa de som fala com `www.myinstants.com` ou `soundbuttonsworld.com`, só enquanto está aberta, pelo proxy das configurações, sem cookies e sem dado nenhum da conta.
+
 No Windows há mais uma, só quando você clica: Configurações → Chat → **Baixar FFmpeg** baixa cerca de 80 MB de `github.com/BtbN/FFmpeg-Builds`, um projeto de terceiros, e confere com um SHA-256 gravado no app. No Linux, o FFmpeg vem dos pacotes do sistema e o app não baixa nada.
 
 - **Discord**: gateway, REST e mídia.
