@@ -14,7 +14,7 @@ Botão direito no microfone ou no fone, ou na setinha que aparece ao passar o mo
 
 ## A tela da call
 
-Clicar num canal de voz abre a call no lugar da conversa: um quadro por pessoa, com a foto e o nome dela (num servidor, os que ela escolheu para ele), o anel verde enquanto fala, o microfone e o som quando estão desligados, o que está jogando e o selo **AO VIVO** de quem transmite. Clique num quadro para o menu da pessoa. O seu microfone, som, mixer e sair ficam numa barra com o tempo da call, no lugar da caixa de mensagem. Passe o mouse no seu quadro para ver o nível do seu microfone com a marca do limiar da detecção de voz; só então esse medidor gasta algo.
+Clicar num canal de voz abre a call no lugar da conversa: um quadro por pessoa, com a foto e o nome dela (num servidor, os que ela escolheu para ele), o anel verde enquanto fala, o microfone e o som quando estão desligados, o que está jogando e o selo **AO VIVO** de quem transmite, com **Assistir transmissão** embaixo. Clique num quadro para o menu da pessoa (num quadro com câmera, o clique põe em foco e o botão direito abre o menu). O seu microfone, som, mixer e sair ficam numa barra com o tempo da call, no lugar da caixa de mensagem. Passe o mouse no seu quadro para ver o nível do seu microfone com a marca do limiar da detecção de voz; só então esse medidor gasta algo.
 
 ![A tela da call num canal de voz de servidor](shot:f-call)
 
@@ -24,7 +24,15 @@ Sozinho na call, o seu quadro fica menor, e embaixo dele o mascote cochila ao la
 
 ![Sozinho numa call](shot:f-call-sozinho)
 
-Os quadros seguem o tema: as cores, os cantos e o estilo de cartão dele (vidro no `vidro`, papel no `papel`, recorte de jornal no `editorial`…), com um toque da cor da foto de cada pessoa, e o texto troca de cor quando ficaria difícil de ler. Quem faz tema escolhe isso com `call-style` e `call-tint` no componente `messages`; veja [A tela da call](page:themes#a-tela-da-call) no guia de temas. Não tem câmera nem compartilhamento de tela.
+Os quadros seguem o tema: as cores, os cantos e o estilo de cartão dele (vidro no `vidro`, papel no `papel`, recorte de jornal no `editorial`…), com um toque da cor da foto de cada pessoa, e o texto troca de cor quando ficaria difícil de ler. Quem faz tema escolhe isso com `call-style` e `call-tint` no componente `messages`; veja [A tela da call](page:themes#a-tela-da-call) no guia de temas.
+
+## Câmeras e transmissões
+
+Quando alguém liga a câmera, o quadro dele mostra o vídeo no lugar da foto, do tamanho que cabe sem distorcer, com o nome por cima. Clique para pôr essa câmera em foco no lugar da grade (**Voltar à grade** ou `Esc` volta), e o botão do canto vai para a tela cheia. Quem está **AO VIVO** (Go Live) ganha **Assistir transmissão** no quadro; o selo AO VIVO embaixo do canal de voz e o menu do botão direito fazem o mesmo. A transmissão toma o lugar da grade, com quantos assistem, o volume dela, a tela cheia e **Parar de assistir**. Ela avisa enquanto conecta, quando quem transmite pausa e quando acaba, com o motivo do Discord. Sair da call também acaba com ela.
+
+O vídeo precisa do FFmpeg, o mesmo dos vídeos da conversa (Configurações → Chat → Vídeos); sem ele, o quadro avisa. H.264, VP8 e AV1 são decodificados numa thread para cada vídeo, no tamanho em que ele é desenhado. Só o que está na tela é decodificado: o quadro rolado para fora, outra conversa, a janela minimizada ou a bandeja pausam, e o Discord é avisado para parar de mandar vídeo enquanto nenhum aparece. Com a câmera de ninguém ligada, nada roda.
+
+Configurações → Voz → **Vídeo** tem **Mostrar a câmera dos outros** (desligado, o Discord para de mandar vídeo; ligar durante uma call reconecta a call uma vez), **Decodificar pela placa de vídeo** (VA-API no Linux, D3D11VA ou DXVA2 no Windows, para H.264 e VP8, voltando ao processador quando a placa não dá) e o volume das transmissões. Na demonstração, a duda está com a câmera ligada e o Kaká está transmitindo, com padrões de teste que passam pelo mesmo caminho de uma call de verdade.
 
 ## Volume por pessoa
 
@@ -121,7 +129,8 @@ Alguns detalhes que deram trabalho para acertar:
 
 - No Linux, o aperte para falar só funciona com a janela em foco, porque o SDL não tem atalho global portável. No Windows, funciona de qualquer janela.
 - A supressão de ruído cuida de ruído constante. Teclado e pancadas podem passar, e outras vozes continuam.
-- Sem compartilhamento de tela, câmera nem transmissão.
+- Dá para assistir à câmera e à transmissão dos outros, mas ainda não para mandar a sua câmera ou a sua tela.
+- O vídeo foi testado com transmissões sintéticas (padrões de teste empacotados à mão), ainda não com o Discord de verdade.
 - Sem teste automático para uma call de verdade. O QA cobre a interface e as configurações, com um dispositivo de áudio falso.
 
 ## Depuração

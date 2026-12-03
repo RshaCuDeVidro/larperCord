@@ -14,7 +14,7 @@ Right-click the microphone or headphone button, or the small arrow that shows on
 
 ## The call screen
 
-Clicking a voice channel opens the call in the chat area: one tile per person, with their picture and name (in a server, the ones they set for it), a green ring while they talk, their mic and sound when they're off, what they're playing, and a **LIVE** badge when they're streaming. Click a tile for that person's menu. Your mic, sound, mixer and leave buttons sit in a bar with the call time, where the message box was. Hover your own tile to see your mic level with the voice detection threshold mark; only then does that meter cost anything.
+Clicking a voice channel opens the call in the chat area: one tile per person, with their picture and name (in a server, the ones they set for it), a green ring while they talk, their mic and sound when they're off, what they're playing, and a **LIVE** badge when they're streaming, with **Watch Stream** below it. Click a tile for that person's menu (a camera tile: click to focus it, right-click for the menu). Your mic, sound, mixer and leave buttons sit in a bar with the call time, where the message box was. Hover your own tile to see your mic level with the voice detection threshold mark; only then does that meter cost anything.
 
 ![The call screen in a server voice channel](shot:f-call)
 
@@ -24,7 +24,15 @@ Alone in a call, your tile gets smaller, and below it the mascot naps next to "J
 
 ![Alone in a call](shot:f-call-sozinho)
 
-The tiles follow the theme: its colors, corners and card style (glass in `vidro`, paper in `papel`, a clipping in `editorial`…), with a touch of each person's photo color, and the text switches color when it would be hard to read. Theme authors pick this with `call-style` and `call-tint` on the `messages` component; see [The call screen](page:themes#the-call-screen) in the theme guide. There's no camera or screen sharing.
+The tiles follow the theme: its colors, corners and card style (glass in `vidro`, paper in `papel`, a clipping in `editorial`…), with a touch of each person's photo color, and the text switches color when it would be hard to read. Theme authors pick this with `call-style` and `call-tint` on the `messages` component; see [The call screen](page:themes#the-call-screen) in the theme guide.
+
+## Cameras and streams
+
+When someone turns on their camera, their tile shows the video instead of the picture, fitted without stretching, with their name over it. Click it to put that camera in focus in place of the grid (**Back to grid** or `Esc` returns), and use the corner button for fullscreen. Someone who is **LIVE** (Go Live) gets **Watch Stream** on their tile; their LIVE badge under the voice channel and their right-click menu do the same. The stream takes the place of the grid, with how many are watching, its own volume, fullscreen and **Stop Watching**. It says so while it connects, when the streamer pauses and when it ends, with Discord's reason. Leaving the call stops it.
+
+Video needs FFmpeg, the same one in-chat videos use (Settings → Chat → Videos); without it, the tile says so. H.264, VP8 and AV1 are decoded on a thread of their own for each video, at the size they're drawn. Only what's on screen is decoded: a tile scrolled away, another conversation, a minimized window or the tray pause it, and Discord is told to stop sending video while none is visible. With nobody's camera on, nothing runs.
+
+Settings → Voice → **Video** has **Show other people's cameras** (off, Discord stops sending video; turning it on during a call reconnects the call once), **Hardware decoding** (VA-API on Linux, D3D11VA or DXVA2 on Windows, for H.264 and VP8, back to the CPU when the card can't) and the volume of streams. In the demo, duda has her camera on and Kaká is streaming, with test patterns that go through the same path as a real call.
 
 ## Volume per person
 
@@ -104,6 +112,8 @@ The line Discord shows under a voice channel's name (what's going on in there) s
 | Transport encryption | RTP with `aead_xchacha20_poly1305_rtpsize` |
 | End-to-end encryption | DAVE over MLS, through libdave and MLSpp |
 | Codec | Opus at 48 kHz stereo, 20 ms per packet. Lost packets become Opus packet-loss concealment |
+| Video | Receive only. IDENTIFY says `video`, Select Protocol offers the codecs the loaded FFmpeg decodes, op 12 announces our audio and no video, op 15 asks for video only while some is on screen. Each person's video SSRCs (and RTX) come from their op 12. Packets are reassembled into frames (H.264 single NAL, STAP-A, FU-A; VP8; AV1 aggregation and OBUs) with a short reorder wait; a loss drops the frame and sends an RTCP PLI for a keyframe. DAVE comes off each whole frame, then libavcodec decodes it |
+| Go Live | Watch Stream (gateway op 20) with the stream key, then STREAM_CREATE and STREAM_SERVER_UPDATE open a second voice connection on the stream's server (its `rtc_server_id` as `server_id`, the same session ID) with its own DAVE group; op 19 stops |
 | Audio | SDL3 mixes. Each person is one `SDL_AudioStream` on the same output device, and their volume is the stream's gain. The microphone is a stream read every 20 ms |
 | Per person, when switched on | **Remove noise** passes their sound through RNNoise every 20 ms; turning it off fades back to the raw sound over a few frames. **Even out volume** measures speech only (silence and hiss don't count), goes down fast and up slowly, ramps within each frame and has a peak limiter |
 
@@ -121,7 +131,8 @@ A few details that took work to get right:
 
 - On Linux, push-to-talk only works while the window is focused, because SDL has no portable global shortcut. On Windows it works from any window.
 - Noise suppression targets steady noise. Typing and bangs may get through, and other voices stay.
-- No screen sharing, camera or streaming.
+- You can watch other people's cameras and streams, but not send your own camera or screen yet.
+- Video was tested with synthetic streams (test patterns packetized by hand), not yet against the real Discord.
 - No automated test for a real call. QA covers the UI and the settings, with a fake audio device.
 
 ## Debugging
