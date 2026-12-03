@@ -137,6 +137,59 @@ pub fn playingMask() u64 {
     return call_playing.load(.monotonic) | local_playing.load(.monotonic);
 }
 
+// --- A prévia de Buscar sons ------------------------------------------------------------
+
+/// O lugar da prévia no mixer de fora da call (longe dos `mesa.max_sounds` da lista). Ela
+/// toca sempre só para você, também numa call: nunca vai para a thread de voz.
+pub const previa_slot: u8 = 63;
+/// O arquivo inteiro esperando a thread dos sons (uma prévia por vez: a nova solta a velha).
+var previa_bytes: ?[]u8 = null;
+var previa_tem: Atomic(bool) = .init(false);
+/// 0: nada; 1: esperando a thread dos sons; 2: tocando.
+pub var previa_estado: Atomic(u8) = .init(0);
+/// Por que a última prévia não tocou (`errorCode`; 0 = tocou ou nada pedido).
+pub var previa_falhou: Atomic(u8) = .init(0);
+/// Sobe a cada "parar a prévia": quem decodificava uma descarta.
+pub var previa_parar: Atomic(u32) = .init(0);
+
+/// Toca `bytes` (o arquivo inteiro, do c_allocator; a thread dos sons solta) só para você,
+/// no lugar da prévia que estava tocando. Quem chama acorda a thread dos sons.
+pub fn previa(bytes: []u8) void {
+    c.SDL_LockSpinlock(&lock);
+    if (previa_bytes) |old| alloc.free(old);
+    previa_bytes = bytes;
+    previa_tem.store(true, .release);
+    c.SDL_UnlockSpinlock(&lock);
+    _ = previa_parar.fetchAdd(1, .acq_rel);
+    previa_falhou.store(0, .release);
+    previa_estado.store(1, .release);
+}
+
+/// Para a prévia (a que toca e a que ia tocar); os sons da lista continuam.
+pub fn pararPrevia() void {
+    c.SDL_LockSpinlock(&lock);
+    if (previa_bytes) |old| alloc.free(old);
+    previa_bytes = null;
+    previa_tem.store(false, .release);
+    c.SDL_UnlockSpinlock(&lock);
+    _ = previa_parar.fetchAdd(1, .acq_rel);
+    previa_estado.store(0, .release);
+}
+
+pub fn previaPendente() bool {
+    return previa_tem.load(.acquire);
+}
+
+/// A thread dos sons pega a prévia pedida (e fica dona dela).
+pub fn takePrevia() ?[]u8 {
+    c.SDL_LockSpinlock(&lock);
+    defer c.SDL_UnlockSpinlock(&lock);
+    const b = previa_bytes;
+    previa_bytes = null;
+    previa_tem.store(false, .release);
+    return b;
+}
+
 // --- Os arquivos ------------------------------------------------------------------------
 
 /// No QA e nos prints, as cópias ficam em qa-out/mesa (nunca na pasta de configurações).

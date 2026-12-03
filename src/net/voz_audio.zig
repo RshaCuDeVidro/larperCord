@@ -756,6 +756,8 @@ const Helper = struct {
     board: ?*c.SDL_AudioStream = null,
     board_mix: mesa.Mixer = .{ .gpa = alloc },
     board_gen: u32 = 0,
+    /// A última vez que a prévia de Buscar sons mandou parar (`mesa_audio.previa_parar`).
+    previa_gen: u32 = 0,
     next_scan_ms: i64 = 0,
     mic_open: bool = false,
     shown_db: f32 = voz.db_silence,
@@ -781,6 +783,7 @@ const Helper = struct {
         h.board = null;
         h.board_mix.stopAll();
         mesa_audio.local_playing.store(0, .monotonic);
+        if (!mesa_audio.previaPendente()) mesa_audio.previa_estado.store(0, .release);
         h.out.close();
     }
 
@@ -920,6 +923,9 @@ const Helper = struct {
     /// A mesa de som: decodifica o que foi pedido (aqui, nunca na thread da call) e manda
     /// para a call ou, fora dela, toca só para você, uns 60 ms à frente.
     fn stepBoard(h: *Helper, now: i64) void {
+        // A prévia diz se está tocando no fim, depois de tudo o que pode pará-la aqui.
+        defer h.notePrevia();
+        h.stepPrevia();
         var list: [mesa_audio.max_reqs]mesa_audio.Req = undefined;
         const n = mesa_audio.takeRequests(&list);
         const calling = in_call.load(.acquire);
@@ -963,6 +969,34 @@ const Helper = struct {
         mesa_audio.local_playing.store(h.board_mix.playingMask(), .monotonic);
     }
 
+    /// A prévia de Buscar sons (ui/sons_busca_ui.zig): decodificada aqui, como os sons da
+    /// lista, e tocada só para você no lugar dela no mixer de fora da call, também numa call.
+    fn stepPrevia(h: *Helper) void {
+        const gen = mesa_audio.previa_parar.load(.acquire);
+        if (gen != h.previa_gen) {
+            h.previa_gen = gen;
+            h.board_mix.stopSlot(mesa_audio.previa_slot);
+        }
+        const bytes = mesa_audio.takePrevia() orelse return;
+        defer alloc.free(bytes);
+        const pcm = mesa.decodeBytes(alloc, bytes, mesa.max_ms, OpusDec) catch |e| {
+            mesa_audio.previa_falhou.store(mesa_audio.errorCode(e), .release);
+            return;
+        };
+        // Pararam (ou trocaram) enquanto decodificava: não toca.
+        if (mesa_audio.previa_parar.load(.acquire) != gen) return alloc.free(pcm);
+        h.board_mix.stopSlot(mesa_audio.previa_slot);
+        h.board_mix.start(pcm, 1, mesa_audio.previa_slot, true);
+        _ = mesa_audio.played_local.fetchAdd(1, .monotonic);
+    }
+
+    fn notePrevia(h: *const Helper) void {
+        const bit = @as(u64, 1) << @intCast(mesa_audio.previa_slot);
+        if (h.board_mix.playingMask() & bit != 0) {
+            mesa_audio.previa_estado.store(2, .release);
+        } else if (!mesa_audio.previaPendente()) mesa_audio.previa_estado.store(0, .release);
+    }
+
     fn stepOutput(h: *Helper, now: i64) void {
         if (h.out.dev == 0) return;
         if (h.loop == null and h.sfx == null and h.ring == null and h.board == null) {
@@ -981,7 +1015,7 @@ const Helper = struct {
 
     fn hasWork(h: *const Helper) bool {
         return sh.page_open.load(.acquire) or h.sfx != null or n_pending > 0 or ring_on.load(.acquire) or h.ring != null or sh.list_req.load(.acquire) or
-            mesa_audio.pending() or h.board_mix.active() or h.board != null;
+            mesa_audio.pending() or mesa_audio.previaPendente() or h.board_mix.active() or h.board != null;
     }
 };
 
@@ -1207,6 +1241,8 @@ fn helperMain(_: ?*anyopaque) callconv(.c) c_int {
             // Sem áudio: os pedidos da mesa de som não ficam esperando para sempre.
             var drop: [mesa_audio.max_reqs]mesa_audio.Req = undefined;
             _ = mesa_audio.takeRequests(&drop);
+            if (mesa_audio.takePrevia()) |b| alloc.free(b);
+            mesa_audio.previa_estado.store(0, .release);
             running = false;
             c.SDL_UnlockSpinlock(&state_lock);
             return 0;

@@ -77,6 +77,7 @@ test {
     _ = @import("core/aviso.zig");
     _ = @import("core/som_arquivo.zig");
     _ = @import("core/mesa_som.zig");
+    _ = @import("core/sons_busca.zig");
     _ = @import("core/palco.zig");
     _ = @import("core/sons_discord.zig");
     _ = @import("core/efeitos_voz.zig");
