@@ -47,6 +47,15 @@ pub fn openJoin(ctx: *d.Ctx, link: []const u8) void {
     ctx.st.popup = .join_invite;
 }
 
+/// O mesmo, de fora de um quadro (um link discord:// de convite: app_links.zig).
+pub fn abrirCom(st: *@import("state.zig").State, code: []const u8) void {
+    @memset(&join_buf, 0);
+    _ = std.fmt.bufPrint(join_buf[0 .. join_buf.len - 1], "https://discord.gg/{s}", .{code}) catch return;
+    join_state = .idle;
+    entrada.warning_open = false;
+    st.popup = .join_invite;
+}
+
 fn startJoin(ctx: *d.Ctx, code: []const u8) void {
     join_state = .joining;
     join_last_ms = ctx.now_ms;

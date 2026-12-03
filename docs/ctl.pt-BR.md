@@ -34,7 +34,7 @@ meio dos eventos do app, sem desenhar nada.
 | `ptt-down` / `ptt-up` | Aperta e solta o aperte para falar |
 | `ptt-toggle` | Aperta, ou solta se estiver apertado (para atalhos que não mandam o soltar da tecla) |
 | `show` / `hide` / `toggle` | A janela, como o menu da bandeja e o clique no ícone dela |
-| `open <link ou id>` | Abre um link de mensagem ou de canal do Discord (`https://discord.com/channels/…`) ou o ID de um canal, e traz a janela para a frente |
+| `open <link ou id>` | Abre um link de mensagem ou de canal do Discord (`https://discord.com/channels/…` ou `discord://-/channels/…`, threads também) ou o ID de um canal, e traz a janela para a frente |
 | `watch` | Fica rodando e escreve uma linha cada vez que o status, as não lidas ou a call mudam |
 | `watch --waybar` | O mesmo, em JSON para um módulo custom do waybar |
 | `watch --format text` | O mesmo, numa linha de texto (polybar e outros) |

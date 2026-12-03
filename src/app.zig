@@ -51,6 +51,7 @@ const envio = @import("core/envio.zig");
 const polls_mod = @import("core/polls.zig");
 const envio_json = @import("net/envio_json.zig");
 const temporarios = @import("platform/temporarios.zig");
+const artwork = @import("core/artwork.zig");
 const autocomplete = @import("ui/autocomplete.zig");
 const ime = @import("ui/ime.zig");
 const interact = @import("ui/interact.zig");
@@ -68,6 +69,7 @@ const dividir = @import("core/dividir.zig");
 const msg_cache = @import("net/msg_cache.zig");
 const busca_local = @import("net/busca_local.zig");
 const gif_clips = @import("ui/gif_clips.zig");
+const figurinha_imagem = @import("ui/figurinha_imagem.zig");
 const state_cache = @import("net/state_cache.zig");
 const state_snapshot = @import("core/state_snapshot.zig");
 const insp_cap = @import("inspect/captura.zig");
@@ -82,6 +84,8 @@ const app_accounts = @import("app_accounts.zig");
 const app_chamada = @import("app_chamada.zig");
 const app_presenca = @import("app_presenca.zig");
 const app_ausente = @import("app_ausente.zig");
+const app_iniciar = @import("app_iniciar.zig");
+const app_links = @import("app_links.zig");
 const app_flutuante = @import("app_flutuante.zig");
 const app_ctl = @import("app_ctl.zig");
 const app_notificacao = @import("app_notificacao.zig");
@@ -148,6 +152,11 @@ pub const Options = struct {
     ctl: enum { off, app, demo } = .off,
     /// Abre com o Inspetor aberto e gravando desde o começo (os pedidos da abertura também).
     inspect: bool = false,
+    /// --hidden: só o ícone na bandeja, quando dá para voltar por ele (app_iniciar.zig).
+    hidden: bool = false,
+    /// Um link discord:// (ou https:// do Discord) do argumento: abre quando a conta
+    /// estiver pronta (app_links.zig).
+    link: ?[]const u8 = null,
 };
 
 var wake_type_global: u32 = 0;
@@ -356,6 +365,8 @@ pub const App = struct {
             @memcpy(rz[0..name.len], name);
             break :blk @as([*:0]const u8, @ptrCast(&rz));
         };
+        // Os prints e o QA sempre com a janela à vista.
+        platform.start_hidden = opts.hidden and opts.shot == null and !opts.qa;
         const win = platform.Window.init("larperCord", 1280, 800, wanted);
         @import("platform/fc_warm.zig").join(fc_warm);
         app.win = try win;
@@ -460,6 +471,8 @@ pub const App = struct {
         @import("ui/exportar.zig").init(app.win.wake_type);
         // Os clipes dos GIFs favoritos (o QA em qa-out/, nunca no cache de verdade).
         gif_clips.init(app.win.wake_type, opts.qa);
+        // A figurinha como imagem: uma thread só dela, nem a da interface nem a da rede.
+        figurinha_imagem.init(app.win.wake_type);
 
         // Com token salvo: conecta direto (a tela de abertura aparece enquanto
         // isso). Sem token: a tela de login. Prints e QA usam a demonstração.
@@ -505,11 +518,15 @@ pub const App = struct {
         updater.offline = opts.qa;
         updater.cleanLeftovers();
         if (opts.qa) tray.fake = false;
+        // O QA e os prints não mexem no início automático nem nos links de quem roda.
+        if (opts.qa or opts.shot != null) @import("platform/iniciar.zig").simular = true;
         @import("platform/ctl.zig").allowed = opts.ctl != .off;
         // O ícone da bandeja espera a janela aparecer: perguntar pelo painel e abrir
         // o processo do ícone não atrasam o primeiro quadro.
         app.tray_on_was = app.st.settings.close_to_tray;
         app.tray_retry_ms = c.SDL_GetTicks() + 1500;
+        app_iniciar.comecar(app);
+        if (opts.link) |l| app_links.pedir(app, l);
         timeline.mark(.create_fim);
         return app;
     }
@@ -552,6 +569,17 @@ pub const App = struct {
         app.tray_misses = 0;
         // Um desligamento com a janela escondida pode nem passar por destroy.
         app.saveSettings();
+        return true;
+    }
+
+    /// Aberto com --hidden (app_iniciar.zig): a janela nunca apareceu, então só falta o
+    /// ícone. Falso: sem ícone, e quem chama mostra a janela.
+    pub fn startInTray(app: *App) bool {
+        if (!app.trayShow(true)) return false;
+        app.in_tray = true;
+        app.tray_misses = 0;
+        app.st.window_focused = false;
+        identidade.setFocused(false);
         return true;
     }
 
@@ -824,6 +852,9 @@ pub const App = struct {
         // O editor de imagem aberto, e o que sobrou na pasta temporária nossa (a rede já parou).
         @import("ui/editor_imagem.zig").fechar();
         @import("ui/recorte_foto.zig").fechar();
+        // A figurinha sendo preparada para (o arquivo dela mora na pasta temporária, e a
+        // thread usa o libcurl).
+        figurinha_imagem.deinit();
         temporarios.limparTudo();
         // Exportação ou "Salvar" andando: cancela e espera (só fica o .part, que elas apagam).
         @import("ui/exportar.zig").shutdown();
@@ -1797,6 +1828,28 @@ pub const App = struct {
         if (app.store.askChannelInfo(app.st.guild)) app.cmd(.{ .channel_info = app.st.guild });
     }
 
+    /// A figurinha que só iria com Nitro, pronta como imagem (ui/figurinha_imagem.zig): vai
+    /// pelo envio comum de anexos, com a cópia pendente já mostrando a imagem. A thread da
+    /// rede só sobe o arquivo. true = mudou alguma coisa na tela.
+    fn pumpStickerImages(app: *App) bool {
+        var changed = false;
+        while (figurinha_imagem.pump()) |r| {
+            changed = true;
+            const path = r.path orelse {
+                app.st.showToast(now(), true, "não deu para preparar a figurinha como imagem", "couldn't prepare the sticker as an image", .{});
+                continue;
+            };
+            const up: @import("ui/state.zig").Upload = .{ .path = path, .size = r.size, .width = r.w, .height = r.h };
+            // Trocou de conta, ou o canal sumiu, enquanto baixava: não vai.
+            if (r.pedido.conta != app.store.me or app.store.channel(r.pedido.channel) == null) {
+                dropUpload(up);
+                continue;
+            }
+            if (!app.sendFiles(r.pedido.channel, "", 0, &.{up}, .{})) dropUpload(up);
+        }
+        return changed;
+    }
+
     /// Dá para mandar neste canal agora? Não dando (castigo, permissão, modo
     /// lento…), avisa o motivo e quem chamou não manda.
     fn sendAllowed(app: *App, ch: types.Id) bool {
@@ -2015,6 +2068,11 @@ pub const App = struct {
             }
             opts.tts = true;
             body = rest;
+        };
+        // Só um emoji como link no lugar do Nitro (core/artwork.zig): vai o endereço
+        // sozinho, que o Discord mostra só como a imagem, sem o nome do link em cima.
+        if (st.uploads.items.len == 0) if (artwork.soUmLink(body)) |link| {
+            body = link;
         };
         if (body.len == 0 and st.uploads.items.len == 0) return;
         // Longa demais para a conta (as menções viram <@id> e crescem): o Discord recusaria.
@@ -2385,6 +2443,13 @@ pub const App = struct {
                 st.nonce +%= 1;
                 app.cmd(.{ .send_sticker = .{ .channel = sk.channel, .sticker = sk.sticker, .nonce = st.nonce } });
                 send_limits.noteSent(&app.store, sk.channel, now());
+            },
+            .send_sticker_image => |sk| {
+                // Também é mensagem: castigo, thread trancada e modo lento valem já no
+                // clique (e de novo quando a imagem fica pronta, no envio comum).
+                if (!app.sendAllowed(sk.channel)) return;
+                if (!figurinha_imagem.pedir(.{ .channel = sk.channel, .sticker = sk.sticker, .format = sk.format, .conta = app.store.me, .demo = app.store.demo }))
+                    st.showToast(now(), true, "espere as figurinhas de antes saírem", "wait for the earlier stickers to go out", .{});
             },
             .gif_favorites => {
                 app.store.gif_favorites.req +%= 1;
@@ -4007,6 +4072,11 @@ pub const App = struct {
                             app.gate.redraw();
                             pending = 3;
                         },
+                        // Um segundo larperCord mandou um link discord:// (app_links.zig).
+                        .link => {
+                            app_links.recebido(app);
+                            pending = 3;
+                        },
                         .toggle => {
                             app.toggleWindow();
                             app.gate.redraw();
@@ -4195,6 +4265,10 @@ pub const App = struct {
             app.applyMascot();
             app.loginAfterReady();
             if (running) app.syncTray();
+            // Aberto com --hidden: a janela fica escondida ou aparece (app_iniciar.zig).
+            app_iniciar.tick(app);
+            // Um link discord:// esperando a conta ficar pronta (app_links.zig).
+            app_links.tick(app);
 
             app.images.now_ms = images.clockMs(now());
             if (app.images.pump()) {
@@ -4202,6 +4276,7 @@ pub const App = struct {
                 app_flutuante.marcar(app);
             }
             if (gif_clips.pump(&app.images, &app.store)) bg_dirty = true;
+            if (app.pumpStickerImages()) bg_dirty = true;
             // Texto dentro das imagens: o que foi lido e o que as threads de mídia guardaram.
             @import("app_ocr.zig").pump(app);
             if (app.images.takeCopied()) |ok| {
@@ -4732,7 +4807,7 @@ pub const App = struct {
                         wl.pending = @max(wl.pending, 2);
                     },
                     .quit => return false,
-                    .theme, .token, .show, .toggle, .tray_gone, .mascot, .jogo, .ctl, .notificacao, .i18n, .qr, .webview => {},
+                    .theme, .token, .show, .toggle, .tray_gone, .mascot, .jogo, .ctl, .notificacao, .i18n, .qr, .webview, .link => {},
                 }
                 continue;
             }
@@ -4766,6 +4841,7 @@ pub const App = struct {
         app.images.now_ms = now_ms;
         if (app.images.pump()) wl.bg_dirty = true;
         if (gif_clips.pump(&app.images, &app.store)) wl.bg_dirty = true;
+        if (app.pumpStickerImages()) wl.bg_dirty = true;
         const due = @min(@min(@min(app.images.next_frame_ms, anim.next_wake_ms), @min(@min(app.sub_wait.due(), app_pastas.due()), app_dividir.due())), @min(anim.clock_wake_ms, app_autodestruir.wakeAt(app)));
         if (wl.pending == 0 and !wl.bg_dirty and !wl.was_active and !app.login.visible() and now_ms < due and wl.shot == null) return true;
         wl.bg_dirty = false;

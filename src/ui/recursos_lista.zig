@@ -3,12 +3,17 @@
 //! uma frase, a área, a configuração que ele usa (o mesmo campo das outras páginas,
 //! nada duplicado), a página onde ficam as outras opções dele e a versão em que entrou.
 //!
-//! `setting` null: sempre ligado (o cartão diz isso em vez de mostrar um interruptor).
+//! `setting` null: sempre ligado (o cartão diz isso em vez de mostrar um interruptor),
+//! a não ser que seja `externo`: um estado que mora fora do settings.kdl (o arquivo do
+//! início automático, o registro), lido e gravado pela página (ui/recursos.zig).
 //! `page` null: não tem mais opções além do cartão.
 const std = @import("std");
 const S = @import("settings_state.zig");
 
 pub const Area = enum { mensagens, pessoas, sistema };
+
+/// Ligado e desligado fora das configurações (platform/iniciar.zig).
+pub const Externo = enum { iniciar_com_sistema };
 
 pub const Recurso = struct {
     /// Nome curto e estável (a marca do QA e a chave das opções do cartão).
@@ -19,6 +24,7 @@ pub const Recurso = struct {
     desc_en: []const u8,
     area: Area,
     setting: ?[]const u8 = null,
+    externo: ?Externo = null,
     page: ?S.Page = null,
     since: []const u8,
 };
@@ -32,6 +38,7 @@ pub const lista = [_]Recurso{
     .{ .id = "mencionar", .pt = "Botão de mencionar", .en = "Mention button", .desc_pt = "Um @ na barra da mensagem põe a menção de quem escreveu na caixa, onde está o cursor.", .desc_en = "An @ on the message bar puts a mention of whoever wrote it in the box, at the cursor.", .area = .mensagens, .setting = "mention_button", .page = .chat, .since = "0.7.1" },
     .{ .id = "busca-imagem", .pt = "Procurar imagens na web", .en = "Search images on the web", .desc_pt = "No visualizador de imagens: abre a busca reversa no navegador. Só o endereço vai, e só no clique.", .desc_en = "In the image viewer: opens a reverse image search in your browser. Only the address goes, and only when you click.", .area = .mensagens, .setting = "image_search", .page = .chat, .since = "0.7.1" },
     .{ .id = "zip", .pt = "Ver dentro de .zip", .en = "Look inside .zip files", .desc_pt = "Lista o que tem num .zip da conversa e baixa um arquivo só, sem baixar o zip inteiro.", .desc_en = "Lists what's in a .zip in the chat and downloads a single file, without downloading the whole zip.", .area = .mensagens, .setting = "zip_peek", .page = .chat, .since = "0.7.1" },
+    .{ .id = "nitro-imagem", .pt = "Emojis e figurinhas do Nitro como imagem", .en = "Nitro emoji and stickers as images", .desc_pt = "Sem Nitro, o emoji de fora ou animado vai como link e a figurinha como imagem anexada. O que o canal bloqueia fica trancado.", .desc_en = "Without Nitro, outside or animated emoji go as a link and stickers as an attached image. What the channel blocks stays locked.", .area = .mensagens, .setting = "nitro_as_image", .page = .chat, .since = "0.7.1" },
     .{ .id = "autodestruir", .pt = "Mensagens que se apagam", .en = "Self-destructing messages", .desc_pt = "\"Apagar depois de…\" na sua mensagem, de 5 min a 7 dias. Apaga na hora, mesmo com o app na bandeja.", .desc_en = "\"Delete after…\" on your message, from 5 min to 7 days. Deletes on time, even with the app in the tray.", .area = .mensagens, .setting = "self_destruct", .page = .chat, .since = "0.7.1" },
     .{ .id = "edicoes", .pt = "Ver o que mudou na edição", .en = "Show what changed in edits", .desc_pt = "O \"(editado)\" mostra o que saiu e o que entrou, palavra por palavra. Só na memória.", .desc_en = "\"(edited)\" shows what was removed and what was added, word by word. In memory only.", .area = .mensagens, .setting = "edit_diff", .page = .chat, .since = "0.7.1" },
     .{ .id = "previa-md", .pt = "Prévia do markdown", .en = "Markdown preview", .desc_pt = "Mostra acima da caixa como o texto com formatação vai ficar.", .desc_en = "Shows above the box how formatted text will look.", .area = .mensagens, .setting = "md_preview", .page = .chat, .since = "0.6.8" },
@@ -59,12 +66,14 @@ pub const lista = [_]Recurso{
 
     // --- Voz e sistema -------------------------------------------------------------------
     .{ .id = "tts", .pt = "Texto em voz alta", .en = "Text-to-speech", .desc_pt = "Lê as mensagens mandadas com /tts e as do \"Ler em voz alta\" do menu, pela voz do sistema. O /tts manda as suas.", .desc_en = "Reads messages sent with /tts and the ones you pick with \"Read Aloud\", in the system voice. /tts sends yours.", .area = .sistema, .setting = "tts", .page = .acessibilidade, .since = "0.7.1" },
+    .{ .id = "eco", .pt = "Cancelamento de eco", .en = "Echo cancellation", .desc_pt = "Na call, tira do seu microfone a voz dos outros que sai da sua caixa de som. Só neste computador.", .desc_en = "In calls, removes from your mic the others' voices coming out of your speakers. Runs on this computer.", .area = .sistema, .setting = "voice_echo", .page = .voz, .since = "0.7.1" },
     .{ .id = "tempo-fala", .pt = "Tempo de fala nas calls", .en = "Talk time in calls", .desc_pt = "Quanto cada um falou, com barras, ao sair da call e no botão da barra dela. Só na memória.", .desc_en = "How long each person talked, with bars, when you leave a call and from its bar. In memory only.", .area = .sistema, .setting = "talk_time", .page = .voz, .since = "0.7.1" },
     .{ .id = "tempo-call", .pt = "Tempo da call", .en = "Call timer", .desc_pt = "Há quanto tempo a call de cada canal de voz está rolando.", .desc_en = "How long the call in each voice channel has been going.", .area = .sistema, .setting = "voice_timer", .page = .aparencia, .since = "0.6.2" },
     .{ .id = "mesa-som", .pt = "Mesa de som", .en = "Soundboard", .desc_pt = "Os seus sons tocados para dentro do microfone numa call, pela faixa de voz, por atalhos ou pelo larpercord ctl.", .desc_en = "Your own sounds played into your microphone in a call, from the voice bar, shortcuts or larpercord ctl.", .area = .sistema, .setting = "voice_soundboard", .page = .voz, .since = "0.7.1" },
     .{ .id = "ausente", .pt = "Ficar ausente sozinho", .en = "Go idle automatically", .desc_pt = "Sem mexer no computador por um tempo, o status vira Ausente.", .desc_en = "After a while without using your computer, your status turns Idle.", .area = .sistema, .setting = "auto_idle", .page = .notificacoes, .since = "0.7.1" },
     .{ .id = "notificacoes", .pt = "Notificações na área de trabalho", .en = "Desktop notifications", .desc_pt = "Mensagens diretas e menções com a janela fora de foco.", .desc_en = "Direct messages and mentions while the window is unfocused.", .area = .sistema, .setting = "desktop_notifs", .page = .notificacoes, .since = "0.6.0" },
     .{ .id = "som", .pt = "Som de mensagem nova", .en = "New message sound", .desc_pt = "Um aviso curto com mensagem direta e menção.", .desc_en = "A short cue for direct messages and mentions.", .area = .sistema, .setting = "message_sound", .page = .notificacoes, .since = "0.6.7" },
+    .{ .id = "iniciar", .pt = "Abrir com o computador", .en = "Open at startup", .desc_pt = "Abre o larperCord quando o computador liga, se quiser já minimizado na bandeja.", .desc_en = "Opens larperCord when the computer starts, optionally minimized to the tray.", .area = .sistema, .externo = .iniciar_com_sistema, .page = .avancado, .since = "0.7.1" },
     .{ .id = "bandeja", .pt = "Fechar para a bandeja", .en = "Close to tray", .desc_pt = "Fechar a janela deixa o app na bandeja do sistema.", .desc_en = "Closing the window keeps the app in the system tray.", .area = .sistema, .setting = "close_to_tray", .page = .avancado, .since = "0.5.0" },
     .{ .id = "ctl", .pt = "Controle externo", .en = "External control", .desc_pt = "Scripts e atalhos do sistema controlam o app com o larpercord ctl.", .desc_en = "Scripts and system shortcuts control the app with larpercord ctl.", .area = .sistema, .setting = "external_control", .page = .avancado, .since = "0.6.8" },
     .{ .id = "mascote", .pt = "Mascote no canto", .en = "Corner mascot", .desc_pt = "Senta em cima da caixa de mensagem e reage ao que você faz.", .desc_en = "Sits on top of the message box and reacts to what you do.", .area = .sistema, .setting = "mascot_pet", .page = .mascote, .since = "0.6.5" },
@@ -138,6 +147,8 @@ test "recursos: a tabela tem ids únicos, frases curtas e configurações que ex
         try tt.expect(std.unicode.utf8CountCodepoints(r.desc_en) catch 0 <= 140);
         try tt.expect(std.unicode.utf8CountCodepoints(r.desc_pt) catch 0 <= 140);
         _ = @import("../core/version.zig").newer(r.since, "0.0.0") or return error.VersaoRuim;
+        // Um estado de fora não divide o interruptor com uma configuração.
+        try tt.expect(r.externo == null or r.setting == null);
     }
     // Cada área tem pelo menos um.
     for (areas) |a| {

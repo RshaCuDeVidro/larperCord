@@ -1324,6 +1324,7 @@ pub const Gateway = struct {
                 .name = dupe(j.str(j.get(em, "name")) orelse "?"),
                 .animated = if (j.get(em, "animated")) |a| a == .bool and a.bool else false,
                 .available = if (j.get(em, "available")) |a| a != .bool or a.bool else true,
+                .restricted = j.array(j.get(em, "roles")).len > 0,
             };
             n += 1;
         }

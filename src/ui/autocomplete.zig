@@ -28,6 +28,7 @@ const emoji_img = @import("emoji_img.zig");
 const engine = @import("../plugins/engine.zig");
 const types = @import("../core/types.zig");
 const mentions = @import("../core/mentions.zig");
+const artwork = @import("../core/artwork.zig");
 const State = @import("state.zig").State;
 const interact = @import("interact.zig");
 const member_search = @import("../net/member_search.zig");
@@ -41,6 +42,9 @@ const Item = struct {
     id: Id = 0,
     animated: bool = false,
     locked: bool = false,
+    /// O que acontece com o emoji personalizado aqui (core/artwork.zig): normal, como
+    /// link no lugar do Nitro, ou trancado (e por quê).
+    dec: artwork.Decisao = .nativo,
     /// Índice em `emoji_data` (kind == .emoji).
     uni: u16 = 0,
     color: u32 = 0,
@@ -119,7 +123,8 @@ var memo: member_search.Memo = .{};
 const Slot = struct {
     shown: [136]u8 = undefined,
     shown_len: u8 = 0,
-    repl: [48]u8 = undefined,
+    // Long enough for a named CDN link, `[name](https://cdn.discordapp.com/emojis/…)`.
+    repl: [192]u8 = undefined,
     repl_len: u8 = 0,
 };
 var slots: [16]Slot = undefined;
@@ -349,17 +354,21 @@ fn searchChannels(ctx: *d.Ctx, ch: *const types.Channel, q: []const u8) void {
 fn searchEmoji(ctx: *d.Ctx, ch: *const types.Channel, q: []const u8) void {
     var fb: [64]u8 = undefined;
     const folded = emoji_data.fold(&fb, q);
+    const picker = @import("emoji_picker.zig");
+    const perms = ctx.store.channelPermissions(ch);
     var gi = ctx.store.guild_emojis.iterator();
     while (gi.next()) |entry| for (entry.value_ptr.*) |*e| {
         const sc = nameScore(e.name, folded);
         if (sc == 0) continue;
-        const use = ctx.store.emojiUse(e, ch.guild);
-        var it: Item = .{ .kind = .custom, .id = e.id, .animated = e.animated, .locked = use != .ok };
-        // O do próprio servidor primeiro; o que não dá para usar por último.
-        it.score = sc + (if (e.guild == ch.guild) @as(i32, 100) else 0) - (if (it.locked) @as(i32, 400) else 0);
+        const dec = picker.decide(ctx, e, ch.guild, 0, perms);
+        var it: Item = .{ .kind = .custom, .id = e.id, .animated = e.animated, .locked = !dec.usavel(), .dec = dec };
+        // O do próprio servidor primeiro; o que não dá para usar por último; o que vai como link, depois do normal.
+        it.score = sc + (if (e.guild == ch.guild) @as(i32, 100) else 0) - (if (it.locked) @as(i32, 400) else 0) - (if (dec == .como_imagem) @as(i32, 150) else 0);
         it.setName(e.name);
-        if (it.locked) {
-            it.setHint(if (use == .unavailable) i18n.tr("indisponível neste servidor", "unavailable in this server") else i18n.tr("precisa de Nitro", "requires Nitro"));
+        if (dec == .indisponivel) {
+            it.setHint(i18n.tr("indisponível neste servidor", "unavailable in this server"));
+        } else if (picker.hint(dec)) |h| {
+            it.setHint(h);
         } else if (ctx.store.guild(entry.key_ptr.*)) |g| it.setHint(g.name);
         add(it);
     };
@@ -668,11 +677,11 @@ fn choose(ctx: *d.Ctx, index: usize) void {
     const it = &items[index];
     const st = ctx.st;
     if (it.locked) {
-        st.showToast(ctx.now_ms, true, "este emoji {s}", "this emoji {s}", .{it.hint()});
+        _ = @import("emoji_picker.zig").lockedToast(st, ctx.now_ms, it.dec);
         return;
     }
     var buf: [160]u8 = undefined;
-    var rb: [48]u8 = undefined;
+    var rb: [192]u8 = undefined;
     const name = it.name();
     if (it.kind == .app_command) {
         // O comando de um bot abre o formulário das opções; a caixa fica vazia.
@@ -710,7 +719,10 @@ fn choose(ctx: *d.Ctx, index: usize) void {
         .user => std.fmt.bufPrint(&rb, "<@{d}>", .{it.id}) catch null,
         .role => std.fmt.bufPrint(&rb, "<@&{d}>", .{it.id}) catch null,
         .channel, .voice => std.fmt.bufPrint(&rb, "<#{d}>", .{it.id}) catch null,
-        .custom => std.fmt.bufPrint(&rb, "<{s}:{s}:{d}>", .{ if (it.animated) "a" else "", name, it.id }) catch null,
+        .custom => if (it.dec == .como_imagem)
+            artwork.emojiMarkdown(&rb, it.id, it.animated, name)
+        else
+            std.fmt.bufPrint(&rb, "<{s}:{s}:{d}>", .{ if (it.animated) "a" else "", name, it.id }) catch null,
         else => null,
     };
     if (it.kind == .custom or it.kind == .emoji) @import("emoji_picker.zig").remember(st, it.kind == .custom, it.id, it.uni, name, it.animated);

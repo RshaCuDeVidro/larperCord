@@ -61,6 +61,33 @@ fn addRnnoise(b: *std.Build, m: *std.Build.Module) void {
     }
 }
 
+/// SpeexDSP, o cancelamento de eco do microfone (third_party/speexdsp; src/core/eco.zig): o
+/// cancelador e o pré-processador, em ponto flutuante. Estático em todos os alvos, sem
+/// biblioteca do sistema. -O2 também no debug do QA (roda a cada 10 ms numa call). Os
+/// includes vão só nestes arquivos, como os do FriBidi: o config.h dele tem nome comum demais.
+const speexdsp_sources = [_][]const u8{ "mdf.c", "preprocess.c", "fftwrap.c", "filterbank.c", "smallft.c" };
+
+fn addSpeexdsp(b: *std.Build, m: *std.Build.Module) void {
+    const inc = struct {
+        fn f(bb: *std.Build, sub: []const u8) []const u8 {
+            return bb.fmt("-I{s}", .{bb.root.joinString(bb.allocator, sub) catch @panic("OOM")});
+        }
+    }.f;
+    m.addCSourceFiles(.{
+        .root = b.path("third_party/speexdsp/src"),
+        .files = &speexdsp_sources,
+        .flags = &.{
+            "-std=gnu99",
+            "-O2",
+            "-fno-sanitize=undefined",
+            "-DHAVE_CONFIG_H",
+            inc(b, "third_party/speexdsp/compat"),
+            inc(b, "third_party/speexdsp/include"),
+            inc(b, "third_party/speexdsp/src"),
+        },
+    });
+}
+
 /// MP3 e WAV do player de áudio (third_party/dr_libs; src/core/audio_pcm.zig). -Os
 /// também no debug do QA: tocar um MP3 custa pouco de qualquer jeito, e assim o
 /// executável fica uns 20 KB menor que com -O2. Sem o sanitizador de UB (o minimp3
@@ -419,6 +446,7 @@ pub fn build(b: *std.Build) void {
     });
     addLua(b, mod);
     addRnnoise(b, mod);
+    addSpeexdsp(b, mod);
     addFribidi(b, mod);
     addDrLibs(b, mod, &.{});
     if (mimalloc) addMimalloc(b, mod);
@@ -508,6 +536,7 @@ pub fn build(b: *std.Build) void {
     addPacked(b, test_mod);
     addLua(b, test_mod);
     addRnnoise(b, test_mod);
+    addSpeexdsp(b, test_mod);
     addFribidi(b, test_mod);
     // O ClientHello do perfil do Chrome, montado com o OpenSSL do sistema (Linux; o CI e
     // quem compila têm a libssl): src/net/tls_ja4.zig confere o JA4 dele.
@@ -557,8 +586,9 @@ pub fn build(b: *std.Build) void {
         .link_libc = true,
     });
     addRnnoise(b, custo_mod);
+    addSpeexdsp(b, custo_mod);
     const custo = b.addExecutable(.{ .name = "ruido-custo", .root_module = custo_mod });
-    b.step("ruido-custo", "Mede o custo do supressor de ruído").dependOn(&b.addRunArtifact(custo).step);
+    b.step("ruido-custo", "Mede o custo do supressor de ruído e do cancelamento de eco").dependOn(&b.addRunArtifact(custo).step);
 
     // Rede ruim simulada na recepção de voz (Opus de verdade, sem rede nem conta).
     const rede_mod = b.createModule(.{
@@ -568,6 +598,7 @@ pub fn build(b: *std.Build) void {
         .link_libc = true,
     });
     addRnnoise(b, rede_mod);
+    addSpeexdsp(b, rede_mod);
     rede_mod.linkSystemLibrary("opus", .{});
     const rede = b.addExecutable(.{ .name = "voz-rede", .root_module = rede_mod });
     b.step("voz-rede", "Simula rede ruim na recepção de voz").dependOn(&b.addRunArtifact(rede).step);
@@ -587,8 +618,8 @@ pub fn build(b: *std.Build) void {
     addWeb(b, translate.createModule(), builtin_themes, plugin_examples);
 }
 
-/// Navegador: o C/C++ que a demonstração usa. Sem a voz (libdave, mlspp, OpenSSL e o
-/// RNNoise, que lá não tem motor: ver src/core/ruido.zig): curl, opus, webp,
+/// Navegador: o C/C++ que a demonstração usa. Sem a voz (libdave, mlspp, OpenSSL, o
+/// RNNoise, que lá não tem motor: ver src/core/ruido.zig, e o SpeexDSP do eco): curl, opus, webp,
 /// fontconfig e DAVE respondem pelo src/platform/web/stubs.c.
 const web_cxx_sources = [_][]const u8{
     "imgui/imgui.cpp",

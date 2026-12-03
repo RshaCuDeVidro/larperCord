@@ -1203,6 +1203,8 @@ fn page(p: *Page, previews: []const Preview) void {
             p.toggle(i18n.tr("Ver dentro de .zip", "Look inside .zip files"), i18n.tr("Um botão nos .zip da conversa lista o que tem dentro, baixando só o fim do arquivo, e baixa um arquivo só lá de dentro, sem o zip inteiro.", "A button on .zip files in the chat lists what's inside, downloading only the end of the file, and downloads a single file from it without the whole zip."), &s.zip_peek);
             p.heading(i18n.tr("Áudio", "Audio"));
             p.toggle(i18n.tr("Visualizador de áudio", "Audio visualizer"), i18n.tr("Barrinhas que dançam com o som enquanto um áudio ou uma mensagem de voz toca, com a janela em foco. Desligado, só a barra de progresso anda, com bem menos quadros por segundo.", "Little bars that dance to the sound while audio or a voice message plays, with the window focused. When off, only the progress bar moves, with far fewer frames per second."), &s.audio_visualizer);
+            p.heading(i18n.tr("Emojis e figurinhas", "Emoji and stickers"));
+            p.toggle(i18n.tr("Emojis e figurinhas do Nitro como imagem", "Nitro emoji and stickers as images"), i18n.tr("Sem Nitro, o emoji animado ou de outro servidor e a figurinha de outro servidor (ou de um servidor que perdeu os impulsos) vão como imagem: o emoji como um link que o Discord mostra como a imagem, a figurinha como uma imagem anexada (o APNG vira WebP animado). O que o canal ou o servidor bloqueia continua trancado: emojis e figurinhas de fora, emoji só para alguns cargos, e o canal sem links com prévia ou sem anexos. Reação não muda.", "Without Nitro, animated emoji and emoji from another server, and stickers from another server (or from a server that lost its boosts), go as images: the emoji as a link Discord shows as the image, the sticker as an attached image (an APNG becomes an animated WebP). What the channel or server blocks stays locked: outside emoji and stickers, emoji only for some roles, and channels without embedded links or attachments. Reactions don't change."), &s.nitro_as_image);
             p.heading(i18n.tr("Conteúdo", "Content"));
             p.toggle(i18n.tr("Sempre mostrar spoilers", "Always show spoilers"), i18n.tr("Revela o texto ||escondido|| sem precisar clicar.", "Reveals ||hidden|| text without clicking."), &s.show_spoilers);
             p.heading(i18n.tr("Leitura", "Reading"));
@@ -1362,6 +1364,8 @@ fn page(p: *Page, previews: []const Preview) void {
                 p.toggleIf(i18n.tr("Controle externo (larpercord ctl)", "External control (larpercord ctl)"), i18n.tr("Scripts e atalhos do sistema controlam o app aberto com o larpercord ctl: mutar, aperte para falar, mostrar a janela, abrir um canal, contar as não lidas. Só o seu usuário deste computador consegue usar.", "Scripts and system shortcuts control the running app with larpercord ctl: mute, push to talk, show the window, open a channel, count unread messages. Only your user on this computer can use it."), &s.external_control, ctl_ok);
                 if (!ctl_ok) p.note(i18n.tr("Na demonstração, só com LARPER_CTL=1 (para testes).", "In the demo, only with LARPER_CTL=1 (for testing)."));
             }
+            // Abrir com o computador (e os links discord://): ui/settings_sistema.zig.
+            @import("settings_sistema.zig").section(p, has_tray);
             textSection(p);
             debugSection(p);
             dataSection(p);

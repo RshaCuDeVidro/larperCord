@@ -1237,11 +1237,14 @@ pub const Store = struct {
     pub const EmojiUse = enum { ok, needs_nitro, unavailable };
 
     /// Dá para usar este emoji numa conversa de `guild_id` (0 = DM)? Sem Nitro
-    /// só os do próprio servidor e nenhum animado; o Discord recusa o resto.
+    /// só os do próprio servidor e nenhum animado; o Discord recusa o resto. A regra
+    /// mora em core/artwork.zig, junto com a de mandar como imagem.
     pub fn emojiUse(s: *const Store, e: *const types.Emoji, guild_id: Id) EmojiUse {
-        if (!e.available) return .unavailable;
-        if (s.premium_type != 0) return .ok;
-        return if (e.animated or e.guild != guild_id or guild_id == 0) .needs_nitro else .ok;
+        return switch (@import("artwork.zig").emoji(.{ .animated = e.animated, .available = e.available, .guild = e.guild, .here = guild_id, .premium = s.premium_type })) {
+            .nativo => .ok,
+            .indisponivel => .unavailable,
+            else => .needs_nitro,
+        };
     }
 
     pub fn user(s: *const Store, id: Id) ?*const types.User {

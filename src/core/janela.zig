@@ -109,6 +109,29 @@ pub const Instance = struct {
         if (port == 0 or nonce.len != nonce_len) return null;
         return .{ .port = port, .nonce = nonce };
     }
+
+    /// Um link discord:// para o primeiro abrir (platform/instance.zig): depois do "ok" do
+    /// segredo, o segundo manda "link <endereço>\n" e espera outro "ok". Um primeiro de
+    /// antes da 0.7.1 fecha a conexão depois do "ok": a janela aparece, sem o link.
+    pub const link_max = 2048;
+
+    /// A linha do link. Nulo: vazio, comprido demais ou com espaço/controle (um endereço
+    /// de verdade vem com eles em %XX).
+    pub fn linkLine(buf: []u8, url: []const u8) ?[]const u8 {
+        if (url.len == 0 or url.len > link_max) return null;
+        for (url) |ch| if (ch <= ' ' or ch == 0x7f) return null;
+        return std.fmt.bufPrint(buf, "link {s}\n", .{url}) catch null;
+    }
+
+    /// O endereço de uma linha que chegou (com ou sem o \n e o \r do fim).
+    pub fn parseLinkLine(line_in: []const u8) ?[]const u8 {
+        const line = std.mem.trimEnd(u8, line_in, "\r\n");
+        if (!std.mem.startsWith(u8, line, "link ")) return null;
+        const url = line["link ".len..];
+        if (url.len == 0 or url.len > link_max) return null;
+        for (url) |ch| if (ch <= ' ' or ch == 0x7f) return null;
+        return url;
+    }
 };
 
 test "fechar só vira bandeja com a opção ligada e depois do login" {
@@ -229,4 +252,23 @@ test "arquivo da instância" {
     try std.testing.expect(Instance.parse("0 0123456789abcdef") == null);
     try std.testing.expect(Instance.parse("99999 0123456789abcdef") == null);
     try std.testing.expect(Instance.parse("41234 curto") == null);
+}
+
+test "o link discord:// de um segundo larperCord para o primeiro" {
+    var b: [Instance.link_max + 8]u8 = undefined;
+    const line = Instance.linkLine(&b, "discord://-/channels/1/2").?;
+    try std.testing.expectEqualStrings("link discord://-/channels/1/2\n", line);
+    try std.testing.expectEqualStrings("discord://-/channels/1/2", Instance.parseLinkLine(line).?);
+    try std.testing.expectEqualStrings("https://discord.gg/x", Instance.parseLinkLine("link https://discord.gg/x\r\n").?);
+    // Uma segunda linha não entra escondida no endereço.
+    try std.testing.expect(Instance.linkLine(&b, "discord://-/a\nlink x") == null);
+    try std.testing.expect(Instance.linkLine(&b, "discord://-/a b") == null);
+    try std.testing.expect(Instance.linkLine(&b, "") == null);
+    try std.testing.expect(Instance.parseLinkLine("link ") == null);
+    try std.testing.expect(Instance.parseLinkLine("show") == null);
+    try std.testing.expect(Instance.parseLinkLine("link a b") == null);
+    var long: [Instance.link_max + 1]u8 = undefined;
+    @memset(&long, 'a');
+    try std.testing.expect(Instance.linkLine(&b, &long) == null);
+    try std.testing.expect(Instance.linkLine(&b, long[0..Instance.link_max]) != null);
 }
