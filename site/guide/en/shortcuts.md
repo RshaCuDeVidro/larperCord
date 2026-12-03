@@ -56,6 +56,7 @@ larpercord [options]
 | `--qa-list` | lists the QA suites that `QA_SUITE` accepts (same builds) |
 | `--voice-test GUILD CHANNEL` | joins a voice channel for 25 s, always muted (needs `LARPER_TOKEN`) |
 | `--tls-check URL` | checks that the app's network works on this system: an HTTPS request to the address with the app's certificate settings, and whether libcurl has WebSocket. It prints the result and exits with an error if either fails |
+| `--hidden` | opens with only the tray icon, when there is a tray and Close to tray is on (what opening with the computer uses); otherwise the window shows |
 | `--restarted` | used by the app itself when it restarts after an update; you don't need it |
 | `--help` | shows the usage text |
 | `--version` | prints the version and exits |

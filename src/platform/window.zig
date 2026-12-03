@@ -39,6 +39,9 @@ pub const Wake = enum(i32) {
     webview = 17,
 };
 
+/// --hidden: a janela nasce escondida, e app_iniciar.zig decide se ela aparece.
+pub var start_hidden = false;
+
 /// O renderizador que abriu (para Configurações → Desempenho) e se o escolhido nas
 /// configurações não abriu e ficou o automático.
 pub var active_renderer: [32]u8 = @splat(0);
@@ -93,8 +96,9 @@ pub const Window = struct {
         errdefer c.SDL_Quit();
         // Navegador: o canvas fica opaco (transparente, apareceria a página por trás).
         var wflags = c.SDL_WINDOW_RESIZABLE | c.SDL_WINDOW_HIGH_PIXEL_DENSITY | (if (sys.web) 0 else c.SDL_WINDOW_TRANSPARENT);
-        // LARPER_HIDDEN=1: janela escondida (medir desempenho com a GPU de verdade).
-        if (c.SDL_getenv("LARPER_HIDDEN") != null) wflags |= c.SDL_WINDOW_HIDDEN;
+        // LARPER_HIDDEN=1: janela escondida (medir desempenho com a GPU de verdade). Aberto
+        // com --hidden (app_iniciar.zig), ela também nasce escondida.
+        if (start_hidden or c.SDL_getenv("LARPER_HIDDEN") != null) wflags |= c.SDL_WINDOW_HIDDEN;
         const window = c.SDL_CreateWindow(title, w, h, wflags) orelse return error.SdlWindow;
         errdefer c.SDL_DestroyWindow(window);
         // On Windows the requested size is in pixels: at 150% the window would open at 2/3 size.

@@ -193,6 +193,7 @@ Add sound…
 Add to Favorites
 Add to Folder…
 Address
+Adds it to the programs that open with Windows (Task Manager also shows and turns it off).
 Adjust…
 Administrator
 Administrator grants every permission and bypasses channel overwrites.
@@ -727,6 +728,7 @@ couldn't update the friendship
 couldn't vote
 Couldn't write FFmpeg to disk.
 Couldn't write the update files.
+Couldn't write to ~/.config/autostart.
 Counters in the server bar
 Counts how long each person talked, you included, from the green speaking ring. When you leave the call, a summary with bars; during it, from the button on the call bar. Stays in memory only and never leaves your computer.
 Covers its ears at ALL CAPS, covers its eyes at a ||spoiler||, puts on glasses to review a code block, holds a scroll for a long message (and pulls back worried near the limit), points at the lists for @ and #, opens a tiny terminal for / at the start and offers tea when you delete a lot. And it has a few secrets. All worked out from the text on your computer.
@@ -1718,6 +1720,7 @@ Native Discord client: Zig + SDL3 + Dear ImGui + FreeType.
 Natural
 Near the limit, shows how much you've written (1850/2000), in red when it's over.
 Needs "Timeout Members" (and Discord only allows it on keyword and mention rules).
+Needs Close to tray on: without the icon, the window is the only way back.
 Nerd
 Network
 Network log: recent requests ({d})
@@ -1956,6 +1959,7 @@ Opaque background
 Open
 Open a server or a conversation to search Discord.
 Open at least one channel before saving.
+Open at startup
 Open at the first unread
 Open channel in a new tab
 Open channels as a table of contents above the conversation.
@@ -1972,6 +1976,7 @@ Open in browser
 Open in Floating Window
 Open in New Tab
 Open larperCord
+Open larperCord when the computer starts
 Open Network
 Open panel
 open the Elements tab to capture frames
@@ -1993,6 +1998,7 @@ Opening the gateway connection
 Opening the microphone…
 opens a Discord link or a channel ID
 Opens addresses in the browser when you click something of its own
+Opens larperCord when the computer starts, optionally minimized to the tray.
 Opens links
 Opens {s} in your browser with the image's address
 Optional
@@ -2584,6 +2590,7 @@ Starfield
 Stars
 Stars and moons drift very slowly, at 10 frames per second. Turns itself off with "Reduce motion" and when the window is in the background.
 Start call
+Start minimized to the tray
 Start the check
 Started
 Starting {s}…
@@ -3016,6 +3023,7 @@ Unarchive Thread
 unavailable
 unavailable in this server
 Unavailable: no system panel shows icons right now (StatusNotifier), so closing the window quits the app. While on, the icon appears once there is one.
+Unavailable: no system panel shows icons right now.
 Unban
 Unbanning…
 Unblock
@@ -3221,6 +3229,7 @@ When a friend starts an activity, it'll show up here.
 When a game from the list is running, your status shows "Playing …" with the time played, like the Discord desktop app. Works for games without Rich Presence. Off: nothing looks at your processes.
 When a new version is found, it downloads and installs in the background; it opens the next time the app starts. Only versions with the right signature go in.
 when inside when
+When it opens with the computer, only the tray icon shows, already connected. With no tray at that moment, the window shows.
 When off, links are only underlined on hover.
 When someone mentions you, it shows up here.
 When they last wrote in the server, with a click that jumps to it; asks Discord's search when the profile opens.
@@ -3239,6 +3248,7 @@ Window
 Window and textures (SDL)
 Window and theme
 Windows didn't accept notifications with buttons: they go out as before, without buttons.
+Windows didn't allow changing the programs that open with it.
 Wink
 Witch hat
 With "Reduce motion" on (Accessibility), it doesn't react to what you type or play games.
@@ -3266,6 +3276,7 @@ Write a note… (Enter saves, Esc cancels)
 Write at least one answer.
 Write the question.
 Write your post…
+Writes dev.larpercord.desktop to ~/.config/autostart, which your desktop opens at login; turning it off deletes the file.
 Writes in the box
 wrong arguments (see larpercord ctl help)
 wrong or missing key

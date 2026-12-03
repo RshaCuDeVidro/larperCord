@@ -39,7 +39,9 @@ var nonce: [Instance.nonce_len]u8 = undefined;
 
 /// Antes de abrir a janela. `restarted`: o processo antigo está fechando para
 /// este tomar o lugar, então não adianta chamar por ele: só espera a trava.
-pub fn begin(restarted: bool) Outcome {
+/// `quieto` (--hidden, o início automático): com outro aberto, sai sem trazer a janela
+/// dele para a frente.
+pub fn begin(restarted: bool, quieto: bool) Outcome {
     var lb: [512]u8 = undefined;
     const dir = fsutil.configPath(&lb, "") orelse return .alone;
     if (!fsutil.ensureDir(dir)) return .alone;
@@ -56,6 +58,7 @@ pub fn begin(restarted: bool) Outcome {
             .failed => return .alone,
             .held => {},
         }
+        if (quieto and !restarted) return .signaled;
         if (!restarted and signal()) return .signaled;
         if (c.SDL_GetTicks() >= deadline) break;
         c.SDL_Delay(100);

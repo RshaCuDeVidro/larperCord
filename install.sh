@@ -16,6 +16,8 @@ if [ "${1:-}" = "--uninstall" ] || [ "${1:-}" = "--purge" ]; then
         pkill -x larpercord 2>/dev/null && sleep 1 || true
     fi
     rm -f "$bin_dir/larpercord" "$bin_dir/larpercord.old" "$app_dir/dev.larpercord.desktop" "$app_dir/larpercord.desktop" "$icon_dir/larpercord.png"
+    # "Open larperCord when the computer starts" (Settings → Advanced) leaves this behind.
+    rm -f "${XDG_CONFIG_HOME:-$HOME/.config}/autostart/dev.larpercord.desktop"
     if [ "$1" = "--purge" ]; then
         rm -rf "${XDG_CONFIG_HOME:-$HOME/.config}/larpercord" "${XDG_CACHE_HOME:-$HOME/.cache}/larpercord"
         # Saved accounts: one keyring entry each, plus the one from before multiple accounts.

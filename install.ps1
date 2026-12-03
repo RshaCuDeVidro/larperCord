@@ -17,6 +17,9 @@ if ($Uninstall -or $Purge) {
     Remove-Item $shortcut -Force -ErrorAction SilentlyContinue
     # The app registers its notification identity (name and icon) for the current user.
     Remove-Item 'HKCU:\Software\Classes\AppUserModelId\dev.larpercord' -Recurse -Force -ErrorAction SilentlyContinue
+    # "Open larperCord when the computer starts" (Settings > Advanced).
+    Remove-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'larperCord' -ErrorAction SilentlyContinue
+    Remove-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run' -Name 'larperCord' -ErrorAction SilentlyContinue
     if (-not $Purge) {
         Write-Host 'larperCord removed. Your settings are still in %APPDATA%\larpercord (-Purge deletes them too).'
         return

@@ -56,6 +56,7 @@ larpercord [options]
 | `--qa-list` | lista as baterias do QA que o `QA_SUITE` aceita (nos mesmos builds) |
 | `--voice-test GUILD CHANNEL` | entra num canal de voz por 25 s, sempre mudo (precisa de `LARPER_TOKEN`) |
 | `--tls-check URL` | confere se a rede do app funciona neste sistema: um pedido HTTPS ao endereço com as configurações de certificado do app, e se a libcurl tem WebSocket. Imprime o resultado e sai com erro se um dos dois falhar |
+| `--hidden` | abre só com o ícone na bandeja, quando há bandeja e Fechar para a bandeja está ligado (o que abrir com o computador usa); senão a janela aparece |
 | `--restarted` | usado pelo próprio app quando ele reinicia depois de uma atualização; você não precisa dele |
 | `--help` | mostra o texto de uso |
 | `--version` | mostra a versão e sai |

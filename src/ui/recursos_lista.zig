@@ -3,12 +3,17 @@
 //! uma frase, a área, a configuração que ele usa (o mesmo campo das outras páginas,
 //! nada duplicado), a página onde ficam as outras opções dele e a versão em que entrou.
 //!
-//! `setting` null: sempre ligado (o cartão diz isso em vez de mostrar um interruptor).
+//! `setting` null: sempre ligado (o cartão diz isso em vez de mostrar um interruptor),
+//! a não ser que seja `externo`: um estado que mora fora do settings.kdl (o arquivo do
+//! início automático, o registro), lido e gravado pela página (ui/recursos.zig).
 //! `page` null: não tem mais opções além do cartão.
 const std = @import("std");
 const S = @import("settings_state.zig");
 
 pub const Area = enum { mensagens, pessoas, sistema };
+
+/// Ligado e desligado fora das configurações (platform/iniciar.zig).
+pub const Externo = enum { iniciar_com_sistema };
 
 pub const Recurso = struct {
     /// Nome curto e estável (a marca do QA e a chave das opções do cartão).
@@ -19,6 +24,7 @@ pub const Recurso = struct {
     desc_en: []const u8,
     area: Area,
     setting: ?[]const u8 = null,
+    externo: ?Externo = null,
     page: ?S.Page = null,
     since: []const u8,
 };
@@ -63,6 +69,7 @@ pub const lista = [_]Recurso{
     .{ .id = "ausente", .pt = "Ficar ausente sozinho", .en = "Go idle automatically", .desc_pt = "Sem mexer no computador por um tempo, o status vira Ausente.", .desc_en = "After a while without using your computer, your status turns Idle.", .area = .sistema, .setting = "auto_idle", .page = .notificacoes, .since = "0.7.1" },
     .{ .id = "notificacoes", .pt = "Notificações na área de trabalho", .en = "Desktop notifications", .desc_pt = "Mensagens diretas e menções com a janela fora de foco.", .desc_en = "Direct messages and mentions while the window is unfocused.", .area = .sistema, .setting = "desktop_notifs", .page = .notificacoes, .since = "0.6.0" },
     .{ .id = "som", .pt = "Som de mensagem nova", .en = "New message sound", .desc_pt = "Um aviso curto com mensagem direta e menção.", .desc_en = "A short cue for direct messages and mentions.", .area = .sistema, .setting = "message_sound", .page = .notificacoes, .since = "0.6.7" },
+    .{ .id = "iniciar", .pt = "Abrir com o computador", .en = "Open at startup", .desc_pt = "Abre o larperCord quando o computador liga, se quiser já minimizado na bandeja.", .desc_en = "Opens larperCord when the computer starts, optionally minimized to the tray.", .area = .sistema, .externo = .iniciar_com_sistema, .page = .avancado, .since = "0.7.1" },
     .{ .id = "bandeja", .pt = "Fechar para a bandeja", .en = "Close to tray", .desc_pt = "Fechar a janela deixa o app na bandeja do sistema.", .desc_en = "Closing the window keeps the app in the system tray.", .area = .sistema, .setting = "close_to_tray", .page = .avancado, .since = "0.5.0" },
     .{ .id = "ctl", .pt = "Controle externo", .en = "External control", .desc_pt = "Scripts e atalhos do sistema controlam o app com o larpercord ctl.", .desc_en = "Scripts and system shortcuts control the app with larpercord ctl.", .area = .sistema, .setting = "external_control", .page = .avancado, .since = "0.6.8" },
     .{ .id = "mascote", .pt = "Mascote no canto", .en = "Corner mascot", .desc_pt = "Senta em cima da caixa de mensagem e reage ao que você faz.", .desc_en = "Sits on top of the message box and reacts to what you do.", .area = .sistema, .setting = "mascot_pet", .page = .mascote, .since = "0.6.5" },
@@ -136,6 +143,8 @@ test "recursos: a tabela tem ids únicos, frases curtas e configurações que ex
         try tt.expect(std.unicode.utf8CountCodepoints(r.desc_en) catch 0 <= 140);
         try tt.expect(std.unicode.utf8CountCodepoints(r.desc_pt) catch 0 <= 140);
         _ = @import("../core/version.zig").newer(r.since, "0.0.0") or return error.VersaoRuim;
+        // Um estado de fora não divide o interruptor com uma configuração.
+        try tt.expect(r.externo == null or r.setting == null);
     }
     // Cada área tem pelo menos um.
     for (areas) |a| {

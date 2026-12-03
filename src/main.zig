@@ -48,6 +48,7 @@ const usage =
     \\  --tls-check URL   confere se a rede do app funciona neste sistema (certificados e WebSocket)
     \\  --tls-fingerprint mostra a impressão TLS e HTTP/2 das conexões do app (tools/tls_check.sh)
     \\  --ws-check [URL]  abre o WebSocket do gateway sem conta e mostra o primeiro quadro (HELLO)
+    \\  --hidden          abre só com o ícone na bandeja (se houver bandeja; o início automático usa)
     \\  --restarted       toma o lugar do larperCord que está fechando (usado ao reiniciar)
     \\  --version         mostra a versão e sai
     \\  ctl COMANDO       controla o larperCord aberto (larpercord ctl help)
@@ -149,6 +150,8 @@ pub fn main(init: std.process.Init.Minimal) !void {
             opts.login = true;
         } else if (std.mem.eql(u8, arg, "--restarted")) {
             restarted = true;
+        } else if (std.mem.eql(u8, arg, "--hidden")) {
+            opts.hidden = true;
         } else if (std.mem.eql(u8, arg, "--demo")) {
             opts.demo = true;
         } else if (std.mem.eql(u8, arg, "--settings")) {
@@ -213,7 +216,7 @@ pub fn main(init: std.process.Init.Minimal) !void {
     // Um por vez: a demonstração, os prints e o QA não têm conexão para repetir
     // e rodam ao lado do app de verdade (LARPER_INSTANCE=1 liga para testar).
     const single = (!opts.qa and opts.shot == null and !opts.demo) or c.SDL_getenv("LARPER_INSTANCE") != null;
-    if (single) switch (instance.begin(restarted)) {
+    if (single) switch (instance.begin(restarted, opts.hidden)) {
         .primary, .alone => {},
         .signaled => return,
         .stuck => {

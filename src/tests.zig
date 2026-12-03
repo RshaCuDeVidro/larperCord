@@ -67,6 +67,7 @@ test {
     _ = @import("core/mesa_som.zig");
     _ = @import("core/ocr.zig");
     _ = @import("core/janela.zig");
+    _ = @import("core/iniciar.zig");
     _ = @import("core/ctl.zig");
     _ = @import("core/flutuante.zig");
     _ = @import("core/bandeja.zig");
