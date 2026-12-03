@@ -927,6 +927,9 @@ test "animacoes: um grupo desligado chega no alvo na hora, os outros continuam" 
 
 test "animacoes: FLIP anda do lugar de antes até o novo e para" {
     resetMotion();
+    // Na curva sem passar do ponto, para o meio do caminho ficar entre as pontas.
+    style = .ease;
+    defer style = .spring;
     const key = id("teste-flip", 1);
     const a: Rect = .{ .x = 0, .y = 0, .w = 100, .h = 50 };
     const b: Rect = .{ .x = 200, .y = 40, .w = 50, .h = 50 };
