@@ -57,6 +57,7 @@ larpercord [options]
 | `--voice-test GUILD CHANNEL` | entra num canal de voz por 25 s, sempre mudo (precisa de `LARPER_TOKEN`) |
 | `--tls-check URL` | confere se a rede do app funciona neste sistema: um pedido HTTPS ao endereço com as configurações de certificado do app, e se a libcurl tem WebSocket. Imprime o resultado e sai com erro se um dos dois falhar |
 | `--hidden` | abre só com o ícone na bandeja, quando há bandeja e Fechar para a bandeja está ligado (o que abrir com o computador usa); senão a janela aparece |
+| `LINK` | abre um link `discord://` ou um `https://discord.com/…` (canal, mensagem, convite, perfil); com o larperCord já aberto, o link vai para essa janela |
 | `--restarted` | usado pelo próprio app quando ele reinicia depois de uma atualização; você não precisa dele |
 | `--help` | mostra o texto de uso |
 | `--version` | mostra a versão e sai |
@@ -77,7 +78,7 @@ O `--version` escreve na saída padrão, então para ele use `-RedirectStandardO
 
 Os temas embutidos também aparecem em Configurações → Aparência.
 
-Nos dois sistemas, se o larperCord já estiver aberto, mesmo só na bandeja, abrir de novo só traz aquela janela de volta e ignora as outras opções. Encerre antes (**Sair** no menu do ícone da bandeja). `--demo`, `--shot`, `--list-themes`, `--help`, `--version`, `--tls-check` e `--voice-test` funcionam de qualquer jeito.
+Nos dois sistemas, se o larperCord já estiver aberto, mesmo só na bandeja, abrir de novo só traz aquela janela de volta e ignora as outras opções (um link passado junto abre lá mesmo). Encerre antes (**Sair** no menu do ícone da bandeja). `--demo`, `--shot`, `--list-themes`, `--help`, `--version`, `--tls-check` e `--voice-test` funcionam de qualquer jeito.
 
 ## Variáveis de ambiente
 

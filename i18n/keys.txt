@@ -656,6 +656,7 @@ Couldn't load the webhooks.
 couldn't load who reacted
 couldn't load who voted
 Couldn't load.
+Couldn't make larperCord open discord:// links.
 couldn't mark as read
 couldn't mark as unread
 couldn't move the member
@@ -669,6 +670,7 @@ Couldn't open the check. The request was left as it was.
 couldn't open the conversation
 couldn't open the floating window
 couldn't open the image
+couldn't open the profile from that link
 couldn't open the voice connection
 couldn't open the zip
 couldn't paste the image
@@ -939,6 +941,7 @@ Done
 done {s}
 Done. Going back to larperCord…
 done: Discord accepted it after the check
+Done: discord:// links open in larperCord.
 Done: the rules are answered. You can talk in the server now.
 Done: your choices are saved.
 Dots
@@ -1461,6 +1464,8 @@ larper.thread: that message already has a thread
 LARPER_NO_FFMPEG is set: the app doesn't load FFmpeg.
 LARPER_NO_TESSERACT is set: Tesseract isn't loaded.
 LARPERCORD
+larperCord already opens this computer's discord:// links: the browser's "Open in app" and links from other programs come here, to the window that's open.
+larperCord can't open this kind of link
 larperCord closes right after.
 larpercord ctl may click and type on your account until you close the app
 larpercord ctl — controls the larperCord that is running\n\nusage: larpercord ctl COMMAND [ARGUMENTS]\n\n
@@ -1760,6 +1765,7 @@ No active threads.
 No activity right now.
 No announcement channel from another server posts here. Follow one from its channel menu ("Follow Channel…").
 No answer from Discord
+No app has been chosen for discord:// links yet. The button picks larperCord.
 No archived posts.
 No archived private threads.
 No archived threads.
@@ -1969,6 +1975,7 @@ Open conversation
 Open conversation in floating window
 Open Discord's page
 Open discord.com/app in your browser and log in.
+Open discord:// links with larperCord
 Open folder
 Open grin
 Open in Browser
@@ -2309,6 +2316,7 @@ Revoking…
 Rich Presence: couldn't open discord-ipc (is the official Discord using all of them?)
 right button
 Right eye
+Right now they open in {s}. The button switches them to larperCord.
 Right-click a message → Remind Me…
 Right-click a message → Save Message.
 Right-click someone → Ignore. People ignored before stay on this computer only.
@@ -3322,6 +3330,7 @@ You're already friends with that user!
 You're in demo mode. Logging out takes you to the sign-in screen.
 you're muted: nothing goes out
 you're muted: the sound wouldn't go out
+you're not in that server
 You're on the latest version.
 You're timed out in this server: {s} left.
 You're viewing older messages

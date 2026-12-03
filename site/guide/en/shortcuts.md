@@ -57,6 +57,7 @@ larpercord [options]
 | `--voice-test GUILD CHANNEL` | joins a voice channel for 25 s, always muted (needs `LARPER_TOKEN`) |
 | `--tls-check URL` | checks that the app's network works on this system: an HTTPS request to the address with the app's certificate settings, and whether libcurl has WebSocket. It prints the result and exits with an error if either fails |
 | `--hidden` | opens with only the tray icon, when there is a tray and Close to tray is on (what opening with the computer uses); otherwise the window shows |
+| `LINK` | opens a `discord://` link or a `https://discord.com/…` one (channel, message, invite, profile); with larperCord already open, the link goes to that window |
 | `--restarted` | used by the app itself when it restarts after an update; you don't need it |
 | `--help` | shows the usage text |
 | `--version` | prints the version and exits |
@@ -77,7 +78,7 @@ Start-Process "$env:LOCALAPPDATA\Programs\larperCord\larpercord.exe" -ArgumentLi
 
 The built-in themes are also listed in Settings → Appearance.
 
-On both systems, if larperCord is already open, even only in the tray, starting it again just brings that window back and ignores the other options. Quit it first (**Quit** in the tray icon's menu). `--demo`, `--shot`, `--list-themes`, `--help`, `--version`, `--tls-check` and `--voice-test` work either way.
+On both systems, if larperCord is already open, even only in the tray, starting it again just brings that window back and ignores the other options (a link passed along still opens there). Quit it first (**Quit** in the tray icon's menu). `--demo`, `--shot`, `--list-themes`, `--help`, `--version`, `--tls-check` and `--voice-test` work either way.
 
 ## Environment variables
 

@@ -1,7 +1,8 @@
-//! Abrir com o sistema sem arquivo, registro nem SDL (testado em `zig build test`): o
-//! .desktop do início automático, as aspas do Exec, onde ele mora, o que um arquivo que
-//! já está lá diz, a linha de comando do Windows e quando a janela de quem abriu
-//! escondido aparece. Quem lê e grava de verdade é o platform/iniciar.zig.
+//! Abrir com o sistema e os links discord:// sem arquivo, registro nem SDL (testado em
+//! `zig build test`): o .desktop do início automático e o do app, as aspas do Exec, onde
+//! cada um mora, o que um arquivo que já está lá diz, as linhas de comando do Windows, o
+//! mimeapps.list e quando a janela de quem abriu escondido aparece. Quem lê e grava de
+//! verdade é o platform/iniciar.zig.
 const std = @import("std");
 
 /// O app_id da janela e o nome dos .desktop (o do menu de aplicativos e o do início
@@ -180,6 +181,199 @@ pub fn inicioEscondido(e: InicioIn) Inicio {
     return .bandeja;
 }
 
+// === Os links discord:// ===============================================================
+// (A entrada do menu que abre os links, quem abre hoje pelo mimeapps.list e a chave do
+// protocolo no Windows; o botão é o de Configurações → Avançado → Sistema.)
+
+/// O tipo dos links discord:// no mimeapps.list e no MimeType= do .desktop.
+pub const tipo_links = "x-scheme-handler/discord";
+
+/// A pasta de dados do XDG: $XDG_DATA_HOME ou ~/.local/share.
+pub fn dataHome(buf: []u8, xdg: ?[]const u8, home: ?[]const u8) ?[]const u8 {
+    return xdgDir(buf, xdg, home, ".local/share");
+}
+
+/// <dados>/applications/dev.larpercord.desktop: a entrada do menu (o install.sh grava aqui).
+pub fn appDesktopPath(buf: []u8, data: []const u8) ?[:0]const u8 {
+    return std.fmt.bufPrintSentinel(buf, "{s}/applications/{s}", .{ data, desktop_name }, 0) catch null;
+}
+
+/// A entrada do menu com os links discord:// (o mesmo do install.sh e do pacote do AUR,
+/// mas com o caminho deste executável): só gravada pelo botão das Configurações, quando
+/// não há uma que já abra os links.
+pub fn appDesktop(buf: []u8, exe: []const u8) ?[]const u8 {
+    var qb: [1400]u8 = undefined;
+    const q = execQuoted(&qb, exe) orelse return null;
+    return std.fmt.bufPrint(buf,
+        \\[Desktop Entry]
+        \\Type=Application
+        \\Name=larperCord
+        \\Comment=Native Discord client
+        \\Exec={s} %u
+        \\Icon=larpercord
+        \\Terminal=false
+        \\Categories=Network;InstantMessaging;
+        \\MimeType={s};
+        \\StartupWMClass={s}
+        \\
+    , .{ q, tipo_links, app_id }) catch null;
+}
+
+/// O .desktop do menu já abre os links discord://? (MimeType com o tipo e o Exec com o
+/// endereço, %u ou %U; um antigo, sem isso, abriria o app sem o link).
+pub fn abreLinks(text: []const u8) bool {
+    const mime = desktopValue(text, "MimeType") orelse return false;
+    var has = false;
+    var it = std.mem.tokenizeScalar(u8, mime, ';');
+    while (it.next()) |t| {
+        if (std.mem.eql(u8, std.mem.trim(u8, t, " "), tipo_links)) has = true;
+    }
+    const exec = desktopValue(text, "Exec") orelse return false;
+    return has and (hasToken(exec, "%u") or hasToken(exec, "%U"));
+}
+
+// --- mimeapps.list -------------------------------------------------------------------
+
+/// O primeiro app de [Default Applications] para `tipo` num mimeapps.list. Nulo: o
+/// arquivo não escolhe nenhum (aí vale o próximo arquivo da lista, ou o que o sistema
+/// achar).
+pub fn padraoDe(text: []const u8, tipo: []const u8) ?[]const u8 {
+    var group = false;
+    var it = std.mem.splitScalar(u8, text, '\n');
+    while (it.next()) |raw| {
+        const line = std.mem.trim(u8, raw, " \t\r");
+        if (line.len == 0 or line[0] == '#') continue;
+        if (line[0] == '[') {
+            group = std.mem.eql(u8, line, "[Default Applications]");
+            continue;
+        }
+        if (!group) continue;
+        const eq = std.mem.indexOfScalar(u8, line, '=') orelse continue;
+        if (!std.mem.eql(u8, std.mem.trim(u8, line[0..eq], " \t"), tipo)) continue;
+        var apps = std.mem.tokenizeScalar(u8, line[eq + 1 ..], ';');
+        while (apps.next()) |a| {
+            const app = std.mem.trim(u8, a, " \t");
+            if (app.len > 0) return app;
+        }
+        return null;
+    }
+    return null;
+}
+
+/// Quem abre os links discord:// hoje.
+pub const Dono = union(enum) {
+    /// Nenhum arquivo escolhe: o sistema pega um app que diga que abre (pode ser este).
+    nenhum,
+    nosso,
+    outro: []const u8,
+};
+
+/// `listas`: o texto de cada mimeapps.list, na ordem em que valem (o do ambiente, o do
+/// usuário, os do sistema). O primeiro que escolhe alguém decide.
+pub fn donoLinks(listas: []const []const u8) Dono {
+    for (listas) |t| {
+        const app = padraoDe(t, tipo_links) orelse continue;
+        return if (std.mem.eql(u8, app, desktop_name)) .nosso else .{ .outro = app };
+    }
+    return .nenhum;
+}
+
+/// O mimeapps.list com `app` como o padrão de `tipo` (o que o xdg-mime faria, para quando
+/// ele não está instalado): troca a linha que já existe em [Default Applications] ou põe
+/// uma no começo do grupo, criando o grupo no fim se faltar. O resto fica como estava.
+pub fn comPadrao(out: *std.ArrayList(u8), gpa: std.mem.Allocator, text: []const u8, tipo: []const u8, app: []const u8) !void {
+    var group = false;
+    var done = false;
+    var it = std.mem.splitScalar(u8, text, '\n');
+    var first = true;
+    while (it.next()) |raw| {
+        // O split devolve um pedaço vazio depois do \n final: ele não vira uma linha a mais.
+        if (it.index == null and raw.len == 0) break;
+        if (!first) try out.append(gpa, '\n');
+        first = false;
+        const line = std.mem.trim(u8, raw, " \t\r");
+        if (line.len > 0 and line[0] == '[') {
+            group = std.mem.eql(u8, line, "[Default Applications]");
+            try out.appendSlice(gpa, raw);
+            if (group and !done) {
+                try out.print(gpa, "\n{s}={s};", .{ tipo, app });
+                done = true;
+            }
+            continue;
+        }
+        if (group) if (std.mem.indexOfScalar(u8, line, '=')) |eq| {
+            // A linha antiga sai: a nova já foi posta logo abaixo do título do grupo.
+            // (Nunca é a primeira linha: antes dela veio o título do grupo.)
+            if (std.mem.eql(u8, std.mem.trim(u8, line[0..eq], " \t"), tipo)) {
+                _ = out.pop();
+                continue;
+            }
+        };
+        try out.appendSlice(gpa, raw);
+    }
+    if (!done) {
+        if (out.items.len > 0 and out.items[out.items.len - 1] != '\n') try out.append(gpa, '\n');
+        if (out.items.len > 0) try out.append(gpa, '\n');
+        try out.print(gpa, "[Default Applications]\n{s}={s};", .{ tipo, app });
+    }
+    try out.append(gpa, '\n');
+}
+
+/// Os nomes de arquivo de mimeapps.list do ambiente (XDG_CURRENT_DESKTOP="KDE" vira
+/// "kde-mimeapps.list"), antes do comum. `buf` guarda os nomes.
+pub fn listasDoAmbiente(buf: []u8, out: [][]const u8, current_desktop: ?[]const u8) usize {
+    var n: usize = 0;
+    var used: usize = 0;
+    if (current_desktop) |cd| {
+        var it = std.mem.tokenizeScalar(u8, cd, ':');
+        while (it.next()) |name| {
+            if (n + 1 >= out.len) break;
+            const need = name.len + "-mimeapps.list".len;
+            if (used + need > buf.len) break;
+            const dst = buf[used..][0..need];
+            for (name, 0..) |ch, i| dst[i] = std.ascii.toLower(ch);
+            @memcpy(dst[name.len..], "-mimeapps.list");
+            out[n] = dst;
+            n += 1;
+            used += need;
+        }
+    }
+    if (n < out.len) {
+        out[n] = "mimeapps.list";
+        n += 1;
+    }
+    return n;
+}
+
+/// O comando de HKCU\Software\Classes\discord\shell\open\command.
+pub fn winAbrirLink(buf: []u8, exe: []const u8) ?[]const u8 {
+    if (exe.len == 0 or std.mem.indexOfScalar(u8, exe, '"') != null) return null;
+    return std.fmt.bufPrint(buf, "\"{s}\" \"%1\"", .{exe}) catch null;
+}
+
+/// O executável de uma linha de comando (entre aspas ou até o primeiro espaço).
+pub fn winExeDe(cmd_in: []const u8) []const u8 {
+    const cmd = std.mem.trimStart(u8, cmd_in, " ");
+    if (cmd.len > 0 and cmd[0] == '"') {
+        const end = std.mem.indexOfScalarPos(u8, cmd, 1, '"') orelse return cmd[1..];
+        return cmd[1..end];
+    }
+    return cmd[0 .. std.mem.indexOfScalar(u8, cmd, ' ') orelse cmd.len];
+}
+
+/// A linha de comando abre este executável? (O Windows não liga para maiúsculas nem
+/// para / no lugar de \.)
+pub fn winMesmoExe(cmd: []const u8, exe: []const u8) bool {
+    const a = winExeDe(cmd);
+    if (a.len != exe.len) return false;
+    for (a, exe) |x, y| {
+        const nx = if (x == '/') '\\' else std.ascii.toLower(x);
+        const ny = if (y == '/') '\\' else std.ascii.toLower(y);
+        if (nx != ny) return false;
+    }
+    return true;
+}
+
 // --- Testes -------------------------------------------------------------------------
 
 const tt = std.testing;
@@ -269,4 +463,77 @@ test "iniciar: abrir escondido só fica escondido com caminho de volta" {
     try tt.expectEqual(Inicio.esperar, inicioEscondido(e));
     e.passou_ms = espera_max_ms + 1;
     try tt.expectEqual(Inicio.mostrar, inicioEscondido(e));
+}
+
+// --- Testes dos links -----------------------------------------------------------------
+
+test "iniciar: pastas e linhas de comando dos links" {
+    var b: [128]u8 = undefined;
+    try tt.expectEqualStrings("/home/ana/.local/share", dataHome(&b, "", "/home/ana").?);
+    try tt.expectEqualStrings("/x/d", dataHome(&b, "/x/d", "/home/ana").?);
+    var p: [160]u8 = undefined;
+    try tt.expectEqualStrings("/d/applications/dev.larpercord.desktop", appDesktopPath(&p, "/d").?);
+    var w: [256]u8 = undefined;
+    try tt.expectEqualStrings("\"C:\\l\\larpercord.exe\" \"%1\"", winAbrirLink(&w, "C:\\l\\larpercord.exe").?);
+    try tt.expect(winAbrirLink(&w, "C:\\a\"b.exe") == null);
+    try tt.expectEqualStrings("C:\\l\\larpercord.exe", winExeDe("\"C:\\l\\larpercord.exe\" \"%1\""));
+    try tt.expectEqualStrings("C:\\l\\Discord.exe", winExeDe("C:\\l\\Discord.exe --url -- \"%1\""));
+    try tt.expect(winMesmoExe("\"c:/L/LARPERCORD.EXE\" \"%1\"", "C:\\l\\larpercord.exe"));
+    try tt.expect(!winMesmoExe("\"C:\\Users\\x\\AppData\\Local\\Discord\\Update.exe\" --processStart Discord.exe", "C:\\l\\larpercord.exe"));
+}
+
+test "iniciar: a entrada do menu abre os links discord://" {
+    var b: [1024]u8 = undefined;
+    const app = appDesktop(&b, "/home/ana/.local/bin/larpercord").?;
+    try tt.expect(abreLinks(app));
+    try tt.expectEqualStrings("\"/home/ana/.local/bin/larpercord\" %u", desktopValue(app, "Exec").?);
+    try tt.expectEqualStrings("dev.larpercord", desktopValue(app, "StartupWMClass").?);
+    // O de antes da 0.7.1 (sem MimeType nem %u) não abre: o botão grava outro.
+    try tt.expect(!abreLinks("[Desktop Entry]\nExec=larpercord\nMimeType=\n"));
+    try tt.expect(!abreLinks("[Desktop Entry]\nExec=larpercord\nMimeType=x-scheme-handler/discord;\n"));
+    try tt.expect(!abreLinks("[Desktop Entry]\nExec=larpercord %u\n"));
+    try tt.expect(abreLinks("[Desktop Entry]\nExec=larpercord %U\nMimeType=text/plain;x-scheme-handler/discord\n"));
+}
+
+test "iniciar: quem abre os links pelo mimeapps.list, na ordem dos arquivos" {
+    const kde = "[Default Applications]\nx-scheme-handler/discord=discord.desktop;dev.larpercord.desktop;\n";
+    const user = "[Added Associations]\nx-scheme-handler/discord=dev.larpercord.desktop;\n\n[Default Applications]\ntext/html=firefox.desktop\nx-scheme-handler/discord = dev.larpercord.desktop\n";
+    try tt.expectEqualStrings("discord.desktop", padraoDe(kde, tipo_links).?);
+    try tt.expectEqualStrings("dev.larpercord.desktop", padraoDe(user, tipo_links).?);
+    try tt.expect(padraoDe("[Added Associations]\nx-scheme-handler/discord=dev.larpercord.desktop\n", tipo_links) == null);
+    try tt.expect(padraoDe("[Default Applications]\nx-scheme-handler/discord=;\n", tipo_links) == null);
+    try tt.expectEqualStrings("discord.desktop", donoLinks(&.{ kde, user }).outro);
+    try tt.expect(donoLinks(&.{ "", user }) == .nosso);
+    try tt.expect(donoLinks(&.{ "", "[Default Applications]\n" }) == .nenhum);
+    var nb: [128]u8 = undefined;
+    var names: [6][]const u8 = undefined;
+    const n = listasDoAmbiente(&nb, &names, "ubuntu:GNOME");
+    try tt.expectEqual(@as(usize, 3), n);
+    try tt.expectEqualStrings("ubuntu-mimeapps.list", names[0]);
+    try tt.expectEqualStrings("gnome-mimeapps.list", names[1]);
+    try tt.expectEqualStrings("mimeapps.list", names[2]);
+    try tt.expectEqual(@as(usize, 1), listasDoAmbiente(&nb, &names, null));
+}
+
+test "iniciar: o mimeapps.list com o larperCord para os links, sem mexer no resto" {
+    const gpa = tt.allocator;
+    var out: std.ArrayList(u8) = .empty;
+    defer out.deinit(gpa);
+    // Troca a linha de outro app e mantém o resto, inclusive comentários e outros grupos.
+    try comPadrao(&out, gpa, "# meu\n[Added Associations]\nx-scheme-handler/discord=discord.desktop;\n\n[Default Applications]\ntext/html=firefox.desktop\nx-scheme-handler/discord=discord.desktop;\nimage/png=eog.desktop\n", tipo_links, desktop_name);
+    try tt.expectEqualStrings("# meu\n[Added Associations]\nx-scheme-handler/discord=discord.desktop;\n\n[Default Applications]\nx-scheme-handler/discord=dev.larpercord.desktop;\ntext/html=firefox.desktop\nimage/png=eog.desktop\n", out.items);
+    try tt.expect(donoLinks(&.{out.items}) == .nosso);
+    // Sem o grupo: ele entra no fim.
+    out.clearRetainingCapacity();
+    try comPadrao(&out, gpa, "[Added Associations]\ntext/plain=gedit.desktop", tipo_links, desktop_name);
+    try tt.expectEqualStrings("[Added Associations]\ntext/plain=gedit.desktop\n\n[Default Applications]\nx-scheme-handler/discord=dev.larpercord.desktop;\n", out.items);
+    // Arquivo vazio (ou que não existia).
+    out.clearRetainingCapacity();
+    try comPadrao(&out, gpa, "", tipo_links, desktop_name);
+    try tt.expectEqualStrings("[Default Applications]\nx-scheme-handler/discord=dev.larpercord.desktop;\n", out.items);
+    // De novo por cima: continua uma linha só.
+    var again: std.ArrayList(u8) = .empty;
+    defer again.deinit(gpa);
+    try comPadrao(&again, gpa, out.items, tipo_links, desktop_name);
+    try tt.expectEqualStrings(out.items, again.items);
 }

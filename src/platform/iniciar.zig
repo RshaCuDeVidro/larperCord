@@ -1,11 +1,13 @@
-//! Abrir com o sistema, de verdade: no Linux o .desktop do início automático
-//! (~/.config/autostart), no Windows o valor do Run. O que dá para testar sem mexer no
-//! sistema (o texto do arquivo, as aspas, a linha de comando) está em core/iniciar.zig.
+//! Abrir com o sistema e abrir os links discord:// com o larperCord, de verdade: no Linux
+//! o .desktop do início automático (~/.config/autostart) e o xdg-mime; no Windows o valor
+//! do Run e a chave do protocolo em HKCU\Software\Classes\discord. O que dá para testar
+//! sem mexer no sistema (o texto dos arquivos, as aspas, o mimeapps.list, as linhas de
+//! comando) está em core/iniciar.zig.
 //!
-//! Nada aqui roda sozinho: o início automático só muda pelo interruptor das
-//! Configurações. O estado é lido do arquivo ou do registro (com um cache de 2 s, porque
-//! as páginas desenham a cada quadro): o interruptor mostra o que está lá de verdade,
-//! mesmo que outro programa tenha mudado.
+//! Nada aqui roda sozinho: o início automático só muda pelo interruptor e os links só pelo
+//! botão das Configurações. O estado é lido do arquivo ou do registro (com um cache de
+//! 2 s, porque as páginas desenham a cada quadro): o interruptor mostra o que está lá de
+//! verdade, mesmo que outro programa tenha mudado.
 const std = @import("std");
 const c = @import("c");
 const sys = @import("sys.zig");
@@ -192,4 +194,186 @@ fn winAplicar(want: Estado) bool {
     var cb: [1100]u8 = undefined;
     const cmd = ini.winRun(&cb, exe, want.escondido) orelse return false;
     return winSetSz(run_key, run_name, cmd);
+}
+
+// --- Os links discord:// ----------------------------------------------------------------
+
+pub const Links = enum {
+    /// Ninguém escolhido: o sistema pega um app que diga que abre (pode ser este).
+    nenhum,
+    nosso,
+    outro,
+};
+
+var links_cache: Links = .nenhum;
+var links_outro: [96]u8 = undefined;
+var links_outro_len: usize = 0;
+var links_ms: ?i64 = null;
+var links_sim: Links = .nenhum;
+
+/// Quem abre os links discord:// agora, e o nome do outro app quando é outro.
+pub fn linksEstado(now_ms: i64) struct { dono: Links, outro: []const u8 } {
+    if (!fresco(links_ms, now_ms)) {
+        links_ms = now_ms;
+        links_outro_len = 0;
+        links_cache = if (sys.web) .nenhum else if (simular) links_sim else if (windows) winLinks() else linuxLinks();
+    }
+    return .{ .dono = links_cache, .outro = links_outro[0..links_outro_len] };
+}
+
+fn guardarOutro(nome: []const u8) Links {
+    // "discord.desktop" vira "discord"; no Windows vem o nome do executável.
+    var n = nome;
+    if (std.mem.endsWith(u8, n, ".desktop")) n = n[0 .. n.len - ".desktop".len];
+    if (std.mem.lastIndexOfAny(u8, n, "\\/")) |i| n = n[i + 1 ..];
+    const len = @min(n.len, links_outro.len);
+    @memcpy(links_outro[0..len], n[0..len]);
+    links_outro_len = len;
+    return .outro;
+}
+
+/// O resultado do botão.
+pub const Registro = enum { pronto, rodando, falhou };
+
+/// O xdg-mime em andamento (Linux): o botão espera por ele sem travar a tela.
+var proc: ?*c.SDL_Process = null;
+var ultimo: Registro = .pronto;
+
+/// "Abrir links discord:// com o larperCord": só quando a pessoa clica. Linux: garante
+/// uma entrada do menu que abre os links (grava a do usuário se a que existe for de antes
+/// da 0.7.1) e chama `xdg-mime default`; sem xdg-mime, escreve o mimeapps.list do usuário.
+/// Windows: a chave do protocolo no registro do usuário, apontando para este executável.
+pub fn registrarLinks() Registro {
+    links_ms = null;
+    if (sys.web) return .falhou;
+    if (simular) {
+        links_sim = .nosso;
+        return .pronto;
+    }
+    if (windows) return if (winRegistrarLinks()) .pronto else .falhou;
+    if (proc != null) return .rodando;
+    if (!linuxEntradaDoMenu()) return .falhou;
+    var args = [_:null]?[*:0]const u8{ "xdg-mime", "default", ini.desktop_name, ini.tipo_links };
+    proc = c.SDL_CreateProcess(@ptrCast(&args), false);
+    if (proc == null) return if (linuxMimeappsDireto()) .pronto else .falhou;
+    ultimo = .rodando;
+    return .rodando;
+}
+
+/// Chamado pela página enquanto o xdg-mime roda. Devolve o resultado quando ele termina
+/// (uma vez), nulo enquanto roda ou sem nada pendente.
+pub fn registroTerminou() ?Registro {
+    const p = proc orelse return null;
+    var code: c_int = 0;
+    if (!c.SDL_WaitProcess(p, false, &code)) return null;
+    c.SDL_DestroyProcess(p);
+    proc = null;
+    links_ms = null;
+    // O xdg-mime existe mas não deu (ambiente sem a ferramenta dele): grava direto.
+    ultimo = if (code == 0 or linuxMimeappsDireto()) .pronto else .falhou;
+    return ultimo;
+}
+
+pub fn registrando() bool {
+    return proc != null;
+}
+
+fn linuxLinks() Links {
+    var hb: [512]u8 = undefined;
+    const home = env("HOME");
+    const cfg = ini.configHome(&hb, env("XDG_CONFIG_HOME"), home) orelse return .nenhum;
+    var nb: [256]u8 = undefined;
+    var names: [6][]const u8 = undefined;
+    const n = ini.listasDoAmbiente(&nb, &names, env("XDG_CURRENT_DESKTOP"));
+    // Os do usuário e os do sistema, na ordem da especificação; o primeiro que escolhe vale.
+    var dirs: [8][]const u8 = undefined;
+    var nd: usize = 0;
+    dirs[nd] = cfg;
+    nd += 1;
+    var it = std.mem.tokenizeScalar(u8, env("XDG_CONFIG_DIRS") orelse "/etc/xdg", ':');
+    while (it.next()) |d| if (nd < dirs.len) {
+        dirs[nd] = d;
+        nd += 1;
+    };
+    for (dirs[0..nd]) |dir| for (names[0..n]) |name| {
+        var pb: [700]u8 = undefined;
+        const path = std.fmt.bufPrintSentinel(&pb, "{s}/{s}", .{ dir, name }, 0) catch continue;
+        const text = loadSmall(path.ptr) orelse continue;
+        defer c.SDL_free(text.ptr);
+        switch (ini.donoLinks(&.{text})) {
+            .nenhum => {},
+            .nosso => return .nosso,
+            .outro => |o| return guardarOutro(o),
+        }
+    };
+    return .nenhum;
+}
+
+/// A entrada do menu que abre os links: a primeira com o nosso nome nas pastas de dados
+/// (a do usuário passa na frente da do sistema). Sem uma que abra os links, grava a do
+/// usuário com este executável.
+fn linuxEntradaDoMenu() bool {
+    var hb: [512]u8 = undefined;
+    const data = ini.dataHome(&hb, env("XDG_DATA_HOME"), env("HOME")) orelse return false;
+    var pb: [700]u8 = undefined;
+    const user = ini.appDesktopPath(&pb, data) orelse return false;
+    if (loadSmall(user.ptr)) |text| {
+        defer c.SDL_free(text.ptr);
+        if (ini.abreLinks(text)) return true;
+    } else {
+        var it = std.mem.tokenizeScalar(u8, env("XDG_DATA_DIRS") orelse "/usr/local/share:/usr/share", ':');
+        while (it.next()) |dir| {
+            var sb: [700]u8 = undefined;
+            const path = ini.appDesktopPath(&sb, dir) orelse continue;
+            const text = loadSmall(path.ptr) orelse continue;
+            defer c.SDL_free(text.ptr);
+            if (ini.abreLinks(text)) return true;
+            break;
+        }
+    }
+    var eb: [1024]u8 = undefined;
+    const exe = exePath(&eb) orelse return false;
+    var db: [2048]u8 = undefined;
+    const text = ini.appDesktop(&db, exe) orelse return false;
+    return writeDesktop(user, text);
+}
+
+/// Sem o xdg-mime: a linha do padrão no mimeapps.list do usuário, como ele faria.
+fn linuxMimeappsDireto() bool {
+    var hb: [512]u8 = undefined;
+    const cfg = ini.configHome(&hb, env("XDG_CONFIG_HOME"), env("HOME")) orelse return false;
+    var pb: [600]u8 = undefined;
+    const path = std.fmt.bufPrintSentinel(&pb, "{s}/mimeapps.list", .{cfg}, 0) catch return false;
+    const gpa = std.heap.c_allocator;
+    var out: std.ArrayList(u8) = .empty;
+    defer out.deinit(gpa);
+    const old = loadSmall(path.ptr);
+    defer if (old) |o| c.SDL_free(o.ptr);
+    ini.comPadrao(&out, gpa, old orelse "", ini.tipo_links, ini.desktop_name) catch return false;
+    return writeDesktop(path, out.items);
+}
+
+const classes_key = W("Software\\Classes\\discord");
+const icon_key = W("Software\\Classes\\discord\\DefaultIcon");
+const command_key = W("Software\\Classes\\discord\\shell\\open\\command");
+
+fn winLinks() Links {
+    var vb: [1600]u8 = undefined;
+    const cmd = winGetSz(command_key, null, &vb) orelse return .nenhum;
+    var eb: [1024]u8 = undefined;
+    const exe = exePath(&eb) orelse return guardarOutro(ini.winExeDe(cmd));
+    return if (ini.winMesmoExe(cmd, exe)) .nosso else guardarOutro(ini.winExeDe(cmd));
+}
+
+fn winRegistrarLinks() bool {
+    var eb: [1024]u8 = undefined;
+    const exe = exePath(&eb) orelse return false;
+    var cb: [1100]u8 = undefined;
+    const cmd = ini.winAbrirLink(&cb, exe) orelse return false;
+    var ib: [1100]u8 = undefined;
+    const icon = std.fmt.bufPrint(&ib, "\"{s}\",0", .{exe}) catch return false;
+    return winSetSz(classes_key, null, "URL:Discord Protocol") and
+        winSetSz(classes_key, W("URL Protocol"), "") and
+        winSetSz(icon_key, null, icon) and
+        winSetSz(command_key, null, cmd);
 }

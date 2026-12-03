@@ -20,6 +20,11 @@ if ($Uninstall -or $Purge) {
     # "Open larperCord when the computer starts" (Settings > Advanced).
     Remove-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'larperCord' -ErrorAction SilentlyContinue
     Remove-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run' -Name 'larperCord' -ErrorAction SilentlyContinue
+    # discord:// links, only when they still point to larperCord (never another app's).
+    $linkCmd = (Get-ItemProperty 'HKCU:\Software\Classes\discord\shell\open\command' -ErrorAction SilentlyContinue).'(default)'
+    if ($linkCmd -like '*larpercord.exe*') {
+        Remove-Item 'HKCU:\Software\Classes\discord' -Recurse -Force -ErrorAction SilentlyContinue
+    }
     if (-not $Purge) {
         Write-Host 'larperCord removed. Your settings are still in %APPDATA%\larpercord (-Purge deletes them too).'
         return
@@ -90,6 +95,20 @@ try {
     $link.TargetPath = Join-Path $dir 'larpercord.exe'
     $link.WorkingDirectory = $dir
     $link.Save()
+    # discord:// links open in larperCord, unless another app (like Discord) already opens
+    # them: then Settings > Advanced > "Open discord:// links with larperCord" switches them.
+    $exe = Join-Path $dir 'larpercord.exe'
+    $proto = 'HKCU:\Software\Classes\discord'
+    $linkCmd = (Get-ItemProperty "$proto\shell\open\command" -ErrorAction SilentlyContinue).'(default)'
+    if (-not $linkCmd -or $linkCmd -like '*larpercord.exe*') {
+        foreach ($k in $proto, "$proto\DefaultIcon", "$proto\shell\open\command") {
+            if (-not (Test-Path $k)) { New-Item $k -Force | Out-Null }
+        }
+        Set-ItemProperty $proto -Name '(default)' -Value 'URL:Discord Protocol'
+        Set-ItemProperty $proto -Name 'URL Protocol' -Value ''
+        Set-ItemProperty "$proto\DefaultIcon" -Name '(default)' -Value "`"$exe`",0"
+        Set-ItemProperty "$proto\shell\open\command" -Name '(default)' -Value "`"$exe`" `"%1`""
+    }
     Write-Host 'Done. Open larperCord from the Start menu.'
 } finally {
     Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue

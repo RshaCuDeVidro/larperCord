@@ -1,6 +1,7 @@
 //! Configurações → Avançado → Sistema: abrir o larperCord quando o computador ligar (e já
-//! na bandeja). Os interruptores mostram o que está no arquivo do início automático ou no
-//! registro, não uma opção do settings.kdl: o que platform/iniciar.zig lê é o que vale.
+//! na bandeja), e abrir os links discord:// com ele. Os interruptores mostram o que está no
+//! arquivo do início automático ou no registro, não uma opção do settings.kdl: o que
+//! platform/iniciar.zig lê é o que vale. Os links só passam para cá com o clique no botão.
 const std = @import("std");
 const d = @import("draw.zig");
 const qa = @import("qa.zig");
@@ -33,6 +34,34 @@ pub fn section(p: anytype, has_tray: bool) void {
         else
             i18n.tr("Indisponível: nenhum painel do sistema mostra ícones agora.", "Unavailable: no system panel shows icons right now."));
         qa.mark(.{ .x = p.x, .y = y0, .w = p.w, .h = p.y - y0 }, "autostart-hidden-off", .{});
+    }
+    linksRow(p);
+}
+
+/// "Abrir links discord:// com o larperCord": o botão e quem abre os links hoje.
+fn linksRow(p: anytype) void {
+    const ctx = p.ctx;
+    if (iniciar.registroTerminou()) |r| resultado(ctx, r);
+    p.y += 6;
+    if (p.buttonSoft(i18n.tr("Abrir links discord:// com o larperCord", "Open discord:// links with larperCord")) and !iniciar.registrando()) {
+        resultado(ctx, iniciar.registrarLinks());
+    }
+    const est = iniciar.linksEstado(ctx.now_ms);
+    var nb: [256]u8 = undefined;
+    const y0 = p.y;
+    p.note(switch (est.dono) {
+        .nosso => i18n.tr("O larperCord já abre os links discord:// deste computador: o \"Abrir no app\" do navegador e os links de outros programas vêm para cá, para a janela que estiver aberta.", "larperCord already opens this computer's discord:// links: the browser's \"Open in app\" and links from other programs come here, to the window that's open."),
+        .outro => i18n.fmt(&nb, "Hoje eles abrem em {s}. O botão troca para o larperCord.", "Right now they open in {s}. The button switches them to larperCord.", .{est.outro}),
+        .nenhum => i18n.tr("Nenhum app foi escolhido para os links discord:// ainda. O botão escolhe o larperCord.", "No app has been chosen for discord:// links yet. The button picks larperCord."),
+    });
+    qa.mark(.{ .x = p.x, .y = y0, .w = p.w, .h = p.y - y0 }, "discord-links:{t}", .{est.dono});
+}
+
+fn resultado(ctx: *d.Ctx, r: iniciar.Registro) void {
+    switch (r) {
+        .rodando => {},
+        .pronto => ctx.st.showToast(ctx.now_ms, false, "Pronto: os links discord:// abrem no larperCord.", "Done: discord:// links open in larperCord.", .{}),
+        .falhou => ctx.st.showToast(ctx.now_ms, true, "Não deu para fazer o larperCord abrir os links discord://.", "Couldn't make larperCord open discord:// links.", .{}),
     }
 }
 

@@ -37,6 +37,8 @@ pub const Wake = enum(i32) {
     qr = 16,
     /// A janelinha web (captcha ou entrada com e-mail) terminou (platform/webview_proc.zig).
     webview = 17,
+    /// Um segundo larperCord mandou um link discord:// (platform/instance.zig, app_links.zig).
+    link = 18,
 };
 
 /// --hidden: a janela nasce escondida, e app_iniciar.zig decide se ela aparece.

@@ -83,6 +83,7 @@ const app_chamada = @import("app_chamada.zig");
 const app_presenca = @import("app_presenca.zig");
 const app_ausente = @import("app_ausente.zig");
 const app_iniciar = @import("app_iniciar.zig");
+const app_links = @import("app_links.zig");
 const app_flutuante = @import("app_flutuante.zig");
 const app_ctl = @import("app_ctl.zig");
 const app_notificacao = @import("app_notificacao.zig");
@@ -151,6 +152,9 @@ pub const Options = struct {
     inspect: bool = false,
     /// --hidden: só o ícone na bandeja, quando dá para voltar por ele (app_iniciar.zig).
     hidden: bool = false,
+    /// Um link discord:// (ou https:// do Discord) do argumento: abre quando a conta
+    /// estiver pronta (app_links.zig).
+    link: ?[]const u8 = null,
 };
 
 var wake_type_global: u32 = 0;
@@ -513,6 +517,7 @@ pub const App = struct {
         app.tray_on_was = app.st.settings.close_to_tray;
         app.tray_retry_ms = c.SDL_GetTicks() + 1500;
         app_iniciar.comecar(app);
+        if (opts.link) |l| app_links.pedir(app, l);
         timeline.mark(.create_fim);
         return app;
     }
@@ -3867,6 +3872,11 @@ pub const App = struct {
                             app.gate.redraw();
                             pending = 3;
                         },
+                        // Um segundo larperCord mandou um link discord:// (app_links.zig).
+                        .link => {
+                            app_links.recebido(app);
+                            pending = 3;
+                        },
                         .toggle => {
                             app.toggleWindow();
                             app.gate.redraw();
@@ -4057,6 +4067,8 @@ pub const App = struct {
             if (running) app.syncTray();
             // Aberto com --hidden: a janela fica escondida ou aparece (app_iniciar.zig).
             app_iniciar.tick(app);
+            // Um link discord:// esperando a conta ficar pronta (app_links.zig).
+            app_links.tick(app);
 
             app.images.now_ms = images.clockMs(now());
             if (app.images.pump()) {
@@ -4588,7 +4600,7 @@ pub const App = struct {
                         wl.pending = @max(wl.pending, 2);
                     },
                     .quit => return false,
-                    .theme, .token, .show, .toggle, .tray_gone, .mascot, .jogo, .ctl, .notificacao, .i18n, .qr, .webview => {},
+                    .theme, .token, .show, .toggle, .tray_gone, .mascot, .jogo, .ctl, .notificacao, .i18n, .qr, .webview, .link => {},
                 }
                 continue;
             }
