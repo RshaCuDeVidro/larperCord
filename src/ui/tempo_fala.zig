@@ -152,7 +152,7 @@ pub fn available(ctx: *const d.Ctx) bool {
 }
 
 pub fn open(ctx: *d.Ctx, r: d.Rect) void {
-    ctx.popup(.{ .tempo_fala = .{ .x = r.x + r.w / 2 - 170, .y = r.y } });
+    popup.abrirEm(ctx, .{ .tempo_fala = .{ .x = r.x + r.w / 2 - 170, .y = r.y } }, r);
 }
 
 /// O ícone: três barras de alturas diferentes.
@@ -169,23 +169,21 @@ pub fn icon(dl: *c.ImDrawList, cx: f32, cy: f32, col: d.Rgba) void {
 pub fn drawPopup(ctx: *d.Ctx, x: f32, y: f32) void {
     const t = &ctx.st.tempo_fala;
     if (!t.ativa() or !ctx.st.settings.talk_time) return popup.close(ctx);
-    const fam = ctx.ui;
+    const moldura = @import("moldura.zig");
     const wd = @min(340, ctx.win.w - 24);
-    const pad: f32 = 14;
+    const pad = moldura.pad;
     const now = ctx.now_ms;
     const body_h = lista(ctx, null, t, now, 0, 0, wd - pad * 2);
-    const h = pad + 22 + 18 + 10 + body_h + pad;
-    const r = popup.fit(ctx, x, y - h - 8, wd, h);
+    const h = moldura.cab_h + 12 + body_h + pad;
+    const r = popup.lugar(ctx, x, y - h - 8, wd, h, .{});
     const dl = popup.beginWindow("##tempo-fala", r);
     defer c.ImGui_End();
     ctx.dl = dl;
-    inbox.panelFrame(ctx, dl, r);
     qa.mark(r, "talk-popup", .{});
     var tb: [64]u8 = undefined;
     var db: [32]u8 = undefined;
     const title = i18n.fmt(&tb, "Call de {s} até agora", "Call {s} so far", .{duracaoText(&db, t.duracao(now))});
-    _ = d.textClipped(dl, fam.get(.bold), 15, r.x + pad, r.y + pad, ctx.col(.text), title, r.w - pad * 2);
-    _ = d.textClipped(dl, fam.get(.regular), 11.5, r.x + pad, r.y + pad + 22, ctx.col(.faint), i18n.tr("Tempo de fala de cada um · só neste computador", "Talk time per person · on this computer only"), r.w - pad * 2);
-    _ = lista(ctx, dl, t, now, r.x + pad, r.y + pad + 22 + 18 + 10, r.w - pad * 2);
+    const top = moldura.dialogo(ctx, dl, r, .{ .icone = .tempo, .titulo = title, .sub = i18n.tr("Tempo de fala de cada um · só neste computador", "Talk time per person · on this computer only") });
+    _ = lista(ctx, dl, t, now, r.x + pad, top.y, r.w - pad * 2);
     anim.every(1000);
 }

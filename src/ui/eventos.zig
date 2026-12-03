@@ -16,6 +16,7 @@ const icons = @import("icons.zig");
 const inbox = @import("inbox.zig");
 const forum = @import("forum.zig");
 const popup = @import("popup.zig");
+const moldura = @import("moldura.zig");
 const state = @import("state.zig");
 const palco_ui = @import("palco.zig");
 const tempo = @import("eventos_tempo.zig");
@@ -185,14 +186,7 @@ pub fn draw(ctx: *d.Ctx, guild: Id) void {
     ctx.dl = dl;
     inbox.panelFrame(ctx, dl, r);
     qa.mark(r, "events-dialog", .{});
-    // O X de fechar, em todas as vistas.
-    const xr: d.Rect = .{ .x = r.right() - 40, .y = r.y + 14, .w = 28, .h = 28 };
-    const xh = d.hit(ctx, id_base, xr);
-    qa.mark(xr, "events-close", .{});
-    if (xh.hovered) d.rect(dl, xr, ctx.col(.hover), 7);
-    d.line(dl, xr.x + 9, xr.y + 9, xr.x + 19, xr.y + 19, ctx.col(.muted), 1.8);
-    d.line(dl, xr.x + 19, xr.y + 9, xr.x + 9, xr.y + 19, ctx.col(.muted), 1.8);
-    if (xh.clicked) return popup.close(ctx);
+    // O X de fechar, em todas as vistas (no cabeçalho de cada uma).
     switch (vista) {
         .lista => lista(ctx, dl, r, g),
         .evento => if (ctx.store.ve.evento(sel)) |e| detalhe(ctx, dl, r, g, e) else {
@@ -244,23 +238,24 @@ fn quantos(buf: []u8, e: *const eventos.Evento) []const u8 {
     return i18n.plural(buf, e.interessados, "{d} pessoa com interesse", "{d} pessoas com interesse", "{d} person interested", "{d} people interested", .{e.interessados});
 }
 
+/// O X das três vistas, com a marca de sempre.
+const fechar: moldura.Fechar = .{ .id = id_base, .marca = "events-close" };
+
 fn lista(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, g: *const types.Guild) void {
-    palco_ui.calendario(dl, r.x + 30, r.y + 29, ctx.col(.text).u());
-    _ = d.textClipped(dl, ctx.ui.get(.bold), 18, r.x + 46, r.y + 18, ctx.col(.text), i18n.tr("Eventos", "Events"), r.w - 240);
-    var gb: [120]u8 = undefined;
-    _ = d.textClipped(dl, ctx.ui.get(.regular), 13, r.x + 20, r.y + 48, ctx.col(.muted), std.fmt.bufPrint(&gb, "{s}", .{d.utf8Prefix(g.name, 80)}) catch "", r.w - 80);
-    if (podeCriarAlgum(ctx, g.id)) {
-        const lbl = i18n.tr("Criar evento", "Create Event");
-        const bw = d.width(ctx.ui.get(.semibold), 13.5, lbl) + 32;
-        const br: d.Rect = .{ .x = r.right() - 52 - bw, .y = r.y + 14, .w = bw, .h = 30 };
+    const lbl = i18n.tr("Criar evento", "Create Event");
+    const pode_criar = podeCriarAlgum(ctx, g.id);
+    const bw = moldura.larguraBotao(ctx, lbl);
+    const top = moldura.cabecalho(ctx, dl, r, .{ .icone = .evento, .titulo = i18n.tr("Eventos", "Events"), .sub = d.utf8Prefix(g.name, 80), .fechar = fechar, .direita = if (pode_criar) bw + 8 else 0 });
+    if (top.fechou) return popup.close(ctx);
+    if (pode_criar) {
+        const br: d.Rect = .{ .x = r.right() - moldura.pad + 6 - 30 - 8 - bw, .y = top.faixa.y + (top.faixa.h - 32) / 2, .w = bw, .h = 32 };
         qa.mark(br, "event-create", .{});
         if (forum.primary(ctx, dl, ctx.ui, id_base + 1, br, lbl, true)) {
             abrirForm(ctx, g.id, null);
             return;
         }
     }
-    const area: d.Rect = .{ .x = r.x, .y = r.y + 76, .w = r.w, .h = r.h - 88 };
-    d.line(dl, r.x + 16, area.y - 6, r.right() - 16, area.y - 6, ctx.col(.border), 1);
+    const area: d.Rect = .{ .x = r.x, .y = top.y - 6, .w = r.w, .h = r.bottom() - 6 - (top.y - 6) };
     if (ctx.hovering(area) and ctx.io.*.MouseWheel != 0) rolagem -= ctx.io.*.MouseWheel * 48;
     c.ImDrawList_PushClipRect(dl, d.v(area.x, area.y), d.v(area.right(), area.bottom()), true);
     defer c.ImDrawList_PopClipRect(dl);
@@ -319,18 +314,20 @@ fn lista(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, g: *const types.Guild) void 
     if (!algum) {
         const carga = ctx.store.ve.eventos_carga.get(g.id) orelse .nada;
         const t = if (carga == .pedido) i18n.tr("Carregando…", "Loading…") else if (carga == .falhou) i18n.tr("Não deu para carregar os eventos", "Couldn't load the events") else i18n.tr("Nenhum evento marcado.", "No upcoming events.");
-        _ = d.textClipped(dl, ctx.ui.get(.regular), 14, r.x + 24, area.y + 16, ctx.col(.faint), t, r.w - 48);
-        if (carga == .falhou) {
-            const lbl = i18n.tr("Tentar de novo", "Try again");
-            const br: d.Rect = .{ .x = r.x + 24, .y = area.y + 44, .w = inbox.buttonWidth(ctx, lbl), .h = 28 };
-            if (inbox.button(ctx, dl, id_base + 2, br, lbl, false)) ctx.act(.{ .voz_eventos = .{ .eventos = .{ .guild = g.id } } });
-        }
+        const v: moldura.Vazio = .{
+            .icone = .evento,
+            .titulo = t,
+            .acao = if (carga == .falhou) .{ .id = id_base + 2, .marca = "events-retry", .label = i18n.tr("Tentar de novo", "Try again") } else null,
+        };
+        if (moldura.vazio(ctx, dl, .{ .x = area.x, .y = area.y, .w = area.w, .h = @min(area.h, 260) }, v)) ctx.act(.{ .voz_eventos = .{ .eventos = .{ .guild = g.id } } });
     }
     const total = y + rolagem - area.y;
     rolagem = std.math.clamp(rolagem, 0, @max(total - area.h, 0));
 }
 
 fn detalhe(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, g: *const types.Guild, e: *eventos.Evento) void {
+    const xr: d.Rect = .{ .x = r.right() - moldura.pad + 6 - 30, .y = r.y + 13, .w = 30, .h = 30 };
+    if (moldura.botaoFechar(ctx, dl, xr, fechar)) return popup.close(ctx);
     // Voltar à lista.
     const back: d.Rect = .{ .x = r.x + 14, .y = r.y + 14, .w = 30, .h = 28 };
     const bh = d.hit(ctx, id_base + 3, back);
@@ -596,7 +593,7 @@ fn problemaTexto(p: eventos.Problema) []const u8 {
 fn form(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, g: *const types.Guild) void {
     const x = r.x + 20;
     const iw = r.w - 40;
-    var y = palco_ui.titulo(ctx, dl, r, if (f_editando != 0) i18n.tr("Editar evento", "Edit Event") else i18n.tr("Criar evento", "Create Event"), g.name);
+    var y = palco_ui.tituloX(ctx, dl, r, .evento, if (f_editando != 0) i18n.tr("Editar evento", "Edit Event") else i18n.tr("Criar evento", "Create Event"), g.name, fechar);
     // A área rola: o formulário é mais alto que uma janela pequena.
     const area: d.Rect = .{ .x = r.x, .y = y - 4, .w = r.w, .h = r.bottom() - 64 - (y - 4) };
     if (ctx.hovering(area) and ctx.io.*.MouseWheel != 0 and !ctx.io.*.WantTextInput) rolagem -= ctx.io.*.MouseWheel * 40;

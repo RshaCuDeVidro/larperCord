@@ -3712,6 +3712,8 @@ pub const App = struct {
     /// popups e posiciona o mouse, já que o print não tem ninguém clicando.
     fn scene(app: *App, settled: bool) void {
         const which = std.mem.span(c.SDL_getenv("LARPER_SCENE") orelse return);
+        // "popup:<passos>": o caminho até um popup, com cliques nas marcas (app_cena.zig).
+        if (std.mem.startsWith(u8, which, "popup:")) return @import("app_cena.zig").rodar(app, which[6..], settled);
         // "firstdm": abre a primeira DM (mede a área de mensagens diretas).
         if (std.mem.eql(u8, which, "firstdm")) {
             const F = struct {
@@ -4799,9 +4801,11 @@ pub const App = struct {
                 const vq = @import("net/video_quadros.zig");
                 // A nossa câmera (ou a nossa tela): umas imagens que voltaram pelo caminho inteiro.
                 const video_ok = !cena_video or (if (cena_envio) vq.info(.{ .origem = .camera, .user = app.store.me }).imagens >= 8 else if (cena_tela) vq.info(.{ .origem = .nossa_tela, .user = app.store.me }).imagens >= 8 else vq.totalImagens() >= 3);
-                settled_frames = if (ready and video_ok) settled_frames + 1 else 0;
+                // O roteiro de uma cena de popup (app_cena.zig) ainda andando: espera.
+                const cena_popup = std.mem.startsWith(u8, nome_cena, "popup:");
+                settled_frames = if (ready and video_ok and !@import("app_cena.zig").ocupada) settled_frames + 1 else 0;
                 // Conta real: a rede pode demorar mais que a demonstração.
-                const limit: u64 = if (cena_video) 25 else if (app.store.demo) 6 else 20;
+                const limit: u64 = if (cena_video or cena_popup) 25 else if (app.store.demo) 6 else 20;
                 if (settled_frames == 12 or c.SDL_GetTicksNS() - app.started_ns > limit * std.time.ns_per_s) {
                     if (!app.win.screenshot(path)) std.log.err("não consegui salvar {s}", .{path});
                     running = false;

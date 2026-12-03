@@ -267,6 +267,12 @@ Theme section: it shows the name with the states it has right now, ready to past
 | `member.nameplate` | `self` `offline` `hover` | `opacity` `radius` | the nameplate art behind a name in the member list and the DM list; `opacity=0` hides it |
 | `name.style` | `hover` | `opacity` | a Nitro display name style (font, colors and effect); `opacity` is how strong the colors and the effect are, 0 draws names plain |
 | `name.tag` | `hover` | `bg` `color` `border` `border-width` `radius` `opacity` | the server tag next to a name in chat, the member list and profiles; `opacity=0` hides it |
+| `popup` | | `bg` `border` `border-width` `radius` | the box of every popup, dialog and menu (the mixer, the soundboard, the inbox, a right-click menu); `radius=0` gives square corners |
+| `popup.header` | | `bg` `color` `border` `border-width` `weight` | the top of a popup: `color` and `weight` are the title's, `border` the line under it, `bg` a band behind it |
+| `popup.icon` | | `bg` `color` `radius` `opacity` | the small icon by a popup's title: `bg` is the square behind it, `color` the drawing; `opacity=0` hides it |
+| `popup.close` | `hover` | `bg` `color` `radius` | the close button in the corner of a popup; `bg` shows with the mouse over it |
+| `popup.footer` | | `bg` `border` `border-width` | the bottom band of a dialog with its buttons; `border` is the line above it |
+| `popup.button` | `hover` | `bg` `color` `border` `border-width` `radius` `weight` | the main button of a dialog (Save, Create, Send); the others stay plain |
 
 Every part works in every variant of its component (`messages`: cozy, irc, bubbles; `channel-list`: discord, tree,
 pills; `member-list`: discord, tty; `composer`: box, pill, prompt), with these details:
@@ -309,6 +315,7 @@ pills; `member-list`: discord, tty; `composer`: box, pill, prompt), with these d
   (neon, toon, pop, glow, prism, gummy) are close approximations, and a font that isn't installed uses the closest
   of the app's own.
 - `name.tag`: `bg` and `color` are the pill's; in a profile with a theme it takes the profile's colors.
+- `popup` and the rest: without them the box is `overlay` with `border`, a soft `shadow` and corners a little rounder than `metrics radius=`. A popup opened by a button points at it with a small arrow in the box's colors. When `fonts ui=` is the same family as `mono=` (the terminal themes), popups look like a text interface: square corners, a hard drop shadow, `[x]` to close and `[ OK ]` buttons, with no icon square.
 
 ### States
 

@@ -13,6 +13,7 @@ const i18n = @import("i18n.zig");
 const inbox = @import("inbox.zig");
 const forum = @import("forum.zig");
 const popup = @import("popup.zig");
+const moldura = @import("moldura.zig");
 const pick = @import("emoji_picker.zig");
 const emoji_img = @import("emoji_img.zig");
 const palco_ui = @import("palco.zig");
@@ -35,6 +36,12 @@ pub fn abrir(ctx: *d.Ctx, x: f32, y: f32) void {
     rolagem = 0;
     ctx.st.popup = .{ .sons_discord = .{ .x = x, .y = y } };
     pedir(ctx);
+}
+
+/// Abre encostado no botão `alvo` (a barra da call).
+pub fn abrirEm(ctx: *d.Ctx, alvo: d.Rect) void {
+    abrir(ctx, alvo.x + alvo.w / 2 - 200, alvo.y - 490);
+    popup.abrirEm(ctx, ctx.st.popup, alvo);
 }
 
 fn pedir(ctx: *d.Ctx) void {
@@ -98,29 +105,24 @@ pub fn draw(ctx: *d.Ctx, x: f32, y: f32) void {
     const s = &ctx.store.ve;
     const wd: f32 = 400;
     const h = @min(@as(f32, 480), @max(ctx.win.h - 24, 200));
-    const r = popup.fit(ctx, x, y, wd, h);
+    const r = popup.lugar(ctx, x, y, wd, h, .{});
     const dl = popup.beginWindow("##sons-discord", r);
     defer c.ImGui_End();
     ctx.dl = dl;
     qa.mark(r, "dc-soundboard-card", .{});
-    d.shadow(dl, r, 14, 22, ctx.col(.shadow).alpha(0.55));
-    d.rect(dl, r, ctx.col(.elevated), 14);
-    d.border(dl, r, ctx.col(.border), 14, 1);
-    d.rect(dl, .{ .x = r.x + 1, .y = r.y + 1, .w = r.w - 2, .h = 2.5 }, ctx.col(.accent).alpha(0.85), 4);
     const b = bloqueio(ctx);
-    d.text(dl, ctx.ui.get(.bold), 14, r.x + 16, r.y + 12, ctx.col(.text), i18n.tr("Sons do Discord", "Discord Soundboard"));
     const off = !ctx.st.settings.discord_sounds or ctx.st.settings.discord_sounds_volume == 0;
     const sub = if (b != .nenhum) textoBloqueio(b) else if (off) i18n.tr("todo mundo ouve; você desligou os sons em Configurações → Voz", "everyone hears it; you turned sounds off in Settings → Voice") else textoBloqueio(b);
-    _ = d.textClipped(dl, ctx.ui.get(.regular), 11.5, r.x + 16, r.y + 31, if (b != .nenhum) ctx.col(.danger) else ctx.col(.muted), sub, r.w - 64);
-    const xr: d.Rect = .{ .x = r.right() - 37, .y = r.y + 9, .w = 28, .h = 28 };
-    const xh = d.hit(ctx, id_panel, xr);
-    qa.mark(xr, "dc-soundboard-close", .{});
-    if (xh.hovered) d.rect(dl, xr, ctx.col(.hover), 7);
-    d.line(dl, xr.x + 9, xr.y + 9, xr.x + 19, xr.y + 19, ctx.col(.muted), 1.8);
-    d.line(dl, xr.x + 19, xr.y + 9, xr.x + 9, xr.y + 19, ctx.col(.muted), 1.8);
-    if (xh.clicked) return popup.close(ctx);
+    const top = moldura.dialogo(ctx, dl, r, .{
+        .icone = .sons,
+        .titulo = i18n.tr("Sons do Discord", "Discord Soundboard"),
+        .sub = sub,
+        .sub_cor = if (b != .nenhum) ctx.col(.danger) else null,
+        .fechar = .{ .id = id_panel, .marca = "dc-soundboard-close" },
+    });
+    if (top.fechou) return popup.close(ctx);
 
-    const sr: d.Rect = .{ .x = r.x + 16, .y = r.y + 54, .w = r.w - 32, .h = 32 };
+    const sr: d.Rect = .{ .x = r.x + moldura.pad, .y = top.y, .w = r.w - 2 * moldura.pad, .h = 32 };
     qa.mark(sr, "dc-soundboard-search", .{});
     if (popup.appearing) c.ImGui_SetKeyboardFocusHere();
     _ = forum.textInput(ctx, dl, sr, "##sons-busca", i18n.trZ("Buscar sons", "Search sounds").ptr, &busca_buf, 0);
@@ -179,8 +181,9 @@ pub fn draw(ctx: *d.Ctx, x: f32, y: f32) void {
             const hb = d.hit(ctx, id_panel + 1 + i, tr);
             qa.mark(tr, "dc-sound:{d}", .{som.id});
             const k = anim.to(anim.id("dc-sound", som.id), if (hb.hovered) 1 else 0, 22);
-            d.rect(dl, tr, ctx.col(.rail).alpha(0.7).mix(ctx.col(.hover), k), 9);
-            d.border(dl, tr, ctx.col(.border), 9, 1);
+            const tr_r = @min(moldura.raio(ctx, .dialogo) - 4, 10);
+            d.rect(dl, tr, ctx.col(.text).alpha(0.04).mix(ctx.col(.hover), k), tr_r);
+            d.border(dl, tr, ctx.col(.border), tr_r, 1);
             const fade: f32 = if (usavel) 1 else 0.45;
             emojiDo(ctx, dl, som, .{ .x = tr.x + 8, .y = tr.y + (tr.h - 20) / 2, .w = 20, .h = 20 }, fade);
             _ = d.textClipped(dl, ctx.ui.get(.semibold), 12.5, tr.x + 34, d.centerY(tr, 12.5), ctx.col(.text).alpha(fade), som.nome(), tr.w - 42);
@@ -193,12 +196,13 @@ pub fn draw(ctx: *d.Ctx, x: f32, y: f32) void {
     }
     if (!algum) {
         const t = if (s.sons_padrao == .pedido or s.sons_padrao == .nada) i18n.tr("Carregando os sons…", "Loading sounds…") else if (consulta.len > 0) i18n.tr("Nenhum som com esse nome", "No sounds with that name") else if (s.sons_padrao == .falhou) i18n.tr("Não deu para carregar os sons", "Couldn't load the sounds") else i18n.tr("Nenhum som", "No sounds");
-        _ = d.textClipped(dl, ctx.ui.get(.regular), 12.5, r.x + 16, area.y + 12, ctx.col(.faint), t, r.w - 32);
-        if (s.sons_padrao == .falhou) {
-            const lbl = i18n.tr("Tentar de novo", "Try again");
-            const br: d.Rect = .{ .x = r.x + 16, .y = area.y + 40, .w = inbox.buttonWidth(ctx, lbl), .h = 28 };
-            if (inbox.button(ctx, dl, id_panel + 0x300, br, lbl, false)) pedir(ctx);
-        }
+        const falhou = s.sons_padrao == .falhou and consulta.len == 0;
+        const v: moldura.Vazio = .{
+            .icone = if (consulta.len > 0) .busca else .sons,
+            .titulo = t,
+            .acao = if (falhou) .{ .id = id_panel + 0x300, .marca = "dc-soundboard-retry", .label = i18n.tr("Tentar de novo", "Try again") } else null,
+        };
+        if (moldura.vazio(ctx, dl, .{ .x = r.x, .y = area.y, .w = r.w, .h = @min(area.h, moldura.alturaVazio(ctx, r.w, v) + 40) }, v)) pedir(ctx);
         if (s.sons_padrao == .pedido or s.sons_padrao == .nada) anim.every(250);
     }
     const total = yy + rolagem - area.y;

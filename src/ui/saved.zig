@@ -12,6 +12,7 @@ const w = @import("widgets.zig");
 const icons = @import("icons.zig");
 const i18n = @import("i18n.zig");
 const popup = @import("popup.zig");
+const moldura = @import("moldura.zig");
 const inbox = @import("inbox.zig");
 const saved = @import("../core/saved.zig");
 const lembretes = @import("lembretes.zig");
@@ -106,14 +107,17 @@ pub fn draw(ctx: *d.Ctx) void {
     const fam = ctx.ui;
     const list = &ctx.st.saved;
 
-    if (tab == .lembretes) icons.alarm(dl, r.x + 26, r.y + 27, ctx.col(.text).u()) else icons.bookmark(dl, r.x + 26, r.y + 27, ctx.col(.text).u(), true);
     const title = if (tab == .lembretes) i18n.tr("Lembretes", "Reminders") else i18n.tr("Mensagens salvas", "Saved messages");
-    d.text(dl, fam.get(.bold), 17, r.x + 44, r.y + 16, ctx.col(.text), title);
-    const sub_x = r.x + 44 + d.width(fam.get(.bold), 17, title) + 12;
-    _ = d.textClipped(dl, fam.get(.regular), 12, sub_x, r.y + 21, ctx.col(.faint), i18n.tr("Só neste computador: nada disso vai para o Discord.", "Only on this computer: none of this goes to Discord."), r.right() - 16 - sub_x);
+    const top = moldura.cabecalho(ctx, dl, r, .{
+        .icone = if (tab == .lembretes) .lembrete else .salvo,
+        .titulo = title,
+        .sub = i18n.tr("Só neste computador: nada disso vai para o Discord.", "Only on this computer: none of this goes to Discord."),
+        .fechar = .{ .id = 2899, .marca = "saved-close" },
+    });
+    if (top.fechou) return popup.close(ctx);
 
     // Abas: as salvas e os lembretes (com o número dos que venceram).
-    const ty = r.y + 50;
+    const ty = top.y - 4;
     var tx = r.x + 16;
     const due = lembretes.dueCount(ctx);
     for ([_]Tab{ .salvas, .lembretes }, 0..) |t, i| {

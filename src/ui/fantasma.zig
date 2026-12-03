@@ -40,6 +40,10 @@ pub const Look = struct {
     corner: bool,
     /// O perfil grande escurece a tela: o escuro sai junto.
     dim: bool = false,
+    /// O popup encostado num botão volta para ele: encolhe para este ponto (o meio da seta)
+    /// andando `dx`/`dy` na direção do botão.
+    origem: ?c.ImVec2 = null,
+    dx: f32 = 0,
 };
 
 var running = false;
@@ -131,17 +135,18 @@ pub fn draw(fg: *c.ImDrawList, win: d.Rect, is_pip: bool, now_ms: i64, cache: *c
     // Sai acelerando: o fim (perto de sumir) é o mais rápido.
     const k = 1 - anim.easeIn(1 - left);
     if (look.dim) d.rect(fg, win, d.Rgba.black.alpha(0.5 * k), 0);
-    const origin = if (look.corner) d.v(rect.x, rect.y) else d.v(rect.x + rect.w / 2, rect.y + rect.h / 2);
+    const origin = look.origem orelse if (look.corner) d.v(rect.x, rect.y) else d.v(rect.x + rect.w / 2, rect.y + rect.h / 2);
     const scale = look.scale + (1 - look.scale) * k;
     const dy = look.dy * (1 - k) * 0.5;
+    const dx = look.dx * (1 - k) * 0.5;
     const a_mul = std.math.clamp(k, 0, 1);
     for (cmds.items) |cmd| {
         if (cmd.tex._TexData != null) {
             if (cmd.tex._TexData != atlas) continue;
         } else if (cmd.tex._TexID == 0 or !cache.hasTexture(@ptrFromInt(cmd.tex._TexID))) continue;
         const cl = cmd.clip;
-        const p0 = place(d.v(cl.x, cl.y), origin, scale, dy);
-        const p1 = place(d.v(cl.z, cl.w), origin, scale, dy);
+        const p0 = place(d.v(cl.x, cl.y), origin, scale, dx, dy);
+        const p1 = place(d.v(cl.z, cl.w), origin, scale, dx, dy);
         c.ImDrawList_PushClipRect(fg, p0, p1, false);
         c.ImDrawList_PushTexture(fg, cmd.tex);
         c.ImDrawList_PrimReserve(fg, @intCast(cmd.ni), @intCast(cmd.nv));
@@ -150,7 +155,7 @@ pub fn draw(fg: *c.ImDrawList, win: d.Rect, is_pip: bool, now_ms: i64, cache: *c
         for (verts.items[cmd.vtx..][0..cmd.nv], 0..) |vx, i| {
             const a: f32 = @floatFromInt((vx.col >> 24) & 0xff);
             vw[i] = .{
-                .pos = place(vx.pos, origin, scale, dy),
+                .pos = place(vx.pos, origin, scale, dx, dy),
                 .uv = vx.uv,
                 .col = (vx.col & 0x00ff_ffff) | (@as(u32, @intFromFloat(a * a_mul)) << 24),
             };
@@ -165,6 +170,6 @@ pub fn draw(fg: *c.ImDrawList, win: d.Rect, is_pip: bool, now_ms: i64, cache: *c
     }
 }
 
-fn place(p: c.ImVec2, origin: c.ImVec2, scale: f32, dy: f32) c.ImVec2 {
-    return .{ .x = origin.x + (p.x - origin.x) * scale, .y = origin.y + (p.y - origin.y) * scale + dy };
+fn place(p: c.ImVec2, origin: c.ImVec2, scale: f32, dx: f32, dy: f32) c.ImVec2 {
+    return .{ .x = origin.x + (p.x - origin.x) * scale + dx, .y = origin.y + (p.y - origin.y) * scale + dy };
 }

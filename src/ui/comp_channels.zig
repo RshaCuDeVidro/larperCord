@@ -1030,7 +1030,7 @@ fn voicePanel(ctx: *d.Ctx, fam: *d.Family, r: d.Rect, vc: Id, tty: bool) void {
             d.text(ctx.dl, bold, fs, board_x, r.y + 3, col, board_t);
             const board_r: d.Rect = .{ .x = board_x - sp / 2, .y = r.y, .w = board_w, .h = 22 };
             qa.mark(board_r, "voice-soundboard", .{});
-            if (d.hitRaw(ctx, board_r).clicked) @import("mesa_som.zig").open(ctx, r.x + 4, r.y - 320);
+            if (d.hitRaw(ctx, board_r).clicked) popup.abrirEm(ctx, .{ .mesa_som = .{ .x = r.x + 4, .y = r.y - 320 } }, board_r);
         }
         d.text(ctx.dl, bold, fs, mix_x, r.y + 3, col, mix_t);
         d.text(ctx.dl, bold, fs, leave_x, r.y + 3, col, leave_t);
@@ -1042,7 +1042,7 @@ fn voicePanel(ctx: *d.Ctx, fam: *d.Family, r: d.Rect, vc: Id, tty: bool) void {
         qa.mark(leave_r, "hangup", .{});
         if (d.hitRaw(ctx, leave_r).clicked) ctx.act(.leave_voice);
         qa.mark(mix_r, "voice-mixer", .{});
-        if (d.hitRaw(ctx, mix_r).clicked) ctx.popup(.{ .mixer = .{ .x = r.x + 4, .y = r.y - 300 } });
+        if (d.hitRaw(ctx, mix_r).clicked) popup.abrirEm(ctx, .{ .mixer = .{ .x = r.x + 4, .y = r.y - 300 } }, mix_r);
         _ = d.textClipped(ctx.dl, fam.get(.regular), fs, r.x + 10, lr.y + 1, vl_col, vl.text, r.w - 20);
         return;
     }
@@ -1110,7 +1110,7 @@ fn voicePanel(ctx: *d.Ctx, fam: *d.Family, r: d.Rect, vc: Id, tty: bool) void {
         }
         if (playing) anim.every(200);
         d.tip(ctx, sr, i18n.tr("Mesa de som", "Soundboard"), sh.hovered);
-        if (sh.clicked) @import("mesa_som.zig").open(ctx, r.x + 4, r.y - 320);
+        if (sh.clicked) popup.abrirEm(ctx, .{ .mesa_som = .{ .x = r.x + 4, .y = r.y - 320 } }, sr);
     }
     // Mixer: três faders.
     const mr: d.Rect = .{ .x = r.right() - 80, .y = r.y + 9, .w = 32, .h = 32 };
@@ -1128,7 +1128,7 @@ fn voicePanel(ctx: *d.Ctx, fam: *d.Family, r: d.Rect, vc: Id, tty: bool) void {
         c.ImDrawList_AddCircleEx(ctx.dl, d.v(kx, yy), 2.2, mink.u(), 0, 1.2, 0);
     }
     d.tip(ctx, mr, i18n.tr("Mixer da call", "Call mixer"), mh.hovered);
-    if (mh.clicked) ctx.popup(.{ .mixer = .{ .x = r.x + 4, .y = r.y - 300 } });
+    if (mh.clicked) popup.abrirEm(ctx, .{ .mixer = .{ .x = r.x + 4, .y = r.y - 300 } }, mr);
 
     const br: d.Rect = .{ .x = r.right() - 44, .y = r.y + 9, .w = 32, .h = 32 };
     const hb = d.hitRaw(ctx, br);

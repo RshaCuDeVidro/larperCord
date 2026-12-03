@@ -398,17 +398,11 @@ fn plainChip(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, x: f32, y: f32, lab
     return x + cw + 5;
 }
 
-/// Botão cheio com a cor de destaque. Apagado (`on` = false) não reage.
+/// Botão cheio com a cor de destaque (o principal da moldura, ui/moldura.zig). Apagado
+/// (`on` = false) não reage.
 pub fn primary(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, id: usize, r: d.Rect, label: []const u8, on: bool) bool {
-    const hb = d.hit(ctx, id, r);
-    const base = ctx.col(.accent);
-    const radius = @max(ctx.th.radius, 2);
-    if (on) {
-        d.rect(dl, r, if (hb.hovered) base.mix(d.Rgba.white, 0.12) else base, radius);
-    } else d.rect(dl, r, ctx.col(.hover), radius);
-    const font = fam.get(.semibold);
-    d.text(dl, font, 13.5, r.x + (r.w - d.width(font, 13.5, label)) / 2, d.centerY(r, 13.5), if (on) ctx.col(.accent_text) else ctx.col(.faint), label);
-    return on and hb.clicked;
+    _ = fam;
+    return @import("moldura.zig").botao(ctx, dl, id, r, label, .primario, on);
 }
 
 /// Onde ficaria a caixa de texto: "Novo post" num fórum, ou por que não dá

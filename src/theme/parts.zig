@@ -73,7 +73,7 @@ pub const props = [_]PropSpec{
     .{ .name = "weight", .kind = .weight, .desc = "font weight: regular, medium, semibold, bold or italic" },
 };
 
-pub const Part = enum(u5) {
+pub const Part = enum(u6) {
     message,
     message_author,
     message_time,
@@ -99,6 +99,12 @@ pub const Part = enum(u5) {
     member_nameplate,
     name_style,
     name_tag,
+    popup,
+    popup_header,
+    popup_icon,
+    popup_close,
+    popup_footer,
+    popup_button,
 };
 
 /// `states` e `props`: nomes separados por espaço (uma entrada por linha: o
@@ -131,6 +137,12 @@ pub const partes = [_]PartSpec{
     .{ .name = "member.nameplate", .states = "self offline hover", .props = "opacity radius", .desc = "the nameplate art behind a name in the member list and the DM list; opacity=0 hides it" },
     .{ .name = "name.style", .states = "hover", .props = "opacity", .desc = "a Nitro display name style (font, colors and effect); opacity is how strong the colors and the effect are, 0 draws names plain" },
     .{ .name = "name.tag", .states = "hover", .props = "bg color border border-width radius opacity", .desc = "the server tag next to a name in chat, the member list and profiles; opacity=0 hides it" },
+    .{ .name = "popup", .states = "", .props = "bg border border-width radius", .desc = "the box of every popup, dialog and menu (the mixer, the soundboard, the inbox, a right-click menu); radius 0 gives square corners" },
+    .{ .name = "popup.header", .states = "", .props = "bg color border border-width weight", .desc = "the top of a popup: color and weight are the title's, border the line under it, bg a band behind it" },
+    .{ .name = "popup.icon", .states = "", .props = "bg color radius opacity", .desc = "the small icon by a popup's title: bg is the square behind it, color the drawing; opacity=0 hides it" },
+    .{ .name = "popup.close", .states = "hover", .props = "bg color radius", .desc = "the close button in the corner of a popup; bg shows with the mouse over it" },
+    .{ .name = "popup.footer", .states = "", .props = "bg border border-width", .desc = "the bottom band of a dialog with its buttons; border is the line above it" },
+    .{ .name = "popup.button", .states = "hover", .props = "bg color border border-width radius weight", .desc = "the main button of a dialog (Save, Create, Send); the others stay plain" },
 };
 
 pub const n_parts = partes.len;
@@ -601,4 +613,38 @@ test "partes de pessoas e servidores: plataformas, contadores e digitando" {
     var diag: theme.Diagnostic = .{};
     try testing.expectError(error.InvalidTheme, loadSrc("parts {\n  part \"channel.typing\" bg=\"#fff\"\n}\nlayout { messages }", &diag));
     try testing.expectEqual(@as(u32, 2), diag.line);
+}
+
+test "partes dos popups: caixa, cabeçalho, ícone, X, rodapé e botão principal" {
+    var t = try loadSrc(
+        \\colors { accent "#00ff00" }
+        \\parts {
+        \\    part "popup" bg="#101010" radius=0 border="@accent" border-width=2
+        \\    part "popup.header" color="@accent" weight=bold border="#303030"
+        \\    part "popup.icon" opacity=0
+        \\    part "popup.close:hover" bg="#ff0000"
+        \\    part "popup.footer" bg="#202020"
+        \\    part "popup.button:hover" bg="#0000ff" color="#ffffff"
+        \\}
+        \\layout { messages }
+    , null);
+    defer t.deinit();
+    const tb = t.parts.?;
+    const box = tb.get(.popup, .{});
+    try testing.expectEqual(@as(?f32, 0), box.radius);
+    try testing.expectEqual(@as(f32, 2), box.border_width);
+    try testing.expectEqual(@as(u32, 0x00ff00), rgb(&t, box.border));
+    try testing.expectEqual(Weight.bold, tb.get(.popup_header, .{}).weight.?);
+    try testing.expectEqual(@as(f32, 0), tb.get(.popup_icon, .{}).opacity);
+    // O X e o botão principal só mudam com o mouse em cima.
+    try testing.expect(!tb.get(.popup_close, .{}).any);
+    try testing.expectEqual(@as(u32, 0xff0000), rgb(&t, tb.get(.popup_close, .{ .hover = true }).bg));
+    try testing.expectEqual(@as(u32, 0x0000ff), rgb(&t, tb.get(.popup_button, .{ .hover = true }).bg));
+    try testing.expectEqual(@as(u32, 0x202020), rgb(&t, tb.get(.popup_footer, .{}).bg));
+    // A caixa não tem hover, e o ícone não tem borda: erro com a linha.
+    var diag: theme.Diagnostic = .{};
+    try testing.expectError(error.InvalidTheme, loadSrc("parts {\n  part \"popup:hover\" bg=\"#fff\"\n}\nlayout { messages }", &diag));
+    try testing.expectEqual(@as(u32, 2), diag.line);
+    try testing.expectError(error.InvalidTheme, loadSrc("parts {\n\n  part \"popup.icon\" border=\"#fff\"\n}\nlayout { messages }", &diag));
+    try testing.expectEqual(@as(u32, 3), diag.line);
 }
