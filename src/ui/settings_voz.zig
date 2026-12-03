@@ -78,6 +78,7 @@ pub fn draw(p: anytype) void {
     p.toggle(i18n.tr("Sons da call", "Call sounds"), i18n.tr("Avisos curtos ao entrar, sair, mutar, ensurdecer e quando alguém entra ou sai. O toque de chamada segue a escolha dele, abaixo.", "Short cues when you join, leave, mute, deafen and when someone joins or leaves. The ringtone follows its own choice below."), &s.voice_sounds);
     soundList(p, s);
     @import("mesa_som.zig").section(p);
+    @import("sons_discord.zig").section(p);
 }
 
 // --- Sons de cada evento --------------------------------------------------------

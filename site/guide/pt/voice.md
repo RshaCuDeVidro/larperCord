@@ -78,6 +78,15 @@ Um canal de palco tem um ícone próprio na lista de canais e, enquanto está ao
 - No menu de uma pessoa, quem tem Silenciar membros vê **Convidar para falar** (para quem está na plateia) ou **Mandar para a plateia** (para quem fala).
 - Nada muda na conexão de voz em si: na plateia, o app não transmite, como quando o servidor te muta.
 
+## A mesa de sons do Discord
+
+À parte da sua mesa de som, o botão da forma de onda na barra da call (`[sons]` no tema de terminal) abre a **mesa de sons do Discord**: os sons padrão do Discord, os do servidor e, com Nitro, os dos seus outros servidores. Sem Nitro esses aparecem com um cadeado e, se você tentar, a resposta do próprio Discord diz por quê. Tem uma busca no topo.
+
+- Um clique pede ao Discord para tocar o som. O Discord avisa todo mundo na call, você também, e o app de cada um toca.
+- Aqui, o som é baixado uma vez do CDN do Discord e fica no cache (`~/.cache/larpercord/soundboard/` no Linux), e toca na saída da call, somado com a call. Nunca vai para o seu microfone.
+- Ensurdecido, nada toca, e o que estava tocando para. **Configurações → Voz → Sons do Discord** desliga os sons ou acerta o volume (0 a 100%), por cima do volume de cada som.
+- O Discord não deixa tocar com você mutado ou ensurdecido pelo servidor, ensurdecido ou na plateia de um palco; o seletor avisa antes do clique.
+
 ## Como funciona
 
 | Camada | O que usa |

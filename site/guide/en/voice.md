@@ -78,6 +78,15 @@ A stage channel has its own icon in the channel list and, while it's live, a red
 - In a member's menu, someone with Mute Members gets **Invite to Speak** (for someone in the audience) or **Move to Audience** (for a speaker).
 - Nothing changes in the voice connection itself: while you're in the audience, the app doesn't transmit, like when the server mutes you.
 
+## Discord's soundboard
+
+Apart from your own soundboard, the waveform button on the call bar (`[sounds]` in the terminal theme) opens **Discord's soundboard**: Discord's default sounds, the server's sounds and, with Nitro, the sounds of your other servers. Without Nitro those show a lock, and if you try, Discord's own answer says why. There's a search box at the top.
+
+- A click asks Discord to play the sound. Discord then tells everyone in the call, you included, and each person's app plays it.
+- Here, the sound is downloaded once from Discord's CDN and kept in the cache (`~/.cache/larpercord/soundboard/` on Linux), then played through the call output, mixed with the call. It never goes into your microphone.
+- Deafened, nothing plays, and what was playing stops. **Settings → Voice → Discord soundboard** turns the sounds off or sets their volume (0–100%), on top of each sound's own volume.
+- Discord refuses to play sounds while you're muted or deafened by the server, deafened, or in a stage's audience; the picker says so before you click.
+
 ## How it works
 
 | Layer | What it uses |

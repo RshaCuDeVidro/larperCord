@@ -422,6 +422,8 @@ pub const App = struct {
         voz_audio.force_dummy = opts.qa or opts.shot != null;
         voz_audio.qa_sounds_dir = opts.qa or opts.shot != null;
         @import("net/mesa_audio.zig").qa_dir = opts.qa or opts.shot != null;
+        // Os sons da mesa do Discord: o cache (no QA, em qa-out) e nada baixado no QA.
+        @import("net/sons_audio.zig").init(opts.qa or opts.shot != null);
         app.themes.mode = app.wantedMode();
         // As traduções da pasta de configurações (um idioma novo, ou por cima de um
         // embutido), fora dos prints da documentação e do QA, que saem sempre iguais.
@@ -857,6 +859,7 @@ pub const App = struct {
     /// Conecta na conta de verdade. O gateway passa a ser dono do token.
     pub fn startReal(app: *App, token: [:0]u8) !void {
         app.store.demo = false;
+        @import("net/sons_audio.zig").sem_rede = app.opts.qa or app.opts.shot != null;
         app.net = .{ .real = .{
             .commands = try Queue(ev.Command).init(app.gpa),
             .sink = .{ .ctx = app, .push = pushEvent },
@@ -874,6 +877,8 @@ pub const App = struct {
 
     pub fn startDemo(app: *App) !void {
         app.store.demo = true;
+        // A demonstração não baixa nada do CDN do Discord.
+        @import("net/sons_audio.zig").sem_rede = true;
         app.net = .{ .fake = .{
             .commands = try Queue(ev.Command).init(app.gpa),
             .sink = .{ .ctx = app, .push = pushEvent },

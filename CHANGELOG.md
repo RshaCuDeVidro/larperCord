@@ -82,6 +82,7 @@
 
 **Voice and events**
 - Stage channels: they get their own icon in the channel list and, while live, a red LIVE tag with the stage topic under the name. Joining puts you in the audience; the call screen splits into **Speakers** (the usual tiles) and **Audience** (smaller pictures with the raised hands). The call bar has **Request to Speak**, **Lower Hand**, **Accept invite to speak** / **Decline** and **Move to Audience**; with Mute Members you can also **Speak** right away. Moderators (Manage Channels, Mute Members and Move Members on the stage) get **Start Stage…** with a topic and an optional @everyone notification, change the topic or **End Stage** (also in the channel menu), and **Invite to Speak** / **Move to Audience** in a member's menu. It all uses the same voice connection as any call.
+- Discord's soundboard, apart from your own: the waveform button on the call bar (`[sounds]` in the terminal theme) opens Discord's default sounds, the server's and, with Nitro, the other servers' sounds (without Nitro they show a lock and Discord's own refusal says why), with a search. A click asks Discord to play it for everyone in the call; when the sound comes back, each person's app downloads it once (kept in the cache) and plays it through the call output, mixed with the call and never into the microphone. Deafened, nothing plays; Settings → Voice → Discord soundboard turns it off or sets its volume (0–100%).
 
 ## 0.7.0
 

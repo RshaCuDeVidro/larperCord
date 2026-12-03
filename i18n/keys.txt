@@ -240,6 +240,7 @@ Angry
 Animate Tenor and Giphy GIFs
 animation (not shown)
 Announcement
+Another server
 Answer the items marked *.
 Answer the questions marked *.
 Answer {d}
@@ -652,6 +653,7 @@ couldn't load the private threads
 Couldn't load the questions.
 Couldn't load the rest of this channel's settings.
 Couldn't load the rules.
+Couldn't load the sounds
 Couldn't load the sticker packs.
 couldn't load the stickers
 couldn't load the threads
@@ -803,6 +805,7 @@ Deafen Members
 Deafen or undeafen
 Deafened
 deafened
+deafened: Discord won't let you play
 deafens (no sound in or out)
 deafens or undeafens (like Ctrl+Shift+D)
 Debugging
@@ -883,9 +886,11 @@ Discord blocked requests for {d} min; will try again after that
 Discord blocked this friend request.
 Discord challenges
 Discord decides what is spam: there's nothing to set here.
+Discord defaults
 Discord didn't give the audio a place to upload
 Discord didn't let this account join. It may be banned from the server or need verification.
 Discord didn't let this account search this server or conversation.
+Discord didn't play the sound: {s}
 Discord didn't show this server's rules to this account.
 Discord filtered these conversations as spam.
 Discord is preparing search here
@@ -908,6 +913,9 @@ Discord rejected the session.
 Discord requires E2EE (DAVE) and negotiation failed ({d}).
 Discord search
 Discord sent something this app doesn't understand. Try again or sign in with the token.
+Discord Soundboard
+Discord soundboard
+Discord soundboard volume
 Discord too: API, images, videos and the gateway (from the next connection). Voice calls always connect directly.
 Discord wants a security check before finishing what you asked for.
 Discord wants a security check before opening this conversation.
@@ -1044,6 +1052,8 @@ every connection
 Every role is already listed.
 Every update is signed; a version without the right signature isn't installed.
 Everyone can send one message every {s} in this channel.
+everyone hears it; you turned sounds off in Settings → Voice
+everyone in the call hears it
 Everything else (images, avatars) only comes from Discord's servers.
 everything marked as read
 Exempt Channel…
@@ -1323,6 +1333,7 @@ IN THE GROUP — {d}
 In the image viewer, a button opens a reverse image search in your browser. Only the image's address goes to the site you pick, and only when you click.
 In the image viewer: opens a reverse image search in your browser. Only the address goes, and only when you click.
 In the preview
+in the stage audience: only speakers play sounds
 in the system keyring
 IN THREAD — {d}
 In use
@@ -1417,6 +1428,7 @@ Its options show up on this card
 Its own side panel
 Javanese
 Join
+join a call to play sounds
 Join a Server
 Join a server
 Join a server with an invite
@@ -1554,6 +1566,7 @@ loading
 LOADING MEMBERS…
 Loading mentions…
 Loading servers and direct messages
+Loading sounds…
 Loading sticker packs…
 Loading the check…
 Loading the image…
@@ -1763,6 +1776,7 @@ Next tab set
 Next theme
 Next week
 Nickname
+Nitro
 no
 No active invites.
 No active threads.
@@ -1843,6 +1857,8 @@ No Send Messages: no attachments, links, @everyone or text-to-speech either
 No server where you can manage webhooks.
 no shortcut
 No sound from the microphone.
+No sounds
+No sounds with that name
 No sounds yet: add one with Add sound…
 No stickers here.
 No stickers yet.
@@ -2102,6 +2118,7 @@ Pixels
 Platform icons
 Play
 Play audio
+Play Discord soundboard sounds
 Play or pause the audio under the mouse
 Play or pause the fullscreen video
 Play video
@@ -2411,6 +2428,7 @@ Search messages…
 Search more posts
 Search on this computer: {d} messages, {s} on disk, {s} in memory.
 Search PATH again
+Search sounds
 Search stickers
 Search the web
 Search this list…
@@ -2844,6 +2862,7 @@ The server has reached the maximum number of emoji.
 The server has reached the maximum number of roles.
 The server has reached the maximum number of stickers.
 the server muted you in this call
+the server muted you: Discord won't let you play
 The server rejected the join request.
 The server shows up here before you join.
 the server unmuted you
@@ -2916,6 +2935,7 @@ This server has no onboarding questions right now.
 This server has no rules to answer right now.
 This server requires two-factor authentication for this.
 This server's active invite links. Revoking one turns it off right away.
+this sound isn't available (the server lost its boost level)
 this sound's file isn't in the soundboard folder
 This system's notification server doesn't show buttons.
 This theme has a place for the image and picks its fit under "Theme"; "Dim" only darkens it further than the theme does.
@@ -3244,6 +3264,7 @@ When a game from the list is running, your status shows "Playing …" with the t
 When a new version is found, it downloads and installs in the background; it opens the next time the app starts. Only versions with the right signature go in.
 when inside when
 When off, links are only underlined on hover.
+When someone in the call plays a sound from Discord's soundboard (you too), it plays here, through the call output. Deafened, nothing plays.
 When someone mentions you, it shows up here.
 When they last wrote in the server, with a click that jumps to it; asks Discord's search when the profile opens.
 When you leave it alone, it does things on its own now and then: drinks coffee, reads, fishes an emoji out of the chat, chases a fly, stacks blocks. Only while the window is focused and only for a few seconds; after a few idle minutes it falls asleep and stops using anything.
@@ -3319,6 +3340,7 @@ you don't have permission to read this channel
 You don't have permission to reply in this thread.
 You don't have permission to send messages in this channel.
 You don't have permission to send voice messages or files in this channel.
+you don't have permission to use the soundboard here
 You found me!
 You have no favorite GIFs yet.
 You haven't blocked anyone.
