@@ -185,6 +185,9 @@ pub const Engine = struct {
     approvals: std.StringHashMapUnmanaged(void) = .empty,
     /// "Apagar sem perguntar" ligado no cartão: os nomes dos arquivos (persistidos pelo app).
     no_ask: std.StringHashMapUnmanaged(void) = .empty,
+    /// Os que o "Desligar todos" desligou, para o "Religar" devolver o mesmo conjunto
+    /// (persistidos pelo app). Ligar um à mão tira ele daqui.
+    paused: std.StringHashMapUnmanaged(void) = .empty,
     /// Muda a cada carga, troca ou erro (a página e o QA observam).
     generation: u32 = 0,
     /// Muda quando as entradas de menu mudam: a segunda lista aberta deixa de valer.
@@ -267,6 +270,8 @@ pub const Engine = struct {
         var na = e.no_ask.keyIterator();
         while (na.next()) |k| e.gpa.free(k.*);
         e.no_ask.deinit(e.gpa);
+        e.clearPaused();
+        e.paused.deinit(e.gpa);
         e.deco.deinit();
         if (current == e) current = null;
     }
@@ -356,6 +361,7 @@ pub const Engine = struct {
         p.err_len = 0;
         if (on) {
             if (e.disabled.fetchRemove(p.name)) |kv| e.gpa.free(kv.key);
+            if (e.paused.fetchRemove(p.name)) |kv| e.gpa.free(kv.key);
             e.startRun(p);
         } else {
             e.setDisabledName(p.name);
@@ -363,6 +369,70 @@ pub const Engine = struct {
         }
         e.settle();
         e.host.save(e.host.ctx);
+    }
+
+    /// Ao ler as configurações salvas: um dos que o "Desligar todos" desligou.
+    pub fn setPausedName(e: *Engine, name: []const u8) void {
+        if (e.paused.contains(name)) return;
+        const k = e.gpa.dupe(u8, name) catch return;
+        e.paused.put(e.gpa, k, {}) catch e.gpa.free(k);
+    }
+
+    fn clearPaused(e: *Engine) void {
+        var it = e.paused.keyIterator();
+        while (it.next()) |k| e.gpa.free(k.*);
+        e.paused.clearRetainingCapacity();
+    }
+
+    /// Quantos ligados agora.
+    pub fn enabledCount(e: *const Engine) usize {
+        var n: usize = 0;
+        for (e.list.items) |p| n += @intFromBool(p.enabled);
+        return n;
+    }
+
+    /// Quantos o "Religar" devolveria: os pausados que ainda estão na pasta e desligados.
+    pub fn pausedCount(e: *const Engine) usize {
+        var n: usize = 0;
+        for (e.list.items) |p| n += @intFromBool(!p.enabled and e.paused.contains(p.name));
+        return n;
+    }
+
+    /// "Desligar todos": desliga quem está ligado e guarda quem era, para o "Religar".
+    /// Os que já estavam desligados ficam fora do conjunto. Salva uma vez só.
+    pub fn pauseAll(e: *Engine) usize {
+        var n: usize = 0;
+        for (e.list.items) |p| {
+            if (!p.enabled) continue;
+            p.enabled = false;
+            p.err_len = 0;
+            e.setDisabledName(p.name);
+            e.setPausedName(p.name);
+            e.stopRun(p);
+            n += 1;
+        }
+        if (n == 0) return 0;
+        e.settle();
+        e.host.save(e.host.ctx);
+        return n;
+    }
+
+    /// "Religar": liga de novo exatamente os que o "Desligar todos" desligou e que
+    /// ainda estão na pasta, e esquece o conjunto. Salva uma vez só.
+    pub fn resumePaused(e: *Engine) usize {
+        var n: usize = 0;
+        for (e.list.items) |p| {
+            if (p.enabled or !e.paused.contains(p.name)) continue;
+            p.enabled = true;
+            p.err_len = 0;
+            if (e.disabled.fetchRemove(p.name)) |kv| e.gpa.free(kv.key);
+            e.startRun(p);
+            n += 1;
+        }
+        e.clearPaused();
+        e.settle();
+        e.host.save(e.host.ctx);
+        return n;
     }
 
     /// A conta aberta mudou (0 = nenhuma): os plugins rodam de novo, com os dados dela.
@@ -990,7 +1060,8 @@ pub const Engine = struct {
     // --- plugins.kdl -----------------------------------------------------------------
 
     /// `plugin "nome.lua" enabled=#false`, `host-ok "nome.lua" "api.exemplo.com"`,
-    /// `delete-no-ask "nome.lua"`, `panel side="left" width=340 open="nome.lua"`.
+    /// `delete-no-ask "nome.lua"`, `paused "nome.lua"` (desligado pelo "Desligar todos"),
+    /// `panel side="left" width=340 open="nome.lua"`.
     pub fn applyPrefNode(e: *Engine, n: *const kdl.Node) void {
         if (std.mem.eql(u8, n.name, "plugin")) {
             const name = (n.arg(0) orelse return).asString() orelse return;
@@ -1002,6 +1073,9 @@ pub const Engine = struct {
         } else if (std.mem.eql(u8, n.name, "delete-no-ask")) {
             const name = (n.arg(0) orelse return).asString() orelse return;
             e.setNoAskName(name);
+        } else if (std.mem.eql(u8, n.name, "paused")) {
+            const name = (n.arg(0) orelse return).asString() orelse return;
+            e.setPausedName(name);
         } else if (std.mem.eql(u8, n.name, "panel")) {
             if (n.str("side")) |s| e.panel_left = std.mem.eql(u8, s, "left");
             if (n.num("width")) |w| e.panel_w = @floatCast(std.math.clamp(w, 240, 900));
@@ -1031,6 +1105,11 @@ pub const Engine = struct {
         while (na.next()) |k| {
             if (!kdlSafe(k.*)) continue;
             try out.print(gpa, "delete-no-ask \"{s}\"\n", .{k.*});
+        }
+        var pa = e.paused.keyIterator();
+        while (pa.next()) |k| {
+            if (!kdlSafe(k.*)) continue;
+            try out.print(gpa, "paused \"{s}\"\n", .{k.*});
         }
         try out.print(gpa, "panel side=\"{s}\" width={d}", .{ if (e.panel_left) "left" else "right", @round(e.panel_w) });
         if (e.panel_open) |p| if (kdlSafe(p.name)) try out.print(gpa, " open=\"{s}\"", .{p.name});
@@ -1658,6 +1737,50 @@ test "plugins: desligar, religar e ready" {
     e.waitIdle();
     try cmdOk(&e, "/b");
     try std.testing.expectEqualStrings("b", T.note(T.n_notes - 1));
+}
+
+test "plugins: desligar todos e religar os mesmos, também depois de reabrir" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var out: std.ArrayList(u8) = .empty;
+    defer out.deinit(std.testing.allocator);
+    const fontes = [_]Source{
+        .{ .name = "a.lua", .src = "larper.command('/a', function() larper.notify('a') end)" },
+        .{ .name = "b.lua", .src = "larper.command('/b', function() larper.notify('b') end)" },
+        .{ .name = "c.lua", .src = "larper.command('/c', function() larper.notify('c') end)" },
+    };
+    {
+        var e = T.engine();
+        defer e.deinit();
+        e.load(&fontes, true);
+        e.waitIdle();
+        // c já estava desligado à mão: não entra no conjunto.
+        e.setEnabled(e.list.items[2], false);
+        try std.testing.expectEqual(@as(usize, 2), e.pauseAll());
+        try std.testing.expectEqual(@as(usize, 0), e.enabledCount());
+        try std.testing.expectEqual(@as(usize, 2), e.pausedCount());
+        try std.testing.expect(!e.command("/a"));
+        try std.testing.expectEqual(@as(usize, 0), e.pauseAll());
+        try e.writePrefs(std.testing.allocator, &out);
+    }
+    // Reabrir o app: o conjunto volta pelo plugins.kdl.
+    const nodes = try kdl.parse(arena.allocator(), out.items, null);
+    var e = T.engine();
+    defer e.deinit();
+    for (nodes) |*n| e.applyPrefNode(n);
+    e.load(&fontes, true);
+    e.waitIdle();
+    try std.testing.expectEqual(@as(usize, 0), e.enabledCount());
+    try std.testing.expectEqual(@as(usize, 2), e.pausedCount());
+    // Ligar um à mão tira ele do conjunto: o "Religar" fica com o outro.
+    e.setEnabled(e.list.items[1], true);
+    try std.testing.expectEqual(@as(usize, 1), e.pausedCount());
+    try std.testing.expectEqual(@as(usize, 1), e.resumePaused());
+    e.waitIdle();
+    try std.testing.expect(e.list.items[0].enabled and e.list.items[1].enabled);
+    try std.testing.expect(!e.list.items[2].enabled);
+    try std.testing.expectEqual(@as(usize, 0), e.pausedCount());
+    try cmdOk(&e, "/a");
 }
 
 test "plugins: nada trava dentro de C (__gc, string.rep, padrões, table)" {

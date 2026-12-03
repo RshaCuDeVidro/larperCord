@@ -17,6 +17,10 @@ deu, liga ou desliga (a escolha fica em `plugins.kdl`, ao lado da pasta `plugins
 com que ele quer falar, deixa ele [apagar sem perguntar](#ações), vê os últimos pedidos de rede dele,
 abre o painel dele e clica em **Recarregar** depois de editar um arquivo.
 
+**Desligar todos** desliga de uma vez todos os plugins ligados, o que ajuda a descobrir se um deles
+causa um problema, e **Religar os N plugins** liga de novo exatamente esses, mesmo depois de fechar o
+app. Um plugin que você ligar à mão no meio-tempo sai desse conjunto.
+
 ## Os plugins que vêm com o app
 
 **Configurações → Plugins → Instalar os incluídos** copia os que faltam para a sua pasta. Nunca

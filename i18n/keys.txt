@@ -3714,6 +3714,7 @@ Tue
 Tuesday
 Tufts
 Tunnel map
+Turn all off
 Turn off
 Turn Off Camera
 Turn Off Data Saver
@@ -3724,6 +3725,7 @@ Turn On Camera
 Turn On Data Saver
 Turn on previews
 Turn on: {s}
+Turn {d} plugins back on
 turned off in Settings → Features
 Turns off hover, scrolling and transition animations.
 TV

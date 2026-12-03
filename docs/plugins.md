@@ -17,6 +17,10 @@ any error it hit, turn it on or off (the choice is kept in `plugins.kdl`, next t
 folder), approve the hosts it wants to talk to, let it [delete without asking](#actions), see its last
 network requests, open its panel and **Reload** after editing a file.
 
+**Turn all off** turns off every plugin that is on at once, which helps to find out whether one of
+them causes a problem, and **Turn N plugins back on** brings back exactly those, even after the app
+was closed. A plugin you turn on by hand in between leaves that set.
+
 ## The plugins that come with the app
 
 **Settings → Plugins → Install bundled plugins** copies the missing ones to your folder. It never
