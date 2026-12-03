@@ -3725,6 +3725,11 @@ pub const App = struct {
     /// popups e posiciona o mouse, já que o print não tem ninguém clicando.
     fn scene(app: *App, settled: bool) void {
         const which = std.mem.span(c.SDL_getenv("LARPER_SCENE") orelse return);
+        // "membros_meio": a lista de membros parada no meio da entrada (ui/root.zig).
+        if (std.mem.eql(u8, which, "membros_meio")) {
+            @import("ui/root.zig").pin_members_k = 0.45;
+            return;
+        }
         // "firstdm": abre a primeira DM (mede a área de mensagens diretas).
         if (std.mem.eql(u8, which, "firstdm")) {
             const F = struct {

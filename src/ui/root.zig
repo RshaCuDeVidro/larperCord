@@ -112,6 +112,9 @@ fn hidden(ctx: *d.Ctx, name: []const u8) bool {
 /// fechando junto (Configurações → Animações → Navegação e painéis).
 var members_k: f32 = 1;
 var status_k: f32 = 1;
+/// Os prints da documentação (LARPER_SCENE=membros_meio): a lista de membros parada no
+/// meio do caminho, para mostrar o movimento num print.
+pub var pin_members_k: ?f32 = null;
 
 fn panelK(key: u64, on: bool) f32 {
     return std.math.clamp(anim.g(.navegacao).glide(anim.id("painel", key), if (on) 1 else 0, 16), 0, 1);
@@ -150,7 +153,7 @@ pub fn frame(ctx: *d.Ctx, placed: *std.ArrayList(layout.Placed), previews: []con
         };
         // O que o usuário desligou sai do layout (a conversa ocupa o espaço); no caminho,
         // entra ou sai deslizando.
-        members_k = panelK(1, ctx.st.settings.show_member_list);
+        members_k = pin_members_k orelse panelK(1, ctx.st.settings.show_member_list);
         status_k = panelK(2, ctx.st.settings.show_status_bar);
         var hides: [2][]const u8 = undefined;
         var n_hides: usize = 0;
