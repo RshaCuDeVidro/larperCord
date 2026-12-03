@@ -3,8 +3,14 @@
 //! lá). Cada pedido é um clique: sai uma vez e a resposta volta para a tela com o
 //! mesmo `req`. O que muda no servidor (canal, cargo, emoji) chega depois pelo
 //! gateway, como em qualquer cliente (CHANNEL_UPDATE, GUILD_ROLE_UPDATE…).
+//!
+//! Um pedido que o Discord responde pedindo autenticação (o 60003 com o `ticket`: mudar
+//! o 2FA da moderação, o link personalizado…) espera a janela "Confirme que é você"
+//! (net/seguranca_net.zig) e sai de novo, uma vez, com o X-Discord-MFA-Authorization
+//! (`mudar`). Sem o ticket (a conta não tem 2FA), fica o erro de sempre.
 const std = @import("std");
-const c = @import("c");
+// Os testes (sem SDL nem curl) só chegam em `mudar`, que não lê arquivo.
+const c = if (@import("builtin").is_test) struct {} else @import("c");
 const types = @import("../core/types.zig");
 const servidor = @import("../core/servidor.zig");
 const image_uri = @import("../core/image_uri.zig");
@@ -13,6 +19,8 @@ const aj = @import("servidor_admin_json.zig");
 const geral = servidor.geral;
 const sons = servidor.sons;
 const conta_json = @import("conta_json.zig");
+const seguranca = @import("../core/seguranca.zig");
+const seguranca_net = @import("seguranca_net.zig");
 const j = @import("jsonx.zig");
 const Value = std.json.Value;
 const Id = types.Id;
@@ -99,27 +107,7 @@ pub fn execute(g: anytype, cmd: servidor.Cmd) void {
     var pb: [256]u8 = undefined;
     switch (cmd) {
         .config, .widget, .vanity, .modelos, .tela, .triagem, .onboarding, .sons => return ler(g, cmd),
-        .recurso, .comunidade => {
-            // A lista de recursos de agora (o PATCH manda a lista inteira).
-            var arena = std.heap.ArenaAllocator.init(alloc);
-            defer arena.deinit();
-            const gid = switch (cmd) {
-                inline .recurso, .comunidade => |y| y.guild,
-                else => unreachable,
-            };
-            const path = std.fmt.bufPrint(&pb, "/guilds/{d}", .{gid}) catch return falhou(g, cmd.reqDe());
-            const v = getJson(g, arena.allocator(), path) orelse return falhou(g, cmd.reqDe());
-            const atuais = aj.recursos(arena.allocator(), v) catch return falhou(g, cmd.reqDe());
-            const body = switch (cmd) {
-                .recurso => |y| geral.corpoRecurso(alloc, atuais, y.r, y.on),
-                .comunidade => |y| geral.corpoComunidade(alloc, atuais, y.c),
-                else => unreachable,
-            } catch return falhou(g, cmd.reqDe());
-            defer alloc.free(body);
-            var resp = g.request("PATCH", path, body) orelse return falhou(g, cmd.reqDe());
-            defer resp.body.deinit(alloc);
-            feito(g, cmd.reqDe(), &resp);
-        },
+        .recurso, .comunidade => recurso(g, cmd, null),
         .membros => |x| {
             const body = servidor.membros.corpoBusca(alloc, &x.busca) catch return emit(g, dropped(cmd));
             defer alloc.free(body);
@@ -262,7 +250,7 @@ pub fn execute(g: anytype, cmd: servidor.Cmd) void {
             emit(g, .{ .integracoes = .{ .req = x.req, .guild = x.guild, .ok = true, .list = list } });
         },
         .criar_webhook => |x| {
-            const av = x.avatar orelse return comum(g, cmd);
+            const av = x.avatar orelse return comum(g, cmd, null);
             const uri = dataUri(av, image_uri.max_bytes) catch |err| return emit(g, .{ .feito = .{ .req = x.req, .ok = false, .code = if (err == error.TooBig) 50045 else 50035 } });
             defer alloc.free(uri);
             const body = servidor.corpoWebhook(alloc, x.nome, 0, uri) catch return falhou(g, x.req);
@@ -276,8 +264,8 @@ pub fn execute(g: anytype, cmd: servidor.Cmd) void {
             feito(g, x.req, &resp);
         },
         .editar_webhook => |x| {
-            const av = x.avatar orelse return comum(g, cmd);
-            if (av.len == 0) return comum(g, cmd);
+            const av = x.avatar orelse return comum(g, cmd, null);
+            if (av.len == 0) return comum(g, cmd, null);
             const uri = dataUri(av, image_uri.max_bytes) catch |err| return emit(g, .{ .feito = .{ .req = x.req, .ok = false, .code = if (err == error.TooBig) 50045 else 50035 } });
             defer alloc.free(uri);
             const body = servidor.corpoWebhook(alloc, x.nome, x.canal, uri) catch return falhou(g, x.req);
@@ -332,8 +320,8 @@ pub fn execute(g: anytype, cmd: servidor.Cmd) void {
             feito(g, x.req, &resp);
         },
         .editar_cargo => |x| {
-            const ic = x.e.icone orelse return comum(g, cmd);
-            if (ic != .imagem) return comum(g, cmd);
+            const ic = x.e.icone orelse return comum(g, cmd, null);
+            if (ic != .imagem) return comum(g, cmd, null);
             // O ícone em imagem: lido aqui, como o de um emoji.
             const uri = dataUri(ic.imagem, servidor.max_icone_bytes) catch |err| return emit(g, .{ .feito = .{ .req = x.req, .ok = false, .code = if (err == error.TooBig) 50045 else 50035 } });
             defer alloc.free(uri);
@@ -344,7 +332,53 @@ pub fn execute(g: anytype, cmd: servidor.Cmd) void {
             defer resp.body.deinit(alloc);
             feito(g, x.req, &resp);
         },
-        else => comum(g, cmd),
+        else => comum(g, cmd, null),
+    }
+}
+
+/// Ligar ou desligar um recurso, ou a Comunidade: a lista de recursos de agora (o PATCH
+/// manda a lista inteira) e o PATCH. `mfa`: a repetição depois da autenticação.
+fn recurso(g: anytype, cmd: servidor.Cmd, mfa: ?[:0]const u8) void {
+    var pb: [256]u8 = undefined;
+    var arena = std.heap.ArenaAllocator.init(alloc);
+    defer arena.deinit();
+    const gid = switch (cmd) {
+        inline .recurso, .comunidade => |y| y.guild,
+        else => unreachable,
+    };
+    const path = std.fmt.bufPrint(&pb, "/guilds/{d}", .{gid}) catch return falhou(g, cmd.reqDe());
+    const v = getJson(g, arena.allocator(), path) orelse return falhou(g, cmd.reqDe());
+    const atuais = aj.recursos(arena.allocator(), v) catch return falhou(g, cmd.reqDe());
+    const body = switch (cmd) {
+        .recurso => |y| geral.corpoRecurso(alloc, atuais, y.r, y.on),
+        .comunidade => |y| geral.corpoComunidade(alloc, atuais, y.c),
+        else => unreachable,
+    } catch return falhou(g, cmd.reqDe());
+    defer alloc.free(body);
+    g.mfa_linha = mfa;
+    var resp = g.request("PATCH", path, body) orelse return falhou(g, cmd.reqDe());
+    defer resp.body.deinit(alloc);
+    if (esperaMfa(g, cmd, mfa, &resp)) return;
+    feito(g, cmd.reqDe(), &resp);
+}
+
+/// O Discord pediu autenticação (o 60003 com o `ticket`): o comando espera a janela
+/// "Confirme que é você" e sai de novo com a autorização (`mudar`). true = ficou
+/// esperando (a tela continua com o pedido em andamento até a resposta). Sem o ticket (a
+/// conta não tem 2FA), na própria repetição ou num comando com textos alocados, fica o
+/// erro de sempre.
+fn esperaMfa(g: anytype, cmd: servidor.Cmd, mfa: ?[:0]const u8, resp: anytype) bool {
+    if (mfa != null or !servidor.copiavel(cmd)) return false;
+    const dm = seguranca.lerMfa(alloc, resp.status, resp.body.items) orelse return false;
+    return seguranca_net.guardarServidor(g, cmd, dm);
+}
+
+/// Um pedido de mudança que pode pedir autenticação, de novo com o cabeçalho dela (o
+/// comando que esperava: só os que `servidor.copiavel` aceita, que vão por aqui).
+pub fn mudar(g: anytype, cmd: servidor.Cmd, mfa: ?[:0]const u8) void {
+    switch (cmd) {
+        .recurso, .comunidade => recurso(g, cmd, mfa),
+        else => comum(g, cmd, mfa),
     }
 }
 
@@ -406,11 +440,14 @@ fn ler(g: anytype, cmd: servidor.Cmd) void {
     }
 }
 
-/// Os pedidos que saem prontos de core/servidor.zig (`pedido`).
-fn comum(g: anytype, cmd: servidor.Cmd) void {
+/// Os pedidos que saem prontos de core/servidor.zig (`pedido`). `mfa`: a repetição
+/// depois da autenticação.
+fn comum(g: anytype, cmd: servidor.Cmd, mfa: ?[:0]const u8) void {
     const p = (servidor.pedido(alloc, cmd) catch return falhou(g, cmd.reqDe())) orelse return falhou(g, cmd.reqDe());
     defer p.deinit(alloc);
+    g.mfa_linha = mfa;
     var resp = g.request(p.metodo, p.caminho, p.corpo) orelse return falhou(g, cmd.reqDe());
     defer resp.body.deinit(alloc);
+    if (esperaMfa(g, cmd, mfa, &resp)) return;
     feito(g, cmd.reqDe(), &resp);
 }

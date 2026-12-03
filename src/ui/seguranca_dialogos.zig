@@ -301,6 +301,7 @@ fn oQue(op: seg.Op) []const u8 {
         .desautorizar => i18n.tr("O Discord pede a autenticação para desautorizar o app.", "Discord asks for authentication to deauthorize the app."),
         .desativar, .excluir => i18n.tr("O Discord pede a autenticação para remover a conta.", "Discord asks for authentication to remove the account."),
         .moderacao => i18n.tr("Este servidor exige a autenticação em duas etapas para moderar.", "This server requires two-factor authentication for moderation."),
+        .servidor => i18n.tr("O Discord pede a autenticação para mudar esta configuração do servidor.", "Discord asks for authentication to change this server setting."),
         else => i18n.tr("O Discord pede a autenticação para este pedido.", "Discord asks for authentication for this request."),
     };
 }

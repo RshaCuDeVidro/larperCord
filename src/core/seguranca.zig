@@ -848,6 +848,8 @@ pub const Op = enum(u8) {
     dados_ver,
     dados_pedir,
     moderacao,
+    /// Uma mudança nas configurações do servidor (net/servidor_net.zig `mudar`).
+    servidor,
     mfa,
 };
 

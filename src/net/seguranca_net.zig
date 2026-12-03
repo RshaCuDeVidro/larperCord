@@ -6,7 +6,8 @@
 //! pedido fica guardado aqui (com a senha, que nunca volta para a interface), a janela
 //! da autenticação abre, o código vai no /mfa/finish e o MESMO pedido sai de novo, uma
 //! vez, com o `X-Discord-MFA-Authorization` que ele devolve. A moderação de um servidor
-//! que exige 2FA passa pelo mesmo caminho (`guardarModeracao`). Captcha também: o pedido
+//! que exige 2FA passa pelo mesmo caminho (`guardarModeracao`), e as configurações do
+//! servidor também (`guardarServidor`: o 2FA da moderação, o link personalizado…). Captcha também: o pedido
 //! espera a janelinha do hCaptcha (core/captcha.zig, alvo `.seguranca`).
 //!
 //! Troca de senha e ligar ou desligar a 2FA devolvem um token novo (os outros deixam de
@@ -16,6 +17,8 @@
 const std = @import("std");
 const seg = @import("../core/seguranca.zig");
 const ev = @import("../core/event.zig");
+const servidor = @import("../core/servidor.zig");
+const servidor_net = @import("servidor_net.zig");
 const conta_json = @import("conta_json.zig");
 const privacidade_proto = @import("privacidade_proto.zig");
 const pastas_net = @import("pastas_net.zig");
@@ -36,11 +39,14 @@ const alloc = std.heap.c_allocator;
 pub const Retentavel = union(enum) {
     conta: seg.Cmd,
     moderacao: ev.Moderate,
+    /// Só os que `servidor.copiavel` aceita (a cópia é o próprio valor).
+    servidor: servidor.Cmd,
 
     fn deinit(r: Retentavel) void {
         switch (r) {
             .conta => |c| c.deinit(alloc),
             .moderacao => |m| if (m.motivo.len > 0) alloc.free(m.motivo),
+            .servidor => |c| servidor.freeCmd(alloc, c),
         }
     }
 };
@@ -247,6 +253,7 @@ fn guardar(g: anytype, alvo: Retentavel, ticket: ?seg.Segredo) ?u32 {
             x.motivo = if (m.motivo.len > 0) alloc.dupe(u8, m.motivo) catch "" else "";
             break :blk .{ .moderacao = x };
         },
+        .servidor => |c| .{ .servidor = c },
     };
     if (g.seguranca.pendente) |old| {
         g.seguranca.pendente = null;
@@ -267,12 +274,28 @@ pub fn guardarModeracao(g: anytype, m: ev.Moderate, d: seg.DesafioMfa) bool {
     return true;
 }
 
-/// Quem esperava fica sabendo que não saiu.
+/// Uma mudança nas configurações do servidor pediu autenticação: espera a janela como os
+/// pedidos da conta (só os comandos que `servidor.copiavel` aceita). false: não deu para
+/// guardar (fica o erro).
+pub fn guardarServidor(g: anytype, cmd: servidor.Cmd, d: seg.DesafioMfa) bool {
+    if (!servidor.copiavel(cmd)) {
+        d.deinit(alloc);
+        return false;
+    }
+    const id = guardar(g, .{ .servidor = cmd }, d.ticket) orelse return false;
+    emit(g, .{ .mfa = .{ .id = id, .metodos = d.metodos, .op = .servidor } });
+    return true;
+}
+
+/// Quem esperava fica sabendo que não saiu. A moderação e o servidor respondem pelo
+/// caminho deles; a janela da autenticação fecha pelo `feito` dela.
 fn falhou(g: anytype, alvo: Retentavel, why: []const u8) void {
     switch (alvo) {
-        .conta => |c| feito(g, c.op(), false, why),
+        .conta => |c| return feito(g, c.op(), false, why),
         .moderacao => |m| g.emit(.{ .moderated = .{ .req = m.req, .guild = m.guild, .user = m.user, .acao = m.acao, .ok = false, .status = 401, .code = 60003, .ate_s = m.ate_s } }),
+        .servidor => |c| g.emit(.{ .servidor = .{ .feito = .{ .req = c.reqDe(), .ok = false, .status = 401, .code = 60003, .motivo = servidor.Motivo.de(why), .sem_autenticacao = true } } }),
     }
+    feito(g, .mfa, false, why);
 }
 
 /// O pendente `id`, tirado da espera (null: já foi largado ou trocado por outro).
@@ -323,7 +346,11 @@ fn responder(g: anytype, id: u32, tipo: seg.TipoMfa, dado: ?seg.Segredo) void {
     switch (p.alvo) {
         .conta => |c| rodar(g, c, l, null),
         .moderacao => |m| g.moderateEx(m, l),
+        .servidor => |c| servidor_net.mudar(g, c, l),
     }
+    // A conta responde pelo `feito` do pedido; a moderação e o servidor, pelo caminho
+    // deles: a janela da autenticação fecha com este.
+    if (p.alvo != .conta) feito(g, .mfa, true, "");
 }
 
 fn erradoMfa(g: anytype, id: u32, why: []const u8) void {
@@ -357,6 +384,7 @@ pub fn captchaRetry(g: anytype, id: u32, hs: []const ?[:0]const u8) void {
     switch (p.alvo) {
         .conta => |c| rodar(g, c, null, hs),
         .moderacao => |m| g.moderateEx(m, null),
+        .servidor => |c| servidor_net.mudar(g, c, null),
     }
 }
 
@@ -644,4 +672,60 @@ test "segurança na rede: listas, recusas e o pedido sem autenticação" {
     // O motivo é o do campo, não o "Invalid Form Body" de cima.
     try tst.expectEqualStrings("Username is unavailable.", r.why);
     try tst.expect(f.seguranca.pendente == null);
+}
+
+test "segurança na rede: o 2FA da moderação do servidor pede autenticação e sai de novo com ela" {
+    var f: Falso = .{ .token = try alloc.dupeSentinel(u8, "t", 0), .respostas = &.{
+        .{ .status = 401, .body = pede_mfa },
+        .{ .status = 200, .body = "{\"token\":\"jwt.da.autenticacao\"}" },
+        .{ .status = 200, .body = "{\"level\":1}" },
+    } };
+    defer f.deinit();
+    // Como o gateway manda (servidor_net.execute cai no mesmo caminho).
+    servidor_net.mudar(&f, .{ .mfa = .{ .req = 42, .guild = 7, .nivel = 1 } }, null);
+    // A tela do servidor ainda não recebe nada: a janela da autenticação abre.
+    try tst.expectEqual(@as(usize, 1), f.eventos.items.len);
+    const m = f.evento(0).mfa;
+    try tst.expectEqual(seg.Op.servidor, m.op);
+    try tst.expectEqualStrings("POST", f.pedidos.items[0].method);
+    try tst.expectEqualStrings("/guilds/7/mfa", f.pedidos.items[0].path);
+    rodarCmd(&f, .{ .mfa = .{ .id = m.id, .tipo = .totp, .dado = try seg.Segredo.dupe(alloc, "123456") } });
+    try tst.expectEqual(@as(usize, 3), f.pedidos.items.len);
+    try tst.expectEqualStrings("/mfa/finish", f.pedidos.items[1].path);
+    try tst.expectEqualStrings("/guilds/7/mfa", f.pedidos.items[2].path);
+    try tst.expectEqualStrings("X-Discord-MFA-Authorization: jwt.da.autenticacao", f.pedidos.items[2].mfa);
+    try tst.expectEqualStrings(f.pedidos.items[0].body, f.pedidos.items[2].body);
+    // A tela do servidor recebe o "feito" do pedido dela, e a janela fecha com o dela.
+    const sf = f.eventos.items[1].servidor.feito;
+    try tst.expect(sf.ok and sf.req == 42);
+    try tst.expect(f.evento(2).feito.ok and f.evento(2).feito.op == .mfa);
+    try tst.expect(f.seguranca.pendente == null);
+}
+
+test "segurança na rede: no servidor, cancelar devolve o 60003 marcado e sem ticket fica o erro de sempre" {
+    const InviteCode = @import("../core/links.zig").InviteCode;
+    var f: Falso = .{ .token = try alloc.dupeSentinel(u8, "t", 0), .respostas = &.{
+        .{ .status = 401, .body = pede_mfa },
+        .{ .status = 403, .body = "{\"message\":\"Two factor is required for this operation\",\"code\":60003}" },
+        .{ .status = 401, .body = pede_mfa },
+    } };
+    defer f.deinit();
+    servidor_net.mudar(&f, .{ .salvar_vanity = .{ .req = 9, .guild = 7, .code = InviteCode.init("larper") } }, null);
+    const id = f.evento(0).mfa.id;
+    rodarCmd(&f, .{ .mfa = .{ .id = id, .tipo = .totp, .dado = null } });
+    const c1 = f.eventos.items[1].servidor.feito;
+    try tst.expect(!c1.ok and c1.req == 9 and c1.code == 60003 and c1.sem_autenticacao);
+    try tst.expect(!f.evento(2).feito.ok and f.evento(2).feito.op == .mfa);
+    try tst.expect(f.seguranca.pendente == null);
+    // 60003 sem o objeto `mfa` (a conta não tem 2FA): a janela não abre, fica o erro.
+    servidor_net.mudar(&f, .{ .mfa = .{ .req = 10, .guild = 7, .nivel = 1 } }, null);
+    const c2 = f.eventos.items[3].servidor.feito;
+    try tst.expect(!c2.ok and c2.req == 10 and c2.code == 60003 and !c2.sem_autenticacao);
+    try tst.expect(f.seguranca.pendente == null);
+    // Um comando com textos alocados não espera a janela: fica o erro (60003).
+    servidor_net.mudar(&f, .{ .criar_canal = .{ .req = 11, .guild = 7, .tipo = .texto, .nome = "geral" } }, null);
+    const c3 = f.eventos.items[4].servidor.feito;
+    try tst.expect(!c3.ok and c3.req == 11 and c3.code == 60003);
+    try tst.expect(f.seguranca.pendente == null);
+    try tst.expectEqual(@as(usize, 5), f.eventos.items.len);
 }

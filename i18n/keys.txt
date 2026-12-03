@@ -1027,12 +1027,12 @@ Discord asks for authentication for this request.
 Discord asks for authentication to change the email.
 Discord asks for authentication to change the password.
 Discord asks for authentication to change the username.
+Discord asks for authentication to change this server setting.
 Discord asks for authentication to change two-factor authentication.
 Discord asks for authentication to deauthorize the app.
 Discord asks for authentication to log out a device.
 Discord asks for authentication to remove the account.
 Discord asks for authentication to show the backup codes.
-Discord asks for your account's two-factor code to change this, and larperCord can't send that code yet. Change it on the Discord website or app.
 Discord blocked requests for {d} min; will try again after that
 Discord blocked this friend request.
 Discord challenges
@@ -1069,6 +1069,7 @@ Discord rejected one of the fields (name, size or format).
 Discord rejected that token (test).
 Discord rejected the session.
 Discord requires E2EE (DAVE) and negotiation failed ({d}).
+Discord requires two-factor authentication on your account to change this. Turn it on in Settings → My Account and try again.
 Discord scans and deletes explicit images and videos from the members it covers.
 Discord search
 Discord sent something this app doesn't understand. Try again or sign in with the token.
