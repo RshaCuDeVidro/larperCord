@@ -349,6 +349,11 @@ pub const Settings = struct {
     voice_soundboard: bool = true,
     soundboard_monitor: bool = true,
     soundboard_overlap: bool = false,
+    /// Buscar sons (ui/sons_busca_ui.zig): o site (0 MyInstants, 1 SoundButtonsWorld) e a
+    /// região do MyInstants (0: Brasil com o app em português, senão Estados Unidos; 1…: o
+    /// índice + 1 em core/sons_busca.zig `regioes`).
+    soundboard_find_source: u8 = 0,
+    soundboard_find_region: u8 = 0,
     /// Os sons da mesa de sons do Discord que chegam na call (ui/sons_discord.zig): tocam
     /// aqui, na saída da call, com este volume (0 a 100%).
     discord_sounds: bool = true,

@@ -20,6 +20,7 @@ const comb = @import("../core/combinacao.zig");
 const mesa_audio = @import("../net/mesa_audio.zig");
 const voz_audio = @import("../net/voz_audio.zig");
 const fsutil = @import("../platform/fsutil.zig");
+const busca = @import("sons_busca_ui.zig");
 
 /// A lista de sons (do settings.kdl; vale para todas as contas).
 pub var cfg: mesa.Config = .{};
@@ -151,8 +152,11 @@ var grid_scroll: f32 = 0;
 /// O painel: a grade de sons, parar tudo e as duas opções, como no mixer.
 pub fn draw(ctx: *d.Ctx, x: f32, y: f32) void {
     const s = &ctx.st.settings;
-    const wd: f32 = 360;
-    const header: f32 = 56;
+    // A aba "Buscar sons" (ui/sons_busca_ui.zig) é mais larga e tem altura fixa.
+    const find = busca.aba == 1;
+    const wd: f32 = if (find) 420 else 360;
+    const tabs_h: f32 = 34;
+    const header: f32 = 56 + tabs_h;
     const cols: usize = 3;
     const tile_h: f32 = 50;
     const gap: f32 = 8;
@@ -160,7 +164,7 @@ pub fn draw(ctx: *d.Ctx, x: f32, y: f32) void {
     const max_h = @max(ctx.win.h - 24, 160);
     const grid_h = @as(f32, @floatFromInt(rows)) * (tile_h + gap);
     const footer: f32 = 92;
-    const h = @min(header + grid_h + footer, max_h);
+    const h = if (find) @min(@as(f32, 560), max_h) else @min(header + grid_h + footer, max_h);
     const r = popup.fit(ctx, x, y, wd, h);
     const dl = popup.beginWindow("##soundboard", r);
     defer c.ImGui_End();
@@ -189,6 +193,8 @@ pub fn draw(ctx: *d.Ctx, x: f32, y: f32) void {
     d.line(dl, xr.x + 9, xr.y + 9, xr.x + 19, xr.y + 19, ctx.col(.muted), 1.8);
     d.line(dl, xr.x + 19, xr.y + 9, xr.x + 9, xr.y + 19, ctx.col(.muted), 1.8);
     if (xh.clicked) return popup.close(ctx);
+    busca.abas(ctx, dl, r.x + 16, r.y + 50);
+    if (find) return busca.painel(ctx, dl, .{ .x = r.x + 16, .y = r.y + header, .w = r.w - 32, .h = r.bottom() - r.y - header - 14 });
 
     const usable = s.voice_soundboard and !muted;
     const playing = mesa_audio.playingMask();

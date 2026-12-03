@@ -390,6 +390,8 @@ fn connectionBanner(ctx: *d.Ctx) void {
 /// A lista que as configurações e o site mostram fica em ui/atalhos.zig: mudou
 /// uma tecla aqui, mude lá também.
 fn shortcuts(ctx: *d.Ctx) void {
+    // Buscar sons da mesa: o que voltou da rede e a aba que fechou (ui/sons_busca_ui.zig).
+    @import("sons_busca_ui.zig").cuidar(ctx);
     const io = ctx.io;
     const ctrl = io.*.KeyCtrl;
     if (c.ImGui_IsKeyPressed(c.ImGuiKey_Escape) and ctx.st.popup == .none and !ctx.st.selection.empty()) ctx.st.selection = .{};

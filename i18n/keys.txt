@@ -247,6 +247,7 @@ Add Super Reaction
 Add to dictionary
 Add to Favorites
 Add to Folder…
+Add to the soundboard
 Address
 Address, link or place
 Adds it to the programs that open with Windows (Task Manager also shows and turns it off).
@@ -285,6 +286,7 @@ Allow Direct Messages
 Allow direct messages from server members
 Allow multiple answers
 Allowed words (comma-separated)
+Already on the soundboard
 Also records with the Inspector closed (click to record only while open)
 Also works while another window is focused, and that app still gets the key.
 Alt text
@@ -304,6 +306,7 @@ and {d} more
 Angry
 Animate Tenor and Giphy GIFs
 animation (not shown)
+Anime & manga
 Announcement
 Annually on {s}
 Another server
@@ -338,6 +341,7 @@ Archive to antigos/ ({d})
 Archived
 Archived private threads
 Archived Threads
+Argentina
 Armenian
 ASCII logo
 Ask again next time
@@ -456,6 +460,7 @@ Bots, apps and connected accounts in the server. Removing a bot also kicks it, a
 Bow
 Bow tie
 Braille
+Brazil
 Browse Channels
 Browse Channels…
 Bubbles
@@ -756,6 +761,7 @@ Couldn't download Discord's game list; trying again in an hour. Your list below 
 Couldn't download FFmpeg. Check your connection and try again.
 couldn't download the audio
 couldn't download the image
+couldn't download the sound: no connection to the site
 couldn't download the video
 couldn't edit
 couldn't edit the group
@@ -838,12 +844,14 @@ couldn't pin
 couldn't play the audio
 Couldn't play the video
 couldn't play the voice message
+couldn't play this sound's preview
 couldn't play this video
 couldn't prepare the export
 couldn't prepare the sticker as an image
 couldn't publish the message
 couldn't publish the post
 Couldn't reach GitHub. Try again later.
+Couldn't reach {s}.
 couldn't react
 couldn't read that file's name
 couldn't read the account's folders
@@ -889,7 +897,9 @@ couldn't send the voice message
 Couldn't sign in with that token.
 couldn't start recording
 Couldn't start the connection.
+couldn't start the download
 couldn't start the export
+couldn't start the preview
 Couldn't submit. Try again.
 couldn't unignore
 couldn't unpin
@@ -971,6 +981,7 @@ Data saver
 data saver off
 Data saver: click to download
 data saver: images load on click
+Data saver: the list only loads when you ask.
 DATE  (or 2026-11-06, 06/11/2026)
 DATE RANGE
 days
@@ -1406,6 +1417,7 @@ FILTERS
 Filters
 Final results
 Find or start a conversation
+Find sounds
 Find text inside images
 First, Discord sends a code to your current email, to check it's yours.
 Fit
@@ -1470,6 +1482,7 @@ FRAME RATE
 frame {d} · {d} elements · {d} layout pieces · built in {d} µs
 Frames by type
 Frames in the last second
+France
 Freckles
 Free heap, not returned yet
 free nitro, *scam*, steam gift
@@ -1510,6 +1523,7 @@ Generate new codes
 Generate Template
 Generating the code…
 Georgian
+Germany
 Getting your channels ready
 GIFs
 Give it a name and an icon. You can always change them later.
@@ -1681,6 +1695,7 @@ Incoming call (ringtone)
 Incoming Friend Request
 INDEX
 Index
+India
 Info
 INPUT DEVICE
 Input device and volume
@@ -1750,9 +1765,11 @@ It sits behind the panels, which turn translucent only as far as text stays easy
 It's archived: saving also unarchives it.
 It's quiet for now…
 Italic
+Italy
 Its default is now the shortcut for "{s}": change that one first.
 Its options show up on this card
 Its own side panel
+Japan
 Javanese
 Join
 join a call to play sounds
@@ -1889,6 +1906,7 @@ Link
 link
 Links are sent without the preview card
 list is full ({d} at most)
+Listen (only you)
 Listening to
 Listening to 
 Lists the files by downloading only the end of the zip
@@ -1907,6 +1925,7 @@ Lively
 Load More
 Load more
 Load picture
+Load sounds
 loading
 Loading apps…
 Loading connections…
@@ -1994,6 +2013,7 @@ Members without "Mention @everyone, @here, and All Roles" will still be able to 
 Members without roles
 MEMBERS — {d}
 Membership Permissions
+Memes
 Memory limits
 Mention
 Mention @everyone, @here, and All Roles
@@ -2039,6 +2059,7 @@ Messenger: chat bubbles, "Delivered ✓✓" and a typing bubble.
 met at the game jam
 Metal
 Method
+Mexico
 MICROPHONE
 Microphone
 Microphone didn't open: click to check
@@ -2080,10 +2101,12 @@ Move to {s}
 Move To…
 Move Up
 Move {s}
+Movies
 Moving background
 Moving wallpaper
 MP3 or Ogg, up to 512 KB and 5.2 seconds.
 Multiple choice
+Music
 Must also be a member of this server for longer than 10 minutes.
 Must also be registered on Discord for longer than 5 minutes.
 Must be a number.
@@ -2263,6 +2286,8 @@ no shortcut
 No slots left: a higher boost level gives more.
 No sound from the microphone.
 No sounds
+No sounds for "{s}".
+No sounds here.
 No sounds with that name
 No sounds yet.
 No sounds yet: add one with Add sound…
@@ -2467,6 +2492,8 @@ Original message could not be loaded
 Other files
 Others see "typing…" while you write.
 Others see the game or app you're using.
+out of memory downloading the sound
+Out of memory for the list.
 out of memory for the poll
 out of memory opening the sound
 out of memory playing "{s}"
@@ -2588,17 +2615,20 @@ plurals: a language code the app knows
 PNG, APNG or GIF up to 512 KB, at 320×320. How many fit depends on the server's boost level.
 PNG, JPG, GIF or WEBP up to 256 KB (128×128 looks best). The name comes from the file and can have 2 to 32 letters, numbers and _.
 Pointy
+Politics
 Poll
 Poll closed
 Pong! 🏓 Only you can see this reply.
 Port
 Portal
+Portugal
 Possible spam
 Post
 Post guidelines
 Posts from this channel will arrive in the channel you pick.
 posts in {s}
 Pout
+Pranks
 Press a key or a mouse button… (Esc cancels)
 Press Enter to search Discord.
 Press Enter to search the whole history on Discord.
@@ -2667,6 +2697,7 @@ Rating
 Raw
 React in the call
 React with a Super Reaction
+Reactions
 Reactions {d}
 Reacts to what you type
 Reacts, edits yours, pins and starts threads when you ask; deleting asks you first unless you turn on Delete without asking below
@@ -2951,8 +2982,10 @@ Search messages
 Search messages ({s})
 Search messages…
 Search more posts
+Search MyInstants
 Search on this computer: {d} messages, {s} on disk, {s} in memory.
 Search PATH again
+Search SoundButtonsWorld
 Search sounds
 Search stickers
 Search the web
@@ -3169,12 +3202,14 @@ someone's volume in the call, in percent (like the mixer)
 Somewhere Else
 Sort by activity or creation
 sound changed: {s}
+Sound effects
 Sound name
 Soundboard
 soundboard updated
 Sounds
 Space
 Space helmet
+Spain
 Spam Content
 Spam {d}
 Sparkles
@@ -3188,6 +3223,7 @@ Spellcheck
 Split long messages
 Spoiler
 spoiler
+Sports
 Sprout
 Square
 Stage Channel
@@ -3224,6 +3260,7 @@ Stickers
 Still connecting: your message stays in the box and you can send it once connected.
 Still phosphor contour lines behind the panels.
 Still stars behind the panels (generated once, costs nothing).
+Stop
 Stop all
 Stop Preview
 Stop Reading
@@ -3290,6 +3327,7 @@ Talk time
 Talk time in calls
 Talk time per person · on this computer only
 talking
+Television
 Tell us what you think of larperCord.
 Template name
 Temporary: they leave on disconnect unless given a role
@@ -3330,6 +3368,7 @@ That doesn't look like a Discord token.
 That doesn't look like a single emoji.
 That emoji no longer exists.
 That file in the zip uses something the app can't open (encryption, zip64 or another method)
+that file isn't a sound the soundboard can play
 That folder
 that folder's path is too long
 that image's path is too long
@@ -3511,6 +3550,8 @@ the settings came in a format the app doesn't understand: nothing was changed
 the settings came in a format the app doesn't understand: the status only applies to this session
 the settings changed on another device: try again
 The sign-in was declined on the phone.
+the site didn't send the sound; try again in a bit
+the sound file is damaged or empty
 The sound is longer than 5.2 seconds.
 the sound is longer than 60 s
 the sound is longer than {d} s
@@ -3608,6 +3649,8 @@ This server is at level {d}.
 This server requires two-factor authentication for moderation.
 This server requires two-factor authentication for this.
 This server's active invite links. Revoking one turns it off right away.
+this sound is longer than 60 s: it doesn't fit the soundboard
+this sound is over 10 MB: it doesn't fit the soundboard
 this sound isn't available (the server lost its boost level)
 this sound's file isn't in the soundboard folder
 This system's notification server doesn't show buttons.
@@ -3624,6 +3667,7 @@ Thu
 Thursday
 Tiara
 Tibetan
+TikTok trends
 Tile
 Time
 Time of each frame (the last 300)
@@ -3763,6 +3807,8 @@ Undo
 Uneven eyes
 Unfollow
 Unignore
+United Kingdom
+United States
 unknown
 unknown channel
 unknown command (see larpercord ctl help)
@@ -3907,6 +3953,7 @@ View Your Stream
 Viking
 Vim navigation
 Vim-style navigation
+Viral
 Visor
 Visual
 VOICE
@@ -3934,6 +3981,7 @@ Voting…
 Vulkan
 wait for the earlier stickers to go out
 wait for the previous file to finish saving
+wait for the sounds that are downloading
 Wait {d} s to join another one: many joins in a row can count against the account.
 Wait {s} to send
 wait: another image is still being sent
@@ -3991,6 +4039,7 @@ What's on your mind?
 What's playing in Spotify on this computer shows as "Listening to Spotify", with the track and the artist, next to a game or Rich Presence (on Linux through MPRIS, on Windows from the Spotify window). Off: nothing is detected.
 What's playing in Spotify on your computer shows as "Listening to Spotify".
 What's the stage about?
+WhatsApp audios
 When a friend starts an activity, it'll show up here.
 When a game from the list is running, your status shows "Playing …" with the time played, like the Discord desktop app. Works for games without Rich Presence. Off: nothing looks at your processes.
 When a new version is found, it downloads and installs in the background; it opens the next time the app starts. Only versions with the right signature go in.
@@ -4142,6 +4191,7 @@ Your own
 Your own colors
 Your own sounds played into your microphone in a call, from the button on the voice bar, shortcuts or larpercord ctl. Playing a sound transmits, even with voice activity idle or the push-to-talk key up; muted, nothing goes out.
 Your own sounds played into your microphone in a call, from the voice bar, shortcuts or larpercord ctl.
+Your sounds
 Your status, mic and headphones, connection, theme, RAM and clock, tucked away at the bottom.
 Your Stream
 Your stream ended
@@ -4205,6 +4255,7 @@ Zoom
 {d} results
 {d} s
 {d} seconds ago
+{d} sounds
 {d} stickers
 {d} tabs
 {d} threads
@@ -4235,6 +4286,7 @@ Zoom
 {s} banned {s}
 {s} bulk deleted messages in {s}
 {s} cancelled the event {s}
+{s} changed and this version can't read its pages anymore. Update larperCord.
 {s} changed command permissions
 {s} changed the permissions of {s}
 {s} changed the roles of {s}
@@ -4289,6 +4341,7 @@ Zoom
 {s} is thinking
 {s} is timed out
 {s} is typing
+{s} isn't answering right now. Try again in a bit.
 {s} kicked {s}
 {s} left
 {s} member since
