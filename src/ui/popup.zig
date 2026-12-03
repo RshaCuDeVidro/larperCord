@@ -760,6 +760,8 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
             add(&items, &n, .{ .label = "Editar perfil do servidor…", .en = "Edit Server Profile…", .id = id_server_profile });
             // Configurações do servidor, criar canal e categoria (ui/servidor.zig).
             n += @import("servidor.zig").guildItems(ctx, id, items[n..]);
+            // Um evento marcado, para quem pode criar algum tipo (ui/eventos.zig).
+            if (@import("eventos.zig").podeCriarAlgum(ctx, id)) add(&items, &n, .{ .label = "Criar evento…", .en = "Create Event…", .id = @import("eventos.zig").id_menu });
             if (ctx.store.isPending(id)) add(&items, &n, .{ .label = "Regras do servidor…", .en = "Server Rules…", .id = 94 });
             if (ctx.store.guild(id)) |vg| if (vg.onboarding) add(&items, &n, .{ .label = "Boas-vindas do servidor…", .en = "Server Onboarding…", .id = 93 });
             if (ctx.store.guild(id)) |vg| {
@@ -1053,6 +1055,7 @@ fn choose(ctx: *d.Ctx, kind: state.MenuKind, id: Id, item: u8, r: d.Rect) void {
         160...166 => @import("moderacao.zig").escolheu(ctx, id, item),
         @import("status_voz.zig").id_menu => @import("status_voz.zig").abrir(ctx, id),
         id_palco => @import("palco.zig").abrir(ctx, id),
+        @import("eventos.zig").id_menu => if (kind == .guild) @import("eventos.zig").abrirCriar(ctx, id),
         id_palco_convidar, id_palco_plateia => if (palcoOutro(ctx, id)) |po| ctx.act(.{ .voz_eventos = .{ .palco_outro = .{ .req = @import("../core/voz_eventos.zig").novoReq(), .guild = po.guild, .channel = po.channel, .user = id, .suppress = item == id_palco_plateia } } }),
         170...174 => @import("servidor.zig").escolheu(ctx, id, item),
         54 => if (ctx.store.channel(id)) |cs| if (cs.info.icon) |h| {
