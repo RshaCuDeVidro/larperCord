@@ -30,6 +30,12 @@ var cache: Estado = .{};
 var cache_ms: ?i64 = null;
 var sim: Estado = .{};
 
+/// O estado simulado (QA): a varredura "clicar em tudo" confere que o interruptor mudou
+/// algo, e o início automático não mora nas configurações.
+pub fn qaSimulado() Estado {
+    return sim;
+}
+
 const cache_validade_ms = 2000;
 
 /// O início automático como está agora (relido a cada 2 s).

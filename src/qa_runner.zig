@@ -3667,6 +3667,8 @@ pub const Runner = struct {
         h.update(std.mem.asBytes(&app.plugins.generation));
         h.update(std.mem.asBytes(&@import("ui/plugin_panel.zig").qaState()));
         h.update(&.{@intFromBool(video.info().active)});
+        // O início automático fica no sistema (no QA, simulado), fora das configurações.
+        h.update(std.mem.asBytes(&@import("platform/iniciar.zig").qaSimulado()));
         h.update(std.mem.asBytes(&mosaic.panes));
         h.update(std.mem.asBytes(&@as(u32, st.open_folders.count())));
         h.update(std.mem.asBytes(&@as(u32, st.collapsed.count())));
