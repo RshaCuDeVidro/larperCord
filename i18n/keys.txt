@@ -406,6 +406,7 @@ Block member from interacting
 Block message
 Block {s}
 Blocked
+blocked in this channel
 BLOCKED — {d}
 blocks
 Blocks messages Discord thinks are spam.
@@ -798,6 +799,7 @@ couldn't play the audio
 couldn't play the voice message
 couldn't play this video
 couldn't prepare the export
+couldn't prepare the sticker as an image
 couldn't publish the message
 couldn't publish the post
 Couldn't reach GitHub. Try again later.
@@ -1219,6 +1221,7 @@ EMOJI
 Emoji
 Emoji (optional)
 emoji added to favorites
+Emoji and stickers
 Emoji and text
 emoji removed from favorites
 emoji_name
@@ -1442,6 +1445,7 @@ Go idle automatically
 Go to a channel, server, DM, theme, action or option…
 Go to server
 Go to tab N
+goes as an image
 Good connection to the voice server
 GPU and memory
 Gradient
@@ -2053,6 +2057,7 @@ Next tab set
 Next theme
 Next week
 Nickname
+Nitro emoji and stickers as images
 no
 No "{s}" dictionary installed. Arch: {s} · Debian and Ubuntu: {s} · Fedora: {s}. Or put the .aff and .dic files in {s}.
 No active invites.
@@ -2091,6 +2096,7 @@ No conversation open.
 No description.
 No devices in the list.
 No ears
+no embedded links here
 No emoji yet.
 No feature matches "{s}".
 no FFmpeg, opened in the browser. To play here: Settings → Chat → Videos
@@ -2265,6 +2271,7 @@ Only @mentions
 Only an Administrator can disable Community.
 Only an Administrator can enable Community.
 Only Discord can apply this filter
+only for some roles
 Only from its command, keybind, button or menu, or a click on a message; never on its own
 Only games on this list show up; nothing else you have open leaves your computer. With several running, the first on the list wins.
 only GIFs and media from outside Discord
@@ -3365,6 +3372,8 @@ They can't message, join voice or react until they change their profile.
 They'll leave {s} and can't come back, even with an invite, until the ban is revoked.
 They'll leave {s} but can come back with an invite.
 This account is already in the maximum number of servers.
+this channel doesn't allow embedded links: the emoji can't go as an image
+this channel doesn't allow emoji from other servers
 this computer
 This computer is logged out right after, and the token saved here is deleted.
 This deletes from this computer your settings, your themes, mascots, sounds and plugins, drafts and saved messages, the conversation cache, the downloaded FFmpeg, the debug logs and the saved accounts, along with the tokens kept in the keyring. It can't be undone. Your Discord account doesn't change, and the program stays installed.
@@ -3374,7 +3383,7 @@ This doesn't look like a zip (or its end is damaged).
 This downloads {d} MB from {s}, a third-party project unrelated to larperCord. The app checks the file's SHA-256 and keeps only what it needs, about {d} MB on disk. Once installed, FFmpeg runs inside the app whenever a video plays.
 this emoji is unavailable in its server
 this emoji requires Nitro: it's animated or from another server
-this emoji {s}
+this emoji's server only lets some roles use it
 this image has no web address
 This interaction failed
 This invite no longer exists or has expired.
@@ -3719,6 +3728,7 @@ Vote
 votes unknown
 Voting…
 Vulkan
+wait for the earlier stickers to go out
 wait for the previous file to finish saving
 Wait {d} s to join another one: many joins in a row can count against the account.
 Wait {s} to send
@@ -3818,6 +3828,8 @@ With {s} from the translations folder on top
 Without a notification server on D-Bus, they go out through notify-send, without buttons.
 Without any field, the text never changes.
 Without it, anyone who learns your password can get in. Discord asks for the code one last time to confirm.
+Without Nitro, animated emoji and emoji from another server, and stickers from another server (or from a server that lost its boosts), go as images: the emoji as a link Discord shows as the image, the sticker as an attached image (an APNG becomes an animated WebP). What the channel or server blocks stays locked: outside emoji and stickers, emoji only for some roles, and channels without embedded links or attachments. Reactions don't change.
+Without Nitro, outside or animated emoji go as a link and stickers as an attached image. What the channel blocks stays locked.
 Wizard
 Word filter
 Words and focus mode stay on this computer: nobody is told.
@@ -4073,8 +4085,11 @@ Zoom
 {s} · created by {s}
 {s} · needs Nitro outside its server
 {s} · saver
+{s} · sent as an attached image
+{s} · this channel doesn't allow attachments
 {s} · this channel doesn't allow external stickers
 {s} · unavailable (the server lost its boost)
+{s} · unavailable on its server · sent as an attached image
 {s} · {d} messages from this computer, {s} to {s}
 {s} ✓
 {s}'s server

@@ -42,7 +42,6 @@
 #define CURL_DISABLE_TYPECHECK 1
 #include <curl/curl.h>
 #include <webp/decode.h>
-#include <webp/encode.h>
 #include <webp/demux.h>
 /* O codificador de WebP animado (libwebpmux): os clipes dos GIFs favoritos (ui/gif_clips.zig). */
 #include <webp/encode.h>

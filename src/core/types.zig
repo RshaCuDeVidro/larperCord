@@ -290,6 +290,9 @@ pub const Emoji = struct {
     animated: bool = false,
     /// O servidor perdeu o nível de impulso que liberava este emoji.
     available: bool = true,
+    /// O servidor deixou só para alguns cargos (`roles` não vazio): nunca vai como
+    /// imagem no lugar do Nitro (core/artwork.zig).
+    restricted: bool = false,
 };
 
 /// O que a pessoa é da gente (os números são os do Discord).

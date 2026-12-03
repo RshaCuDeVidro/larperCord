@@ -2,7 +2,9 @@
 //! servidores (trancadas quando a regra do Discord não deixa mandar aqui) e os
 //! pacotes padrão do Discord, buscados só quando a aba abre. Um clique manda
 //! a figurinha na conversa (`sticker_ids`). Lottie (animação vetorial) não é
-//! desenhada: fica o nome no lugar.
+//! desenhada: fica o nome no lugar. Com "Emojis e figurinhas do Nitro como imagem"
+//! ligado, a que só iria com Nitro vai como imagem anexada (core/artwork.zig,
+//! ui/figurinha_imagem.zig); a que o canal bloqueia continua trancada.
 const std = @import("std");
 const c = @import("c");
 const d = @import("draw.zig");
@@ -45,9 +47,11 @@ const Layout = struct {
     perms: u64,
     channel: types.Id,
     chosen: ?types.Id = null,
-    /// The chosen sticker can't go out natively: send its artwork as an image instead.
+    /// A escolhida só iria com Nitro e vai como imagem anexada (core/artwork.zig).
     chosen_image: bool = false,
     chosen_format: u8 = 0,
+    /// "Emojis e figurinhas do Nitro como imagem" ligado.
+    as_image: bool,
 
     fn section(l: *Layout, s: Section) void {
         if (s.n == 0) return;
@@ -66,25 +70,23 @@ const Layout = struct {
             const r: d.Rect = .{ .x = l.area.x + col * (l.cell_w + gap), .y = l.area.y - l.scroll + l.y + row * (cell + gap), .w = l.cell_w, .h = cell };
             // Fora da tela não baixa nada.
             if (r.bottom() < l.area.y or r.y > l.area.bottom()) continue;
-            if (l.drawCell(st, r)) {
+            if (l.drawCell(st, r)) |dec| {
                 l.chosen = st.id;
                 l.chosen_format = st.format;
-                l.chosen_image = stickers.canSend(st, l.here, l.ctx.store.premium_type, l.perms) != .ok;
+                l.chosen_image = dec == .como_imagem;
             }
         }
         const rows = (s.n + l.cols - 1) / l.cols;
         l.y += @as(f32, @floatFromInt(rows)) * (cell + gap);
     }
 
-    fn drawCell(l: *Layout, st: *const stickers.Sticker, r: d.Rect) bool {
+    /// Desenha a figurinha; clicada e dando para mandar, o jeito de mandar.
+    fn drawCell(l: *Layout, st: *const stickers.Sticker, r: d.Rect) ?artwork.Decisao {
         const ctx = l.ctx;
         const dl = l.dl;
-        const use = stickers.canSend(st, l.here, ctx.store.premium_type, l.perms);
-        // What the account can't send natively goes out as an attached image, if the
-        // channel allows attachments: no Nitro, no external-sticker permission, or a
-        // sticker its server made unavailable (it lost its boost level).
-        const as_image = use != .ok and l.perms & artwork.attach_files != 0;
-        const sendable = use == .ok or as_image;
+        // Normal, como imagem no lugar do Nitro, ou trancada (e por quê).
+        const dec = artwork.figurinha(st, l.here, ctx.store.premium_type, l.perms, l.as_image);
+        const sendable = dec.usavel();
         const hb = d.hit(ctx, @truncate(st.id ^ 0x571C_0000), r);
         qa.mark(r, "sticker:{d}", .{st.id});
         d.rect(dl, r, ctx.col(.elevated).mix(ctx.col(.text), if (hb.hovered) 0.05 else 0), 8);
@@ -126,21 +128,19 @@ const Layout = struct {
         if (hb.hovered and sendable) d.border(dl, r, ctx.col(.accent), 8, 2);
         if (hb.hovered) c.ImGui_SetMouseCursor(c.ImGuiMouseCursor_Hand);
         var tb: [160]u8 = undefined;
-        const why: []const u8 = switch (use) {
-            .ok => st.name,
-            .needs_nitro, .no_permission => if (as_image)
+        const why: []const u8 = switch (dec) {
+            .nativo => st.name,
+            .como_imagem => if (st.available)
                 i18n.fmt(&tb, "{s} · vai como imagem anexada", "{s} · sent as an attached image", .{st.name})
-            else if (use == .needs_nitro)
-                i18n.fmt(&tb, "{s} · precisa de Nitro fora do servidor dela", "{s} · needs Nitro outside its server", .{st.name})
             else
-                i18n.fmt(&tb, "{s} · este canal não permite figurinhas de fora", "{s} · this channel doesn't allow external stickers", .{st.name}),
-            .unavailable => if (as_image)
-                i18n.fmt(&tb, "{s} · indisponível no servidor · vai como imagem anexada", "{s} · unavailable on its server · sent as an attached image", .{st.name})
-            else
-                i18n.fmt(&tb, "{s} · indisponível (o servidor perdeu o impulso)", "{s} · unavailable (the server lost its boost)", .{st.name}),
+                i18n.fmt(&tb, "{s} · indisponível no servidor · vai como imagem anexada", "{s} · unavailable on its server · sent as an attached image", .{st.name}),
+            .precisa_nitro => i18n.fmt(&tb, "{s} · precisa de Nitro fora do servidor dela", "{s} · needs Nitro outside its server", .{st.name}),
+            .bloqueado, .so_cargos, .sem_link => i18n.fmt(&tb, "{s} · este canal não permite figurinhas de fora", "{s} · this channel doesn't allow external stickers", .{st.name}),
+            .sem_anexo => i18n.fmt(&tb, "{s} · este canal não permite anexos", "{s} · this channel doesn't allow attachments", .{st.name}),
+            .indisponivel => i18n.fmt(&tb, "{s} · indisponível (o servidor perdeu o impulso)", "{s} · unavailable (the server lost its boost)", .{st.name}),
         };
         d.tip(ctx, r, why, hb.hovered);
-        return hb.clicked and sendable;
+        return if (hb.clicked and sendable) dec else null;
     }
 };
 
@@ -193,7 +193,7 @@ pub fn body(ctx: *d.Ctx, r: d.Rect, top: f32, q: []const u8, appearing: bool) vo
     c.ImGui_Dummy(d.v(inner_w, @max(total + status_h, 1)));
     const scroll = c.ImGui_GetScrollY();
 
-    var l: Layout = .{ .ctx = ctx, .dl = gdl, .area = area, .scroll = scroll, .cols = cols, .cell_w = cell_w, .here = here, .perms = store.channelPermissions(&cs.info), .channel = ch_id };
+    var l: Layout = .{ .ctx = ctx, .dl = gdl, .area = area, .scroll = scroll, .cols = cols, .cell_w = cell_w, .here = here, .perms = store.channelPermissions(&cs.info), .channel = ch_id, .as_image = ctx.st.settings.nitro_as_image };
     if (here != 0) if (store.guild(here)) |g| l.section(.{ .title = g.name, .list = own, .n = count(own, q) });
     for (store.guilds.items) |*g| if (g.id != here) {
         if (book.guilds.get(g.id)) |list| l.section(.{ .title = g.name, .list = list, .n = count(list, q) });
@@ -219,7 +219,7 @@ pub fn body(ctx: *d.Ctx, r: d.Rect, top: f32, q: []const u8, appearing: bool) vo
     }
     if (l.chosen) |id| {
         if (l.chosen_image) {
-            ctx.act(.{ .send_artwork = .{ .channel = ch_id, .asset = .{ .sticker = .{ .id = id, .format = l.chosen_format } } } });
+            ctx.act(.{ .send_sticker_image = .{ .channel = ch_id, .sticker = id, .format = l.chosen_format } });
         } else ctx.act(.{ .send_sticker = .{ .channel = ch_id, .sticker = id } });
         popup.close(ctx);
     }

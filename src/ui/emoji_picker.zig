@@ -330,15 +330,59 @@ fn contextGuild(ctx: *d.Ctx, target: Id) Id {
     return cs.info.guild;
 }
 
-/// May this locked custom emoji go out as an attached image? Needs the setting on, a
-/// normal message (a reaction can't carry an image) and permission to attach files in
-/// the open channel. An emoji its server made unavailable stays locked.
-pub fn sendsAsImage(ctx: *const d.Ctx, e: *const types.Emoji, guild: Id, target: Id) bool {
-    if (target != 0 or !ctx.st.settings.suggest_nitro_emojis) return false;
-    if (ctx.store.emojiUse(e, guild) != .needs_nitro) return false;
-    const ch = ctx.st.activeChannel() orelse return false;
-    const cs = ctx.store.channel(ch) orelse return false;
-    return ctx.store.channelPermissions(&cs.info) & artwork.attach_files != 0;
+/// As permissões no canal aberto, calculadas uma vez por quadro do seletor (cada célula
+/// pergunta por elas).
+var perms_now: u64 = std.math.maxInt(u64);
+
+/// As permissões no canal aberto (numa DM, todas).
+pub fn openPerms(ctx: *const d.Ctx) u64 {
+    const all = std.math.maxInt(u64);
+    const ch = ctx.st.activeChannel() orelse return all;
+    const cs = ctx.store.channel(ch) orelse return all;
+    return ctx.store.channelPermissions(&cs.info);
+}
+
+/// O que acontece com este emoji numa conversa de `guild` (core/artwork.zig): normal,
+/// como imagem no lugar do Nitro, ou trancado (e por quê). Reagindo (`target`), nunca
+/// como imagem.
+pub fn decide(ctx: *const d.Ctx, e: *const types.Emoji, guild: Id, target: Id, perms: u64) artwork.Decisao {
+    return artwork.emoji(.{
+        .animated = e.animated,
+        .available = e.available,
+        .restricted = e.restricted,
+        .guild = e.guild,
+        .here = guild,
+        .premium = ctx.store.premium_type,
+        .perms = perms,
+        .reacao = target != 0,
+        .ligada = ctx.st.settings.nitro_as_image,
+    });
+}
+
+/// O emoji trancado foi escolhido: o aviso do porquê (true) e nada sai. false: dá para usar.
+pub fn lockedToast(st: *state.State, now_ms: i64, dec: artwork.Decisao) bool {
+    switch (dec) {
+        .nativo, .como_imagem => return false,
+        .precisa_nitro => st.showToast(now_ms, true, "este emoji precisa de Nitro: é animado ou de outro servidor", "this emoji requires Nitro: it's animated or from another server", .{}),
+        .indisponivel => st.showToast(now_ms, true, "este emoji está indisponível no servidor dele", "this emoji is unavailable in its server", .{}),
+        .bloqueado, .sem_anexo => st.showToast(now_ms, true, "este canal não permite emojis de outros servidores", "this channel doesn't allow emoji from other servers", .{}),
+        .so_cargos => st.showToast(now_ms, true, "o servidor deste emoji deixa só alguns cargos usarem", "this emoji's server only lets some roles use it", .{}),
+        .sem_link => st.showToast(now_ms, true, "este canal não permite links com prévia: o emoji não iria como imagem", "this channel doesn't allow embedded links: the emoji can't go as an image", .{}),
+    }
+    return true;
+}
+
+/// A dica curta do emoji (rodapé do seletor, lista do dois-pontos); null: o servidor dele.
+pub fn hint(dec: artwork.Decisao) ?[]const u8 {
+    return switch (dec) {
+        .nativo => null,
+        .como_imagem => i18n.tr("vai como imagem", "goes as an image"),
+        .precisa_nitro => i18n.tr("precisa de Nitro", "requires Nitro"),
+        .indisponivel => i18n.tr("indisponível", "unavailable"),
+        .bloqueado, .sem_anexo => i18n.tr("bloqueado neste canal", "blocked in this channel"),
+        .so_cargos => i18n.tr("só para alguns cargos", "only for some roles"),
+        .sem_link => i18n.tr("sem links com prévia aqui", "no embedded links here"),
+    };
 }
 
 fn pick(ctx: *d.Ctx, cl: Cell, target: Id, guild: Id) void {
@@ -354,21 +398,16 @@ fn pick(ctx: *d.Ctx, cl: Cell, target: Id, guild: Id) void {
             } else ctx.act(.{ .react = .{ .id = target, .emoji = types.Reaction.init(glyph) } });
         },
         .custom => |*e| {
-            const image = sendsAsImage(ctx, e, guild, target);
-            switch (ctx.store.emojiUse(e, guild)) {
-                .ok => {},
-                .needs_nitro => if (!image) return st.showToast(ctx.now_ms, true, "este emoji precisa de Nitro: é animado ou de outro servidor", "this emoji requires Nitro: it's animated or from another server", .{}),
-                .unavailable => return st.showToast(ctx.now_ms, true, "este emoji está indisponível no servidor dele", "this emoji is unavailable in its server", .{}),
-            }
+            const dec = decide(ctx, e, guild, target, perms_now);
+            if (lockedToast(st, ctx.now_ms, dec)) return;
             remember(st, true, e.id, 0, e.name, e.animated);
             if (target == 0) {
                 var sb: [40]u8 = undefined;
                 var rb: [192]u8 = undefined;
                 const shown_txt = std.fmt.bufPrint(&sb, ":{s}:", .{e.name}) catch return;
-                // Sent as an image: the token expands to a named CDN link, which the send
-                // path turns into an attachment (core/artwork.zig).
-                const repl: []const u8 = if (image)
-                    artwork.markdown(&rb, .{ .emoji = .{ .id = e.id, .animated = e.animated } }, e.name) orelse return
+                // No lugar do Nitro: o `:nome:` da caixa vira o link do emoji ao enviar.
+                const repl: []const u8 = if (dec == .como_imagem)
+                    artwork.emojiMarkdown(&rb, e.id, e.animated, e.name) orelse return
                 else
                     std.fmt.bufPrint(&rb, "<{s}:{s}:{d}>", .{ if (e.animated) "a" else "", e.name, e.id }) catch return;
                 autocomplete.addToken(shown_txt, repl);
@@ -404,6 +443,8 @@ pub fn draw(ctx: *d.Ctx, target: Id, x: f32, y: f32, burst: bool) void {
         loadFavorites(ctx.store);
     }
     const guild = contextGuild(ctx, target);
+    // Reagindo, as permissões não entram na conta (reação nunca vai como imagem).
+    perms_now = if (target == 0) openPerms(ctx) else std.math.maxInt(u64);
     const wd = @as(f32, @floatFromInt(cols)) * cell + pad * 2 + 12;
     const h = @min(@as(f32, 460), ctx.win.h - 16);
     const r = popup.fit(ctx, x - wd + 40, y - h - 8, wd, h);
@@ -641,7 +682,7 @@ pub fn burstTint(ctx: *d.Ctx) d.Rgba {
 fn lockedFor(ctx: *const d.Ctx, cl: Cell, guild: Id, target: Id) bool {
     return switch (cl) {
         .uni => false,
-        .custom => |*e| ctx.store.emojiUse(e, guild) != .ok and !sendsAsImage(ctx, e, guild, target),
+        .custom => |*e| !decide(ctx, e, guild, target, perms_now).usavel(),
     };
 }
 
@@ -735,14 +776,10 @@ fn footer(ctx: *d.Ctx, dl: *c.ImDrawList, cl: Cell, fr: d.Rect, guild: Id, targe
         .custom => |*e| {
             if (emoji_img.enabled(ctx)) emoji_img.draw(ctx, dl, e.id, e.animated, .{ .x = fr.x + 14, .y = cy - 12, .w = 24, .h = 24 }, 1, true, false);
             const name = std.fmt.bufPrint(&nb, ":{s}:", .{e.name}) catch "";
-            const hint: []const u8 = switch (ctx.store.emojiUse(e, guild)) {
-                .ok => if (ctx.store.guild(e.guild)) |g| g.name else "",
-                .needs_nitro => if (sendsAsImage(ctx, e, guild, target)) i18n.tr("vai como imagem", "sent as an image") else i18n.tr("precisa de Nitro", "requires Nitro"),
-                .unavailable => i18n.tr("indisponível", "unavailable"),
-            };
-            const hw = d.width(ctx.ui.get(.regular), 12, hint);
+            const tip: []const u8 = hint(decide(ctx, e, guild, target, perms_now)) orelse if (ctx.store.guild(e.guild)) |g| g.name else "";
+            const hw = d.width(ctx.ui.get(.regular), 12, tip);
             _ = d.textClipped(dl, f, 13, fr.x + 46, d.centerY(fr, 13), ctx.col(.text), name, fr.w - 66 - hw);
-            d.text(dl, ctx.ui.get(.regular), 12, fr.right() - hw - 12, d.centerY(fr, 12), ctx.col(.faint), hint);
+            d.text(dl, ctx.ui.get(.regular), 12, fr.right() - hw - 12, d.centerY(fr, 12), ctx.col(.faint), tip);
         },
     }
 }

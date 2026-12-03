@@ -113,8 +113,6 @@ test {
     _ = @import("core/audio_pcm.zig");
     _ = @import("core/stickers.zig");
     _ = @import("core/artwork.zig");
-    _ = @import("core/webp_anim.zig");
-    _ = @import("ui/apng_webp.zig");
     _ = @import("core/reply_preview.zig");
     _ = @import("core/exportar.zig");
     _ = @import("core/salvar.zig");
