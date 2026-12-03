@@ -1,7 +1,8 @@
 //! O vídeo nas calls, do lado da tela: a câmera de cada um no quadro dele
 //! (ui/call_grid.zig), o vídeo em foco e em tela cheia, a tela da transmissão que estamos
 //! vendo (Go Live), o "Assistir transmissão" (no quadro de quem está AO VIVO, na linha dele
-//! embaixo do canal de voz e no menu dele) e Configurações → Voz → Vídeo.
+//! embaixo do canal de voz e no menu dele), a imagem da nossa transmissão (a moldura e os
+//! botões são de ui/tela_ui.zig) e Configurações → Voz → Vídeo.
 //!
 //! As imagens vêm de net/video_quadros.zig, decodificadas noutra thread e já no tamanho em
 //! que são desenhadas; aqui só sobem para uma textura. Só pede imagem o que é desenhado:
@@ -334,6 +335,7 @@ pub fn desenharCheia(ctx: *d.Ctx) void {
     const vale = switch (k.origem) {
         .camera => cameraDe(ctx, k.user),
         .tela => ctx.store.tr.de(k.user),
+        .nossa_tela => ctx.store.tr.nossa.ativa(),
     };
     var sair = !vale or c.ImGui_IsKeyPressed(c.ImGuiKey_Escape);
     const o = imagem(ctx, dl, k, win, 0);
@@ -399,8 +401,20 @@ pub const Botao = struct { r: d.Rect, label: []const u8, vendo: bool, hovered: b
 
 /// O clique do botão de assistir de um quadro, antes do clique do quadro (para ganhar
 /// dele); quem chama desenha depois (`desenhaBotao`), por cima do resto. `cam`: o quadro
-/// mostra a câmera (o nome fica embaixo, o botão sobe).
+/// mostra a câmera (o nome fica embaixo, o botão sobe). No nosso quadro, com a nossa
+/// transmissão no ar e fora de foco: "Sua transmissão" põe ela em foco.
 pub fn botaoQuadro(ctx: *d.Ctx, uid: Id, r: d.Rect, idx: usize, cam: bool) ?Botao {
+    if (uid == ctx.store.me) {
+        if (!ctx.store.tr.nossa.ativa() or ctx.st.tela_foco) return null;
+        const f = ctx.ui.get(.semibold);
+        const label = i18n.tr("Sua transmissão", "Your Stream");
+        const bw = d.width(f, 13, label) + 24;
+        const br: d.Rect = .{ .x = @round(r.x + (r.w - bw) / 2), .y = r.bottom() - 40 - (if (cam) @as(f32, 30) else 0), .w = bw, .h = 28 };
+        if (br.y < r.y + 36) return null;
+        const hb = d.hit(ctx, id_base + 0x40 + idx, br);
+        if (hb.clicked) ctx.st.tela_foco = true;
+        return .{ .r = br, .label = label, .vendo = false, .hovered = hb.hovered, .uid = uid };
+    }
     const vendo = ctx.store.tr.de(uid);
     if (!vendo and !podeAssistir(ctx, uid)) return null;
     const f = ctx.ui.get(.semibold);
@@ -449,6 +463,30 @@ pub fn desenhaSelo(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, hovered: bool) voi
     const base = ctx.col(.danger);
     d.rect(dl, r, if (hovered) base.mix(d.Rgba.white, 0.15) else base, 4);
     d.text(dl, ctx.ui.get(.bold), 10, r.x + 5, d.centerY(r, 10), d.Rgba.white, i18n.tr("AO VIVO", "LIVE"));
+}
+
+/// A imagem da nossa transmissão (a prévia daqui, ou na demonstração o que voltou pelo
+/// caminho inteiro), com o aviso de pausada por cima.
+pub fn nossaTela(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, radius: f32, pausada: bool) void {
+    const k: quadros.Chave = .{ .origem = .nossa_tela, .user = ctx.store.me };
+    const o = imagem(ctx, dl, k, r, radius);
+    const meio = r.y + r.h / 2;
+    switch (o) {
+        .imagem => qa.mark(r, "own-stream-video", .{}),
+        .esperando => {
+            rodinha(ctx, dl, r.x + r.w / 2, meio - 10, 20);
+            textoNoMeio(ctx, dl, r, meio + 22, 13.5, i18n.tr("Esperando a imagem…", "Waiting for the picture…"), d.Rgba.white.alpha(0.75));
+        },
+        else => if (aviso(o)) |a| textoNoMeio(ctx, dl, r, meio - 8, 14, a, d.Rgba.white.alpha(0.85)),
+    }
+    if (pausada) {
+        const t = i18n.tr("Transmissão pausada", "Stream paused");
+        const f = ctx.ui.get(.semibold);
+        const tw = d.width(f, 14, t) + 24;
+        const pr: d.Rect = .{ .x = r.x + (r.w - tw) / 2, .y = r.y + 14, .w = tw, .h = 28 };
+        d.rect(dl, pr, d.Rgba.black.alpha(0.65), 14);
+        d.text(dl, f, 14, pr.x + 12, d.centerY(pr, 14), d.Rgba.white, t);
+    }
 }
 
 /// A tela da transmissão que estamos vendo, no lugar da grade da call. false: nenhuma.

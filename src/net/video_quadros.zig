@@ -20,8 +20,9 @@ const Atomic = std.atomic.Value;
 const alloc = std.heap.c_allocator;
 const nowMs = @import("fake_gateway.zig").nowMs;
 
-/// De onde vem o vídeo: a câmera de alguém na call, ou a transmissão que estamos vendo.
-pub const Origem = enum(u8) { camera, tela };
+/// De onde vem o vídeo: a câmera de alguém na call, a transmissão que estamos vendo, ou a
+/// nossa (a prévia, ou na demonstração o que voltou pelo caminho inteiro).
+pub const Origem = enum(u8) { camera, tela, nossa_tela };
 pub const Chave = struct {
     origem: Origem,
     user: Id,
@@ -345,6 +346,7 @@ pub fn arrumar() void {
 pub fn shutdown() void {
     soltarOrigem(.camera);
     soltarOrigem(.tela);
+    soltarOrigem(.nossa_tela);
 }
 
 // --- A thread de cada vídeo ----------------------------------------------------

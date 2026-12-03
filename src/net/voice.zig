@@ -31,6 +31,11 @@
 //! no servidor da transmissão, sem microfone, sem som da mesa e sem anel de quem fala, com
 //! o vídeo e o som de quem transmite no volume dele (Configurações → Voz → Vídeo).
 //!
+//! E a conexão da nossa transmissão (`tipo` .tela_envio): a mesma thread, no servidor da
+//! transmissão, sem microfone nem saída: manda a nossa tela (net/video_envia.zig com a fonte
+//! `tela`, de net/tela_envia.zig) e, com "compartilhar o som", o som da tela num SSRC de
+//! áudio com o `speaking` 2 (SOUNDSHARE) e a extensão 9 (core/tela_audio.zig).
+//!
 //! LARPER_VOICE_DEBUG=1 mostra no terminal o que acontece na call (opcodes,
 //! códigos de fechamento, DAVE). Nunca imprime token nem chaves.
 const std = @import("std");
@@ -61,6 +66,8 @@ const ffv = @import("../platform/ffmpeg_video.zig");
 const eco_audio = @import("eco_audio.zig");
 const video_envia = @import("video_envia.zig");
 const ffc = @import("../platform/ffmpeg_codifica.zig");
+const tela_audio = @import("../core/tela_audio.zig");
+const tela_envia = @import("tela_envia.zig");
 
 const Id = types.Id;
 const alloc = std.heap.c_allocator;
@@ -101,8 +108,8 @@ pub const Ended = enum(u8) {
     moved,
 };
 
-/// A conexão da call, ou a de uma transmissão que estamos vendo (Go Live).
-pub const Tipo = enum { call, tela };
+/// A conexão da call, a de uma transmissão que estamos vendo (Go Live) ou a da nossa.
+pub const Tipo = enum { call, tela, tela_envio };
 
 /// O maior pedaço cifrado de um pacote de vídeo (os elementos da extensão e a carga, com a
 /// sequência original no RTX).
@@ -247,6 +254,13 @@ pub const Voice = struct {
     }
 
     fn status(v: *Voice, st: ev.VoiceStatus) void {
+        if (v.tipo == .tela_envio) {
+            // A nossa transmissão: no ar quando a conexão fica pronta (a queda de vez quem
+            // conta é o gateway, net/transmissao_net.zig).
+            if (st == .disconnected) return;
+            v.emit(.{ .transmissao = .{ .nossa = .{ .s = if (st == .connected) .ao_vivo else .conectando } } });
+            return;
+        }
         if (v.tipo == .tela) {
             // A situação da transmissão (a queda de vez quem conta é o gateway).
             if (st == .disconnected) return;
@@ -258,8 +272,8 @@ pub const Voice = struct {
 
     fn notice(v: *Voice, comptime pt: []const u8, comptime en: []const u8, args: anytype) void {
         // A conexão da transmissão não avisa por conta própria: o fim dela a tela conta
-        // pela situação da transmissão (net/transmissao_net.zig).
-        if (v.tipo == .tela) return;
+        // pela situação da transmissão (net/transmissao_net.zig). A da nossa, também.
+        if (v.tipo != .call) return;
         const s = i18n.allocPrint(alloc, pt, en, args) catch return;
         v.emit(.{ .notice = s });
     }
@@ -337,9 +351,13 @@ const Worker = struct {
     demo: ?@import("fake_video.zig").Camera = null,
     /// A nossa câmera (net/video_envia.zig).
     envio: video_envia.Envio = .{},
-    /// A demonstração: a nossa câmera de volta pela recepção, e o codec dela.
+    /// A demonstração: a nossa câmera (ou a nossa tela) de volta pela recepção, e o codec.
     eco_cam: ?video_envia.Eco = null,
     eco_cam_codec: ?rtp.Codec = null,
+    /// O som da nossa tela (na conexão da transmissão): o relógio do RTP e se o op 5 com o
+    /// SOUNDSHARE já saiu nesta sessão.
+    som_rel: tela_audio.Relogio = .{ .seq = 0, .ts = 0 },
+    som_anunciado: bool = false,
     encoder: ?*c.OpusEncoder = null,
     // Áudio.
     audio_on: bool = false,
@@ -456,9 +474,12 @@ const Worker = struct {
             w.prepararVideo();
             if (w.video != null) w.demo = @import("fake_video.zig").Camera.init(w.v.demo_video, w.v.tipo == .tela);
         }
-        if (w.v.tipo == .tela) w.v.status(.connected);
+        // A nossa tela: volta pela recepção, como a câmera (video_envia.Eco).
+        if (w.v.tipo == .tela_envio) w.prepararVideo();
+        if (w.v.tipo != .call) w.v.status(.connected);
         while (!w.v.stopping.load(.acquire)) {
             const now = nowMs();
+            if (w.v.tipo == .tela_envio) w.ecoTela(now);
             w.applyAudioFlags();
             w.audioPoll(now);
             if (w.v.tipo == .call) w.sons_saida.step(w.out.dev, w.deaf_applied);
@@ -547,6 +568,7 @@ const Worker = struct {
             @import("camera_envia.zig").pedeCodec(null);
             video_envia.sem_camada.store(false, .release);
         }
+        if (w.v.tipo == .tela_envio) tela_envia.pedeCodec(null);
         w.envio.deinit();
         w.envio = .{};
         if (w.eco_cam) |*x| x.deinit();
@@ -626,6 +648,7 @@ const Worker = struct {
             w.next_hb = now + w.hb_interval;
         }
         const call = w.v.tipo == .call;
+        const envia_tela = w.v.tipo == .tela_envio;
         w.applyAudioFlags();
         w.audioPoll(now);
         if (call) w.sons_saida.step(w.out.dev, w.deaf_applied);
@@ -637,6 +660,7 @@ const Worker = struct {
         }
         if (now >= w.next_frame) {
             if (call) w.sendFrame(now);
+            if (envia_tela) w.sendSom();
             w.next_frame += frame_ms;
             // O relógio do RTP anda com o tempo, falando ou não: quem recebe
             // usa ele para saber quanto tempo passou entre duas falas.
@@ -670,6 +694,15 @@ const Worker = struct {
                 w.envio_stats_ms = now;
                 const es = w.envio.takeStats();
                 dbg("câmera: {d} quadros, {d} pacotes, {d} RTX, {d} quadros-chave pedidos, {d} fora da corrente, sem DAVE {d}, taxa {d}", .{ es.quadros, es.pacotes, es.rtx, es.chaves_pedidas, es.descartados, es.sem_dave, w.envio.taxa.valor() });
+            }
+        }
+        if (envia_tela) {
+            const oferta: vj.Oferta = if (w.video) |vr| vr.oferta else .{};
+            w.envio.tick(now, true, oferta, w.ssrc, w.podeMandarVideo(), EnvioIo{ .w = w });
+            if (debugOn() and now - w.envio_stats_ms >= 3000) {
+                w.envio_stats_ms = now;
+                const es = w.envio.takeStats();
+                dbg("tela: {d} quadros, {d} pacotes, {d} RTX, {d} quadros-chave pedidos, {d} fora da corrente, sem DAVE {d}, taxa {d}", .{ es.quadros, es.pacotes, es.rtx, es.chaves_pedidas, es.descartados, es.sem_dave, w.envio.taxa.valor() });
             }
         }
     }
@@ -713,17 +746,28 @@ const Worker = struct {
     fn prepararVideo(w: *Worker) void {
         if (w.video != null) return;
         const tela = w.v.tipo == .tela;
-        const quer = tela or video_quadros.cfg.cameras.load(.monotonic) or w.v.camera.load(.acquire);
+        const envia_tela = w.v.tipo == .tela_envio;
+        const quer = tela or envia_tela or video_quadros.cfg.cameras.load(.monotonic) or w.v.camera.load(.acquire);
         w.sem_video_por_opcao = !quer;
         if (!quer) return;
-        var o: vj.Oferta = if (tela or ffmpeg.known() == true) ofertaVideo() else .{};
-        // Na transmissão só se assiste.
+        var o: vj.Oferta = if (tela or envia_tela or ffmpeg.known() == true) ofertaVideo() else .{};
+        // Na transmissão dos outros só se assiste.
         if (tela) {
             o.enc_h264 = false;
             o.enc_vp8 = false;
         }
         if (tela and !o.alguma()) return;
-        w.video = video_recebe.Recepcao.init(if (tela) .tela else .camera, o);
+        if (envia_tela) {
+            // Na nossa só se manda (na demonstração, a recepção decodifica o eco).
+            if (!w.v.local) {
+                o.h264 = false;
+                o.vp8 = false;
+                o.av1 = false;
+            }
+            if (!o.algumaCodifica()) return;
+            w.envio.fonte = .tela;
+        }
+        w.video = video_recebe.Recepcao.init(if (tela) .tela else if (envia_tela) .nossa_tela else .camera, o);
         dbg("vídeo: H264 {}, VP8 {}, AV1 {}", .{ o.h264, o.vp8, o.av1 });
     }
 
@@ -895,6 +939,48 @@ const Worker = struct {
         w.eco_cam.?.passo(now, cam and w.eco_cam_codec != null, w.eco_cam_codec orelse .h264, vr);
     }
 
+    /// A demonstração: a nossa tela volta pela recepção da transmissão (a origem
+    /// `nossa_tela`), o caminho inteiro de verdade menos a rede e o DAVE.
+    fn ecoTela(w: *Worker, now: i64) void {
+        const vr = if (w.video) |*x| x else return;
+        if (w.eco_cam == null) w.eco_cam = .{ .eu = w.v.user, .fonte = .tela };
+        if (w.eco_cam_codec == null and ffmpeg.known() == true) w.eco_cam_codec = vj.codecEnvio(null, ofertaVideo());
+        w.eco_cam.?.passo(now, w.eco_cam_codec != null, w.eco_cam_codec orelse .h264, vr);
+        // O som da tela não tem para onde ir aqui: a fila não passa de 100 ms sozinha.
+    }
+
+    /// 20 ms do som da nossa tela: Opus, o DAVE e o pacote com a extensão 9. Sem som agora,
+    /// o relógio anda do mesmo jeito.
+    fn sendSom(w: *Worker) void {
+        var pcm: [tela_audio.quadro_len]i16 = undefined;
+        const enc = w.encoder orelse return w.som_rel.semSom();
+        if (!w.podeMandarVideo() or !tela_envia.pegaSom(&pcm)) return w.som_rel.semSom();
+        if (!w.som_anunciado) {
+            var b: [96]u8 = undefined;
+            if (vj.op5Som(&b, w.ssrc)) |p| _ = w.sendText(p);
+            w.som_anunciado = true;
+        }
+        var pkt: [1500]u8 = undefined;
+        const len = c.opus_encode(enc, &pcm, frame_samples, &pkt, pkt.len);
+        if (len <= 0) return w.som_rel.semSom();
+        var payload: []const u8 = pkt[0..@intCast(len)];
+        var dave_buf: [2048]u8 = undefined;
+        if (w.dave) |*dave| if (dave.enabled) {
+            const n = dave.encrypt(w.ssrc, payload, &dave_buf);
+            if (n == 0) return w.som_rel.semSom();
+            payload = dave_buf[0..n];
+        };
+        if (payload.len + tela_audio.ext_som.len > video_envia_max) return w.som_rel.semSom();
+        const s = w.som_rel.comSom();
+        var cab: [16]u8 = undefined;
+        tela_audio.cabecalho(&cab, s, w.ssrc);
+        var plano: [video_envia_max]u8 = undefined;
+        @memcpy(plano[0..tela_audio.ext_som.len], &tela_audio.ext_som);
+        @memcpy(plano[tela_audio.ext_som.len..][0..payload.len], payload);
+        // O mesmo transporte do vídeo: o cabeçalho com o preâmbulo da extensão em claro.
+        w.sendVideoRtp(&cab, plano[0 .. tela_audio.ext_som.len + payload.len]);
+    }
+
     // --- WebSocket ---------------------------------------------------------
 
     fn sendFrame_(w: *Worker, flags0: c_uint, data: []const u8) bool {
@@ -965,7 +1051,12 @@ const Worker = struct {
             out.deinit(alloc);
         }
         // Numa DM ou grupo o `server_id` é o canal (call_json.serverId).
-        call_json.writeIdentify(&out, alloc, w.v.guild, w.v.channel.load(.acquire), w.v.user, w.v.session[0..w.v.session_len], w.v.token[0..w.v.token_len], @intCast(c.daveMaxSupportedProtocolVersion()), if (w.video == null) .nenhum else if (w.v.tipo == .tela) .recebe else .camera) catch return;
+        const video: call_json.Video = if (w.video == null) .nenhum else switch (w.v.tipo) {
+            .tela => .recebe,
+            .tela_envio => .tela,
+            .call => .camera,
+        };
+        call_json.writeIdentify(&out, alloc, w.v.guild, w.v.channel.load(.acquire), w.v.user, w.v.session[0..w.v.session_len], w.v.token[0..w.v.token_len], @intCast(c.daveMaxSupportedProtocolVersion()), video) catch return;
         dbg("identify (DAVE até v{d})", .{c.daveMaxSupportedProtocolVersion()});
         _ = w.sendText(out.items);
     }
@@ -1080,6 +1171,7 @@ const Worker = struct {
                 w.next_frame = nowMs();
                 if (w.connected) {
                     if (w.v.tipo == .call) w.announceSpeaking();
+                    w.som_anunciado = false;
                     w.announceVideo();
                     w.envio.reinicia();
                     w.v.status(.connected);
@@ -1088,8 +1180,8 @@ const Worker = struct {
             5 => w.onSpeaking(d),
             12 => w.onVideo(d),
             // O servidor trocou o codec que mandamos, ou quer (ou não) o nosso vídeo.
-            14 => if (w.v.tipo == .call) w.envio.onSessao(d),
-            15 => if (w.v.tipo == .call) w.envio.onQuer(d),
+            14 => if (w.v.tipo != .tela) w.envio.onSessao(d),
+            15 => if (w.v.tipo != .tela) w.envio.onQuer(d),
             11 => for (j.array(j.get(d, "user_ids"))) |u| {
                 if (j.id(u)) |uid| w.addCallUser(uid);
             },
@@ -1193,7 +1285,7 @@ const Worker = struct {
         const port: u16 = @intCast(std.math.clamp(j.int(j.get(d, "port")) orelse 0, 0, 65535));
         w.ssrc = @intCast(std.math.clamp(j.int(j.get(d, "ssrc")) orelse 0, 0, std.math.maxInt(u32)));
         // A camada da nossa câmera (o IDENTIFY pediu uma).
-        if (w.v.tipo == .call) w.envio.onReady(d, w.ssrc, w.video != null);
+        if (w.v.tipo != .tela) w.envio.onReady(d, w.ssrc, w.video != null);
         if (port == 0) return;
         w.server = parseIp4(ip, port) catch {
             w.v.notice("endereço UDP de voz inválido", "invalid voice UDP address", .{});
@@ -1259,9 +1351,15 @@ const Worker = struct {
         w.have_secret = true;
         const dave_ver: u16 = @intCast(std.math.clamp(j.int(j.get(d, "dave_protocol_version")) orelse 0, 0, 1));
         dbg("sessão pronta (DAVE v{d})", .{dave_ver});
-        if (w.v.tipo == .call) {
+        if (w.v.tipo != .tela) {
             w.envio.onSessao(d);
             w.envio.reinicia();
+        }
+        if (w.v.tipo == .tela_envio) {
+            // O som da tela: números de começo sorteados, e o op 5 de novo no primeiro som.
+            var prng = std.Random.DefaultPrng.init(@as(u64, @bitCast(nowMs())) ^ w.ssrc);
+            w.som_rel = .{ .seq = prng.random().int(u16), .ts = prng.random().int(u32) };
+            w.som_anunciado = false;
         }
         if (dave_ver > 0 and w.dave == null) {
             w.initDave(dave_ver);
@@ -1602,6 +1700,16 @@ const Worker = struct {
     const spec: c.SDL_AudioSpec = voz_audio.spec;
 
     fn initAudio(w: *Worker) bool {
+        // A nossa transmissão: nem microfone nem saída; só o Opus do som da tela.
+        if (w.v.tipo == .tela_envio) {
+            var e2: c_int = 0;
+            w.encoder = c.opus_encoder_create(opus_rate, channels, c.OPUS_APPLICATION_AUDIO, &e2);
+            if (e2 == c.OPUS_OK) {
+                _ = c.opus_encoder_ctl(w.encoder, c.OPUS_SET_BITRATE_REQUEST, @as(c_int, 128000));
+                _ = c.opus_encoder_ctl(w.encoder, c.OPUS_SET_COMPLEXITY_REQUEST, @as(c_int, 5));
+            } else w.encoder = null;
+            return true;
+        }
         // Assistindo a uma transmissão: só a saída (o som de quem transmite).
         if (w.v.tipo == .tela) {
             if (voz_audio.acquire()) {

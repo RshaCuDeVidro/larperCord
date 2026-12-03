@@ -8,8 +8,10 @@
 //! vídeo; o que chega diz se o servidor quer o nosso), os SSRCs que o READY dá para a nossa
 //! câmera e o codec que o op 4 e o op 14 mandam usar.
 //!
-//! Gateway principal (Go Live): a chave da transmissão, os ops 20 (assistir) e 19 (parar) e
-//! o que vem em STREAM_CREATE, STREAM_SERVER_UPDATE, STREAM_UPDATE e STREAM_DELETE.
+//! Gateway principal (Go Live): a chave da transmissão, os ops 20 (assistir) e 19 (parar),
+//! os de quem transmite (18: criar; 22: pausar ou voltar; 19 também encerra), o op 5 do som
+//! da tela (SOUNDSHARE) e o que vem em STREAM_CREATE, STREAM_SERVER_UPDATE, STREAM_UPDATE e
+//! STREAM_DELETE.
 const std = @import("std");
 const j = @import("jsonx.zig");
 const rtp = @import("../core/video_rtp.zig");
@@ -261,6 +263,26 @@ fn opChave(buf: []u8, op: u8, k: []const u8) ?[]const u8 {
     // A chave é nossa (números e dois-pontos), mas nada de aspas soltas no JSON.
     if (parseChave(k) == null) return null;
     return std.fmt.bufPrint(buf, "{{\"op\":{d},\"d\":{{\"stream_key\":\"{s}\"}}}}", .{ op, k }) catch null;
+}
+
+/// Op 18 (Create Stream): a nossa tela na call (`guild` 0: DM ou grupo, `type` "call").
+/// O servidor da transmissão o Discord escolhe (`preferred_region` null).
+pub fn op18(buf: []u8, guild: Id, channel: Id) ?[]const u8 {
+    if (channel == 0) return null;
+    if (guild != 0) return std.fmt.bufPrint(buf, "{{\"op\":18,\"d\":{{\"type\":\"guild\",\"guild_id\":\"{d}\",\"channel_id\":\"{d}\",\"preferred_region\":null}}}}", .{ guild, channel }) catch null;
+    return std.fmt.bufPrint(buf, "{{\"op\":18,\"d\":{{\"type\":\"call\",\"guild_id\":null,\"channel_id\":\"{d}\",\"preferred_region\":null}}}}", .{channel}) catch null;
+}
+
+/// Op 22 (Set Stream Paused): só quem transmite.
+pub fn op22(buf: []u8, k: []const u8, pausada: bool) ?[]const u8 {
+    if (parseChave(k) == null) return null;
+    return std.fmt.bufPrint(buf, "{{\"op\":22,\"d\":{{\"stream_key\":\"{s}\",\"paused\":{s}}}}}", .{ k, if (pausada) "true" else "false" }) catch null;
+}
+
+/// Op 5 do gateway de voz da transmissão: este SSRC manda o som da tela (SOUNDSHARE, sem o
+/// anel de quem fala).
+pub fn op5Som(buf: []u8, ssrc: u32) ?[]const u8 {
+    return std.fmt.bufPrint(buf, "{{\"op\":5,\"d\":{{\"speaking\":2,\"delay\":0,\"ssrc\":{d}}}}}", .{ssrc}) catch null;
 }
 
 /// Uma chave guardada (cabe no maior formato).
@@ -515,6 +537,28 @@ test "transmissão: a chave de um servidor e de uma call, e os ops 20 e 19" {
     try t.expect(op20(&ob, "call:1:2\",\"x\":\"") == null);
     try t.expectEqual(@as(Id, 29), grupoDave(30));
     try t.expectEqual(@as(Id, 0), grupoDave(0));
+}
+
+test "transmissão nossa: op 18, op 22, op 19 e o op 5 do som" {
+    var b: [200]u8 = undefined;
+    try t.expectEqualStrings("{\"op\":18,\"d\":{\"type\":\"guild\",\"guild_id\":\"839502008108580904\",\"channel_id\":\"850360749460553769\",\"preferred_region\":null}}", op18(&b, 839502008108580904, 850360749460553769).?);
+    try t.expectEqualStrings("{\"op\":18,\"d\":{\"type\":\"call\",\"guild_id\":null,\"channel_id\":\"1142105002492575794\",\"preferred_region\":null}}", op18(&b, 0, 1142105002492575794).?);
+    try t.expect(op18(&b, 1, 0) == null);
+    // A chave nossa: a mesma forma das outras, com o nosso id.
+    var kb: [max_chave]u8 = undefined;
+    const k = chave(&kb, .{ .guild = 10, .channel = 20, .user = 2 }).?;
+    try t.expectEqualStrings("{\"op\":22,\"d\":{\"stream_key\":\"guild:10:20:2\",\"paused\":true}}", op22(&b, k, true).?);
+    try t.expectEqualStrings("{\"op\":22,\"d\":{\"stream_key\":\"guild:10:20:2\",\"paused\":false}}", op22(&b, k, false).?);
+    try t.expect(op22(&b, "guild:1:2\"", true) == null);
+    try t.expectEqualStrings("{\"op\":19,\"d\":{\"stream_key\":\"guild:10:20:2\"}}", op19(&b, k).?);
+    try t.expectEqualStrings("{\"op\":5,\"d\":{\"speaking\":2,\"delay\":0,\"ssrc\":4242}}", op5Som(&b, 4242).?);
+    // O STREAM_CREATE da nossa: o mesmo leitor (quem assiste conta pelo viewer_ids).
+    const a = t.allocator;
+    const p = try parse(a, "{\"stream_key\":\"guild:10:20:2\",\"rtc_server_id\":\"30\",\"viewer_ids\":[\"5\",\"6\"],\"paused\":false}");
+    defer p.deinit();
+    const c = parseCriada(p.value).?;
+    try t.expect(c.chave.eql(k));
+    try t.expectEqual(@as(u16, 2), c.espectadores);
 }
 
 test "transmissão: STREAM_CREATE, SERVER_UPDATE, UPDATE e DELETE" {

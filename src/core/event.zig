@@ -301,6 +301,10 @@ pub const VoiceStatus = enum { disconnected, connecting, connected };
 
 pub const CameraAcao = enum { alternar, desligar, previa_abrir, previa_fechar };
 
+/// A nossa tela (ui/tela_ui.zig): transmitir (a fonte escolhida no painel), pausar, voltar
+/// e encerrar.
+pub const TelaAcao = enum { transmitir, pausar, voltar, encerrar };
+
 /// Call numa DM ou grupo. `ringing_me`: está tocando para nós; `ringing`:
 /// quantos outros ainda estão sendo chamados. `ended`: a call acabou.
 pub const Call = struct { channel: Id, ringing_me: bool = false, ringing: u8 = 0, ended: bool = false };
@@ -654,6 +658,8 @@ pub const Action = union(enum) {
     /// A nossa câmera (ui/camera_ui.zig): ligar ou desligar na call, e a prévia das
     /// Configurações (só quando a pessoa clica).
     camera: CameraAcao,
+    /// A nossa tela (app_tela.zig).
+    tela: TelaAcao,
     /// Grava as configurações (uma mudança que não passa pela tela delas).
     save_settings,
     reply: Id,

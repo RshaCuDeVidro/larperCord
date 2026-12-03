@@ -19,6 +19,11 @@
 //! AVCodecContext, o hw_frames_ctx do VA-API (byte 552). No AVHWFramesContext, o formato, o
 //! formato da memória, o tamanho e a reserva de quadros. O resto vai por AVOptions.
 //!
+//! A tela que compartilhamos (`tela`) vai pelos mesmos codificadores, com o quadro-chave a
+//! cada 8 s (core/tela_formato.zig `chave_s`) e o que cada um tem para conteúdo de tela:
+//! menos filtro de bloco no x264 (o texto fica nítido), o modo de tela do libvpx e o
+//! cenário de área de trabalho remota do Media Foundation.
+//!
 //! E o MJPEG das câmeras (`Mjpeg`): o decodificador do próprio FFmpeg, para os planos YUV.
 const std = @import("std");
 const builtin = @import("builtin");
@@ -178,6 +183,8 @@ pub const Opcoes = struct {
     fps: u32,
     taxa: u32,
     hw: bool = true,
+    /// A tela compartilhada (não a câmera): quadro-chave mais espaçado e o texto nítido.
+    tela: bool = false,
 };
 
 pub const Erro = error{ SemCodificador, SemMemoria, NaoAbriu, Codificar };
@@ -233,7 +240,7 @@ pub const Codificador = struct {
         _ = api.av_opt_set_int(ctx, "b", o.taxa, 0);
         _ = api.av_opt_set_int(ctx, "maxrate", o.taxa, 0);
         _ = api.av_opt_set_int(ctx, "bufsize", o.taxa / 2, 0);
-        _ = api.av_opt_set_int(ctx, "g", o.fps * 4, 0);
+        _ = api.av_opt_set_int(ctx, "g", o.fps * (if (o.tela) @import("../core/tela_formato.zig").chave_s else 4), 0);
         _ = api.av_opt_set_int(ctx, "bf", 0, 0);
         if (!cd.hw) _ = api.av_opt_set_int(ctx, "threads", if (o.w * o.h >= 1280 * 720) 4 else 2, 0);
         const n = cd.nome;
@@ -242,6 +249,8 @@ pub const Codificador = struct {
             opt(api, ctx, "tune", "zerolatency");
             opt(api, ctx, "profile", "baseline");
             opt(api, ctx, "forced-idr", "1");
+            // Tela: o filtro de bloco mais fraco deixa as letras sem borrão.
+            if (o.tela) opt(api, ctx, "x264-params", "deblock=-1,-1");
         } else if (std.mem.eql(u8, n, "libopenh264")) {
             opt(api, ctx, "profile", "constrained_baseline");
             opt(api, ctx, "allow_skip_frames", "1");
@@ -253,6 +262,7 @@ pub const Codificador = struct {
             opt(api, ctx, "auto-alt-ref", "0");
             opt(api, ctx, "error-resilient", "default");
             opt(api, ctx, "max-intra-rate", "300");
+            if (o.tela) opt(api, ctx, "screen-content-mode", "1");
         } else if (std.mem.eql(u8, n, "h264_nvenc")) {
             opt(api, ctx, "preset", "p2");
             opt(api, ctx, "tune", "ull");
@@ -274,7 +284,7 @@ pub const Codificador = struct {
             opt(api, ctx, "profile", "constrained_baseline");
         } else if (std.mem.eql(u8, n, "h264_mf")) {
             opt(api, ctx, "rate_control", "cbr");
-            opt(api, ctx, "scenario", "video_conference");
+            opt(api, ctx, "scenario", if (o.tela) "display_remoting" else "video_conference");
             opt(api, ctx, "hw_encoding", "1");
         } else if (std.mem.eql(u8, n, "h264_vaapi")) {
             opt(api, ctx, "rc_mode", "CBR");
@@ -485,12 +495,13 @@ const t = std.testing;
 const ffv = @import("ffmpeg_video.zig");
 const envio = @import("../core/video_envio.zig");
 
-/// As bibliotecas do sistema pelo dlopen (só no Linux; sem elas, o teste é pulado).
-const Libs = struct {
+/// As bibliotecas do sistema pelo dlopen (só no Linux; sem elas, o teste é pulado). Também
+/// para os testes da tela (platform/ffmpeg_tela.zig).
+pub const Libs = struct {
     libs: [3]std.DynLib = undefined,
     n: usize = 0,
 
-    fn abre() ?Libs {
+    pub fn abre() ?Libs {
         if (comptime builtin.os.tag != .linux) return null;
         const sets = [_][3][:0]const u8{
             .{ "libavutil.so.61", "libswscale.so.10", "libavcodec.so.63" },
@@ -509,12 +520,12 @@ const Libs = struct {
         return null;
     }
 
-    fn fecha(l: *Libs) void {
+    pub fn fecha(l: *Libs) void {
         for (l.libs[0..l.n]) |*x| x.close();
         l.n = 0;
     }
 
-    fn lookup(l: *Libs, name: [:0]const u8) ?*anyopaque {
+    pub fn lookup(l: *Libs, name: [:0]const u8) ?*anyopaque {
         for (l.libs[0..l.n]) |*x| if (x.lookup(*anyopaque, name)) |p| return p;
         return null;
     }

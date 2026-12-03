@@ -231,6 +231,12 @@ test {
     _ = @import("core/camera_formato.zig");
     _ = @import("platform/camera_v4l2.zig");
     _ = @import("platform/ffmpeg_codifica.zig");
+    _ = @import("core/tela_formato.zig");
+    _ = @import("core/pw_pod.zig");
+    _ = @import("core/portal_tela.zig");
+    _ = @import("core/tela_audio.zig");
+    _ = @import("platform/ffmpeg_tela.zig");
+    _ = @import("platform/pipewire.zig");
     _ = @import("net/dave_video_teste.zig");
     _ = @import("net/rpc_proto.zig");
     _ = @import("ui/apng.zig");

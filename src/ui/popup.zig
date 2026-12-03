@@ -195,6 +195,7 @@ fn popupKey(p: state.Popup) u64 {
         .palco => |t| 101 +% t.channel *% 31,
         .sons_discord => 103,
         .efeitos_voz => 107,
+        .tela => 137,
         .status_voz => |t| 109 +% t.channel *% 31,
         .eventos => |t| 131 +% t.guild *% 31,
     };
@@ -280,6 +281,7 @@ pub fn draw(ctx: *d.Ctx) void {
         .palco => |t| @import("palco.zig").draw(ctx, t.channel),
         .sons_discord => |m| @import("sons_discord.zig").draw(ctx, m.x, m.y),
         .efeitos_voz => |m| @import("efeitos_voz.zig").draw(ctx, m.x, m.y),
+        .tela => |m| @import("tela_ui.zig").draw(ctx, m.x, m.y),
         .status_voz => |t| @import("status_voz.zig").draw(ctx, t.channel),
         .eventos => |t| @import("eventos.zig").draw(ctx, t.guild),
         .inbox => |ib| @import("inbox.zig").draw(ctx, ib.tab),

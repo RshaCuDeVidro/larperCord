@@ -367,6 +367,12 @@ pub const Settings = struct {
     video_res: u8 = 1,
     video_fps: u8 = 1,
     video_hw_encode: bool = true,
+    /// A nossa tela (ui/tela_ui.zig): a qualidade (core/tela_formato.zig Qualidade: 0 =
+    /// 720p 30, 1 = 1080p 30, 2 = 1080p 60; acima de 720p 30 só com Nitro), compartilhar o
+    /// som junto e o token da escolha lembrada pelo portal (Linux; vazio: nenhum).
+    tela_qualidade: u8 = 0,
+    tela_som: bool = false,
+    tela_token: Text = .{},
     /// Mudo da última vez: entrar numa call começa como estava ao sair da anterior
     /// (o atalho, o botão e o menu do dispositivo gravam aqui ao trocar).
     mute_me: bool = false,

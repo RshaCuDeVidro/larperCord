@@ -847,6 +847,7 @@ pub const App = struct {
         @import("ui/video.zig").shutdown();
         // A nossa câmera e as threads que decodificavam o vídeo das calls (a rede já parou).
         @import("app_camera.zig").shutdown();
+        @import("app_tela.zig").shutdown();
         @import("net/video_quadros.zig").shutdown();
         @import("ui/voice_msg.zig").shutdown();
         @import("ui/gravar_audio.zig").shutdown();
@@ -1473,11 +1474,14 @@ pub const App = struct {
         }
         app.st.call_view = false;
         app.st.voice_ping_ms = 0;
-        // A transmissão que víamos era desta call; o foco e a tela cheia de um vídeo também.
-        app.store.tr.fechar();
+        // A transmissão que víamos era desta call, e a nossa também; o foco e a tela cheia de
+        // um vídeo também.
+        app.store.tr.fecharTudo();
         @import("ui/video_chamada.zig").saiu(app.win.window);
-        // A nossa câmera não passa para a próxima call (nem fica ligada fora dela).
+        app.st.tela_foco = false;
+        // A nossa câmera não passa para a próxima call (nem fica ligada fora dela), nem a tela.
         @import("app_camera.zig").saiuDaCall(app);
+        @import("app_tela.zig").saiuDaCall();
         app.st.voice_mic_failed = false;
         app.st.voice_out_failed = false;
         voz_audio.sh.server_mute.store(false, .release);
@@ -2492,6 +2496,10 @@ pub const App = struct {
                 switch (tc) {
                     .assistir => |alvo| app.store.tr.pedir(alvo),
                     .parar => app.store.tr.fechar(),
+                    // A nossa vai pelo app_tela.zig (a captura primeiro); estas só seguem a rede.
+                    .transmitir => |alvo| app.store.tr.nossa.pedir(alvo),
+                    .pausar => |on| app.store.tr.nossa.pausada = on,
+                    .encerrar => app.store.tr.nossa.fechar(),
                 }
                 if (app.net != .none) app.cmd(.{ .transmissao = tc });
             },
@@ -3029,6 +3037,7 @@ pub const App = struct {
             .video_tela_cheia => |on| @import("ui/video.zig").janela(app.win.window, on, now()),
             .video_call_tela_cheia => |on| @import("ui/video_chamada.zig").janela(app.win.window, on),
             .camera => |ca| @import("app_camera.zig").handle(app, ca),
+            .tela => |ta| @import("app_tela.zig").handle(app, ta),
             .open_settings => {
                 st.palette.open = false;
                 st.settings.open = true;
@@ -3809,6 +3818,29 @@ pub const App = struct {
             }
             return;
         }
+        // "tela_envio": a nossa tela (a de teste) transmitida na call de demonstração; o que a
+        // tela da nossa transmissão mostra passou pelo codificador, pelo empacotador, pelo
+        // montador e pelo decodificador de verdade (net/video_envia.zig Eco, a fonte `tela`). O
+        // print espera umas imagens dela.
+        // "tela_painel": o painel de compartilhar a tela aberto na barra da call, antes de ir ao ar.
+        if (std.mem.eql(u8, which, "tela_envio") or std.mem.eql(u8, which, "tela_painel")) {
+            const V = struct {
+                var step: u8 = 0;
+            };
+            const ch = gw.channelId(0, 13);
+            if (V.step == 0 and app.store.guilds.items.len > 0) {
+                V.step = 1;
+                app.handle(.{ .select_guild = app.store.guilds.items[0].id });
+                app.handle(.{ .toggle_voice = ch });
+            } else if (V.step == 1 and app.st.voice == ch and app.st.voice_status == .connected and app.store.channel(ch) != null and app.store.channel(ch).?.voice_members.items.len > 1) {
+                V.step = 2;
+                app.handle(.{ .show_call = ch });
+                if (std.mem.eql(u8, which, "tela_painel")) {
+                    app.st.popup = .{ .tela = .{ .x = app.io.*.DisplaySize.x / 2 - 170, .y = app.io.*.DisplaySize.y - 420 } };
+                } else app.handle(.{ .tela = .transmitir });
+            }
+            return;
+        }
         // "camera" e "transmissao": entra na call de demonstração com a câmera da duda e
         // abre a tela da call; na segunda, assiste à transmissão do Kaká (o print espera a
         // primeira imagem decodificada, net/video_quadros.zig).
@@ -4496,6 +4528,7 @@ pub const App = struct {
             voz_audio.apply(set);
             @import("ui/video_chamada.zig").apply(set);
             @import("app_camera.zig").manter(app);
+            @import("app_tela.zig").manter(app);
             lsp_ui.apply(set);
             mascote.sync(set.mascot_look.slice(), set.mascot_tweaks.slice(), set.mascot_name.slice(), set.mascot_file.slice(), app.themes.theme_().c(.accent));
             app_presenca.frame(app);
@@ -4757,10 +4790,11 @@ pub const App = struct {
                 // As cenas com vídeo esperam umas imagens decodificadas (o vídeo não para quieto).
                 const nome_cena = if (c.SDL_getenv("LARPER_SCENE")) |sc| std.mem.span(sc) else "";
                 const cena_envio = std.mem.eql(u8, nome_cena, "camera_envio");
-                const cena_video = cena_envio or std.mem.eql(u8, nome_cena, "camera") or std.mem.eql(u8, nome_cena, "transmissao");
+                const cena_tela = std.mem.eql(u8, nome_cena, "tela_envio");
+                const cena_video = cena_envio or cena_tela or std.mem.eql(u8, nome_cena, "camera") or std.mem.eql(u8, nome_cena, "transmissao");
                 const vq = @import("net/video_quadros.zig");
-                // A nossa câmera: umas imagens que voltaram pelo caminho inteiro.
-                const video_ok = !cena_video or (if (cena_envio) vq.info(.{ .origem = .camera, .user = app.store.me }).imagens >= 8 else vq.totalImagens() >= 3);
+                // A nossa câmera (ou a nossa tela): umas imagens que voltaram pelo caminho inteiro.
+                const video_ok = !cena_video or (if (cena_envio) vq.info(.{ .origem = .camera, .user = app.store.me }).imagens >= 8 else if (cena_tela) vq.info(.{ .origem = .nossa_tela, .user = app.store.me }).imagens >= 8 else vq.totalImagens() >= 3);
                 settled_frames = if (ready and video_ok) settled_frames + 1 else 0;
                 // Conta real: a rede pode demorar mais que a demonstração.
                 const limit: u64 = if (cena_video) 25 else if (app.store.demo) 6 else 20;

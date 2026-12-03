@@ -16,12 +16,16 @@
 //! Quem chama passa `io` com: `cifra(codec, quadro, out) ?[]const u8` (o DAVE; sem E2EE
 //! devolve o quadro), `envia(cab, plano)` (o transporte: cabeçalho em claro, o resto
 //! cifrado), `rtcp(cab, corpo)` e `texto(json)`.
+//!
+//! O mesmo caminho serve à nossa tela (Go Live) na conexão da transmissão: a fonte `tela`
+//! pega os quadros de net/tela_envia.zig no lugar da câmera, com a taxa da qualidade.
 const std = @import("std");
 const rtp = @import("../core/video_rtp.zig");
 const envio = @import("../core/video_envio.zig");
 const sps = @import("../core/h264_sps.zig");
 const vj = @import("video_json.zig");
 const camera = @import("camera_envia.zig");
+const tela = @import("tela_envia.zig");
 const Id = @import("../core/types.zig").Id;
 
 const alloc = std.heap.c_allocator;
@@ -54,7 +58,57 @@ pub const Stats = struct {
     sem_dave: u32 = 0,
 };
 
+/// De onde vêm os quadros: a câmera (na call) ou a tela (na conexão da transmissão).
+pub const Fonte = enum {
+    camera,
+    tela,
+
+    fn pega(f: Fonte, q: *camera.Quadro) bool {
+        return switch (f) {
+            .camera => camera.pega(q),
+            .tela => tela.pega(q),
+        };
+    }
+
+    fn pedeChave(f: Fonte) void {
+        switch (f) {
+            .camera => camera.pedeChave(),
+            .tela => tela.pedeChave(),
+        }
+    }
+
+    fn pedeCodec(f: Fonte, c: ?rtp.Codec) void {
+        switch (f) {
+            .camera => camera.pedeCodec(c),
+            .tela => tela.pedeCodec(c),
+        }
+    }
+
+    fn pedeTaxa(f: Fonte, bps: u32) void {
+        switch (f) {
+            .camera => camera.pedeTaxa(bps),
+            .tela => tela.pedeTaxa(bps),
+        }
+    }
+
+    fn saida(f: Fonte) camera.Saida {
+        return switch (f) {
+            .camera => camera.saida(),
+            .tela => tela.saida(),
+        };
+    }
+
+    /// O teto da taxa para o tamanho que sai.
+    fn alvo(f: Fonte, s: camera.Saida) u32 {
+        return switch (f) {
+            .camera => @import("../core/camera_formato.zig").taxa(s.w, s.h, s.fps),
+            .tela => tela.taxaAlvo(),
+        };
+    }
+};
+
 pub const Envio = struct {
+    fonte: Fonte = .camera,
     /// Do READY (0: o servidor não deu camada para a nossa câmera).
     ssrc: u32 = 0,
     rtx: u32 = 0,
@@ -119,8 +173,9 @@ pub const Envio = struct {
         e.ssrc = if (f) |x| x.ssrc else 0;
         e.rtx = if (f) |x| x.rtx else 0;
         e.anunciada = false;
-        // Só conta numa conexão que pediu a camada (o vídeo ligado no IDENTIFY).
-        sem_camada.store(pediu and f == null, .release);
+        // Só conta numa conexão que pediu a camada (o vídeo ligado no IDENTIFY), e só a da
+        // câmera (a da tela tem a situação dela).
+        if (e.fonte == .camera) sem_camada.store(pediu and f == null, .release);
     }
 
     /// Op 4 e op 14 que chegam: o codec que o Discord quer de nós.
@@ -143,7 +198,7 @@ pub const Envio = struct {
         e.corrente.quebra();
         e.esvazia();
         if (e.hist) |*h| h.limpa();
-        camera.pedeChave();
+        e.fonte.pedeChave();
         e.limite_chave.zera();
     }
 
@@ -155,7 +210,7 @@ pub const Envio = struct {
     fn pedeChave(e: *Envio, now: i64, forca: bool) void {
         if (!forca and !e.limite_chave.pode(now)) return;
         e.stats.chaves_pedidas += 1;
-        camera.pedeChave();
+        e.fonte.pedeChave();
     }
 
     /// O DAVE trocou de chave (alguém entrou ou saiu): quem chegou não tem a referência do
@@ -163,7 +218,7 @@ pub const Envio = struct {
     pub fn trocouChave(e: *Envio) void {
         if (!e.ligada) return;
         e.corrente.quebra();
-        camera.pedeChave();
+        e.fonte.pedeChave();
     }
 
     /// A câmera ligou ou desligou (o app mexe no Voice; a thread confere a cada volta).
@@ -177,10 +232,10 @@ pub const Envio = struct {
             e.limite_chave.zera();
             e.taxa = envio.Taxa.init(1_000_000);
             e.taxa_pedida = 0;
-            camera.pedeChave();
+            e.fonte.pedeChave();
             return;
         }
-        camera.pedeCodec(null);
+        e.fonte.pedeCodec(null);
         if (e.anunciada) {
             var b: [128]u8 = undefined;
             if (vj.op12SemVideo(&b, audio_ssrc)) |p| io.texto(p);
@@ -199,14 +254,14 @@ pub const Envio = struct {
         e.liga(camera_ligada and e.ssrc != 0, audio_ssrc, now, io);
         if (!e.ligada) return;
         e.codec = vj.codecEnvio(e.codec_sessao, oferta);
-        camera.pedeCodec(e.codec);
+        e.fonte.pedeCodec(e.codec);
         if (!pronta or e.codec == null) {
             // Sem como mandar ainda: os quadros que chegam vão fora.
-            while (camera.pega(&e.quadro)) e.corrente.quebra();
+            while (e.fonte.pega(&e.quadro)) e.corrente.quebra();
             return;
         }
         e.ajustaTaxa(now);
-        while (camera.pega(&e.quadro)) e.umQuadro(now, audio_ssrc, io);
+        while (e.fonte.pega(&e.quadro)) e.umQuadro(now, audio_ssrc, io);
         e.enviaFila(now, io);
         if (e.pacotes > 0 and now - e.sr_ms >= sr_intervalo_ms) {
             e.sr_ms = now;
@@ -230,7 +285,7 @@ pub const Envio = struct {
             return;
         }
         if (!e.anunciada) {
-            const s = camera.saida();
+            const s = e.fonte.saida();
             var b: [512]u8 = undefined;
             if (vj.op12Camera(&b, audio_ssrc, .{ .ssrc = e.ssrc, .rtx = e.rtx, .w = q.w, .h = q.h, .fps = if (s.fps != 0) s.fps else 30, .taxa = e.taxa.alvo })) |p| io.texto(p);
             e.anunciada = true;
@@ -314,8 +369,8 @@ pub const Envio = struct {
     }
 
     fn ajustaTaxa(e: *Envio, now: i64) void {
-        const s = camera.saida();
-        if (s.w != 0) e.taxa.alvo = @import("../core/camera_formato.zig").taxa(s.w, s.h, s.fps);
+        const s = e.fonte.saida();
+        if (s.w != 0) e.taxa.alvo = e.fonte.alvo(s);
         // A perda do retorno de transporte, a cada segundo.
         if (now - e.perda_ms >= 1000) {
             e.perda_ms = now;
@@ -329,7 +384,7 @@ pub const Envio = struct {
         if (e.taxa_pedida == 0 or (@as(u64, d) * 10 > e.taxa_pedida and now - e.taxa_ms >= 1000)) {
             e.taxa_pedida = v;
             e.taxa_ms = now;
-            camera.pedeTaxa(v);
+            e.fonte.pedeTaxa(v);
         }
     }
 
@@ -374,6 +429,7 @@ pub const Envio = struct {
 /// empacotar, montar, decodificar) e é o que o nosso quadro mostra na demonstração.
 pub const Eco = struct {
     eu: Id,
+    fonte: Fonte = .camera,
     ssrc: u32 = 0x5E1F,
     anunciado: bool = false,
     seq: u16 = 100,
@@ -388,11 +444,13 @@ pub const Eco = struct {
     }
 
     const Claro = struct {
+        fonte: Fonte,
+
         pub fn decifra(_: Claro, _: u32, _: Id, q: []const u8, _: *std.ArrayList(u8)) ?[]const u8 {
             return q;
         }
-        pub fn pli(_: Claro, _: u32) void {
-            camera.pedeChave();
+        pub fn pli(io: Claro, _: u32) void {
+            io.fonte.pedeChave();
         }
         pub fn texto(_: Claro, _: []const u8) void {}
     };
@@ -401,9 +459,9 @@ pub const Eco = struct {
         pub fn registra(_: Nada, _: u32, _: Id) void {}
     };
 
-    /// `ligada`: a nossa câmera está ligada; `vr`: a recepção da call de demonstração.
+    /// `ligada`: a nossa câmera (ou tela) está ligada; `vr`: a recepção da demonstração.
     pub fn passo(c: *Eco, now: i64, ligada: bool, codec: rtp.Codec, vr: anytype) void {
-        camera.pedeCodec(if (ligada) codec else null);
+        c.fonte.pedeCodec(if (ligada) codec else null);
         if (!ligada) {
             if (c.anunciado) vr.saiu(c.eu);
             c.anunciado = false;
@@ -416,22 +474,22 @@ pub const Eco = struct {
             defer p.deinit();
             vr.op12(vj.parseOp12(p.value) orelse return, Nada{});
             c.anunciado = true;
-            camera.pedeChave();
+            c.fonte.pedeChave();
         }
-        vr.tick(now, Claro{});
+        vr.tick(now, Claro{ .fonte = c.fonte });
         const pt = for (rtp.tipos) |tp| {
             if (tp.codec == codec) break tp.pt;
         } else return;
-        while (camera.pega(&c.quadro)) {
+        while (c.fonte.pega(&c.quadro)) {
             const q = &c.quadro;
             if (q.codec != codec or !c.corrente.aceita(q.numero, q.chave)) {
-                camera.pedeChave();
+                c.fonte.pedeChave();
                 continue;
             }
             envio.empacota(alloc, codec, q.dados.items, envio.max_carga, c.picture_id, &c.pedacos) catch continue;
             c.picture_id +%= 1;
             for (0..c.pedacos.lista.items.len) |i| {
-                vr.pacote(pt, c.ssrc, c.seq, q.ts, c.pedacos.lista.items[i].marker, c.pedacos.carga(i), now, Claro{});
+                vr.pacote(pt, c.ssrc, c.seq, q.ts, c.pedacos.lista.items[i].marker, c.pedacos.carga(i), now, Claro{ .fonte = c.fonte });
                 c.seq +%= 1;
             }
         }

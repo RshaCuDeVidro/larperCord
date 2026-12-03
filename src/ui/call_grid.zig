@@ -43,6 +43,7 @@ const efeitos_ui = @import("efeitos_voz.zig");
 const status_ui = @import("status_voz.zig");
 const video_chamada = @import("video_chamada.zig");
 const camera_ui = @import("camera_ui.zig");
+const tela_ui = @import("tela_ui.zig");
 const ChannelState = @import("../core/store.zig").ChannelState;
 const Id = types.Id;
 
@@ -359,6 +360,7 @@ fn people(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect, cs: *ChannelState, tty: bo
     // A transmissão que estamos vendo, ou uma câmera em foco, no lugar da grade (não na
     // janela flutuante: lá a grade continua).
     if (!ctx.pip) {
+        if (tela_ui.telaNossa(ctx, ctx.dl, r)) return;
         if (video_chamada.telaTransmissao(ctx, ctx.dl, r)) return;
         if (!tty and video_chamada.emFoco(ctx, ctx.dl, r)) return;
     }
@@ -672,6 +674,11 @@ fn buttons(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, r: d.Rect, tty: bool,
             const tb_cam = textButton(ctx, dl, font, fs, x, y, h, cl, "grid-camera-button", if (ctx.st.camera) ctx.col(.accent) else ctx.col(.muted), camera_ui.id_barra);
             camera_ui.cliqueTty(ctx, tb_cam.clicked, .{ .x = x, .y = y, .w = tb_cam.w, .h = h }, ctx.mouse.x >= x and ctx.mouse.x < x + tb_cam.w and ctx.mouse.y >= y and ctx.mouse.y < y + h);
             x += tb_cam.w + 8;
+            // A nossa tela (ui/tela_ui.zig).
+            const tl = tela_ui.rotuloTty(ctx);
+            const tb_tela = textButton(ctx, dl, font, fs, x, y, h, tl, "grid-screen-button", if (ctx.store.tr.nossa.ativa()) ctx.col(.danger) else ctx.col(.muted), tela_ui.id_barra);
+            tela_ui.cliqueTty(ctx, tb_tela.clicked, .{ .x = x, .y = y, .w = tb_tela.w, .h = h }, ctx.mouse.x >= x and ctx.mouse.x < x + tb_tela.w and ctx.mouse.y >= y and ctx.mouse.y < y + h);
+            x += tb_tela.w + 8;
         }
         const mix = textButton(ctx, dl, font, fs, x, y, h, i18n.tr("[mixer]", "[mixer]"), "grid-mixer", ctx.col(.muted), 8960);
         if (mix.clicked) openMixer(ctx, r);
@@ -731,9 +738,9 @@ fn buttons(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, r: d.Rect, tty: bool,
     // A mesa de sons do Discord e as reações, numa call qualquer.
     const extras_on = ctx.st.voice != null;
     const extras_w: f32 = if (extras_on) (b + gap) * 2 else 0;
-    // A nossa câmera, ao lado do fone.
+    // A nossa câmera e a nossa tela, ao lado do fone.
     const cam_on = camera_ui_on(ctx);
-    const cam_w: f32 = if (cam_on) b + gap else 0;
+    const cam_w: f32 = if (cam_on) (b + gap) * 2 else 0;
     // Os botões do palco, com o texto (ui/palco.zig).
     var acoes_buf: [4]palco_ui.Acao = undefined;
     const acoes: []palco_ui.Acao = if (cs) |pcs| (if (pcs.info.stage) palco_ui.acoes(ctx, pcs, &acoes_buf) else acoes_buf[0..0]) else acoes_buf[0..0];
@@ -779,6 +786,8 @@ fn buttons(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, r: d.Rect, tty: bool,
     }
     if (cam_on) {
         camera_ui.botao(ctx, dl, .{ .x = x, .y = y, .w = b, .h = b }, btn_r);
+        x += b + gap;
+        tela_ui.botao(ctx, dl, .{ .x = x, .y = y, .w = b, .h = b }, btn_r);
         x += b + gap;
     }
     // Mixer: os três faders da faixa de voz.

@@ -357,6 +357,9 @@ pub const Gateway = struct {
     vflags: std.AutoHashMapUnmanaged(Id, ev.VoiceFlags) = .empty,
     /// A transmissão de mentira que estamos vendo (a thread de voz local como `tela`).
     stream: ?*voice_mod.Voice = null,
+    /// A nossa transmissão na demonstração (a thread de voz local como `tela_envio`: a tela de
+    /// teste codificada volta pela recepção, sem rede).
+    go_live: ?*voice_mod.Voice = null,
     /// O que cada pessoa é da gente agora (amigo, pedido, bloqueado), do que já
     /// saiu: o pedido pelo nome de usuário responde como o Discord (fake_conta.zig).
     rels: std.AutoHashMapUnmanaged(Id, types.Relationship) = .empty,
@@ -404,6 +407,44 @@ pub const Gateway = struct {
             return;
         };
         g.stream = vc;
+    }
+
+    fn stopGoLive(g: *Gateway) bool {
+        const vc = g.go_live orelse return false;
+        vc.stop();
+        vc.deinit();
+        alloc.destroy(vc);
+        g.go_live = null;
+        return true;
+    }
+
+    fn vozEu(g: *Gateway, ao_vivo: bool) void {
+        g.emit(.{ .voice_state = .{ .channel = g.voice_channel, .user = me_id, .flags = .{ .self_mute = g.voice_mute, .self_deaf = g.voice_deaf, .self_video = g.camera_on, .self_stream = ao_vivo } } });
+    }
+
+    /// Transmitir a nossa tela na call da demonstração: o Discord de mentira responde como o
+    /// de verdade (no ar, dois assistindo e o selo AO VIVO na nossa voz).
+    fn goLive(g: *Gateway, a: @import("../core/transmissao.zig").Alvo) void {
+        _ = g.stopGoLive();
+        g.emit(.{ .transmissao = .{ .nossa = .{ .s = .pedindo } } });
+        if (g.voice_channel == null or g.voice_channel.? != a.channel or sys.web) {
+            g.emit(.{ .transmissao = .{ .nossa = .{ .s = .acabou, .motivo = .outro } } });
+            return;
+        }
+        const vc = alloc.create(voice_mod.Voice) catch return;
+        vc.* = voice_mod.Voice.init(g.sink, a.guild, a.channel, me_id, "", "", "", true, false);
+        vc.local = true;
+        vc.tipo = .tela_envio;
+        vc.dono = me_id;
+        vc.start() catch {
+            vc.deinit();
+            alloc.destroy(vc);
+            g.emit(.{ .transmissao = .{ .nossa = .{ .s = .acabou, .motivo = .caiu } } });
+            return;
+        };
+        g.go_live = vc;
+        g.emit(.{ .transmissao = .{ .nossa_espectadores = .{ .n = 2, .pausada = false } } });
+        g.vozEu(true);
     }
 
     /// A call da demonstração: só o áudio local (net/voice.zig, `local`).
@@ -711,6 +752,9 @@ pub const Gateway = struct {
         defer cmds.deinit(alloc);
         defer if (!sys.web) g.stopVoice();
         defer if (!sys.web) g.stopStream();
+        defer if (!sys.web) {
+            _ = g.stopGoLive();
+        };
         defer if (!sys.web) g.frecency.deinit(alloc);
         while (true) {
             const now = nowMs();
@@ -1071,7 +1115,9 @@ pub const Gateway = struct {
                     g.camera_on = false;
                     g.voice_mute = v.mute;
                     g.voice_deaf = v.deaf;
-                    // Saindo (ou trocando) da call, a transmissão que víamos acaba junto.
+                    // Saindo (ou trocando) da call, a nossa transmissão acaba junto.
+                    if (g.stopGoLive()) g.emit(.{ .transmissao = .{ .nossa = .{ .s = .nenhuma } } });
+                    // E a que víamos.
                     if (g.stream) |sv| if (v.channel == null or v.channel.? != sv.channel.load(.acquire)) {
                         const dono = sv.dono;
                         g.stopStream();
@@ -1109,12 +1155,12 @@ pub const Gateway = struct {
                     if (g.voice) |vc| vc.setFlags(f.mute, f.deaf);
                     g.voice_mute = f.mute;
                     g.voice_deaf = f.deaf;
-                    g.emit(.{ .voice_state = .{ .channel = g.voice_channel, .user = me_id, .flags = .{ .self_mute = f.mute, .self_deaf = f.deaf, .self_video = g.camera_on } } });
+                    g.emit(.{ .voice_state = .{ .channel = g.voice_channel, .user = me_id, .flags = .{ .self_mute = f.mute, .self_deaf = f.deaf, .self_video = g.camera_on, .self_stream = g.go_live != null } } });
                 },
                 .camera => |on| {
                     g.camera_on = on and g.voice_channel != null;
                     if (g.voice) |vc| vc.camera.store(g.camera_on, .release);
-                    g.emit(.{ .voice_state = .{ .channel = g.voice_channel, .user = me_id, .flags = .{ .self_mute = g.voice_mute, .self_deaf = g.voice_deaf, .self_video = g.camera_on } } });
+                    g.emit(.{ .voice_state = .{ .channel = g.voice_channel, .user = me_id, .flags = .{ .self_mute = g.voice_mute, .self_deaf = g.voice_deaf, .self_video = g.camera_on, .self_stream = g.go_live != null } } });
                 },
                 .transmissao => |tc| switch (tc) {
                     .assistir => |a| g.watchStream(a),
@@ -1122,6 +1168,12 @@ pub const Gateway = struct {
                         const dono = sv.dono;
                         g.stopStream();
                         g.emit(.{ .transmissao = .{ .situacao = .{ .user = dono, .s = .nenhuma } } });
+                    },
+                    .transmitir => |a| g.goLive(a),
+                    .pausar => |on| if (g.go_live != null) g.emit(.{ .transmissao = .{ .nossa_espectadores = .{ .n = 2, .pausada = on } } }),
+                    .encerrar => if (g.stopGoLive()) {
+                        g.emit(.{ .transmissao = .{ .nossa = .{ .s = .nenhuma } } });
+                        g.vozEu(false);
                     },
                 },
                 .voice_volume => |v| {

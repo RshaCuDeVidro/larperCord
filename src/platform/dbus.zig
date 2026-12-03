@@ -1,6 +1,7 @@
 //! A libdbus-1 aberta na hora, sem dependência nova no build: o ícone da bandeja
 //! (sni.zig, no processo do ícone), as notificações do sistema (notif_dbus.zig, numa
-//! thread do app) e o servidor de notificações de mentira do QA usam a mesma tabela
+//! thread do app), o portal da tela (portal_tela.zig, na thread da tela, só quando a
+//! pessoa compartilha) e o servidor de notificações de mentira do QA usam a mesma tabela
 //! de funções e os mesmos ajudantes para escrever e ler os argumentos.
 const std = @import("std");
 const c = @import("c");
@@ -36,6 +37,8 @@ pub const Fns = struct {
     dbus_connection_get_dispatch_status: *const fn (*Conn) callconv(.c) c_int,
     dbus_connection_flush: *const fn (*Conn) callconv(.c) void,
     dbus_connection_get_is_connected: *const fn (*Conn) callconv(.c) u32,
+    dbus_connection_pop_message: *const fn (*Conn) callconv(.c) ?*Msg,
+    dbus_bus_get_unique_name: *const fn (*Conn) callconv(.c) ?[*:0]const u8,
     dbus_connection_send: *const fn (*Conn, *Msg, ?*u32) callconv(.c) u32,
     dbus_connection_send_with_reply: *const fn (*Conn, *Msg, *?*Pending, c_int) callconv(.c) u32,
     dbus_connection_send_with_reply_and_block: *const fn (*Conn, *Msg, c_int, *Err) callconv(.c) ?*Msg,
@@ -151,6 +154,12 @@ pub const Out = struct {
         v.boolean(b);
         o.close(&v);
     }
+    pub fn variantUint(o: *Out, x: u32) void {
+        var v: Out = .{};
+        o.open(&v, 'v', "u");
+        v.uint(x);
+        o.close(&v);
+    }
     pub fn variantByte(o: *Out, b: u8) void {
         var v: Out = .{};
         o.open(&v, 'v', "y");
@@ -202,6 +211,13 @@ pub const In = struct {
     pub fn byte(i: *In) ?u8 {
         if (i.kind() != 'y') return null;
         var v: u8 = 0;
+        d.dbus_message_iter_get_basic(&i.it, @ptrCast(&v));
+        return v;
+    }
+    /// Um descritor de arquivo ('h'): a libdbus entrega uma cópia, que passa a ser de quem leu.
+    pub fn fd(i: *In) ?c_int {
+        if (i.kind() != 'h') return null;
+        var v: c_int = -1;
         d.dbus_message_iter_get_basic(&i.it, @ptrCast(&v));
         return v;
     }

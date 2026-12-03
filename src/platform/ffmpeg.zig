@@ -536,6 +536,32 @@ pub fn codificaApi() ?*const ffc.Api {
     return if (cod_state.load(.acquire) == 2) &cod_api else null;
 }
 
+// --- A nossa tela (platform/ffmpeg_tela.zig) ---------------------------------------
+
+const fft = @import("ffmpeg_tela.zig");
+var tela_api: fft.Api = undefined;
+var tela_state: std.atomic.Value(u8) = .init(0);
+var tela_lock: std.atomic.Value(bool) = .init(false);
+
+/// O swscale da tela que compartilhamos, carregando o FFmpeg se preciso. null: sem FFmpeg.
+pub fn telaApi() ?*const fft.Api {
+    switch (tela_state.load(.acquire)) {
+        2 => return &tela_api,
+        3 => return null,
+        else => {},
+    }
+    _ = get() orelse return null;
+    lockFlag(&tela_lock);
+    defer tela_lock.store(false, .release);
+    if (tela_state.load(.acquire) == 0) {
+        if (fft.Api.fill(&loaded_libs, lookupSym)) |a| {
+            tela_api = a;
+            tela_state.store(2, .release);
+        } else tela_state.store(3, .release);
+    }
+    return if (tela_state.load(.acquire) == 2) &tela_api else null;
+}
+
 // --- Campos lidos direto (deslocamentos das versões acima, 64 bits) ----------
 
 fn field(comptime T: type, p: anytype, off: usize) *T {

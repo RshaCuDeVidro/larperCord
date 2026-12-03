@@ -12,6 +12,14 @@
 //!
 //! Os ops 19 e 20 esperam o gateway pronto e o teto de envio (net/gw_budget.zig): são
 //! de um clique, então uma fila de quatro basta.
+//!
+//! A nossa transmissão (`envio`) segue o mesmo caminho do outro lado: o op 18 (Create
+//! Stream, com o servidor e o canal da call) quando a captura já tem a tela escolhida; o
+//! STREAM_CREATE com a nossa chave dá o `rtc_server_id` e quem assiste, o
+//! STREAM_SERVER_UPDATE o endereço e o token, e a conexão de voz abre como `tela_envio`
+//! (manda a tela e o som; o grupo do DAVE também é o `rtc_server_id` menos um). O
+//! `self_stream` da nossa voz o Discord liga sozinho. O op 22 pausa e volta; o op 19 encerra;
+//! o STREAM_DELETE da nossa chave (ou a conexão que cai de vez) acaba com o porquê.
 const std = @import("std");
 const tr = @import("../core/transmissao.zig");
 const vj = @import("video_json.zig");
@@ -25,7 +33,25 @@ const monoMs = @import("fake_gateway.zig").monoMs;
 /// O servidor da transmissão foi embora (endpoint null): espera outro por este tempo.
 const espera_servidor_ms: i64 = 15_000;
 
-const Op = struct { op: u8, chave: vj.Chave };
+const Op = struct { op: u8, chave: vj.Chave, pausada: bool = false };
+
+/// A nossa transmissão do lado da rede.
+pub const Envio = struct {
+    chave: ?vj.Chave = null,
+    alvo: tr.Alvo = .{ .channel = 0, .user = 0 },
+    rtc_server: Id = 0,
+    endpoint: [256]u8 = @splat(0),
+    endpoint_len: usize = 0,
+    token: [256]u8 = @splat(0),
+    token_len: usize = 0,
+    voice: ?*voice_mod.Voice = null,
+    espera_ate: i64 = 0,
+
+    fn esquece(x: *Envio) void {
+        std.crypto.secureZero(u8, &x.token);
+        x.* = .{};
+    }
+};
 
 pub const Estado = struct {
     /// A transmissão que pedimos (null: nenhuma).
@@ -41,10 +67,16 @@ pub const Estado = struct {
     n: usize = 0,
     /// Esperando um servidor novo até aqui (0: não está esperando).
     espera_ate: i64 = 0,
+    /// A nossa.
+    envio: Envio = .{},
 
     fn esquece(e: *Estado) void {
         std.crypto.secureZero(u8, &e.token);
-        e.* = .{ .fila = e.fila, .n = e.n };
+        // Cópias antes: o literal escreve em `e` enquanto lê.
+        const fila = e.fila;
+        const n = e.n;
+        const envio = e.envio;
+        e.* = .{ .fila = fila, .n = n, .envio = envio };
     }
 };
 
@@ -64,12 +96,16 @@ fn acabou(g: anytype, avisa: bool, motivo: tr.Motivo) void {
 }
 
 fn enfileira(g: anytype, op: u8, k: vj.Chave) void {
+    enfileiraOp(g, .{ .op = op, .chave = k });
+}
+
+fn enfileiraOp(g: anytype, o: Op) void {
     const e = &g.tr;
     if (e.n == e.fila.len) {
         std.mem.copyForwards(Op, e.fila[0 .. e.fila.len - 1], e.fila[1..]);
         e.n -= 1;
     }
-    e.fila[e.n] = .{ .op = op, .chave = k };
+    e.fila[e.n] = o;
     e.n += 1;
     solta(g);
 }
@@ -83,7 +119,12 @@ fn solta(g: anytype) void {
         if (!g.outbox.budget.allows(agora)) return;
         var b: [200]u8 = undefined;
         const it = e.fila[0];
-        const p = (if (it.op == 20) vj.op20(&b, it.chave.slice()) else vj.op19(&b, it.chave.slice())) orelse {
+        const p = (switch (it.op) {
+            20 => vj.op20(&b, it.chave.slice()),
+            22 => vj.op22(&b, it.chave.slice(), it.pausada),
+            18 => if (vj.parseChave(it.chave.slice())) |a| vj.op18(&b, a.guild, a.channel) else null,
+            else => vj.op19(&b, it.chave.slice()),
+        }) orelse {
             tira(e);
             continue;
         };
@@ -130,7 +171,120 @@ pub fn execute(g: anytype, cmd: tr.Cmd) void {
             parar(g, true);
             emit(g, .{ .situacao = .{ .user = user, .s = .nenhuma } });
         },
+        .transmitir => |a| {
+            pararNossa(g, true);
+            const x = &g.tr.envio;
+            x.alvo = a;
+            // Só de dentro da call, e a transmissão é nossa.
+            if (g.voice_channel == 0 or g.voice_channel != a.channel or g.voice_session_len == 0 or a.user != g.me or g.me == 0) {
+                emit(g, .{ .nossa = .{ .s = .acabou, .motivo = .outro } });
+                return;
+            }
+            var kb: [vj.max_chave]u8 = undefined;
+            const k = vj.Chave.de(vj.chave(&kb, .{ .guild = a.guild, .channel = a.channel, .user = a.user }) orelse return) orelse return;
+            x.chave = k;
+            emit(g, .{ .nossa = .{ .s = .pedindo } });
+            enfileira(g, 18, k);
+        },
+        .pausar => |on| if (g.tr.envio.chave) |k| enfileiraOp(g, .{ .op = 22, .chave = k, .pausada = on }),
+        .encerrar => {
+            pararNossa(g, true);
+            emit(g, .{ .nossa = .{ .s = .nenhuma } });
+        },
     }
+}
+
+fn fechaVozNossa(g: anytype) void {
+    const x = &g.tr.envio;
+    if (x.voice) |vc| {
+        vc.stop();
+        vc.deinit();
+        alloc.destroy(vc);
+        x.voice = null;
+    }
+}
+
+/// Para a nossa (`avisa`: manda o op 19). Não emite nada.
+fn pararNossa(g: anytype, avisa: bool) void {
+    const x = &g.tr.envio;
+    fechaVozNossa(g);
+    if (x.chave) |k| if (avisa) enfileira(g, 19, k);
+    x.esquece();
+}
+
+/// A nossa acabou sem a gente pedir: fecha tudo e conta por quê.
+fn acabouNossa(g: anytype, avisa: bool, motivo: tr.Motivo) void {
+    pararNossa(g, avisa);
+    emit(g, .{ .nossa = .{ .s = .acabou, .motivo = motivo } });
+}
+
+fn ehNossa(g: anytype, k: *const vj.Chave) bool {
+    const atual = g.tr.envio.chave orelse return false;
+    return atual.eql(k.slice());
+}
+
+/// Abre a conexão de voz da nossa transmissão quando já há servidor, endereço e token.
+fn tentaNossa(g: anytype) void {
+    const x = &g.tr.envio;
+    if (x.voice != null or x.chave == null or x.rtc_server == 0) return;
+    if (x.endpoint_len == 0 or x.token_len == 0 or g.voice_session_len == 0 or g.me == 0) return;
+    const grupo = vj.grupoDave(x.rtc_server);
+    if (grupo == 0) return;
+    const vc = alloc.create(voice_mod.Voice) catch return;
+    vc.* = voice_mod.Voice.init(g.sink, x.rtc_server, grupo, g.me, x.endpoint[0..x.endpoint_len], x.token[0..x.token_len], g.voice_session[0..g.voice_session_len], true, false);
+    vc.tipo = .tela_envio;
+    vc.dono = g.me;
+    vc.start() catch {
+        vc.deinit();
+        alloc.destroy(vc);
+        acabouNossa(g, true, .caiu);
+        return;
+    };
+    x.voice = vc;
+    emit(g, .{ .nossa = .{ .s = .conectando } });
+}
+
+/// STREAM_* da nossa chave. true: era da nossa.
+fn dispatchNossa(g: anytype, t: []const u8, d: std.json.Value) bool {
+    const x = &g.tr.envio;
+    if (x.chave == null) return false;
+    if (std.mem.eql(u8, t, "STREAM_CREATE") or std.mem.eql(u8, t, "STREAM_UPDATE")) {
+        const cr = vj.parseCriada(d) orelse return false;
+        if (!ehNossa(g, &cr.chave)) return false;
+        if (cr.rtc_server != 0 and cr.rtc_server != x.rtc_server) {
+            fechaVozNossa(g);
+            x.rtc_server = cr.rtc_server;
+            tentaNossa(g);
+        }
+        emit(g, .{ .nossa_espectadores = .{ .n = cr.espectadores, .pausada = cr.pausada } });
+        return true;
+    }
+    if (std.mem.eql(u8, t, "STREAM_SERVER_UPDATE")) {
+        const sv = vj.parseServidor(d) orelse return false;
+        if (!ehNossa(g, &sv.chave)) return false;
+        fechaVozNossa(g);
+        x.token_len = sv.token.len;
+        @memcpy(x.token[0..sv.token.len], sv.token);
+        const ep = sv.endpoint orelse {
+            x.endpoint_len = 0;
+            x.espera_ate = nowMs() + espera_servidor_ms;
+            emit(g, .{ .nossa = .{ .s = .conectando } });
+            return true;
+        };
+        x.endpoint_len = ep.len;
+        @memcpy(x.endpoint[0..ep.len], ep);
+        x.espera_ate = 0;
+        tentaNossa(g);
+        return true;
+    }
+    if (std.mem.eql(u8, t, "STREAM_DELETE")) {
+        const del = vj.parseApagada(d) orelse return false;
+        if (!ehNossa(g, &del.chave)) return false;
+        // Encerrada por nós em outro aparelho também conta como acabou.
+        acabouNossa(g, false, if (del.fora_do_ar) .caiu else del.motivo);
+        return true;
+    }
+    return false;
 }
 
 /// Para de assistir (`avisa`: manda o op 19). Não emite nada.
@@ -141,8 +295,12 @@ fn parar(g: anytype, avisa: bool) void {
     e.esquece();
 }
 
-/// Saímos da call: a transmissão acaba junto (o Discord já sabe, sem op 19).
+/// Saímos da call: as transmissões acabam junto (o Discord já sabe, sem op 19).
 pub fn saiuDaCall(g: anytype) void {
+    if (g.tr.envio.chave != null or g.tr.envio.voice != null) {
+        pararNossa(g, false);
+        emit(g, .{ .nossa = .{ .s = .nenhuma } });
+    }
     if (g.tr.chave == null and g.tr.voice == null) return;
     const user = g.tr.alvo.user;
     parar(g, false);
@@ -157,6 +315,7 @@ fn nossa(g: anytype, k: *const vj.Chave) bool {
 /// STREAM_CREATE, STREAM_UPDATE, STREAM_SERVER_UPDATE e STREAM_DELETE. true: era um deles.
 pub fn dispatch(g: anytype, t: []const u8, d: std.json.Value) bool {
     if (!std.mem.startsWith(u8, t, "STREAM_")) return false;
+    if (dispatchNossa(g, t, d)) return true;
     const e = &g.tr;
     if (std.mem.eql(u8, t, "STREAM_CREATE") or std.mem.eql(u8, t, "STREAM_UPDATE")) {
         const cr = vj.parseCriada(d) orelse return true;
@@ -225,7 +384,12 @@ fn tenta(g: anytype) void {
 pub fn tick(g: anytype) void {
     const e = &g.tr;
     solta(g);
-    // Fomos para outra call: a transmissão era da de antes.
+    // Fomos para outra call: as transmissões eram da de antes.
+    if (e.envio.chave != null and g.voice_channel != 0 and g.voice_channel != e.envio.alvo.channel) {
+        pararNossa(g, true);
+        emit(g, .{ .nossa = .{ .s = .nenhuma } });
+    }
+    tickNossa(g);
     if (e.chave != null and g.voice_channel != 0 and g.voice_channel != e.alvo.channel) return saiuDaCall(g);
     if (e.voice) |vc| switch (vc.ended.load(.acquire)) {
         .running => {},
@@ -244,6 +408,23 @@ pub fn tick(g: anytype) void {
     if (e.voice) |vc| vc.setFlags(true, g.voice_deaf);
 }
 
+fn tickNossa(g: anytype) void {
+    const x = &g.tr.envio;
+    if (x.voice) |vc| switch (vc.ended.load(.acquire)) {
+        .running => {},
+        .moved => {
+            fechaVozNossa(g);
+            x.espera_ate = nowMs() + espera_servidor_ms;
+        },
+        .fatal, .stopped => acabouNossa(g, true, .caiu),
+    };
+    if (x.espera_ate != 0 and nowMs() >= x.espera_ate) {
+        x.espera_ate = 0;
+        if (x.voice == null and x.chave != null) acabouNossa(g, true, .caiu);
+    }
+}
+
 pub fn shutdown(g: anytype) void {
     fechaVoz(g);
+    fechaVozNossa(g);
 }

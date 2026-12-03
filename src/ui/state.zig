@@ -130,6 +130,8 @@ pub const Popup = union(enum) {
     sons_discord: struct { x: f32, y: f32 },
     /// A fileira de reações da call (ui/efeitos_voz.zig).
     efeitos_voz: struct { x: f32, y: f32 },
+    /// Compartilhar a tela (Go Live), pela barra da call (ui/tela_ui.zig).
+    tela: struct { x: f32, y: f32 },
     /// O status de um canal de voz (ui/status_voz.zig).
     status_voz: struct { channel: Id },
     /// Os eventos marcados de um servidor: a lista, um evento e o formulário (ui/eventos.zig).
@@ -267,6 +269,8 @@ pub const State = struct {
     camera: bool = false,
     /// A prévia da câmera aberta em Configurações → Voz → Vídeo.
     camera_previa: bool = false,
+    /// A nossa transmissão em foco no lugar da grade (ui/tela_ui.zig).
+    tela_foco: bool = false,
     /// A tela da call (a grade com cada um) no lugar da conversa; só vale com
     /// `voice` numa call de servidor (ui/call_grid.zig).
     call_view: bool = false,

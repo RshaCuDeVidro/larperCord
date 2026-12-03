@@ -27,10 +27,12 @@ pub fn serverId(guild: Id, channel: Id) Id {
     return if (guild != 0) guild else channel;
 }
 
-/// O vídeo de uma conexão de voz: nenhum; só receber (a transmissão que assistimos); ou
+/// O vídeo de uma conexão de voz: nenhum; só receber (a transmissão que assistimos);
 /// receber e poder mandar a nossa câmera (a call): o IDENTIFY pede uma camada (RID "100",
-/// qualidade 100) e o READY dá o SSRC dela e o do RTX, mesmo que a câmera nunca ligue.
-pub const Video = enum { nenhum, recebe, camera };
+/// qualidade 100) e o READY dá o SSRC dela e o do RTX, mesmo que a câmera nunca ligue; ou a
+/// nossa tela (a conexão da nossa transmissão): a camada é do tipo `screen` (o READY devolve
+/// como `video`, diz a documentação).
+pub const Video = enum { nenhum, recebe, camera, tela };
 
 /// Op 0 do gateway de voz. O texto leva o token: quem chama apaga depois. Com vídeo, os
 /// codecs vão no Select Protocol (net/video_json.zig).
@@ -43,6 +45,7 @@ pub fn writeIdentify(out: *std.ArrayList(u8), a: std.mem.Allocator, guild: Id, c
         .nenhum => ",\"video\":false",
         .recebe => ",\"video\":true,\"streams\":[]",
         .camera => ",\"video\":true,\"streams\":[{\"type\":\"video\",\"rid\":\"100\",\"quality\":100}]",
+        .tela => ",\"video\":true,\"streams\":[{\"type\":\"screen\",\"rid\":\"100\",\"quality\":100}]",
     });
     try out.print(a, ",\"max_dave_protocol_version\":{d}}}}}", .{max_dave});
 }
@@ -129,6 +132,11 @@ test "IDENTIFY e RESUME da voz: server_id é o canal numa DM" {
     out.clearRetainingCapacity();
     try writeIdentify(&out, a, 42, 500014, 1000, "s", "t", 1, .camera);
     try t.expect(std.mem.indexOf(u8, out.items, "\"video\":true,\"streams\":[{\"type\":\"video\",\"rid\":\"100\",\"quality\":100}],\"max_dave_protocol_version\":1}}") != null);
+    // A nossa transmissão: a camada de tela, no servidor da transmissão (o rtc_server_id).
+    out.clearRetainingCapacity();
+    try writeIdentify(&out, a, 30, 29, 1000, "s", "t", 1, .tela);
+    try t.expect(std.mem.indexOf(u8, out.items, "\"server_id\":\"30\"") != null);
+    try t.expect(std.mem.indexOf(u8, out.items, "\"video\":true,\"streams\":[{\"type\":\"screen\",\"rid\":\"100\",\"quality\":100}],\"max_dave_protocol_version\":1}}") != null);
     out.clearRetainingCapacity();
     try writeResume(&out, a, 0, 900001, "s", "t", 7);
     try t.expectEqualStrings("{\"op\":7,\"d\":{\"server_id\":\"900001\",\"session_id\":\"s\",\"token\":\"t\",\"seq_ack\":7}}", out.items);
