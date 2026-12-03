@@ -22,7 +22,7 @@ const ca = std.heap.c_allocator;
 /// Ids de `d.hit` (grep 0x5A1D).
 const id_dlg: usize = 0x5A1D00;
 /// A entrada no menu do canal (ui/popup.zig): longe dos ids que os outros usam.
-pub const id_menu: u8 = 142;
+pub const id_menu: u8 = 144;
 
 /// Dá para mudar o status deste canal?
 pub fn pode(ctx: *const d.Ctx, ch: Id) bool {

@@ -188,12 +188,12 @@ fn popupKey(p: state.Popup) u64 {
         .edicoes => |t| 73 +% t.message *% 31,
         .tempo_fala => 79,
         .verificacao => 89,
-        // Voz e eventos (core/voz_eventos.zig): 101, 103, 107, 109, 113.
+        // Voz e eventos (core/voz_eventos.zig): 101, 103, 107, 109, 131.
         .palco => |t| 101 +% t.channel *% 31,
         .sons_discord => 103,
         .efeitos_voz => 107,
         .status_voz => |t| 109 +% t.channel *% 31,
-        .eventos => |t| 113 +% t.guild *% 31,
+        .eventos => |t| 131 +% t.guild *% 31,
     };
 }
 
@@ -351,10 +351,10 @@ pub fn floats(ctx: *const d.Ctx, ch: Id) bool {
 }
 
 const id_volume: u8 = 38;
-/// Voz e eventos: o palco no menu do canal (143) e, no menu de alguém num palco,
-/// convidar para falar (147) e mandar para a plateia (148). O status do canal é o 142
+/// Voz e eventos: o palco no menu do canal (145) e, no menu de alguém num palco,
+/// convidar para falar (147) e mandar para a plateia (148). O status do canal é o 144
 /// (ui/status_voz.zig). Todos abaixo dos 160 da moderação e longe dos outros.
-const id_palco: u8 = 143;
+const id_palco: u8 = 145;
 const id_palco_convidar: u8 = 147;
 const id_palco_plateia: u8 = 148;
 
