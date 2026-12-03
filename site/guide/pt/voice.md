@@ -87,6 +87,10 @@ Um canal de palco tem um ícone próprio na lista de canais e, enquanto está ao
 - Ensurdecido, nada toca, e o que estava tocando para. **Configurações → Voz → Sons do Discord** desliga os sons ou acerta o volume (0 a 100%), por cima do volume de cada som.
 - O Discord não deixa tocar com você mutado ou ensurdecido pelo servidor, ensurdecido ou na plateia de um palco; o seletor avisa antes do clique.
 
+## Reações na call
+
+O botão do rostinho na barra da call abre uma fileira de emojis rápidos. A reação de qualquer um na call sobe em cima do quadro dessa pessoa na tela da call e ao lado do nome dela embaixo do canal de voz, por uns 2,4 segundos. Só redesenha enquanto uma reação está viva, e com **Reduzir movimento** as reações não aparecem. O Discord aceita com as mesmas regras da mesa de sons.
+
 ## Como funciona
 
 | Camada | O que usa |

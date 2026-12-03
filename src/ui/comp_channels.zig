@@ -565,7 +565,14 @@ fn row(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, variant: Variant, cs: any
                     const mao_w: f32 = if (mao) 20 else 0;
                     const vn = d.textClipped(dl, fam.get(parts.weightOr(vl, .medium)), 14, ax + 18, acy - 9, parts.colorOr(ctx, vl.color, if (speaking) ctx.col(.text) else ctx.col(.muted)), name, vr.right() - (ax + 18) - icons_w - 6 - mao_w - w.botTagSpace(ctx, u, false));
                     w.markName(vr, "voice", uid, name);
-                    _ = w.botTag(ctx, dl, ax + 18 + vn, acy, u, false, 1);
+                    const tag_w = w.botTag(ctx, dl, ax + 18 + vn, acy, u, false, 1);
+                    if (mao) {
+                        const g = @import("emoji_picker.zig").drawable("✋");
+                        _ = @import("emoji_picker.zig").drawCentered(dl, ctx.ui.get(.regular), g.slice(), 13, .{ .x = ax + 22 + vn + tag_w, .y = acy - 8, .w = 16, .h = 16 }, d.Rgba.white);
+                        qa.mark(vr, "voice-hand:{d}", .{uid});
+                    }
+                    // Uma reação com emoji que ele mandou na call sobe ao lado do nome.
+                    efeitos_ui.aoLado(ctx, dl, uid, ax + 18 + vn + tag_w + mao_w, acy);
                     y2 += 28;
                 },
             }

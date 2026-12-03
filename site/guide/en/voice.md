@@ -87,6 +87,10 @@ Apart from your own soundboard, the waveform button on the call bar (`[sounds]` 
 - Deafened, nothing plays, and what was playing stops. **Settings → Voice → Discord soundboard** turns the sounds off or sets their volume (0–100%), on top of each sound's own volume.
 - Discord refuses to play sounds while you're muted or deafened by the server, deafened, or in a stage's audience; the picker says so before you click.
 
+## Reactions in the call
+
+The smiley button on the call bar opens a row of quick emoji. A reaction, from anyone in the call, floats up over that person's tile on the call screen and next to their name under the voice channel for about 2.4 seconds. It only redraws while a reaction is alive, and with **Reduce motion** reactions don't show. Discord accepts them under the same rules as the soundboard.
+
 ## How it works
 
 | Layer | What it uses |

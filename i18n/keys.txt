@@ -102,6 +102,7 @@
 [no text]
 [poll] {s}
 [pop out]
+[react]
 [sounds]
 [sticker: {s}]
 [sticker] {s}
@@ -891,6 +892,7 @@ Discord didn't give the audio a place to upload
 Discord didn't let this account join. It may be banned from the server or need verification.
 Discord didn't let this account search this server or conversation.
 Discord didn't play the sound: {s}
+Discord didn't send the reaction: {s}
 Discord didn't show this server's rules to this account.
 Discord filtered these conversations as spam.
 Discord is preparing search here
@@ -898,6 +900,7 @@ Discord may ask for a captcha. If it does, it opens in a small window (or in you
 Discord member since
 Discord only accepts a banner from Nitro accounts. If it refuses, its reason shows here.
 Discord only accepts a server avatar, banner and about me from Nitro accounts. If it refuses, its reason shows here.
+Discord only accepts reactions from people who can speak in the call
 Discord refused it after the check
 Discord refused the connection (code {d}).
 Discord refused the last message for sending too fast in this channel.
@@ -2203,6 +2206,7 @@ Rate limit
 Rating
 Raw
 react
+React in the call
 Reactions {d}
 Reacts to what you type
 Reacts, edits yours, pins and starts threads when you ask; deleting asks you first unless you turn on Delete without asking below

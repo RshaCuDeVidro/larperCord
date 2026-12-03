@@ -220,6 +220,8 @@ fn tile(ctx: *d.Ctx, dl: *c.ImDrawList, look: Look, guild: Id, uid: Id, r: d.Rec
     }
 
     if (mine) meter(ctx, dl, r, ink, hb.hovered);
+    // As reações com emoji que a pessoa mandou na call sobem em cima do quadro.
+    efeitos_ui.sobreQuadro(ctx, dl, uid, r);
 }
 
 /// O fundo do seu quadro no último quadro desenhado (o QA confere que é o do tema).
@@ -628,6 +630,26 @@ fn buttons(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, r: d.Rect, tty: bool,
             if (tf.clicked) tempo_fala.open(ctx, .{ .x = x, .y = y, .w = tf.w, .h = h });
             x += tf.w + 8;
         }
+        // A mesa de sons do Discord e as reações (ui/sons_discord.zig, ui/efeitos_voz.zig).
+        if (ctx.st.voice != null) {
+            const sb = textButton(ctx, dl, font, fs, x, y, h, i18n.tr("[sons]", "[sounds]"), "grid-dc-soundboard", ctx.col(.muted), palco_ui.id_barra);
+            if (sb.clicked) sons_ui.abrir(ctx, x, y - 490);
+            x += sb.w + 8;
+            const rb = textButton(ctx, dl, font, fs, x, y, h, i18n.tr("[reagir]", "[react]"), "grid-react", ctx.col(.muted), palco_ui.id_barra + 1);
+            if (rb.clicked) efeitos_ui.abrir(ctx, x, y - 70);
+            x += rb.w + 8;
+        }
+        // O palco: pedir para falar, baixar a mão, aceitar, voltar à plateia, gerenciar.
+        if (cs) |pcs| if (pcs.info.stage) {
+            var ab: [4]palco_ui.Acao = undefined;
+            for (palco_ui.acoes(ctx, pcs, &ab), 0..) |a, k| {
+                var lb: [96]u8 = undefined;
+                const lbl = std.fmt.bufPrint(&lb, "[{s}]", .{i18n.tr(a.pt, a.en)}) catch "[?]";
+                const pb = textButton(ctx, dl, font, fs, x, y, h, lbl, a.mark, if (a.destaque) ctx.col(.accent) else ctx.col(.muted), palco_ui.id_barra + 2 + k);
+                if (pb.clicked) palco_ui.clicou(ctx, pcs, a);
+                x += pb.w + 8;
+            }
+        };
         // A call numa janela flutuante (na própria janela flutuante, não).
         if (!ctx.pip) if (ctx.st.voice) |vch| {
             const fl = textButton(ctx, dl, font, fs, x, y, h, i18n.tr("[flutuar]", "[pop out]"), "pip-call", ctx.col(.muted), 8962);
@@ -729,6 +751,28 @@ fn buttons(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, r: d.Rect, tty: bool,
         tempo_fala.icon(dl, tr.x + b / 2, tr.y + b / 2, ctx.col(.muted).mix(ctx.col(.text), k));
         d.tip(ctx, tr, i18n.tr("Tempo de fala", "Talk time"), th.hovered);
         if (th.clicked) tempo_fala.open(ctx, tr);
+        x += b + gap;
+    }
+    if (extras_on) {
+        // A mesa de sons do Discord: todo mundo na call ouve o som.
+        const sr: d.Rect = .{ .x = x, .y = y, .w = b, .h = b };
+        const sh = d.hit(ctx, palco_ui.id_barra, sr);
+        qa.mark(sr, "grid-dc-soundboard", .{});
+        const sk = anim.to(anim.id("grid-dc-sons", 0), if (sh.hovered) 1 else 0, 24);
+        d.rect(dl, sr, ctx.col(.elevated).mix(ctx.col(.hover), sk), btn_r);
+        palco_ui.onda(dl, sr.x + b / 2, sr.y + b / 2, ctx.col(.muted).mix(ctx.col(.text), sk).u());
+        d.tip(ctx, sr, i18n.tr("Sons do Discord", "Discord Soundboard"), sh.hovered);
+        if (sh.clicked) sons_ui.abrir(ctx, sr.x + b / 2 - 200, sr.y - 490);
+        x += b + gap;
+        // As reações com emoji.
+        const er: d.Rect = .{ .x = x, .y = y, .w = b, .h = b };
+        const eh = d.hit(ctx, palco_ui.id_barra + 1, er);
+        qa.mark(er, "grid-react", .{});
+        const ek = anim.to(anim.id("grid-react", 0), if (eh.hovered) 1 else 0, 24);
+        d.rect(dl, er, ctx.col(.elevated).mix(ctx.col(.hover), ek), btn_r);
+        palco_ui.rosto(dl, er.x + b / 2, er.y + b / 2, ctx.col(.muted).mix(ctx.col(.text), ek).u());
+        d.tip(ctx, er, efeitos_ui.dica(), eh.hovered);
+        if (eh.clicked) efeitos_ui.abrir(ctx, er.x + b / 2 - 170, er.y - 70);
         x += b + gap;
     }
     if (pip_ch) |vch| {
