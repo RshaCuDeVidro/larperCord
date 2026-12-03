@@ -9,6 +9,7 @@ const w = @import("widgets.zig");
 const icons = @import("icons.zig");
 const i18n = @import("i18n.zig");
 const popup = @import("popup.zig");
+const moldura = @import("moldura.zig");
 const att = @import("attachments.zig");
 const emb = @import("embeds.zig");
 const inbox = @import("inbox.zig");
@@ -30,25 +31,19 @@ pub fn draw(ctx: *d.Ctx, channel: Id) void {
     ctx.dl = dl;
     inbox.panelFrame(ctx, dl, r);
     qa.mark(r, "pins-panel", .{});
-    const fam = ctx.ui;
     const list = ctx.store.pins.getPtr(channel);
     const state = if (list) |l| l.state else .none;
     // A lista ficou velha (alguém fixou, ou foi a gente): busca de novo.
     if (state == .none) ctx.act(.{ .want_pins = channel });
 
-    icons.pin(dl, r.x + 26, r.y + 27, ctx.col(.text).u());
-    const title = i18n.tr("Mensagens fixadas", "Pinned messages");
-    d.text(dl, fam.get(.bold), 17, r.x + 44, r.y + 16, ctx.col(.text), title);
-    const tw = d.width(fam.get(.bold), 17, title);
-    if (list) |l| if (l.items.items.len > 0) {
-        var cb: [32]u8 = undefined;
-        d.text(dl, fam.get(.regular), 13, r.x + 44 + tw + 10, r.y + 20, ctx.col(.faint), std.fmt.bufPrint(&cb, "{d}", .{l.items.items.len}) catch "");
-    };
     var lb: [160]u8 = undefined;
-    _ = d.textClipped(dl, fam.get(.regular), 12, r.x + 18, r.y + 46, ctx.col(.faint), inbox.channelLabel(&lb, ctx, channel), r.w - 36);
-    d.line(dl, r.x, r.y + 70, r.right(), r.y + 70, ctx.col(.border), 1);
+    var tb: [96]u8 = undefined;
+    const n_pins = if (list) |l| l.items.items.len else 0;
+    const title = if (n_pins > 0) std.fmt.bufPrint(&tb, "{s} · {d}", .{ i18n.tr("Mensagens fixadas", "Pinned messages"), n_pins }) catch "" else i18n.tr("Mensagens fixadas", "Pinned messages");
+    const top = moldura.cabecalho(ctx, dl, r, .{ .icone = .pino, .titulo = title, .sub = inbox.channelLabel(&lb, ctx, channel), .fechar = .{ .id = 2799, .marca = "pins-close" } });
+    if (top.fechou) return popup.close(ctx);
 
-    const body: d.Rect = .{ .x = r.x + 1, .y = r.y + 71, .w = r.w - 2, .h = r.h - 77 };
+    const body: d.Rect = .{ .x = r.x + 1, .y = top.faixa.bottom(), .w = r.w - 2, .h = r.bottom() - 6 - top.faixa.bottom() };
     const bdl = d.beginRegion(ctx, "##pins-body", body, 0);
     popup.track(bdl);
     ctx.dl = bdl;

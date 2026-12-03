@@ -630,7 +630,7 @@ fn drawTime(ctx: *d.Ctx, dl: *c.ImDrawList, t: voice_timer.Timer, x: f32, row: d
 }
 
 fn openMixer(ctx: *d.Ctx, r: d.Rect) void {
-    ctx.popup(.{ .mixer = .{ .x = r.x + r.w / 2 - 160, .y = r.y - 330 } });
+    @import("popup.zig").abrirEm(ctx, .{ .mixer = .{ .x = r.x + r.w / 2 - 160, .y = r.y - 330 } }, r);
 }
 
 /// Um botão de texto (`[mixer]`, `[sair]`) dos temas de terminal; devolve a largura.
@@ -681,7 +681,7 @@ fn buttons(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, r: d.Rect, tty: bool,
             x += tb_tela.w + 8;
         }
         const mix = textButton(ctx, dl, font, fs, x, y, h, i18n.tr("[mixer]", "[mixer]"), "grid-mixer", ctx.col(.muted), 8960);
-        if (mix.clicked) openMixer(ctx, r);
+        if (mix.clicked) openMixer(ctx, .{ .x = x, .y = y, .w = mix.w, .h = h });
         x += mix.w + 8;
         // Quanto cada um falou (ui/tempo_fala.zig).
         if (tempo_fala.available(ctx)) {
@@ -807,7 +807,7 @@ fn buttons(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, r: d.Rect, tty: bool,
             c.ImDrawList_AddCircleEx(dl, d.v(kx, yy), 2.2, ink.u(), 0, 1.2, 0);
         }
         d.tip(ctx, mr, i18n.tr("Mixer da call", "Call mixer"), mh.hovered);
-        if (mh.clicked) openMixer(ctx, r);
+        if (mh.clicked) openMixer(ctx, mr);
         x += b + gap;
     }
     if (talk) {
@@ -830,7 +830,7 @@ fn buttons(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, r: d.Rect, tty: bool,
         d.rect(dl, sr, ctx.col(.elevated).mix(ctx.col(.hover), sk), btn_r);
         palco_ui.onda(dl, sr.x + b / 2, sr.y + b / 2, ctx.col(.muted).mix(ctx.col(.text), sk).u());
         d.tip(ctx, sr, i18n.tr("Sons do Discord", "Discord Soundboard"), sh.hovered);
-        if (sh.clicked) sons_ui.abrir(ctx, sr.x + b / 2 - 200, sr.y - 490);
+        if (sh.clicked) sons_ui.abrirEm(ctx, sr);
         x += b + gap;
         // As reações com emoji.
         const er: d.Rect = .{ .x = x, .y = y, .w = b, .h = b };
@@ -840,7 +840,7 @@ fn buttons(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, r: d.Rect, tty: bool,
         d.rect(dl, er, ctx.col(.elevated).mix(ctx.col(.hover), ek), btn_r);
         palco_ui.rosto(dl, er.x + b / 2, er.y + b / 2, ctx.col(.muted).mix(ctx.col(.text), ek).u());
         d.tip(ctx, er, efeitos_ui.dica(), eh.hovered);
-        if (eh.clicked) efeitos_ui.abrir(ctx, er.x + b / 2 - 170, er.y - 70);
+        if (eh.clicked) efeitos_ui.abrirEm(ctx, er);
         x += b + gap;
     }
     if (pip_ch) |vch| {

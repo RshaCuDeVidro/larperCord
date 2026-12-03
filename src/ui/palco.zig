@@ -15,6 +15,7 @@ const i18n = @import("i18n.zig");
 const inbox = @import("inbox.zig");
 const forum = @import("forum.zig");
 const popup = @import("popup.zig");
+const moldura = @import("moldura.zig");
 const state = @import("state.zig");
 const types = @import("../core/types.zig");
 const palco = @import("../core/palco.zig");
@@ -80,12 +81,17 @@ pub fn rosto(dl: *c.ImDrawList, cx: f32, cy: f32, col: u32) void {
 
 // --- O pedaço de diálogo dividido --------------------------------------------------------
 
-/// O título e, embaixo, a explicação (quebrada). Devolve onde o conteúdo começa.
-pub fn titulo(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, t: []const u8, sub: []const u8) f32 {
-    _ = d.textClipped(dl, ctx.ui.get(.bold), 18, r.x + 20, r.y + 18, ctx.col(.text), t, r.w - 40);
-    if (sub.len == 0) return r.y + 54;
-    const h = inbox.wrapText(dl, ctx.ui.get(.regular), 13.5, r.x + 20, r.y + 48, r.w - 40, sub, 3, ctx.col(.muted));
-    return r.y + 58 + h;
+/// O cabeçalho da moldura (ui/moldura.zig): o ícone, o título, a explicação e o X (que
+/// fecha o diálogo). Devolve onde o conteúdo começa.
+pub fn titulo(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, ic: moldura.Icone, t: []const u8, sub: []const u8) f32 {
+    return tituloX(ctx, dl, r, ic, t, sub, .{ .id = 0xF1C0, .marca = "ve-dlg-close" });
+}
+
+/// Como `titulo`, com o X de quem chama (o id e a marca dele).
+pub fn tituloX(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, ic: moldura.Icone, t: []const u8, sub: []const u8, fechar: moldura.Fechar) f32 {
+    const top = moldura.cabecalho(ctx, dl, r, .{ .icone = ic, .titulo = t, .sub = sub, .fechar = fechar });
+    if (top.fechou) popup.close(ctx);
+    return top.y + 4;
 }
 
 /// O rótulo de um campo, em cima dele.
@@ -98,26 +104,12 @@ pub fn rotulo(ctx: *d.Ctx, dl: *c.ImDrawList, x: f32, y: f32, t: []const u8) f32
 pub const Botao = enum { primario, perigo };
 
 /// Cancelar e o botão principal no pé do diálogo. 1 = principal, 2 = cancelar.
+/// O rodapé da moldura com o botão principal (`tipo`) e o de cancelar. A área de
+/// sobra, à esquerda dos botões, fica em `sobra` (para o "Limpar" do status, por exemplo).
 pub fn rodape(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, base_id: usize, principal: []const u8, tipo: Botao, on: bool, cancelar: []const u8) u8 {
-    const bw = @max(d.width(ctx.ui.get(.semibold), 13.5, principal) + 32, 96);
-    const br: d.Rect = .{ .x = r.right() - 20 - bw, .y = r.bottom() - 52, .w = bw, .h = 34 };
-    qa.mark(br, "ve-dlg-ok", .{});
-    const clicked = switch (tipo) {
-        .primario => forum.primary(ctx, dl, ctx.ui, base_id, br, principal, on),
-        .perigo => blk: {
-            const hb = d.hit(ctx, base_id, br);
-            const col = if (on) ctx.col(.danger) else ctx.col(.hover);
-            d.rect(dl, br, if (hb.hovered and on) col.mix(d.Rgba.black, 0.12) else col, @max(ctx.th.radius, 2));
-            const f = ctx.ui.get(.semibold);
-            d.text(dl, f, 13.5, br.x + (br.w - d.width(f, 13.5, principal)) / 2, d.centerY(br, 13.5), if (on) d.Rgba.white else ctx.col(.faint), principal);
-            break :blk on and hb.clicked;
-        },
-    };
-    if (clicked) return 1;
-    const cw = inbox.buttonWidth(ctx, cancelar);
-    const cr: d.Rect = .{ .x = br.x - cw - 10, .y = br.y + 3, .w = cw, .h = 28 };
-    qa.mark(cr, "ve-dlg-cancelar", .{});
-    if (inbox.button(ctx, dl, base_id + 1, cr, cancelar, false)) return 2;
+    var f = moldura.rodape(ctx, dl, r, moldura.rodape_h);
+    if (f.botao(base_id, "ve-dlg-ok", principal, if (tipo == .perigo) .perigo else .primario, on)) return 1;
+    if (f.botao(base_id + 1, "ve-dlg-cancelar", cancelar, .secundario, true)) return 2;
     return 0;
 }
 
@@ -334,7 +326,7 @@ pub fn draw(ctx: *d.Ctx, channel: Id) void {
     inbox.panelFrame(ctx, dl, r);
     qa.mark(r, "stage-dialog", .{});
     var sb: [200]u8 = undefined;
-    var y = titulo(ctx, dl, r, if (vivo != null) i18n.tr("Palco ao vivo", "Live Stage") else i18n.tr("Começar palco", "Start Stage"), i18n.fmt(&sb, "em {s}", "in {s}", .{d.utf8Prefix(cs.info.name, 60)}));
+    var y = titulo(ctx, dl, r, .palco, if (vivo != null) i18n.tr("Palco ao vivo", "Live Stage") else i18n.tr("Começar palco", "Start Stage"), i18n.fmt(&sb, "em {s}", "in {s}", .{d.utf8Prefix(cs.info.name, 60)}));
     const x = r.x + 20;
     const iw = r.w - 40;
     y = rotulo(ctx, dl, x, y, i18n.tr("Tema do palco", "Stage topic"));
@@ -361,23 +353,23 @@ pub fn draw(ctx: *d.Ctx, channel: Id) void {
     }
     if (falha) |*f| y += falhaLinha(ctx, dl, x, y, iw, f) + 4;
     const valido = tema.len > 0 and req == 0;
+    const ok_lbl = if (req != 0) i18n.tr("Enviando…", "Sending…") else if (vivo != null) i18n.tr("Salvar tema", "Save Topic") else i18n.tr("Começar", "Start");
+    switch (rodape(ctx, dl, r, id_dlg + 1, ok_lbl, .primario, valido, i18n.tr("Cancelar", "Cancel"))) {
+        1 => enviar(ctx, channel, tema, vivo != null),
+        2 => return popup.close(ctx),
+        else => if (enter and valido) enviar(ctx, channel, tema, vivo != null),
+    }
     if (vivo != null) {
-        // Encerrar fica à esquerda, longe do salvar.
+        // Encerrar fica à esquerda no rodapé, longe do salvar.
         const lbl = i18n.tr("Encerrar palco", "End Stage");
         const ew = inbox.buttonWidth(ctx, lbl);
-        const er: d.Rect = .{ .x = x, .y = r.bottom() - 49, .w = ew, .h = 28 };
+        const er: d.Rect = .{ .x = x, .y = r.bottom() - (moldura.rodape_h + 28) / 2, .w = ew, .h = 28 };
         qa.mark(er, "stage-end", .{});
         if (inbox.button(ctx, dl, id_dlg + 6, er, lbl, true) and req == 0) {
             falha = null;
             req = ve.novoReq();
             ctx.act(.{ .voz_eventos = .{ .palco_encerrar = .{ .req = req, .channel = channel } } });
         }
-    }
-    const ok_lbl = if (req != 0) i18n.tr("Enviando…", "Sending…") else if (vivo != null) i18n.tr("Salvar tema", "Save Topic") else i18n.tr("Começar", "Start");
-    switch (rodape(ctx, dl, r, id_dlg + 1, ok_lbl, .primario, valido, i18n.tr("Cancelar", "Cancel"))) {
-        1 => enviar(ctx, channel, tema, vivo != null),
-        2 => return popup.close(ctx),
-        else => if (enter and valido) enviar(ctx, channel, tema, vivo != null),
     }
 }
 

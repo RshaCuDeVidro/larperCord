@@ -269,6 +269,12 @@ O [`community/studio-ink.kdl`](community/studio-ink.kdl) usa quase toda a lista 
 | `member.nameplate` | `self` `offline` `hover` | `opacity` `radius` | a arte da plaquinha atrás do nome na lista de membros e na de DMs; `opacity=0` esconde |
 | `name.style` | `hover` | `opacity` | o estilo do nome do Nitro (fonte, cores e efeito); `opacity` é a força das cores e do efeito, 0 desenha os nomes sem estilo |
 | `name.tag` | `hover` | `bg` `color` `border` `border-width` `radius` `opacity` | a tag do servidor ao lado do nome no chat, na lista de membros e nos perfis; `opacity=0` esconde |
+| `popup` | | `bg` `border` `border-width` `radius` | a caixa de todo popup, diálogo e menu (o mixer, a mesa de som, a caixa de entrada, o menu do botão direito); `radius=0` deixa os cantos retos |
+| `popup.header` | | `bg` `color` `border` `border-width` `weight` | o topo de um popup: `color` e `weight` são os do título, `border` a linha embaixo dele, `bg` uma faixa atrás |
+| `popup.icon` | | `bg` `color` `radius` `opacity` | o ícone pequeno ao lado do título: `bg` é o quadradinho atrás, `color` o desenho; `opacity=0` esconde |
+| `popup.close` | `hover` | `bg` `color` `radius` | o botão de fechar no canto do popup; `bg` aparece com o mouse em cima |
+| `popup.footer` | | `bg` `border` `border-width` | a faixa de baixo de um diálogo com os botões; `border` é a linha em cima dela |
+| `popup.button` | `hover` | `bg` `color` `border` `border-width` `radius` `weight` | o botão principal de um diálogo (Salvar, Criar, Enviar); os outros continuam discretos |
 
 Toda parte funciona em todas as variantes do componente dela (`messages`: cozy, irc, bubbles; `channel-list`: discord,
 tree, pills; `member-list`: discord, tty; `composer`: box, pill, prompt), com estes detalhes:
@@ -311,6 +317,7 @@ tree, pills; `member-list`: discord, tty; `composer`: box, pill, prompt), com es
   com o mouse na linha, as cores e o efeito, como no Discord. Os efeitos que o ImGui não desenha igual (neon, toon,
   pop, brilho, prisma, gummy) são aproximações, e a fonte que não está instalada usa a mais parecida do app.
 - `name.tag`: `bg` e `color` são os da pílula; num perfil com tema ela pega as cores do perfil.
+- `popup` e as outras: sem elas a caixa é `overlay` com `border`, uma `shadow` suave e cantos um pouco mais redondos que os do `metrics radius=`. O popup aberto por um botão aponta para ele com uma setinha nas cores da caixa. Quando `fonts ui=` é a mesma família do `mono=` (os temas de terminal), os popups ficam como numa interface de texto: cantos retos, sombra dura, `[x]` para fechar e botões `[ OK ]`, sem o quadradinho do ícone.
 
 ### Estados
 

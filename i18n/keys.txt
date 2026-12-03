@@ -233,6 +233,7 @@ ADD FRIEND
 Add Friend
 ADD FRIENDS
 Add Member
+Add one with Add sound… and it plays in the call with one click.
 Add Option
 Add Question
 Add Reaction
@@ -610,6 +611,7 @@ Click to show the spoiler
 Click: the first color. Right-click: the second.
 Climbs onto the member list, sits on the last message, hangs from the header, peeks out from behind the channel list. When you switch channels, it jumps along.
 Close
+Close (Esc)
 Close (the dot on settings stays)
 Close and reopen to try again.
 Close pane
@@ -1748,6 +1750,7 @@ It goes to Discord's Trust & Safety team. The author isn't told who reported it.
 It has grown for {d} of 30 days.
 It sits behind the panels, which turn translucent only as far as text stays easy to read. The theme's animated background steps aside while there's an image.
 It's archived: saving also unarchives it.
+It's just you here
 It's quiet for now…
 Italic
 Its default is now the shortcut for "{s}": change that one first.
@@ -2264,8 +2267,8 @@ No slots left: a higher boost level gives more.
 No sound from the microphone.
 No sounds
 No sounds with that name
+No sounds yet
 No sounds yet.
-No sounds yet: add one with Add sound…
 No speech engine: install espeak-ng (Arch: espeak-ng · Debian and Ubuntu: espeak-ng · Fedora: espeak-ng) or speech-dispatcher.
 no speech engine: install espeak-ng (or speech-dispatcher)
 No stickers here.
@@ -3998,6 +4001,7 @@ when inside when
 When it opens with the computer, only the tray icon shows, already connected. With no tray at that moment, the window shows.
 When off, links are only underlined on hover.
 When someone in the call plays a sound from Discord's soundboard (you too), it plays here, through the call output. Deafened, nothing plays.
+When someone joins the call, each person's volume shows up here.
 When someone mentions you, it shows up here.
 When they last wrote in the server, with a click that jumps to it; asks Discord's search when the profile opens.
 When you leave it alone, it does things on its own now and then: drinks coffee, reads, fishes an emoji out of the chat, chases a fly, stacks blocks. Only while the window is focused and only for a few seconds; after a few idle minutes it falls asleep and stops using anything.
@@ -4107,7 +4111,6 @@ You need Manage Roles in this channel to change these: you can only look.
 You pick the file, and it waits in the message box until you send it. The plugin never learns which one.
 You sign in on Discord's own page, in a separate window: your email, password, captcha and two-factor code stay there. The window closes by itself once you're in.
 you were invited to speak: accept it on the call bar
-you're alone in the call
 You're already friends with that user!
 You're in demo mode. Logging out takes you to the sign-in screen.
 you're in the audience

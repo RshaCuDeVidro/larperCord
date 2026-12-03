@@ -28,6 +28,8 @@ const exportar_ui = @import("exportar.zig");
 const pastas_ui = @import("pastas.zig");
 const locais_menu = @import("locais_menu.zig");
 const fantasma = @import("fantasma.zig");
+const moldura = @import("moldura.zig");
+const lugar_mod = @import("popup_lugar.zig");
 
 const quick = [_][]const u8{ "👍", "😂", "😭", "🔥" };
 
@@ -37,6 +39,54 @@ pub fn close(ctx: *d.Ctx) void {
     ctx.st.popup = .none;
     ctx.st.focus_input = true;
     ctx.st.note_editing = false;
+    ancora = null;
+}
+
+// --- Encostado em quem abriu ------------------------------------------------------------
+// O botão que abre um popup passa o retângulo dele (`abrirEm`): o popup abre encostado
+// nele, com a seta apontando para ele (ui/moldura.zig), e a animação cresce dali. Aberto
+// por um item de menu, um atalho ou o QA, fica no ponto (x, y) de sempre.
+
+var ancora: ?struct { key: u64, alvo: d.Rect } = null;
+/// Onde o popup deste quadro ficou em relação ao botão (null = não encostou).
+var ancorado: ?lugar_mod.Lugar = null;
+
+/// Abre `p` encostado em `alvo` (o retângulo do botão que foi clicado).
+pub fn abrirEm(ctx: *d.Ctx, p: state.Popup, alvo: d.Rect) void {
+    ctx.st.popup = p;
+    ancora = .{ .key = popupKey(p), .alvo = alvo };
+}
+
+/// O lado e o alinhamento preferidos de um popup encostado.
+pub const Encosto = struct { lado: lugar_mod.Lado = .acima, alinha: lugar_mod.Alinha = .centro };
+
+/// O retângulo do popup de agora: encostado no botão que o abriu (`abrirEm`) ou, sem botão,
+/// no ponto (x, y) e dentro da janela, como sempre.
+pub fn lugar(ctx: *const d.Ctx, x: f32, y: f32, wd: f32, h: f32, e: Encosto) d.Rect {
+    if (ancora) |a| if (a.key == popupKey(ctx.st.popup)) {
+        const l = lugar_mod.ancorar(.{ .win = ctx.win, .alvo = a.alvo, .w = wd, .h = h, .lado = e.lado, .alinha = e.alinha, .canto = moldura.raio(ctx, .dialogo) + 10 });
+        ancorado = l;
+        return l.r;
+    };
+    ancorado = null;
+    return fit(ctx, x, y, wd, h);
+}
+
+/// O lugar do popup deste quadro, se ele está encostado num botão.
+pub fn encosto() ?lugar_mod.Lugar {
+    return ancorado;
+}
+
+/// O ponto de onde o popup encostado cresce (o meio da seta) e para que lado ele anda ao
+/// entrar (`dy` com o sinal: de baixo para cima quando está em cima do botão).
+fn origemEncosto(l: lugar_mod.Lugar) struct { o: c.ImVec2, dx: f32, dy: f32 } {
+    const r = l.r;
+    return switch (l.lado) {
+        .acima => .{ .o = d.v(l.seta, r.bottom()), .dx = 0, .dy = 1 },
+        .abaixo => .{ .o = d.v(l.seta, r.y), .dx = 0, .dy = -1 },
+        .esquerda => .{ .o = d.v(r.right(), l.seta), .dx = 1, .dy = 0 },
+        .direita => .{ .o = d.v(r.x, l.seta), .dx = -1, .dy = 0 },
+    };
 }
 
 /// Popup que estava aberto no quadro anterior. Só damos foco quando ele
@@ -128,8 +178,15 @@ fn animateOpen(ctx: *d.Ctx) void {
     const k = openK(ctx, look.dur);
     if (k >= 1) return;
     const r = anim_rect;
-    const origin = if (look.corner) d.v(r.x, r.y) else d.v(r.x + r.w / 2, r.y + r.h / 2);
     const scale = look.scale + (1 - look.scale) * k;
+    // Encostado num botão: cresce da seta, vindo do lado do botão.
+    if (ancorado) |l| {
+        const e = origemEncosto(l);
+        const m = @abs(look.dy) * (1 - k);
+        for (tracked[0..n_tracked]) |t| d.transformVertsXY(t.dl, t.start, e.o, scale, e.dx * m, e.dy * m, @min(k, 1));
+        return;
+    }
+    const origin = if (look.corner) d.v(r.x, r.y) else d.v(r.x + r.w / 2, r.y + r.h / 2);
     // (A mola passa um tico do fim: a escala sim, a opacidade não.)
     for (tracked[0..n_tracked]) |t| d.transformVerts(t.dl, t.start, origin, scale, look.dy * (1 - k), @min(k, 1));
 }
@@ -137,6 +194,13 @@ fn animateOpen(ctx: *d.Ctx) void {
 /// Guarda o desenho deste quadro do popup, para ele sair desfazendo a abertura quando fechar.
 fn keepCopy(ctx: *d.Ctx, p: state.Popup) void {
     shown_look = closeLook(p);
+    // O que saiu de um botão volta para ele.
+    if (ancorado) |l| {
+        const e = origemEncosto(l);
+        shown_look.origem = e.o;
+        shown_look.dx = e.dx * @abs(shown_look.dy);
+        shown_look.dy = e.dy * @abs(shown_look.dy);
+    }
     shown_owns = ownsTextures(p);
     if (shown_owns or anim.instant) return;
     fantasma.begin();
@@ -237,6 +301,11 @@ pub fn draw(ctx: *d.Ctx) void {
     } else if (appearing) fantasma.cancel();
     shown_key = k;
     n_tracked = 0;
+    // O encosto vale só para o popup que o botão abriu.
+    if (ancora) |a| if (a.key != k) {
+        ancora = null;
+    };
+    ancorado = null;
     if (appearing) open_t0 = ctx.now_ms;
     fantasma.draw(c.ImGui_GetForegroundDrawList(), ctx.win, ctx.pip, ctx.now_ms, ctx.images);
     // Fechou no meio do próprio desenho (Esc, clique fora, um item do menu): sai já neste
@@ -806,15 +875,11 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
     const max_h = @max(ctx.win.h - 16, quick_h + 3 * row_h + 12);
     const scrolls = mh > max_h;
     const r = fit(ctx, x + 2, y + 2 - acc_h, mw, @min(mh, max_h));
-    const k = anim.to(anim.id("menu", @intFromEnum(kind)), 1, 30);
     const dl = beginWindow("##menu", r);
     defer c.ImGui_End();
     ctx.dl = dl;
     qa.mark(r, "popup-menu", .{});
-    const radius = @max(ctx.th.radius, 4);
-    d.shadow(dl, r, radius, 14, ctx.col(.shadow).alpha(k));
-    d.rect(dl, r, ctx.col(.overlay), radius);
-    d.border(dl, r, ctx.col(.border), radius, 1);
+    moldura.caixa(ctx, dl, r, .menu);
 
     var yy = r.y + 6;
     const fam = ctx.ui;
@@ -857,7 +922,7 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
         const hb = d.hit(ctx, i, ir);
         qa.mark(ir, "menu:{s}", .{it.label});
         const base = if (it.danger) ctx.col(.danger) else ctx.col(.accent);
-        if (hb.hovered) d.rect(idl, ir, base, @max(ctx.th.radius - 2, 2));
+        if (hb.hovered) d.rect(idl, ir, base, @max(moldura.raio(ctx, .menu) - 3, 0));
         const tc = if (hb.hovered) (if (it.danger) d.Rgba.white else ctx.col(.accent_text)) else if (it.danger) ctx.col(.danger) else ctx.col(.text).mix(ctx.col(.muted), 0.15);
         _ = d.textClipped(idl, fam.get(.medium), 14, ir.x + 10, d.centerY(ir, 14), tc, if (it.raw) it.label else i18n.tr(it.label, it.en), ir.w - (if (it.on) @as(f32, 40) else 18));
         // Status: o visto no de agora e o submenu do prazo (ui/status_menu.zig).
@@ -1230,42 +1295,45 @@ fn mixer(ctx: *d.Ctx, x: f32, y: f32) void {
     for (cs.voice_members.items) |uid| if (uid != ctx.store.me) {
         count += 1;
     };
-    const wd: f32 = 318;
-    const header: f32 = 52;
+    const wd: f32 = 340;
+    const header = moldura.cab_h + 6;
     const row: f32 = 68;
+    // Sozinho na call: o vazio, com o convite se dá para convidar para este canal.
+    const convida = count == 0 and @import("invites.zig").canInvite(ctx, &cs.info);
+    const vazio: moldura.Vazio = .{
+        .icone = .pessoas,
+        .titulo = i18n.tr("Só você por aqui", "It's just you here"),
+        .texto = i18n.tr("Quando alguém entrar na call, o volume de cada pessoa aparece aqui.", "When someone joins the call, each person's volume shows up here."),
+        .acao = if (convida) .{ .id = 7101, .marca = "voice-mixer-invite", .label = i18n.tr("Convidar pessoas", "Invite people") } else null,
+    };
     const max_h = @max(ctx.win.h - 24, 120);
     const fit_rows: usize = @intFromFloat(@max((max_h - header - 12) / row, 1));
     const shown = @min(@min(count, 9), fit_rows);
-    const h: f32 = @min(header + @as(f32, @floatFromInt(@max(shown, 1))) * row + (if (count > shown) @as(f32, 20) else 0) + 12, max_h);
-    const r = fit(ctx, x, y, wd, h);
+    const corpo: f32 = if (count == 0) moldura.alturaVazio(ctx, wd, vazio) + 20 else @as(f32, @floatFromInt(shown)) * row + (if (count > shown) @as(f32, 22) else 0) + 8;
+    const h: f32 = @min(header + corpo, max_h);
+    const r = lugar(ctx, x, y, wd, h, .{});
     const dl = beginWindow("##voice-mixer", r);
     defer c.ImGui_End();
     qa.mark(r, "voice-mixer-card", .{});
-    d.shadow(dl, r, 14, 22, ctx.col(.shadow).alpha(0.55));
-    d.rect(dl, r, ctx.col(.elevated), 14);
-    d.border(dl, r, ctx.col(.border), 14, 1);
-    d.rect(dl, .{ .x = r.x + 1, .y = r.y + 1, .w = r.w - 2, .h = 2.5 }, ctx.col(.accent).alpha(0.85), 4);
-
-    // Cabeçalho.
-    d.text(dl, ctx.ui.get(.bold), 14, r.x + 16, r.y + 13, ctx.col(.text), i18n.tr("Mixer da call", "Call mixer"));
-    d.text(dl, ctx.ui.get(.regular), 11, r.x + 16, r.y + 31, ctx.col(.muted), i18n.tr("volume de cada pessoa · 100% = normal", "each person's volume · 100% = normal"));
-    const xr: d.Rect = .{ .x = r.right() - 37, .y = r.y + 9, .w = 28, .h = 28 };
-    const xh = d.hit(ctx, 7100, xr);
-    qa.mark(xr, "voice-mixer-close", .{});
-    if (xh.hovered) d.rect(dl, xr, ctx.col(.hover), 7);
-    const xc = xr.x + 14;
-    const xy = xr.y + 14;
-    d.line(dl, xc - 5, xy - 5, xc + 5, xy + 5, ctx.col(.muted), 1.8);
-    d.line(dl, xc + 5, xy - 5, xc - 5, xy + 5, ctx.col(.muted), 1.8);
-    if (xh.clicked) return close(ctx);
+    const top = moldura.dialogo(ctx, dl, r, .{
+        .icone = .mixer,
+        .titulo = i18n.tr("Mixer da call", "Call mixer"),
+        .sub = i18n.tr("volume de cada pessoa · 100% = normal", "each person's volume · 100% = normal"),
+        .fechar = .{ .id = 7100, .marca = "voice-mixer-close" },
+    });
+    if (top.fechou) return close(ctx);
 
     if (count == 0) {
-        d.text(dl, ctx.ui.get(.regular), 12, r.x + 16, r.y + header + 8, ctx.col(.muted), i18n.tr("só você na call", "you're alone in the call"));
+        qa.mark(r, "voice-mixer-alone", .{});
+        if (moldura.vazio(ctx, dl, .{ .x = r.x, .y = top.y - 6, .w = r.w, .h = r.bottom() - top.y }, vazio)) {
+            close(ctx);
+            @import("invites.zig").openCreate(ctx, vc);
+        }
         return;
     }
 
     // Linhas: avatar + nome + slider + porcentagem + botão de mudo.
-    var yy = r.y + header;
+    var yy = top.y - 8;
     var drawn: usize = 0;
     for (cs.voice_members.items) |uid| {
         if (uid == ctx.store.me) continue;
@@ -1275,13 +1343,14 @@ fn mixer(ctx: *d.Ctx, x: f32, y: f32) void {
         const name = ctx.store.nameIn(cs.info.guild, uid) orelse u.name;
         const speaking = ctx.store.isSpeaking(uid, ctx.now_ms);
         const rowr: d.Rect = .{ .x = r.x + 8, .y = yy, .w = r.w - 16, .h = row - 2 };
+        if (yy + row > r.bottom()) break;
         const hover = rowr.contains(ctx.mouse.x, ctx.mouse.y);
-        if (hover) d.rect(dl, rowr, ctx.col(.hover).alpha(0.6), 8);
+        if (hover) d.rect(dl, rowr, ctx.col(.hover).alpha(0.8), @min(moldura.raio(ctx, .dialogo) - 4, 10));
         const ax = rowr.x + 22;
         const ay = rowr.y + rowr.h / 2;
         if (speaking) c.ImDrawList_AddCircleEx(dl, d.v(ax, ay), 15.5, ctx.col(.online).u(), 0, 2, 0);
         w.avatarIn(ctx, dl, cs.info.guild, ax, ay, 28, uid, .circle, null, 1);
-        _ = d.textClipped(dl, ctx.ui.get(.semibold), 13, rowr.x + 46, rowr.y + 6, ctx.col(.text), name, 86);
+        _ = d.textClipped(dl, ctx.ui.get(.semibold), 13, rowr.x + 46, rowr.y + 6, ctx.col(.text), name, 104);
         w.markName(rowr, "mixer", uid, name);
         const vf = ctx.store.voiceFlags(uid);
         const vf_text = if (vf.deaf) i18n.tr("surdo pelo servidor", "server deafened") else if (vf.serverMuted()) i18n.tr("mudo pelo servidor", "server muted") else if (vf.self_deaf) i18n.tr("surdo", "deafened") else if (vf.self_mute) i18n.tr("mudo", "muted") else "";
@@ -1290,7 +1359,7 @@ fn mixer(ctx: *d.Ctx, x: f32, y: f32) void {
         const vol = ctx.st.volumes.volume(uid);
         const local_mute = ctx.st.volumes.isMuted(uid);
         const off = vol <= 0.001 or local_mute;
-        const tr: d.Rect = .{ .x = rowr.x + 140, .y = rowr.y + rowr.h / 2 - 2, .w = 92, .h = 6 };
+        const tr: d.Rect = .{ .x = rowr.x + 158, .y = rowr.y + rowr.h / 2 - 2, .w = 92, .h = 6 };
         // A área do slider acaba antes dos botões de baixo (tirar ruído, igualar volume).
         const hr: d.Rect = .{ .x = tr.x - 6, .y = tr.y - 9, .w = tr.w + 12, .h = 20 };
         const hb = d.hit(ctx, 7200 +% @as(usize, @truncate(uid)), hr);
@@ -1337,6 +1406,6 @@ fn mixer(ctx: *d.Ctx, x: f32, y: f32) void {
     if (count > shown) {
         var more: [48]u8 = undefined;
         const t = std.fmt.bufPrint(&more, "+{d} {s}", .{ count - shown, i18n.tr("mais", "more") }) catch "";
-        d.text(dl, ctx.ui.get(.medium), 11, r.x + 16, yy + 4, ctx.col(.faint), t);
+        d.text(dl, ctx.ui.get(.medium), 11, r.x + moldura.pad, yy + 4, ctx.col(.faint), t);
     }
 }

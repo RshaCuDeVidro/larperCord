@@ -371,3 +371,81 @@ pub fn pip(dl: *c.ImDrawList, cx_in: f32, cy_in: f32, col: u32) void {
     c.ImDrawList_AddRectEx(dl, v(cx - 8, cy - 6.5), v(cx + 8, cy + 6.5), col, 2.5, 1.6, 0);
     c.ImDrawList_AddRectFilledEx(dl, v(cx + 0.5, cy + 0.5), v(cx + 5.5, cy + 4), col, 1, 0);
 }
+
+// --- Os ícones do cabeçalho dos popups (ui/moldura.zig) -------------------------------
+
+/// Mixer: três faders com os botões em alturas diferentes.
+pub fn faders(dl: *c.ImDrawList, cx: f32, cy: f32, col: u32) void {
+    const th: f32 = 1.6;
+    for ([_]f32{ -5.5, 0, 5.5 }, [_]f32{ 2.5, -3.5, 1 }) |dx, k| {
+        line(dl, cx + dx, cy - 7.5, cx + dx, cy + 7.5, col, th);
+        c.ImDrawList_AddRectFilledEx(dl, v(cx + dx - 2.6, cy + k - 1.8), v(cx + dx + 2.6, cy + k + 1.8), col, 1, 0);
+    }
+}
+
+/// Mesa de som: quatro botões de pad, um aceso.
+pub fn pads(dl: *c.ImDrawList, cx: f32, cy: f32, col: u32) void {
+    for (0..4) |i| {
+        const x = cx - 7 + @as(f32, @floatFromInt(i % 2)) * 8;
+        const y = cy - 7 + @as(f32, @floatFromInt(i / 2)) * 8;
+        if (i == 0) c.ImDrawList_AddRectFilledEx(dl, v(x, y), v(x + 6, y + 6), col, 1.5, 0) else c.ImDrawList_AddRectEx(dl, v(x + 0.5, y + 0.5), v(x + 5.5, y + 5.5), col, 1.5, 1.4, 0);
+    }
+}
+
+/// Um rostinho sorrindo (reações, status).
+pub fn smile(dl: *c.ImDrawList, cx: f32, cy: f32, col: u32) void {
+    c.ImDrawList_AddCircleEx(dl, v(cx, cy), 8, col, 24, 1.6, 0);
+    c.ImDrawList_AddCircleFilled(dl, v(cx - 2.8, cy - 2), 1.3, col, 8);
+    c.ImDrawList_AddCircleFilled(dl, v(cx + 2.8, cy - 2), 1.3, col, 8);
+    arc(dl, cx, cy + 0.5, 4, pi * 0.15, pi * 0.85, col, 1.5);
+}
+
+/// Tela com a seta para cima (compartilhar a tela).
+pub fn screen(dl: *c.ImDrawList, cx: f32, cy: f32, col: u32) void {
+    const th: f32 = 1.6;
+    c.ImDrawList_AddRectEx(dl, v(cx - 8.5, cy - 7), v(cx + 8.5, cy + 5), col, 2, th, 0);
+    line(dl, cx - 4, cy + 8.5, cx + 4, cy + 8.5, col, th);
+    line(dl, cx, cy + 2, cx, cy - 4, col, th);
+    line(dl, cx - 2.8, cy - 1.5, cx, cy - 4.3, col, th);
+    line(dl, cx + 2.8, cy - 1.5, cx, cy - 4.3, col, th);
+}
+
+/// Escudo (moderação, segurança, permissões).
+pub fn shield(dl: *c.ImDrawList, cx: f32, cy: f32, col: u32) void {
+    const pts = [_]c.ImVec2{ v(cx, cy - 8.5), v(cx + 7, cy - 5.5), v(cx + 6, cy + 2.5), v(cx, cy + 8.5), v(cx - 6, cy + 2.5), v(cx - 7, cy - 5.5) };
+    c.ImDrawList_AddPolyline(dl, &pts[0], pts.len, col, 1.6, c.ImDrawFlags_Closed);
+    line(dl, cx - 3, cy, cx - 0.8, cy + 2.4, col, 1.6);
+    line(dl, cx - 0.8, cy + 2.4, cx + 3.4, cy - 2.6, col, 1.6);
+}
+
+/// Bandeira (denunciar).
+pub fn flag(dl: *c.ImDrawList, cx: f32, cy: f32, col: u32) void {
+    line(dl, cx - 6, cy - 8, cx - 6, cy + 8.5, col, 1.7);
+    const pts = [_]c.ImVec2{ v(cx - 6, cy - 7), v(cx + 6.5, cy - 7), v(cx + 3.5, cy - 3), v(cx + 6.5, cy + 1), v(cx - 6, cy + 1) };
+    c.ImDrawList_AddPolyline(dl, &pts[0], pts.len, col, 1.6, c.ImDrawFlags_Closed);
+}
+
+/// Pasta (as pastas da barra de servidores).
+pub fn folder(dl: *c.ImDrawList, cx: f32, cy: f32, col: u32) void {
+    const pts = [_]c.ImVec2{ v(cx - 8.5, cy - 6.5), v(cx - 3, cy - 6.5), v(cx - 1, cy - 4), v(cx + 8.5, cy - 4), v(cx + 8.5, cy + 6.5), v(cx - 8.5, cy + 6.5) };
+    c.ImDrawList_AddPolyline(dl, &pts[0], pts.len, col, 1.6, c.ImDrawFlags_Closed);
+    line(dl, cx - 8.5, cy - 1, cx + 8.5, cy - 1, col, 1.4);
+}
+
+/// Calendário (eventos).
+pub fn calendar(dl: *c.ImDrawList, cx: f32, cy: f32, col: u32) void {
+    const th: f32 = 1.6;
+    c.ImDrawList_AddRectEx(dl, v(cx - 8, cy - 6), v(cx + 8, cy + 8), col, 2.5, th, 0);
+    line(dl, cx - 8, cy - 1.5, cx + 8, cy - 1.5, col, th);
+    line(dl, cx - 4, cy - 8.5, cx - 4, cy - 4, col, th);
+    line(dl, cx + 4, cy - 8.5, cx + 4, cy - 4, col, th);
+    c.ImDrawList_AddRectFilledEx(dl, v(cx - 4.5, cy + 1.5), v(cx - 1.5, cy + 4.5), col, 0.8, 0);
+}
+
+/// Peça de quebra-cabeça (plugins).
+pub fn puzzle(dl: *c.ImDrawList, cx: f32, cy: f32, col: u32) void {
+    const th: f32 = 1.6;
+    c.ImDrawList_AddRectEx(dl, v(cx - 7, cy - 4), v(cx + 5, cy + 8), col, 1.5, th, 0);
+    c.ImDrawList_AddCircleEx(dl, v(cx - 1, cy - 6), 2.5, col, 12, th, 0);
+    c.ImDrawList_AddCircleEx(dl, v(cx + 7.5, cy + 2), 2.5, col, 12, th, 0);
+}

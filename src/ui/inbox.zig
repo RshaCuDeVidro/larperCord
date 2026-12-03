@@ -13,6 +13,7 @@ const w = @import("widgets.zig");
 const icons = @import("icons.zig");
 const i18n = @import("i18n.zig");
 const popup = @import("popup.zig");
+const moldura = @import("moldura.zig");
 const core = @import("../core/inbox.zig");
 const types = @import("../core/types.zig");
 const StoredMessage = @import("../core/store.zig").StoredMessage;
@@ -46,11 +47,9 @@ pub fn panelRect(ctx: *const d.Ctx) d.Rect {
     return .{ .x = @max(ctx.win.x + 12, ctx.win.right() - wd - 16), .y = ctx.win.y + 56, .w = wd, .h = h };
 }
 
+/// A caixa dos painéis e diálogos: a da moldura (ui/moldura.zig).
 pub fn panelFrame(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect) void {
-    const radius = @max(ctx.th.radius + 2, 6);
-    d.shadow(dl, r, radius, 18, ctx.col(.shadow));
-    d.rect(dl, r, ctx.col(.overlay), radius);
-    d.border(dl, r, ctx.col(.border), radius, 1);
+    @import("moldura.zig").caixa(ctx, dl, r, .dialogo);
 }
 
 /// Botão de texto em pílula. `r` já vem com o tamanho de `buttonWidth`.
@@ -319,26 +318,24 @@ pub fn draw(ctx: *d.Ctx, tab: u8) void {
     const fam = ctx.ui;
     refresh(ctx);
 
-    icons.inbox(dl, r.x + 26, r.y + 27, ctx.col(.text).u());
-    d.text(dl, fam.get(.bold), 17, r.x + 44, r.y + 16, ctx.col(.text), i18n.tr("Caixa de entrada", "Inbox"));
-    if (tab == 0) {
-        if (model.n > 0) {
-            const lbl = i18n.tr("Marcar tudo como lido", "Mark all as read");
-            const bw = buttonWidth(ctx, lbl);
-            const br: d.Rect = .{ .x = r.right() - bw - 14, .y = r.y + 13, .w = bw, .h = 28 };
+    // A ação do cabeçalho (marcar tudo como lido, ou atualizar as menções), antes do X.
+    const acao: ?[]const u8 = if (tab == 0 and model.n > 0) i18n.tr("Marcar tudo como lido", "Mark all as read") else if (tab != 0 and ctx.store.mentions_state == .loaded) i18n.tr("Atualizar", "Refresh") else null;
+    const aw = if (acao) |lbl| buttonWidth(ctx, lbl) else 0;
+    const top = moldura.cabecalho(ctx, dl, r, .{ .icone = .caixa, .titulo = i18n.tr("Caixa de entrada", "Inbox"), .fechar = .{ .id = 3, .marca = "inbox-close" }, .direita = if (acao != null) aw + 8 else 0 });
+    if (top.fechou) return popup.close(ctx);
+    if (acao) |lbl| {
+        const br: d.Rect = .{ .x = r.right() - moldura.pad + 6 - 30 - 8 - aw, .y = top.faixa.y + (top.faixa.h - 28) / 2, .w = aw, .h = 28 };
+        if (tab == 0) {
             qa.mark(br, "inbox-readall", .{});
             if (button(ctx, dl, 1, br, lbl, false)) markAll(ctx);
+        } else {
+            qa.mark(br, "inbox-refresh", .{});
+            if (button(ctx, dl, 2, br, lbl, false)) ctx.act(.fetch_mentions);
         }
-    } else if (ctx.store.mentions_state == .loaded) {
-        const lbl = i18n.tr("Atualizar", "Refresh");
-        const bw = buttonWidth(ctx, lbl);
-        const br: d.Rect = .{ .x = r.right() - bw - 14, .y = r.y + 13, .w = bw, .h = 28 };
-        qa.mark(br, "inbox-refresh", .{});
-        if (button(ctx, dl, 2, br, lbl, false)) ctx.act(.fetch_mentions);
     }
 
     // Abas.
-    const ty = r.y + 52;
+    const ty = top.y - 4;
     var tx = r.x + 16;
     const names = [_][]const u8{ i18n.tr("Não lidas", "Unreads"), i18n.tr("Menções", "Mentions") };
     const keys = [_][]const u8{ "unread", "mentions" };

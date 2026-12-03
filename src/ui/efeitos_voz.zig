@@ -25,6 +25,11 @@ pub fn abrir(ctx: *d.Ctx, x: f32, y: f32) void {
     ctx.st.popup = .{ .efeitos_voz = .{ .x = x, .y = y } };
 }
 
+/// Abre encostado no botão `alvo` (a barra da call).
+pub fn abrirEm(ctx: *d.Ctx, alvo: d.Rect) void {
+    popup.abrirEm(ctx, .{ .efeitos_voz = .{ .x = alvo.x + alvo.w / 2 - 170, .y = alvo.y - 70 } }, alvo);
+}
+
 /// Pode mandar agora? (Na call, sem estar mutado ou ensurdecido pelo servidor, nem na
 /// plateia: o Discord recusa os três, como na mesa de sons.)
 pub fn pode(ctx: *const d.Ctx) bool {
@@ -37,14 +42,12 @@ pub fn pode(ctx: *const d.Ctx) bool {
 pub fn draw(ctx: *d.Ctx, x: f32, y: f32) void {
     const n = efeitos.rapidos.len;
     const cell: f32 = 40;
-    const r = popup.fit(ctx, x, y, cell * @as(f32, @floatFromInt(n)) + 16, cell + 16);
+    const r = popup.lugar(ctx, x, y, cell * @as(f32, @floatFromInt(n)) + 16, cell + 16, .{});
     const dl = popup.beginWindow("##efeitos-voz", r);
     defer c.ImGui_End();
     ctx.dl = dl;
     qa.mark(r, "voice-effects", .{});
-    d.shadow(dl, r, r.h / 2, 18, ctx.col(.shadow).alpha(0.5));
-    d.rect(dl, r, ctx.col(.elevated), r.h / 2);
-    d.border(dl, r, ctx.col(.border), r.h / 2, 1);
+    @import("moldura.zig").caixaRaio(ctx, dl, r, if (ctx.th.radius < 1) 0 else r.h / 2);
     const ok = pode(ctx);
     for (efeitos.rapidos, 0..) |e, i| {
         const cr: d.Rect = .{ .x = r.x + 8 + @as(f32, @floatFromInt(i)) * cell, .y = r.y + 8, .w = cell, .h = cell };

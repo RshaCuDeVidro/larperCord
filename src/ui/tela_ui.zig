@@ -13,6 +13,7 @@ const i18n = @import("i18n.zig");
 const qa = @import("qa.zig");
 const anim = @import("anim.zig");
 const popup = @import("popup.zig");
+const moldura = @import("moldura.zig");
 const sys = @import("../platform/sys.zig");
 const ffmpeg = @import("../platform/ffmpeg.zig");
 const tela = @import("../platform/tela.zig");
@@ -87,7 +88,7 @@ pub fn icone(dl: *c.ImDrawList, cx: f32, cy: f32, col: d.Rgba, ao_vivo: bool) vo
 
 fn abrir(ctx: *d.Ctx, r: d.Rect) void {
     lista_ms = 0;
-    ctx.popup(.{ .tela = .{ .x = r.x + r.w / 2 - 170, .y = r.y - 340 } });
+    popup.abrirEm(ctx, .{ .tela = .{ .x = r.x + r.w / 2 - 170, .y = r.y - 340 } }, r);
 }
 
 /// O botão na barra de ícones da call (`br` já com o fundo de quem chama).
@@ -122,25 +123,14 @@ pub fn cliqueTty(ctx: *d.Ctx, clicked: bool, r: d.Rect, hovered: bool) void {
 
 const Estilo = enum { destaque, perigo, comum };
 
+/// Os botões do painel são os da moldura (ui/moldura.zig).
 fn botaoTexto(ctx: *d.Ctx, dl: *c.ImDrawList, id: usize, r: d.Rect, label: []const u8, estilo: Estilo, ativo: bool, mark: []const u8) bool {
-    const hb = d.hit(ctx, id, r);
     qa.mark(r, "{s}", .{mark});
-    const base = switch (estilo) {
-        .destaque => ctx.col(.accent),
-        .perigo => ctx.col(.danger),
-        .comum => ctx.col(.rail).mix(ctx.col(.elevated), 0.3),
-    };
-    const fundo = if (!ativo) base.alpha(0.4) else if (hb.hovered) base.mix(d.Rgba.white, 0.1) else base;
-    d.rect(dl, r, fundo, ctx.th.radius);
-    const f = ctx.ui.get(.semibold);
-    const ink = switch (estilo) {
-        .destaque => ctx.col(.accent_text),
-        .perigo => d.Rgba.white,
-        .comum => ctx.col(.text),
-    };
-    const tw = @min(d.width(f, 13.5, label), r.w - 12);
-    _ = d.textClipped(dl, f, 13.5, r.x + (r.w - tw) / 2, d.centerY(r, 13.5), if (ativo) ink else ink.alpha(0.6), label, r.w - 12);
-    return hb.clicked and ativo;
+    return moldura.botao(ctx, dl, id, r, label, switch (estilo) {
+        .destaque => .primario,
+        .perigo => .perigo,
+        .comum => .secundario,
+    }, ativo);
 }
 
 fn rotuloSecao(ctx: *d.Ctx, dl: *c.ImDrawList, x: f32, y: f32, t: []const u8) void {
@@ -160,32 +150,30 @@ pub fn draw(ctx: *d.Ctx, x: f32, y: f32) void {
     const app_tela = @import("../app_tela.zig");
     const n = &ctx.store.tr.nossa;
     const vivo = n.ativa() or n.situacao == .acabou;
-    const h: f32 = if (vivo or app_tela.escolhendo()) 196 else if (escolher_lista) 360 else 300;
-    const r = popup.fit(ctx, x, y, wd, h);
+    // O cabeçalho da moldura ocupa uns 18 a mais que o título de antes.
+    const h: f32 = if (vivo) 196 else if (app_tela.escolhendo()) 214 else if (escolher_lista) 378 else 318;
+    const r = popup.lugar(ctx, x, y, wd, h, .{});
     const dl = popup.beginWindow("##tela-envio", r);
     defer c.ImGui_End();
     ctx.dl = dl;
     qa.mark(r, "screen-panel", .{});
-    d.shadow(dl, r, 14, 22, ctx.col(.shadow).alpha(0.55));
-    d.rect(dl, r, ctx.col(.elevated), 14);
-    d.border(dl, r, ctx.col(.border), 14, 1);
-    d.rect(dl, .{ .x = r.x + 1, .y = r.y + 1, .w = r.w - 2, .h = 2.5 }, (if (n.ativa()) ctx.col(.danger) else ctx.col(.accent)).alpha(0.85), 4);
-    const xr: d.Rect = .{ .x = r.right() - 37, .y = r.y + 9, .w = 28, .h = 28 };
-    const xh = d.hit(ctx, id_base + 3, xr);
-    qa.mark(xr, "screen-panel-close", .{});
-    if (xh.hovered) d.rect(dl, xr, ctx.col(.hover), 7);
-    d.line(dl, xr.x + 9, xr.y + 9, xr.x + 19, xr.y + 19, ctx.col(.muted), 1.8);
-    d.line(dl, xr.x + 19, xr.y + 9, xr.x + 9, xr.y + 19, ctx.col(.muted), 1.8);
-    if (xh.clicked) return popup.close(ctx);
-    if (vivo) return painelNoAr(ctx, dl, r, n);
-    if (app_tela.escolhendo()) return painelEscolhendo(ctx, dl, r);
-    painelComecar(ctx, dl, r, escolher_lista);
+    moldura.caixa(ctx, dl, r, .dialogo);
+    const fechar: moldura.Fechar = .{ .id = id_base + 3, .marca = "screen-panel-close" };
+    if (vivo) {
+        // No ar: o título tem o selo AO VIVO (painelNoAr); o X fica no mesmo canto.
+        const xr: d.Rect = .{ .x = r.right() - moldura.pad + 6 - 30, .y = r.y + 9, .w = 30, .h = 30 };
+        if (moldura.botaoFechar(ctx, dl, xr, fechar)) return popup.close(ctx);
+        return painelNoAr(ctx, dl, r, n);
+    }
+    const top = moldura.cabecalho(ctx, dl, r, .{ .icone = .tela, .titulo = i18n.tr("Compartilhar a tela", "Share Your Screen"), .fechar = fechar });
+    if (top.fechou) return popup.close(ctx);
+    if (app_tela.escolhendo()) return painelEscolhendo(ctx, dl, r, top.y);
+    painelComecar(ctx, dl, r, escolher_lista, top.y);
 }
 
-fn painelComecar(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, escolher_lista: bool) void {
+fn painelComecar(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, escolher_lista: bool, y0: f32) void {
     const s = &ctx.st.settings;
-    d.text(dl, ctx.ui.get(.bold), 15, r.x + 16, r.y + 13, ctx.col(.text), i18n.tr("Compartilhar a tela", "Share Your Screen"));
-    var yy = r.y + 46;
+    var yy = y0;
     const px = r.x + 16;
     const pw = r.w - 32;
     rotuloSecao(ctx, dl, px, yy, i18n.tr("O QUE MOSTRAR", "WHAT TO SHARE"));
@@ -292,11 +280,10 @@ fn painelComecar(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, escolher_lista: bool
     if (porque) |p| d.tip(ctx, gr, p, ctx.hovering(gr));
 }
 
-fn painelEscolhendo(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect) void {
-    d.text(dl, ctx.ui.get(.bold), 15, r.x + 16, r.y + 13, ctx.col(.text), i18n.tr("Compartilhar a tela", "Share Your Screen"));
-    rodinha(ctx, dl, r.x + 30, r.y + 72, 10);
+fn painelEscolhendo(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, y0: f32) void {
+    rodinha(ctx, dl, r.x + 30, y0 + 8, 10);
     const t = if (tela.escolha_do_sistema and !tela.so_teste.load(.acquire)) i18n.tr("Escolha a tela na janela do sistema…", "Pick the screen in the system dialog…") else i18n.tr("Abrindo a captura…", "Starting the capture…");
-    _ = d.textClipped(dl, ctx.ui.get(.medium), 13.5, r.x + 50, r.y + 64, ctx.col(.text), t, r.w - 66);
+    _ = d.textClipped(dl, ctx.ui.get(.medium), 13.5, r.x + 50, y0, ctx.col(.text), t, r.w - 66);
     qa.mark(r, "screen-choosing", .{});
     const cr: d.Rect = .{ .x = r.x + 16, .y = r.bottom() - 46, .w = r.w - 32, .h = 34 };
     if (botaoTexto(ctx, dl, id_base + 7, cr, i18n.tr("Cancelar", "Cancel"), .comum, true, "screen-cancel")) ctx.act(.{ .tela = .encerrar });

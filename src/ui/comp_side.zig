@@ -480,7 +480,7 @@ pub fn statusBar(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect) void {
                 // direito, o microfone e a saída.
                 const hb = d.hit(ctx, 0x500 + i, sr);
                 qa.mark(sr, "status-voice", .{});
-                if (hb.clicked) ctx.popup(.{ .mixer = .{ .x = sr.x, .y = sr.y - 300 } });
+                if (hb.clicked) @import("popup.zig").abrirEm(ctx, .{ .mixer = .{ .x = sr.x, .y = sr.y - 300 } }, sr);
                 if (hb.right) devices.open(ctx, .both, sr);
                 if (hb.hovered) d.rect(dl, sr, ctx.col(.hover), if (pills) sr.h / 2 else 0);
                 d.tip(ctx, sr, i18n.tr("Mixer da call · botão direito: dispositivos", "Call mixer · right-click: devices"), hb.hovered);

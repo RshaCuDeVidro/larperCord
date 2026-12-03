@@ -13,6 +13,7 @@ const i18n = @import("i18n.zig");
 const inbox = @import("inbox.zig");
 const teclas = @import("teclas.zig");
 const popup = @import("popup.zig");
+const moldura = @import("moldura.zig");
 const state = @import("state.zig");
 const S = @import("settings_state.zig");
 const mesa = @import("../core/mesa_som.zig");
@@ -152,27 +153,27 @@ var grid_scroll: f32 = 0;
 pub fn draw(ctx: *d.Ctx, x: f32, y: f32) void {
     const s = &ctx.st.settings;
     const wd: f32 = 360;
-    const header: f32 = 56;
+    const header: f32 = moldura.cab_h + 12;
     const cols: usize = 3;
     const tile_h: f32 = 50;
     const gap: f32 = 8;
     const rows = @max((cfg.n + cols - 1) / cols, 1);
     const max_h = @max(ctx.win.h - 24, 160);
-    const grid_h = @as(f32, @floatFromInt(rows)) * (tile_h + gap);
+    const vazio: moldura.Vazio = .{
+        .icone = .mesa,
+        .titulo = i18n.tr("Nenhum som ainda", "No sounds yet"),
+        .texto = i18n.tr("Ponha um com Adicionar som… e ele toca na call com um clique.", "Add one with Add sound… and it plays in the call with one click."),
+    };
+    const grid_h = if (cfg.n == 0) moldura.alturaVazio(ctx, wd, vazio) else @as(f32, @floatFromInt(rows)) * (tile_h + gap);
     const footer: f32 = 92;
     const h = @min(header + grid_h + footer, max_h);
-    const r = popup.fit(ctx, x, y, wd, h);
+    const r = popup.lugar(ctx, x, y, wd, h, .{});
     const dl = popup.beginWindow("##soundboard", r);
     defer c.ImGui_End();
     qa.mark(r, "soundboard-card", .{});
-    d.shadow(dl, r, 14, 22, ctx.col(.shadow).alpha(0.55));
-    d.rect(dl, r, ctx.col(.elevated), 14);
-    d.border(dl, r, ctx.col(.border), 14, 1);
-    d.rect(dl, .{ .x = r.x + 1, .y = r.y + 1, .w = r.w - 2, .h = 2.5 }, ctx.col(.accent).alpha(0.85), 4);
 
     const in_call = ctx.st.voice != null;
     const muted = blocked(ctx.st, serverMuted(ctx));
-    d.text(dl, ctx.ui.get(.bold), 14, r.x + 16, r.y + 12, ctx.col(.text), i18n.tr("Mesa de som", "Soundboard"));
     const sub = if (!s.voice_soundboard)
         i18n.tr("desligada em Configurações → Recursos", "turned off in Settings → Features")
     else if (muted)
@@ -181,23 +182,23 @@ pub fn draw(ctx: *d.Ctx, x: f32, y: f32) void {
         i18n.tr("toca para dentro do seu microfone", "plays into your microphone")
     else
         i18n.tr("fora de uma call: só você ouve", "not in a call: only you hear it");
-    _ = d.textClipped(dl, ctx.ui.get(.regular), 11.5, r.x + 16, r.y + 31, if (muted or !s.voice_soundboard) ctx.col(.danger) else ctx.col(.muted), sub, r.w - 64);
-    const xr: d.Rect = .{ .x = r.right() - 37, .y = r.y + 9, .w = 28, .h = 28 };
-    const xh = d.hit(ctx, id_panel, xr);
-    qa.mark(xr, "soundboard-close", .{});
-    if (xh.hovered) d.rect(dl, xr, ctx.col(.hover), 7);
-    d.line(dl, xr.x + 9, xr.y + 9, xr.x + 19, xr.y + 19, ctx.col(.muted), 1.8);
-    d.line(dl, xr.x + 19, xr.y + 9, xr.x + 9, xr.y + 19, ctx.col(.muted), 1.8);
-    if (xh.clicked) return popup.close(ctx);
+    const top = moldura.dialogo(ctx, dl, r, .{
+        .icone = .mesa,
+        .titulo = i18n.tr("Mesa de som", "Soundboard"),
+        .sub = sub,
+        .sub_cor = if (muted or !s.voice_soundboard) ctx.col(.danger) else null,
+        .fechar = .{ .id = id_panel, .marca = "soundboard-close" },
+    });
+    if (top.fechou) return popup.close(ctx);
 
     const usable = s.voice_soundboard and !muted;
     const playing = mesa_audio.playingMask();
     if (playing != 0) anim.every(100);
-    var yy = r.y + header;
+    var yy = top.y;
     const tw = (r.w - 32 - gap * @as(f32, @floatFromInt(cols - 1))) / @as(f32, @floatFromInt(cols));
     if (cfg.n == 0) {
-        _ = d.textClipped(dl, ctx.ui.get(.regular), 12.5, r.x + 16, yy + 14, ctx.col(.faint), i18n.tr("Nenhum som ainda: ponha um com Adicionar som…", "No sounds yet: add one with Add sound…"), r.w - 32);
-        yy += tile_h + gap;
+        _ = moldura.vazio(ctx, dl, .{ .x = r.x, .y = yy - 6, .w = r.w, .h = grid_h }, vazio);
+        yy += grid_h;
     }
     // A grade rola com a roda quando os sons não cabem na janela.
     const grid: d.Rect = .{ .x = r.x, .y = yy, .w = r.w, .h = @max(r.bottom() - footer - yy, 0) };
@@ -216,8 +217,9 @@ pub fn draw(ctx: *d.Ctx, x: f32, y: f32) void {
         qa.mark(tr, "soundboard-tile:{d}", .{i});
         const on = playing & (@as(u64, 1) << @intCast(@min(i, 63))) != 0;
         const k = anim.to(anim.id("mesa-tile", i), if (hb.hovered and usable) 1 else 0, 22);
-        d.rect(dl, tr, if (on) ctx.col(.accent).alpha(0.28) else ctx.col(.rail).alpha(0.7).mix(ctx.col(.hover), k), 9);
-        d.border(dl, tr, if (on) ctx.col(.accent) else ctx.col(.border), 9, if (on) 2 else 1);
+        const tr_r = @min(moldura.raio(ctx, .dialogo) - 4, 10);
+        d.rect(dl, tr, if (on) ctx.col(.accent).alpha(0.28) else ctx.col(.text).alpha(0.04).mix(ctx.col(.hover), k), tr_r);
+        d.border(dl, tr, if (on) ctx.col(.accent) else ctx.col(.border), tr_r, if (on) 2 else 1);
         const fade: f32 = if (usable) 1 else 0.45;
         _ = d.textClipped(dl, ctx.ui.get(.semibold), 13, tr.x + 10, tr.y + 8, ctx.col(.text).alpha(fade), snd.name(), tr.w - 20);
         if (snd.key) |cb| {
@@ -231,9 +233,9 @@ pub fn draw(ctx: *d.Ctx, x: f32, y: f32) void {
     c.ImDrawList_PopClipRect(dl);
 
     // Rodapé: parar tudo, pôr um som, as opções e as configurações.
-    var fy = r.bottom() - footer + 8;
-    d.line(dl, r.x + 12, fy - 6, r.right() - 12, fy - 6, ctx.col(.border), 1);
-    var bx = r.x + 16;
+    const pe = moldura.rodape(ctx, dl, r, footer);
+    var fy = pe.faixa.y + 10;
+    var bx = r.x + moldura.pad;
     const buttons = [_]struct { pt: []const u8, en: []const u8, mark: []const u8 }{
         .{ .pt = "Parar tudo", .en = "Stop all", .mark = "soundboard-stop" },
         .{ .pt = "Adicionar som…", .en = "Add sound…", .mark = "soundboard-add" },
@@ -241,15 +243,12 @@ pub fn draw(ctx: *d.Ctx, x: f32, y: f32) void {
     };
     for (buttons, 0..) |b, i| {
         const label = i18n.tr(b.pt, b.en);
-        const bw = d.width(ctx.ui.get(.medium), 12.5, label) + 20;
+        const bw = moldura.larguraBotao(ctx, label) - 12;
         const br: d.Rect = .{ .x = bx, .y = fy, .w = bw, .h = 30 };
         bx += bw + 8;
-        const hb = d.hit(ctx, id_panel + 0x100 + i, br);
         qa.mark(br, "{s}", .{b.mark});
-        d.rect(dl, br, if (hb.hovered) ctx.col(.hover) else ctx.col(.rail).alpha(0.7), 7);
-        d.border(dl, br, ctx.col(.border), 7, 1);
-        d.text(dl, ctx.ui.get(.medium), 12.5, br.x + 10, d.centerY(br, 12.5), if (i == 0 and playing != 0) ctx.col(.danger) else ctx.col(.text), label);
-        if (hb.clicked) switch (i) {
+        // Parar tudo vira vermelho enquanto algo toca.
+        if (moldura.botao(ctx, dl, id_panel + 0x100 + i, br, label, if (i == 0 and playing != 0) .perigo else .secundario, true)) switch (i) {
             0 => stopAll(),
             1 => startPick(ctx),
             else => {
@@ -264,7 +263,7 @@ pub fn draw(ctx: *d.Ctx, x: f32, y: f32) void {
         .{ .pt = "Ouvir também", .en = "Hear it too", .tip_pt = "Numa call, o som também toca nos seus fones.", .tip_en = "In a call, the sound also plays in your headphones.", .value = &s.soundboard_monitor, .mark = "soundboard-monitor" },
         .{ .pt = "Um por cima do outro", .en = "Overlap", .tip_pt = "Um som novo toca junto com o que já está tocando, em vez de cortar.", .tip_en = "A new sound plays along with the one already playing, instead of cutting it.", .value = &s.soundboard_overlap, .mark = "soundboard-overlap" },
     };
-    var cx = r.x + 16;
+    var cx = r.x + moldura.pad;
     for (chips, 0..) |ch, i| {
         const label = i18n.tr(ch.pt, ch.en);
         const cw = d.width(ctx.ui.get(.medium), 12, label) + 34;

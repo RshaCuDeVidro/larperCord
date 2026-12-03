@@ -56,6 +56,9 @@ pub fn feito(st: *state.State, f: ve.Feito) bool {
     return true;
 }
 
+/// O "Limpar" fica no rodapé, à esquerda dos botões (centrado na faixa).
+const moldura_rodape_y = (@import("moldura.zig").rodape_h + 28) / 2;
+
 pub fn draw(ctx: *d.Ctx, ch: Id) void {
     const cs = ctx.store.channel(ch) orelse return popup.close(ctx);
     if (!pode(ctx, ch)) return popup.close(ctx);
@@ -66,7 +69,7 @@ pub fn draw(ctx: *d.Ctx, ch: Id) void {
     inbox.panelFrame(ctx, dl, r);
     qa.mark(r, "voice-status-dialog", .{});
     var sb: [200]u8 = undefined;
-    var y = palco_ui.titulo(ctx, dl, r, i18n.tr("Status do canal de voz", "Voice Channel Status"), i18n.fmt(&sb, "Aparece embaixo de {s} para todo mundo.", "Shows under {s} for everyone.", .{d.utf8Prefix(cs.info.name, 60)}));
+    var y = palco_ui.titulo(ctx, dl, r, .sons, i18n.tr("Status do canal de voz", "Voice Channel Status"), i18n.fmt(&sb, "Aparece embaixo de {s} para todo mundo.", "Shows under {s} for everyone.", .{d.utf8Prefix(cs.info.name, 60)}));
     const x = r.x + 20;
     const iw = r.w - 40;
     const ir: d.Rect = .{ .x = x, .y = y, .w = iw, .h = 38 };
@@ -76,19 +79,19 @@ pub fn draw(ctx: *d.Ctx, ch: Id) void {
     y = ir.bottom() + 8;
     if (falha) |*f| y += palco_ui.falhaLinha(ctx, dl, x, y, iw, f) + 4;
     const texto = ve.statusLimpo(std.mem.sliceTo(&buf, 0));
-    // Limpar: só quando já tem um.
-    if (ctx.store.ve.statusDe(ch).len > 0) {
-        const lbl = i18n.tr("Limpar", "Clear");
-        const lr: d.Rect = .{ .x = x, .y = r.bottom() - 49, .w = inbox.buttonWidth(ctx, lbl), .h = 28 };
-        qa.mark(lr, "voice-status-clear", .{});
-        if (inbox.button(ctx, dl, id_dlg + 5, lr, lbl, true) and req == 0) enviar(ctx, ch, "");
-    }
     const ok = if (req != 0) i18n.tr("Salvando…", "Saving…") else i18n.tr("Salvar", "Save");
     const valido = req == 0 and texto.len > 0;
     switch (palco_ui.rodape(ctx, dl, r, id_dlg + 1, ok, .primario, valido, i18n.tr("Cancelar", "Cancel"))) {
         1 => enviar(ctx, ch, texto),
         2 => return popup.close(ctx),
         else => if (enter and valido) enviar(ctx, ch, texto),
+    }
+    // Limpar: só quando já tem um (no rodapé, à esquerda).
+    if (ctx.store.ve.statusDe(ch).len > 0) {
+        const lbl = i18n.tr("Limpar", "Clear");
+        const lr: d.Rect = .{ .x = x, .y = r.bottom() - moldura_rodape_y, .w = inbox.buttonWidth(ctx, lbl), .h = 28 };
+        qa.mark(lr, "voice-status-clear", .{});
+        if (inbox.button(ctx, dl, id_dlg + 5, lr, lbl, true) and req == 0) enviar(ctx, ch, "");
     }
 }
 
