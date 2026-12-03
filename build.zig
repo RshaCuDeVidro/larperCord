@@ -549,6 +549,40 @@ pub fn build(b: *std.Build) void {
         test_mod.linkSystemLibrary("ssl", .{});
         test_mod.linkSystemLibrary("crypto", .{});
     }
+    // O DAVE da nossa câmera (src/net/dave_video_teste.zig): o encryptor e o decryptor do
+    // libdave com uma chave fixa, sem o MLS. Só onde o teste de TLS também roda (Linux com a
+    // OpenSSL do sistema).
+    const dave_test_opts = b.addOptions();
+    dave_test_opts.addOption(bool, "dave", tls_test);
+    test_mod.addOptions("dave_teste", dave_test_opts);
+    if (tls_test) {
+        test_mod.link_libcpp = true;
+        test_mod.addIncludePath(b.path("third_party/libdave/includes"));
+        test_mod.addIncludePath(b.path("third_party/libdave/src"));
+        test_mod.addIncludePath(b.path("third_party/mlspp/lib/bytes/include"));
+        test_mod.addIncludePath(b.path("third_party/mlspp/include"));
+        test_mod.addIncludePath(b.path("third_party/mlspp/lib/tls_syntax/include"));
+        test_mod.addIncludePath(b.path("third_party"));
+        test_mod.addCSourceFiles(.{
+            .root = b.path("third_party"),
+            .files = &.{
+                "libdave/src/codec_utils.cpp",
+                "libdave/src/cryptor.cpp",
+                "libdave/src/cryptor_manager.cpp",
+                "libdave/src/decryptor.cpp",
+                "libdave/src/encryptor.cpp",
+                "libdave/src/frame_processors.cpp",
+                "libdave/src/logger.cpp",
+                "libdave/src/openssl_cryptor.cpp",
+                "libdave/src/utils/leb128.cpp",
+                "libdave/src/version.cpp",
+                "mlspp/lib/bytes/src/bytes.cpp",
+                "mlspp/lib/tls_syntax/src/tls_syntax.cpp",
+            },
+            .flags = &.{ "-std=c++17", "-fno-strict-aliasing" },
+        });
+        test_mod.addCSourceFile(.{ .file = b.path("src/net/dave_teste.cpp"), .flags = &.{ "-std=c++17", "-fno-strict-aliasing" } });
+    }
     addDrLibs(b, test_mod, &.{});
     // O esquema dos temas: o teste compara o JSON guardado com as tabelas e varre o código
     // de src/theme e src/ui atrás de propriedades que o esquema não tem.

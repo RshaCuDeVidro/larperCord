@@ -11,13 +11,15 @@ fn flag(b: bool) []const u8 {
 }
 
 /// Op 4 do gateway principal: entra (`channel`) ou sai (null) da call.
-/// `guild` 0 = DM ou grupo.
-pub fn voiceState(buf: []u8, guild: Id, channel: ?Id, mute: bool, deaf: bool) ?[]const u8 {
+/// `guild` 0 = DM ou grupo. `video`: a nossa câmera está ligada (`self_video`; só vai no
+/// texto quando ligada, como antes da câmera existir).
+pub fn voiceState(buf: []u8, guild: Id, channel: ?Id, mute: bool, deaf: bool, video: bool) ?[]const u8 {
     var gb: [24]u8 = undefined;
     const g = if (guild != 0) std.fmt.bufPrint(&gb, "\"{d}\"", .{guild}) catch return null else "null";
     var cb: [24]u8 = undefined;
     const ch = if (channel) |cid| std.fmt.bufPrint(&cb, "\"{d}\"", .{cid}) catch return null else "null";
-    return std.fmt.bufPrint(buf, "{{\"op\":4,\"d\":{{\"guild_id\":{s},\"channel_id\":{s},\"self_mute\":{s},\"self_deaf\":{s}}}}}", .{ g, ch, flag(mute), flag(deaf) }) catch null;
+    const vid = if (video and channel != null) ",\"self_video\":true" else "";
+    return std.fmt.bufPrint(buf, "{{\"op\":4,\"d\":{{\"guild_id\":{s},\"channel_id\":{s},\"self_mute\":{s},\"self_deaf\":{s}{s}}}}}", .{ g, ch, flag(mute), flag(deaf), vid }) catch null;
 }
 
 /// `server_id` do IDENTIFY e do RESUME da voz: o servidor, ou o canal numa DM.
@@ -25,15 +27,23 @@ pub fn serverId(guild: Id, channel: Id) Id {
     return if (guild != 0) guild else channel;
 }
 
-/// Op 0 do gateway de voz. O texto leva o token: quem chama apaga depois. `video`: esta
-/// conexão recebe vídeo (os codecs vão no Select Protocol, net/video_json.zig); sem
-/// mandar vídeo nenhum, a lista `streams` vai vazia.
-pub fn writeIdentify(out: *std.ArrayList(u8), a: std.mem.Allocator, guild: Id, channel: Id, user: Id, session: []const u8, token: []const u8, max_dave: u16, video: bool) !void {
+/// O vídeo de uma conexão de voz: nenhum; só receber (a transmissão que assistimos); ou
+/// receber e poder mandar a nossa câmera (a call): o IDENTIFY pede uma camada (RID "100",
+/// qualidade 100) e o READY dá o SSRC dela e o do RTX, mesmo que a câmera nunca ligue.
+pub const Video = enum { nenhum, recebe, camera };
+
+/// Op 0 do gateway de voz. O texto leva o token: quem chama apaga depois. Com vídeo, os
+/// codecs vão no Select Protocol (net/video_json.zig).
+pub fn writeIdentify(out: *std.ArrayList(u8), a: std.mem.Allocator, guild: Id, channel: Id, user: Id, session: []const u8, token: []const u8, max_dave: u16, video: Video) !void {
     try out.print(a, "{{\"op\":0,\"d\":{{\"server_id\":\"{d}\",\"user_id\":\"{d}\",\"session_id\":", .{ serverId(guild, channel), user });
     try j.writeString(out, a, session);
     try out.appendSlice(a, ",\"token\":");
     try j.writeString(out, a, token);
-    try out.appendSlice(a, if (video) ",\"video\":true,\"streams\":[]" else ",\"video\":false");
+    try out.appendSlice(a, switch (video) {
+        .nenhum => ",\"video\":false",
+        .recebe => ",\"video\":true,\"streams\":[]",
+        .camera => ",\"video\":true,\"streams\":[{\"type\":\"video\",\"rid\":\"100\",\"quality\":100}]",
+    });
     try out.print(a, ",\"max_dave_protocol_version\":{d}}}}}", .{max_dave});
 }
 
@@ -74,12 +84,12 @@ test "op 4 numa DM: guild_id null e o canal da conversa" {
     var b: [256]u8 = undefined;
     try t.expectEqualStrings(
         "{\"op\":4,\"d\":{\"guild_id\":null,\"channel_id\":\"900001\",\"self_mute\":false,\"self_deaf\":true}}",
-        voiceState(&b, 0, 900001, false, true).?,
+        voiceState(&b, 0, 900001, false, true, false).?,
     );
     // Sair da call da DM: os dois null.
     try t.expectEqualStrings(
         "{\"op\":4,\"d\":{\"guild_id\":null,\"channel_id\":null,\"self_mute\":true,\"self_deaf\":false}}",
-        voiceState(&b, 0, null, true, false).?,
+        voiceState(&b, 0, null, true, false, true).?,
     );
 }
 
@@ -87,29 +97,38 @@ test "op 4 num servidor continua com o guild_id" {
     var b: [256]u8 = undefined;
     try t.expectEqualStrings(
         "{\"op\":4,\"d\":{\"guild_id\":\"81384788765712384\",\"channel_id\":\"500014\",\"self_mute\":false,\"self_deaf\":false}}",
-        voiceState(&b, 81384788765712384, 500014, false, false).?,
+        voiceState(&b, 81384788765712384, 500014, false, false, false).?,
+    );
+    // Com a câmera ligada: `self_video` (saindo da call, não vai).
+    try t.expectEqualStrings(
+        "{\"op\":4,\"d\":{\"guild_id\":\"81384788765712384\",\"channel_id\":\"500014\",\"self_mute\":false,\"self_deaf\":false,\"self_video\":true}}",
+        voiceState(&b, 81384788765712384, 500014, false, false, true).?,
     );
     // Sem espaço: não manda um JSON cortado.
     var tiny: [20]u8 = undefined;
-    try t.expect(voiceState(&tiny, 1, 2, false, false) == null);
+    try t.expect(voiceState(&tiny, 1, 2, false, false, false) == null);
 }
 
 test "IDENTIFY e RESUME da voz: server_id é o canal numa DM" {
     const a = t.allocator;
     var out: std.ArrayList(u8) = .empty;
     defer out.deinit(a);
-    try writeIdentify(&out, a, 0, 900001, 1000, "sess", "tk\"x", 1, false);
+    try writeIdentify(&out, a, 0, 900001, 1000, "sess", "tk\"x", 1, .nenhum);
     try t.expectEqualStrings(
         "{\"op\":0,\"d\":{\"server_id\":\"900001\",\"user_id\":\"1000\",\"session_id\":\"sess\",\"token\":\"tk\\\"x\",\"video\":false,\"max_dave_protocol_version\":1}}",
         out.items,
     );
     out.clearRetainingCapacity();
-    try writeIdentify(&out, a, 42, 500014, 1000, "s", "t", 1, false);
+    try writeIdentify(&out, a, 42, 500014, 1000, "s", "t", 1, .nenhum);
     try t.expect(std.mem.indexOf(u8, out.items, "\"server_id\":\"42\"") != null);
     // Recebendo vídeo: `video` true e nenhuma camada nossa.
     out.clearRetainingCapacity();
-    try writeIdentify(&out, a, 42, 500014, 1000, "s", "t", 1, true);
+    try writeIdentify(&out, a, 42, 500014, 1000, "s", "t", 1, .recebe);
     try t.expect(std.mem.indexOf(u8, out.items, "\"video\":true,\"streams\":[],\"max_dave_protocol_version\":1}}") != null);
+    // A call: pede a camada da nossa câmera.
+    out.clearRetainingCapacity();
+    try writeIdentify(&out, a, 42, 500014, 1000, "s", "t", 1, .camera);
+    try t.expect(std.mem.indexOf(u8, out.items, "\"video\":true,\"streams\":[{\"type\":\"video\",\"rid\":\"100\",\"quality\":100}],\"max_dave_protocol_version\":1}}") != null);
     out.clearRetainingCapacity();
     try writeResume(&out, a, 0, 900001, "s", "t", 7);
     try t.expectEqualStrings("{\"op\":7,\"d\":{\"server_id\":\"900001\",\"session_id\":\"s\",\"token\":\"t\",\"seq_ack\":7}}", out.items);

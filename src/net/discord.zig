@@ -126,6 +126,8 @@ pub const Gateway = struct {
     voice_channel: Id = 0,
     voice_mute: bool = false,
     voice_deaf: bool = false,
+    /// A nossa câmera ligada na call (`self_video` no op 4; a conexão de voz manda o vídeo).
+    voice_video: bool = false,
     voice_session: [128]u8 = @splat(0),
     voice_session_len: usize = 0,
     voice_endpoint: [256]u8 = @splat(0),
@@ -990,7 +992,7 @@ pub const Gateway = struct {
             .voice => |v| {
                 // Numa DM ou grupo (`guild` 0) o guild_id vai null (net/call_json.zig).
                 var out: [256]u8 = undefined;
-                const p = call_json.voiceState(&out, v.guild, v.channel, v.mute, v.deaf) orelse return true;
+                const p = call_json.voiceState(&out, v.guild, v.channel, v.mute, v.deaf, v.video) orelse return true;
                 std.log.debug("voz: op4 canal={d}", .{v.channel orelse 0});
                 if (!g.writeWs(p)) return false;
                 g.voice_unconfirmed = v;
@@ -3398,7 +3400,7 @@ pub const Gateway = struct {
     /// Comando que é escrito no WebSocket (não passa pelo REST).
     fn usesGateway(cmd: ev.Command) bool {
         return switch (cmd) {
-            .subscribe_guild, .channel_info, .set_status, .set_activity, .set_game, .set_music, .join_voice, .voice_flags => true,
+            .subscribe_guild, .channel_info, .set_status, .set_activity, .set_game, .set_music, .join_voice, .voice_flags, .camera => true,
             // Os sons dos servidores saem pelo op 31.
             .voz_eventos => |vc| vc == .sons,
             // Os eventos da interação vão para a sessão do READY (session_id).
@@ -4413,7 +4415,7 @@ pub const Gateway = struct {
     /// Op 4 do gateway principal: entra/sai do canal de voz (numa DM ou
     /// grupo, `guild_id` vai null).
     fn sendVoiceState(g: *Gateway, channel: ?Id) void {
-        g.queueOp(.{ .voice = .{ .guild = g.voice_guild, .channel = channel, .mute = g.voice_mute, .deaf = g.voice_deaf } });
+        g.queueOp(.{ .voice = .{ .guild = g.voice_guild, .channel = channel, .mute = g.voice_mute, .deaf = g.voice_deaf, .video = g.voice_video and channel != null } });
     }
 
     /// O gateway de voz só abre quando já temos endpoint, token e session_id.
@@ -4438,6 +4440,7 @@ pub const Gateway = struct {
         while (it.next()) |kv| vc.setVolume(kv.key_ptr.*, kv.value_ptr.*);
         var dit = g.voice_dsp.iterator();
         while (dit.next()) |kv| vc.setDsp(kv.key_ptr.*, kv.value_ptr.*);
+        vc.camera.store(g.voice_video, .release);
         vc.start() catch {
             vc.deinit();
             alloc.destroy(vc);
@@ -5283,6 +5286,8 @@ pub const Gateway = struct {
                 g.voice_guild = v.guild;
                 g.voice_mute = v.mute;
                 g.voice_deaf = v.deaf;
+                // Entrar noutra call ou sair: a câmera nunca vai junto.
+                g.voice_video = false;
                 if (v.channel) |ch| {
                     g.voice_channel = ch;
                     g.voice_session_len = 0;
@@ -5300,6 +5305,11 @@ pub const Gateway = struct {
                 g.voice_mute = f.mute;
                 g.voice_deaf = f.deaf;
                 if (g.voice) |vc| vc.setFlags(f.mute, f.deaf);
+                if (g.voice_channel != 0) g.sendVoiceState(g.voice_channel);
+            },
+            .camera => |on| {
+                g.voice_video = on and g.voice_channel != 0;
+                if (g.voice) |vc| vc.camera.store(g.voice_video, .release);
                 if (g.voice_channel != 0) g.sendVoiceState(g.voice_channel);
             },
             .voice_volume => |v| {

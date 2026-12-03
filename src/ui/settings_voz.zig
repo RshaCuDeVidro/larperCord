@@ -81,6 +81,7 @@ pub fn draw(p: anytype) void {
     @import("mesa_som.zig").section(p);
     @import("sons_discord.zig").section(p);
     @import("video_chamada.zig").section(p);
+    @import("camera_ui.zig").section(p);
 }
 
 // --- Sons de cada evento --------------------------------------------------------

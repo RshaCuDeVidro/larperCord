@@ -248,6 +248,48 @@ pub fn entregar(k: Chave, codec: rtp.Codec, dados: []const u8, chave: bool) bool
     return true;
 }
 
+/// A caixa (em pixels) em que a tela desenha `k` agora, se desenha (a prévia da nossa
+/// câmera só converte quando alguém olha, e no tamanho em que olha).
+pub fn caixaVisivel(k: Chave) ?[2]u32 {
+    lock();
+    defer unlock();
+    const v = achar(k) orelse return null;
+    if (nowMs() - v.visto.load(.monotonic) > visto_ms) return null;
+    const cx = v.caixa.load(.monotonic);
+    return .{ @intCast(cx >> 32), @intCast(cx & 0xFFFF_FFFF) };
+}
+
+/// Uma imagem RGBA pronta para `k`, sem decodificar (a prévia da nossa câmera, da thread
+/// dela). `src_w`×`src_h`: o tamanho do vídeo que sai.
+pub fn publicar(k: Chave, px: []const u8, w: u32, h: u32, src_w: u32, src_h: u32) void {
+    if (w == 0 or h == 0 or px.len < @as(usize, w) * h * 4) return;
+    lock();
+    const v = vagaDe(k) orelse {
+        unlock();
+        return;
+    };
+    const need = ffv.rgbaSize(w, h);
+    if (v.px.len != need) {
+        if (v.px.len > 0) alloc.free(v.px);
+        v.px = alloc.alloc(u8, need) catch &.{};
+    }
+    if (v.px.len == need) {
+        @memcpy(v.px[0 .. @as(usize, w) * h * 4], px[0 .. @as(usize, w) * h * 4]);
+        v.w = w;
+        v.h = h;
+        v.src_w = src_w;
+        v.src_h = src_h;
+        v.gen +%= 1;
+        v.status = .tocando;
+        v.imagens +|= 1;
+        v.ultimo_quadro = nowMs();
+    }
+    unlock();
+    _ = mudou.fetchAdd(1, .release);
+    const wt = wake_type.load(.monotonic);
+    if (wt != 0) @import("../platform/window.zig").Window.wake(wt, .media);
+}
+
 /// O vídeo de `k` acabou (a câmera desligou, a pessoa saiu, a conexão fechou).
 pub fn soltar(k: Chave) void {
     lock();

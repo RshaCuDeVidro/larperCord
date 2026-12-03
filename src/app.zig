@@ -845,7 +845,8 @@ pub const App = struct {
         app.clearUploads();
         app.picked.deinit();
         @import("ui/video.zig").shutdown();
-        // As threads que decodificavam o vídeo das calls (a rede já parou).
+        // A nossa câmera e as threads que decodificavam o vídeo das calls (a rede já parou).
+        @import("app_camera.zig").shutdown();
         @import("net/video_quadros.zig").shutdown();
         @import("ui/voice_msg.zig").shutdown();
         @import("ui/gravar_audio.zig").shutdown();
@@ -1475,6 +1476,8 @@ pub const App = struct {
         // A transmissão que víamos era desta call; o foco e a tela cheia de um vídeo também.
         app.store.tr.fechar();
         @import("ui/video_chamada.zig").saiu(app.win.window);
+        // A nossa câmera não passa para a próxima call (nem fica ligada fora dela).
+        @import("app_camera.zig").saiuDaCall(app);
         app.st.voice_mic_failed = false;
         app.st.voice_out_failed = false;
         voz_audio.sh.server_mute.store(false, .release);
@@ -3025,6 +3028,7 @@ pub const App = struct {
             },
             .video_tela_cheia => |on| @import("ui/video.zig").janela(app.win.window, on, now()),
             .video_call_tela_cheia => |on| @import("ui/video_chamada.zig").janela(app.win.window, on),
+            .camera => |ca| @import("app_camera.zig").handle(app, ca),
             .open_settings => {
                 st.palette.open = false;
                 st.settings.open = true;
@@ -3786,6 +3790,25 @@ pub const App = struct {
             }
             return;
         }
+        // "camera_envio": a nossa câmera (a de teste) ligada na call de demonstração; o que
+        // o nosso quadro mostra passou pelo codificador, pelo empacotador, pelo montador e pelo
+        // decodificador de verdade (net/video_envia.zig Eco). O print espera umas imagens dela.
+        if (std.mem.eql(u8, which, "camera_envio")) {
+            const V = struct {
+                var step: u8 = 0;
+            };
+            const ch = gw.channelId(0, 13);
+            if (V.step == 0 and app.store.guilds.items.len > 0) {
+                V.step = 1;
+                app.handle(.{ .select_guild = app.store.guilds.items[0].id });
+                app.handle(.{ .toggle_voice = ch });
+            } else if (V.step == 1 and app.st.voice == ch and app.st.voice_status == .connected and app.store.channel(ch) != null and app.store.channel(ch).?.voice_members.items.len > 1) {
+                V.step = 2;
+                app.handle(.{ .show_call = ch });
+                app.handle(.{ .camera = .alternar });
+            }
+            return;
+        }
         // "camera" e "transmissao": entra na call de demonstração com a câmera da duda e
         // abre a tela da call; na segunda, assiste à transmissão do Kaká (o print espera a
         // primeira imagem decodificada, net/video_quadros.zig).
@@ -4472,6 +4495,7 @@ pub const App = struct {
             ffmpeg.setDir(set.ffmpeg_dir.slice());
             voz_audio.apply(set);
             @import("ui/video_chamada.zig").apply(set);
+            @import("app_camera.zig").manter(app);
             lsp_ui.apply(set);
             mascote.sync(set.mascot_look.slice(), set.mascot_tweaks.slice(), set.mascot_name.slice(), set.mascot_file.slice(), app.themes.theme_().c(.accent));
             app_presenca.frame(app);
@@ -4731,8 +4755,12 @@ pub const App = struct {
                 // saindo… o print espera o movimento parar, ou o prazo de baixo.)
                 const ready = app.store.ready and !app.images.busy() and !anim.active and if (app.st.activeChannel()) |ch| (app.store.channel(ch).?.history == .loaded and app.store.channel(ch).?.around != .loading) else false;
                 // As cenas com vídeo esperam umas imagens decodificadas (o vídeo não para quieto).
-                const cena_video = if (c.SDL_getenv("LARPER_SCENE")) |sc| std.mem.eql(u8, std.mem.span(sc), "camera") or std.mem.eql(u8, std.mem.span(sc), "transmissao") else false;
-                const video_ok = !cena_video or @import("net/video_quadros.zig").totalImagens() >= 3;
+                const nome_cena = if (c.SDL_getenv("LARPER_SCENE")) |sc| std.mem.span(sc) else "";
+                const cena_envio = std.mem.eql(u8, nome_cena, "camera_envio");
+                const cena_video = cena_envio or std.mem.eql(u8, nome_cena, "camera") or std.mem.eql(u8, nome_cena, "transmissao");
+                const vq = @import("net/video_quadros.zig");
+                // A nossa câmera: umas imagens que voltaram pelo caminho inteiro.
+                const video_ok = !cena_video or (if (cena_envio) vq.info(.{ .origem = .camera, .user = app.store.me }).imagens >= 8 else vq.totalImagens() >= 3);
                 settled_frames = if (ready and video_ok) settled_frames + 1 else 0;
                 // Conta real: a rede pode demorar mais que a demonstração.
                 const limit: u64 = if (cena_video) 25 else if (app.store.demo) 6 else 20;

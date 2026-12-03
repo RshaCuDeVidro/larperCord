@@ -119,7 +119,10 @@ fn imagem(ctx: *d.Ctx, dl: *c.ImDrawList, k: quadros.Chave, r: d.Rect, radius: f
         const s = @min(r.w / vw, r.h / vh);
         const out: d.Rect = .{ .x = r.x + (r.w - vw * s) / 2, .y = r.y + (r.h - vh * s) / 2, .w = vw * s, .h = vh * s };
         const ref: c.ImTextureRef = .{ ._TexData = null, ._TexID = @intFromPtr(x) };
-        c.ImDrawList_AddImageRounded(dl, ref, d.v(out.x, out.y), d.v(out.right(), out.bottom()), d.v(0, 0), d.v(1, 1), d.Rgba.white.col(1), radius, 0);
+        // A nossa câmera sai espelhada, como num espelho (e como no Discord); os outros
+        // veem do jeito certo.
+        const espelho = k.origem == .camera and k.user == ctx.store.me;
+        c.ImDrawList_AddImageRounded(dl, ref, d.v(out.x, out.y), d.v(out.right(), out.bottom()), d.v(if (espelho) 1 else 0, 0), d.v(if (espelho) 0 else 1, 1), d.Rgba.white.col(1), radius, 0);
         if (inf.status != .sem_ffmpeg and inf.status != .falhou) return .imagem;
     };
     if (ffmpeg.known() == false) return .sem_ffmpeg;
@@ -154,10 +157,13 @@ fn aviso(o: Desenho) ?[]const u8 {
 
 // --- Câmera --------------------------------------------------------------------
 
-/// A câmera de `uid` aparece no quadro dele? (Ligada, a opção ligada, não é a nossa.)
+/// A câmera de `uid` aparece no quadro dele? (Ligada e a opção ligada; a nossa, ligada
+/// aqui: a prévia, que não depende da opção.)
 pub fn cameraDe(ctx: *const d.Ctx, uid: Id) bool {
     // No navegador não há voz nem FFmpeg: a foto de sempre.
-    if (sys.web or uid == ctx.store.me or !ctx.st.settings.video_cameras) return false;
+    if (sys.web) return false;
+    if (uid == ctx.store.me) return ctx.st.camera or ctx.st.camera_previa;
+    if (!ctx.st.settings.video_cameras) return false;
     return ctx.store.voiceFlags(uid).self_video;
 }
 
@@ -168,9 +174,11 @@ pub fn camera(ctx: *d.Ctx, dl: *c.ImDrawList, uid: Id, r: d.Rect, radius: f32) v
     const k: quadros.Chave = .{ .origem = .camera, .user = uid };
     const o = imagem(ctx, dl, k, r, radius);
     qa.mark(r, "grid-camera:{d}", .{uid});
+    // A nossa câmera que não abriu (ou o codificador): o porquê no lugar da rodinha.
+    const erro_nosso = if (uid == ctx.store.me) @import("camera_ui.zig").erro() else null;
     switch (o) {
         .imagem => qa.mark(r, "grid-camera-on:{d}", .{uid}),
-        .esperando => rodinha(ctx, dl, r.x + r.w / 2, r.y + r.h / 2, @min(18, r.h / 6)),
+        .esperando => if (erro_nosso) |e| textoNoMeio(ctx, dl, r, r.y + r.h / 2 - 8, 12.5, e, d.Rgba.white.alpha(0.8)) else rodinha(ctx, dl, r.x + r.w / 2, r.y + r.h / 2, @min(18, r.h / 6)),
         else => if (aviso(o)) |a| textoNoMeio(ctx, dl, r, r.y + r.h / 2 - 8, 12.5, a, d.Rgba.white.alpha(0.8)),
     }
 }

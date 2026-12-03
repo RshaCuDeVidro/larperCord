@@ -224,6 +224,14 @@ test {
     _ = @import("core/transmissao.zig");
     _ = @import("net/video_json.zig");
     _ = @import("platform/ffmpeg_video.zig");
+    // A nossa câmera: empacotar e o RTCP, o SPS, os formatos da câmera, o V4L2 com uma
+    // câmera de mentira e o FFmpeg codificando de verdade (pulado sem FFmpeg).
+    _ = @import("core/video_envio.zig");
+    _ = @import("core/h264_sps.zig");
+    _ = @import("core/camera_formato.zig");
+    _ = @import("platform/camera_v4l2.zig");
+    _ = @import("platform/ffmpeg_codifica.zig");
+    _ = @import("net/dave_video_teste.zig");
     _ = @import("net/rpc_proto.zig");
     _ = @import("ui/apng.zig");
     _ = @import("plugins/engine.zig");

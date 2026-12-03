@@ -359,6 +359,14 @@ pub const Settings = struct {
     video_hw: bool = true,
     /// O volume do som das transmissões que assistimos, em % (0..200).
     video_stream_volume: u8 = 100,
+    /// A nossa câmera (ui/camera_ui.zig): qual (o caminho no Linux, o link no Windows;
+    /// vazio = a primeira), o nome dela para mostrar, a resolução (0 = 480p, 1 = 720p), os
+    /// quadros por segundo (0 = 15, 1 = 30) e se codifica pela placa de vídeo.
+    video_camera: Text = .{},
+    video_camera_nome: Text = .{},
+    video_res: u8 = 1,
+    video_fps: u8 = 1,
+    video_hw_encode: bool = true,
     /// Mudo da última vez: entrar numa call começa como estava ao sair da anterior
     /// (o atalho, o botão e o menu do dispositivo gravam aqui ao trocar).
     mute_me: bool = false,

@@ -42,6 +42,7 @@ const sons_ui = @import("sons_discord.zig");
 const efeitos_ui = @import("efeitos_voz.zig");
 const status_ui = @import("status_voz.zig");
 const video_chamada = @import("video_chamada.zig");
+const camera_ui = @import("camera_ui.zig");
 const ChannelState = @import("../core/store.zig").ChannelState;
 const Id = types.Id;
 
@@ -641,6 +642,12 @@ fn textButton(ctx: *d.Ctx, dl: *c.ImDrawList, font: *c.ImFont, fs: f32, x: f32, 
     return .{ .w = bw, .clicked = hb.clicked };
 }
 
+/// O botão da câmera aparece na barra: numa call, fora do navegador e fora da janela
+/// flutuante (lá não há espaço; a câmera continua como estava).
+fn camera_ui_on(ctx: *const d.Ctx) bool {
+    return ctx.st.voice != null and !@import("../platform/sys.zig").web and !ctx.pip;
+}
+
 fn buttons(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, r: d.Rect, tty: bool, cs: ?*ChannelState) void {
     var tb: [48]u8 = undefined;
     if (tty) {
@@ -658,6 +665,13 @@ fn buttons(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, r: d.Rect, tty: bool,
             qa.mark(br, "{s}", .{tag});
             _ = devices.toggle(ctx, dl, font, fs, k, br, .tty, 8950 + i * 2, tag);
             x += br.w + 8;
+        }
+        // A nossa câmera (ui/camera_ui.zig).
+        if (camera_ui_on(ctx)) {
+            const cl = camera_ui.rotuloTty(ctx);
+            const tb_cam = textButton(ctx, dl, font, fs, x, y, h, cl, "grid-camera-button", if (ctx.st.camera) ctx.col(.accent) else ctx.col(.muted), camera_ui.id_barra);
+            camera_ui.cliqueTty(ctx, tb_cam.clicked, .{ .x = x, .y = y, .w = tb_cam.w, .h = h }, ctx.mouse.x >= x and ctx.mouse.x < x + tb_cam.w and ctx.mouse.y >= y and ctx.mouse.y < y + h);
+            x += tb_cam.w + 8;
         }
         const mix = textButton(ctx, dl, font, fs, x, y, h, i18n.tr("[mixer]", "[mixer]"), "grid-mixer", ctx.col(.muted), 8960);
         if (mix.clicked) openMixer(ctx, r);
@@ -717,13 +731,16 @@ fn buttons(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, r: d.Rect, tty: bool,
     // A mesa de sons do Discord e as reações, numa call qualquer.
     const extras_on = ctx.st.voice != null;
     const extras_w: f32 = if (extras_on) (b + gap) * 2 else 0;
+    // A nossa câmera, ao lado do fone.
+    const cam_on = camera_ui_on(ctx);
+    const cam_w: f32 = if (cam_on) b + gap else 0;
     // Os botões do palco, com o texto (ui/palco.zig).
     var acoes_buf: [4]palco_ui.Acao = undefined;
     const acoes: []palco_ui.Acao = if (cs) |pcs| (if (pcs.info.stage) palco_ui.acoes(ctx, pcs, &acoes_buf) else acoes_buf[0..0]) else acoes_buf[0..0];
     const pill_font = fam.get(.semibold);
     var acoes_w: f32 = 0;
     for (acoes) |a| acoes_w += d.width(pill_font, 13, i18n.tr(a.pt, a.en)) + 24 + gap;
-    const total = timer_w + dev_w * 2 + b + leave_w + gap * 3 + pip_w + talk_w + extras_w + acoes_w;
+    const total = timer_w + dev_w * 2 + b + leave_w + gap * 3 + pip_w + talk_w + extras_w + acoes_w + cam_w;
     const bar: d.Rect = .{ .x = @round(r.x + (r.w - total) / 2 - inset), .y = @round(r.y + (r.h - b) / 2 - inset), .w = total + inset * 2, .h = b + inset * 2 };
     const bar_r = std.math.clamp(ctx.th.radius * 2, 4, bar.h / 2);
     d.rect(dl, bar, ctx.col(.bg).mix(ctx.col(.elevated), 0.45), bar_r);
@@ -759,6 +776,10 @@ fn buttons(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, r: d.Rect, tty: bool,
         qa.mark(br, "{s}", .{tag});
         _ = devices.toggle(ctx, dl, font, fs, k, br, .icon, 8950 + i * 2, tag);
         x += dev_w + gap;
+    }
+    if (cam_on) {
+        camera_ui.botao(ctx, dl, .{ .x = x, .y = y, .w = b, .h = b }, btn_r);
+        x += b + gap;
     }
     // Mixer: os três faders da faixa de voz.
     {

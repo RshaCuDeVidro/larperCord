@@ -1,10 +1,12 @@
 //! O vídeo nas mensagens dos dois gateways, sem rede (testável).
 //!
-//! Gateway de voz: o `video` e o `streams` do IDENTIFY, os codecs do Select Protocol (só os
-//! que o FFmpeg carregado decodifica, cada um com o número de payload e o do RTX de
-//! core/video_rtp.zig, `encode` false nesta fase), o op 12 que mandamos (o nosso áudio,
-//! nenhum vídeo) e o que chega de cada pessoa (de quem é cada SSRC de vídeo e o RTX dele), e
-//! o op 15 (Media Sink Wants: queremos ou não receber vídeo).
+//! Gateway de voz: o `video` e o `streams` do IDENTIFY, os codecs do Select Protocol (os
+//! que o FFmpeg carregado decodifica ou codifica, cada um com o número de payload e o do RTX
+//! de core/video_rtp.zig e com `encode` e `decode` de verdade), o op 12 que mandamos (o
+//! nosso áudio e, com a câmera ligada, o nosso vídeo), o que chega de cada pessoa (de quem é
+//! cada SSRC de vídeo e o RTX dele), o op 15 (Media Sink Wants: queremos ou não receber
+//! vídeo; o que chega diz se o servidor quer o nosso), os SSRCs que o READY dá para a nossa
+//! câmera e o codec que o op 4 e o op 14 mandam usar.
 //!
 //! Gateway principal (Go Live): a chave da transmissão, os ops 20 (assistir) e 19 (parar) e
 //! o que vem em STREAM_CREATE, STREAM_SERVER_UPDATE, STREAM_UPDATE e STREAM_DELETE.
@@ -14,12 +16,15 @@ const rtp = @import("../core/video_rtp.zig");
 const Id = @import("../core/types.zig").Id;
 const Value = std.json.Value;
 
-/// Os codecs que dá para decodificar agora (o FFmpeg carregado e os decodificadores dele).
+/// Os codecs que dá para decodificar agora (o FFmpeg carregado e os decodificadores dele)
+/// e os que dá para codificar (a nossa câmera; o AV1 nunca).
 pub const Oferta = packed struct(u8) {
     h264: bool = false,
     vp8: bool = false,
     av1: bool = false,
-    _pad: u5 = 0,
+    enc_h264: bool = false,
+    enc_vp8: bool = false,
+    _pad: u3 = 0,
 
     pub fn tem(o: Oferta, c: rtp.Codec) bool {
         return switch (c) {
@@ -29,10 +34,35 @@ pub const Oferta = packed struct(u8) {
         };
     }
 
+    pub fn codifica(o: Oferta, c: rtp.Codec) bool {
+        return switch (c) {
+            .h264 => o.enc_h264,
+            .vp8 => o.enc_vp8,
+            .av1 => false,
+        };
+    }
+
     pub fn alguma(o: Oferta) bool {
         return o.h264 or o.vp8 or o.av1;
     }
+
+    pub fn algumaCodifica(o: Oferta) bool {
+        return o.enc_h264 or o.enc_vp8;
+    }
+
+    pub fn vazia(o: Oferta) bool {
+        return !o.alguma() and !o.algumaCodifica();
+    }
 };
+
+/// O codec que vamos mandar: o que o Discord escolheu (op 4, op 14), se dá para codificar;
+/// senão o H.264 (o padrão dele) ou o VP8. null: nada que dê.
+pub fn codecEnvio(sessao: ?rtp.Codec, o: Oferta) ?rtp.Codec {
+    if (sessao) |s| if (o.codifica(s)) return s;
+    if (o.enc_h264) return .h264;
+    if (o.enc_vp8) return .vp8;
+    return null;
+}
 
 /// A lista `codecs` do Select Protocol: o Opus de sempre (120) e, na ordem de preferência
 /// de core/video_rtp.zig, cada vídeo que decodificamos, com `priority` 1000, 2000…
@@ -40,8 +70,10 @@ pub fn writeCodecs(out: *std.ArrayList(u8), a: std.mem.Allocator, o: Oferta) !vo
     try out.appendSlice(a, "[{\"name\":\"opus\",\"type\":\"audio\",\"priority\":1000,\"payload_type\":120}");
     var prio: u32 = 1000;
     for (rtp.tipos) |tp| {
-        if (!o.tem(tp.codec)) continue;
-        try out.print(a, ",{{\"name\":\"{s}\",\"type\":\"video\",\"priority\":{d},\"payload_type\":{d},\"rtx_payload_type\":{d},\"encode\":false,\"decode\":true}}", .{ tp.nome, prio, tp.pt, tp.rtx });
+        const dec = o.tem(tp.codec);
+        const enc = o.codifica(tp.codec);
+        if (!dec and !enc) continue;
+        try out.print(a, ",{{\"name\":\"{s}\",\"type\":\"video\",\"priority\":{d},\"payload_type\":{d},\"rtx_payload_type\":{d},\"encode\":{s},\"decode\":{s}}}", .{ tp.nome, prio, tp.pt, tp.rtx, if (enc) "true" else "false", if (dec) "true" else "false" });
         prio += 1000;
     }
     try out.append(a, ']');
@@ -55,7 +87,7 @@ pub fn writeSelectProtocol(out: *std.ArrayList(u8), a: std.mem.Allocator, ip: []
     try out.print(a, ",\"port\":{d},\"mode\":", .{port});
     try j.writeString(out, a, mode);
     try out.append(a, '}');
-    if (o.alguma()) {
+    if (!o.vazia()) {
         try out.appendSlice(a, ",\"codecs\":");
         try writeCodecs(out, a, o);
     }
@@ -75,6 +107,53 @@ pub fn writeOp14(out: *std.ArrayList(u8), a: std.mem.Allocator, o: Oferta) !void
 /// vídeo (senão o Discord derruba por SSRC inválido).
 pub fn op12SemVideo(buf: []u8, audio_ssrc: u32) ?[]const u8 {
     return std.fmt.bufPrint(buf, "{{\"op\":12,\"d\":{{\"audio_ssrc\":{d},\"video_ssrc\":0,\"rtx_ssrc\":0,\"streams\":[]}}}}", .{audio_ssrc}) catch null;
+}
+
+/// A nossa câmera no op 12: o SSRC e o RTX que o READY deu, o tamanho, os qps e a taxa.
+pub const Camada = struct { ssrc: u32, rtx: u32, w: u16, h: u16, fps: u8, taxa: u32 };
+
+/// Op 12 com a nossa câmera ligada: o áudio, o vídeo e a camada (RID "100", ativa).
+pub fn op12Camera(buf: []u8, audio_ssrc: u32, c: Camada) ?[]const u8 {
+    return std.fmt.bufPrint(buf, "{{\"op\":12,\"d\":{{\"audio_ssrc\":{d},\"video_ssrc\":{d},\"rtx_ssrc\":{d},\"streams\":[{{\"type\":\"video\",\"rid\":\"100\",\"ssrc\":{d},\"rtx_ssrc\":{d},\"active\":true,\"quality\":100,\"max_bitrate\":{d},\"max_framerate\":{d},\"max_resolution\":{{\"type\":\"fixed\",\"width\":{d},\"height\":{d}}}}}]}}}}", .{ audio_ssrc, c.ssrc, c.rtx, c.ssrc, c.rtx, c.taxa, c.fps, c.w, c.h }) catch null;
+}
+
+/// Os SSRCs que o READY deu para a nossa camada de vídeo (a de RID "100" que o IDENTIFY
+/// pediu). Sem `rtx_ssrc`, o seguinte. null: o servidor não deu (sem vídeo nesta conexão).
+pub fn readyCamada(d: Value, audio_ssrc: u32) ?Fonte {
+    for (j.array(j.get(d, "streams"))) |st| {
+        const tipo = j.str(j.get(st, "type")) orelse "video";
+        if (!std.mem.eql(u8, tipo, "video")) continue;
+        if (j.str(j.get(st, "rid"))) |r| if (!std.mem.eql(u8, r, "100")) continue;
+        const v = ssrcOf(j.get(st, "ssrc")) orelse continue;
+        const r = ssrcOf(j.get(st, "rtx_ssrc")) orelse v +% 1;
+        if (v == 0 or r == 0 or v == r or v == audio_ssrc or r == audio_ssrc) return null;
+        return .{ .ssrc = v, .rtx = r };
+    }
+    return null;
+}
+
+/// O codec de vídeo pelo nome que o Discord usa ("H264", "VP8", "AV1").
+pub fn codecDeNome(nome: []const u8) ?rtp.Codec {
+    if (std.ascii.eqlIgnoreCase(nome, "H264")) return .h264;
+    if (std.ascii.eqlIgnoreCase(nome, "VP8")) return .vp8;
+    if (std.ascii.eqlIgnoreCase(nome, "AV1") or std.ascii.eqlIgnoreCase(nome, "AV1X")) return .av1;
+    return null;
+}
+
+/// O `video_codec` do op 4 (Session Description) ou do op 14 que chega. null: não veio ou
+/// é um que não conhecemos.
+pub fn codecSessao(d: Value) ?rtp.Codec {
+    return codecDeNome(j.str(j.get(d, "video_codec")) orelse return null);
+}
+
+/// O op 15 que chega: quanto o servidor quer do nosso vídeo (a chave do nosso SSRC, ou
+/// `any`). null: nada sobre nós.
+pub fn querNosso(d: Value, ssrc: u32) ?u8 {
+    if (d != .object) return null;
+    var b: [12]u8 = undefined;
+    const k = std.fmt.bufPrint(&b, "{d}", .{ssrc}) catch return null;
+    const v = j.int(d.object.get(k)) orelse j.int(j.get(d, "any")) orelse return null;
+    return @intCast(std.math.clamp(v, 0, 100));
 }
 
 /// Op 15 (Media Sink Wants): `qualidade` 100 pede o melhor de todo vídeo; 0, nenhum.
@@ -318,6 +397,67 @@ test "vídeo: op 12, op 14 e op 15 que mandamos" {
     try t.expectEqualStrings("{\"op\":15,\"d\":{\"any\":100}}", op15(&b, 100).?);
     try t.expectEqualStrings("{\"op\":15,\"d\":{\"any\":0}}", op15(&b, 0).?);
     try t.expectEqualStrings("{\"op\":15,\"d\":{\"any\":100}}", op15(&b, 250).?);
+}
+
+test "vídeo envio: codecs com encode, o op 12 da câmera, o READY, o op 4 e o op 15" {
+    const a = t.allocator;
+    var out: std.ArrayList(u8) = .empty;
+    defer out.deinit(a);
+    // Decodifica H.264 e VP8, codifica só H.264: o VP8 vai com encode false.
+    try writeOp14(&out, a, .{ .h264 = true, .vp8 = true, .enc_h264 = true });
+    try t.expectEqualStrings("{\"op\":14,\"d\":{\"codecs\":[{\"name\":\"opus\",\"type\":\"audio\",\"priority\":1000,\"payload_type\":120}," ++
+        "{\"name\":\"H264\",\"type\":\"video\",\"priority\":1000,\"payload_type\":101,\"rtx_payload_type\":102,\"encode\":true,\"decode\":true}," ++
+        "{\"name\":\"VP8\",\"type\":\"video\",\"priority\":2000,\"payload_type\":103,\"rtx_payload_type\":104,\"encode\":false,\"decode\":true}]}}", out.items);
+    // Só codifica (sem decodificador nenhum): ainda entra, com decode false.
+    out.clearRetainingCapacity();
+    try writeSelectProtocol(&out, a, "1.2.3.4", 5000, "aead_xchacha20_poly1305_rtpsize", .{ .enc_vp8 = true });
+    try t.expect(std.mem.indexOf(u8, out.items, "{\"name\":\"VP8\",\"type\":\"video\",\"priority\":1000,\"payload_type\":103,\"rtx_payload_type\":104,\"encode\":true,\"decode\":false}") != null);
+    // O op 12 com a câmera: o vídeo, o RTX e a camada inteira.
+    var b: [512]u8 = undefined;
+    const op = op12Camera(&b, 4242, .{ .ssrc = 4243, .rtx = 4244, .w = 1280, .h = 720, .fps = 30, .taxa = 2_500_000 }).?;
+    try t.expectEqualStrings("{\"op\":12,\"d\":{\"audio_ssrc\":4242,\"video_ssrc\":4243,\"rtx_ssrc\":4244,\"streams\":[{\"type\":\"video\",\"rid\":\"100\",\"ssrc\":4243,\"rtx_ssrc\":4244,\"active\":true,\"quality\":100,\"max_bitrate\":2500000,\"max_framerate\":30,\"max_resolution\":{\"type\":\"fixed\",\"width\":1280,\"height\":720}}]}}", op);
+    // E o que volta pelo leitor do op 12 (como os outros vão ver) é o mesmo SSRC e RTX.
+    const dj = try std.fmt.allocPrint(a, "{{\"user_id\":\"9\",{s}", .{op[std.mem.indexOf(u8, op, "{\"audio").? + 1 .. op.len - 1]});
+    defer a.free(dj);
+    const pj = try parse(a, dj);
+    defer pj.deinit();
+    const lido = parseOp12(pj.value).?;
+    try t.expectEqual(Fonte{ .ssrc = 4243, .rtx = 4244 }, lido.slice()[0]);
+    // Desligada: de volta ao op 12 sem vídeo.
+    try t.expect(std.mem.indexOf(u8, op12SemVideo(&b, 4242).?, "\"video_ssrc\":0") != null);
+    // READY: a camada de RID 100 (a de 50, que não pedimos, fica de fora); sem rtx_ssrc, o seguinte.
+    const r1 = try parse(a,
+        \\{"ssrc":1001,"ip":"203.0.113.10","port":50000,"modes":[],"streams":[{"type":"video","ssrc":1002,"rtx_ssrc":1003,"rid":"100","quality":100,"active":false}]}
+    );
+    defer r1.deinit();
+    try t.expectEqual(Fonte{ .ssrc = 1002, .rtx = 1003 }, readyCamada(r1.value, 1001).?);
+    const r2 = try parse(a, "{\"ssrc\":1001,\"streams\":[{\"type\":\"video\",\"rid\":\"50\",\"ssrc\":1004},{\"type\":\"video\",\"rid\":\"100\",\"ssrc\":1006}]}");
+    defer r2.deinit();
+    try t.expectEqual(Fonte{ .ssrc = 1006, .rtx = 1007 }, readyCamada(r2.value, 1001).?);
+    const r3 = try parse(a, "{\"ssrc\":1001,\"streams\":[]}");
+    defer r3.deinit();
+    try t.expect(readyCamada(r3.value, 1001) == null);
+    // O mesmo SSRC do áudio: recusa (nada de chutar).
+    const r4 = try parse(a, "{\"ssrc\":1001,\"streams\":[{\"type\":\"video\",\"rid\":\"100\",\"ssrc\":1001}]}");
+    defer r4.deinit();
+    try t.expect(readyCamada(r4.value, 1001) == null);
+    // O codec do op 4 e o que dá para mandar.
+    const s4 = try parse(a, "{\"mode\":\"x\",\"video_codec\":\"VP8\",\"audio_codec\":\"opus\"}");
+    defer s4.deinit();
+    try t.expectEqual(rtp.Codec.vp8, codecSessao(s4.value).?);
+    try t.expectEqual(rtp.Codec.vp8, codecEnvio(.vp8, .{ .enc_h264 = true, .enc_vp8 = true }).?);
+    try t.expectEqual(rtp.Codec.h264, codecEnvio(.av1, .{ .enc_h264 = true, .enc_vp8 = true }).?);
+    try t.expectEqual(rtp.Codec.vp8, codecEnvio(.h264, .{ .enc_vp8 = true }).?);
+    try t.expect(codecEnvio(.h264, .{ .h264 = true }) == null);
+    try t.expectEqual(rtp.Codec.av1, codecDeNome("av1x").?);
+    // O op 15 que chega: a chave do nosso SSRC vale mais que o `any`.
+    const q1 = try parse(a, "{\"any\":100,\"4243\":0}");
+    defer q1.deinit();
+    try t.expectEqual(@as(?u8, 0), querNosso(q1.value, 4243));
+    try t.expectEqual(@as(?u8, 100), querNosso(q1.value, 1));
+    const q2 = try parse(a, "{\"pixelCounts\":{}}");
+    defer q2.deinit();
+    try t.expect(querNosso(q2.value, 4243) == null);
 }
 
 test "vídeo: op 12 que chega diz de quem é cada SSRC de vídeo e o RTX" {

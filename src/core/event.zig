@@ -299,6 +299,8 @@ pub const Connection = enum { connecting, ready, reconnecting, rejected, failed,
 
 pub const VoiceStatus = enum { disconnected, connecting, connected };
 
+pub const CameraAcao = enum { alternar, desligar, previa_abrir, previa_fechar };
+
 /// Call numa DM ou grupo. `ringing_me`: está tocando para nós; `ringing`:
 /// quantos outros ainda estão sendo chamados. `ended`: a call acabou.
 pub const Call = struct { channel: Id, ringing_me: bool = false, ringing: u8 = 0, ended: bool = false };
@@ -432,6 +434,8 @@ pub const Command = union(enum) {
     join_voice: struct { guild: Id, channel: ?Id, mute: bool = false, deaf: bool = false },
     /// Mudou mudo/ensurdecer com a call já conectada.
     voice_flags: struct { mute: bool, deaf: bool },
+    /// A nossa câmera ligou ou desligou na call (`self_video` no op 4; a conexão de voz manda).
+    camera: bool,
     /// Volume individual de quem está falando (0..2).
     voice_volume: struct { user: Id, volume: f32 },
     /// "Tirar ruído" e "Igualar volume" de uma pessoa (mixer da call).
@@ -647,6 +651,9 @@ pub const Action = union(enum) {
     /// A câmera de alguém ou a transmissão em tela cheia (ui/video_chamada.zig): a janela
     /// do sistema vai para a tela cheia junto, e volta como estava.
     video_call_tela_cheia: bool,
+    /// A nossa câmera (ui/camera_ui.zig): ligar ou desligar na call, e a prévia das
+    /// Configurações (só quando a pessoa clica).
+    camera: CameraAcao,
     /// Grava as configurações (uma mudança que não passa pela tela delas).
     save_settings,
     reply: Id,

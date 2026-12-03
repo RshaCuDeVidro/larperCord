@@ -509,6 +509,33 @@ pub fn videoApi() ?*const ffv.Api {
     return if (video_state.load(.acquire) == 2) &video_api else null;
 }
 
+// --- A nossa câmera (platform/ffmpeg_codifica.zig) ----------------------------------
+
+const ffc = @import("ffmpeg_codifica.zig");
+var cod_api: ffc.Api = undefined;
+var cod_state: std.atomic.Value(u8) = .init(0);
+var cod_lock: std.atomic.Value(bool) = .init(false);
+
+/// As funções de codificar a câmera, carregando o FFmpeg se preciso. null: sem FFmpeg, ou
+/// um FFmpeg sem alguma delas.
+pub fn codificaApi() ?*const ffc.Api {
+    switch (cod_state.load(.acquire)) {
+        2 => return &cod_api,
+        3 => return null,
+        else => {},
+    }
+    _ = get() orelse return null;
+    lockFlag(&cod_lock);
+    defer cod_lock.store(false, .release);
+    if (cod_state.load(.acquire) == 0) {
+        if (ffc.Api.fill(&loaded_libs, lookupSym)) |a| {
+            cod_api = a;
+            cod_state.store(2, .release);
+        } else cod_state.store(3, .release);
+    }
+    return if (cod_state.load(.acquire) == 2) &cod_api else null;
+}
+
 // --- Campos lidos direto (deslocamentos das versões acima, 64 bits) ----------
 
 fn field(comptime T: type, p: anytype, off: usize) *T {

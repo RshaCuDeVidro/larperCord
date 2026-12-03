@@ -271,6 +271,10 @@ pub const Gateway = struct {
     search_indexed: bool = false,
     voice: ?*voice_mod.Voice = null,
     voice_channel: ?Id = null,
+    /// A nossa câmera ligada na call de demonstração (volta pela recepção, net/video_envia.zig Eco).
+    camera_on: bool = false,
+    voice_mute: bool = false,
+    voice_deaf: bool = false,
     /// A call que começou quando entramos num canal de voz vazio (o AFK): acaba
     /// quando saímos, com o VOICE_CHANNEL_START_TIME_UPDATE de cada ponta.
     own_session: ?struct { channel: Id, start_s: i64 } = null,
@@ -1063,7 +1067,10 @@ pub const Gateway = struct {
                     } });
                 },
                 .join_voice => |v| {
-                    if (call_json.voiceState(&sent.op4, v.guild, v.channel, v.mute, v.deaf)) |p| sent.op4_len.store(p.len, .release);
+                    if (call_json.voiceState(&sent.op4, v.guild, v.channel, v.mute, v.deaf, false)) |p| sent.op4_len.store(p.len, .release);
+                    g.camera_on = false;
+                    g.voice_mute = v.mute;
+                    g.voice_deaf = v.deaf;
                     // Saindo (ou trocando) da call, a transmissão que víamos acaba junto.
                     if (g.stream) |sv| if (v.channel == null or v.channel.? != sv.channel.load(.acquire)) {
                         const dono = sv.dono;
@@ -1100,7 +1107,14 @@ pub const Gateway = struct {
                 },
                 .voice_flags => |f| {
                     if (g.voice) |vc| vc.setFlags(f.mute, f.deaf);
-                    g.emit(.{ .voice_state = .{ .channel = g.voice_channel, .user = me_id, .flags = .{ .self_mute = f.mute, .self_deaf = f.deaf } } });
+                    g.voice_mute = f.mute;
+                    g.voice_deaf = f.deaf;
+                    g.emit(.{ .voice_state = .{ .channel = g.voice_channel, .user = me_id, .flags = .{ .self_mute = f.mute, .self_deaf = f.deaf, .self_video = g.camera_on } } });
+                },
+                .camera => |on| {
+                    g.camera_on = on and g.voice_channel != null;
+                    if (g.voice) |vc| vc.camera.store(g.camera_on, .release);
+                    g.emit(.{ .voice_state = .{ .channel = g.voice_channel, .user = me_id, .flags = .{ .self_mute = g.voice_mute, .self_deaf = g.voice_deaf, .self_video = g.camera_on } } });
                 },
                 .transmissao => |tc| switch (tc) {
                     .assistir => |a| g.watchStream(a),

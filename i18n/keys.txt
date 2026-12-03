@@ -102,6 +102,8 @@
 [attachments]
 [audio]
 [call]
+[camera ●]
+[camera]
 [chat]
 [file] {s}
 [hand raised]
@@ -472,6 +474,8 @@ Call {s}
 Call {s} so far
 Calm
 Came from cache
+CAMERA
+Camera isn't supported on this system.
 Can't reach Discord — try a proxy?
 Can: {s}
 Cancel
@@ -1289,6 +1293,7 @@ Enable Welcome Screen
 Enabled: codes can also arrive by SMS at {s}.
 Enabled: signing in and sensitive actions ask for your authenticator app's code.
 Enabling…
+Encoding with {s}.
 encrypted
 Encryption (OpenSSL)
 End Event
@@ -1452,6 +1457,7 @@ Forwarded
 Found on PATH (not run): {s}
 Found {s}, but it didn't load (another architecture or a version that's too old).
 Frame (last)
+FRAME RATE
 frame {d} · {d} elements · {d} layout pieces · built in {d} µs
 Frames by type
 Frames in the last second
@@ -1533,6 +1539,7 @@ Hang out together with voice and video
 Happening now
 Happy
 Hardware decoding
+Hardware encoding
 HAS
 has
 has a link, image, file…
@@ -1738,6 +1745,7 @@ Its own side panel
 Javanese
 Join
 join a call to play sounds
+Join a call to turn on your camera.
 Join a Server
 Join a server
 Join a server with an invite
@@ -1914,6 +1922,7 @@ Login (optional)
 Look
 Look inside .zip files
 Looked for {s}.
+Looking for cameras…
 Looking for Tesseract…
 Looking for the dictionary…
 Looking for the system voice…
@@ -2158,6 +2167,7 @@ No archived threads.
 No authorized apps.
 No avatar
 No body (the request is just the URL).
+No camera found.
 no captured frame to answer with
 No category
 no channel from “{s}” is available
@@ -2787,6 +2797,7 @@ Reset
 Reset panel sizes
 Reset theme
 Reset to default
+RESOLUTION
 Response
 Response headers
 Restart
@@ -2971,6 +2982,7 @@ Sending too fast: Discord asks for {s} before the next one.
 Sending…
 Sends credentials (Authorization, X-API-Key) to {s}. Only approve if you trust it with that account.
 Sends when you ask
+Sends your camera as H.264 through the graphics card when FFmpeg offers it (VA-API, NVENC or Quick Sync on Linux; Media Foundation, NVENC, Quick Sync or AMF on Windows); otherwise on the CPU (libopenh264, libx264 or, as VP8, libvpx).
 Sensitive content
 Sensitive Media
 SENSITIVITY
@@ -3186,6 +3198,7 @@ Still connecting: your message stays in the box and you can send it once connect
 Still phosphor contour lines behind the panels.
 Still stars behind the panels (generated once, costs nothing).
 Stop all
+Stop Preview
 Stop Reading
 Stop test
 Stop using the file
@@ -3330,6 +3343,9 @@ the call didn't answer on UDP (firewall/NAT?)
 the call dropped
 the call dropped (code {d}).
 the call dropped and didn't come back
+The call is still connecting.
+The camera didn't open (another app is using it, or no permission).
+The camera needs FFmpeg (Settings → Chat → Videos).
 the captcha answer can't go in the request
 The channel filter only works inside a server.
 The channel keeps the permissions it has.
@@ -3382,6 +3398,7 @@ The file is over 512 KB.
 the file is over {d} KB
 The file is too large.
 The fine oscilloscope grid behind the text.
+The first one found
 the floating window isn't available in the browser
 The folder change applies the next time the app starts: the FFmpeg already loaded stays until then.
 the folder has FFmpeg, but it didn't load: the reason is under Videos
@@ -3483,7 +3500,9 @@ The timeout is 1 second to 4 weeks.
 the token changed: replace LARPER_TOKEN, the old one no longer works
 The update didn't work.
 The update's signature doesn't match: nothing was installed.
+The video encoder didn't open.
 the voice mode isn't push to talk (Settings → Voice)
+The voice server didn't accept video in this call.
 the voice session is no longer valid; join the call again.
 The window asks for attention until you come back.
 the zig folks too: https://discord.gg/zigbr
@@ -3502,6 +3521,7 @@ There are at most 15 questions.
 There are at most 16 rules.
 There are no pending friend requests.
 There's already a set with that name.
+There's no camera in the browser.
 There's still a link: discord.gg/{s}
 These live in your Discord account and apply on every device. The app's own ones are on the Privacy page.
 They can talk in {s} again right away.
@@ -3521,6 +3541,7 @@ This downloads {d} MB from {s}, a third-party project unrelated to larperCord. T
 this emoji is unavailable in its server
 this emoji requires Nitro: it's animated or from another server
 this emoji's server only lets some roles use it
+This FFmpeg has no H.264 or VP8 encoder (install libx264 or libvpx).
 this image has no web address
 This interaction failed
 This invite no longer exists or has expired.
@@ -3659,10 +3680,12 @@ Tuesday
 Tufts
 Tunnel map
 Turn off
+Turn Off Camera
 Turn Off Data Saver
 Turn off: {s}
 Turn on
 Turn on at least one list.
+Turn On Camera
 Turn On Data Saver
 Turn on previews
 Turn on: {s}
@@ -3985,6 +4008,7 @@ With {s} from the translations folder on top
 Without a notification server on D-Bus, they go out through notify-send, without buttons.
 Without any field, the text never changes.
 Without FFmpeg, other people's cameras and streams don't show (Settings → Chat → Videos).
+Without FFmpeg, the camera can't send video (Settings → Chat → Videos).
 Without it, anyone who learns your password can get in. Discord asks for the code one last time to confirm.
 Without Nitro, animated emoji and emoji from another server, and stickers from another server (or from a server that lost its boosts), go as images: the emoji as a link Discord shows as the image, the sticker as an attached image (an APNG becomes an animated WebP). What the channel or server blocks stays locked: outside emoji and stickers, emoji only for some roles, and channels without embedded links or attachments. Reactions don't change.
 Without Nitro, outside or animated emoji go as a link and stickers as an attached image. What the channel blocks stays locked.
@@ -4063,6 +4087,8 @@ Your account doesn't own any of these.
 your account is quarantined: Discord won't let it start new conversations
 Your account's limit: {d} characters
 Your account, DMs and profile go away. Discord keeps the account for a few days before deleting it for good: signing in again within that time cancels it. Server owners must transfer or delete their servers first.
+Your camera
+Your camera is on in the call. Changes here apply right away.
 Your current email isn't verified yet: Discord changes it without the code.
 Your Data
 Your Discord password
