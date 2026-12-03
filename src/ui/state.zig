@@ -124,6 +124,16 @@ pub const Popup = union(enum) {
     /// Senha, e-mail, nome, 2FA, desativar e excluir a conta, e a autenticação que o
     /// Discord pede num pedido sensível (ui/seguranca_dialogos.zig).
     seguranca: struct { kind: SegurancaDialogo },
+    /// Começar o palco, mudar o tema ou encerrar (ui/palco.zig).
+    palco: struct { channel: Id },
+    /// A mesa de sons do Discord, pela barra da call (ui/sons_discord.zig).
+    sons_discord: struct { x: f32, y: f32 },
+    /// A fileira de reações da call (ui/efeitos_voz.zig).
+    efeitos_voz: struct { x: f32, y: f32 },
+    /// O status de um canal de voz (ui/status_voz.zig).
+    status_voz: struct { channel: Id },
+    /// Os eventos marcados de um servidor: a lista, um evento e o formulário (ui/eventos.zig).
+    eventos: struct { guild: Id },
 };
 
 /// Seleção de texto entre mensagens: âncora e cabeça (mensagem + byte).

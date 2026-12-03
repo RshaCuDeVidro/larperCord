@@ -134,6 +134,11 @@ O cliente oficial é um navegador inteiro disfarçado de app. No mesmo PC:
   falar solta (mudo, nada sai). "Ouvir também", "Parar tudo" e sons um por cima do outro;
   `larpercord ctl sound-play <nome>` para atalhos do sistema. Os arquivos são copiados para a pasta de
   configurações e valem para todas as contas.
+- **Palcos, a mesa de sons do Discord, reações e eventos.** Canais de palco com Falando e Plateia,
+  Pedir para falar e os controles de moderador; a mesa de sons do próprio Discord (todo mundo na call
+  ouve, pela saída da call, nunca pelo seu microfone), reações com emoji que sobem em cima das pessoas
+  na call, o status do canal de voz e os eventos marcados do servidor com "Tenho interesse", criar,
+  editar e começar.
 - **Supressão de ruído no microfone.** Configurações → Voz → Supressão de ruído (Desligada / RNNoise), ligada por padrão e trocável em plena call. Usa o [RNNoise](https://github.com/xiph/rnnoise) 0.2 (BSD), embutido no executável e rodando neste computador, sem internet. Reduz ruído constante como ventilador, chiado e ar-condicionado; teclado e pancadas podem passar, outras vozes continuam e a sua pode abafar um pouco. Atrasa o microfone em 20 ms e custa de 2% a 3,5% de um núcleo num Core i5 de 2011 com o microfone aberto, e menos em processadores mais novos; desligada, no mudo ou com a tecla do aperte para falar solta, não custa nada.
 - **Bots e apps.** Bots e webhooks levam a etiqueta BOT (com um ✓ quando verificados). As mensagens com componentes novos do Discord (Components V2) mostram texto, miniaturas, separadores, galerias, arquivos e botões de link. Botões, menus de seleção e formulários de bots (modais) funcionam, e `/` lista os comandos de barra dos bots do servidor e dos seus apps, com um painel para as opções e os arquivos. Encaminhadas aparecem como cartões.
 - **Markdown do Discord.** Títulos, texto pequeno com `-#`, citações, listas e links `[texto](url)`, que mostram o endereço real ao passar o mouse. Blocos de código têm número de linha, e o texto de embeds pode ser selecionado e copiado.

@@ -425,6 +425,8 @@ pub const App = struct {
         voz_audio.force_dummy = opts.qa or opts.shot != null;
         voz_audio.qa_sounds_dir = opts.qa or opts.shot != null;
         @import("net/mesa_audio.zig").qa_dir = opts.qa or opts.shot != null;
+        // Os sons da mesa do Discord: o cache (no QA, em qa-out) e nada baixado no QA.
+        @import("net/sons_audio.zig").init(opts.qa or opts.shot != null);
         app.themes.mode = app.wantedMode();
         // As traduções da pasta de configurações (um idioma novo, ou por cima de um
         // embutido), fora dos prints da documentação e do QA, que saem sempre iguais.
@@ -862,6 +864,7 @@ pub const App = struct {
     /// Conecta na conta de verdade. O gateway passa a ser dono do token.
     pub fn startReal(app: *App, token: [:0]u8) !void {
         app.store.demo = false;
+        @import("net/sons_audio.zig").sem_rede = app.opts.qa or app.opts.shot != null;
         app.net = .{ .real = .{
             .commands = try Queue(ev.Command).init(app.gpa),
             .sink = .{ .ctx = app, .push = pushEvent },
@@ -879,6 +882,8 @@ pub const App = struct {
 
     pub fn startDemo(app: *App) !void {
         app.store.demo = true;
+        // A demonstração não baixa nada do CDN do Discord.
+        @import("net/sons_audio.zig").sem_rede = true;
         app.net = .{ .fake = .{
             .commands = try Queue(ev.Command).init(app.gpa),
             .sink = .{ .ctx = app, .push = pushEvent },
@@ -1442,12 +1447,18 @@ pub const App = struct {
 
     /// O servidor nos mutou ou ensurdeceu (ou deixou de): a thread de voz para
     /// de transmitir pelo mesmo caminho, na demonstração e na call de verdade.
-    fn serverFlags(app: *App, f: ev.VoiceFlags) void {
+    /// `palco`: num canal de palco, estar na plateia também cala o microfone, mas o aviso é
+    /// o do palco (app_voz_eventos.zig `meuPalco`), não este.
+    fn serverFlags(app: *App, f: ev.VoiceFlags, palco: bool) void {
         const sh = &voz_audio.sh;
         const was_mute = sh.server_mute.load(.acquire);
         const was_deaf = sh.server_deaf.load(.acquire);
         sh.server_mute.store(f.serverMuted(), .release);
         sh.server_deaf.store(f.deaf, .release);
+        if (palco) {
+            if (f.deaf and !was_deaf) app.st.showToast(now(), true, "o servidor te ensurdeceu nesta call", "the server deafened you in this call", .{});
+            return;
+        }
         if (f.deaf and !was_deaf) {
             app.st.showToast(now(), true, "o servidor te ensurdeceu nesta call", "the server deafened you in this call", .{});
         } else if (f.serverMuted() and !was_mute) {
@@ -2400,6 +2411,7 @@ pub const App = struct {
             // Sem rede (antes do login): o pedido não vai a lugar nenhum.
             .interaction => |ic| if (app.net == .none) @import("core/interaction.zig").freeCmd(std.heap.c_allocator, ic) else app.cmd(.{ .interaction = ic }),
             .servidor => |sc| @import("app_servidor.zig").handle(app, sc),
+            .voz_eventos => |vc| @import("app_voz_eventos.zig").handle(app, vc),
             .join_invite => |code| app.cmd(.{ .join_invite = code }),
             .entrada => |e| if (app.net == .none) @import("core/entrada.zig").freeCmd(std.heap.c_allocator, e) else app.cmd(.{ .entrada = e }),
             .emoji_fav => |e| if (app.net == .none) @import("core/emoji_favoritos.zig").freeCmd(std.heap.c_allocator, e) else app.cmd(.{ .emoji_fav = e }),
@@ -3086,7 +3098,10 @@ pub const App = struct {
             if (e == .voice_state and e.voice_state.user == app.store.me and app.st.voice != null and app.store.me != 0) {
                 if (e.voice_state.channel) |ch| {
                     app.st.voice = ch;
-                    app.serverFlags(e.voice_state.flags);
+                    // Num palco, a plateia (`suppress`) não é "o servidor te mutou".
+                    const palco = if (app.store.channel(ch)) |vcs| vcs.info.stage else false;
+                    if (palco) @import("app_voz_eventos.zig").meuPalco(app, app.store.voiceFlags(app.store.me), e.voice_state.flags);
+                    app.serverFlags(e.voice_state.flags, palco);
                 } else {
                     voz_audio.play(.leave);
                     app.resetCallState();
@@ -3123,6 +3138,8 @@ pub const App = struct {
             // O READY de verdade em cima do retrato do disco: os silenciados vêm de novo
             // logo atrás dele (read_states), e o que deixou de ser silenciado sai.
             if (e == .ready and !e.ready.cached and app.store.from_cache) app.st.muted_channels.clearRetainingCapacity();
+            // Palcos, sons, status e eventos (antes do Store, que fica com o texto).
+            @import("app_voz_eventos.zig").antes(app, e);
             // A busca local antes do Store: depois dele, o texto do evento já é dele (ou saiu).
             busca_local.beforeEvent(&app.store, e);
             app.store.apply(e, now()) catch {};
@@ -4201,6 +4218,8 @@ pub const App = struct {
                     if (@import("ui/edit_place.zig").takePicked(&app.st, now(), p)) continue;
                     if (@import("ui/servidor.zig").takePicked(&app.st, now(), p)) continue;
                     if (interact.takePicked(&app.st, now(), p)) continue;
+                    // A capa de um evento marcado (ui/eventos.zig).
+                    if (@import("ui/eventos.zig").takePicked(&app.st, now(), p)) continue;
                     if (app.store.ready) app.attachFile(p);
                 }
                 if (picked.items.len > 0) pending = 3;

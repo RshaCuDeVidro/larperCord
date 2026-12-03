@@ -77,6 +77,13 @@ test {
     _ = @import("core/aviso.zig");
     _ = @import("core/som_arquivo.zig");
     _ = @import("core/mesa_som.zig");
+    _ = @import("core/palco.zig");
+    _ = @import("core/sons_discord.zig");
+    _ = @import("core/efeitos_voz.zig");
+    _ = @import("core/eventos.zig");
+    _ = @import("core/voz_eventos.zig");
+    _ = @import("net/voz_eventos_json.zig");
+    _ = @import("ui/eventos_tempo.zig");
     _ = @import("core/ocr.zig");
     _ = @import("core/janela.zig");
     _ = @import("core/ctl.zig");

@@ -67,6 +67,8 @@ const conta_net = @import("conta_net.zig");
 const seguranca_net = @import("seguranca_net.zig");
 const seguranca = @import("../core/seguranca.zig");
 const servidor_net = @import("servidor_net.zig");
+const voz_eventos_net = @import("voz_eventos_net.zig");
+const voz_eventos_json = @import("voz_eventos_json.zig");
 const servidor = @import("../core/servidor.zig");
 const social = @import("social.zig");
 const dm_order = @import("../core/dm_order.zig");
@@ -145,6 +147,8 @@ pub const Gateway = struct {
     status: types.Status = .online,
     /// Status personalizado e o resto da conta (net/conta_net.zig).
     conta: conta_net.NetState = .{},
+    /// Os servidores esperando o op 31 (os sons da mesa de sons do Discord).
+    sons_op31: voz_eventos_net.Op31 = .{},
     /// O próximo pedido não repete sozinho nem com rate limit (pedido de amizade).
     no_retry: bool = false,
     /// Rich Presence: a atividade de agora, que vai junto com o status.
@@ -283,6 +287,7 @@ pub const Gateway = struct {
         g.voice_dsp.deinit(alloc);
         g.acks.deinit(alloc);
         g.conta.deinit();
+        g.sons_op31.deinit();
         for (g.fav_batch.items) |f| freeCommand(.{ .gif_favorite = f });
         g.fav_batch.deinit(alloc);
         g.settings1.deinit();
@@ -579,6 +584,7 @@ pub const Gateway = struct {
             .denuncia => |e| g.emit(.{ .denuncia = denuncia.dropped(e) }),
             .servidor => |sc| g.emit(.{ .servidor = servidor_net.dropped(sc) }),
             .seguranca => |sc| g.emit(.{ .seguranca = .{ .feito = .{ .op = sc.op(), .ok = false } } }),
+            .voz_eventos => |vc| if (voz_eventos_net.dropped(vc)) |e| g.emit(.{ .voz_eventos = e }),
             .search_members => |q| if (q.len > 0) g.emit(.{ .member_search = .{ .q = q, .result = .dropped } }),
             .interaction => |ic| switch (ic) {
                 .send => |s| g.emit(.{ .interaction = .{ .failed = .{ .nonce = s.nonce } } }),
@@ -864,6 +870,11 @@ pub const Gateway = struct {
         g.flushOutbox();
     }
 
+    /// O op 31 (os sons dos servidores em `sons_op31`) entra na fila: sai uma vez, com todos.
+    pub fn queueSons(g: *Gateway) void {
+        g.queueOp(.soundboard);
+    }
+
     /// Um op 8 entra na fila, que solta no máximo um por servidor a cada 30 s e junta as
     /// páginas que chegam enquanto isso (net/gw_budget.zig). Fila cheia: quem não entrou
     /// volta a poder ser pedido numa próxima página.
@@ -956,6 +967,14 @@ pub const Gateway = struct {
                 _ = g.outbox.hold(q.guild, sent_at + gw_budget.members_window_ms, sent_at);
                 if (g.search.wrote(q, seq)) |lost| g.emit(.{ .member_search = lost });
                 g.members_seq +%= 1;
+                return true;
+            },
+            // Os sons da mesa de sons do Discord dos servidores pedidos (net/voz_eventos_net.zig).
+            .soundboard => {
+                const p = g.sons_op31.payload() orelse return true;
+                defer alloc.free(p);
+                if (!g.writeWs(p)) return false;
+                g.sons_op31.sent();
                 return true;
             },
             // Quando começou a call de cada canal de voz (net/voice_info_json.zig).
@@ -1582,6 +1601,9 @@ pub const Gateway = struct {
 
     fn dispatch(g: *Gateway, t: []const u8, d: Value, arena: std.mem.Allocator) !void {
         if (std.mem.eql(u8, t, "READY")) return g.onReady(d, arena);
+        // Palcos, a mesa de sons, reações na call, status dos canais de voz e eventos
+        // marcados (net/voz_eventos_net.zig).
+        if (voz_eventos_net.dispatch(g, t, d)) return;
         // Limite de um op específico: o op 8 volta para a fila e espera; o resto só registra.
         if (std.mem.eql(u8, t, "RATE_LIMITED")) {
             const op = j.int(j.get(d, "opcode")) orelse -1;
@@ -1888,6 +1910,8 @@ pub const Gateway = struct {
         }
         // O começo da call de cada canal de voz (o tempo ao lado do canal).
         if (std.mem.eql(u8, t, "CHANNEL_INFO")) {
+            // O mesmo op 43 traz o status de cada canal de voz.
+            voz_eventos_net.onChannelInfo(g, d);
             const ci = (voice_info.channelInfo(alloc, d) catch return) orelse return;
             g.emit(.{ .channel_info = .{ .guild = ci.guild, .starts = ci.starts } });
             return;
@@ -2287,6 +2311,7 @@ pub const Gateway = struct {
             .tags = thread_json.forumTags(cv),
             .media = kind_i == 16,
             .news = kind_i == 5,
+            .stage = kind_i == 13,
             .require_tag = thread_json.requiresTag(cv),
             .rate_limit_per_user = limits_json.slowmodeOf(cv),
             .request = if (kind_i == 1 or kind_i == 3) social.requestOf(cv) else .none,
@@ -2476,6 +2501,7 @@ pub const Gateway = struct {
             .voice = try voice.toOwnedSlice(alloc),
         } });
         g.emitVoiceFlags(j.array(j.get(d, "voice_states")));
+        voz_eventos_net.onGuild(g, gid, d);
         // Os `members` acima já marcaram quem veio com a pessoa; o resto das calls, no op 8.
         g.askVoiceMembers(gid, j.array(j.get(d, "voice_states")));
     }
@@ -3344,6 +3370,8 @@ pub const Gateway = struct {
         };
         conta_net.onReady(g, d);
         seguranca_net.onReady(g, d);
+        // Palcos ao vivo, status dos canais de voz e eventos marcados de cada servidor.
+        voz_eventos_net.onReady(g, d);
         g.emit(.{ .status = .ready });
         g.gatewayReady();
         // Sessão aberta: a sessão de uso dela, se o app está em uso (op 41).
@@ -3364,6 +3392,8 @@ pub const Gateway = struct {
     fn usesGateway(cmd: ev.Command) bool {
         return switch (cmd) {
             .subscribe_guild, .channel_info, .set_status, .set_activity, .set_game, .set_music, .join_voice, .voice_flags => true,
+            // Os sons dos servidores saem pelo op 31.
+            .voz_eventos => |vc| vc == .sons,
             // Os eventos da interação vão para a sessão do READY (session_id).
             .interaction => |ic| ic == .send,
             else => false,
@@ -3419,7 +3449,7 @@ pub const Gateway = struct {
         // muda de lugar (CHANNEL_UPDATE, arrastar; core/canais_ordem.zig).
         const push = struct {
             fn f(o: *std.ArrayList(types.Channel), g: Id, ch: Ch) !void {
-                try o.append(alloc, .{ .id = ch.id, .guild = g, .parent = if (ch.parent == 0) null else ch.parent, .kind = ch.kind, .name = dupe(ch.name), .topic = dupe(ch.topic), .position = @intCast(std.math.clamp(ch.pos, 0, 65535)), .overwrites = overwritesOf(ch.source), .last_message = j.id(j.get(ch.source, "last_message_id")) orelse 0, .tags = thread_json.forumTags(ch.source), .media = (j.int(j.get(ch.source, "type")) orelse 0) == 16, .news = (j.int(j.get(ch.source, "type")) orelse 0) == 5, .require_tag = thread_json.requiresTag(ch.source), .rate_limit_per_user = limits_json.slowmodeOf(ch.source) });
+                try o.append(alloc, .{ .id = ch.id, .guild = g, .parent = if (ch.parent == 0) null else ch.parent, .kind = ch.kind, .name = dupe(ch.name), .topic = dupe(ch.topic), .position = @intCast(std.math.clamp(ch.pos, 0, 65535)), .overwrites = overwritesOf(ch.source), .last_message = j.id(j.get(ch.source, "last_message_id")) orelse 0, .tags = thread_json.forumTags(ch.source), .media = (j.int(j.get(ch.source, "type")) orelse 0) == 16, .news = (j.int(j.get(ch.source, "type")) orelse 0) == 5, .stage = (j.int(j.get(ch.source, "type")) orelse 0) == 13, .require_tag = thread_json.requiresTag(ch.source), .rate_limit_per_user = limits_json.slowmodeOf(ch.source) });
             }
         }.f;
         for (tmp.items) |ch| if (ch.kind != .category and ch.parent == 0) try push(out, gid, ch);
@@ -4004,6 +4034,7 @@ pub const Gateway = struct {
             .conta => |cc| cc.deinit(alloc),
             .seguranca => |sc| sc.deinit(alloc),
             .servidor => |sc| servidor.freeCmd(alloc, sc),
+            .voz_eventos => |vc| vc.deinit(),
             .create_post => |m| {
                 alloc.free(m.name);
                 alloc.free(m.content);
@@ -4356,6 +4387,7 @@ pub const Gateway = struct {
             .deaf = on(vs, "deaf"),
             .suppress = on(vs, "suppress"),
             .self_stream = on(vs, "self_stream"),
+            .hand = voz_eventos_json.maoLevantada(vs),
         };
     }
 
@@ -5088,6 +5120,7 @@ pub const Gateway = struct {
             .conta => |cc| conta_net.execute(g, cc),
             .seguranca => |sc| seguranca_net.execute(g, sc),
             .servidor => |sc| servidor_net.execute(g, sc),
+            .voz_eventos => |vc| voz_eventos_net.execute(g, vc),
             .moderate => |m| g.moderate(m),
             .fetch_bans => |fb| g.fetchBans(fb.req, fb.guild),
             .member_role => |mr| {

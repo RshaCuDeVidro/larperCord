@@ -79,8 +79,7 @@ Alguns itens aqui são o jeito como o larperCord fica leve, e o app oficial pode
 - **[Notificação que abre a conversa](page:status#o-que-funciona-hoje).** Clicar numa ainda não abre o canal.
 - **[Configurações de servidor e de cargos](page:features#servidores-e-grupos).** Aqui dá para editar nome, descrição, ícone e banner de um servidor, dar ou tirar cargos, e expulsar, banir, castigar, ou silenciar e ensurdecer membros no servidor. O resto está no roteiro.
 - **Criar servidores e canais.** Dá para criar threads e posts de fórum, mas não servidores nem canais.
-- **Canais de palco.** Um palco aparece como um canal de voz comum, sem a divisão entre quem fala e a plateia e sem como pedir para falar.
-- **Atividades e soundboard.** Não existem no app.
+- **Atividades.** Não existem no app.
 - **[Vídeo em qualidade cheia](page:features#midia).** Os vídeos da conversa tocam até 480p, a cerca de 30 qps, e precisam do FFmpeg: o da distro no Linux, o botão **Baixar FFmpeg** em Configurações → Chat no Windows. Sem ele, abrem no navegador.
 - **[macOS, celular e navegador](page:getting-started#o-que-voce-precisa).** O larperCord roda no Linux e no Windows 10/11.
 - **[Acessibilidade](page:status#o-que-funciona-hoje).** Tem escala da fonte, reduzir movimento, a paleta de comandos e as teclas de vim, mas não tem foco visível do teclado, modo de alto contraste nem suporte a leitor de tela.

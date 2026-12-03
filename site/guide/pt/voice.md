@@ -69,6 +69,32 @@ O botão de quatro quadradinhos na faixa de voz (`[sons]` no tema de terminal) a
 - Os arquivos são decodificados antes de tocar, na thread dos sons do app, nunca na da call, que só soma as amostras. Sem nada tocando, a mesa não custa nada.
 - Configurações → Recursos → Mesa de som esconde o botão e desliga os atalhos.
 
+## Canais de palco
+
+Um canal de palco tem um ícone próprio na lista de canais e, enquanto está ao vivo, o selo vermelho **AO VIVO** com o tema do palco embaixo do nome. Entrar é como em qualquer canal de voz, mas você começa na plateia: a tela da call se divide em **Falando**, com os quadros de sempre, e **Plateia**, com fotos menores, um ✋ nas mãos levantadas e um 🎙️ em quem foi convidado para falar.
+
+- A barra da call mostra o que dá para fazer onde você está: **Pedir para falar** (precisa da permissão Pedir para falar do servidor) e **Baixar a mão** na plateia, **Aceitar convite para falar** ou **Recusar** quando um moderador te convida, e **Ir para a plateia** enquanto você fala. Com Silenciar membros, dá para **Falar** direto.
+- Moderadores (Gerenciar canais, Silenciar membros e Mover membros no palco) têm **Começar palco…** na barra da call e no menu do canal: um tema de até 120 caracteres e, com Mencionar todos, um aviso para o @everyone. Ao vivo, o mesmo lugar muda o tema ou encerra o palco.
+- No menu de uma pessoa, quem tem Silenciar membros vê **Convidar para falar** (para quem está na plateia) ou **Mandar para a plateia** (para quem fala).
+- Nada muda na conexão de voz em si: na plateia, o app não transmite, como quando o servidor te muta.
+
+## A mesa de sons do Discord
+
+À parte da sua mesa de som, o botão da forma de onda na barra da call (`[sons]` no tema de terminal) abre a **mesa de sons do Discord**: os sons padrão do Discord, os do servidor e, com Nitro, os dos seus outros servidores. Sem Nitro esses aparecem com um cadeado e, se você tentar, a resposta do próprio Discord diz por quê. Tem uma busca no topo.
+
+- Um clique pede ao Discord para tocar o som. O Discord avisa todo mundo na call, você também, e o app de cada um toca.
+- Aqui, o som é baixado uma vez do CDN do Discord e fica no cache (`~/.cache/larpercord/soundboard/` no Linux), e toca na saída da call, somado com a call. Nunca vai para o seu microfone.
+- Ensurdecido, nada toca, e o que estava tocando para. **Configurações → Voz → Sons do Discord** desliga os sons ou acerta o volume (0 a 100%), por cima do volume de cada som.
+- O Discord não deixa tocar com você mutado ou ensurdecido pelo servidor, ensurdecido ou na plateia de um palco; o seletor avisa antes do clique.
+
+## Reações na call
+
+O botão do rostinho na barra da call abre uma fileira de emojis rápidos. A reação de qualquer um na call sobe em cima do quadro dessa pessoa na tela da call e ao lado do nome dela embaixo do canal de voz, por uns 2,4 segundos. Só redesenha enquanto uma reação está viva, e com **Reduzir movimento** as reações não aparecem. O Discord aceita com as mesmas regras da mesa de sons.
+
+## Status do canal de voz
+
+A frase que o Discord mostra embaixo do nome de um canal de voz (o que está rolando ali) aparece na lista de canais, atualizada na hora enquanto você está conectado. Com a permissão Definir status do canal de voz, **Definir status do canal…** no menu do canal ou o lápis na tela da call muda (até 500 caracteres) ou tira. Fora da call, o Discord pede também Gerenciar canais.
+
 ## Como funciona
 
 | Camada | O que usa |

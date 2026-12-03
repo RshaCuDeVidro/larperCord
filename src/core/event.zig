@@ -13,6 +13,7 @@ const stickers = @import("stickers.zig");
 const UrlPair = @import("media_refresh.zig").Pair;
 const moderacao = @import("moderacao.zig");
 const servidor = @import("servidor.zig");
+const voz_eventos = @import("voz_eventos.zig");
 const entrada = @import("entrada.zig");
 const interaction = @import("interaction.zig");
 const member_search = @import("../net/member_search.zig");
@@ -285,6 +286,9 @@ pub const Event = union(enum) {
     interaction: interaction.Event,
     /// Configurações do servidor: listas e como terminou cada mudança (core/servidor.zig).
     servidor: servidor.Event,
+    /// Palcos, a mesa de sons do Discord, reações na call, status do canal de voz e
+    /// eventos marcados (core/voz_eventos.zig).
+    voz_eventos: voz_eventos.Event,
 };
 
 /// `rejected`: o Discord recusou o token (4004). Vem logo antes de `failed`.
@@ -306,7 +310,10 @@ pub const VoiceFlags = packed struct(u8) {
     suppress: bool = false,
     /// Transmitindo a tela (`self_stream`): a tela da call mostra só o selo AO VIVO.
     self_stream: bool = false,
-    _pad: u2 = 0,
+    /// Num palco, `request_to_speak_timestamp` não é null: a mão levantada na plateia ou,
+    /// sem `suppress`, o convite para falar ainda sem resposta (core/palco.zig).
+    hand: bool = false,
+    _pad: u1 = 0,
 
     pub fn serverMuted(f: VoiceFlags) bool {
         return f.mute or f.suppress;
@@ -330,6 +337,8 @@ pub const VoiceFlags = packed struct(u8) {
 test "flags iniciais da call: transmitir sem estar mudo também vai" {
     const std = @import("std");
     try std.testing.expect((VoiceFlags{ .self_stream = true }).worthSending());
+    // A mão levantada num palco também (a plateia vê quem pediu para falar).
+    try std.testing.expect((VoiceFlags{ .hand = true }).worthSending());
     try std.testing.expect((VoiceFlags{ .self_mute = true }).worthSending());
     try std.testing.expect(!(VoiceFlags{}).worthSending());
 }
@@ -576,6 +585,8 @@ pub const Command = union(enum) {
     /// Canais, cargos, convites, registro, emojis e figurinhas, criar servidor
     /// (core/servidor.zig; textos no c_allocator).
     servidor: servidor.Cmd,
+    /// Palcos, sons, reações, status do canal de voz e eventos (core/voz_eventos.zig).
+    voz_eventos: voz_eventos.Cmd,
     shutdown,
 };
 
@@ -840,4 +851,6 @@ pub const Action = union(enum) {
     interaction: interaction.Cmd,
     /// Configurações do servidor (app_servidor.zig). Textos no c_allocator.
     servidor: servidor.Cmd,
+    /// Voz e eventos (app_voz_eventos.zig). Textos no c_allocator.
+    voz_eventos: voz_eventos.Cmd,
 };

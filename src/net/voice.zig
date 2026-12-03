@@ -40,6 +40,7 @@ const nivel = @import("../core/nivel.zig");
 const voz_audio = @import("voz_audio.zig");
 const mesa = @import("../core/mesa_som.zig");
 const mesa_audio = @import("mesa_audio.zig");
+const sons_audio = @import("sons_audio.zig");
 
 const Id = types.Id;
 const alloc = std.heap.c_allocator;
@@ -288,6 +289,9 @@ const Worker = struct {
     board_gen: u32 = 0,
     board_mon: ?*c.SDL_AudioStream = null,
     board_mask: u64 = 0,
+    /// Os sons da mesa de sons do Discord que chegaram na call (net/sons_audio.zig): na
+    /// saída, somados com a call, nunca no microfone.
+    sons_saida: sons_audio.Saida = .{},
     // Diagnóstico (LARPER_VOICE_DEBUG).
     mic_peak_rms: f64 = 0,
     stats: Stats = .{},
@@ -358,6 +362,7 @@ const Worker = struct {
             const now = nowMs();
             w.applyAudioFlags();
             w.audioPoll(now);
+            w.sons_saida.step(w.out.dev, w.deaf_applied);
             if (now >= w.next_frame) {
                 w.sendFrame(now);
                 w.next_frame += frame_ms;
@@ -428,6 +433,8 @@ const Worker = struct {
         if (w.board_mon) |st| c.SDL_DestroyAudioStream(st);
         w.board_mon = null;
         mesa_audio.call_playing.store(0, .monotonic);
+        w.sons_saida.deinit();
+        sons_audio.limpar();
         for (w.sources[0..w.n_sources]) |*s| {
             voz_audio.sh.setLevel(s.user, voz.db_silence);
             s.deinit();
@@ -500,6 +507,7 @@ const Worker = struct {
         }
         w.applyAudioFlags();
         w.audioPoll(now);
+        w.sons_saida.step(w.out.dev, w.deaf_applied);
         if (!w.connected) return;
         if (now >= w.next_keepalive) {
             const keep = [_]u8{ 0x13, 0x37 };
@@ -1215,6 +1223,8 @@ const Worker = struct {
             for (w.sources[0..w.n_sources]) |*s| if (s.stream) |st| {
                 _ = c.SDL_ClearAudioStream(st);
             };
+            // Surdo: os sons da mesa do Discord que tocavam param também.
+            if (deaf) w.sons_saida.clear();
             w.deaf_applied = deaf;
         }
         const gen = w.v.volumes_gen.load(.acquire);
@@ -1236,6 +1246,7 @@ const Worker = struct {
                 if (s.stream) |st| voz_audio.Output.rebind(dev, st);
             }
             if (w.board_mon) |st| voz_audio.Output.rebind(dev, st);
+            w.sons_saida.rebind(dev);
             w.out.adopt(dev);
             w.updatePull();
             // Era um dispositivo novo, ainda sem a pausa do ensurdecer.

@@ -1206,6 +1206,7 @@ pub const Gateway = struct {
                 // aparecem (ui/settings_seguranca.zig), e nada daqui sai.
                 .seguranca => |sc| sc.deinit(alloc),
                 .servidor => |sc| @import("fake_servidor.zig").execute(g, sc),
+                .voz_eventos => |vc| @import("fake_voz_eventos.zig").execute(g, vc),
                 .folders => |f| {
                     const demo = try demoFolders();
                     defer @import("../core/pastas.zig").freeFolders(alloc, demo);

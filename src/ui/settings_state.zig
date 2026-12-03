@@ -342,6 +342,10 @@ pub const Settings = struct {
     voice_soundboard: bool = true,
     soundboard_monitor: bool = true,
     soundboard_overlap: bool = false,
+    /// Os sons da mesa de sons do Discord que chegam na call (ui/sons_discord.zig): tocam
+    /// aqui, na saída da call, com este volume (0 a 100%).
+    discord_sounds: bool = true,
+    discord_sounds_volume: u8 = 100,
     /// Mudo da última vez: entrar numa call começa como estava ao sair da anterior
     /// (o atalho, o botão e o menu do dispositivo gravam aqui ao trocar).
     mute_me: bool = false,

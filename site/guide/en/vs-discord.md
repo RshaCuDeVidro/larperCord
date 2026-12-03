@@ -79,8 +79,7 @@ Some items here are how larperCord stays light, and the official app may do simi
 - **[Notifications that open the conversation](page:status#what-works-today).** Clicking one doesn't open the channel yet.
 - **[Server and role settings](page:features#servers-and-groups).** Here you can edit a server's name, description, icon and banner, give or remove roles, and kick, ban, time out, or server-mute and deafen members. The rest is on the roadmap.
 - **Creating servers and channels.** You can create threads and forum posts, but not servers or channels.
-- **Stage channels.** A Stage shows up as a plain voice channel, with no speakers and audience sections and no way to ask to speak.
-- **Activities and the soundboard.** Not in the app.
+- **Activities.** Not in the app.
 - **[Video in full quality](page:features#media).** Videos in the chat play up to 480p at about 30 fps and need FFmpeg: your distro's on Linux, the **Download FFmpeg** button in Settings → Chat on Windows. Without it, they open in the browser.
 - **[macOS, phones and the web](page:getting-started#what-you-need).** larperCord runs on Linux and Windows 10/11.
 - **[Accessibility](page:status#what-works-today).** There's font scale, reduced motion, the command palette and vim keys, but no visible keyboard focus, no high contrast mode and no screen reader support.

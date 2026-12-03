@@ -69,6 +69,32 @@ The four-pad button on the voice bar (`[sounds]` in the terminal theme) opens th
 - Files are decoded before they play, on the app's sound thread, never on the call's thread, which only adds the samples. With nothing playing, the soundboard costs nothing.
 - Settings → Features → Soundboard hides the button and turns the shortcuts off.
 
+## Stage channels
+
+A stage channel has its own icon in the channel list and, while it's live, a red **LIVE** tag with the stage topic under its name. Joining works like any voice channel, but you start in the audience: the call screen splits into **Speakers**, with the usual tiles, and **Audience**, with smaller pictures, a ✋ on raised hands and a 🎙️ on people who were invited to speak.
+
+- The call bar shows what you can do where you are: **Request to Speak** (it needs the server's Request to Speak permission) and **Lower Hand** in the audience, **Accept invite to speak** or **Decline** when a moderator invites you, and **Move to Audience** while you speak. With Mute Members you can **Speak** right away.
+- Moderators (Manage Channels, Mute Members and Move Members on the stage) get **Start Stage…** on the call bar and in the channel menu: a topic of up to 120 characters and, with Mention Everyone, a notification to @everyone. While it's live, the same place changes the topic or ends the stage.
+- In a member's menu, someone with Mute Members gets **Invite to Speak** (for someone in the audience) or **Move to Audience** (for a speaker).
+- Nothing changes in the voice connection itself: while you're in the audience, the app doesn't transmit, like when the server mutes you.
+
+## Discord's soundboard
+
+Apart from your own soundboard, the waveform button on the call bar (`[sounds]` in the terminal theme) opens **Discord's soundboard**: Discord's default sounds, the server's sounds and, with Nitro, the sounds of your other servers. Without Nitro those show a lock, and if you try, Discord's own answer says why. There's a search box at the top.
+
+- A click asks Discord to play the sound. Discord then tells everyone in the call, you included, and each person's app plays it.
+- Here, the sound is downloaded once from Discord's CDN and kept in the cache (`~/.cache/larpercord/soundboard/` on Linux), then played through the call output, mixed with the call. It never goes into your microphone.
+- Deafened, nothing plays, and what was playing stops. **Settings → Voice → Discord soundboard** turns the sounds off or sets their volume (0–100%), on top of each sound's own volume.
+- Discord refuses to play sounds while you're muted or deafened by the server, deafened, or in a stage's audience; the picker says so before you click.
+
+## Reactions in the call
+
+The smiley button on the call bar opens a row of quick emoji. A reaction, from anyone in the call, floats up over that person's tile on the call screen and next to their name under the voice channel for about 2.4 seconds. It only redraws while a reaction is alive, and with **Reduce motion** reactions don't show. Discord accepts them under the same rules as the soundboard.
+
+## Voice channel status
+
+The line Discord shows under a voice channel's name (what's going on in there) shows in the channel list, kept up to date while you're connected. With the Set Voice Channel Status permission, **Set Channel Status…** in the channel menu or the pencil on the call screen changes it (up to 500 characters) or clears it. Outside the call, Discord also asks for Manage Channels.
+
 ## How it works
 
 | Layer | What it uses |

@@ -191,6 +191,12 @@ fn popupKey(p: state.Popup) u64 {
         .seguranca => |t| 97 +% @as(u64, @intFromEnum(t.kind)) *% 7,
         .corretor => 113,
         .denuncia => |t| 127 +% t.message *% 31,
+        // Voz e eventos (core/voz_eventos.zig): 101, 103, 107, 109, 131.
+        .palco => |t| 101 +% t.channel *% 31,
+        .sons_discord => 103,
+        .efeitos_voz => 107,
+        .status_voz => |t| 109 +% t.channel *% 31,
+        .eventos => |t| 131 +% t.guild *% 31,
     };
 }
 
@@ -271,6 +277,11 @@ pub fn draw(ctx: *d.Ctx) void {
         .gif => |g| @import("gif_picker.zig").draw(ctx, g.x, g.y),
         .mixer => |m| mixer(ctx, m.x, m.y),
         .mesa_som => |m| @import("mesa_som.zig").draw(ctx, m.x, m.y),
+        .palco => |t| @import("palco.zig").draw(ctx, t.channel),
+        .sons_discord => |m| @import("sons_discord.zig").draw(ctx, m.x, m.y),
+        .efeitos_voz => |m| @import("efeitos_voz.zig").draw(ctx, m.x, m.y),
+        .status_voz => |t| @import("status_voz.zig").draw(ctx, t.channel),
+        .eventos => |t| @import("eventos.zig").draw(ctx, t.guild),
         .inbox => |ib| @import("inbox.zig").draw(ctx, ib.tab),
         .saved => saved_ui.draw(ctx),
         .lembrete => |t| @import("lembretes.zig").drawEditor(ctx, t.message, t.edit),
@@ -352,6 +363,28 @@ pub fn floats(ctx: *const d.Ctx, ch: Id) bool {
 }
 
 const id_volume: u8 = 38;
+/// Voz e eventos: o palco no menu do canal (145) e, no menu de alguém num palco,
+/// convidar para falar (147) e mandar para a plateia (148). O status do canal é o 144
+/// (ui/status_voz.zig). Todos abaixo dos 160 da moderação e longe dos outros.
+const id_palco: u8 = 145;
+const id_palco_convidar: u8 = 147;
+const id_palco_plateia: u8 = 148;
+
+/// Alguém num palco do servidor aberto que podemos convidar para falar (ou mandar para
+/// a plateia).
+fn palcoOutro(ctx: *d.Ctx, uid: Id) ?struct { convidar: bool, guild: Id, channel: Id } {
+    const palco = @import("../core/palco.zig");
+    if (uid == ctx.store.me) return null;
+    const ch = ctx.store.voiceChannelOf(uid, ctx.st.guild);
+    if (ch == 0) return null;
+    const cs = ctx.store.channel(ch) orelse return null;
+    if (!cs.info.stage) return null;
+    return switch (palco.outro(ctx.store.voiceFlags(uid), ctx.store.channelPermissions(&cs.info))) {
+        .nada => null,
+        .convidar => .{ .convidar = true, .guild = cs.info.guild, .channel = ch },
+        .descer => .{ .convidar = false, .guild = cs.info.guild, .channel = ch },
+    };
+}
 /// "Marcar tudo como lido", no menu do botão das mensagens diretas.
 const id_read_all: u8 = 180;
 /// "Abrir chat" de um canal de voz.
@@ -572,6 +605,11 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
                 if (voiceTargets(ctx, id, &tb).len > 0) add(&items, &n, .{ .label = "Mover para…", .en = "Move To…", .id = 28, .sep = true });
                 add(&items, &n, .{ .label = "Desconectar da call", .en = "Disconnect", .id = 29, .danger = true, .sep = voiceTargets(ctx, id, &tb).len == 0 });
             }
+            // Num palco do servidor: convidar para falar ou mandar para a plateia (ui/palco.zig).
+            if (palcoOutro(ctx, id)) |po| add(&items, &n, if (po.convidar)
+                .{ .label = "Convidar para falar", .en = "Invite to Speak", .id = id_palco_convidar, .sep = true }
+            else
+                .{ .label = "Mandar para a plateia", .en = "Move to Audience", .id = id_palco_plateia, .sep = true });
             // Num servidor: por que ela vê (ou não) um canal (ui/permissoes_ver.zig).
             if (@import("permissoes_ver.zig").disponivel(ctx, ctx.st.guild, id)) add(&items, &n, .{ .label = "Explicar permissões…", .en = "Explain Permissions…", .id = @import("permissoes_ver.zig").id_menu, .sep = true });
             // Moderação: só o que dá para fazer com essa pessoa (ui/moderacao.zig).
@@ -616,6 +654,13 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
                 add(&items, &n, .{ .label = "Pessoas do grupo…", .en = "Group Members…", .id = 57 });
                 if (gcs.info.icon != null) add(&items, &n, .{ .label = "Ver ícone", .en = "View Icon", .id = 54 });
             };
+            // Palco (começar, o tema, encerrar) e o status do canal de voz (ui/palco.zig,
+            // ui/status_voz.zig): só para quem pode.
+            if (ctx.store.channel(id)) |scs| if (scs.info.stage and @import("../core/palco.zig").moderador(ctx.store.channelPermissions(&scs.info))) add(&items, &n, if (ctx.store.ve.palcoDe(id) != null)
+                .{ .label = "Palco ao vivo…", .en = "Live Stage…", .id = id_palco, .sep = true }
+            else
+                .{ .label = "Começar palco…", .en = "Start Stage…", .id = id_palco, .sep = true });
+            if (@import("status_voz.zig").pode(ctx, id)) add(&items, &n, .{ .label = "Definir status do canal…", .en = "Set Channel Status…", .id = @import("status_voz.zig").id_menu, .sep = true });
             // Editar e excluir o canal (ui/servidor.zig).
             n += @import("servidor.zig").channelItems(ctx, id, items[n..]);
             add(&items, &n, .{ .label = "Copiar link", .en = "Copy Link", .id = 43, .sep = true });
@@ -1006,6 +1051,9 @@ fn choose(ctx: *d.Ctx, kind: state.MenuKind, id: Id, item: u8, r: d.Rect) void {
         94 => st.popup = .{ .server_rules = .{ .guild = id } },
         27 => @import("profile.zig").viewAvatarIn(ctx, ctx.st.guild, id),
         160...166 => @import("moderacao.zig").escolheu(ctx, id, item),
+        @import("status_voz.zig").id_menu => @import("status_voz.zig").abrir(ctx, id),
+        id_palco => @import("palco.zig").abrir(ctx, id),
+        id_palco_convidar, id_palco_plateia => if (palcoOutro(ctx, id)) |po| ctx.act(.{ .voz_eventos = .{ .palco_outro = .{ .req = @import("../core/voz_eventos.zig").novoReq(), .guild = po.guild, .channel = po.channel, .user = id, .suppress = item == id_palco_plateia } } }),
         170...174 => @import("servidor.zig").escolheu(ctx, id, item),
         54 => if (ctx.store.channel(id)) |cs| if (cs.info.icon) |h| {
             var ub: [192]u8 = undefined;

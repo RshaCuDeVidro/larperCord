@@ -142,10 +142,12 @@ pub const SearchWait = struct { q: member_search.Query, ready_ms: i64 };
 /// `channel_info`: o servidor do op 43.
 /// `members`: um op 8 com os autores de uma página de histórico.
 /// `search`: um op 8 com a busca do `@` (net/member_search.zig).
-pub const Item = union(enum) { presence, lazy: Lazy, voice: Voice, channel_info: Id, members: member_ask.Request, search: member_search.Query };
+pub const Item = union(enum) { presence, lazy: Lazy, voice: Voice, channel_info: Id, members: member_ask.Request, search: member_search.Query, soundboard };
 /// O que entra por `push` (o op 8 entra por `pushMembers`, que sabe a hora e devolve o
 /// que não coube, e a busca por `pushSearch`).
-pub const Op = union(enum) { presence, lazy: Lazy, voice: Voice, channel_info: Id };
+/// `soundboard`: o op 31 (os sons da mesa de sons do Discord); a lista de servidores fica
+/// com quem escreve (net/voz_eventos_net.zig), e pedidos seguidos saem num só.
+pub const Op = union(enum) { presence, lazy: Lazy, voice: Voice, channel_info: Id, soundboard };
 
 pub const Push = enum {
     queued,
@@ -162,6 +164,8 @@ pub const Outbox = struct {
     budget: Budget = .{},
     presence_sent: Ring(presence_limit) = .{},
     presence: bool = false,
+    /// O op 31 esperando (um só, com todos os servidores pedidos até ele sair).
+    soundboard: bool = false,
     /// Na ordem em que chegaram (o mesmo servidor de novo vai para o fim).
     lazy: [8]Lazy = undefined,
     lazy_n: usize = 0,
@@ -225,6 +229,11 @@ pub const Outbox = struct {
                 o.voice[(o.voice_head + o.voice_n) % o.voice.len] = v;
                 o.voice_n += 1;
                 return .queued;
+            },
+            .soundboard => {
+                const was = o.soundboard;
+                o.soundboard = true;
+                return if (was) .coalesced else .queued;
             },
             .channel_info => |g| {
                 if (std.mem.indexOfScalar(Id, o.info[0..o.info_n], g) != null) return .coalesced;
@@ -419,7 +428,7 @@ pub const Outbox = struct {
     }
 
     pub fn pending(o: *const Outbox) usize {
-        return o.voice_n + o.lazy_n + o.info_n + o.members_n + @intFromBool(o.presence) + @intFromBool(o.search != null);
+        return o.voice_n + o.lazy_n + o.info_n + o.members_n + @intFromBool(o.presence) + @intFromBool(o.search != null) + @intFromBool(o.soundboard);
     }
 
     fn presenceOk(o: *Outbox, now_ms: i64) bool {
@@ -448,6 +457,10 @@ pub const Outbox = struct {
             it = .{ .channel_info = o.info[0] };
             std.mem.copyForwards(Id, o.info[0 .. o.info_n - 1], o.info[1..o.info_n]);
             o.info_n -= 1;
+        } else if (o.soundboard) {
+            // Alguém abriu a mesa de sons e espera: antes da busca e do op 8.
+            o.soundboard = false;
+            it = .soundboard;
         } else if (o.searchReady(now_ms)) {
             const q = o.search.?.q;
             o.search = null;
@@ -473,6 +486,7 @@ pub const Outbox = struct {
     pub fn unpop(o: *Outbox, it: Item) void {
         switch (it) {
             .presence => o.presence = true,
+            .soundboard => o.soundboard = true,
             .lazy => |l| {
                 // Um pedido mais novo do mesmo servidor já está na fila: vale ele.
                 for (o.lazy[0..o.lazy_n]) |x| if (x.guild == l.guild) return;
@@ -1098,4 +1112,19 @@ test "conexão nova zera os limites e mantém a fila" {
     try t.expectEqual(@as(usize, 1), o.budget.used(5));
     o.clear();
     try t.expectEqual(@as(usize, 0), o.pending());
+}
+
+test "op 31: um só na fila, depois do op 43 e antes do op 8" {
+    var o: Outbox = .{};
+    try t.expectEqual(Push.queued, o.push(.soundboard));
+    try t.expectEqual(Push.coalesced, o.push(.soundboard));
+    _ = o.push(.{ .channel_info = 3 });
+    try t.expectEqual(@as(usize, 2), o.pending());
+    try t.expect(o.pop(0).? == .channel_info);
+    const it = o.pop(0).?;
+    try t.expect(it == .soundboard);
+    try t.expect(o.pop(0) == null);
+    // Não saiu (a conexão caiu): volta para a fila.
+    o.unpop(it);
+    try t.expect(o.pop(0).? == .soundboard);
 }

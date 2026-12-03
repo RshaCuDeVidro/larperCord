@@ -470,12 +470,16 @@ pub const Store = struct {
     /// Muda quando a presença de alguém ou os amigos mudam (os contadores da barra de
     /// servidores, core/contadores.zig, só recontam então).
     people_rev: u32 = 0,
+    /// Palcos ao vivo, status dos canais de voz, os sons da mesa do Discord, os eventos
+    /// marcados e as reações recentes nas calls (core/voz_eventos.zig).
+    ve: @import("voz_eventos.zig").Estado = .{},
 
     pub fn init(gpa: std.mem.Allocator) Store {
         return .{ .gpa = gpa };
     }
 
     pub fn deinit(s: *Store) void {
+        s.ve.deinit(s.gpa);
         var gei = s.guild_emojis.valueIterator();
         while (gei.next()) |list| freeEmojis(list.*);
         s.guild_emojis.deinit(s.gpa);
@@ -1404,7 +1408,7 @@ pub const Store = struct {
     pub fn apply(s: *Store, ev: Event, now_ms: i64) !void {
         // O que chega o tempo todo e não aparece na caixa de entrada não conta.
         switch (ev) {
-            .typing_start, .presence_update, .member_face, .voice_state, .voice_member_flags, .voice_speaking, .voice_ping, .voice_audio, .voice_status, .call, .channel_info, .voice_start, .latency, .status, .net_fail, .notice, .member_list, .profile, .relationship, .note, .app_icon, .profile_effect, .colecionaveis, .pins, .pins_changed, .invite, .read, .thread_members, .thread_joined, .thread_open, .threads_page, .conta, .seguranca, .member_search, .servidor => {},
+            .typing_start, .presence_update, .member_face, .voice_state, .voice_member_flags, .voice_speaking, .voice_ping, .voice_audio, .voice_status, .call, .channel_info, .voice_start, .latency, .status, .net_fail, .notice, .member_list, .profile, .relationship, .note, .app_icon, .profile_effect, .colecionaveis, .pins, .pins_changed, .invite, .read, .thread_members, .thread_joined, .thread_open, .threads_page, .conta, .seguranca, .member_search, .servidor, .voz_eventos => {},
             else => s.rev +%= 1,
         }
         if (ev == .presence_update or ev == .relationship or ev == .ready) s.people_rev +%= 1;
@@ -1445,6 +1449,8 @@ pub const Store = struct {
                     s.me_email = x;
                 }
                 s.premium_type = r.premium_type;
+                // Palcos, status, sons e eventos: os da sessão nova vêm logo atrás do READY.
+                s.ve.limpar(s.gpa);
                 for (r.users) |u| try s.mergeUser(u);
                 for (r.guilds) |g| try s.mergeGuild(g);
                 for (r.channels) |ch| try s.mergeChannel(ch);
@@ -2152,6 +2158,8 @@ pub const Store = struct {
             // Quem guarda é a caixa de texto (ui/composer_limits.zig, pelo App.afterEvent).
             .my_limits, .account_flags, .send_cooldown => {},
             .thread_edited => |e| s.applyThreadEdit(e, now_ms),
+            // O som que chegou o app já mandou tocar (app_voz_eventos.zig, antes daqui).
+            .voz_eventos => |x| _ = s.ve.apply(s.gpa, x, s.me, now_ms),
         }
     }
 
