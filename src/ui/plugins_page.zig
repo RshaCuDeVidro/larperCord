@@ -67,6 +67,24 @@ pub fn draw(p: anytype) void {
             return;
         }
     }
+    // Desligar todos de uma vez (para achar quem causa um problema) e religar
+    // exatamente os que estavam ligados, mesmo depois de fechar o app.
+    const pausados = e.pausedCount();
+    if (e.enabledCount() > 0) {
+        p.sameLine();
+        if (p.button(i18n.tr("Desligar todos", "Turn all off"), false)) {
+            _ = e.pauseAll();
+            return;
+        }
+    }
+    if (pausados > 0) {
+        p.sameLine();
+        var rb: [96]u8 = undefined;
+        if (p.button(i18n.plural(&rb, pausados, "Religar {d} plugin", "Religar os {d} plugins", "Turn {d} plugin back on", "Turn {d} plugins back on", .{pausados}), false)) {
+            _ = e.resumePaused();
+            return;
+        }
+    }
     if (reload_clicked) {
         // A lista é refeita: este quadro termina aqui.
         e.reload();
