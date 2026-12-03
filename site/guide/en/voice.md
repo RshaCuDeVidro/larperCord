@@ -91,6 +91,10 @@ Apart from your own soundboard, the waveform button on the call bar (`[sounds]` 
 
 The smiley button on the call bar opens a row of quick emoji. A reaction, from anyone in the call, floats up over that person's tile on the call screen and next to their name under the voice channel for about 2.4 seconds. It only redraws while a reaction is alive, and with **Reduce motion** reactions don't show. Discord accepts them under the same rules as the soundboard.
 
+## Voice channel status
+
+The line Discord shows under a voice channel's name (what's going on in there) shows in the channel list, kept up to date while you're connected. With the Set Voice Channel Status permission, **Set Channel Status…** in the channel menu or the pencil on the call screen changes it (up to 500 characters) or clears it. Outside the call, Discord also asks for Manage Channels.
+
 ## How it works
 
 | Layer | What it uses |

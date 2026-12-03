@@ -91,6 +91,10 @@ Um canal de palco tem um ícone próprio na lista de canais e, enquanto está ao
 
 O botão do rostinho na barra da call abre uma fileira de emojis rápidos. A reação de qualquer um na call sobe em cima do quadro dessa pessoa na tela da call e ao lado do nome dela embaixo do canal de voz, por uns 2,4 segundos. Só redesenha enquanto uma reação está viva, e com **Reduzir movimento** as reações não aparecem. O Discord aceita com as mesmas regras da mesa de sons.
 
+## Status do canal de voz
+
+A frase que o Discord mostra embaixo do nome de um canal de voz (o que está rolando ali) aparece na lista de canais, atualizada na hora enquanto você está conectado. Com a permissão Definir status do canal de voz, **Definir status do canal…** no menu do canal ou o lápis na tela da call muda (até 500 caracteres) ou tira. Fora da call, o Discord pede também Gerenciar canais.
+
 ## Como funciona
 
 | Camada | O que usa |

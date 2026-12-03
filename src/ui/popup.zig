@@ -340,6 +340,28 @@ pub fn floats(ctx: *const d.Ctx, ch: Id) bool {
 }
 
 const id_volume: u8 = 38;
+/// Voz e eventos: o palco no menu do canal (143) e, no menu de alguém num palco,
+/// convidar para falar (147) e mandar para a plateia (148). O status do canal é o 142
+/// (ui/status_voz.zig). Todos abaixo dos 160 da moderação e longe dos outros.
+const id_palco: u8 = 143;
+const id_palco_convidar: u8 = 147;
+const id_palco_plateia: u8 = 148;
+
+/// Alguém num palco do servidor aberto que podemos convidar para falar (ou mandar para
+/// a plateia).
+fn palcoOutro(ctx: *d.Ctx, uid: Id) ?struct { convidar: bool, guild: Id, channel: Id } {
+    const palco = @import("../core/palco.zig");
+    if (uid == ctx.store.me) return null;
+    const ch = ctx.store.voiceChannelOf(uid, ctx.st.guild);
+    if (ch == 0) return null;
+    const cs = ctx.store.channel(ch) orelse return null;
+    if (!cs.info.stage) return null;
+    return switch (palco.outro(ctx.store.voiceFlags(uid), ctx.store.channelPermissions(&cs.info))) {
+        .nada => null,
+        .convidar => .{ .convidar = true, .guild = cs.info.guild, .channel = ch },
+        .descer => .{ .convidar = false, .guild = cs.info.guild, .channel = ch },
+    };
+}
 /// "Marcar tudo como lido", no menu do botão das mensagens diretas.
 const id_read_all: u8 = 180;
 /// "Abrir chat" de um canal de voz.
@@ -594,6 +616,13 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
                 add(&items, &n, .{ .label = "Pessoas do grupo…", .en = "Group Members…", .id = 57 });
                 if (gcs.info.icon != null) add(&items, &n, .{ .label = "Ver ícone", .en = "View Icon", .id = 54 });
             };
+            // Palco (começar, o tema, encerrar) e o status do canal de voz (ui/palco.zig,
+            // ui/status_voz.zig): só para quem pode.
+            if (ctx.store.channel(id)) |scs| if (scs.info.stage and @import("../core/palco.zig").moderador(ctx.store.channelPermissions(&scs.info))) add(&items, &n, if (ctx.store.ve.palcoDe(id) != null)
+                .{ .label = "Palco ao vivo…", .en = "Live Stage…", .id = id_palco, .sep = true }
+            else
+                .{ .label = "Começar palco…", .en = "Start Stage…", .id = id_palco, .sep = true });
+            if (@import("status_voz.zig").pode(ctx, id)) add(&items, &n, .{ .label = "Definir status do canal…", .en = "Set Channel Status…", .id = @import("status_voz.zig").id_menu, .sep = true });
             // Editar e excluir o canal (ui/servidor.zig).
             n += @import("servidor.zig").channelItems(ctx, id, items[n..]);
             add(&items, &n, .{ .label = "Copiar link", .en = "Copy Link", .id = 43, .sep = true });
@@ -977,6 +1006,9 @@ fn choose(ctx: *d.Ctx, kind: state.MenuKind, id: Id, item: u8, r: d.Rect) void {
         94 => st.popup = .{ .server_rules = .{ .guild = id } },
         27 => @import("profile.zig").viewAvatarIn(ctx, ctx.st.guild, id),
         160...166 => @import("moderacao.zig").escolheu(ctx, id, item),
+        @import("status_voz.zig").id_menu => @import("status_voz.zig").abrir(ctx, id),
+        id_palco => @import("palco.zig").abrir(ctx, id),
+        id_palco_convidar, id_palco_plateia => if (palcoOutro(ctx, id)) |po| ctx.act(.{ .voz_eventos = .{ .palco_outro = .{ .req = @import("../core/voz_eventos.zig").novoReq(), .guild = po.guild, .channel = po.channel, .user = id, .suppress = item == id_palco_plateia } } }),
         170...174 => @import("servidor.zig").escolheu(ctx, id, item),
         54 => if (ctx.store.channel(id)) |cs| if (cs.info.icon) |h| {
             var ub: [192]u8 = undefined;

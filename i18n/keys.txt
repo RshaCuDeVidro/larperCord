@@ -2513,6 +2513,8 @@ Servers in the Dock, with magnification. Off, they move to the sidebar.
 servers, channels and DMs with unread counts, as JSON (for a launcher)
 Session
 Session rejected (401)
+Set channel status
+Set Channel Status…
 Set Custom Status…
 Set reminder
 Set Voice Channel Status
@@ -2555,6 +2557,7 @@ Shows the name next to the icon in the top bar.
 Shows the profile picture next to the name.
 Shows the search/help bar below the wordmark (Ctrl+K still works).
 shows the window (also from the tray)
+Shows under {s} for everyone.
 Shows up in the audit log
 Shows who's in the server (when the theme has one).
 Shows who's in the server, when the theme has one.
@@ -3208,6 +3211,7 @@ Voice
 Voice activity
 Voice and system
 Voice Channel Permissions
+Voice Channel Status
 Voice channel without Connect: only View Channel stays
 Voice Channels
 Voice channels
@@ -3258,6 +3262,7 @@ What the app asked the network
 What the interface asked the app
 What the server is about
 What you pick changes the channels and roles you get here.
+What's going on here?
 What's new
 What's on your mind?
 What's playing in Spotify on this computer shows as "Listening to Spotify", with the track and the artist, next to a game or Rich Presence (on Linux through MPRIS, on Windows from the Spotify window). Off: nothing is detected.

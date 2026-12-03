@@ -34,6 +34,11 @@ const vt = @import("../core/voice_timer.zig");
 const movimento = @import("movimento.zig");
 const voz_audio = @import("../net/voz_audio.zig");
 const types = @import("../core/types.zig");
+const palco = @import("../core/palco.zig");
+const palco_ui = @import("palco.zig");
+const sons_ui = @import("sons_discord.zig");
+const efeitos_ui = @import("efeitos_voz.zig");
+const status_ui = @import("status_voz.zig");
 const ChannelState = @import("../core/store.zig").ChannelState;
 const Id = types.Id;
 
@@ -833,7 +838,10 @@ pub fn header(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect, cs: *ChannelState) voi
     const bf = fam.get(.medium);
     const bw = d.width(bf, 13, back_t) + 40;
     const br: d.Rect = .{ .x = r.right() - bw - 12, .y = r.y + (r.h - 30) / 2, .w = bw, .h = 30 };
-    const name_room = br.x - (r.x + 42) - 12;
+    // O status do canal de voz: o lápis ao lado do voltar, para quem pode mudar.
+    const lapis = status_ui.pode(ctx, cs.info.id);
+    const lapis_r: d.Rect = .{ .x = br.x - 38, .y = br.y, .w = 30, .h = 30 };
+    const name_room = (if (lapis) lapis_r.x else br.x) - (r.x + 42) - 12;
     const nw = d.textClipped(dl, fam.get(.semibold), 16, r.x + 42, d.centerY(r, 16), ctx.col(.text), cs.info.name, name_room);
     if (g) |x| {
         // Depois do servidor: o tema do palco ao vivo, ou o status do canal.
@@ -841,6 +849,15 @@ pub fn header(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect, cs: *ChannelState) voi
         var gb: [700]u8 = undefined;
         const sub = (if (extra.len > 0) std.fmt.bufPrint(&gb, "·  {s}  ·  {s}", .{ d.utf8Prefix(x.name, 100), d.utf8Prefix(extra, 500) }) else std.fmt.bufPrint(&gb, "·  {s}", .{x.name})) catch "";
         _ = d.textClipped(dl, fam.get(.regular), 14, r.x + 42 + nw + 10, d.centerY(r, 14), ctx.col(.faint), sub, @max(name_room - nw - 10, 0));
+    }
+    if (lapis) {
+        const lh = d.hit(ctx, 8991, lapis_r);
+        qa.mark(lapis_r, "grid-voice-status", .{});
+        const lk = anim.to(anim.id("grid-status", 0), if (lh.hovered) 1 else 0, 24);
+        d.rect(dl, lapis_r, ctx.col(.elevated).mix(ctx.col(.hover), lk), @max(ctx.th.radius, 6));
+        icons.pencil(dl, lapis_r.x + 15, lapis_r.y + 15, 12, ctx.col(.muted).mix(ctx.col(.text), lk).u());
+        d.tip(ctx, lapis_r, i18n.tr("Definir status do canal", "Set channel status"), lh.hovered);
+        if (lh.clicked) status_ui.abrir(ctx, cs.info.id);
     }
     const hb = d.hit(ctx, 8990, br);
     qa.mark(br, "grid-back", .{});
