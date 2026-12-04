@@ -11,6 +11,9 @@
 //!
 //! Cada parte sai do que ainda sobra (nunca passa do que existe), e o resto é o que ninguém
 //! reclamou: as partes sempre somam o total, sem número inventado.
+//!
+//! Aqui também a regra de quando o tique devolve ao sistema o que a call soltou
+//! (`callAcabou`).
 const std = @import("std");
 const mem_mapa = @import("../platform/mem_mapa.zig");
 
@@ -183,6 +186,26 @@ test "as partes somam o PSS do mapa, e o heap ocupado se divide sem passar do qu
     try t.expectEqual(q.total_kb, q.soma());
     try t.expectEqual(@as(u32, 36000), q.get(.sdl));
     try t.expectEqual(@as(u32, 0), q.get(.resto_heap));
+}
+
+/// A call acabou desde o tique anterior (`antes` guarda como ele viu). O que ela usou já foi
+/// solto e fica livre no meio das arenas até alguém pedir a devolução ao sistema.
+pub fn callAcabou(antes: *bool, agora: bool) bool {
+    const acabou = antes.* and !agora;
+    antes.* = agora;
+    return acabou;
+}
+
+test "a call que acaba pede uma vez a devolução ao sistema" {
+    const t = std.testing;
+    var antes = false;
+    try t.expect(!callAcabou(&antes, false));
+    try t.expect(!callAcabou(&antes, true)); // entrou
+    try t.expect(!callAcabou(&antes, true)); // continua
+    try t.expect(callAcabou(&antes, false)); // saiu
+    try t.expect(!callAcabou(&antes, false)); // só uma vez
+    try t.expect(!callAcabou(&antes, true));
+    try t.expect(callAcabou(&antes, false));
 }
 
 test "sem mapa (Windows): o total é a memória privada e o resto fica sem dono" {
