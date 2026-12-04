@@ -34,6 +34,7 @@ test {
     _ = @import("core/gif_clipe.zig");
     _ = @import("core/gif_quadros.zig");
     _ = @import("core/gif_mosaico.zig");
+    _ = @import("core/imagem_mostrada.zig");
     _ = @import("core/entrada.zig");
     _ = @import("platform/debug_log.zig");
     _ = @import("platform/spotify.zig");
@@ -203,6 +204,7 @@ test {
     _ = @import("net/cookies.zig");
     _ = @import("net/read_state_json.zig");
     _ = @import("net/media_url.zig");
+    _ = @import("net/gif_json.zig");
     _ = @import("net/proxy.zig");
     _ = @import("net/enderecos.zig");
     _ = @import("net/challenge.zig");

@@ -102,6 +102,15 @@ fn noOverlap(_: *App) bool {
     return qa.find("vt-name:500014") != null and qa.overlapping(&.{ "vt-name:", "voice-timer:" }) == null;
 }
 
+/// Com o mouse na linha, o balão do chat aparece no fim dela e o tempo vai para a esquerda
+/// dele, com o texto certo (antes o balão cobria o fim do tempo).
+fn chatBesideTimer(app: *App) bool {
+    const chat = qa.find("voice-chat:500014") orelse return false;
+    const t = qa.find("voice-timer:500014") orelse return false;
+    return t.right() <= chat.x and qa.overlapping(&.{ "voice-chat:", "voice-timer:" }) == null and
+        qa.overlapping(&.{ "vt-name:", "voice-timer:" }) == null and showsExpected(app, call3);
+}
+
 // --- Uma vez por servidor ----------------------------------------------------------
 
 fn toText(app: *App) void {
@@ -249,6 +258,10 @@ pub const ops = [_]Op{
     expect("com segundos, a próxima virada marcada é a do segundo seguinte", nextSecond),
     expect("o nome do canal corta antes do tempo, sem sobrepor", noOverlap),
     .{ .shot = "tempo-call" },
+    .{ .hover = .{ .mark = "channel:500014" } },
+    expect("com o mouse na linha, o botão do chat fica à direita do tempo, sem cobrir", chatBesideTimer),
+    .{ .shot = "tempo-call-botao-chat" },
+    .{ .hover = .{ .mark = "channel:500005" } },
 
     s("tempo da call: uma vez por servidor"),
     run(noteInfos),

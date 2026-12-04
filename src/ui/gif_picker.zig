@@ -1,7 +1,8 @@
 //! Seletor de GIFs (o botão ao lado dos emojis). Em alta e busca vêm do Discord, os
 //! favoritos vêm das configurações da conta, e o GIF escolhido vai como o link dele, como
-//! no app oficial. As imagens ficam no Tenor: sem "Animar GIFs do Tenor e do Giphy" ligado,
-//! o app não fala com ele e o seletor pede a permissão antes.
+//! no app oficial. As imagens ficam no site dos GIFs (hoje o KLIPY; antes, o Tenor): sem
+//! "Animar GIFs do Tenor e do Giphy" ligado, o app não fala com ele e o seletor pede a
+//! permissão antes. Os endereços de cada GIF saem de net/gif_json.zig.
 //!
 //! Na aba Favoritos, cada GIF que já tem clipe no disco (ui/gif_clips.zig) toca dele, todos
 //! ao mesmo tempo e sem ir à rede; a lista guardada aparece antes de a da conta chegar.
@@ -440,7 +441,7 @@ pub fn draw(ctx: *d.Ctx, x: f32, y: f32) void {
         const br: d.Rect = .{ .x = r.x + pad, .y = ty, .w = r.w - pad * 2, .h = 56 };
         d.rect(dl, br, ctx.col(.elevated), 6);
         const small = ctx.ui.get(.regular);
-        _ = d.textClipped(dl, small, 12, br.x + 10, br.y + 9, ctx.col(.text), i18n.tr("As prévias ficam no site do Tenor, que vê o seu IP.", "Previews are hosted by Tenor, which sees your IP."), br.w - 20);
+        _ = d.textClipped(dl, small, 12, br.x + 10, br.y + 9, ctx.col(.text), i18n.tr("As prévias ficam no site dos GIFs (KLIPY ou Tenor), que vê o seu IP.", "Previews are hosted by the GIF site (KLIPY or Tenor), which sees your IP."), br.w - 20);
         const label = i18n.tr("Ligar prévias", "Turn on previews");
         const bf = ctx.ui.get(.semibold);
         const bb: d.Rect = .{ .x = br.x + 10, .y = br.y + 27, .w = d.width(bf, 12, label) + 18, .h = 22 };

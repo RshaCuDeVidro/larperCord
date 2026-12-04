@@ -383,6 +383,10 @@ fn row(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, variant: Variant, cs: any
     mover.press(ctx, ch, hb.hovered and !chat_h.hovered);
     // Em cima do balão a linha continua acesa (o botão ganhou o mouse).
     if (chat_h.hovered) hb.hovered = true;
+    // O balão aparece: o tempo da call vai para a esquerda dele (o balão cobre o selo e
+    // os pontinhos, mas não o tempo, que ficava cortado embaixo dele).
+    const chat_shown = chat_on and hb.hovered;
+    const timer_end: ?f32 = if (chat_shown) chat_r.x - 6 else null;
     qa.mark(rr, "channel:{d}", .{ch.id});
     if (hb.right or chat_h.right) ctx.popup(.{ .menu = .{ .kind = .channel, .id = ch.id, .x = ctx.mouse.x, .y = ctx.mouse.y } });
     if ((hb.clicked or hb.middle) and !chat_h.clicked and !mover.engoleClique()) switch (ch.kind) {
@@ -447,7 +451,7 @@ fn row(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, variant: Variant, cs: any
             const nf = fam.get(parts.weightOr(il, if (lit and !selected) .semibold else .medium));
             const name_x = rr.x + 34;
             const badge_w: f32 = if (pings > 0) badgeWidth(fam, pings) + 6 else 0;
-            const name_w = timerBeside(ctx, dl, timer, rr, r, ch.id, name_x, rr.w - 42 - typing_w, rr.right() - 8 - badge_w - typing_w, 30);
+            const name_w = timerBeside(ctx, dl, timer, rr, r, ch.id, name_x, rr.w - 42 - typing_w, beforeChat(rr.right() - 8 - badge_w - typing_w, timer_end), 30);
             const nw = d.textClipped(dl, nf, fs, name_x, d.centerY(rr, fs), name_ink, ch.name, name_w);
             if (timer != null) qa.mark(.{ .x = name_x, .y = rr.y + 2, .w = nw, .h = rr.h - 4 }, "vt-name:{d}", .{ch.id});
             if (lit and !selected) {
@@ -476,7 +480,7 @@ fn row(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, variant: Variant, cs: any
                 },
             }
             const ind: f32 = if (pings > 0) badgeWidth(fam, pings) + 4 else if (lit and !on) 14 else 0;
-            const name_w = timerBeside(ctx, dl, timer, pr, r, ch.id, pr.x + 42, pr.w - 60 - typing_w, pr.right() - 14 - ind - typing_w, 30);
+            const name_w = timerBeside(ctx, dl, timer, pr, r, ch.id, pr.x + 42, pr.w - 60 - typing_w, beforeChat(pr.right() - 14 - ind - typing_w, timer_end), 30);
             const nw = d.textClipped(dl, fam.get(parts.weightOr(il, if (lit or on) .semibold else .medium)), fs - 1, pr.x + 42, d.centerY(pr, fs - 1), name_ink, ch.name, name_w);
             if (timer != null) qa.mark(.{ .x = pr.x + 42, .y = pr.y + 2, .w = nw, .h = pr.h - 4 }, "vt-name:{d}", .{ch.id});
             if (pings > 0) {
@@ -500,7 +504,7 @@ fn row(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, variant: Variant, cs: any
             var pb: [12]u8 = undefined;
             const pt = std.fmt.bufPrint(&pb, "({d})", .{pings}) catch "";
             const ind: f32 = if (pings > 0) d.width(fam.get(.bold), fs - 1, pt) + 6 else if (lit and !selected) 16 else 0;
-            const name_w = timerBeside(ctx, dl, timer, rr, r, ch.id, rr.x + 4, rr.w - 24 - typing_w, rr.right() - 6 - ind - typing_w, 56);
+            const name_w = timerBeside(ctx, dl, timer, rr, r, ch.id, rr.x + 4, rr.w - 24 - typing_w, beforeChat(rr.right() - 6 - ind - typing_w, timer_end), 56);
             const nw = d.textClipped(dl, fam.get(parts.weightOr(il, if (lit or selected) .bold else .regular)), fs - 1, rr.x + 4, d.centerY(rr, fs - 1), name_ink, t, name_w);
             if (timer != null) qa.mark(.{ .x = rr.x + 4, .y = rr.y + 2, .w = nw, .h = rr.h - 4 }, "vt-name:{d}", .{ch.id});
             if (pings > 0) {
@@ -516,7 +520,7 @@ fn row(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, variant: Variant, cs: any
         },
     }
     fade.end();
-    if (chat_on and (hb.hovered or chat_h.hovered)) chatButton(ctx, dl, chat_r, chat_h, variant);
+    if (chat_shown) chatButton(ctx, dl, chat_r, chat_h, variant);
 
     var y2 = y + row_h;
     // Embaixo do nome: "AO VIVO" com o tema do palco (ou o evento acontecendo) e o status.
@@ -615,8 +619,9 @@ fn chatButtonRect(rr: d.Rect, variant: Variant) d.Rect {
     return .{ .x = rr.right() - s - 4, .y = rr.y + (rr.h - s) / 2, .w = s, .h = s };
 }
 
-/// Cobre o que estiver embaixo (o tempo da call, o selo das menções) com um fundo
-/// do tamanho do botão, como o Discord faz com os botões da linha.
+/// Cobre o que estiver embaixo (o selo das menções, os pontinhos de digitando) com um
+/// fundo do tamanho do botão, como o Discord faz com os botões da linha; o tempo da call
+/// vai para a esquerda dele (`beforeChat`).
 fn chatButton(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, h: d.Hit, variant: Variant) void {
     const ink = if (h.hovered) ctx.col(.text) else ctx.col(.muted);
     if (variant == .tree) {
@@ -680,6 +685,12 @@ fn typingDots(ctx: *d.Ctx, dl: *c.ImDrawList, cs: anytype, right: f32, cy: f32, 
         d.tip(ctx, r, if (n == 1) i18n.fmt(&tb, "{s} está digitando", "{s} is typing", .{d.utf8Prefix(who, 64)}) else i18n.plural(&tb, n, "{d} pessoa digitando", "{d} pessoas digitando", "{d} person typing", "{d} people typing", .{n}), true);
     }
     return tw;
+}
+
+/// Onde o tempo da call termina: em `right`, ou antes do balão do chat quando ele aparece
+/// (`chat_x`, a borda esquerda dele menos a folga).
+fn beforeChat(right: f32, chat_x: ?f32) f32 {
+    return if (chat_x) |x| @min(right, x) else right;
 }
 
 /// O tempo da call encostado em `right`, se sobrar para o nome pelo menos

@@ -86,6 +86,22 @@ pub const Ctx = struct {
     pub fn hovering(ctx: *const Ctx, r: Rect) bool {
         return r.contains(ctx.mouse.x, ctx.mouse.y);
     }
+
+    /// A roda do mouse para quem rola sozinho (sem a rolagem do ImGui) algo em `r` da
+    /// janela de baixo, como a conversa: 0 com qualquer coisa por cima do mouse. O que fica
+    /// por cima é desenhado depois, no mesmo quadro, e lê a roda dele (o visualizador amplia
+    /// a imagem): quem está embaixo não pode ler também. Vale a janela do ImGui sob o mouse
+    /// (a ordem do quadro anterior: popups, Configurações, o seletor de GIFs grande) e o
+    /// visualizador de imagem, que cobre a janela principal desde o clique que o abre.
+    pub fn wheelBelow(ctx: *const Ctx, r: Rect) f32 {
+        const wheel = ctx.io.*.MouseWheel;
+        if (wheel == 0 or !ctx.hovering(r)) return 0;
+        if (!ctx.pip and ctx.st.viewer != null) return 0;
+        // A janela de quem chama (ou uma filha dela) é a que está sob o mouse; a caixa de
+        // texto com o foco ou a barra sendo arrastada não contam como algo por cima.
+        if (!c.ImGui_IsWindowHovered(c.ImGuiHoveredFlags_RootAndChildWindows | c.ImGuiHoveredFlags_AllowWhenBlockedByActiveItem)) return 0;
+        return wheel;
+    }
 };
 
 // --- Propriedades dos nós -------------------------------------------------

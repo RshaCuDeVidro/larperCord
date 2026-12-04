@@ -2657,7 +2657,7 @@ presses or releases (for shortcuts without a key release)
 presses push to talk (until ptt-up)
 PREVIEW
 Preview
-Previews are hosted by Tenor, which sees your IP.
+Previews are hosted by the GIF site (KLIPY or Tenor), which sees your IP.
 Previous image (←)
 Previous tab
 Previous tab  ({s})

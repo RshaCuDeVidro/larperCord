@@ -377,18 +377,22 @@ pub const IconStyle = enum { fill, soft, outline };
 var icon_style: IconStyle = .fill;
 var show_indicators = true;
 
-/// Ícone do servidor (a imagem dele, se tiver e já tiver chegado).
-fn guildPicture(ctx: *d.Ctx, dl: *c.ImDrawList, g: *const types.Guild, r: d.Rect, radius: f32) bool {
+/// Ícone do servidor (a imagem dele, se tiver e já tiver chegado), pedido sempre em
+/// `request` px e desenhado em `r`. O clique encolhia `r` (o "apertado") e cada tamanho
+/// novo era um pedido novo ao cache: depois de abrir o app, clicar num servidor mostrava a
+/// sigla até aquele tamanho chegar. E a imagem que já apareceu fica enquanto outra carrega
+/// (um hash novo, a textura que saiu da GPU): o ícone não volta para a sigla.
+fn guildPicture(ctx: *d.Ctx, dl: *c.ImDrawList, g: *const types.Guild, r: d.Rect, radius: f32, request: f32) bool {
     const h = g.icon orelse return false;
     var ub: [160]u8 = undefined;
-    return w.picture(ctx, dl, w.cdnUrl(&ub, .guild, g.id, h), r, radius, 1);
+    return w.pictureKept(ctx, dl, g.id, w.cdnUrl(&ub, .guild, g.id, h), r, radius, 1, request);
 }
 
 fn glyph(ctx: *d.Ctx, dl: *c.ImDrawList, g: *const types.Guild, cx: f32, cy: f32, size: f32, shape: w.Shape, active: bool) void {
     const color = ctx.th.role(g.color);
     const ir: d.Rect = .{ .x = cx - size / 2, .y = cy - size / 2, .w = size, .h = size };
     const radius = w.shapeRadius(shape, size);
-    if (guildPicture(ctx, dl, g, ir, radius)) {
+    if (guildPicture(ctx, dl, g, ir, radius, size)) {
         if (icon_style == .outline) d.border(dl, ir, color.alpha(if (active) 1 else 0.45), radius, if (active) 2 else 1.2);
         return;
     }
@@ -447,7 +451,7 @@ fn icon(ctx: *d.Ctx, dl: *c.ImDrawList, ref: ?GuildRef, cx: f32, y: f32, size: f
         const fs = size * (if (g.acronym.len >= 3) @as(f32, 0.29) else 0.355);
         const font = ctx.ui.get(.semibold);
         const tw = d.width(font, fs, g.acronym);
-        const pic = guildPicture(ctx, dl, g, dr, radius);
+        const pic = guildPicture(ctx, dl, g, dr, radius, size);
         if (!pic) {
             const ink = switch (icon_style) {
                 .fill => blk: {

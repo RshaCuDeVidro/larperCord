@@ -704,6 +704,42 @@ fn wheelUp(app: *App) void {
 fn wheelDown(app: *App) void {
     c.ImGuiIO_AddMouseWheelEvent(app.io, 0, -40);
 }
+/// A conversa atrás do visualizador: a roda que amplia a imagem não pode rolar ela também
+/// (as duas liam a roda no mesmo quadro). Com a conversa no fim, a roda para cima é que
+/// a tiraria de lá; no começo, a para baixo: o QA confere as duas.
+var behind_target: f32 = 0;
+var behind_bottom = false;
+fn noteChatBehind(app: *App) void {
+    const id = app.st.activeChannel() orelse return;
+    const sc = app.st.scrollOf(id);
+    behind_target = sc.target;
+    behind_bottom = sc.stick_bottom;
+}
+fn chatBehindStill(app: *App) bool {
+    const id = app.st.activeChannel() orelse return false;
+    const sc = app.st.scrollOf(id);
+    if (behind_bottom) return sc.stick_bottom;
+    // (Uma imagem que termina de carregar em cima ajusta a rolagem em alguns pixels; a
+    // roda andava 120 por passo.)
+    return !sc.stick_bottom and @abs(sc.target - behind_target) < 60;
+}
+/// O ícone de um servidor apertado devagar (o botão embaixo por uns quadros, como um
+/// clique de verdade): ele encolhe, e cada tamanho novo era um pedido novo ao cache, com a
+/// sigla no lugar até chegar.
+var icon_fallbacks: u32 = 0;
+fn noteIconFallbacks(_: *App) void {
+    icon_fallbacks = @import("ui/widgets.zig").shown_icons.fallbacks;
+}
+fn mouseDown(app: *App) void {
+    c.ImGuiIO_AddMouseButtonEvent(app.io, 0, true);
+}
+fn mouseUp(app: *App) void {
+    c.ImGuiIO_AddMouseButtonEvent(app.io, 0, false);
+}
+fn guildPressedKeptIcon(app: *App) bool {
+    return app.st.guild == 500000 and @import("ui/widgets.zig").shown_icons.fallbacks == icon_fallbacks and
+        @import("ui/widgets.zig").shown_icons.last(500000) != null;
+}
 fn viewerZoomed(app: *App) bool {
     const v = app.st.viewer orelse return false;
     return v.zoom > 1.5;
@@ -1513,7 +1549,13 @@ const ops_editor = [_]Op{
     .{ .text = "@ ana" },
     key(c.ImGuiKey_Enter),
     expect("paleta abre uma mensagem direta", dmWithAna),
-    click("guild:500000"),
+    // Como um clique de verdade, o botão fica embaixo por uns quadros (o ícone encolhe).
+    .{ .hover = .{ .mark = "guild:500000" } },
+    .{ .run = noteIconFallbacks },
+    .{ .run = mouseDown },
+    .{ .wait = 300 },
+    .{ .run = mouseUp },
+    .{ .expect = .{ .name = "apertar o ícone de um servidor abre ele sem trocar a imagem pela sigla", .check = guildPressedKeptIcon, .timeout_ms = 1500 } },
 
     s("navegação vim"),
     expect("vim vem desligado", vimDefaultOff),
@@ -2415,16 +2457,20 @@ const ops = [_]Op{
     click("viewer:Copiar imagem"),
     .{ .expect = .{ .name = "copiar imagem põe a imagem na área de transferência", .check = imageCopied, .timeout_ms = 5000 } },
     .{ .hover = .{ .mark = "viewer" } },
+    .{ .run = noteChatBehind },
     .{ .run = wheelUp },
     .{ .wait = 150 },
     expect("a roda do mouse amplia a imagem", viewerZoomed),
+    expect("a roda no visualizador não rola a conversa atrás (para cima)", chatBehindStill),
     .{ .wait = 200 },
     .{ .shot = "27a-imagem-ampliada" },
     .{ .drag = .{ .from = .{ .mark = "viewer" }, .to = .{ .mark = "viewer:fechar" } } },
     expect("arrastar move a imagem ampliada, sem fechar", viewerMoved),
+    .{ .run = noteChatBehind },
     .{ .run = wheelDown },
     .{ .wait = 150 },
     expect("não encolhe além do tamanho que cabe, e volta ao centro", viewerFits),
+    expect("a roda no visualizador não rola a conversa atrás (para baixo)", chatBehindStill),
     .{ .dclick = .{ .mark = "viewer" } },
     expect("dois cliques ampliam", viewerZoomed),
     .{ .dclick = .{ .mark = "viewer" } },
