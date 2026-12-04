@@ -78,6 +78,9 @@ DM = 1190000000000000020
 # Discord), BOT2 joins later with /ctl/voz. Neither ever wrote, so only the op 8 answer or the
 # VOICE_STATE_UPDATE's member brings the user.
 VOZ, BOT, BOT2 = 1190000000000000014, 1180000000000000004, 1180000000000000005
+# A category and a channel Discord hides from us (since November 2026: name swapped for
+# __HIDDEN__/__hidden__, flag 1 << 17, no overwrites). The app must not show either.
+OCULTA_CAT, OCULTO = 1190000000000000015, 1190000000000000016
 
 lock = threading.RLock()
 T0 = time.monotonic()
@@ -212,7 +215,11 @@ def guild():
         "properties": {"id": str(GUILD), "name": "Servidor Falso", "icon": None, "banner": None,
                        "owner_id": str(ME), "description": None, "features": [], "preferred_locale": "pt-BR"},
         "channels": [chan(CAT, "Texto", 0, kind=4, parent=None), chan(GERAL, "geral", 0), chan(LIMITE, "limite", 1),
-                     chan(VOZ, "voz", 2, kind=2)],
+                     chan(VOZ, "voz", 2, kind=2),
+                     {"id": str(OCULTA_CAT), "type": 4, "name": "__HIDDEN__", "position": 1, "flags": 1 << 17,
+                      "permission_overwrites": []},
+                     {"id": str(OCULTO), "type": 0, "name": "__hidden__", "position": 0, "flags": 1 << 17,
+                      "parent_id": str(OCULTA_CAT), "permission_overwrites": []}],
         "roles": [{"id": str(GUILD), "name": "@everyone", "permissions": "2248473465835073", "position": 0,
                    "color": 0, "managed": False, "mentionable": False, "hoist": False}],
         "emojis": [], "stickers": [], "threads": [], "voice_states": [voice_state(BOT)], "member_count": 4,

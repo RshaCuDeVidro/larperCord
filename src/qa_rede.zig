@@ -31,6 +31,9 @@ const geral: Id = 1190000000000000012;
 const limite: Id = 1190000000000000013;
 const dm: Id = 1190000000000000020;
 const voz: Id = 1190000000000000014;
+/// Categoria e canal que o Discord esconde (core/canal_oculto.zig): nunca entram.
+const oculta_cat: Id = 1190000000000000015;
+const oculto: Id = 1190000000000000016;
 const bot: Id = 1180000000000000004;
 const bot2: Id = 1180000000000000005;
 
@@ -205,6 +208,10 @@ fn pronto(app: *App) bool {
         app.store.channel(limite) != null and app.store.channel(dm) != null and app.store.user(bia) != null;
 }
 
+fn semOcultos(app: *App) bool {
+    return pronto(app) and app.store.channel(oculto) == null and app.store.channel(oculta_cat) == null;
+}
+
 fn conectado(app: *App) bool {
     return app.store.ready and app.store.connection == .ready;
 }
@@ -262,6 +269,7 @@ fn naEntrada(app: *App) bool {
 pub const ops = [_]Op{
     s("rede: conectar"),
     expectT("conecta no Discord de mentira: READY com o servidor, os canais, a DM e a conta no Store", pronto, 10000),
+    expect("os canais que o Discord esconde (flag 1 << 17, \"__hidden__\") não entram na lista", semOcultos),
     expectT("IDENTIFY do cliente web (properties, capabilities, compress false, presence, client_state) e a URL com zlib-stream", pergunta("/ctl/check/identify"), 3000),
     expectT("heartbeat no intervalo do HELLO, levando o último seq", pergunta("/ctl/check/heartbeat"), 4000),
 
