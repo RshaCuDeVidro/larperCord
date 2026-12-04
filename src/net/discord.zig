@@ -46,6 +46,7 @@ const voice_mod = @import("voice.zig");
 const voz_movido = @import("voz_movido.zig");
 const call_json = @import("call_json.zig");
 const voice_info = @import("voice_info_json.zig");
+const canal_oculto = @import("../core/canal_oculto.zig");
 const thread_json = @import("thread_json.zig");
 const user_json = @import("user_json.zig");
 const face_json = @import("face_json.zig");
@@ -1777,6 +1778,11 @@ pub const Gateway = struct {
             return;
         }
         if (std.mem.eql(u8, t, "CHANNEL_CREATE") or std.mem.eql(u8, t, "CHANNEL_UPDATE")) {
+            // Escondido pelo Discord (perdeu o acesso): sai da lista, como num CHANNEL_DELETE.
+            if (canal_oculto.escondido(j.int(j.get(d, "flags")))) {
+                if (j.id(j.get(d, "id"))) |id| g.emit(.{ .channel_delete = id });
+                return;
+            }
             if (try g.channelValue(d, 0)) |ch| g.emit(.{ .channel_upsert = ch });
             return;
         }
@@ -2259,6 +2265,8 @@ pub const Gateway = struct {
 
     fn channelValue(g: *Gateway, cv: Value, guild_hint: Id) !?types.Channel {
         const cid = j.id(j.get(cv, "id")) orelse return null;
+        // Canal que o Discord esconde de você (core/canal_oculto.zig): não entra.
+        if (canal_oculto.escondido(j.int(j.get(cv, "flags")))) return null;
         const kind_i = j.int(j.get(cv, "type")) orelse 0;
         const kind: types.ChannelKind = switch (kind_i) {
             0, 5 => .text,
@@ -3437,6 +3445,7 @@ pub const Gateway = struct {
                 15, 16 => .forum,
                 else => continue,
             };
+            if (canal_oculto.escondido(j.int(j.get(cv, "flags")))) continue;
             try tmp.append(alloc, .{
                 .id = j.id(j.get(cv, "id")) orelse continue,
                 .parent = j.id(j.get(cv, "parent_id")) orelse 0,
