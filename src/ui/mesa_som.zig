@@ -50,6 +50,8 @@ pub fn play(st: *const state.State, i: usize, server_muted: bool) Play {
     var pb: [600]u8 = undefined;
     const path = mesa_audio.soundPath(&pb, snd.file()) orelse return .bad_name;
     if (!req.setPath(path)) return .bad_name;
+    // Parado pelo botão dele antes: o pedido novo toca.
+    mesa_audio.liberarLugar(i);
     if (!mesa_audio.request(req)) return .busy;
     voz_audio.wakeBoard();
     return .ok;
@@ -87,6 +89,17 @@ var capturing: ?usize = null;
 pub fn keys(ctx: *d.Ctx) bool {
     const s = &ctx.st.settings;
     mesa_audio.monitor.store(s.soundboard_monitor, .monotonic);
+    const g = mesa.Ganhos.dePct(s.soundboard_volume, s.soundboard_monitor_volume);
+    mesa_audio.ganho_mic.store(g.mic, .monotonic);
+    mesa_audio.ganho_ouvir.store(g.ouvir, .monotonic);
+    // A duração que a thread dos sons descobriu ao tocar fica no som (o cartão mostra).
+    for (cfg.slice(), 0..) |*snd, i| {
+        const ms = mesa_audio.duracao[i].swap(0, .acq_rel);
+        if (ms != 0 and snd.ms != ms) {
+            snd.ms = ms;
+            cfg.dirty = true;
+        }
+    }
     // A lista mudou (pôs, tirou, renomeou, volume, atalho): vai para o settings.kdl.
     if (cfg.dirty and !c.ImGui_IsMouseDown(0)) {
         cfg.dirty = false;
@@ -137,6 +150,7 @@ fn failNotice(ctx: *d.Ctx, failed: u32) void {
         3 => ctx.st.showToast(ctx.now_ms, true, "\"{s}\": use WAV, MP3 ou Ogg Opus", "\"{s}\": use WAV, MP3 or Ogg Opus", .{name}),
         4, 5 => ctx.st.showToast(ctx.now_ms, true, "\"{s}\" está estragado ou não tem som", "\"{s}\" is damaged or has no sound", .{name}),
         6 => ctx.st.showToast(ctx.now_ms, true, "o arquivo de \"{s}\" sumiu da pasta da mesa", "the file for \"{s}\" is gone from the soundboard folder", .{name}),
+        mesa_audio.falha_saida => ctx.st.showToast(ctx.now_ms, true, "não há saída de som para tocar \"{s}\"", "there's no sound output to play \"{s}\"", .{name}),
         else => ctx.st.showToast(ctx.now_ms, true, "sem memória para tocar \"{s}\"", "out of memory playing \"{s}\"", .{name}),
     }
 }
@@ -149,18 +163,32 @@ pub fn open(ctx: *d.Ctx, x: f32, y: f32) void {
 
 /// Quanto a grade do painel rolou.
 var grid_scroll: f32 = 0;
+/// O volume aberto embaixo das abas (o botão do alto-falante).
+var vol_aberto = false;
+/// Mexeu num volume: grava quando soltar o mouse.
+var vol_mudou = false;
+/// Quando cada botão foi clicado (o pulinho).
+var clicado_ms: [mesa.max_sounds]i64 = @splat(0);
 
-/// O painel: a grade de sons, parar tudo e as duas opções, como no mixer.
+const largura: f32 = 420;
+const abas_h: f32 = 26;
+const vol_h: f32 = 74;
+const cols: usize = 3;
+const tile_h: f32 = 62;
+const gap: f32 = 8;
+const rodape_h: f32 = 98;
+
+/// Onde o corpo começa, contado do alto do painel: o cabeçalho, as abas e o volume aberto.
+fn topoCorpo() f32 {
+    return moldura.cab_h + 12 + abas_h + 12 + (if (vol_aberto) vol_h + 10 else 0);
+}
+
+/// O painel: as abas, o volume, a grade de sons e o rodapé (as opções, parar tudo e pôr um
+/// som), como no mixer.
 pub fn draw(ctx: *d.Ctx, x: f32, y: f32) void {
     const s = &ctx.st.settings;
-    // A aba "Buscar sons" (ui/sons_busca_ui.zig) é mais larga e tem altura fixa.
+    // A aba "Buscar sons" (ui/sons_busca_ui.zig) tem altura fixa.
     const find = busca.aba == 1;
-    const wd: f32 = if (find) 420 else 360;
-    const tabs_h: f32 = 34;
-    const header: f32 = moldura.cab_h + 12 + tabs_h;
-    const cols: usize = 3;
-    const tile_h: f32 = 50;
-    const gap: f32 = 8;
     const rows = @max((cfg.n + cols - 1) / cols, 1);
     const max_h = @max(ctx.win.h - 24, 160);
     const vazio: moldura.Vazio = .{
@@ -168,10 +196,10 @@ pub fn draw(ctx: *d.Ctx, x: f32, y: f32) void {
         .titulo = i18n.tr("Nenhum som ainda", "No sounds yet"),
         .texto = i18n.tr("Ponha um com Adicionar som… e ele toca na call com um clique.", "Add one with Add sound… and it plays in the call with one click."),
     };
-    const grid_h = if (cfg.n == 0) moldura.alturaVazio(ctx, wd, vazio) else @as(f32, @floatFromInt(rows)) * (tile_h + gap);
-    const footer: f32 = 92;
-    const h = if (find) @min(@as(f32, 560), max_h) else @min(header + grid_h + footer, max_h);
-    const r = popup.lugar(ctx, x, y, wd, h, .{});
+    const grid_h = if (cfg.n == 0) moldura.alturaVazio(ctx, largura, vazio) else @as(f32, @floatFromInt(rows)) * (tile_h + gap) - gap;
+    const corpo = topoCorpo();
+    const h = if (find) @min(@as(f32, 560) + (if (vol_aberto) vol_h + 10 else 0), max_h) else @min(corpo + grid_h + 14 + rodape_h, max_h);
+    const r = popup.lugar(ctx, x, y, largura, h, .{});
     const dl = popup.beginWindow("##soundboard", r);
     defer c.ImGui_End();
     qa.mark(r, "soundboard-card", .{});
@@ -194,86 +222,187 @@ pub fn draw(ctx: *d.Ctx, x: f32, y: f32) void {
         .fechar = .{ .id = id_panel, .marca = "soundboard-close" },
     });
     if (top.fechou) return popup.close(ctx);
-    busca.abas(ctx, dl, r.x + 16, r.y + moldura.cab_h + 2);
-    if (find) return busca.painel(ctx, dl, .{ .x = r.x + 16, .y = r.y + header, .w = r.w - 32, .h = r.bottom() - r.y - header - 14 });
+    // As abas embaixo do cabeçalho e, na ponta direita, o volume.
+    busca.abas(ctx, dl, r.x + moldura.pad, top.y);
+    botaoVolume(ctx, dl, .{ .x = r.right() - moldura.pad - 34, .y = top.y, .w = 34, .h = abas_h });
+    if (vol_aberto) painelVolume(ctx, dl, .{ .x = r.x + moldura.pad, .y = top.y + abas_h + 10, .w = r.w - 2 * moldura.pad, .h = vol_h });
+    if (vol_mudou and !c.ImGui_IsMouseDown(0)) {
+        vol_mudou = false;
+        ctx.act(.save_settings);
+    }
+    const y_corpo = r.y + corpo;
+    if (find) return busca.painel(ctx, dl, .{ .x = r.x + moldura.pad, .y = y_corpo, .w = r.w - 2 * moldura.pad, .h = r.bottom() - y_corpo - 14 });
 
     const usable = s.voice_soundboard and !muted;
     const playing = mesa_audio.playingMask();
-    if (playing != 0) anim.every(100);
-    var yy = top.y;
-    const tw = (r.w - 32 - gap * @as(f32, @floatFromInt(cols - 1))) / @as(f32, @floatFromInt(cols));
-    if (cfg.n == 0) {
-        _ = moldura.vazio(ctx, dl, .{ .x = r.x, .y = yy - 6, .w = r.w, .h = grid_h }, vazio);
-        yy += grid_h;
-    }
+    const andamento = anim.on(.voz);
+    if (playing != 0) anim.every(if (andamento) 50 else 500);
+    const tw = (r.w - 2 * moldura.pad - gap * @as(f32, @floatFromInt(cols - 1))) / @as(f32, @floatFromInt(cols));
     // A grade rola com a roda quando os sons não cabem na janela.
-    const grid: d.Rect = .{ .x = r.x, .y = yy, .w = r.w, .h = @max(r.bottom() - footer - yy, 0) };
+    const grid: d.Rect = .{ .x = r.x, .y = y_corpo, .w = r.w, .h = @max(r.bottom() - rodape_h - 14 - y_corpo, 0) };
+    if (cfg.n == 0) _ = moldura.vazio(ctx, dl, grid, vazio);
     const max_scroll = @max(grid_h - grid.h, 0);
     if (ctx.hovering(grid) and ctx.io.*.MouseWheel != 0) grid_scroll -= ctx.io.*.MouseWheel * 40;
     grid_scroll = std.math.clamp(grid_scroll, 0, max_scroll);
-    c.ImDrawList_PushClipRect(dl, d.v(grid.x, grid.y), d.v(grid.right(), grid.bottom()), true);
+    // O recorte deixa a sombra do botão apertado e a borda de 2 pontos aparecerem inteiras.
+    c.ImDrawList_PushClipRect(dl, d.v(grid.x, grid.y - 3), d.v(grid.right(), grid.bottom() + 3), true);
     for (cfg.constSlice(), 0..) |*snd, i| {
         const col = i % cols;
         const row = i / cols;
-        const tr: d.Rect = .{ .x = r.x + 16 + @as(f32, @floatFromInt(col)) * (tw + gap), .y = yy - grid_scroll + @as(f32, @floatFromInt(row)) * (tile_h + gap), .w = tw, .h = tile_h };
+        const tr: d.Rect = .{ .x = r.x + moldura.pad + @as(f32, @floatFromInt(col)) * (tw + gap), .y = grid.y - grid_scroll + @as(f32, @floatFromInt(row)) * (tile_h + gap), .w = tw, .h = tile_h };
         // Fora da área à vista: nem desenha nem recebe clique.
         if (tr.bottom() <= grid.y or tr.y >= grid.bottom()) continue;
         if (tr.y + tr.h / 2 < grid.y or tr.y + tr.h / 2 > grid.bottom()) continue;
         const hb = d.hit(ctx, id_panel + 1 + i, tr);
         qa.mark(tr, "soundboard-tile:{d}", .{i});
         const on = playing & (@as(u64, 1) << @intCast(@min(i, 63))) != 0;
-        const k = anim.to(anim.id("mesa-tile", i), if (hb.hovered and usable) 1 else 0, 22);
-        const tr_r = @min(moldura.raio(ctx, .dialogo) - 4, 10);
-        d.rect(dl, tr, if (on) ctx.col(.accent).alpha(0.28) else ctx.col(.text).alpha(0.04).mix(ctx.col(.hover), k), tr_r);
-        d.border(dl, tr, if (on) ctx.col(.accent) else ctx.col(.border), tr_r, if (on) 2 else 1);
-        const fade: f32 = if (usable) 1 else 0.45;
-        _ = d.textClipped(dl, ctx.ui.get(.semibold), 13, tr.x + 10, tr.y + 8, ctx.col(.text).alpha(fade), snd.name(), tr.w - 20);
-        if (snd.key) |cb| {
-            var kb: [32]u8 = undefined;
-            _ = d.textClipped(dl, ctx.ui.get(.regular), 10.5, tr.x + 10, tr.y + 29, ctx.col(.faint).alpha(fade), cb.format(&kb), tr.w - 20);
-        }
         if (on) qa.mark(tr, "soundboard-playing:{d}", .{i});
+        cartao(ctx, dl, snd, i, tr, hb, on, usable, andamento);
         d.tip(ctx, tr, snd.name(), hb.hovered);
-        if (hb.clicked) playUi(ctx, i);
+        if (hb.clicked) {
+            clicado_ms[i] = ctx.now_ms;
+            playUi(ctx, i);
+        }
     }
     c.ImDrawList_PopClipRect(dl);
+    rodape(ctx, dl, r, playing != 0);
+}
 
-    // Rodapé: parar tudo, pôr um som, as opções e as configurações.
-    const pe = moldura.rodape(ctx, dl, r, footer);
-    var fy = pe.faixa.y + 10;
-    var bx = r.x + moldura.pad;
-    const buttons = [_]struct { pt: []const u8, en: []const u8, mark: []const u8 }{
-        .{ .pt = "Parar tudo", .en = "Stop all", .mark = "soundboard-stop" },
-        .{ .pt = "Adicionar som…", .en = "Add sound…", .mark = "soundboard-add" },
-        .{ .pt = "Configurações", .en = "Settings", .mark = "soundboard-settings" },
-    };
-    for (buttons, 0..) |b, i| {
-        const label = i18n.tr(b.pt, b.en);
-        const bw = moldura.larguraBotao(ctx, label) - 12;
-        const br: d.Rect = .{ .x = bx, .y = fy, .w = bw, .h = 30 };
-        bx += bw + 8;
-        qa.mark(br, "{s}", .{b.mark});
-        // Parar tudo vira vermelho enquanto algo toca.
-        if (moldura.botao(ctx, dl, id_panel + 0x100 + i, br, label, if (i == 0 and playing != 0) .perigo else .secundario, true)) switch (i) {
-            0 => stopAll(),
-            1 => startPick(ctx),
-            else => {
-                popup.close(ctx);
-                s.page = .voz;
-                ctx.act(.open_settings);
-            },
-        };
+/// "0:07", "1:02".
+fn duracao(buf: []u8, ms: u32) []const u8 {
+    const seg = (ms + 500) / 1000;
+    return std.fmt.bufPrint(buf, "{d}:{d:0>2}", .{ seg / 60, seg % 60 }) catch "";
+}
+
+/// Um botão da grade: o nome, a duração (tocando, quanto já foi), o atalho e, tocando, a
+/// barra do andamento. Apertado, afunda um tico; o clique dá um pulinho (os dois só com
+/// "Detalhes do mouse" ligado em Configurações → Animações; a barra, com "Voz e calls").
+fn cartao(ctx: *d.Ctx, dl: *c.ImDrawList, snd: *const mesa.Sound, i: usize, tr0: d.Rect, hb: d.Hit, on: bool, usable: bool, andamento: bool) void {
+    const mov = anim.g(.hover);
+    const k = mov.to(anim.id("mesa-tile", i), if (hb.hovered and usable) 1 else 0, 22);
+    var esc: f32 = 1;
+    if (mov.live() and usable) {
+        const press = mov.to(anim.id("mesa-aperto", i), if (hb.held) 1 else 0, 30);
+        esc = anim.pressScale(press) * anim.pop(mov.sinceLinear(clicado_ms[i], 320), 0.05);
     }
-    fy += 40;
+    const tr: d.Rect = .{ .x = tr0.x + tr0.w * (1 - esc) / 2, .y = tr0.y + tr0.h * (1 - esc) / 2, .w = tr0.w * esc, .h = tr0.h * esc };
+    const rad = @min(moldura.raio(ctx, .dialogo) - 4, 10);
+    const fade: f32 = if (usable) 1 else 0.45;
+    d.rect(dl, tr, if (on) ctx.col(.accent).alpha(0.22) else ctx.col(.text).alpha(0.04).mix(ctx.col(.hover), k), rad);
+    d.border(dl, tr, if (on) ctx.col(.accent) else ctx.col(.border).mix(ctx.col(.accent), k * 0.35), rad, if (on) 2 else 1);
+    const ix = tr.x + 11;
+    const iw = tr.w - 22;
+    _ = d.textClipped(dl, ctx.ui.get(.semibold), 13, ix, tr.y + 10, ctx.col(.text).alpha(fade), snd.name(), iw);
+    // A linha de baixo: o atalho na direita, a duração no que sobra.
+    const ly = tr.y + 34;
+    var fim = tr.right() - 11;
+    if (snd.key) |cb| {
+        var kb: [32]u8 = undefined;
+        const kt = cb.format(&kb);
+        const kw = @min(d.width(ctx.ui.get(.medium), 10.5, kt) + 10, iw * 0.6);
+        const kr: d.Rect = .{ .x = fim - kw, .y = ly - 1, .w = kw, .h = 18 };
+        d.rect(dl, kr, ctx.col(.text).alpha(0.06), 5);
+        d.border(dl, kr, ctx.col(.border), 5, 1);
+        _ = d.textClipped(dl, ctx.ui.get(.medium), 10.5, kr.x + 5, d.centerY(kr, 10.5), ctx.col(.muted).alpha(fade), kt, kr.w - 10);
+        fim = kr.x - 6;
+    }
+    const prog = if (on) mesa_audio.progressoDe(i) else null;
+    if (snd.ms > 0) {
+        var b1: [16]u8 = undefined;
+        var b2: [16]u8 = undefined;
+        var tb: [40]u8 = undefined;
+        const total = duracao(&b1, snd.ms);
+        const txt = if (prog) |p| std.fmt.bufPrint(&tb, "{s} / {s}", .{ duracao(&b2, @intFromFloat(p * @as(f32, @floatFromInt(snd.ms)))), total }) catch total else total;
+        _ = d.textClipped(dl, ctx.ui.get(.regular), 11.5, ix, d.centerY(.{ .x = 0, .y = ly - 1, .w = 0, .h = 18 }, 11.5), (if (on) ctx.col(.text) else ctx.col(.faint)).alpha(fade), txt, @max(fim - ix, 0));
+    }
+    // Tocando: a barra de quanto já foi (sem as animações de voz, só o destaque e o tempo).
+    if (prog) |p| if (andamento) {
+        const br: d.Rect = .{ .x = tr.x + 10, .y = tr.bottom() - 8, .w = tr.w - 20, .h = 3 };
+        d.rect(dl, br, ctx.col(.accent).alpha(0.25), 1.5);
+        d.rect(dl, .{ .x = br.x, .y = br.y, .w = br.w * std.math.clamp(p, 0, 1), .h = br.h }, ctx.col(.accent), 1.5);
+    };
+}
+
+/// O alto-falante na ponta das abas: abre e fecha o volume.
+fn botaoVolume(ctx: *d.Ctx, dl: *c.ImDrawList, br: d.Rect) void {
+    const hb = d.hit(ctx, id_panel + 0x120, br);
+    qa.mark(br, "soundboard-volume", .{});
+    d.rect(dl, br, if (vol_aberto) ctx.col(.accent).alpha(0.2) else if (hb.hovered) ctx.col(.hover) else ctx.col(.rail).alpha(0.5), 13);
+    d.border(dl, br, if (vol_aberto) ctx.col(.accent) else ctx.col(.border), 13, 1);
+    const s = &ctx.st.settings;
+    const mudo = s.soundboard_volume == 0 and s.soundboard_monitor_volume == 0;
+    const ink = if (vol_aberto) ctx.col(.text) else ctx.col(.muted);
+    icons.speaker(dl, br.x + br.w / 2 + 1, br.y + br.h / 2, ink.u());
+    if (mudo) d.line(dl, br.x + 9, br.y + 5, br.right() - 9, br.bottom() - 5, ctx.col(.danger), 1.8);
+    var tb: [96]u8 = undefined;
+    d.tip(ctx, br, i18n.fmt(&tb, "Volume: na call {d}%, para você {d}%", "Volume: call {d}%, for you {d}%", .{ s.soundboard_volume, s.soundboard_monitor_volume }), hb.hovered);
+    if (hb.clicked) vol_aberto = !vol_aberto;
+}
+
+/// Os dois volumes: o que vai para a call (para dentro do microfone) e o que você ouve.
+fn painelVolume(ctx: *d.Ctx, dl: *c.ImDrawList, pr: d.Rect) void {
+    const s = &ctx.st.settings;
+    d.rect(dl, pr, ctx.col(.text).alpha(0.035), 9);
+    d.border(dl, pr, ctx.col(.border), 9, 1);
+    const linhas = [_]struct { pt: []const u8, en: []const u8, tip_pt: []const u8, tip_en: []const u8, v: *u8, mark: []const u8 }{
+        .{ .pt = "Na call", .en = "Call", .tip_pt = "O volume dos sons que vão para o seu microfone: o que os outros ouvem.", .tip_en = "The volume of the sounds going into your microphone: what the others hear.", .v = &s.soundboard_volume, .mark = "soundboard-vol-call" },
+        .{ .pt = "Para você", .en = "For you", .tip_pt = "O que você ouve: o \"Ouvir também\" numa call, os sons fora de uma call e as prévias de Buscar sons.", .tip_en = "What you hear: \"Hear it too\" in a call, sounds outside a call and the Find sounds previews.", .v = &s.soundboard_monitor_volume, .mark = "soundboard-vol-me" },
+    };
+    const font = ctx.ui.get(.medium);
+    var lw: f32 = 0;
+    for (linhas) |l| lw = @max(lw, d.width(font, 12, i18n.tr(l.pt, l.en)));
+    lw = @min(lw, pr.w * 0.35);
+    const pw = d.width(ctx.ui.get(.semibold), 12, "100%");
+    for (linhas, 0..) |l, i| {
+        const row: d.Rect = .{ .x = pr.x + 12, .y = pr.y + 8 + @as(f32, @floatFromInt(i)) * 29, .w = pr.w - 24, .h = 29 };
+        const label = i18n.tr(l.pt, l.en);
+        const lr: d.Rect = .{ .x = row.x, .y = row.y, .w = lw, .h = row.h };
+        _ = d.textClipped(dl, font, 12, row.x, d.centerY(row, 12), ctx.col(.muted), label, lw);
+        d.tip(ctx, lr, i18n.tr(l.tip_pt, l.tip_en), ctx.hovering(lr));
+        const tr: d.Rect = .{ .x = row.x + lw + 14, .y = row.y + row.h / 2 - 2, .w = @max(row.w - lw - 14 - pw - 14, 30), .h = 4 };
+        if (sliderPct(ctx, dl, id_panel + 0x130 + i, tr, l.v, l.mark)) vol_mudou = true;
+        var vb: [8]u8 = undefined;
+        const vt = std.fmt.bufPrint(&vb, "{d}%", .{l.v.*}) catch "";
+        d.text(dl, ctx.ui.get(.semibold), 12, row.right() - d.width(ctx.ui.get(.semibold), 12, vt), d.centerY(row, 12), ctx.col(.text), vt);
+    }
+}
+
+/// Uma barra de 0 a 100%: arrastar, clicar ou a roda (de 5 em 5). true: mudou.
+fn sliderPct(ctx: *d.Ctx, dl: *c.ImDrawList, id: usize, tr: d.Rect, v: *u8, mark: []const u8) bool {
+    const hr: d.Rect = .{ .x = tr.x - 8, .y = tr.y - 11, .w = tr.w + 16, .h = tr.h + 22 };
+    const hb = d.hit(ctx, id, hr);
+    qa.mark(hr, "{s}", .{mark});
+    var nv: i32 = v.*;
+    if (hb.held) nv = @intFromFloat(@round(std.math.clamp((ctx.mouse.x - tr.x) / tr.w, 0, 1) * 100));
+    if (hb.hovered and ctx.io.*.MouseWheel != 0) nv += if (ctx.io.*.MouseWheel > 0) @as(i32, 5) else -5;
+    nv = std.math.clamp(nv, 0, 100);
+    const mudou = nv != v.*;
+    v.* = @intCast(nv);
+    const k = @as(f32, @floatFromInt(v.*)) / 100;
+    d.rect(dl, tr, ctx.col(.elevated).mix(ctx.col(.text), 0.1), 2);
+    d.rect(dl, .{ .x = tr.x, .y = tr.y, .w = tr.w * k, .h = tr.h }, ctx.col(.accent), 2);
+    const kx = tr.x + tr.w * k;
+    d.circle(dl, kx, tr.y + tr.h / 2, if (hb.hovered or hb.held) 7.5 else 6.5, d.Rgba.white);
+    c.ImDrawList_AddCircleEx(dl, d.v(kx, tr.y + tr.h / 2), if (hb.hovered or hb.held) 7.5 else 6.5, ctx.col(.border).u(), 0, 1, 0);
+    return mudou;
+}
+
+/// O rodapé: as duas opções em cima; embaixo, "Parar tudo" na esquerda e, na direita, as
+/// configurações e "Adicionar som…" (a ação principal, na ponta, como em todo diálogo).
+fn rodape(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, tocando: bool) void {
+    const s = &ctx.st.settings;
+    const pe = moldura.rodape(ctx, dl, r, rodape_h);
     const chips = [_]struct { pt: []const u8, en: []const u8, tip_pt: []const u8, tip_en: []const u8, value: *bool, mark: []const u8 }{
         .{ .pt = "Ouvir também", .en = "Hear it too", .tip_pt = "Numa call, o som também toca nos seus fones.", .tip_en = "In a call, the sound also plays in your headphones.", .value = &s.soundboard_monitor, .mark = "soundboard-monitor" },
         .{ .pt = "Um por cima do outro", .en = "Overlap", .tip_pt = "Um som novo toca junto com o que já está tocando, em vez de cortar.", .tip_en = "A new sound plays along with the one already playing, instead of cutting it.", .value = &s.soundboard_overlap, .mark = "soundboard-overlap" },
     };
     var cx = r.x + moldura.pad;
+    const cy = pe.faixa.y + 12;
     for (chips, 0..) |ch, i| {
         const label = i18n.tr(ch.pt, ch.en);
-        const cw = d.width(ctx.ui.get(.medium), 12, label) + 34;
-        const cr: d.Rect = .{ .x = cx, .y = fy, .w = cw, .h = 28 };
+        const cw = @min(d.width(ctx.ui.get(.medium), 12, label) + 34, r.right() - moldura.pad - cx);
+        if (cw < 40) break;
+        const cr: d.Rect = .{ .x = cx, .y = cy, .w = cw, .h = 28 };
         cx += cw + 8;
         const hb = d.hit(ctx, id_panel + 0x110 + i, cr);
         qa.mark(cr, "{s}", .{ch.mark});
@@ -281,12 +410,35 @@ pub fn draw(ctx: *d.Ctx, x: f32, y: f32) void {
         d.rect(dl, cr, if (on) ctx.col(.accent).alpha(0.2) else if (hb.hovered) ctx.col(.hover) else ctx.col(.rail).alpha(0.5), 14);
         d.border(dl, cr, if (on) ctx.col(.accent) else ctx.col(.border), 14, 1);
         d.circle(dl, cr.x + 14, cr.y + 14, 5, if (on) ctx.col(.accent) else ctx.col(.faint));
-        d.text(dl, ctx.ui.get(.medium), 12, cr.x + 24, d.centerY(cr, 12), if (on) ctx.col(.text) else ctx.col(.muted), label);
+        _ = d.textClipped(dl, ctx.ui.get(.medium), 12, cr.x + 24, d.centerY(cr, 12), if (on) ctx.col(.text) else ctx.col(.muted), label, cr.w - 30);
         d.tip(ctx, cr, i18n.tr(ch.tip_pt, ch.tip_en), hb.hovered);
         if (hb.clicked) {
             ch.value.* = !on;
             ctx.act(.save_settings);
         }
+    }
+    const by = cy + 28 + 10;
+    const bh: f32 = 32;
+    // Parar tudo vira vermelho enquanto algo toca.
+    const stop_l = i18n.tr("Parar tudo", "Stop all");
+    const stop_r: d.Rect = .{ .x = r.x + moldura.pad, .y = by, .w = moldura.larguraBotao(ctx, stop_l), .h = bh };
+    qa.mark(stop_r, "soundboard-stop", .{});
+    if (moldura.botao(ctx, dl, id_panel + 0x100, stop_r, stop_l, if (tocando) .perigo else .secundario, true)) stopAll();
+    const add_l = i18n.tr("Adicionar som…", "Add sound…");
+    const add_w = moldura.larguraBotao(ctx, add_l);
+    const add_r: d.Rect = .{ .x = r.right() - moldura.pad - add_w, .y = by, .w = add_w, .h = bh };
+    qa.mark(add_r, "soundboard-add", .{});
+    if (moldura.botao(ctx, dl, id_panel + 0x101, add_r, add_l, .primario, cfg.n < mesa.max_sounds)) startPick(ctx);
+    // As configurações: só o ícone (o nome vai na dica), para caber em qualquer idioma.
+    const set_r: d.Rect = .{ .x = add_r.x - 8 - bh, .y = by, .w = bh, .h = bh };
+    qa.mark(set_r, "soundboard-settings", .{});
+    const set_hit = moldura.botao(ctx, dl, id_panel + 0x102, set_r, "", .secundario, true);
+    icons.gear(dl, set_r.x + set_r.w / 2, set_r.y + set_r.h / 2, ctx.col(.muted).u());
+    d.tip(ctx, set_r, i18n.tr("Configurações da mesa de som", "Soundboard settings"), ctx.hovering(set_r));
+    if (set_hit) {
+        popup.close(ctx);
+        s.page = .voz;
+        ctx.act(.open_settings);
     }
 }
 
@@ -322,7 +474,7 @@ pub fn takePicked(st: *state.State, now_ms: i64, path: [:0]const u8) bool {
         return true;
     };
     defer c.SDL_free(@constCast(bytes.ptr));
-    _ = mesa.check(std.heap.c_allocator, bytes, mesa.max_ms) catch |e| {
+    const ms = mesa.check(std.heap.c_allocator, bytes, mesa.max_ms) catch |e| {
         importFailed(st, now_ms, e);
         return true;
     };
@@ -342,7 +494,7 @@ pub fn takePicked(st: *state.State, now_ms: i64, path: [:0]const u8) bool {
     }
     var db: [mesa.name_max]u8 = undefined;
     const shown = mesa.displayName(&db, path);
-    _ = cfg.add(shown, name);
+    if (cfg.add(shown, name)) |i| cfg.sounds[i].ms = ms;
     st.showToast(now_ms, false, "som novo na mesa: {s}", "new sound on the soundboard: {s}", .{shown});
     return true;
 }
@@ -363,6 +515,8 @@ fn importFailed(st: *state.State, now_ms: i64, e: mesa_audio.LoadError) void {
 fn remove(i: usize) void {
     if (i >= cfg.n) return;
     stopAll();
+    // Os lugares andam: nada do que a thread dos sons mediu vale mais para eles.
+    for (&mesa_audio.duracao) |*x| x.store(0, .release);
     var fb: [mesa.file_max]u8 = undefined;
     const file = cfg.sounds[i].file();
     @memcpy(fb[0..file.len], file);
@@ -388,6 +542,14 @@ pub fn section(p: anytype) void {
     if (!s.voice_soundboard) return;
     p.toggle(i18n.tr("Ouvir também", "Hear it too"), i18n.tr("Numa call, o som também toca nos seus fones. Fora de uma call ele sempre toca só para você.", "In a call, the sound also plays in your headphones. Outside a call it always plays only for you."), &s.soundboard_monitor);
     p.toggle(i18n.tr("Um por cima do outro", "Overlap sounds"), i18n.tr("Um som novo toca junto com o que já está tocando (até 8). Desligado, ele corta o anterior.", "A new sound plays along with the one already playing (up to 8). Off, it cuts the previous one."), &s.soundboard_overlap);
+    // Os mesmos dois volumes do alto-falante do painel.
+    var v_call: f32 = @floatFromInt(s.soundboard_volume);
+    p.slider(i18n.tr("Volume da mesa na call", "Soundboard volume in the call"), &v_call, 0, 100, "{d:.0}%", 1);
+    s.soundboard_volume = @intFromFloat(std.math.clamp(@round(v_call), 0, 100));
+    var v_me: f32 = @floatFromInt(s.soundboard_monitor_volume);
+    p.slider(i18n.tr("Volume que você ouve", "Volume you hear"), &v_me, 0, 100, "{d:.0}%", 1);
+    s.soundboard_monitor_volume = @intFromFloat(std.math.clamp(@round(v_me), 0, 100));
+    p.note(i18n.tr("Na call: o que os outros ouvem. Você: o \"Ouvir também\", os sons fora de uma call e as prévias de Buscar sons.", "In the call: what the others hear. You: \"Hear it too\", sounds outside a call and the Find sounds previews."));
     p.note(i18n.tr("WAV, MP3 ou Ogg Opus, até 10 MB e 60 s. O arquivo é copiado para a pasta mesa do larperCord, nas configurações; vale para todas as contas.", "WAV, MP3 or Ogg Opus, up to 10 MB and 60 s. The file is copied into larperCord's mesa folder, in the settings; it's the same for every account."));
     p.note(i18n.tr("Atalhos funcionam com a janela em foco. Para um atalho do sistema, use larpercord ctl sound-play <nome>.", "Shortcuts work while the window is focused. For a system shortcut, use larpercord ctl sound-play <name>."));
     p.y += 4;
@@ -399,7 +561,7 @@ pub fn section(p: anytype) void {
     if (mesa_audio.playingMask() != 0) {
         p.sameLine();
         if (p.buttonSoft(i18n.tr("Parar tudo", "Stop all"))) stopAll();
-        anim.every(100);
+        anim.every(if (anim.on(.voz)) 50 else 250);
     }
 }
 
@@ -412,16 +574,29 @@ fn soundRow(p: anytype, i: usize) bool {
     const base = id_page + i * 8;
     const playing = mesa_audio.playingMask() & (@as(u64, 1) << @intCast(@min(i, 63))) != 0;
 
-    // Tocar.
+    // Tocar; tocando, vira parar, com o anel de quanto já foi.
     const play_r: d.Rect = .{ .x = p.x, .y = y0, .w = 36, .h = 36 };
     const ph = d.hit(ctx, base, play_r);
     qa.mark(play_r, "mesa-play:{d}", .{i});
-    d.circle(p.dl, play_r.x + 18, play_r.y + 18, 16, if (playing) ctx.col(.online) else ctx.col(.accent).mix(d.Rgba.white, if (ph.hovered) 0.1 else 0));
     const cx = play_r.x + 18;
     const cy = play_r.y + 18;
-    c.ImDrawList_AddTriangleFilled(p.dl, d.v(cx - 4, cy - 7), d.v(cx - 4, cy + 7), d.v(cx + 7, cy), ctx.col(.accent_text).u());
-    d.tip(ctx, play_r, i18n.tr("Tocar", "Play"), ph.hovered);
-    if (ph.clicked) playUi(ctx, i);
+    d.circle(p.dl, cx, cy, 16, (if (playing) ctx.col(.online) else ctx.col(.accent)).mix(d.Rgba.white, if (ph.hovered) 0.1 else 0));
+    if (playing) {
+        d.rect(p.dl, .{ .x = cx - 5, .y = cy - 5, .w = 10, .h = 10 }, ctx.col(.accent_text), 2);
+        if (anim.on(.voz)) if (mesa_audio.progressoDe(i)) |k| {
+            const a0 = -std.math.pi / 2.0;
+            c.ImDrawList_PathArcTo(p.dl, d.v(cx, cy), 19, a0, a0 + std.math.clamp(k, 0, 1) * std.math.tau, 40);
+            c.ImDrawList_PathStroke(p.dl, ctx.col(.online).u(), 2.5, 0);
+        };
+        qa.mark(play_r, "mesa-tocando:{d}", .{i});
+    } else c.ImDrawList_AddTriangleFilled(p.dl, d.v(cx - 4, cy - 7), d.v(cx - 4, cy + 7), d.v(cx + 7, cy), ctx.col(.accent_text).u());
+    d.tip(ctx, play_r, if (playing) i18n.tr("Parar", "Stop") else i18n.tr("Tocar", "Play"), ph.hovered);
+    if (ph.clicked) {
+        if (playing) {
+            mesa_audio.pararLugar(i);
+            voz_audio.wakeBoard();
+        } else playUi(ctx, i);
+    }
 
     // Tirar.
     const del_r: d.Rect = .{ .x = p.x + p.w - 32, .y = y0 + 2, .w = 32, .h = 32 };
