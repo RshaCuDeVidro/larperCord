@@ -723,6 +723,23 @@ fn chatBehindStill(app: *App) bool {
     // roda andava 120 por passo.)
     return !sc.stick_bottom and @abs(sc.target - behind_target) < 60;
 }
+/// O ícone de um servidor apertado devagar (o botão embaixo por uns quadros, como um
+/// clique de verdade): ele encolhe, e cada tamanho novo era um pedido novo ao cache, com a
+/// sigla no lugar até chegar.
+var icon_fallbacks: u32 = 0;
+fn noteIconFallbacks(_: *App) void {
+    icon_fallbacks = @import("ui/widgets.zig").shown_icons.fallbacks;
+}
+fn mouseDown(app: *App) void {
+    c.ImGuiIO_AddMouseButtonEvent(app.io, 0, true);
+}
+fn mouseUp(app: *App) void {
+    c.ImGuiIO_AddMouseButtonEvent(app.io, 0, false);
+}
+fn guildPressedKeptIcon(app: *App) bool {
+    return app.st.guild == 500000 and @import("ui/widgets.zig").shown_icons.fallbacks == icon_fallbacks and
+        @import("ui/widgets.zig").shown_icons.last(500000) != null;
+}
 fn viewerZoomed(app: *App) bool {
     const v = app.st.viewer orelse return false;
     return v.zoom > 1.5;
@@ -1532,7 +1549,13 @@ const ops_editor = [_]Op{
     .{ .text = "@ ana" },
     key(c.ImGuiKey_Enter),
     expect("paleta abre uma mensagem direta", dmWithAna),
-    click("guild:500000"),
+    // Como um clique de verdade, o botão fica embaixo por uns quadros (o ícone encolhe).
+    .{ .hover = .{ .mark = "guild:500000" } },
+    .{ .run = noteIconFallbacks },
+    .{ .run = mouseDown },
+    .{ .wait = 300 },
+    .{ .run = mouseUp },
+    .{ .expect = .{ .name = "apertar o ícone de um servidor abre ele sem trocar a imagem pela sigla", .check = guildPressedKeptIcon, .timeout_ms = 1500 } },
 
     s("navegação vim"),
     expect("vim vem desligado", vimDefaultOff),

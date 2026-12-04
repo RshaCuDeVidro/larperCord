@@ -6,6 +6,8 @@ const anim = @import("anim.zig");
 const types = @import("../core/types.zig");
 const i18n = @import("i18n.zig");
 const qa = @import("qa.zig");
+const images_mod = @import("images.zig");
+const imagem_mostrada = @import("../core/imagem_mostrada.zig");
 
 pub const Shape = enum { circle, squircle, square };
 
@@ -91,16 +93,47 @@ pub fn pictureAt(ctx: *d.Ctx, dl: *c.ImDrawList, url: []const u8, r: d.Rect, rad
     const rh = if (request > 0) request else r.h;
     switch (ctx.images.getStill(url, rw * scale, rh * scale)) {
         .ready => |t| {
-            // Em pixel inteiro: cada ponto da textura cai num ponto da tela, sem borrar.
-            const x0 = @round(r.x * scale) / scale;
-            const y0 = @round(r.y * scale) / scale;
-            const x1 = x0 + @round(r.w * scale) / scale;
-            const y1 = y0 + @round(r.h * scale) / scale;
-            if (square_pics) c.ImDrawList_AddImageEx(dl, t.ref, d.v(x0, y0), d.v(x1, y1), d.v(0, 0), d.v(1, 1), d.Rgba.white.col(alpha)) else c.ImDrawList_AddImageRounded(dl, t.ref, d.v(x0, y0), d.v(x1, y1), d.v(0, 0), d.v(1, 1), d.Rgba.white.col(alpha), radius, 0);
+            drawPicture(ctx, dl, t, r, radius, alpha);
             return true;
         },
         else => return false,
     }
+}
+
+fn drawPicture(ctx: *d.Ctx, dl: *c.ImDrawList, t: images_mod.Tex, r: d.Rect, radius: f32, alpha: f32) void {
+    const scale = ctx.io.*.DisplayFramebufferScale.x;
+    // Em pixel inteiro: cada ponto da textura cai num ponto da tela, sem borrar.
+    const x0 = @round(r.x * scale) / scale;
+    const y0 = @round(r.y * scale) / scale;
+    const x1 = x0 + @round(r.w * scale) / scale;
+    const y1 = y0 + @round(r.h * scale) / scale;
+    if (square_pics) c.ImDrawList_AddImageEx(dl, t.ref, d.v(x0, y0), d.v(x1, y1), d.v(0, 0), d.v(1, 1), d.Rgba.white.col(alpha)) else c.ImDrawList_AddImageRounded(dl, t.ref, d.v(x0, y0), d.v(x1, y1), d.v(0, 0), d.v(1, 1), d.Rgba.white.col(alpha), radius, 0);
+}
+
+/// A última imagem que cada ícone de servidor mostrou (core/imagem_mostrada.zig).
+pub var shown_icons: imagem_mostrada.Shown = .{};
+
+/// Como `pictureAt` (pedida sempre em `request` px), para um ícone que não pode piscar:
+/// enquanto a imagem de agora carrega (outro tamanho, outro hash), fica a última que `id`
+/// mostrou, e a sigla só aparece para quem nunca teve imagem pronta.
+pub fn pictureKept(ctx: *d.Ctx, dl: *c.ImDrawList, id: types.Id, url: []const u8, r: d.Rect, radius: f32, alpha: f32, request: f32) bool {
+    if (url.len == 0 or no_pics) return false;
+    const Look = struct {
+        images: *images_mod.Cache,
+        pub fn ready(l: @This(), u: []const u8, px: f32) ?images_mod.Tex {
+            return switch (l.images.getStill(u, px, px)) {
+                .ready => |t| t,
+                else => null,
+            };
+        }
+        pub fn peek(l: @This(), u: []const u8, px: f32) ?images_mod.Tex {
+            return l.images.peekStill(u, px, px);
+        }
+    };
+    const px = request * ctx.io.*.DisplayFramebufferScale.x;
+    const t = shown_icons.pick(images_mod.Tex, id, url, px, Look{ .images = ctx.images }) orelse return false;
+    drawPicture(ctx, dl, t, r, radius, alpha);
+    return true;
 }
 
 /// Cor do nome de alguém: a do cargo no servidor (como no Discord), a do

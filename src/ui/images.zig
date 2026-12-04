@@ -347,6 +347,19 @@ pub const Cache = struct {
         return cache.lookup(url, max_w, max_h, play, false);
     }
 
+    /// Como `getStill`, sem pedir nada: só a imagem que já está pronta nesse tamanho (null
+    /// se não está). Quem mostra a de antes enquanto a nova carrega (core/imagem_mostrada.zig)
+    /// olha por aqui, e a de antes continua em uso, sem sair do cache.
+    pub fn peekStill(cache: *Cache, url: []const u8, max_w: f32, max_h: f32) ?Tex {
+        var kbuf: [2200]u8 = undefined;
+        const key = std.fmt.bufPrint(&kbuf, "{d}x{d} {s}", .{ media_url.sizeBucket(max_w), media_url.sizeBucket(max_h), url }) catch return null;
+        const e = cache.map.getPtr(key) orelse return null;
+        if (e.state != .ready) return null;
+        if (e.frames.len == 0 and !cache.unpark(e)) return null;
+        e.used_ms = cache.now_ms;
+        return .{ .ref = .{ ._TexData = null, ._TexID = @intFromPtr(cache.frameOf(e, false)) }, .w = e.w, .h = e.h, .animated = e.animated(), .ready_ms = e.ready_ms };
+    }
+
     /// O quadro de quando a animação está em `t_ms` desde o começo, em vez do relógio de
     /// todos (o efeito do perfil toca uma vez a partir de quando o cartão abriu). Passado
     /// do fim, o último quadro. Não marca o próximo quadro: quem chama decide o ritmo
