@@ -46,6 +46,8 @@ pub const Sound = struct {
     volume: u8 = 100,
     /// Atalho dentro da janela (com Ctrl ou Alt, ou uma tecla F: ver `comb.usable`).
     key: ?comb.Combinacao = null,
+    /// A duração, em ms (0: ainda não se sabe; quem toca descobre e a interface guarda).
+    ms: u32 = 0,
 
     pub fn name(s: *const Sound) []const u8 {
         return s.name_buf[0..s.name_len];
@@ -162,6 +164,7 @@ pub const Config = struct {
             try out.appendSlice(gpa, " file=");
             try quoted(out, gpa, s.file());
             try out.print(gpa, " volume={d}", .{s.volume});
+            if (s.ms > 0) try out.print(gpa, " ms={d}", .{s.ms});
             if (s.key) |k| {
                 var kb: [32]u8 = undefined;
                 try out.appendSlice(gpa, " key=");
@@ -182,6 +185,7 @@ pub const Config = struct {
         const i = c.add(if (name_in.len > 0) name_in else displayName(&nb, file_name), file_name) orelse return true;
         const s = &c.sounds[i];
         if (n.num("volume")) |v| s.volume = @intFromFloat(std.math.clamp(@round(v), 0, 200));
+        if (n.num("ms")) |v| s.ms = @intFromFloat(std.math.clamp(@round(v), 0, max_ms));
         if (n.str("key")) |k| if (comb.Combinacao.parse(k)) |cb| if (cb.usable() and c.keyOwner(cb, i) == null) {
             s.key = cb;
         };
@@ -384,6 +388,43 @@ pub fn check(gpa: std.mem.Allocator, b: []const u8, limit_ms: u32) Error!u32 {
 
 // --- O mixer -----------------------------------------------------------------------------
 
+/// O "Parar tudo" entre as threads: a interface sobe um número (net/mesa_audio.zig
+/// `stop_gen`) e quem mistura guarda o último que viu. Começa do número de agora: uma
+/// thread que acabou de subir não tem nada a parar (começando do zero, depois de qualquer
+/// "Parar tudo" da sessão o primeiro som dela parava no mesmo passo em que começou). Quem
+/// mistura confere ANTES de começar os sons novos (`Mixer.parar`): o pedido que veio depois
+/// do "Parar tudo" toca.
+pub const Parada = struct {
+    visto: u32,
+
+    pub fn desde(gen: u32) Parada {
+        return .{ .visto = gen };
+    }
+
+    /// Pediram para parar desde a última vez (e agora já está visto).
+    pub fn pediu(p: *Parada, gen: u32) bool {
+        if (gen == p.visto) return false;
+        p.visto = gen;
+        return true;
+    }
+};
+
+/// O volume geral da mesa, de 0 a 1: o que vai para o microfone (o que os outros ouvem) e o
+/// que você ouve (o "ouvir também" na call, o som fora da call e a prévia de Buscar sons).
+pub const Ganhos = struct {
+    mic: f32 = 1,
+    ouvir: f32 = 1,
+
+    /// Das Configurações (0 a 100%).
+    pub fn dePct(mic_pct: u8, ouvir_pct: u8) Ganhos {
+        return .{ .mic = pct(mic_pct), .ouvir = pct(ouvir_pct) };
+    }
+};
+
+pub fn pct(v: u8) f32 {
+    return @as(f32, @floatFromInt(@min(v, 100))) / 100;
+}
+
 /// Um som tocando: o PCM (48 kHz estéreo, do mixer, que solta no fim), onde está e o
 /// ganho. `slot` é o lugar dele na lista quando começou (a interface acende o botão).
 pub const Voice = struct {
@@ -440,9 +481,35 @@ pub const Mixer = struct {
         for (0..max_voices) |i| m.drop(i);
     }
 
+    /// O "Parar tudo" que veio desde o último passo (ver `Parada`). Chamado antes de
+    /// começar os sons novos do passo. true: parou.
+    pub fn parar(m: *Mixer, p: *Parada, gen: u32) bool {
+        if (!p.pediu(gen)) return false;
+        m.stopAll();
+        return true;
+    }
+
+    /// Quanto do som no lugar `slot` já tocou (0 a 1); null: não está tocando. Com dois
+    /// no mesmo lugar (um por cima do outro), o mais novo.
+    pub fn progresso(m: *const Mixer, slot: u8) ?f32 {
+        var best: ?Voice = null;
+        for (m.voices) |v| if (v) |x| if (x.slot == slot) {
+            if (best == null or x.seq > best.?.seq) best = x;
+        };
+        const b = best orelse return null;
+        if (b.pcm.len == 0) return 1;
+        return @as(f32, @floatFromInt(b.pos)) / @as(f32, @floatFromInt(b.pcm.len));
+    }
+
     /// Para só o que toca no lugar `slot` (a prévia de Buscar sons: ui/sons_busca_ui.zig).
     pub fn stopSlot(m: *Mixer, slot: u8) void {
         for (0..max_voices) |i| if (m.voices[i]) |v| if (v.slot == slot) m.drop(i);
+    }
+
+    /// Para o que toca nos lugares com o bit ligado em `mask` (o botão de parar de um som).
+    pub fn stopMask(m: *Mixer, mask: u64) void {
+        if (mask == 0) return;
+        for (0..max_voices) |i| if (m.voices[i]) |v| if (v.slot < 64 and mask & (@as(u64, 1) << @intCast(v.slot)) != 0) m.drop(i);
     }
 
     pub fn active(m: *const Mixer) bool {
@@ -481,7 +548,8 @@ pub const Mixer = struct {
     /// apertada); se não, só o som sai. `blocked`: mudo, surdo ou mutado pelo servidor:
     /// os sons param e nada é misturado. `monitor`: recebe só o som (para você ouvir),
     /// se não for null. Devolve se havia som: o quadro vai para a call mesmo sem voz.
-    pub fn mixFrame(m: *Mixer, pcm: []i16, mic_on: bool, blocked: bool, monitor: ?[]i16) bool {
+    /// `g`: o volume geral para o microfone e o do "ouvir também".
+    pub fn mixFrame(m: *Mixer, pcm: []i16, mic_on: bool, blocked: bool, monitor: ?[]i16, g: Ganhos) bool {
         if (blocked) {
             m.stopAll();
             return false;
@@ -490,8 +558,8 @@ pub const Mixer = struct {
         const n = @min(pcm.len, snd.len);
         if (!m.render(snd[0..n])) return false;
         if (!mic_on) @memset(pcm, 0);
-        mixInto(pcm[0..n], snd[0..n]);
-        if (monitor) |mon| toI16(mon[0..@min(mon.len, n)], snd[0..n]);
+        mixInto(pcm[0..n], snd[0..n], g.mic);
+        if (monitor) |mon| toI16(mon[0..@min(mon.len, n)], snd[0..n], g.ouvir);
         return true;
     }
 };
@@ -512,14 +580,16 @@ pub fn softLimit(v: f32) i16 {
     return @intFromFloat(std.math.clamp(@round(s * y), -full, full));
 }
 
-/// O som (`snd`, a soma em float) por cima do microfone, com o limitador.
-pub fn mixInto(pcm: []i16, snd: []const f32) void {
-    for (pcm, snd) |*p, s| p.* = softLimit(@as(f32, @floatFromInt(p.*)) + s);
+/// O som (`snd`, a soma em float) vezes `gain` por cima do microfone, com o limitador.
+pub fn mixInto(pcm: []i16, snd: []const f32, gain: f32) void {
+    const g = std.math.clamp(gain, 0, 1);
+    for (pcm, snd) |*p, s| p.* = softLimit(@as(f32, @floatFromInt(p.*)) + s * g);
 }
 
-/// Só o som, com o limitador (o "ouvir também").
-pub fn toI16(out: []i16, snd: []const f32) void {
-    for (out, snd[0..out.len]) |*o, s| o.* = softLimit(s);
+/// Só o som vezes `gain`, com o limitador (o "ouvir também" e o som fora da call).
+pub fn toI16(out: []i16, snd: []const f32, gain: f32) void {
+    const g = std.math.clamp(gain, 0, 1);
+    for (out, snd[0..out.len]) |*o, s| o.* = softLimit(s * g);
 }
 
 // --- Testes ------------------------------------------------------------------------------
@@ -538,12 +608,12 @@ test "mesa de som: o ganho de cada som e a soma por cima do microfone" {
     defer m.deinit();
     m.start(try clip(gpa, 960, 8000), 0.5, 0, false);
     var pcm: [frame_len]i16 = @splat(1000);
-    try t.expect(m.mixFrame(&pcm, true, false, null));
+    try t.expect(m.mixFrame(&pcm, true, false, null, .{}));
     // Microfone 1000 + som 8000 × 0,5.
     for (pcm) |x| try t.expectEqual(@as(i16, 5000), x);
     // Um quadro inteiro: o som acabou e saiu do mixer.
     try t.expect(!m.active());
-    try t.expect(!m.mixFrame(&pcm, true, false, null));
+    try t.expect(!m.mixFrame(&pcm, true, false, null, .{}));
     for (pcm) |x| try t.expectEqual(@as(i16, 5000), x);
     // Volume 200%: o dobro; o Sound dá o ganho certo.
     var s: Sound = .{ .volume = 200 };
@@ -574,12 +644,12 @@ test "mesa de som: o limitador não estoura nem inverte, e o que é baixo passa 
     m.start(try clip(gpa, 960, 32767), 2, 0, true);
     m.start(try clip(gpa, 960, 32767), 2, 1, true);
     var pcm: [frame_len]i16 = @splat(32767);
-    try t.expect(m.mixFrame(&pcm, true, false, null));
+    try t.expect(m.mixFrame(&pcm, true, false, null, .{}));
     for (pcm) |x| try t.expect(x > 32000 and x <= 32767);
     // Negativos também.
     m.start(try clip(gpa, 960, -32768), 2, 0, true);
     @memset(&pcm, -32768);
-    try t.expect(m.mixFrame(&pcm, true, false, null));
+    try t.expect(m.mixFrame(&pcm, true, false, null, .{}));
     for (pcm) |x| try t.expect(x < -32000 and x >= -32767);
 }
 
@@ -594,7 +664,7 @@ test "mesa de som: um por vez ou por cima, o mais velho sai quando lota, parar t
     m.start(try clip(gpa, 4800, 100), 1, 7, true);
     try t.expectEqual(@as(u64, (1 << 5) | (1 << 7)), m.playingMask());
     var pcm: [frame_len]i16 = @splat(0);
-    _ = m.mixFrame(&pcm, true, false, null);
+    _ = m.mixFrame(&pcm, true, false, null, .{});
     try t.expectEqual(@as(i16, 200), pcm[0]);
     // Lotado: o primeiro a entrar sai.
     for (0..max_voices) |i| m.start(try clip(gpa, 4800, 1), 1, @intCast(10 + i), true);
@@ -620,6 +690,12 @@ test "mesa de som: parar um lugar só (a prévia) deixa os outros sons tocando" 
     // Um lugar que não toca: nada muda.
     m.stopSlot(5);
     try t.expectEqual(@as(u64, 1 << 2), m.playingMask());
+    // Pelos bits: só os marcados param.
+    m.start(try clip(gpa, 4, 300), 1, 9, true);
+    m.stopMask(1 << 9 | 1 << 40);
+    try t.expectEqual(@as(u64, 1 << 2), m.playingMask());
+    m.stopMask(0);
+    try t.expectEqual(@as(u64, 1 << 2), m.playingMask());
     var out: [8]f32 = undefined;
     try t.expect(m.render(&out));
     try t.expectEqual(@as(f32, 1000), out[0]);
@@ -632,13 +708,13 @@ test "mesa de som: mudo para tudo e não mistura; sem voz, só o som sai" {
     m.start(try clip(gpa, 960 * 5, 3000), 1, 0, false);
     // Mudo: o quadro fica como estava e os sons param.
     var pcm: [frame_len]i16 = @splat(777);
-    try t.expect(!m.mixFrame(&pcm, true, true, null));
+    try t.expect(!m.mixFrame(&pcm, true, true, null, .{}));
     for (pcm) |x| try t.expectEqual(@as(i16, 777), x);
     try t.expect(!m.active());
     // Sem voz (detecção de voz parada, tecla solta): o microfone não vai junto.
     m.start(try clip(gpa, 960 * 5, 3000), 1, 0, false);
     var mon: [frame_len]i16 = @splat(0);
-    try t.expect(m.mixFrame(&pcm, false, false, &mon));
+    try t.expect(m.mixFrame(&pcm, false, false, &mon, .{}));
     for (pcm) |x| try t.expectEqual(@as(i16, 3000), x);
     // O "ouvir também" recebe só o som.
     for (mon) |x| try t.expectEqual(@as(i16, 3000), x);
@@ -646,9 +722,65 @@ test "mesa de som: mudo para tudo e não mistura; sem voz, só o som sai" {
     m.stopAll();
     m.start(try clip(gpa, 100, 500), 1, 0, false);
     @memset(&pcm, 10);
-    try t.expect(m.mixFrame(&pcm, true, false, null));
+    try t.expect(m.mixFrame(&pcm, true, false, null, .{}));
     try t.expectEqual(@as(i16, 510), pcm[199]);
     try t.expectEqual(@as(i16, 10), pcm[200]);
+}
+
+test "mesa de som: o Parar tudo de antes não corta o primeiro som de uma thread nova" {
+    const gpa = t.allocator;
+    var m = Mixer.init(gpa);
+    defer m.deinit();
+    // A sessão já teve três "Parar tudo" e a thread dos sons acabou de subir: o primeiro
+    // som dela toca (antes, a thread começava do zero e o cortava no mesmo passo).
+    var p = Parada.desde(3);
+    try t.expect(!m.parar(&p, 3));
+    m.start(try clip(gpa, 4800, 100), 1, 4, false);
+    try t.expect(!m.parar(&p, 3));
+    try t.expectEqual(@as(u64, 1 << 4), m.playingMask());
+    // Um "Parar tudo" agora: para o que tocava; o som pedido depois dele toca.
+    try t.expect(m.parar(&p, 4));
+    try t.expect(!m.active());
+    m.start(try clip(gpa, 4800, 100), 1, 5, false);
+    try t.expect(!m.parar(&p, 4));
+    try t.expectEqual(@as(u64, 1 << 5), m.playingMask());
+}
+
+test "mesa de som: o volume para o microfone e o do ouvir também são separados" {
+    const gpa = t.allocator;
+    var m = Mixer.init(gpa);
+    defer m.deinit();
+    m.start(try clip(gpa, 960, 8000), 1, 0, false);
+    var pcm: [frame_len]i16 = @splat(1000);
+    var mon: [frame_len]i16 = @splat(0);
+    try t.expect(m.mixFrame(&pcm, true, false, &mon, Ganhos.dePct(50, 25)));
+    // Microfone 1000 + som 8000 × 50%; nos seus fones, só o som × 25%.
+    for (pcm) |x| try t.expectEqual(@as(i16, 5000), x);
+    for (mon) |x| try t.expectEqual(@as(i16, 2000), x);
+    // Acima de 100% não passa (o reforço é o volume de cada som).
+    try t.expectEqual(@as(f32, 1), pct(250));
+    try t.expectEqual(@as(f32, 0), pct(0));
+    var out: [2]i16 = undefined;
+    toI16(&out, &.{ 30000, -30000 }, 0);
+    try t.expectEqual(@as(i16, 0), out[0]);
+}
+
+test "mesa de som: quanto do som já tocou, pelo lugar dele" {
+    const gpa = t.allocator;
+    var m = Mixer.init(gpa);
+    defer m.deinit();
+    try t.expect(m.progresso(2) == null);
+    m.start(try clip(gpa, 960 * 4, 100), 1, 2, false);
+    try t.expectEqual(@as(f32, 0), m.progresso(2).?);
+    var out: [frame_len]f32 = undefined;
+    _ = m.render(&out);
+    try t.expectApproxEqAbs(@as(f32, 0.25), m.progresso(2).?, 0.0001);
+    // Um mais novo no mesmo lugar, por cima: vale o novo.
+    m.start(try clip(gpa, 960 * 2, 100), 1, 2, true);
+    try t.expectEqual(@as(f32, 0), m.progresso(2).?);
+    _ = m.render(&out);
+    try t.expectApproxEqAbs(@as(f32, 0.5), m.progresso(2).?, 0.0001);
+    try t.expect(m.progresso(3) == null);
 }
 
 test "mesa de som: passa para 48 kHz estéreo (mono, estéreo, 6 canais, 44,1 e 22,05 kHz)" {
@@ -737,6 +869,7 @@ test "mesa de som: a lista vai e volta pelo settings.kdl, com nome, volume e ata
     const b = c.add("  Risada  ", "risada.ogg").?;
     c.sounds[b].volume = 35;
     c.sounds[b].key = comb.Combinacao.parse("Ctrl+Shift+1");
+    c.sounds[b].ms = 2345;
     var out: std.ArrayList(u8) = .empty;
     defer out.deinit(gpa);
     try c.write(&out, gpa);
@@ -744,7 +877,7 @@ test "mesa de som: a lista vai e volta pelo settings.kdl, com nome, volume e ata
     // dispara ao digitar, atalho repetido, volume fora da faixa e sem nome.
     try out.appendSlice(gpa,
         \\soundboard-sound "fora" file="../../etc/passwd"
-        \\soundboard-sound "letra" file="x.wav" key="Q" volume=900
+        \\soundboard-sound "letra" file="x.wav" key="Q" volume=900 ms=999999
         \\soundboard-sound "repetido" file="y.wav" key="Ctrl+Shift+1"
         \\soundboard-sound file="Sem nome.wav"
         \\
@@ -761,10 +894,13 @@ test "mesa de som: a lista vai e volta pelo settings.kdl, com nome, volume e ata
     try t.expect(back.sounds[0].key == null);
     try t.expectEqualStrings("Risada", back.sounds[1].name());
     try t.expectEqual(@as(u8, 35), back.sounds[1].volume);
+    try t.expectEqual(@as(u32, 2345), back.sounds[1].ms);
+    try t.expectEqual(@as(u32, 0), back.sounds[0].ms);
     try t.expect(back.sounds[1].key.?.eql(comb.Combinacao.parse("Ctrl+Shift+1").?));
     try t.expectEqualStrings("letra", back.sounds[2].name());
     try t.expect(back.sounds[2].key == null);
     try t.expectEqual(@as(u8, 200), back.sounds[2].volume);
+    try t.expectEqual(max_ms, back.sounds[2].ms);
     try t.expect(back.sounds[3].key == null);
     try t.expectEqualStrings("Sem nome", back.sounds[4].name());
     try t.expect(!back.dirty);

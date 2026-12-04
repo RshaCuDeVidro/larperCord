@@ -56,9 +56,8 @@ var busca_due: i64 = 0;
 var sbw_cats: std.ArrayList([]u8) = .empty;
 var sbw_cats_pedidas = false;
 
-var previa_url: [core.url_max]u8 = undefined;
-var previa_len: usize = 0;
-var previa_baixando = false;
+/// A prévia: qual som, se está baixando e o último que não tocou (core/sons_busca.zig).
+var previa: core.Previa = .{};
 /// O último som baixado (prévia), para pôr na mesa sem baixar de novo.
 var ultimo_url: [core.url_max]u8 = undefined;
 var ultimo_len: usize = 0;
@@ -244,7 +243,15 @@ pub fn cuidar(ctx: *d.Ctx) void {
             r.deinit();
         }
     }
-    if (mesa_audio.previa_falhou.swap(0, .acq_rel) != 0) ctx.st.showToast(ctx.now_ms, true, "não deu para tocar a prévia deste som", "couldn't play this sound's preview", .{});
+    const pf = mesa_audio.previa_falhou.swap(0, .acq_rel);
+    if (pf != 0) {
+        // O vermelho fica na bolinha do som; o aviso diz o porquê.
+        previa.falhar(motivo_audio | pf);
+        if (pf == mesa_audio.falha_saida)
+            ctx.st.showToast(ctx.now_ms, true, "não há saída de som para tocar a prévia", "there's no sound output to play the preview", .{})
+        else
+            ctx.st.showToast(ctx.now_ms, true, "não deu para tocar a prévia deste som", "couldn't play this sound's preview", .{});
+    }
     if (aberta and ctx.pip == visto_pip and visto < c.ImGui_GetFrameCount() - 1) fechar();
 }
 
@@ -294,11 +301,11 @@ fn tratar(ctx: *d.Ctx, r: *rede.Resultado) void {
         },
         .previa => {
             if (r.pedido.gen != rede.gen_previa.load(.acquire)) return;
-            previa_baixando = false;
             if (r.falha) |f| {
-                previa_len = 0;
-                return avisoSom(ctx, f);
+                if (previa.naoChegou(r.pedido.gen, @intFromEnum(f))) avisoSom(ctx, f);
+                return;
             }
+            if (!previa.chegou(r.pedido.gen)) return;
             guardarUltimo(r.pedido.url(), r.som);
             r.som = &.{};
             tocar(ultimo_som);
@@ -327,13 +334,38 @@ fn avisoSom(ctx: *d.Ctx, f: rede.Falha) void {
 
 // --- Prévia e pôr na mesa -----------------------------------------------------------------
 
-const Previa = enum { nada, baixando, tocando };
+/// O motivo de uma prévia que a thread dos sons não tocou (os da rede são `rede.Falha`).
+const motivo_audio: u8 = 0x80;
 
-fn estadoPrevia(it: *const core.Item) Previa {
-    if (previa_len == 0 or !std.mem.eql(u8, previa_url[0..previa_len], it.audio)) return .nada;
-    if (previa_baixando) return .baixando;
-    if (mesa_audio.previa_estado.load(.acquire) != 0) return .tocando;
-    return .nada;
+fn estadoPrevia(it: *const core.Item) core.Previa.Estado {
+    const a: core.Previa.Audio = switch (mesa_audio.previa_estado.load(.acquire)) {
+        0 => .parada,
+        1 => .esperando,
+        else => .tocando,
+    };
+    return previa.estado(it.audio, a);
+}
+
+/// Por que a prévia não tocou, para a dica da bolinha vermelha.
+fn motivoTexto(m: u8) []const u8 {
+    if (m & motivo_audio != 0) return switch (m & 0x7f) {
+        mesa_audio.falha_saida => i18n.tr("sem saída de som", "no sound output"),
+        1 => i18n.tr("passa de 10 MB", "over 10 MB"),
+        2 => i18n.tr("passa de 60 s", "longer than 60 s"),
+        3 => i18n.tr("formato que a mesa não toca", "a format the soundboard can't play"),
+        7 => i18n.tr("sem memória", "out of memory"),
+        else => i18n.tr("arquivo estragado ou sem som", "damaged or empty file"),
+    };
+    const f: rede.Falha = std.enums.fromInt(rede.Falha, m) orelse .rede;
+    return switch (f) {
+        .rede => i18n.tr("sem conexão com o site", "no connection to the site"),
+        .site, .mudou, .proibido => i18n.tr("o site não entregou o som", "the site didn't send the sound"),
+        .grande => i18n.tr("passa de 10 MB", "over 10 MB"),
+        .longo => i18n.tr("passa de 60 s", "longer than 60 s"),
+        .formato => i18n.tr("formato que a mesa não toca", "a format the soundboard can't play"),
+        .estragado, .vazio => i18n.tr("arquivo estragado ou sem som", "damaged or empty file"),
+        .memoria => i18n.tr("sem memória", "out of memory"),
+    };
 }
 
 fn ehUltimo(url: []const u8) bool {
@@ -359,28 +391,30 @@ fn tocar(bytes: []const u8) void {
 }
 
 fn tocarPrevia(ctx: *d.Ctx, it: *const core.Item) void {
-    // O mesmo som de novo: para.
-    if (estadoPrevia(it) != .nada) return pararPrevia();
+    // O mesmo som de novo (carregando ou tocando): para. Vermelho: tenta de novo.
+    switch (estadoPrevia(it)) {
+        .carregando, .tocando => return pararPrevia(),
+        .nada, .falhou => {},
+    }
     pararPrevia();
-    if (it.audio.len > previa_url.len) return;
-    @memcpy(previa_url[0..it.audio.len], it.audio);
-    previa_len = it.audio.len;
-    if (ehUltimo(it.audio)) return tocar(ultimo_som);
+    if (ehUltimo(it.audio)) {
+        if (previa.jaBaixado(it.audio)) tocar(ultimo_som);
+        return;
+    }
     const gen = rede.gen_previa.fetchAdd(1, .acq_rel) + 1;
     var p: rede.Pedido = .{ .tarefa = .previa, .gen = gen, .falso = falso(ctx) };
-    if (!p.setUrl(it.audio) or !rede.pedir(p)) {
-        previa_len = 0;
+    if (!p.setUrl(it.audio) or !previa.pedir(it.audio, gen)) return;
+    if (!rede.pedir(p)) {
+        previa.falhar(@intFromEnum(rede.Falha.rede));
         return ctx.st.showToast(ctx.now_ms, true, "não deu para começar a prévia", "couldn't start the preview", .{});
     }
-    previa_baixando = true;
 }
 
 fn pararPrevia() void {
-    if (previa_len == 0 and !previa_baixando and mesa_audio.previa_estado.load(.acquire) == 0) return;
+    if (!previa.ativa() and mesa_audio.previa_estado.load(.acquire) == 0) return;
     mesa_audio.pararPrevia();
     _ = rede.gen_previa.fetchAdd(1, .acq_rel);
-    previa_baixando = false;
-    previa_len = 0;
+    previa.parar();
 }
 
 fn adicionando(url: []const u8) bool {
@@ -428,11 +462,13 @@ const Disco = struct {
 /// próximo quadro (ui/mesa_som.zig `keys`).
 fn salvar(ctx: *d.Ctx, nome: []const u8, url: []const u8, bytes: []const u8) void {
     var disco: Disco = .{};
-    _ = core.adicionarConferido(&mesa_ui.cfg, nome, bytes, &disco) catch |e| return switch (e) {
+    const i = core.adicionarConferido(&mesa_ui.cfg, nome, bytes, &disco) catch |e| return switch (e) {
         error.Cheia => ctx.st.showToast(ctx.now_ms, true, "a mesa já tem {d} sons", "the soundboard already has {d} sounds", .{mesa.max_sounds}),
         error.Gravar => ctx.st.showToast(ctx.now_ms, true, "não consegui copiar o arquivo para a pasta do larperCord", "couldn't copy the file into larperCord's folder", .{}),
         else => ctx.st.showToast(ctx.now_ms, true, "esse arquivo não é um som que a mesa toca", "that file isn't a sound the soundboard can play", .{}),
     };
+    // A duração, para o cartão (já conferido: só lê o cabeçalho).
+    mesa_ui.cfg.sounds[i].ms = mesa.check(ca, bytes, mesa.max_ms) catch 0;
     if (ca.dupe(u8, url)) |k| {
         adicionados.put(ca, k, {}) catch ca.free(k);
     } else |_| {}
@@ -650,7 +686,17 @@ fn tile(ctx: *d.Ctx, dl: *c.ImDrawList, it: *const core.Item, i: usize, tr: d.Re
     qa.mark(br, "sons-busca-previa:{d}", .{i});
     const pv = estadoPrevia(it);
     bolinha(ctx, dl, cx, cy, rad, it.cor, pv, hb.hovered, hb.held);
-    d.tip(ctx, br, if (pv == .nada) i18n.tr("Ouvir (só você)", "Listen (only you)") else i18n.tr("Parar", "Stop"), hb.hovered);
+    switch (pv) {
+        .nada => d.tip(ctx, br, i18n.tr("Ouvir (só você)", "Listen (only you)"), hb.hovered),
+        .carregando => d.tip(ctx, br, i18n.tr("Carregando… (clique para parar)", "Loading… (click to stop)"), hb.hovered),
+        .tocando => d.tip(ctx, br, i18n.tr("Parar", "Stop"), hb.hovered),
+        .falhou => {
+            var mb: [200]u8 = undefined;
+            const why = motivoTexto(previa.motivoDe(it.audio) orelse 0);
+            d.tip(ctx, br, i18n.fmt(&mb, "Não tocou: {s}. Clique para tentar de novo.", "Didn't play: {s}. Click to try again.", .{why}), hb.hovered);
+        },
+    }
+    if (pv == .falhou) qa.mark(br, "sons-busca-previa-falhou:{d}", .{i});
     if (hb.clicked) tocarPrevia(ctx, it);
 
     const ar: d.Rect = .{ .x = tr.right() - 34, .y = tr.y + (tr.h - 26) / 2, .w = 26, .h = 26 };
@@ -677,7 +723,7 @@ fn tile(ctx: *d.Ctx, dl: *c.ImDrawList, it: *const core.Item, i: usize, tr: d.Re
 }
 
 /// O botão redondo como nos sites: a cor do som, a sombra embaixo e o brilho em cima.
-fn bolinha(ctx: *d.Ctx, dl: *c.ImDrawList, cx: f32, cy0: f32, rad: f32, cor: u32, pv: Previa, hover: bool, held: bool) void {
+fn bolinha(ctx: *d.Ctx, dl: *c.ImDrawList, cx: f32, cy0: f32, rad: f32, cor: u32, pv: core.Previa.Estado, hover: bool, held: bool) void {
     const col = d.Rgba.hex(cor);
     const cy = cy0 + (if (held) @as(f32, 2) else 0);
     d.circle(dl, cx, cy0 + 3, rad, col.mix(d.Rgba.black, 0.45));
@@ -689,9 +735,22 @@ fn bolinha(ctx: *d.Ctx, dl: *c.ImDrawList, cx: f32, cy0: f32, rad: f32, cor: u32
         .nada => c.ImDrawList_AddTriangleFilled(dl, d.v(cx - 4, cy - 6), d.v(cx - 4, cy + 6), d.v(cx + 6, cy), ink.u()),
         .tocando => {
             d.rect(dl, .{ .x = cx - 4.5, .y = cy - 4.5, .w = 9, .h = 9 }, ink, 1.5);
-            anim.every(100);
+            // Quanto já tocou, num anel em volta.
+            if (anim.on(.voz)) if (mesa_audio.progressoDe(mesa_audio.previa_slot)) |k| if (k > 0) {
+                const a0 = -std.math.pi / 2.0;
+                c.ImDrawList_PathArcTo(dl, d.v(cx, cy), rad + 3.5, a0, a0 + k * std.math.tau, 32);
+                c.ImDrawList_PathStroke(dl, ctx.col(.accent).u(), 2.5, 0);
+            };
+            anim.every(50);
         },
-        .baixando => girando(ctx, dl, cx, cy, rad * 0.5, ink),
+        .carregando => girando(ctx, dl, cx, cy, rad * 0.5, ink),
+        .falhou => {
+            // Vermelho, com um "!": a dica diz o porquê.
+            c.ImDrawList_AddCircleEx(dl, d.v(cx, cy), rad + 2.5, ctx.col(.danger).u(), 0, 2.2, 0);
+            d.circle(dl, cx, cy, rad * 0.62, ctx.col(.danger));
+            d.line(dl, cx, cy - 5, cx, cy + 1.5, d.Rgba.white, 2.2);
+            d.circle(dl, cx, cy + 4.5, 1.4, d.Rgba.white);
+        },
     }
 }
 

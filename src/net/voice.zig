@@ -385,7 +385,9 @@ const Worker = struct {
     /// A mesa de som (core/mesa_som.zig): os sons tocando por cima do microfone, o
     /// "Parar tudo" já visto e o stream do "tocar também para mim".
     board: mesa.Mixer = .{ .gpa = alloc },
-    board_gen: u32 = 0,
+    /// O último "Parar tudo" visto (core/mesa_som.zig `Parada`): do número de quando a call
+    /// começou a misturar.
+    board_parada: ?mesa.Parada = null,
     board_mon: ?*c.SDL_AudioStream = null,
     board_mask: u64 = 0,
     /// Os sons da mesa de sons do Discord que chegaram na call (net/sons_audio.zig): na
@@ -1508,11 +1510,12 @@ const Worker = struct {
     /// Sem nada novo, uma leitura atômica.
     fn boardTake(w: *Worker, now: i64) void {
         const gen = mesa_audio.stop_gen.load(.acquire);
-        if (gen != w.board_gen) {
-            w.board_gen = gen;
-            w.board.stopAll();
-            if (w.board_mon) |st| _ = c.SDL_ClearAudioStream(st);
-        }
+        if (w.board_parada) |*p| {
+            if (w.board.parar(p, gen)) if (w.board_mon) |st| {
+                _ = c.SDL_ClearAudioStream(st);
+            };
+        } else w.board_parada = .desde(gen);
+        w.board.stopMask(mesa_audio.parar_lugares.load(.acquire));
         var list: [mesa_audio.max_reqs]mesa_audio.Clip = undefined;
         const n = mesa_audio.takeCall(&list);
         for (list[0..n]) |cl| {
@@ -1539,7 +1542,8 @@ const Worker = struct {
         }
         const want_mon = mesa_audio.monitor.load(.monotonic) and w.out.dev != 0 and !w.deaf_applied;
         var mon: [frame_samples * channels]i16 = undefined;
-        const on = w.board.mixFrame(pcm, mic_on, blocked, if (want_mon) &mon else null);
+        const on = w.board.mixFrame(pcm, mic_on, blocked, if (want_mon) &mon else null, mesa_audio.ganhos());
+        mesa_audio.publicarProgresso(&w.board);
         w.publishBoard();
         if (on and want_mon) {
             if (w.board_mon == null) {
