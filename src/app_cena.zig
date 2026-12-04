@@ -14,6 +14,8 @@
 //!   direito:<marca>  o mesmo, com o botão direito
 //!   paira:<marca>    deixa o mouse em cima da marca
 //!   espera:<n>       espera n quadros
+//!   mesa             põe uns sons de mentira na mesa de som (nome, duração e atalho; o
+//!                    arquivo é o MP3 da demonstração, em qa-out/mesa) para o painel dela
 //! Numa marca, `@N` vira o ID da N-ésima mensagem a partir do fim da conversa aberta
 //! (`direito:msg:@3`).
 //! Uma marca que não aparece em uns segundos é pulada (o print sai assim mesmo).
@@ -81,6 +83,11 @@ fn executa(app: *App, p: []const u8, settled: bool) bool {
         return (pronta and quadros > 20) or quadros > 900;
     }
     if (eql(u8, nome, "espera")) return quadros >= (std.fmt.parseInt(u32, arg, 10) catch 10);
+    if (eql(u8, nome, "mesa")) {
+        if (fase == 0) mesaDeMentira();
+        fase = 1;
+        return quadros > 2;
+    }
     const botao: ?c_int = if (eql(u8, nome, "clique")) 0 else if (eql(u8, nome, "direito")) 1 else if (eql(u8, nome, "paira")) null else return true;
     switch (fase) {
         0 => {
@@ -106,6 +113,35 @@ fn executa(app: *App, p: []const u8, settled: bool) bool {
         else => return quadros > 12,
     }
     return false;
+}
+
+/// Os sons do print da mesa de som. Nos prints as configurações nem são lidas, então nada
+/// disso vai para o settings.kdl de ninguém; o arquivo fica em qa-out/mesa.
+fn mesaDeMentira() void {
+    const mesa_ui = @import("ui/mesa_som.zig");
+    const comb = @import("core/combinacao.zig");
+    const sons = [_]struct { nome: []const u8, ms: u32, key: ?[]const u8 }{
+        .{ .nome = "Mentalista", .ms = 3100, .key = "Ctrl+1" },
+        .{ .nome = "Vine boom", .ms = 1200, .key = "Ctrl+2" },
+        .{ .nome = "Faaah", .ms = 1800, .key = null },
+        .{ .nome = "A risada do Kiko", .ms = 6400, .key = "Alt+K" },
+        .{ .nome = "Hello moto", .ms = 2300, .key = null },
+        .{ .nome = "Ba dum tss", .ms = 1500, .key = "F8" },
+        .{ .nome = "Pegue o gato", .ms = 4000, .key = null },
+    };
+    mesa_ui.cfg = .{};
+    for (sons) |x| {
+        const i = mesa_ui.cfg.add(x.nome, "demonstracao.mp3") orelse break;
+        mesa_ui.cfg.sounds[i].ms = x.ms;
+        if (x.key) |k| mesa_ui.cfg.sounds[i].key = comb.Combinacao.parse(k);
+    }
+    mesa_ui.cfg.dirty = false;
+    var pb: [600]u8 = undefined;
+    const mesa_audio = @import("net/mesa_audio.zig");
+    const path = mesa_audio.soundPath(&pb, "demonstracao.mp3") orelse return;
+    _ = @import("platform/fsutil.zig").ensureDir("qa-out/mesa");
+    const mp3 = @import("core/audio_pcm.zig").demo_mp3;
+    _ = c.SDL_SaveFile(path.ptr, mp3.ptr, mp3.len);
 }
 
 /// A marca com o `@N` trocado pelo ID da mensagem.

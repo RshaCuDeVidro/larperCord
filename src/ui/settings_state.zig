@@ -367,6 +367,11 @@ pub const Settings = struct {
     voice_soundboard: bool = true,
     soundboard_monitor: bool = true,
     soundboard_overlap: bool = false,
+    /// O volume geral da mesa (0 a 100%): o que vai para o microfone numa call (o que os
+    /// outros ouvem) e o que você ouve (o "ouvir também", o som fora da call e as prévias de
+    /// Buscar sons). O de cada som continua no dele.
+    soundboard_volume: u8 = 100,
+    soundboard_monitor_volume: u8 = 100,
     /// Buscar sons (ui/sons_busca_ui.zig): o site (0 MyInstants, 1 SoundButtonsWorld) e a
     /// região do MyInstants (0: Brasil com o app em português, senão Estados Unidos; 1…: o
     /// índice + 1 em core/sons_busca.zig `regioes`).
@@ -857,6 +862,8 @@ test "configurações de voz vão e voltam (volume acima de 3x e nome com acento
     s.voice_denoise = 0;
     s.voice_echo = false;
     s.voice_sounds = false;
+    s.soundboard_volume = 35;
+    s.soundboard_monitor_volume = 0;
     var out: std.ArrayList(u8) = .empty;
     defer out.deinit(std.testing.allocator);
     try write(&s, "vidro", &out, std.testing.allocator);
@@ -875,6 +882,8 @@ test "configurações de voz vão e voltam (volume acima de 3x e nome com acento
     try std.testing.expectEqualStrings("k:44", back.voice_key.slice());
     try std.testing.expectEqual(@as(u8, 0), back.voice_denoise);
     try std.testing.expect(!back.voice_echo);
+    try std.testing.expectEqual(@as(u8, 35), back.soundboard_volume);
+    try std.testing.expectEqual(@as(u8, 0), back.soundboard_monitor_volume);
     // Arquivo antigo, sem nada disso: os padrões.
     const old = try kdl.parse(arena.allocator(), "settings compact=#true\n", null);
     var fresh: Settings = .{};
@@ -884,6 +893,9 @@ test "configurações de voz vão e voltam (volume acima de 3x e nome com acento
     try std.testing.expect(fresh.voice_highpass and fresh.voice_sounds and !fresh.voice_ptt);
     try std.testing.expectEqual(@as(u8, 1), fresh.voice_denoise);
     try std.testing.expect(fresh.voice_echo);
+    // A mesa de som de antes dos volumes: cheios.
+    try std.testing.expectEqual(@as(u8, 100), fresh.soundboard_volume);
+    try std.testing.expectEqual(@as(u8, 100), fresh.soundboard_monitor_volume);
 }
 
 test "texto copiado dele mesmo não se apaga" {

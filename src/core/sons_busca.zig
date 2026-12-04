@@ -604,6 +604,114 @@ pub const Cache = struct {
     }
 };
 
+// --- A prévia ---------------------------------------------------------------------------------
+
+/// A prévia ("Ouvir (só você)") do lado da interface: qual som, se ainda está baixando e o
+/// último que não tocou, com o motivo (a bolinha dele fica vermelha até tentar de novo). A
+/// thread dos sons diz o resto (`Audio`); a rede responde com o número do pedido, e o que
+/// chega de um pedido velho (trocou de som, parou) não toca.
+pub const Previa = struct {
+    url_buf: [url_max]u8 = undefined,
+    url_len: usize = 0,
+    baixando: bool = false,
+    gen: u32 = 0,
+    erro_buf: [url_max]u8 = undefined,
+    erro_len: usize = 0,
+    /// O motivo do último que não tocou (quem usa decide os números).
+    motivo: u8 = 0,
+
+    /// O que a thread dos sons diz da prévia: nada, decodificando ou tocando.
+    pub const Audio = enum(u8) { parada = 0, esperando = 1, tocando = 2 };
+    pub const Estado = enum { nada, carregando, tocando, falhou };
+
+    pub fn url(p: *const Previa) []const u8 {
+        return p.url_buf[0..p.url_len];
+    }
+
+    fn eh(p: *const Previa, u: []const u8) bool {
+        return p.url_len > 0 and std.mem.eql(u8, p.url(), u);
+    }
+
+    fn falhouEm(p: *const Previa, u: []const u8) bool {
+        return p.erro_len > 0 and std.mem.eql(u8, p.erro_buf[0..p.erro_len], u);
+    }
+
+    /// Como desenhar a bolinha do som `u`. Baixando ou decodificando, carregando.
+    pub fn estado(p: *const Previa, u: []const u8, audio: Audio) Estado {
+        if (p.eh(u)) {
+            if (p.baixando) return .carregando;
+            return switch (audio) {
+                .parada => .nada,
+                .esperando => .carregando,
+                .tocando => .tocando,
+            };
+        }
+        return if (p.falhouEm(u)) .falhou else .nada;
+    }
+
+    /// O motivo, se o som `u` foi o último que não tocou.
+    pub fn motivoDe(p: *const Previa, u: []const u8) ?u8 {
+        return if (p.falhouEm(u)) p.motivo else null;
+    }
+
+    fn marcar(p: *Previa, u: []const u8) bool {
+        if (u.len == 0 or u.len > p.url_buf.len) return false;
+        @memcpy(p.url_buf[0..u.len], u);
+        p.url_len = u.len;
+        // Tentar de novo tira o vermelho.
+        if (p.falhouEm(u)) p.erro_len = 0;
+        return true;
+    }
+
+    /// Pediu o som `u` à rede com o número `gen`. false: endereço comprido demais.
+    pub fn pedir(p: *Previa, u: []const u8, gen: u32) bool {
+        if (!p.marcar(u)) return false;
+        p.baixando = true;
+        p.gen = gen;
+        return true;
+    }
+
+    /// O som `u` já estava baixado (o último ouvido): vai direto para a thread dos sons.
+    pub fn jaBaixado(p: *Previa, u: []const u8) bool {
+        if (!p.marcar(u)) return false;
+        p.baixando = false;
+        return true;
+    }
+
+    /// A rede entregou o pedido `gen`. true: é o de agora (toca); false: velho, joga fora.
+    pub fn chegou(p: *Previa, gen: u32) bool {
+        if (!p.baixando or gen != p.gen) return false;
+        p.baixando = false;
+        return true;
+    }
+
+    /// A rede não entregou o pedido `gen`. true: era o de agora (o vermelho fica nele).
+    pub fn naoChegou(p: *Previa, gen: u32, motivo: u8) bool {
+        if (!p.baixando or gen != p.gen) return false;
+        p.falhar(motivo);
+        return true;
+    }
+
+    /// A thread dos sons não tocou o de agora (o arquivo não abriu, sem saída de som).
+    pub fn falhar(p: *Previa, motivo: u8) void {
+        if (p.url_len == 0) return;
+        @memcpy(p.erro_buf[0..p.url_len], p.url());
+        p.erro_len = p.url_len;
+        p.motivo = motivo;
+        p.parar();
+    }
+
+    pub fn parar(p: *Previa) void {
+        p.url_len = 0;
+        p.baixando = false;
+    }
+
+    /// Algo pedido ou tocando (quem para precisa avisar a rede e a thread dos sons).
+    pub fn ativa(p: *const Previa) bool {
+        return p.url_len > 0;
+    }
+};
+
 // --- O som baixado ----------------------------------------------------------------------------
 
 /// Confere um som baixado com os limites da mesa: até `mesa.max_bytes` (10 MB) e
@@ -1096,4 +1204,58 @@ test "buscar sons: baixar e pôr na mesa, com o nome do site, pela rede e pelo d
     // Veio um HTML no lugar do som.
     r = .{ .corpo = "<html>erro</html>" };
     try t.expectError(error.Unsupported, baixarSom(gpa, &r, url));
+}
+
+test "buscar sons: a prévia carrega, toca, para e mostra o que não tocou" {
+    var p: Previa = .{};
+    const a = "https://www.myinstants.com/media/sounds/a.mp3";
+    const b = "https://www.myinstants.com/media/sounds/b.mp3";
+    try t.expectEqual(Previa.Estado.nada, p.estado(a, .parada));
+    // Clicou: baixando (a bolinha gira), os outros sons ficam como estavam.
+    try t.expect(p.pedir(a, 7));
+    try t.expectEqual(Previa.Estado.carregando, p.estado(a, .parada));
+    try t.expectEqual(Previa.Estado.nada, p.estado(b, .parada));
+    // Chegou: a thread dos sons decodifica (ainda carregando) e toca.
+    try t.expect(p.chegou(7));
+    try t.expectEqual(Previa.Estado.carregando, p.estado(a, .esperando));
+    try t.expectEqual(Previa.Estado.tocando, p.estado(a, .tocando));
+    // Acabou de tocar: volta ao normal.
+    try t.expectEqual(Previa.Estado.nada, p.estado(a, .parada));
+    // Outro som enquanto o primeiro baixava: a resposta velha não toca.
+    try t.expect(p.pedir(a, 8));
+    try t.expect(p.pedir(b, 9));
+    try t.expect(!p.chegou(8));
+    try t.expect(!p.naoChegou(8, 3));
+    try t.expectEqual(Previa.Estado.carregando, p.estado(b, .parada));
+    // Parou antes de chegar: o que chega depois não toca.
+    p.parar();
+    try t.expect(!p.chegou(9));
+    try t.expectEqual(Previa.Estado.nada, p.estado(b, .tocando));
+}
+
+test "buscar sons: a prévia que não baixou fica vermelha até tentar de novo" {
+    var p: Previa = .{};
+    const a = "https://www.myinstants.com/media/sounds/a.mp3";
+    const b = "https://www.myinstants.com/media/sounds/b.mp3";
+    try t.expect(p.pedir(a, 1));
+    try t.expect(p.naoChegou(1, 4));
+    try t.expectEqual(Previa.Estado.falhou, p.estado(a, .parada));
+    try t.expectEqual(@as(?u8, 4), p.motivoDe(a));
+    try t.expect(p.motivoDe(b) == null);
+    try t.expect(!p.ativa());
+    // Ouvir outro não apaga o vermelho do primeiro.
+    try t.expect(p.pedir(b, 2));
+    try t.expectEqual(Previa.Estado.falhou, p.estado(a, .parada));
+    // A thread dos sons não tocou o segundo (sem saída de som): o vermelho passa para ele.
+    try t.expect(p.chegou(2));
+    p.falhar(0x88);
+    try t.expectEqual(Previa.Estado.falhou, p.estado(b, .parada));
+    try t.expectEqual(Previa.Estado.nada, p.estado(a, .parada));
+    // Tentar de novo: carregando, sem o vermelho.
+    try t.expect(p.jaBaixado(b));
+    try t.expectEqual(Previa.Estado.carregando, p.estado(b, .esperando));
+    try t.expect(p.motivoDe(b) == null);
+    // Endereço comprido demais: nem começa.
+    const longo: [url_max + 1]u8 = @splat('a');
+    try t.expect(!p.pedir(&longo, 3));
 }

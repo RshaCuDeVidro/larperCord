@@ -66,6 +66,51 @@ pub var failed: Atomic(u32) = .init(0);
 /// Quantos sons já foram para a call e para a saída local (o QA e as medidas).
 pub var played_call: Atomic(u32) = .init(0);
 pub var played_local: Atomic(u32) = .init(0);
+/// O volume geral (core/mesa_som.zig `Ganhos`): o que vai para o microfone e o que você
+/// ouve (o "ouvir também", o som fora da call e a prévia). A interface põe a cada quadro.
+pub var ganho_mic: Atomic(f32) = .init(1);
+pub var ganho_ouvir: Atomic(f32) = .init(1);
+/// Quanto de cada som já tocou, em milésimos, pelo lugar dele (a prévia em `previa_slot`):
+/// quem mistura escreve enquanto o som toca; a interface só lê com o bit em `playingMask`.
+pub var progresso: [64]Atomic(u16) = @splat(.init(0));
+/// A duração (ms) que a thread dos sons acabou de descobrir, pelo lugar na lista (0 =
+/// nada novo). A interface guarda no som (core/mesa_som.zig `Sound.ms`) e zera.
+pub var duracao: [mesa.max_sounds]Atomic(u32) = @splat(.init(0));
+/// Os sons que a pessoa mandou parar, um bit por lugar (o botão de tocar vira parar):
+/// quem mistura para o que toca nesses lugares a cada passo. O bit sai quando o som é
+/// pedido de novo (`liberarLugar`, antes do pedido), então o novo toca.
+pub var parar_lugares: Atomic(u64) = .init(0);
+
+pub fn pararLugar(slot: usize) void {
+    if (slot < 64) _ = parar_lugares.fetchOr(@as(u64, 1) << @intCast(slot), .acq_rel);
+}
+
+pub fn liberarLugar(slot: usize) void {
+    if (slot < 64) _ = parar_lugares.fetchAnd(~(@as(u64, 1) << @intCast(slot)), .acq_rel);
+}
+
+/// O motivo em `failed` e `previa_falhou` quando não há saída de som para tocar.
+pub const falha_saida: u8 = 8;
+
+pub fn ganhos() mesa.Ganhos {
+    return .{ .mic = ganho_mic.load(.monotonic), .ouvir = ganho_ouvir.load(.monotonic) };
+}
+
+/// Quem mistura publica o andamento de cada som que está tocando.
+pub fn publicarProgresso(m: *const mesa.Mixer) void {
+    var mask = m.playingMask();
+    while (mask != 0) : (mask &= mask - 1) {
+        const slot: u8 = @intCast(@ctz(mask));
+        const k = m.progresso(slot) orelse continue;
+        progresso[slot].store(@intFromFloat(std.math.clamp(k, 0, 1) * 1000), .monotonic);
+    }
+}
+
+/// Quanto do som no lugar `slot` já tocou (0 a 1), se está tocando.
+pub fn progressoDe(slot: usize) ?f32 {
+    if (slot >= progresso.len or playingMask() & (@as(u64, 1) << @intCast(slot)) == 0) return null;
+    return @as(f32, @floatFromInt(progresso[slot].load(.monotonic))) / 1000;
+}
 
 /// Um som pedido e ainda não decodificado.
 pub fn pending() bool {
@@ -147,10 +192,16 @@ var previa_bytes: ?[]u8 = null;
 var previa_tem: Atomic(bool) = .init(false);
 /// 0: nada; 1: esperando a thread dos sons; 2: tocando.
 pub var previa_estado: Atomic(u8) = .init(0);
-/// Por que a última prévia não tocou (`errorCode`; 0 = tocou ou nada pedido).
+/// Por que a última prévia não tocou (`errorCode` ou `falha_saida`; 0 = tocou ou nada pedido).
 pub var previa_falhou: Atomic(u8) = .init(0);
-/// Sobe a cada "parar a prévia": quem decodificava uma descarta.
+/// Sobe a cada prévia nova e a cada "parar a prévia": quem decodificava uma descarta. Sobe
+/// sob a mesma trava que guarda os bytes, e a thread dos sons leva o número junto com eles
+/// (`takePrevia`): antes ele subia depois de soltar a trava, e a thread que pegava os bytes
+/// naquele instante via o número mudar no fim da decodificação e jogava a prévia fora.
 pub var previa_parar: Atomic(u32) = .init(0);
+
+/// A prévia que a thread dos sons pegou e o número da vez dela.
+pub const PreviaPedida = struct { bytes: []u8, gen: u32 };
 
 /// Toca `bytes` (o arquivo inteiro, do c_allocator; a thread dos sons solta) só para você,
 /// no lugar da prévia que estava tocando. Quem chama acorda a thread dos sons.
@@ -158,11 +209,11 @@ pub fn previa(bytes: []u8) void {
     c.SDL_LockSpinlock(&lock);
     if (previa_bytes) |old| alloc.free(old);
     previa_bytes = bytes;
-    previa_tem.store(true, .release);
-    c.SDL_UnlockSpinlock(&lock);
     _ = previa_parar.fetchAdd(1, .acq_rel);
+    previa_tem.store(true, .release);
     previa_falhou.store(0, .release);
     previa_estado.store(1, .release);
+    c.SDL_UnlockSpinlock(&lock);
 }
 
 /// Para a prévia (a que toca e a que ia tocar); os sons da lista continuam.
@@ -170,24 +221,24 @@ pub fn pararPrevia() void {
     c.SDL_LockSpinlock(&lock);
     if (previa_bytes) |old| alloc.free(old);
     previa_bytes = null;
-    previa_tem.store(false, .release);
-    c.SDL_UnlockSpinlock(&lock);
     _ = previa_parar.fetchAdd(1, .acq_rel);
+    previa_tem.store(false, .release);
     previa_estado.store(0, .release);
+    c.SDL_UnlockSpinlock(&lock);
 }
 
 pub fn previaPendente() bool {
     return previa_tem.load(.acquire);
 }
 
-/// A thread dos sons pega a prévia pedida (e fica dona dela).
-pub fn takePrevia() ?[]u8 {
+/// A thread dos sons pega a prévia pedida (e fica dona dela), com o número da vez dela.
+pub fn takePrevia() ?PreviaPedida {
     c.SDL_LockSpinlock(&lock);
     defer c.SDL_UnlockSpinlock(&lock);
-    const b = previa_bytes;
+    const b = previa_bytes orelse return null;
     previa_bytes = null;
     previa_tem.store(false, .release);
-    return b;
+    return .{ .bytes = b, .gen = previa_parar.load(.acquire) };
 }
 
 // --- Os arquivos ------------------------------------------------------------------------
@@ -217,7 +268,7 @@ pub fn readFile(path: [:0]const u8) LoadError![]const u8 {
     return @as([*]const u8, @ptrCast(data))[0..size];
 }
 
-/// O motivo, no número de `failed` (o lugar fica nos bits de cima).
+/// O motivo, no número de `failed` (o lugar fica nos bits de cima; `falha_saida` é o 8).
 pub fn errorCode(e: LoadError) u8 {
     return switch (e) {
         error.TooBig => 1,
@@ -231,5 +282,9 @@ pub fn errorCode(e: LoadError) u8 {
 }
 
 pub fn noteFailure(slot: u8, e: LoadError) void {
-    failed.store((@as(u32, slot) + 1) << 8 | errorCode(e), .release);
+    noteCode(slot, errorCode(e));
+}
+
+pub fn noteCode(slot: u8, code: u8) void {
+    failed.store((@as(u32, slot) + 1) << 8 | code, .release);
 }

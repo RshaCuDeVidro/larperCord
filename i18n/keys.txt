@@ -151,6 +151,7 @@ A curtain of light in the theme colors behind the cards. Still: generated once.
 A downloaded file doesn't match: nothing was installed.
 A field is empty or a value is out of range.
 a file
+a format the soundboard can't play
 A life of its own
 a light, native Discord, your way
 a link
@@ -476,6 +477,7 @@ By default the app follows your system language. Changes apply right away.
 by {s} · {s}.kdl
 Bypass Slowmode
 cache cleared
+Call
 Call in floating window
 Call mixer
 Call mixer · right-click: devices
@@ -979,6 +981,7 @@ Cuts between paragraphs, sentences or words and sends them in order, waiting out
 Cuts lows below 90 Hz: wind, fans, mains hum.
 Cyclops
 Cyrillic
+damaged or empty file
 Dark
 dark
 Dark mode
@@ -1068,6 +1071,7 @@ device logged out of the account
 Devices
 Devil horns
 did not answer on startup
+Didn't play: {s}. Click to try again.
 Different from the current password
 Dim
 Direct message
@@ -1475,6 +1479,7 @@ For direct messages and mentions, when you're not looking at the conversation.
 For other members the app keeps only their first 6 roles: if this person has more, some may be missing.
 For this, Discord only accepts a security key (WebAuthn), which this app doesn't use. Do it in the official app or website, or turn on another way to confirm on the account.
 For videos above 720p, uses the graphics card (VA-API on Linux, D3D11VA on Windows) when FFmpeg offers it. Opening the card costs memory, so smaller ones stay on the CPU, which handles them cheaply.
+For you
 Forest
 Forget the folder
 Forgets the screen the system remembered.
@@ -1667,6 +1672,7 @@ In calls, removes from the mic the others' voices coming out of your speakers, b
 In calls, removes from your mic the others' voices coming out of your speakers. Runs on this computer.
 in Credential Manager
 In someone's profile in a server, when they last wrote there, with a click that jumps to it. Asks Discord's search when the profile opens.
+In the call: what the others hear. You: "Hear it too", sounds outside a call and the Find sounds previews.
 In the demo, only with LARPER_CTL=1 (for testing).
 IN THE END
 IN THE GROUP — {d}
@@ -1955,12 +1961,14 @@ loading the rules…
 loading what your account owns…
 Loading…
 loading…
+Loading… (click to stop)
 Lock Thread
 Locked
 Log Out
 Log Out All Known Devices
 Logging out disconnects and deletes this account's token from this computer (other saved accounts stay).
 Login (optional)
+longer than 60 s
 Look
 Look inside .zip files
 Looked for {s}.
@@ -2229,6 +2237,7 @@ No connection to Discord
 no connection to Discord
 No connection to Discord.
 no connection to the Discord API
+no connection to the site
 No connection. Trying again…
 no connection: not saved
 no connection: nothing changed
@@ -2300,6 +2309,7 @@ No server where you can manage webhooks.
 no shortcut
 No slots left: a higher boost level gives more.
 No sound from the microphone.
+no sound output
 No sounds
 No sounds for "{s}".
 No sounds here.
@@ -2509,6 +2519,7 @@ Original message could not be loaded
 Other files
 Others see "typing…" while you write.
 Others see the game or app you're using.
+out of memory
 out of memory downloading the sound
 Out of memory for the list.
 out of memory for the poll
@@ -2522,6 +2533,7 @@ Output device and volume
 Output volume
 Outside malloc (video driver and libraries)
 Ovals
+over 10 MB
 Over your account's limit (2000 characters, or 4000 with Nitro): the box offers to send it as several messages, cut between paragraphs, sentences or words without breaking a code block, in order, waiting out slowmode.
 over your account's limit ({d}/{d})
 Over your account's limit: instead of refusing, offers to send it as several messages, cut between paragraphs and sentences.
@@ -3227,7 +3239,9 @@ sound changed: {s}
 Sound effects
 Sound name
 Soundboard
+Soundboard settings
 soundboard updated
+Soundboard volume in the call
 Sounds
 Space
 Space helmet
@@ -3576,6 +3590,7 @@ the settings came in a format the app doesn't understand: nothing was changed
 the settings came in a format the app doesn't understand: the status only applies to this session
 the settings changed on another device: try again
 The sign-in was declined on the phone.
+the site didn't send the sound
 the site didn't send the sound; try again in a bit
 the sound file is damaged or empty
 The sound is longer than 5.2 seconds.
@@ -3609,6 +3624,7 @@ The video encoder didn't open.
 the voice mode isn't push to talk (Settings → Voice)
 The voice server didn't accept video in this call.
 the voice session is no longer valid; join the call again.
+The volume of the sounds going into your microphone: what the others hear.
 The window asks for attention until you come back.
 the zig folks too: https://discord.gg/zigbr
 The {d} open tabs go into the set. While it's in use, whatever you open or close is saved in it.
@@ -3627,6 +3643,8 @@ There are at most 16 rules.
 There are no pending friend requests.
 There's already a set with that name.
 There's no camera in the browser.
+there's no sound output to play "{s}"
+there's no sound output to play the preview
 There's still a link: discord.gg/{s}
 These live in your Discord account and apply on every device. The app's own ones are on the Privacy page.
 They can talk in {s} again right away.
@@ -4006,8 +4024,10 @@ Voice settings · right-click: devices
 Voice volume
 Voice: received / sent
 Volume
+Volume you hear
 volume {d}%
 volume {d}% · uploaded by {s}
+Volume: call {d}%, for you {d}%
 Vote
 votes unknown
 Voting…
@@ -4066,6 +4086,7 @@ What the corner mascot does on its own has its own options, on the Mascot page.
 What the interface asked the app
 What the server is about
 WHAT TO SHARE
+What you hear: "Hear it too" in a call, sounds outside a call and the Find sounds previews.
 What you pick changes the channels and roles you get here.
 What's going on here?
 What's it about?

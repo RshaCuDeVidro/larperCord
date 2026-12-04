@@ -22,6 +22,12 @@ const ca = std.heap.c_allocator;
 const Interesse = struct { req: u32, evento: Id, on: bool };
 var interesses: [8]Interesse = @splat(.{ .req = 0, .evento = 0, .on = false });
 
+/// Os sons da mesa do Discord que pedimos e ainda não responderam: na resposta (204), o som
+/// toca aqui também, se o eco do gateway ainda não tocou (core/sons_discord.zig `Proprios`).
+const Tocar = struct { req: u32 = 0, channel: Id = 0, som: Id = 0, volume: f32 = 1 };
+var tocando: [8]Tocar = @splat(.{});
+var proprios: sons.Proprios = .{};
+
 pub fn handle(app: *App, cmd: ve.Cmd) void {
     if (app.net == .none) return cmd.deinit();
     const s = &app.store.ve;
@@ -37,6 +43,15 @@ pub fn handle(app: *App, cmd: ve.Cmd) void {
                 it.* = .{ .req = x.req, .evento = x.evento, .on = x.on };
                 break;
             };
+        },
+        .tocar => |x| {
+            // Sem lugar vazio, o mais velho dá lugar (a resposta dele já devia ter vindo).
+            var lugar: usize = 0;
+            for (tocando, 0..) |it, i| if (it.req == 0) {
+                lugar = i;
+                break;
+            };
+            tocando[lugar] = .{ .req = x.req, .channel = x.channel, .som = x.som.id, .volume = x.som.volume };
         },
         else => {},
     }
@@ -59,18 +74,31 @@ pub fn antes(app: *App, e: ev.Event) void {
 }
 
 /// Um som da mesa do Discord tocado na call em que estamos: toca aqui, na saída da call,
-/// com o volume dele e o das Configurações. Ensurdecido ou desligado, não.
+/// com o volume dele e o das Configurações. Ensurdecido ou desligado, não. O nosso próprio
+/// toca uma vez só, no eco ou na resposta do POST, o que vier primeiro.
 fn tocarSe(app: *App, ef: @import("core/efeitos_voz.zig").Efeito) void {
+    if (ef.user != 0 and ef.user == app.store.me and !proprios.chegou(ef.som, ef.channel, .eco, nowMs())) return;
+    tocarAqui(app, ef.channel, ef.som, ef.volume);
+}
+
+fn tocarAqui(app: *App, channel: Id, som: Id, volume: f32) void {
     const st = &app.st;
     const vc = st.voice orelse return;
-    if (vc != ef.channel) return;
+    if (vc != channel) return;
     const surdo = st.deafened or voz_audio.sh.server_deaf.load(.acquire);
     if (!sons.toca(st.settings.discord_sounds, st.settings.discord_sounds_volume, surdo)) return;
-    _ = sons_audio.tocar(ef.som, sons.ganho(ef.volume, st.settings.discord_sounds_volume));
+    _ = sons_audio.tocar(som, sons.ganho(volume, st.settings.discord_sounds_volume));
 }
 
 fn feito(app: *App, f: ve.Feito) void {
     const st = &app.st;
+    if (f.acao == .tocar) for (&tocando) |*it| if (it.req == f.req and it.req != 0) {
+        const x = it.*;
+        it.* = .{};
+        // O Discord aceitou (204): toca para nós também, se o eco ainda não tocou.
+        if (f.ok and proprios.chegou(x.som, x.channel, .resposta, nowMs())) tocarAqui(app, x.channel, x.som, x.volume);
+        break;
+    };
     // As telas com diálogo cuidam do que é delas.
     if (@import("ui/palco.zig").feito(st, f)) return;
     if (@import("ui/status_voz.zig").feito(st, f)) return;
