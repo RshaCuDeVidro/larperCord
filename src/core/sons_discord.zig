@@ -162,6 +162,47 @@ pub fn toca(ligado: bool, pct: u8, surdo: bool) bool {
     return ligado and pct > 0 and !surdo;
 }
 
+/// Os sons que nós mesmos tocamos. O POST responde 204 e o Discord manda o
+/// VOICE_CHANNEL_EFFECT_SEND para quem está na call, nós junto; quem toca aqui é o que
+/// chegar primeiro, e o outro não toca de novo. Assim o som toca para nós mesmo que o
+/// eco não venha (ou venha antes da resposta). Os de outra pessoa não passam por aqui.
+pub const Proprios = struct {
+    pub const Origem = enum(u1) { resposta, eco };
+    const Item = struct { som: Id = 0, channel: Id = 0, at_ms: i64 = 0, origem: Origem = .resposta };
+    const max = 8;
+    /// Depois disso, a outra metade não vem mais (ou é outro clique).
+    pub const janela_ms: i64 = 6000;
+
+    itens: [max]Item = @splat(.{}),
+
+    /// Chegou a resposta ou o eco do som `id_som` no canal `channel`. true: toca agora.
+    pub fn chegou(p: *Proprios, id_som: Id, channel: Id, origem: Origem, now_ms: i64) bool {
+        if (id_som == 0) return false;
+        // A outra metade de um clique de antes (o mais velho primeiro): não toca de novo.
+        var achou: ?usize = null;
+        for (p.itens, 0..) |it, i| {
+            if (it.som != id_som or it.channel != channel or it.origem == origem) continue;
+            if (now_ms - it.at_ms > janela_ms or now_ms < it.at_ms) continue;
+            if (achou == null or it.at_ms < p.itens[achou.?].at_ms) achou = i;
+        }
+        if (achou) |i| {
+            p.itens[i] = .{};
+            return false;
+        }
+        // Um clique novo: guarda, no lugar vazio ou no mais velho.
+        var lugar: usize = 0;
+        for (p.itens, 0..) |it, i| {
+            if (it.som == 0 or now_ms - it.at_ms > janela_ms) {
+                lugar = i;
+                break;
+            }
+            if (it.at_ms < p.itens[lugar].at_ms) lugar = i;
+        }
+        p.itens[lugar] = .{ .som = id_som, .channel = channel, .at_ms = now_ms, .origem = origem };
+        return true;
+    }
+};
+
 /// Os sons do Discord duram até 5,2 s; com folga, por um arquivo estranho.
 pub const max_ms: u32 = 10_000;
 /// E pesam até 512 KiB.
@@ -249,4 +290,33 @@ test "sons do discord: nome longo não parte um caractere" {
     try t.expect(std.unicode.utf8ValidateSlice(s.nome()));
     s.setEmoji("🔥");
     try t.expectEqualStrings("🔥", s.emoji());
+}
+
+test "sons do discord: o nosso som toca uma vez, venha o eco antes ou depois da resposta" {
+    var p: Proprios = .{};
+    // Resposta e depois o eco: toca na resposta.
+    try t.expect(p.chegou(1, 50, .resposta, 1000));
+    try t.expect(!p.chegou(1, 50, .eco, 1200));
+    // O eco antes da resposta: toca no eco.
+    try t.expect(p.chegou(2, 50, .eco, 2000));
+    try t.expect(!p.chegou(2, 50, .resposta, 2050));
+    // Sem eco nenhum (o Discord não mandou): cada clique toca na resposta.
+    try t.expect(p.chegou(3, 50, .resposta, 3000));
+    try t.expect(p.chegou(3, 50, .resposta, 3500));
+    // Dois cliques seguidos e os dois ecos depois: um para cada.
+    try t.expect(!p.chegou(3, 50, .eco, 3600));
+    try t.expect(!p.chegou(3, 50, .eco, 3700));
+    try t.expect(p.chegou(3, 50, .eco, 3800));
+    // Outro canal ou outro som não é a outra metade.
+    try t.expect(p.chegou(4, 50, .resposta, 4000));
+    try t.expect(p.chegou(4, 60, .eco, 4100));
+    try t.expect(p.chegou(5, 50, .eco, 4200));
+    // Passou da janela: é outro clique.
+    try t.expect(p.chegou(6, 50, .resposta, 5000));
+    try t.expect(p.chegou(6, 50, .eco, 5000 + Proprios.janela_ms + 1));
+    // Sem som, nada.
+    try t.expect(!p.chegou(0, 50, .eco, 9000));
+    // Muitos cliques sem eco não estouram: o mais velho dá lugar.
+    for (0..20) |i| try t.expect(p.chegou(100 + i, 50, .resposta, 10_000 + @as(i64, @intCast(i))));
+    try t.expect(!p.chegou(119, 50, .eco, 10_100));
 }

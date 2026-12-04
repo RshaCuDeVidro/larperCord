@@ -79,9 +79,22 @@ pub fn instancias(guild: Id, list: []const Value) ![]palco.Instancia {
 
 // --- Sons ----------------------------------------------------------------------------
 
+/// O ID de um som: o texto de sempre ou um número solto. Os padrão do Discord (quack,
+/// airhorn…) chegam no VOICE_CHANNEL_EFFECT_SEND como número (`"sound_id": 1`, como no
+/// exemplo de docs.discord.food); lido só como texto, o som que a gente mesmo tocou não
+/// tocava aqui, mas tocava para os outros.
+fn idSom(v: ?Value) ?Id {
+    const x = v orelse return null;
+    return switch (x) {
+        .integer => |i| if (i > 0) @intCast(i) else null,
+        .number_string => |s| std.fmt.parseInt(Id, s, 10) catch null,
+        else => j.id(x),
+    };
+}
+
 /// Um objeto soundboard sound. `guild_hint`: o servidor da lista (os padrão vêm sem).
 pub fn som(v: Value, guild_hint: Id) ?sons.Som {
-    const id = j.id(j.get(v, "sound_id")) orelse j.id(j.get(v, "id")) orelse return null;
+    const id = idSom(j.get(v, "sound_id")) orelse j.id(j.get(v, "id")) orelse return null;
     var s: sons.Som = .{
         .id = id,
         .guild = j.id(j.get(v, "guild_id")) orelse guild_hint,
@@ -117,7 +130,7 @@ pub fn efeito(v: Value) ?efeitos.Efeito {
         .channel = ch,
         .guild = j.id(j.get(v, "guild_id")) orelse 0,
         .user = j.id(j.get(v, "user_id")) orelse 0,
-        .som = j.id(j.get(v, "sound_id")) orelse 0,
+        .som = idSom(j.get(v, "sound_id")) orelse 0,
         .volume = std.math.clamp(floatOf(j.get(v, "sound_volume"), 1), 0, 1),
     };
     if (j.get(v, "emoji")) |em| if (em == .object) {
@@ -364,6 +377,19 @@ test "efeitos de voz: emoji, emoji personalizado e som" {
     try t.expectEqual(@as(Id, 1234), e3.som);
     try t.expectApproxEqAbs(@as(f32, 0.25), e3.volume, 0.001);
     try t.expect(efeito(try parse(a, "{\"user_id\":\"1\"}")) == null);
+    // Um som padrão tocado por nós mesmos, como o Discord manda (o exemplo de
+    // docs.discord.food): o ID é um número, não um texto.
+    const e4 = efeito(try parse(a,
+        \\{"channel_id":"50","guild_id":"5","user_id":"9","emoji":{"id":null,"name":"🦆"},"animation_type":null,"animation_id":null,"sound_id":1,"sound_volume":1}
+    )).?;
+    try t.expectEqual(@as(Id, 1), e4.som);
+    try t.expectApproxEqAbs(@as(f32, 1), e4.volume, 0.001);
+    // Número grande (um som de servidor) e lixo.
+    try t.expectEqual(@as(Id, 1234567890123456789), efeito(try parse(a, "{\"channel_id\":\"50\",\"sound_id\":1234567890123456789}")).?.som);
+    try t.expectEqual(@as(Id, 0), efeito(try parse(a, "{\"channel_id\":\"50\",\"sound_id\":-3}")).?.som);
+    try t.expectEqual(@as(Id, 0), efeito(try parse(a, "{\"channel_id\":\"50\",\"sound_id\":true}")).?.som);
+    // Na lista também.
+    try t.expectEqual(@as(Id, 3), som(try parse(a, "{\"name\":\"cricket\",\"sound_id\":3}"), 0).?.id);
 }
 
 test "status de voz: o evento e a lista do servidor" {
