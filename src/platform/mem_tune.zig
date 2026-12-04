@@ -21,6 +21,20 @@ extern fn larper_mi_heap(used: *usize, committed: *usize) c_int;
 /// mmap próprio, que volta ao sistema no free.
 pub fn init() void {
     if (glibc) _ = c.mallopt(c.M_MMAP_THRESHOLD, 128 * 1024);
+    semPaginasEnormes();
+}
+
+/// Sem as páginas enormes transparentes (THP) neste processo e nos filhos dele. Com o THP
+/// em "always" (o padrão de várias distribuições), o kernel dá 2 MB de uma vez a uma área
+/// anônima de que o app usa poucos KB: o .bss do executável (8 MB reservados, ~250 KB
+/// usados) chegava a 4 MB, o .bss da libavcodec a 2 MB, e o khugepaged ainda junta com o
+/// tempo as pilhas das threads e as arenas do malloc. A RAM subia sozinha, sem nada a ver
+/// com o que o app guarda; e o app não ganha nada com elas (não percorre gigabytes).
+fn semPaginasEnormes() void {
+    if (comptime builtin.os.tag == .linux) {
+        const linux = std.os.linux;
+        _ = linux.prctl(@intFromEnum(linux.PR.SET_THP_DISABLE), 1, 0, 0, 0);
+    }
 }
 
 /// Devolve ao sistema o que está livre no meio das arenas (só o topo volta
