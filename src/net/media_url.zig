@@ -4,6 +4,8 @@ const std = @import("std");
 
 /// GIFs do Tenor/Giphy: o Discord só manda o vídeo (MP4) pelo proxy dele;
 /// o GIF animado vem do site de origem. Configurações → Chat liga/desliga.
+/// Vale também para o KLIPY (static.klipy.com), de onde vêm hoje os GIFs do seletor:
+/// a lista do Discord traz os endereços de lá, sem passar pelo proxy.
 /// Desligado por padrão: o Discord não tem versão animada dos GIFs do Tenor
 /// pelo proxy dele (só a prévia parada), e o app oficial também vai direto
 /// no Tenor para animar.
@@ -50,7 +52,12 @@ pub fn discordHost(url: []const u8) bool {
 }
 
 fn isGifHost(host: []const u8) bool {
-    return std.mem.eql(u8, host, "media.tenor.com") or std.mem.eql(u8, host, "media.tenor.co") or std.mem.eql(u8, host, "tenor.com") or isGiphy(host);
+    return std.mem.eql(u8, host, "media.tenor.com") or std.mem.eql(u8, host, "media.tenor.co") or std.mem.eql(u8, host, "tenor.com") or isGiphy(host) or isKlipy(host);
+}
+
+/// As mídias do KLIPY (static.klipy.com/ii/…); a página (klipy.com/gifs/…) não é imagem.
+fn isKlipy(host: []const u8) bool {
+    return std.mem.eql(u8, host, "static.klipy.com");
 }
 
 fn isGiphy(host: []const u8) bool {
@@ -266,6 +273,19 @@ test "gif do tenor e do giphy a partir do vídeo" {
     allow_gif_hosts.store(true, .release);
     try std.testing.expect(allowedHost("https://media.tenor.com/x.gif"));
     try std.testing.expect(!allowedHost("https://tenor.com.evil.com/x.gif"));
+}
+
+test "gif do klipy (o seletor do Discord) só com a permissão dos sites de GIF" {
+    const webp = "https://static.klipy.com/ii/935d7ab9d8c6202580a668421940ec81/14/af/eUbp2uNc.webp";
+    allow_gif_hosts.store(false, .release);
+    try std.testing.expect(!allowedHost(webp));
+    allow_gif_hosts.store(true, .release);
+    defer allow_gif_hosts.store(false, .release);
+    try std.testing.expect(allowedHost(webp));
+    try std.testing.expect(!allowedHost("https://static.klipy.com.evil.com/a.webp"));
+    try std.testing.expect(!allowedHost("https://evil.com/static.klipy.com/a.webp"));
+    try std.testing.expect(!allowedHost("https://static.klipy.com@evil.com/a.webp"));
+    try std.testing.expect(!allowedHost("http://static.klipy.com/a.webp"));
 }
 
 /// Pede ao proxy de mídia a imagem já reduzida. Só a largura: com largura e altura juntas, o

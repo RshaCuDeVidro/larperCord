@@ -49,6 +49,7 @@ const voice_info = @import("voice_info_json.zig");
 const thread_json = @import("thread_json.zig");
 const user_json = @import("user_json.zig");
 const face_json = @import("face_json.zig");
+const gif_json = @import("gif_json.zig");
 const enfeites_json = @import("enfeites_json.zig");
 const member_ask = @import("member_ask.zig");
 const member_search = @import("member_search.zig");
@@ -4741,19 +4742,20 @@ pub const Gateway = struct {
                 var arena = std.heap.ArenaAllocator.init(alloc);
                 defer arena.deinit();
                 const v = std.json.parseFromSliceLeaky(Value, arena.allocator(), resp.body.items, .{}) catch return g.emit(failed);
-                const found = j.array(v);
+                // Os endereços que o quadrado do seletor desenha (net/gif_json.zig: o KLIPY
+                // manda MP4 e o GIF inteiro onde o Tenor mandava WebP e PNG).
+                const found = gif_json.items(v);
                 const items = alloc.alloc(types.Gif, found.len) catch return g.emit(failed);
                 var n: usize = 0;
                 for (found) |it| {
-                    const url = j.str(j.get(it, "url")) orelse continue;
-                    const src = j.str(j.get(it, "src")) orelse continue;
+                    const f = gif_json.fields(it) orelse continue;
                     items[n] = .{
-                        .url = dupe(url),
-                        .src = dupe(src),
-                        .preview = dupe(j.str(j.get(it, "preview"))),
-                        .title = dupe(j.str(j.get(it, "title"))),
-                        .width = @intCast(std.math.clamp(j.int(j.get(it, "width")) orelse 0, 0, 65535)),
-                        .height = @intCast(std.math.clamp(j.int(j.get(it, "height")) orelse 0, 0, 65535)),
+                        .url = dupe(f.url),
+                        .src = dupe(f.src),
+                        .preview = dupe(f.preview),
+                        .title = dupe(f.title),
+                        .width = f.width,
+                        .height = f.height,
                     };
                     n += 1;
                 }

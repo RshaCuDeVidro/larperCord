@@ -203,6 +203,7 @@ test {
     _ = @import("net/cookies.zig");
     _ = @import("net/read_state_json.zig");
     _ = @import("net/media_url.zig");
+    _ = @import("net/gif_json.zig");
     _ = @import("net/proxy.zig");
     _ = @import("net/enderecos.zig");
     _ = @import("net/challenge.zig");

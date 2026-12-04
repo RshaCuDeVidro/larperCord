@@ -373,8 +373,8 @@ pub fn bad(url: []const u8, cache: *images.Cache) void {
 }
 
 /// Pode baixar a mídia de `src` agora? As mesmas regras das imagens: o modo economia só
-/// deixa o que a pessoa liberou com um clique, e de fora do Discord só o Tenor e o Giphy,
-/// com "Animar GIFs do Tenor e do Giphy" ligado.
+/// deixa o que a pessoa liberou com um clique, e de fora do Discord só o Tenor, o Giphy e
+/// o KLIPY, com "Animar GIFs do Tenor e do Giphy" ligado.
 fn allowed(cache: *const images.Cache, src: []const u8) bool {
     if (cache.blocked(src)) return false;
     if (std.mem.startsWith(u8, src, "demo:")) return true;
