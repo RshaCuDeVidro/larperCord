@@ -612,8 +612,11 @@ pub fn historyIn(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect, ch_id: Id, region: 
         sc.target = max_scroll;
         if (sc.pos < 0) sc.pos = max_scroll;
     }
-    if (hovered and ctx.io.*.MouseWheel != 0) {
-        sc.target -= ctx.io.*.MouseWheel * 120;
+    // O visualizador de imagem e o que mais estiver por cima ficam com a roda (ampliar não
+    // rola a conversa atrás).
+    const wheel = if (hovered) ctx.wheelBelow(r) else 0;
+    if (wheel != 0) {
+        sc.target -= wheel * 120;
         sc.stick_bottom = false;
     }
     sc.target = std.math.clamp(sc.target, 0, max_scroll);
