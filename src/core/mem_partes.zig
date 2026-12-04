@@ -10,7 +10,11 @@
 //! que não tem conta própria fica no resto.
 //!
 //! Cada parte sai do que ainda sobra (nunca passa do que existe), e o resto é o que ninguém
-//! reclamou: as partes sempre somam o total, sem número inventado.
+//! reclamou: as partes sempre somam o total, sem número inventado. No resto fica também o
+//! que o driver de vídeo pede ao malloc (medido no driver da NVIDIA: uns 7 MB sem janela).
+//!
+//! Aqui também a regra de quando o tique devolve ao sistema o que a call soltou
+//! (`callAcabou`).
 const std = @import("std");
 const mem_mapa = @import("../platform/mem_mapa.zig");
 
@@ -24,6 +28,9 @@ pub const Parte = enum(u8) {
     /// O heap ocupado, dividido nas próximas (até `resto_heap`).
     sdl,
     imgui,
+    /// Os pixels do atlas das letras: a cópia na RAM que o ImGui guarda para pôr letras
+    /// novas (sai da conta do ImGui, que é quem aloca).
+    atlas,
     freetype,
     curl,
     openssl,
@@ -58,6 +65,8 @@ pub const Entrada = struct {
     heap_mmap_kb: u32 = 0,
     /// Bytes de cada biblioteca contada (null = ela não aceitou as funções que contam).
     libs: [n_libs]?u64 = @splat(null),
+    /// Dos bytes do ImGui (`libs[1]`), os dos pixels do atlas das letras.
+    atlas: u64 = 0,
     /// Estimativas dos dados da conta (bytes; core/mem_use.zig).
     mensagens: u64 = 0,
     pessoas: u64 = 0,
@@ -138,7 +147,16 @@ pub fn dividir(e: Entrada) Partes {
     }
     var sobra = ocupado;
     const libs = [_]Parte{ .sdl, .imgui, .freetype, .curl, .openssl, .lua };
-    for (libs, e.libs) |x, b| if (b) |bytes| tira(&p, x, kbDe(bytes), &sobra);
+    for (libs, e.libs) |x, b| if (b) |bytes| {
+        if (x != .imgui) {
+            tira(&p, x, kbDe(bytes), &sobra);
+            continue;
+        }
+        // O atlas é memória do ImGui: sai da conta dele, numa linha só sua.
+        const atlas = @min(e.atlas, bytes);
+        tira(&p, .imgui, kbDe(bytes - atlas), &sobra);
+        if (atlas > 0) tira(&p, .atlas, kbDe(atlas), &sobra);
+    };
     tira(&p, .mensagens, kbDe(e.mensagens), &sobra);
     tira(&p, .pessoas, kbDe(e.pessoas), &sobra);
     tira(&p, .lugares, kbDe(e.lugares), &sobra);
@@ -183,6 +201,54 @@ test "as partes somam o PSS do mapa, e o heap ocupado se divide sem passar do qu
     try t.expectEqual(q.total_kb, q.soma());
     try t.expectEqual(@as(u32, 36000), q.get(.sdl));
     try t.expectEqual(@as(u32, 0), q.get(.resto_heap));
+}
+
+/// A call acabou desde o tique anterior (`antes` guarda como ele viu). O que ela usou já foi
+/// solto e fica livre no meio das arenas até alguém pedir a devolução ao sistema.
+pub fn callAcabou(antes: *bool, agora: bool) bool {
+    const acabou = antes.* and !agora;
+    antes.* = agora;
+    return acabou;
+}
+
+test "o atlas das letras sai da conta do ImGui, numa linha só sua, e nunca passa dela" {
+    const t = std.testing;
+    var m: mem_mapa.Mapa = .{};
+    m.kb[@intFromEnum(mem_mapa.Parte.heap)] = 30000;
+    m.kb[@intFromEnum(mem_mapa.Parte.programa)] = 9000;
+    var e: Entrada = .{ .mapa = m, .heap_usado_kb = 20000 };
+    e.libs[1] = 6 * 1024 * 1024; // ImGui, dos quais
+    e.atlas = 4 * 1024 * 1024; // 4 MB de atlas
+    const p = dividir(e);
+    try t.expectEqual(p.total_kb, p.soma());
+    try t.expectEqual(@as(u32, 2048), p.get(.imgui));
+    try t.expectEqual(@as(u32, 4096), p.get(.atlas));
+    try t.expectEqual(@as(u32, 20000), p.heapUsado());
+    try t.expectEqual(@as(u32, 20000 - 6144), p.get(.resto_heap));
+
+    // Um atlas maior que a conta do ImGui (as duas lidas em momentos diferentes) fica nela.
+    e.atlas = 9 * 1024 * 1024;
+    const q = dividir(e);
+    try t.expectEqual(q.total_kb, q.soma());
+    try t.expectEqual(@as(u32, 0), q.get(.imgui));
+    try t.expectEqual(@as(u32, 6144), q.get(.atlas));
+
+    // Sem atlas (antes do primeiro quadro), a linha não aparece.
+    e.atlas = 0;
+    const r = dividir(e);
+    try t.expect(!r.tem[@intFromEnum(Parte.atlas)] and r.get(.imgui) == 6144);
+}
+
+test "a call que acaba pede uma vez a devolução ao sistema" {
+    const t = std.testing;
+    var antes = false;
+    try t.expect(!callAcabou(&antes, false));
+    try t.expect(!callAcabou(&antes, true)); // entrou
+    try t.expect(!callAcabou(&antes, true)); // continua
+    try t.expect(callAcabou(&antes, false)); // saiu
+    try t.expect(!callAcabou(&antes, false)); // só uma vez
+    try t.expect(!callAcabou(&antes, true));
+    try t.expect(callAcabou(&antes, false));
 }
 
 test "sem mapa (Windows): o total é a memória privada e o resto fica sem dono" {

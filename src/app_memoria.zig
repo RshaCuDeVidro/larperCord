@@ -13,6 +13,7 @@ const mem_contas = @import("platform/mem_contas.zig");
 const mem_use = @import("core/mem_use.zig");
 const mem_partes = @import("core/mem_partes.zig");
 const engine = @import("plugins/engine.zig");
+const c = @import("c");
 const Parte = mem_partes.Parte;
 
 const Medida = struct {
@@ -48,6 +49,22 @@ fn luaBytes() ?u64 {
     return t;
 }
 
+/// Os pixels das texturas do ImGui (o atlas das letras, de onde saem todas as letras na
+/// tela): a cópia na RAM que ele guarda para pôr letras novas, além da que está na GPU.
+/// Cresce com as escritas (japonês, cirílico, emoji) e com os tamanhos de letra usados.
+/// Na thread da interface.
+fn atlasBytes() u64 {
+    if (c.ImGui_GetCurrentContext() == null) return 0;
+    const texs = &c.ImGui_GetPlatformIO().*.Textures;
+    var t: u64 = 0;
+    for (0..@intCast(@max(texs.Size, 0))) |i| {
+        const tex = texs.Data[i];
+        if (tex == null or tex.*.Pixels == null) continue;
+        t += @as(u64, @intCast(@max(tex.*.Width, 0))) * @as(u64, @intCast(@max(tex.*.Height, 0))) * @as(u64, @intCast(@max(tex.*.BytesPerPixel, 0)));
+    }
+    return t;
+}
+
 fn entrada(m: Medida, conta: mem_use.MemUse) mem_partes.Entrada {
     var e: mem_partes.Entrada = .{ .total_kb = m.total_kb, .mapa = m.mapa };
     if (m.heap) |h| {
@@ -57,6 +74,7 @@ fn entrada(m: Medida, conta: mem_use.MemUse) mem_partes.Entrada {
     }
     for ([_]mem_contas.Lib{ .sdl, .imgui, .freetype, .curl, .openssl }, 0..) |l, i| e.libs[i] = mem_contas.bytes(l);
     e.libs[5] = luaBytes();
+    e.atlas = atlasBytes();
     e.mensagens = conta.messages;
     e.pessoas = conta.people;
     e.lugares = conta.places;

@@ -40,7 +40,7 @@ fn secondsMs(f: f64) ?u32 {
 /// POST /channels/{id}/typing responde 200 (e não 204) quando o modo lento
 /// ainda corre: `message_send_cooldown_ms` é quanto falta.
 pub fn typingCooldownMs(body: []const u8) ?u32 {
-    var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+    var arena = std.heap.ArenaAllocator.init(std.heap.c_allocator);
     defer arena.deinit();
     const v = std.json.parseFromSliceLeaky(Value, arena.allocator(), body, .{}) catch return null;
     const ms = j.int(j.get(v, "message_send_cooldown_ms")) orelse return null;
@@ -54,7 +54,7 @@ pub const Limited = struct { ms: u32, global: bool };
 
 pub fn rateLimited(body: []const u8, header_ms: ?u32, header_global: bool) Limited {
     var out: Limited = .{ .ms = header_ms orelse 1000, .global = header_global };
-    var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+    var arena = std.heap.ArenaAllocator.init(std.heap.c_allocator);
     defer arena.deinit();
     const v = std.json.parseFromSliceLeaky(Value, arena.allocator(), body, .{}) catch return out;
     if (j.get(v, "retry_after")) |ra| {

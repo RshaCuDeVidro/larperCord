@@ -65,6 +65,25 @@ pub fn dropTextures() void {
     }
 }
 
+/// Sem ser desenhado por isso, um vídeo solta a textura.
+const parada_ms: i64 = 15_000;
+
+/// Os vídeos que ninguém desenha há um tempo (a call acabou, a conversa mudou) soltam a
+/// textura: a da placa de vídeo e a cópia que o SDL guarda de uma textura de streaming.
+/// Antes ficavam até a janela ir para a bandeja. Na thread da interface, a cada volta do
+/// laço (sem renderizador, `dropTextures` já soltou tudo); true se soltou alguma.
+pub fn soltarParadas(now_ms: i64) bool {
+    var solto = false;
+    for (&texs) |*t| {
+        const x = t.tex orelse continue;
+        if (now_ms - t.usado_ms <= parada_ms) continue;
+        c.SDL_DestroyTexture(x);
+        t.* = .{};
+        solto = true;
+    }
+    return solto;
+}
+
 fn texDe(k: quadros.Chave, renderer: ?*c.SDL_Renderer, now: i64) *Tex {
     var velha: *Tex = &texs[0];
     for (&texs) |*t| {

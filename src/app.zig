@@ -1363,7 +1363,15 @@ pub const App = struct {
         // Aqui, e não na thread da UI: varrer as arenas leva milissegundos. Em
         // call fica para depois: durante a varredura, quem pede memória espera,
         // e a voz não pode esperar. O pedido continua valendo até a call acabar.
-        if (!voz_audio.in_call.load(.acquire)) {
+        const em_call_agora = voz_audio.in_call.load(.acquire);
+        // A call acabou: o que ela usou (os buffers da voz, os quadros do vídeo, os
+        // decodificadores do FFmpeg) já foi solto, mas fica livre no meio das arenas até
+        // alguém pedir a devolução (na call da demonstração, 2,6 MB depois de sair).
+        const T = struct {
+            var em_call = false;
+        };
+        if (@import("core/mem_partes.zig").callAcabou(&T.em_call, em_call_agora)) app.trim_wanted.store(true, .release);
+        if (!em_call_agora) {
             const all = app.giveback_wanted.swap(false, .acq_rel);
             if (app.trim_wanted.swap(false, .acq_rel) or all) mem_tune.trim();
             if (all) mem_tune.giveBack();
@@ -4365,6 +4373,8 @@ pub const App = struct {
             if (app.images.takeCopied()) |ok| {
                 if (ok) app.st.showToast(now(), false, "imagem copiada", "image copied", .{}) else app.st.showToast(now(), true, "não deu para copiar a imagem", "couldn't copy the image", .{});
             }
+            // O vídeo que ninguém desenha há um tempo (a call acabou) solta a textura.
+            if (@import("ui/video_chamada.zig").soltarParadas(now())) app.trim_wanted.store(true, .release);
             if (app.images.trim_due) {
                 app.images.trim_due = false;
                 @import("ui/images.zig").recentClear();
