@@ -158,9 +158,21 @@ pub fn querNosso(d: Value, ssrc: u32) ?u8 {
     return @intCast(std.math.clamp(v, 0, 100));
 }
 
-/// Op 15 (Media Sink Wants): `qualidade` 100 pede o melhor de todo vídeo; 0, nenhum.
+/// Op 15 (Media Sink Wants): o melhor de todo vídeo (`any` 100).
 pub fn op15(buf: []u8, qualidade: u8) ?[]const u8 {
     return std.fmt.bufPrint(buf, "{{\"op\":15,\"d\":{{\"any\":{d}}}}}", .{@min(qualidade, 100)}) catch null;
+}
+
+/// Op 15 sem vídeo: zero só nos SSRCs de vídeo que conhecemos e `any` 100 no resto. Um
+/// `{"any":0}` faz o servidor de voz parar de mandar tudo, a voz também (no teste real,
+/// "recebido: 0 pacotes de 2 pessoas" com a câmera dos outros desligada ou sem ninguém
+/// assistindo), então ele nunca sai.
+pub fn op15SemVideo(buf: []u8, videos: []const u32) ?[]const u8 {
+    var w: std.Io.Writer = .fixed(buf);
+    w.writeAll("{\"op\":15,\"d\":{") catch return null;
+    for (videos) |ssrc| w.print("\"{d}\":0,", .{ssrc}) catch return null;
+    w.writeAll("\"any\":100}}") catch return null;
+    return w.buffered();
 }
 
 /// Um SSRC de vídeo de alguém e o do RTX dele (0 = sem).
@@ -418,6 +430,14 @@ test "vídeo: op 12, op 14 e op 15 que mandamos" {
     try t.expectEqualStrings("{\"op\":12,\"d\":{\"audio_ssrc\":4242,\"video_ssrc\":0,\"rtx_ssrc\":0,\"streams\":[]}}", op12SemVideo(&b, 4242).?);
     try t.expectEqualStrings("{\"op\":15,\"d\":{\"any\":100}}", op15(&b, 100).?);
     try t.expectEqualStrings("{\"op\":15,\"d\":{\"any\":0}}", op15(&b, 0).?);
+    // Sem vídeo: nunca "any":0 (que corta a voz), só os vídeos conhecidos em zero.
+    try t.expectEqualStrings("{\"op\":15,\"d\":{\"any\":100}}", op15SemVideo(&b, &.{}).?);
+    var b2: [96]u8 = undefined;
+    try t.expectEqualStrings("{\"op\":15,\"d\":{\"4321\":0,\"99\":0,\"any\":100}}", op15SemVideo(&b2, &.{ 4321, 99 }).?);
+    try t.expect(std.mem.indexOf(u8, op15SemVideo(&b2, &.{7}).?, "\"any\":0") == null);
+    // Sem espaço: nada sai, em vez de um JSON cortado.
+    var pouco: [20]u8 = undefined;
+    try t.expect(op15SemVideo(&pouco, &.{ 4321, 99 }) == null);
     try t.expectEqualStrings("{\"op\":15,\"d\":{\"any\":100}}", op15(&b, 250).?);
 }
 

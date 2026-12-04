@@ -24,6 +24,8 @@ const pli_intervalo_ms: i64 = 500;
 /// Na tela e sem imagem nova por mais que isso: pede um quadro-chave de novo.
 const parado_ms: i64 = 2000;
 const op15_intervalo_ms: i64 = 5000;
+/// Vídeos zerados num op 15 (cada um ~16 bytes; cabe no buffer de 640).
+const max_zerados = 32;
 const max_fontes = 32;
 
 pub const Fonte = struct {
@@ -57,6 +59,8 @@ pub const Recepcao = struct {
     rtx: std.AutoHashMapUnmanaged(u32, u32) = .empty,
     /// O último op 15 que saiu (null: nenhum ainda) e quando renovar.
     quer_enviado: ?bool = null,
+    /// Quantos vídeos iam zerados no último op 15 sem vídeo (um novo pede outro envio).
+    videos_enviados: usize = 0,
     proximo_op15: i64 = 0,
     /// O quadro sem o DAVE (reaproveitado).
     claro: std.ArrayList(u8) = .empty,
@@ -255,12 +259,25 @@ pub const Recepcao = struct {
             }
             if (f.precisa_chave) r.pedePli(f, kv.key_ptr.*, now, io);
         }
+        // Sem ninguém olhando vídeo: zero nos vídeos que conhecemos, e a voz continua (um
+        // "any":0 cortava a voz também). Um vídeo novo entra no próximo envio.
         const quer = quadros.querAlgum(r.origem);
-        const mudou = r.quer_enviado == null or r.quer_enviado.? != quer;
-        if (mudou or (quer and now >= r.proximo_op15)) {
-            var b: [64]u8 = undefined;
-            if (vj.op15(&b, if (quer) 100 else 0)) |p| io.texto(p);
+        const n_videos = r.fontes.count();
+        const mudou = r.quer_enviado == null or r.quer_enviado.? != quer or (!quer and n_videos != r.videos_enviados);
+        if (mudou or now >= r.proximo_op15) {
+            var b: [640]u8 = undefined;
+            var ssrcs: [max_zerados]u32 = undefined;
+            var n: usize = 0;
+            var it2 = r.fontes.keyIterator();
+            while (it2.next()) |k| {
+                if (n == ssrcs.len) break;
+                ssrcs[n] = k.*;
+                n += 1;
+            }
+            const p = if (quer) vj.op15(&b, 100) else vj.op15SemVideo(&b, ssrcs[0..n]);
+            if (p) |x| io.texto(x);
             r.quer_enviado = quer;
+            r.videos_enviados = n_videos;
             r.proximo_op15 = now + op15_intervalo_ms;
         }
     }
