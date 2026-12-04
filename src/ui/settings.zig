@@ -1724,6 +1724,7 @@ fn parteLabel(buf: []u8, x: mem_partes.Parte) []const u8 {
         .pilhas => i18n.tr("Pilhas das threads", "Thread stacks"),
         .sdl => i18n.tr("Janela e texturas (SDL)", "Window and textures (SDL)"),
         .imgui => i18n.tr("Interface (Dear ImGui)", "Interface (Dear ImGui)"),
+        .atlas => i18n.tr("Atlas das letras (Dear ImGui)", "Glyph atlas (Dear ImGui)"),
         .freetype => i18n.tr("Letras (FreeType)", "Glyphs (FreeType)"),
         .curl => i18n.tr("Conexões (curl)", "Connections (curl)"),
         .openssl => i18n.tr("Criptografia (OpenSSL)", "Encryption (OpenSSL)"),
@@ -1731,7 +1732,7 @@ fn parteLabel(buf: []u8, x: mem_partes.Parte) []const u8 {
         .mensagens => i18n.fmt(buf, "Mensagens ({d})", "Messages ({d})", .{mem_use.n_messages}),
         .pessoas => i18n.fmt(buf, "Pessoas ({d})", "People ({d})", .{mem_use.n_people}),
         .lugares => i18n.fmt(buf, "Servidores ({d}) e canais ({d})", "Servers ({d}) and channels ({d})", .{ mem_use.n_guilds, mem_use.n_channels }),
-        .resto_heap => i18n.tr("O resto do app e das bibliotecas", "The rest of the app and libraries"),
+        .resto_heap => i18n.tr("O resto: o app, o driver de vídeo e outras bibliotecas", "The rest: the app, the video driver and other libraries"),
         .heap_livre => i18n.tr("Heap livre, ainda não devolvido", "Free heap, not returned yet"),
         .anonima => if (mem_partes_vistas.tem[@intFromEnum(mem_partes.Parte.resto_heap)])
             i18n.tr("Fora do malloc (driver de vídeo e bibliotecas)", "Outside malloc (video driver and libraries)")

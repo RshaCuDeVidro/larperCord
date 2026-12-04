@@ -29,7 +29,9 @@ pub fn Lazy(comptime packed_text: []const u8) type {
         pub fn get() []const u8 {
             if (state.load(.acquire) == 2) return text;
             if (state.cmpxchgStrong(0, 1, .acquire, .monotonic) == null) {
-                text = inflate(std.heap.page_allocator, packed_text) catch "";
+                // No malloc, e não em páginas próprias: assim o texto entra na conta do heap
+                // (Configurações → Desempenho) em vez de ficar fora dela.
+                text = inflate(std.heap.c_allocator, packed_text) catch "";
                 state.store(2, .release);
                 return text;
             }

@@ -411,7 +411,7 @@ pub fn lerMfa(gpa: std.mem.Allocator, status: i64, body: []const u8) ?DesafioMfa
 /// tem (um servidor que exige 2FA para moderar, por exemplo).
 pub fn exigeMfa(status: i64, body: []const u8) bool {
     if (status != 401 and status != 403) return false;
-    var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+    var arena = std.heap.ArenaAllocator.init(std.heap.c_allocator);
     defer arena.deinit();
     const v = std.json.parseFromSliceLeaky(std.json.Value, arena.allocator(), body, .{}) catch return false;
     return (j.int(j.get(v, "code")) orelse 0) == 60003 and j.get(v, "mfa") == null;
@@ -476,7 +476,7 @@ pub fn lerToken(gpa: std.mem.Allocator, body: []const u8) ?Segredo {
 
 /// O `code` de um erro (0 = sem).
 pub fn codigoErro(body: []const u8) i64 {
-    var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+    var arena = std.heap.ArenaAllocator.init(std.heap.c_allocator);
     defer arena.deinit();
     const v = std.json.parseFromSliceLeaky(std.json.Value, arena.allocator(), body, .{}) catch return 0;
     return j.int(j.get(v, "code")) orelse 0;
@@ -694,7 +694,7 @@ pub fn lerUrl(gpa: std.mem.Allocator, body: []const u8) ?[]u8 {
 
 /// O pedido de dados (vazio = nunca pediu).
 pub fn lerDados(body: []const u8) Dados {
-    var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+    var arena = std.heap.ArenaAllocator.init(std.heap.c_allocator);
     defer arena.deinit();
     const v = parse(arena.allocator(), body) orelse return .{};
     if (v != .object) return .{};

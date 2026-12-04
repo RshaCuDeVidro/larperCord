@@ -24,7 +24,7 @@ fn u32Of(v: ?Value) u32 {
 
 /// O `code` de um erro do Discord (0 = não veio).
 pub fn codeDe(body: []const u8) u32 {
-    var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+    var arena = std.heap.ArenaAllocator.init(std.heap.c_allocator);
     defer arena.deinit();
     const v = std.json.parseFromSliceLeaky(Value, arena.allocator(), body, .{}) catch return 0;
     return u32Of(j.get(v, "code"));

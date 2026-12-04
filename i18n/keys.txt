@@ -1541,6 +1541,7 @@ Give the rule a name.
 Glass cards over the wallpaper, with a sheen. On Linux your compositor blurs what's behind.
 Glasses
 Glow
+Glyph atlas (Dear ImGui)
 Glyphs (FreeType)
 Go idle automatically
 Go Live
@@ -3545,7 +3546,7 @@ The question is over 300 characters.
 the recorded audio disappeared before uploading
 the request for that captcha was already dropped
 The rest (the app, the video driver and the system)
-The rest of the app and libraries
+The rest: the app, the video driver and other libraries
 The saved login and password didn't fit in the fields and are hidden. To change the proxy, type both again.
 The saved proxy is invalid and is being ignored.
 The saved renderer, "{s}", doesn't exist on this computer: the automatic one is in use.
