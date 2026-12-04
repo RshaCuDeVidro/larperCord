@@ -1,6 +1,16 @@
 # What changed in each version
 
-## 0.7.1
+## 0.8.0
+
+**Highlights**
+- Video in calls: see other people's cameras, turn on your own, watch Go Live streams and share your screen or a window, on Linux and Windows.
+- Server settings like the official app: roles, invites, the audit log, emoji and stickers, AutoMod, webhooks, members, safety, community and the server soundboard, plus dragging channels to reorder them.
+- Sign in without a token: scan a QR code with the Discord app, or use your email and password on Discord's own page; captchas open inside the app.
+- Your account in Settings: change your photo, banner, username, email and password, set up two-factor authentication, and see your devices and privacy.
+- Messages: polls, real voice messages, super reactions, favorite emoji, spellcheck, `/tts`, reporting, self-destructing messages and what changed in an edit.
+- A soundboard into your microphone with your own sounds or ones found on MyInstants, plus Discord's soundboard, reactions and the voice channel status in calls.
+- Motion everywhere: new messages, popups anchored to their button, panels sliding, and Settings → Animations to tune or turn it all off.
+- Echo cancellation, talk time, a permission explainer and Settings → Features, with every optional feature in one place.
 
 **Messages**
 - "Copy Text" copies only the message's own text, without the text of the card a link brings (#49). A message with no text of its own (only files or cards) no longer shows it; selecting text still copies what was selected.

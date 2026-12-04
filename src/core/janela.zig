@@ -112,7 +112,7 @@ pub const Instance = struct {
 
     /// Um link discord:// para o primeiro abrir (platform/instance.zig): depois do "ok" do
     /// segredo, o segundo manda "link <endereço>\n" e espera outro "ok". Um primeiro de
-    /// antes da 0.7.1 fecha a conexão depois do "ok": a janela aparece, sem o link.
+    /// antes da 0.8.0 fecha a conexão depois do "ok": a janela aparece, sem o link.
     pub const link_max = 2048;
 
     /// A linha do link. Nulo: vazio, comprido demais ou com espaço/controle (um endereço

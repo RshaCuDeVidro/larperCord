@@ -247,7 +247,7 @@ var ultimo: Registro = .pronto;
 
 /// "Abrir links discord:// com o larperCord": só quando a pessoa clica. Linux: garante
 /// uma entrada do menu que abre os links (grava a do usuário se a que existe for de antes
-/// da 0.7.1) e chama `xdg-mime default`; sem xdg-mime, escreve o mimeapps.list do usuário.
+/// da 0.8.0) e chama `xdg-mime default`; sem xdg-mime, escreve o mimeapps.list do usuário.
 /// Windows: a chave do protocolo no registro do usuário, apontando para este executável.
 pub fn registrarLinks() Registro {
     links_ms = null;

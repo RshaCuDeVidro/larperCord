@@ -480,15 +480,19 @@ swapping the fake gateway for the real one doesn't touch the UI.
 - [x] Server and role settings
 - [x] Bot buttons, menus, forms and slash commands
 - [x] Arabic and Hebrew, and fonts for any script
+- [x] Windows as a single `.exe`
+- [x] Sign in with a QR code, or email and password, without pasting a token
+- [x] Video in calls: cameras, watching Go Live streams and sharing your screen
+- [x] A soundboard into your microphone, and Discord's soundboard
 - [ ] A software backend (`wl_shm`, no GPU) to get to about 15–20 MB
 - [ ] Theme components written in Lua (sandboxed)
 
 **Next**
 
+- [ ] LarperKit, a shared UI library, under the app (0.9)
+- [ ] More powerful plugins: more events, read-only access to servers, members and calls, buttons in the app's own UI, and building plugins from blocks without code
 - [ ] A texture atlas for avatars and emoji
 - [ ] A better theme editor
-- [ ] More versatile and more powerful plugins
-- [ ] Windows as a single `.exe` (an experimental build option, `-Dsingle-exe=true`, already makes one)
 
 ## License
 

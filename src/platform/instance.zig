@@ -85,7 +85,7 @@ fn publish() void {
 }
 
 /// Avisa o primeiro. Verdadeiro só com a resposta dele. Com `link`, ele vai depois do
-/// "ok" (um primeiro de antes da 0.7.1 já fechou a conexão: só a janela aparece).
+/// "ok" (um primeiro de antes da 0.8.0 já fechou a conexão: só a janela aparece).
 fn signal(link: ?[]const u8) bool {
     var pb: [512]u8 = undefined;
     const path = fsutil.configPath(&pb, "instance.port") orelse return false;

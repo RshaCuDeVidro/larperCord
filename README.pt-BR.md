@@ -489,15 +489,19 @@ gateway falso pelo real não toca na interface.
 - [x] Configurar servidor e cargos
 - [x] Botões, menus, formulários e comandos de barra dos bots
 - [x] Árabe e hebraico, e fontes para qualquer escrita
+- [x] Windows em um `.exe` só
+- [x] Entrar com QR code, ou e-mail e senha, sem colar token
+- [x] Vídeo nas calls: câmeras, assistir transmissões (Go Live) e compartilhar a tela
+- [x] Mesa de som para dentro do microfone, e a mesa de sons do Discord
 - [ ] Backend por software (`wl_shm`, sem GPU) para ficar em ~15–20 MB
 - [ ] Componentes de tema escritos em Lua (sandbox)
 
 **A seguir**
 
+- [ ] LarperKit, uma biblioteca de interface compartilhada, por baixo do app (0.9)
+- [ ] Plugins com mais poder: mais eventos, leitura de servidores, membros e calls, botões na própria interface do app, e montar plugins com blocos, sem código
 - [ ] Atlas de texturas para avatares e emojis
 - [ ] Um editor de temas melhor
-- [ ] Plugins mais versáteis e com mais poder
-- [ ] Windows em um `.exe` só (uma opção experimental de build, `-Dsingle-exe=true`, já gera um)
 
 ## Licença
 

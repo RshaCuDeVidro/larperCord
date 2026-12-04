@@ -488,7 +488,7 @@ test "iniciar: a entrada do menu abre os links discord://" {
     try tt.expect(abreLinks(app));
     try tt.expectEqualStrings("\"/home/ana/.local/bin/larpercord\" %u", desktopValue(app, "Exec").?);
     try tt.expectEqualStrings("dev.larpercord", desktopValue(app, "StartupWMClass").?);
-    // O de antes da 0.7.1 (sem MimeType nem %u) não abre: o botão grava outro.
+    // O de antes da 0.8.0 (sem MimeType nem %u) não abre: o botão grava outro.
     try tt.expect(!abreLinks("[Desktop Entry]\nExec=larpercord\nMimeType=\n"));
     try tt.expect(!abreLinks("[Desktop Entry]\nExec=larpercord\nMimeType=x-scheme-handler/discord;\n"));
     try tt.expect(!abreLinks("[Desktop Entry]\nExec=larpercord %u\n"));

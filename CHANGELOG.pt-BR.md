@@ -1,6 +1,16 @@
 # O que mudou em cada versão
 
-## 0.7.1
+## 0.8.0
+
+**Destaques**
+- Vídeo nas calls: ver a câmera dos outros, ligar a sua, assistir às transmissões (Go Live) e compartilhar a tela ou uma janela, no Linux e no Windows.
+- Configurações do servidor como as do app oficial: cargos, convites, o registro de auditoria, emojis e figurinhas, AutoMod, webhooks, membros, segurança, comunidade e a mesa de som do servidor, e arrastar canais para reordenar.
+- Entrar sem token: escaneie um QR code com o app do Discord, ou use o e-mail e a senha na página do próprio Discord; os captchas abrem dentro do app.
+- A sua conta nas Configurações: trocar a foto, o banner, o nome de usuário, o e-mail e a senha, ligar a autenticação em duas etapas e ver os dispositivos e a privacidade.
+- Mensagens: enquetes, mensagens de voz de verdade, super reações, emojis favoritos, correção ortográfica, `/tts`, denúncia, mensagens que se apagam sozinhas e o que mudou numa edição.
+- Uma mesa de som para dentro do microfone com os seus sons ou os achados no MyInstants, e nas calls a mesa de sons do Discord, as reações e o status do canal de voz.
+- Movimento em tudo: mensagens novas, popups colados no botão que os abriu, painéis deslizando, e Configurações → Animações para ajustar ou desligar tudo.
+- Cancelamento de eco, tempo de fala, explicar permissões e Configurações → Recursos, com todos os recursos opcionais num lugar só.
 
 **Mensagens**
 - "Copiar texto" copia só o texto da própria mensagem, sem o do cartão que um link traz (#49). Uma mensagem sem texto próprio (só arquivos ou cartões) não mostra mais o item; selecionar o texto continua copiando o que foi selecionado.
