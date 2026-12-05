@@ -215,7 +215,11 @@ pub const Codificador = struct {
         for (candidatos(o.codec, o.hw)) |cd| {
             const cdc = api.avcodec_find_encoder_by_name(cd.nome.ptr) orelse continue;
             achou = true;
-            if (abreUm(api, cdc, cd, o)) |c| return c else |_| {}
+            if (abreUm(api, cdc, cd, o)) |c| {
+                // Qual codificador abriu (o da placa ou o do processador), para o registro.
+                std.log.info("vídeo: codificador {s} ({d}x{d}, {d} quadros/s, {d} bit/s)", .{ cd.nome, o.w, o.h, o.fps, o.taxa });
+                return c;
+            } else |e| std.log.info("vídeo: o codificador {s} não abriu ({s})", .{ cd.nome, @errorName(e) });
         }
         return if (achou) error.NaoAbriu else error.SemCodificador;
     }

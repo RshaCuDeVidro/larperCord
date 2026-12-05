@@ -346,6 +346,10 @@ const Worker = struct {
     /// Os codecs de vídeo ainda não foram anunciados: o FFmpeg carregando (thread à parte).
     carregando_ffmpeg: bool = false,
     video_stats_ms: i64 = 0,
+    /// Diagnóstico: pacotes descartados por número de payload (e o último SSRC de cada).
+    pt_descartado: [128]u32 = @splat(0),
+    pt_descartado_ssrc: [128]u32 = @splat(0),
+    pt_descartado_ms: i64 = 0,
     envio_stats_ms: i64 = 0,
     /// A demonstração: a câmera de mentira (net/fake_video.zig).
     demo: ?@import("fake_video.zig").Camera = null,
@@ -672,6 +676,13 @@ const Worker = struct {
         }
         w.conceal();
         w.expireSpeakers(now);
+        if (debugOn() and now - w.pt_descartado_ms >= 3000) {
+            w.pt_descartado_ms = now;
+            for (&w.pt_descartado, 0..) |*n, pt| if (n.* > 0) {
+                dbg("pacotes descartados: payload {d} x{d} (SSRC {d}; recepção de vídeo {s})", .{ pt, n.*, w.pt_descartado_ssrc[pt], if (w.video != null) "ligada" else "desligada" });
+                n.* = 0;
+            };
+        }
         if (w.video) |*vr| {
             vr.tick(now, VideoIo{ .w = w });
             if (debugOn() and now - w.video_stats_ms >= 3000) {
@@ -797,6 +808,7 @@ const Worker = struct {
     /// O op 12 de outra pessoa: de quem é cada SSRC de vídeo (e o de áudio, que na
     /// transmissão é o som de quem transmite).
     fn onVideo(w: *Worker, d: std.json.Value) void {
+        dbg("op 12 recebido: {f}", .{std.json.fmt(d, .{})});
         const o = vj.parseOp12(d) orelse return;
         if (o.user == w.v.user) return;
         w.addCallUser(o.user);
@@ -1182,7 +1194,10 @@ const Worker = struct {
             5 => w.onSpeaking(d),
             12 => w.onVideo(d),
             // O servidor trocou o codec que mandamos, ou quer (ou não) o nosso vídeo.
-            14 => if (w.v.tipo != .tela) w.envio.onSessao(d),
+            14 => {
+                dbg("op 14 recebido: {f}", .{std.json.fmt(d, .{})});
+                if (w.v.tipo != .tela) w.envio.onSessao(d);
+            },
             15 => if (w.v.tipo != .tela) w.envio.onQuer(d),
             11 => for (j.array(j.get(d, "user_ids"))) |u| {
                 if (j.id(u)) |uid| w.addCallUser(uid);
@@ -1353,6 +1368,7 @@ const Worker = struct {
         w.have_secret = true;
         const dave_ver: u16 = @intCast(std.math.clamp(j.int(j.get(d, "dave_protocol_version")) orelse 0, 0, 1));
         dbg("sessão pronta (DAVE v{d})", .{dave_ver});
+        dbg("sessão: mandar áudio em {s}, vídeo em {s}", .{ j.str(j.get(d, "audio_codec")) orelse "-", j.str(j.get(d, "video_codec")) orelse "-" });
         if (w.v.tipo != .tela) {
             w.envio.onSessao(d);
             w.envio.reinicia();
@@ -1629,7 +1645,12 @@ const Worker = struct {
         // Opus, ou vídeo com um número que anunciamos (RTCP e o resto ficam de fora).
         const pt = buf[1] & 0x7f;
         const video = pt != 120 and w.video != null and rtp.doPt(pt) != null;
-        if (pt != 120 and !video) return;
+        if (pt != 120 and !video) {
+            // Diagnóstico: o número de payload que não anunciamos (ou sem a recepção de vídeo).
+            w.pt_descartado[pt] +%= 1;
+            w.pt_descartado_ssrc[pt] = std.mem.readInt(u32, buf[8..12], .big);
+            return;
+        }
         const ssrc = std.mem.readInt(u32, buf[8..12], .big);
         if (ssrc == w.ssrc) return;
         // Nos modos "rtpsize" só o cabeçalho fixo, os CSRC e os 4 bytes do
