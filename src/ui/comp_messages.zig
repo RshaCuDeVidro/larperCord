@@ -99,6 +99,13 @@ var sel_y: f32 = 0;
 var tb_rect: d.Rect = .{ .x = 0, .y = 0, .w = 0, .h = 0 };
 var tb_shown = false; // a balança apareceu no quadro anterior
 var tb_press = false; // o mouse apertou em cima dela (o clique nela solta a caixa no mesmo quadro)
+/// QA: o mouse está na janela da barra (ela fica por cima do campo de texto, que é outra janela).
+pub var qa_fmt_window_hovered = false;
+
+/// QA: a seleção da caixa como o `inputCallback` a viu por último, em bytes.
+pub fn composerSelection() [2]i32 {
+    return .{ sel_start, sel_end };
+}
 
 /// A última mensagem a que um pulo chegou (o QA confere o clique numa resposta).
 pub fn jumpedTo() Id {
@@ -1400,10 +1407,7 @@ fn reactions(ctx: *d.Ctx, dl: *c.ImDrawList, m: *StoredMessage, x: f32, y: f32, 
 /// Barra flutuante com reações rápidas, responder, editar e "mais".
 /// A barra de ações sobre a mensagem: termina em `x` ou, com `from_left`, começa nele.
 fn toolbar(ctx: *d.Ctx, dl: *c.ImDrawList, m: *const StoredMessage, x_at: f32, top: f32, from_left: bool) void {
-    const own = m.msg.author == ctx.store.me and m.msg.id != 0;
-    // Mencionar (Configurações → Chat): a mensagem de outra pessoa, numa conversa em que
-    // dá para escrever agora.
-    const mention = ctx.st.settings.mention_button and !own and m.msg.author != 0 and m.msg.author != ctx.store.me and m.msg.system == .none and mentionable(ctx, m);
+    const ex = toolbarExtras(ctx, m);
     // `key` é a marca do QA (tb:<id>:<key>) e o id do clique: o @ veio depois e ficou
     // com o 6, sem mudar o número dos de antes.
     const items = [_]struct { glyph: []const u8, emoji: bool, show: bool, key: u8, pt: []const u8 = "", en: []const u8 = "" }{
@@ -1411,19 +1415,13 @@ fn toolbar(ctx: *d.Ctx, dl: *c.ImDrawList, m: *const StoredMessage, x_at: f32, t
         .{ .glyph = "😂", .emoji = true, .show = true, .key = 1 },
         .{ .glyph = "🔥", .emoji = true, .show = true, .key = 2 },
         .{ .glyph = "↩", .emoji = false, .show = true, .key = 3 },
-        .{ .glyph = "@", .emoji = false, .show = mention, .key = 6, .pt = "Mencionar", .en = "Mention" },
-        .{ .glyph = "✎", .emoji = false, .show = own, .key = 4 },
+        .{ .glyph = "@", .emoji = false, .show = ex.mention, .key = 6, .pt = "Mencionar", .en = "Mention" },
+        .{ .glyph = "✎", .emoji = false, .show = ex.own, .key = 4 },
         .{ .glyph = "⋯", .emoji = false, .show = true, .key = 5 },
     };
-    var count: f32 = 0;
-    for (items) |it| {
-        if (it.show) count += 1;
-    }
-    // Sem plugin com botão aqui, custa só esta comparação.
-    const n_plugin: usize = if (plugins.current) |e| @min(e.n_toolbar, max_toolbar_plugins) else 0;
-    count += @floatFromInt(n_plugin);
-    const bw: f32 = 32;
-    const tw = count * bw + 8;
+    const n_plugin = ex.n_plugin;
+    const bw = toolbar_bw;
+    const tw = toolbarWidth(ex);
     const tr: d.Rect = .{ .x = if (from_left) x_at else x_at - tw, .y = top, .w = tw, .h = 36 };
     d.shadow(dl, tr, 8, 8, ctx.col(.shadow).alpha(0.6));
     d.rect(dl, tr, ctx.col(.overlay), @max(ctx.th.radius, 4));
@@ -1451,6 +1449,30 @@ fn toolbar(ctx: *d.Ctx, dl: *c.ImDrawList, m: *const StoredMessage, x_at: f32, t
         };
         x += bw;
     }
+}
+
+const toolbar_bw: f32 = 32;
+
+/// Os botões da barra além dos que sempre aparecem (👍 😂 🔥 ↩ ⋯): o ✎ na nossa mensagem,
+/// o @ (Configurações → Chat) na de outra pessoa, numa conversa em que dá para escrever
+/// agora, e os dos plugins.
+const ToolbarExtras = struct { own: bool, mention: bool, n_plugin: usize };
+
+fn toolbarExtras(ctx: *const d.Ctx, m: *const StoredMessage) ToolbarExtras {
+    const own = m.msg.author == ctx.store.me and m.msg.id != 0;
+    return .{
+        .own = own,
+        .mention = ctx.st.settings.mention_button and !own and m.msg.author != 0 and m.msg.author != ctx.store.me and m.msg.system == .none and mentionable(ctx, m),
+        // Sem plugin com botão aqui, custa só esta comparação.
+        .n_plugin = if (plugins.current) |e| @min(e.n_toolbar, max_toolbar_plugins) else 0,
+    };
+}
+
+/// A largura da barra com esses botões: no balão, quem chama precisa dela para pôr a barra
+/// do lado dele, sem cobrir o texto.
+fn toolbarWidth(ex: ToolbarExtras) f32 {
+    const n = 5 + @as(usize, @intFromBool(ex.own)) + @intFromBool(ex.mention) + ex.n_plugin;
+    return @as(f32, @floatFromInt(n)) * toolbar_bw + 8;
 }
 
 /// A conversa da mensagem é a da caixa e dá para escrever nela agora (a caixa existe).
@@ -1912,7 +1934,12 @@ fn drawMessage(ctx: *d.Ctx, dl: *c.ImDrawList, g: Geo, m: *StoredMessage, flags:
                 d.text(dl, fam.get(.medium), 11, br.right() - tw - 4, tick_y, if (m.failed) ctx.col(.danger) else if (m.pending) ctx.col(.faint) else ctx.col(.accent), tick);
             }
             fade.end();
-            if (show_bar) toolbar(ctx, dl, m, if (self) br.x - 50 else @min(br.right() + 180, r.right() - 12), br.y - 12, false);
+            // A barra fica fora do balão: à esquerda do nosso (depois do horário) e à direita
+            // do dos outros, começando logo depois dele; só encosta na borda da coluna se não
+            // couber. A conta é com a largura de agora (o @ e os botões de plugin a aumentam):
+            // com um fim fixo, a barra mais larga cobria a mensagem curta e o começo do árabe,
+            // e pegava o arrastar que começa ali.
+            if (show_bar) toolbar(ctx, dl, m, if (self) br.x - 50 else @min(br.right() + 12 + toolbarWidth(toolbarExtras(ctx, m)), r.right() - 12), br.y - 12, false);
         },
     }
 }
@@ -2532,13 +2559,33 @@ pub fn composer(ctx: *d.Ctx, n: *const kdl.Node, r_in: d.Rect) void {
             .w = tb_w,
             .h = tb_h,
         };
+        // Numa janela só dela, por cima da caixa. O campo de várias linhas é uma janela filha,
+        // desenhada depois da nossa e dona do mouse em cima dela: com a seleção numa linha de
+        // baixo, a barra caía em cima do texto, que a cobria (parecia transparente) e ficava
+        // com o clique. Sem pegar o foco ao aparecer nem entrar na navegação; apertar um botão
+        // solta a caixa como antes (`tb_press`), e o `applyFormat` devolve o foco e a seleção.
+        c.ImGui_SetNextWindowPos(d.v(tb.x, tb.y), 0);
+        c.ImGui_SetNextWindowSize(d.v(tb.w, tb.h), 0);
+        c.ImGui_PushStyleVarImVec2(c.ImGuiStyleVar_WindowPadding, d.v(0, 0));
+        c.ImGui_PushStyleVarImVec2(c.ImGuiStyleVar_WindowMinSize, d.v(1, 1));
+        c.ImGui_PushStyleVar(c.ImGuiStyleVar_WindowBorderSize, 0);
+        _ = c.ImGui_Begin("##composer-fmt", null, c.ImGuiWindowFlags_NoDecoration | c.ImGuiWindowFlags_NoBackground | c.ImGuiWindowFlags_NoSavedSettings |
+            c.ImGuiWindowFlags_NoMove | c.ImGuiWindowFlags_NoScrollWithMouse | c.ImGuiWindowFlags_NoFocusOnAppearing | c.ImGuiWindowFlags_NoNav);
+        c.ImGui_PopStyleVarEx(3);
+        defer c.ImGui_End();
+        d.windowToFront();
+        if (qa.compiled) qa_fmt_window_hovered = c.ImGui_IsWindowHovered(0);
+        const bdl = c.ImGui_GetWindowDrawList();
         // A parte `composer.toolbar` do tema (theme/parts.zig): fundo, borda e a tinta.
         const tl = parts.look(ctx, .composer_toolbar, .{});
         const tl_hover = parts.look(ctx, .composer_toolbar, .{ .hover = true });
         const tb_radius = tl.radius orelse tb_h / 2;
-        d.shadow(dl, tb, tb_radius, 8, ctx.col(.shadow).alpha(0.5));
-        d.rect(dl, tb, parts.colorOr(ctx, tl.bg, ctx.col(.elevated)), tb_radius);
-        if (tl.border != null) parts.border(ctx, dl, tl, tb, tb_radius) else d.border(dl, tb, ctx.col(.border), tb_radius, 1);
+        // A sombra passa das bordas da janela.
+        c.ImDrawList_PushClipRectFullScreen(bdl);
+        d.shadow(bdl, tb, tb_radius, 8, ctx.col(.shadow).alpha(0.5));
+        c.ImDrawList_PopClipRect(bdl);
+        d.rect(bdl, tb, parts.colorOr(ctx, tl.bg, ctx.col(.elevated)), tb_radius);
+        if (tl.border != null) parts.border(ctx, bdl, tl, tb, tb_radius) else d.border(bdl, tb, ctx.col(.border), tb_radius, 1);
         parts.mark(tb, .composer_toolbar, .{});
         qa.mark(tb, "composer-format-bar", .{});
         var held = false;
@@ -2549,9 +2596,9 @@ pub fn composer(ctx: *d.Ctx, n: *const kdl.Node, r_in: d.Rect) void {
             // desenhado antes nesta mesma caixa; com o mesmo id, soltar o mouse num botão
             // daqui soltava o do microfone.
             const hb = d.hit(ctx, 0x0B01 + k, br);
-            if (hb.hovered) d.rect(dl, br.inset(1, 1), parts.colorOr(ctx, tl_hover.bg, ctx.col(.hover)), @min(tb_radius, 8));
+            if (hb.hovered) d.rect(bdl, br.inset(1, 1), parts.colorOr(ctx, tl_hover.bg, ctx.col(.hover)), @min(tb_radius, 8));
             const ink = if (hb.hovered) parts.colorOr(ctx, tl_hover.color, ctx.col(.text)) else parts.colorOr(ctx, tl.color, ctx.col(.muted));
-            fmtGlyph(dl, fam, fs, br, fb.op, ink);
+            fmtGlyph(bdl, fam, fs, br, fb.op, ink);
             d.tip(ctx, br, i18n.tr(fb.pt, fb.en), hb.hovered);
             if (hb.clicked) applyFormat(ctx, @intCast(sel_start), @intCast(sel_end), fb.op);
             held = held or hb.held;
@@ -2562,6 +2609,7 @@ pub fn composer(ctx: *d.Ctx, n: *const kdl.Node, r_in: d.Rect) void {
     } else {
         tb_shown = false;
         tb_press = false;
+        if (qa.compiled) qa_fmt_window_hovered = false;
     }
     // Seta para cima com a caixa vazia: edita a última mensagem.
     if (active and st.input[0] == 0 and c.ImGui_IsKeyPressed(c.ImGuiKey_UpArrow)) st.edit_last = true;

@@ -999,7 +999,11 @@ fn voicePanel(ctx: *d.Ctx, fam: *d.Family, r: d.Rect, vc: Id, tty: bool) void {
     if (connected and ping > 0) qa.mark(r, "voice-ping", .{});
     // A última linha leva à página de voz.
     const line_h: f32 = if (tty) 18 else 22;
-    const lr: d.Rect = .{ .x = r.x + 6, .y = r.bottom() - line_h - 1, .w = r.w - 12, .h = line_h };
+    // A mesa de som (se ligada em Configurações → Recursos) fica no fim dessa linha, como os
+    // botões da segunda fileira do painel do Discord: no alto, ao lado do mixer, ela cortava
+    // o "Voz conectada" na coluna de 240. No terminal ela é o [sons] da linha de cima.
+    const sons_w: f32 = if (!tty and ctx.st.settings.voice_soundboard) line_h + 2 else 0;
+    const lr: d.Rect = .{ .x = r.x + 6, .y = r.bottom() - line_h - 1, .w = r.w - 12 - sons_w, .h = line_h };
     const lh = d.hitRaw(ctx, lr);
     qa.mark(lr, "voice-line", .{});
     if (lh.clicked) {
@@ -1058,13 +1062,10 @@ fn voicePanel(ctx: *d.Ctx, fam: *d.Family, r: d.Rect, vc: Id, tty: bool) void {
         return;
     }
     d.line(ctx.dl, r.x + 8, r.bottom() - 0.5, r.right() - 8, r.bottom() - 0.5, ctx.col(.border), 1);
-    // A mesa de som ocupa um botão a mais à esquerda do mixer.
-    const board_on = ctx.st.settings.voice_soundboard;
-    const extra: f32 = if (board_on) 36 else 0;
     // "Voz conectada" e o canal: o botão de ver a call (a grade com cada um no lugar
     // da conversa, ui/call_grid.zig), sem tirar espaço do texto.
     {
-        const vr: d.Rect = .{ .x = r.x + 6, .y = r.y + 4, .w = r.w - 94 - extra, .h = 40 };
+        const vr: d.Rect = .{ .x = r.x + 6, .y = r.y + 4, .w = r.w - 94, .h = 40 };
         const vh = d.hitRaw(ctx, vr);
         qa.mark(vr, "voice-view", .{});
         const vk = anim.to(anim.id("voice-view", 0), if (vh.hovered) 1 else 0, 24);
@@ -1074,14 +1075,14 @@ fn voicePanel(ctx: *d.Ctx, fam: *d.Family, r: d.Rect, vc: Id, tty: bool) void {
     }
     signalBars(ctx, r.x + 14, r.y + 22, q, if (connected) qcol else ctx.col(.idle));
     const status_txt = if (connected) i18n.tr("Voz conectada", "Voice Connected") else i18n.tr("Conectando à call…", "Connecting to the call…");
-    _ = d.textClipped(ctx.dl, fam.get(.semibold), 14, r.x + 33, r.y + 7, if (connected) qcol else ctx.col(.idle), status_txt, r.w - 33 - 88 - extra);
-    if (d.width(fam.get(.semibold), 14, status_txt) > r.w - 33 - 88 - extra) qa.mark(.{ .x = r.x + 33, .y = r.y + 7, .w = r.w - 121 - extra, .h = 18 }, "voice-status-cut", .{});
+    _ = d.textClipped(ctx.dl, fam.get(.semibold), 14, r.x + 33, r.y + 7, if (connected) qcol else ctx.col(.idle), status_txt, r.w - 33 - 88);
+    if (d.width(fam.get(.semibold), 14, status_txt) > r.w - 33 - 88) qa.mark(.{ .x = r.x + 33, .y = r.y + 7, .w = r.w - 121, .h = 18 }, "voice-status-cut", .{});
     var sb: [160]u8 = undefined;
     const sub = if (g) |x|
         std.fmt.bufPrint(&sb, "{s} / {s}", .{ cs.info.name, x.name }) catch cs.info.name
     else
         cs.info.name;
-    _ = d.textClipped(ctx.dl, fam.get(.regular), 12, r.x + 14, r.y + 28, ctx.col(.muted), sub, r.w - 98 - extra);
+    _ = d.textClipped(ctx.dl, fam.get(.regular), 12, r.x + 14, r.y + 28, ctx.col(.muted), sub, r.w - 98);
 
     // A última linha: transmitindo, aperte para falar ou o problema.
     if (lh.hovered) d.rect(ctx.dl, lr, ctx.col(.hover), ctx.th.radius);
@@ -1102,11 +1103,11 @@ fn voicePanel(ctx: *d.Ctx, fam: *d.Family, r: d.Rect, vc: Id, tty: bool) void {
             .bad => i18n.tr("Conexão ruim: a voz pode falhar ou atrasar", "Bad connection: voice may drop or lag"),
         }, ctx.hovering(pr));
     }
-    _ = d.textClipped(ctx.dl, fam.get(if (vl.tone == .quiet) .regular else .semibold), 12, r.x + 28, d.centerY(lr, 12), vl_col, vl.text, r.w - 40 - ping_w);
+    _ = d.textClipped(ctx.dl, fam.get(if (vl.tone == .quiet) .regular else .semibold), 12, r.x + 28, d.centerY(lr, 12), vl_col, vl.text, r.w - 40 - ping_w - sons_w);
 
-    // Mesa de som: quatro botõezinhos.
-    if (board_on) {
-        const sr: d.Rect = .{ .x = r.right() - 116, .y = r.y + 9, .w = 32, .h = 32 };
+    // Mesa de som: quatro botõezinhos, no fim da última linha.
+    if (sons_w > 0) {
+        const sr: d.Rect = .{ .x = lr.right() + 2, .y = lr.y, .w = line_h, .h = line_h };
         const sh = d.hitRaw(ctx, sr);
         qa.mark(sr, "voice-soundboard", .{});
         const sk = anim.to(anim.id("voice-soundboard", 0), if (sh.hovered) 1 else 0, 24);
@@ -1114,8 +1115,8 @@ fn voicePanel(ctx: *d.Ctx, fam: *d.Family, r: d.Rect, vc: Id, tty: bool) void {
         const playing = @import("../net/mesa_audio.zig").playingMask() != 0;
         const sink = if (playing) ctx.col(.online) else ctx.col(.muted).mix(ctx.col(.text), sk);
         for (0..4) |pi| {
-            const qx = sr.x + 9 + @as(f32, @floatFromInt(pi % 2)) * 8;
-            const qy = sr.y + 9 + @as(f32, @floatFromInt(pi / 2)) * 8;
+            const qx = sr.x + 4 + @as(f32, @floatFromInt(pi % 2)) * 8;
+            const qy = sr.y + 4 + @as(f32, @floatFromInt(pi / 2)) * 8;
             const pad: d.Rect = .{ .x = qx, .y = qy, .w = 6, .h = 6 };
             if (playing and pi == 0) d.rect(ctx.dl, pad, sink, 1.5) else d.border(ctx.dl, pad, sink, 1.5, 1.3);
         }
