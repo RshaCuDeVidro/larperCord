@@ -1400,10 +1400,7 @@ fn reactions(ctx: *d.Ctx, dl: *c.ImDrawList, m: *StoredMessage, x: f32, y: f32, 
 /// Barra flutuante com reações rápidas, responder, editar e "mais".
 /// A barra de ações sobre a mensagem: termina em `x` ou, com `from_left`, começa nele.
 fn toolbar(ctx: *d.Ctx, dl: *c.ImDrawList, m: *const StoredMessage, x_at: f32, top: f32, from_left: bool) void {
-    const own = m.msg.author == ctx.store.me and m.msg.id != 0;
-    // Mencionar (Configurações → Chat): a mensagem de outra pessoa, numa conversa em que
-    // dá para escrever agora.
-    const mention = ctx.st.settings.mention_button and !own and m.msg.author != 0 and m.msg.author != ctx.store.me and m.msg.system == .none and mentionable(ctx, m);
+    const ex = toolbarExtras(ctx, m);
     // `key` é a marca do QA (tb:<id>:<key>) e o id do clique: o @ veio depois e ficou
     // com o 6, sem mudar o número dos de antes.
     const items = [_]struct { glyph: []const u8, emoji: bool, show: bool, key: u8, pt: []const u8 = "", en: []const u8 = "" }{
@@ -1411,19 +1408,13 @@ fn toolbar(ctx: *d.Ctx, dl: *c.ImDrawList, m: *const StoredMessage, x_at: f32, t
         .{ .glyph = "😂", .emoji = true, .show = true, .key = 1 },
         .{ .glyph = "🔥", .emoji = true, .show = true, .key = 2 },
         .{ .glyph = "↩", .emoji = false, .show = true, .key = 3 },
-        .{ .glyph = "@", .emoji = false, .show = mention, .key = 6, .pt = "Mencionar", .en = "Mention" },
-        .{ .glyph = "✎", .emoji = false, .show = own, .key = 4 },
+        .{ .glyph = "@", .emoji = false, .show = ex.mention, .key = 6, .pt = "Mencionar", .en = "Mention" },
+        .{ .glyph = "✎", .emoji = false, .show = ex.own, .key = 4 },
         .{ .glyph = "⋯", .emoji = false, .show = true, .key = 5 },
     };
-    var count: f32 = 0;
-    for (items) |it| {
-        if (it.show) count += 1;
-    }
-    // Sem plugin com botão aqui, custa só esta comparação.
-    const n_plugin: usize = if (plugins.current) |e| @min(e.n_toolbar, max_toolbar_plugins) else 0;
-    count += @floatFromInt(n_plugin);
-    const bw: f32 = 32;
-    const tw = count * bw + 8;
+    const n_plugin = ex.n_plugin;
+    const bw = toolbar_bw;
+    const tw = toolbarWidth(ex);
     const tr: d.Rect = .{ .x = if (from_left) x_at else x_at - tw, .y = top, .w = tw, .h = 36 };
     d.shadow(dl, tr, 8, 8, ctx.col(.shadow).alpha(0.6));
     d.rect(dl, tr, ctx.col(.overlay), @max(ctx.th.radius, 4));
@@ -1451,6 +1442,30 @@ fn toolbar(ctx: *d.Ctx, dl: *c.ImDrawList, m: *const StoredMessage, x_at: f32, t
         };
         x += bw;
     }
+}
+
+const toolbar_bw: f32 = 32;
+
+/// Os botões da barra além dos que sempre aparecem (👍 😂 🔥 ↩ ⋯): o ✎ na nossa mensagem,
+/// o @ (Configurações → Chat) na de outra pessoa, numa conversa em que dá para escrever
+/// agora, e os dos plugins.
+const ToolbarExtras = struct { own: bool, mention: bool, n_plugin: usize };
+
+fn toolbarExtras(ctx: *const d.Ctx, m: *const StoredMessage) ToolbarExtras {
+    const own = m.msg.author == ctx.store.me and m.msg.id != 0;
+    return .{
+        .own = own,
+        .mention = ctx.st.settings.mention_button and !own and m.msg.author != 0 and m.msg.author != ctx.store.me and m.msg.system == .none and mentionable(ctx, m),
+        // Sem plugin com botão aqui, custa só esta comparação.
+        .n_plugin = if (plugins.current) |e| @min(e.n_toolbar, max_toolbar_plugins) else 0,
+    };
+}
+
+/// A largura da barra com esses botões: no balão, quem chama precisa dela para pôr a barra
+/// do lado dele, sem cobrir o texto.
+fn toolbarWidth(ex: ToolbarExtras) f32 {
+    const n = 5 + @as(usize, @intFromBool(ex.own)) + @intFromBool(ex.mention) + ex.n_plugin;
+    return @as(f32, @floatFromInt(n)) * toolbar_bw + 8;
 }
 
 /// A conversa da mensagem é a da caixa e dá para escrever nela agora (a caixa existe).
@@ -1912,7 +1927,12 @@ fn drawMessage(ctx: *d.Ctx, dl: *c.ImDrawList, g: Geo, m: *StoredMessage, flags:
                 d.text(dl, fam.get(.medium), 11, br.right() - tw - 4, tick_y, if (m.failed) ctx.col(.danger) else if (m.pending) ctx.col(.faint) else ctx.col(.accent), tick);
             }
             fade.end();
-            if (show_bar) toolbar(ctx, dl, m, if (self) br.x - 50 else @min(br.right() + 180, r.right() - 12), br.y - 12, false);
+            // A barra fica fora do balão: à esquerda do nosso (depois do horário) e à direita
+            // do dos outros, começando logo depois dele; só encosta na borda da coluna se não
+            // couber. A conta é com a largura de agora (o @ e os botões de plugin a aumentam):
+            // com um fim fixo, a barra mais larga cobria a mensagem curta e o começo do árabe,
+            // e pegava o arrastar que começa ali.
+            if (show_bar) toolbar(ctx, dl, m, if (self) br.x - 50 else @min(br.right() + 12 + toolbarWidth(toolbarExtras(ctx, m)), r.right() - 12), br.y - 12, false);
         },
     }
 }
