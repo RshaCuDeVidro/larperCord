@@ -4,14 +4,20 @@
 //! (core/video_rtp.zig); cada quadro inteiro tira o DAVE (pela conexão, que tem o grupo),
 //! espera um quadro-chave quando preciso e segue para a decodificação (net/video_quadros.zig).
 //!
-//! Pedidos ao Discord: o op 15 (queremos vídeo, `any` 100, enquanto algum vídeo desta
-//! conexão está na tela; 0 quando nenhum está; renovado a cada 5 s, como o cliente oficial,
-//! que senão para de receber) e o PLI (RTCP) quando falta um quadro-chave: depois de uma
-//! perda, no começo, quando o vídeo volta para a tela, quando o decodificador erra e quando
-//! nada chega há um tempo. No máximo um PLI a cada 500 ms por vídeo.
+//! O codec de cada pacote vem do número de payload; um número que não é de ninguém num SSRC
+//! que o op 12 deu usa o codec da sessão (o `video_codec` do op 4 e do op 14).
+//!
+//! Pedidos ao Discord: o op 15 (cada vídeo que conhecemos nomeado: 100 para o que está na
+//! tela, 0 para a câmera que ninguém olha, e `any` 100 para o resto; assistindo a uma
+//! transmissão, o vídeo de quem transmite sempre em 100; renovado a cada 5 s, como o
+//! cliente oficial, que senão para de receber) e o PLI (RTCP) quando falta um quadro-chave:
+//! depois de uma perda, no começo, quando o vídeo volta para a tela, quando o decodificador
+//! erra e quando nada chega há um tempo. No máximo um PLI a cada 500 ms por vídeo. E o
+//! relatório de recepção (RR) de cada vídeo que chegou, a cada segundo, com o último SR de
+//! quem manda.
 //!
 //! Quem chama passa `io` com: `decifra(ssrc, user, quadro, out) ?[]const u8` (o DAVE),
-//! `pli(media_ssrc)` e `texto(json)` (o WebSocket de voz).
+//! `pli(media_ssrc)`, `rr(blocos, n)` (o RTCP) e `texto(json)` (o WebSocket de voz).
 const std = @import("std");
 const rtp = @import("../core/video_rtp.zig");
 const vj = @import("video_json.zig");
@@ -24,8 +30,13 @@ const pli_intervalo_ms: i64 = 500;
 /// Na tela e sem imagem nova por mais que isso: pede um quadro-chave de novo.
 const parado_ms: i64 = 2000;
 const op15_intervalo_ms: i64 = 5000;
-/// Vídeos zerados num op 15 (cada um ~16 bytes; cabe no buffer de 640).
-const max_zerados = 32;
+const rr_intervalo_ms: i64 = 1000;
+/// Blocos num RR (cada um 24 bytes; o RTCP que sai leva até 256).
+const max_rr = 10;
+/// De quanto em quanto tempo o op 15 confere o que mudou na tela.
+const op15_confere_ms: i64 = 200;
+/// Vídeos nomeados num op 15 (cada um até 17 bytes; os 32 cabem no buffer de 768).
+const max_pedidos = 32;
 const max_fontes = 32;
 
 pub const Fonte = struct {
@@ -38,12 +49,20 @@ pub const Fonte = struct {
     ultimo: i64 = 0,
     /// Estava na tela da última vez que chegou pacote.
     visivel: bool = false,
+    /// O que chegou, para o relatório de recepção.
+    rr: rtp.Rr = .{},
 };
 
 pub const Stats = struct {
     pacotes: u32 = 0,
     rtx: u32 = 0,
     desconhecidos: u32 = 0,
+    /// Número de payload de um codec que não oferecemos nesta conexão (iam fora calados).
+    nao_oferecidos: u32 = 0,
+    /// Número de payload de ninguém num SSRC de vídeo conhecido, com o codec da sessão.
+    pelo_codec_sessao: u32 = 0,
+    /// Número de payload de ninguém sem codec da sessão (ou do H265).
+    sem_codec: u32 = 0,
     quadros: u32 = 0,
     sem_dave: u32 = 0,
     esperando_chave: u32 = 0,
@@ -57,11 +76,15 @@ pub const Recepcao = struct {
     fontes: std.AutoHashMapUnmanaged(u32, *Fonte) = .empty,
     /// SSRC do RTX → SSRC da mídia.
     rtx: std.AutoHashMapUnmanaged(u32, u32) = .empty,
-    /// O último op 15 que saiu (null: nenhum ainda) e quando renovar.
-    quer_enviado: ?bool = null,
-    /// Quantos vídeos iam zerados no último op 15 sem vídeo (um novo pede outro envio).
-    videos_enviados: usize = 0,
+    /// O codec que o servidor disse para a sessão (op 4, op 14): o de um pacote com número
+    /// de payload de ninguém.
+    codec_sessao: ?rtp.Codec = null,
+    /// O retrato do último op 15 que saiu (cada vídeo e o seu valor; null: nenhum ainda),
+    /// quando conferir de novo e quando renovar.
+    op15_marca: ?u64 = null,
+    op15_conferido: i64 = 0,
     proximo_op15: i64 = 0,
+    rr_ms: i64 = 0,
     /// O quadro sem o DAVE (reaproveitado).
     claro: std.ArrayList(u8) = .empty,
     stats: Stats = .{},
@@ -84,6 +107,18 @@ pub const Recepcao = struct {
 
     fn chave(r: *const Recepcao, user: Id) quadros.Chave {
         return .{ .origem = r.origem, .user = user };
+    }
+
+    /// Op 4 e op 14 que chegam: o codec da sessão.
+    pub fn onSessao(r: *Recepcao, d: std.json.Value) void {
+        if (vj.codecSessao(d)) |cd| r.codec_sessao = cd;
+    }
+
+    /// O que o op 12 disse deste SSRC.
+    pub fn qualSsrc(r: *const Recepcao, ssrc: u32) rtp.Ssrc {
+        if (r.fontes.contains(ssrc)) return .video;
+        if (r.rtx.contains(ssrc)) return .rtx;
+        return .outro;
     }
 
     /// O op 12 de alguém: os SSRCs de vídeo dele (e os RTX). `registra(ssrc, user)` avisa a
@@ -153,11 +188,19 @@ pub const Recepcao = struct {
         quadros.soltar(r.chave(user));
     }
 
-    /// Um pacote de vídeo com `pt` de vídeo nosso, já sem a criptografia do transporte e
-    /// sem a extensão (`dados` pode ser vazio: só enchimento).
+    /// Um pacote de vídeo (`pt` de vídeo nosso, ou de ninguém num SSRC de vídeo conhecido),
+    /// já sem a criptografia do transporte e sem a extensão (`dados` pode ser vazio: só
+    /// enchimento).
     pub fn pacote(r: *Recepcao, pt: u8, ssrc: u32, seq: u16, ts: u32, marker: bool, dados: []const u8, now: i64, io: anytype) void {
-        const tipo = rtp.doPt(pt) orelse return;
-        if (!r.oferta.tem(tipo.codec)) return;
+        const tipo = rtp.tipoDoPacote(pt, r.qualSsrc(ssrc), r.codec_sessao) orelse {
+            r.stats.sem_codec += 1;
+            return;
+        };
+        if (rtp.doPt(pt) == null) r.stats.pelo_codec_sessao += 1;
+        if (!r.oferta.tem(tipo.codec)) {
+            r.stats.nao_oferecidos += 1;
+            return;
+        }
         var media = ssrc;
         var sq = seq;
         var corpo = dados;
@@ -175,6 +218,8 @@ pub const Recepcao = struct {
             return;
         };
         r.stats.pacotes += 1;
+        // Na tela ou não, chegou: conta no relatório de recepção (o RTX não).
+        if (!tipo.rtx) f.rr.chegou(sq, ts, now);
         const k = r.chave(f.user);
         const visivel = quadros.quer(k);
         if (!visivel) {
@@ -192,6 +237,18 @@ pub const Recepcao = struct {
         f.montador.trocaCodec(tipo.codec);
         var sink: Sink(@TypeOf(io)) = .{ .r = r, .f = f, .media = media, .now = now, .io = io };
         f.montador.push(.{ .seq = sq, .ts = ts, .marker = marker, .dados = corpo }, now, &sink);
+    }
+
+    /// Um RTCP que chegou (já sem a criptografia do transporte): o SR de quem manda vídeo.
+    pub fn rtcp(r: *Recepcao, pacote_rtcp: []const u8, now: i64) void {
+        const S = struct {
+            r: *Recepcao,
+            now: i64,
+            pub fn sr(x: @This(), ssrc: u32, meio: u32) void {
+                if (x.r.fontes.get(ssrc)) |f| f.rr.sr(meio, x.now);
+            }
+        };
+        rtp.leSrs(pacote_rtcp, S{ .r = r, .now = now });
     }
 
     fn pedePli(r: *Recepcao, f: *Fonte, media: u32, now: i64, io: anytype) void {
@@ -259,27 +316,54 @@ pub const Recepcao = struct {
             }
             if (f.precisa_chave) r.pedePli(f, kv.key_ptr.*, now, io);
         }
-        // Sem ninguém olhando vídeo: zero nos vídeos que conhecemos, e a voz continua (um
-        // "any":0 cortava a voz também). Um vídeo novo entra no próximo envio.
-        const quer = quadros.querAlgum(r.origem);
-        const n_videos = r.fontes.count();
-        const mudou = r.quer_enviado == null or r.quer_enviado.? != quer or (!quer and n_videos != r.videos_enviados);
-        if (mudou or now >= r.proximo_op15) {
-            var b: [640]u8 = undefined;
-            var ssrcs: [max_zerados]u32 = undefined;
-            var n: usize = 0;
-            var it2 = r.fontes.keyIterator();
-            while (it2.next()) |k| {
-                if (n == ssrcs.len) break;
-                ssrcs[n] = k.*;
-                n += 1;
-            }
-            const p = if (quer) vj.op15(&b, 100) else vj.op15SemVideo(&b, ssrcs[0..n]);
-            if (p) |x| io.texto(x);
-            r.quer_enviado = quer;
-            r.videos_enviados = n_videos;
-            r.proximo_op15 = now + op15_intervalo_ms;
+        r.op15(now, io);
+        if (now - r.rr_ms >= rr_intervalo_ms) {
+            r.rr_ms = now;
+            r.relatorio(now, io);
         }
+    }
+
+    /// O RR: um bloco para cada vídeo que chegou desde o último.
+    fn relatorio(r: *Recepcao, now: i64, io: anytype) void {
+        var corpo: [max_rr * 24]u8 = undefined;
+        var n: usize = 0;
+        var it = r.fontes.iterator();
+        while (it.next()) |kv| {
+            if (n == max_rr) break;
+            const f = kv.value_ptr.*;
+            if (!f.rr.novo()) continue;
+            f.rr.bloco(kv.key_ptr.*, now, corpo[n * 24 ..][0..24]);
+            n += 1;
+        }
+        if (n > 0) io.rr(corpo[0 .. n * 24], @intCast(n));
+    }
+
+    /// O op 15: cada vídeo conhecido nomeado com o quanto queremos dele, e `any` 100 no resto
+    /// (a voz nunca para; um "any":0 cortava a voz também). Na call, 100 para quem está na
+    /// tela e 0 para a câmera que ninguém olha. Assistindo a uma transmissão, sempre 100: é
+    /// para isso que a conexão existe, e um zero ali deixava o app oficial mandando só o som.
+    /// Sai quando muda (um vídeo novo, alguém aparecendo ou sumindo da tela) e a cada 5 s.
+    fn op15(r: *Recepcao, now: i64, io: anytype) void {
+        if (r.op15_marca != null and now - r.op15_conferido < op15_confere_ms and now < r.proximo_op15) return;
+        r.op15_conferido = now;
+        var lista: [max_pedidos]vj.Quer = undefined;
+        var n: usize = 0;
+        var marca: u64 = 0;
+        var it = r.fontes.iterator();
+        while (it.next()) |kv| {
+            if (n == lista.len) break;
+            const q: u8 = if (r.origem == .tela or quadros.quer(r.chave(kv.value_ptr.*.user))) 100 else 0;
+            lista[n] = .{ .ssrc = kv.key_ptr.*, .q = q };
+            n += 1;
+            // A soma não depende da ordem do mapa.
+            marca +%= (@as(u64, kv.key_ptr.*) *% 0x9E37_79B9_7F4A_7C15) ^ q;
+        }
+        marca +%= n;
+        if (r.op15_marca != null and r.op15_marca.? == marca and now < r.proximo_op15) return;
+        var b: [768]u8 = undefined;
+        if (vj.op15Videos(&b, lista[0..n])) |x| io.texto(x);
+        r.op15_marca = marca;
+        r.proximo_op15 = now + op15_intervalo_ms;
     }
 
     pub fn takeStats(r: *Recepcao) Stats {

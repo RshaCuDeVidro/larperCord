@@ -766,7 +766,7 @@ pub const Gateway = struct {
             // Dorme até chegar algo no socket, um comando ou o próximo
             // heartbeat. Em call, a thread de voz é conferida 20x por segundo.
             const now = nowMs();
-            const voice_busy = g.voice != null or g.voice_wait_until != 0 or g.tr.voice != null or g.tr.n > 0 or g.tr.espera_ate != 0 or g.tr.envio.voice != null or g.tr.envio.espera_ate != 0;
+            const voice_busy = g.voice != null or g.voice_wait_until != 0 or g.tr.voice != null or g.tr.fila.n > 0 or g.tr.espera_ate != 0 or g.tr.envio.voice != null or g.tr.envio.espera_ate != 0;
             const cap: i64 = if (voice_busy or !sys.valid(g.wake.read)) 50 else 1000;
             // (A fila vai no relógio monotônico: aqui só importa quanto falta.)
             const queued = if (g.ws_ready) blk: {

@@ -3,14 +3,18 @@
 //! codificou (net/camera_envia.zig) e o caminho deles até o UDP:
 //!
 //!  - o op 12 com a nossa camada quando o primeiro quadro fica pronto, e sem ela ao desligar;
-//!  - cada quadro: o SPS arrumado (core/h264_sps.zig), o DAVE (pela conexão, com o codec
-//!    certo, para as partes em claro baterem) e os pacotes (core/video_envio.zig), com o
-//!    número de sequência, a extensão do vídeo e a criptografia do transporte da conexão;
+//!    de novo quando alguém chega (op 11), quando o DAVE troca de chave, quando o tamanho
+//!    da captura muda e quando a transmissão volta da pausa (quem chegou depois também
+//!    precisa dele);
+//!  - cada quadro: o SPS arrumado (core/h264_sps.zig), o SPS e o PPS guardados na frente de
+//!    um quadro-chave que veio sem eles, o DAVE (pela conexão, com o codec certo, para as
+//!    partes em claro baterem) e os pacotes (core/video_envio.zig), com o número de
+//!    sequência, a extensão do vídeo e a criptografia do transporte da conexão;
 //!  - os pacotes saem num ritmo (2,5 vezes a taxa), não todos de uma vez: um quadro-chave
 //!    inteiro de uma vez enche a fila do roteador e se perde;
 //!  - o histórico para o RTX: um NACK manda de novo; um PLI ou FIR pede um quadro-chave (no
 //!    máximo um a cada 300 ms); o REMB, os relatórios de recepção e o retorno de transporte
-//!    mexem na taxa; o SR sai a cada 5 s;
+//!    mexem na taxa; o SR sai a cada segundo;
 //!  - o op 15 que chega com 0 para o nosso SSRC pausa o envio (ninguém está vendo).
 //!
 //! Quem chama passa `io` com: `cifra(codec, quadro, out) ?[]const u8` (o DAVE; sem E2EE
@@ -30,7 +34,7 @@ const Id = @import("../core/types.zig").Id;
 
 const alloc = std.heap.c_allocator;
 
-const sr_intervalo_ms: i64 = 5000;
+const sr_intervalo_ms: i64 = 1000;
 const chave_intervalo_ms: i64 = 300;
 const rtx_intervalo_ms: i64 = 100;
 /// Mais atrasado que isso na fila de saída: joga fora e recomeça de um quadro-chave.
@@ -56,6 +60,8 @@ pub const Stats = struct {
     chaves_pedidas: u32 = 0,
     descartados: u32 = 0,
     sem_dave: u32 = 0,
+    /// Quadros-chave que vieram sem o SPS ou o PPS e ganharam os guardados.
+    cabecalhos_postos: u32 = 0,
 };
 
 /// De onde vêm os quadros: a câmera (na call) ou a tela (na conexão da transmissão).
@@ -118,6 +124,9 @@ pub const Envio = struct {
     codec: ?rtp.Codec = null,
     ligada: bool = false,
     anunciada: bool = false,
+    /// O tamanho que o último op 12 disse (outro tamanho: o op 12 sai de novo).
+    anunciada_w: u16 = 0,
+    anunciada_h: u16 = 0,
     /// O servidor pediu 0 do nosso vídeo (op 15).
     pausada: bool = false,
     seq: u16 = 0,
@@ -129,6 +138,9 @@ pub const Envio = struct {
     quadro: camera.Quadro = .{},
     cifrado: std.ArrayList(u8) = .empty,
     arrumado: std.ArrayList(u8) = .empty,
+    /// O último SPS e PPS do H.264 e o quadro-chave que ganhou os dois.
+    cabecalhos: sps.Cabecalhos = .{},
+    completo: std.ArrayList(u8) = .empty,
     corrente: envio.Corrente = .{},
     limite_chave: envio.Limite = .{ .ms = chave_intervalo_ms },
     taxa: envio.Taxa = envio.Taxa.init(1_000_000),
@@ -155,6 +167,8 @@ pub const Envio = struct {
         e.quadro.deinit();
         e.cifrado.deinit(alloc);
         e.arrumado.deinit(alloc);
+        e.cabecalhos.deinit(alloc);
+        e.completo.deinit(alloc);
         e.fila.deinit(alloc);
     }
 
@@ -213,10 +227,18 @@ pub const Envio = struct {
         e.fonte.pedeChave();
     }
 
+    /// O op 12 sai de novo com o próximo quadro: alguém chegou (op 11), a transmissão voltou
+    /// da pausa. O servidor nem sempre passa o op 12 de antes para quem entrou depois, e sem
+    /// ele o vídeo não chega lá.
+    pub fn reanuncia(e: *Envio) void {
+        e.anunciada = false;
+    }
+
     /// O DAVE trocou de chave (alguém entrou ou saiu): quem chegou não tem a referência do
-    /// próximo quadro.
+    /// próximo quadro, nem o op 12.
     pub fn trocouChave(e: *Envio) void {
         if (!e.ligada) return;
+        e.anunciada = false;
         e.corrente.quebra();
         e.fonte.pedeChave();
     }
@@ -232,6 +254,7 @@ pub const Envio = struct {
             e.limite_chave.zera();
             e.taxa = envio.Taxa.init(1_000_000);
             e.taxa_pedida = 0;
+            e.cabecalhos.esquece();
             e.fonte.pedeChave();
             return;
         }
@@ -284,14 +307,30 @@ pub const Envio = struct {
             e.pedeChave(now, false);
             return;
         }
+        if (e.anunciada and (q.w != e.anunciada_w or q.h != e.anunciada_h)) {
+            // Outro tamanho (a janela compartilhada mudou, outra qualidade): o op 12 diz o
+            // novo, e o SPS guardado era do de antes.
+            e.anunciada = false;
+            e.cabecalhos.esquece();
+        }
         if (!e.anunciada) {
             const s = e.fonte.saida();
             var b: [512]u8 = undefined;
             if (vj.op12Camera(&b, audio_ssrc, .{ .ssrc = e.ssrc, .rtx = e.rtx, .w = q.w, .h = q.h, .fps = if (s.fps != 0) s.fps else 30, .taxa = e.taxa.alvo })) |p| io.texto(p);
             e.anunciada = true;
+            e.anunciada_w = q.w;
+            e.anunciada_h = q.h;
         }
         var dados: []const u8 = q.dados.items;
-        if (q.codec == .h264 and (sps.normaliza(alloc, dados, &e.arrumado) catch false)) dados = e.arrumado.items;
+        if (q.codec == .h264) {
+            if (sps.normaliza(alloc, dados, &e.arrumado) catch false) dados = e.arrumado.items;
+            // Quadro-chave sem o SPS ou o PPS (nem todo codificador manda): os guardados na
+            // frente, ainda em claro (o DAVE vem depois).
+            if (e.cabecalhos.completa(alloc, dados, &e.completo) catch false) {
+                dados = e.completo.items;
+                e.stats.cabecalhos_postos += 1;
+            }
+        }
         const claro = dados;
         dados = io.cifra(q.codec, claro, &e.cifrado) orelse {
             e.stats.sem_dave += 1;
@@ -325,7 +364,7 @@ pub const Envio = struct {
             e.seq +%= 1;
             var s: Saindo = undefined;
             var elems: [envio.ext_bytes]u8 = undefined;
-            envio.cabecalho(&s.cab, &elems, pt, x.marker, seq, q.ts, e.ssrc, .{ .transporte = e.transporte });
+            envio.cabecalho(&s.cab, &elems, pt, x.marker, seq, q.ts, e.ssrc, .{ .transporte = e.transporte, .tela = e.fonte == .tela });
             e.transporte +%= 1;
             @memcpy(s.plano[0..envio.ext_bytes], &elems);
             @memcpy(s.plano[envio.ext_bytes..][0..carga.len], carga);
@@ -406,7 +445,7 @@ pub const Envio = struct {
             const g = h.reenviar(seq, now, rtx_intervalo_ms) orelse continue;
             var s: Saindo = undefined;
             var elems: [envio.ext_bytes]u8 = undefined;
-            envio.cabecalho(&s.cab, &elems, pt_rtx, g.marker, e.seq_rtx, g.ts, e.rtx, .{ .transporte = e.transporte, .reparo = true });
+            envio.cabecalho(&s.cab, &elems, pt_rtx, g.marker, e.seq_rtx, g.ts, e.rtx, .{ .transporte = e.transporte, .reparo = true, .tela = e.fonte == .tela });
             e.seq_rtx +%= 1;
             e.transporte +%= 1;
             @memcpy(s.plano[0..envio.ext_bytes], &elems);
@@ -452,6 +491,7 @@ pub const Eco = struct {
         pub fn pli(io: Claro, _: u32) void {
             io.fonte.pedeChave();
         }
+        pub fn rr(_: Claro, _: []const u8, _: u5) void {}
         pub fn texto(_: Claro, _: []const u8) void {}
     };
 

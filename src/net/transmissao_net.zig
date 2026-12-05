@@ -10,16 +10,20 @@
 //! está pausada; STREAM_DELETE acaba (com o porquê). Parar manda o op 19. Sair da call
 //! também acaba (a transmissão é de quem está no canal).
 //!
-//! Os ops 19 e 20 esperam o gateway pronto e o teto de envio (net/gw_budget.zig): são
-//! de um clique, então uma fila de quatro basta.
+//! Os ops 18, 19, 20 e 22 esperam o gateway pronto e o teto de envio (net/gw_budget.zig):
+//! são de um clique, então uma fila de quatro basta (net/video_json.zig `Fila`).
 //!
 //! A nossa transmissão (`envio`) segue o mesmo caminho do outro lado: o op 18 (Create
-//! Stream, com o servidor e o canal da call) quando a captura já tem a tela escolhida; o
-//! STREAM_CREATE com a nossa chave dá o `rtc_server_id` e quem assiste, o
-//! STREAM_SERVER_UPDATE o endereço e o token, e a conexão de voz abre como `tela_envio`
-//! (manda a tela e o som; o grupo do DAVE também é o `rtc_server_id` menos um). O
-//! `self_stream` da nossa voz o Discord liga sozinho. O op 22 pausa e volta; o op 19 encerra;
-//! o STREAM_DELETE da nossa chave (ou a conexão que cai de vez) acaba com o porquê.
+//! Stream, com o servidor e o canal da call) quando a captura já tem a tela escolhida, e
+//! logo atrás o op 22 sem pausa (para o servidor ela pode nascer pausada, e quem assiste uma
+//! pausada no app oficial fica só com o som); o STREAM_CREATE com a nossa chave dá o
+//! `rtc_server_id` e quem assiste, o STREAM_SERVER_UPDATE o endereço e o token, e a conexão
+//! de voz abre como `tela_envio` (manda a tela e o som; o grupo do DAVE também é o
+//! `rtc_server_id` menos um). O `self_stream` da nossa voz o Discord liga sozinho. O op 22
+//! pausa e volta; um STREAM_CREATE ou STREAM_UPDATE dizendo `paused` sem a pessoa ter pausado
+//! manda o op 22 sem pausa de novo; voltar da pausa faz a conexão anunciar o vídeo de novo.
+//! O op 19 encerra; o STREAM_DELETE da nossa chave (ou a conexão que cai de vez) acaba com o
+//! porquê.
 const std = @import("std");
 const tr = @import("../core/transmissao.zig");
 const vj = @import("video_json.zig");
@@ -33,8 +37,6 @@ const monoMs = @import("fake_gateway.zig").monoMs;
 /// O servidor da transmissão foi embora (endpoint null): espera outro por este tempo.
 const espera_servidor_ms: i64 = 15_000;
 
-const Op = struct { op: u8, chave: vj.Chave, pausada: bool = false };
-
 /// A nossa transmissão do lado da rede.
 pub const Envio = struct {
     chave: ?vj.Chave = null,
@@ -46,6 +48,10 @@ pub const Envio = struct {
     token_len: usize = 0,
     voice: ?*voice_mod.Voice = null,
     espera_ate: i64 = 0,
+    /// A pessoa apertou Pausar (só aí uma transmissão pausada fica pausada).
+    pausada_por_nos: bool = false,
+    /// O último op 22 sem pausa que saiu sozinho (o servidor dizendo `paused`).
+    despausou_ms: i64 = std.math.minInt(i64) / 2,
 
     fn esquece(x: *Envio) void {
         std.crypto.secureZero(u8, &x.token);
@@ -63,8 +69,7 @@ pub const Estado = struct {
     token: [256]u8 = @splat(0),
     token_len: usize = 0,
     voice: ?*voice_mod.Voice = null,
-    fila: [4]Op = undefined,
-    n: usize = 0,
+    fila: vj.Fila = .{},
     /// Esperando um servidor novo até aqui (0: não está esperando).
     espera_ate: i64 = 0,
     /// A nossa.
@@ -74,9 +79,8 @@ pub const Estado = struct {
         std.crypto.secureZero(u8, &e.token);
         // Cópias antes: o literal escreve em `e` enquanto lê.
         const fila = e.fila;
-        const n = e.n;
         const envio = e.envio;
-        e.* = .{ .fila = fila, .n = n, .envio = envio };
+        e.* = .{ .fila = fila, .envio = envio };
     }
 };
 
@@ -99,44 +103,33 @@ fn enfileira(g: anytype, op: u8, k: vj.Chave) void {
     enfileiraOp(g, .{ .op = op, .chave = k });
 }
 
-fn enfileiraOp(g: anytype, o: Op) void {
-    const e = &g.tr;
-    if (e.n == e.fila.len) {
-        std.mem.copyForwards(Op, e.fila[0 .. e.fila.len - 1], e.fila[1..]);
-        e.n -= 1;
-    }
-    e.fila[e.n] = o;
-    e.n += 1;
+fn enfileiraOp(g: anytype, o: vj.Pedido) void {
+    g.tr.fila.poe(o);
     solta(g);
 }
 
 /// Manda o que espera, se o gateway e o teto deixam.
 fn solta(g: anytype) void {
-    const e = &g.tr;
-    while (e.n > 0) {
+    const f = &g.tr.fila;
+    while (f.primeiro()) |it| {
         if (!g.ws_live or !g.ws_ready) return;
         const agora = monoMs();
         if (!g.outbox.budget.allows(agora)) return;
         var b: [200]u8 = undefined;
-        const it = e.fila[0];
-        const p = (switch (it.op) {
-            20 => vj.op20(&b, it.chave.slice()),
-            22 => vj.op22(&b, it.chave.slice(), it.pausada),
-            18 => if (vj.parseChave(it.chave.slice())) |a| vj.op18(&b, a.guild, a.channel) else null,
-            else => vj.op19(&b, it.chave.slice()),
-        }) orelse {
-            tira(e);
+        const p = vj.pedidoJson(&b, it) orelse {
+            f.tira();
             continue;
         };
         g.outbox.budget.note(agora);
         if (!g.writeWs(p)) return;
-        tira(e);
+        f.tira();
     }
 }
 
-fn tira(e: *Estado) void {
-    std.mem.copyForwards(Op, e.fila[0 .. e.n - 1], e.fila[1..e.n]);
-    e.n -= 1;
+/// A nossa voltou da pausa: a conexão dela anuncia o vídeo e o som de novo (quem chegou
+/// enquanto estava pausada também precisa).
+fn reanunciaNossa(g: anytype) void {
+    if (g.tr.envio.voice) |vc| vc.reanunciar.store(true, .release);
 }
 
 fn fechaVoz(g: anytype) void {
@@ -184,9 +177,15 @@ pub fn execute(g: anytype, cmd: tr.Cmd) void {
             const k = vj.Chave.de(vj.chave(&kb, .{ .guild = a.guild, .channel = a.channel, .user = a.user }) orelse return) orelse return;
             x.chave = k;
             emit(g, .{ .nossa = .{ .s = .pedindo } });
-            enfileira(g, 18, k);
+            // O op 18 e, logo atrás, o op 22 sem pausa.
+            g.tr.fila.transmitir(k);
+            solta(g);
         },
-        .pausar => |on| if (g.tr.envio.chave) |k| enfileiraOp(g, .{ .op = 22, .chave = k, .pausada = on }),
+        .pausar => |on| if (g.tr.envio.chave) |k| {
+            g.tr.envio.pausada_por_nos = on;
+            enfileiraOp(g, .{ .op = 22, .chave = k, .pausada = on });
+            if (!on) reanunciaNossa(g);
+        },
         .encerrar => {
             pararNossa(g, true);
             emit(g, .{ .nossa = .{ .s = .nenhuma } });
@@ -256,7 +255,16 @@ fn dispatchNossa(g: anytype, t: []const u8, d: std.json.Value) bool {
             x.rtc_server = cr.rtc_server;
             tentaNossa(g);
         }
-        emit(g, .{ .nossa_espectadores = .{ .n = cr.espectadores, .pausada = cr.pausada } });
+        // Pausada sem a pessoa ter pausado: despausa de novo (quem assiste uma pausada no
+        // app oficial fica só com o som).
+        const agora = monoMs();
+        const despausa = vj.despausar(cr.pausada, x.pausada_por_nos, agora, x.despausou_ms);
+        if (despausa) {
+            x.despausou_ms = agora;
+            enfileiraOp(g, .{ .op = 22, .chave = cr.chave, .pausada = false });
+            reanunciaNossa(g);
+        }
+        emit(g, .{ .nossa_espectadores = .{ .n = cr.espectadores, .pausada = cr.pausada and !despausa } });
         return true;
     }
     if (std.mem.eql(u8, t, "STREAM_SERVER_UPDATE")) {

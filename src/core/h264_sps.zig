@@ -320,6 +320,96 @@ pub fn normaliza(gpa: std.mem.Allocator, quadro: []const u8, out: *std.ArrayList
     return true;
 }
 
+// --- SPS e PPS em todo quadro-chave --------------------------------------------------
+
+/// O último SPS e PPS que saíram. Quem entra no meio (ou perdeu o começo) só decodifica a
+/// partir de um quadro-chave que traz os dois; os codificadores daqui mandam assim (as
+/// opções de cada um em platform/ffmpeg_codifica.zig), mas nem todo codificador de placa
+/// de vídeo obedece. Um quadro-chave sem eles ganha os guardados na frente, antes do DAVE.
+pub const Cabecalhos = struct {
+    sps: std.ArrayList(u8) = .empty,
+    pps: std.ArrayList(u8) = .empty,
+
+    pub fn deinit(c: *Cabecalhos, gpa: std.mem.Allocator) void {
+        c.sps.deinit(gpa);
+        c.pps.deinit(gpa);
+    }
+
+    /// Esquece os guardados (outro tamanho, outro codificador): um SPS velho é pior que
+    /// nenhum.
+    pub fn esquece(c: *Cabecalhos) void {
+        c.sps.clearRetainingCapacity();
+        c.pps.clearRetainingCapacity();
+    }
+
+    /// Guarda o SPS e o PPS do quadro (Annex B) e, num quadro-chave (IDR) sem algum dos
+    /// dois, escreve em `out` o quadro com os guardados que faltam antes do primeiro que
+    /// depende deles. true: `out` tem o quadro novo; false: o quadro serve como veio.
+    pub fn completa(c: *Cabecalhos, gpa: std.mem.Allocator, quadro: []const u8, out: *std.ArrayList(u8)) Erro!bool {
+        var tem_sps = false;
+        var tem_pps = false;
+        var idr = false;
+        // Onde entra o que falta: antes da primeira fatia, ou do primeiro PPS se o SPS falta.
+        var fatia: ?usize = null;
+        var pps_ini: ?usize = null;
+        var it = rtp.NalIter{ .q = quadro };
+        while (it.next()) |nal| {
+            const ini = inicioDoNal(quadro, nal);
+            switch (nal[0] & 0x1F) {
+                7 => {
+                    tem_sps = true;
+                    try guarda(gpa, &c.sps, nal);
+                },
+                8 => {
+                    tem_pps = true;
+                    if (pps_ini == null) pps_ini = ini;
+                    try guarda(gpa, &c.pps, nal);
+                },
+                1, 5 => {
+                    if (nal[0] & 0x1F == 5) idr = true;
+                    if (fatia == null) fatia = ini;
+                },
+                else => {},
+            }
+        }
+        if (!idr or (tem_sps and tem_pps)) return false;
+        const poe_sps = !tem_sps and c.sps.items.len > 0;
+        const poe_pps = !tem_pps and c.pps.items.len > 0;
+        if (!poe_sps and !poe_pps) return false;
+        var em = fatia orelse return false;
+        if (poe_sps) if (pps_ini) |x| {
+            em = @min(em, x);
+        };
+        out.clearRetainingCapacity();
+        try out.appendSlice(gpa, quadro[0..em]);
+        if (poe_sps) {
+            try out.appendSlice(gpa, &inicio4);
+            try out.appendSlice(gpa, c.sps.items);
+        }
+        if (poe_pps) {
+            try out.appendSlice(gpa, &inicio4);
+            try out.appendSlice(gpa, c.pps.items);
+        }
+        try out.appendSlice(gpa, quadro[em..]);
+        return true;
+    }
+
+    fn guarda(gpa: std.mem.Allocator, l: *std.ArrayList(u8), nal: []const u8) !void {
+        if (nal.len > max_sps) return;
+        l.clearRetainingCapacity();
+        try l.appendSlice(gpa, nal);
+    }
+};
+
+const inicio4 = [_]u8{ 0, 0, 0, 1 };
+
+/// Onde começa o código de início do NAL (3 ou 4 bytes antes dele) dentro do quadro.
+fn inicioDoNal(quadro: []const u8, nal: []const u8) usize {
+    const pos = @intFromPtr(nal.ptr) - @intFromPtr(quadro.ptr);
+    if (pos >= 4 and quadro[pos - 4] == 0 and quadro[pos - 3] == 0 and quadro[pos - 2] == 0 and quadro[pos - 1] == 1) return pos - 4;
+    return pos - 3;
+}
+
 // --- Testes --------------------------------------------------------------------------
 
 const t = std.testing;
@@ -428,4 +518,53 @@ test "SPS do vídeo: o quadro inteiro troca só o SPS, com a prevenção no luga
     // A prevenção: três zeros seguidos viram 00 00 03 00 e voltam.
     var b: [8]u8 = undefined;
     try t.expectEqualSlices(u8, &.{ 1, 0, 0, 0, 2 }, semPrevencao(&.{ 1, 0, 0, 3, 0, 2 }, &b).?);
+}
+
+test "SPS do vídeo: quadro-chave sem SPS e PPS ganha os guardados, antes da primeira fatia" {
+    const gpa = t.allocator;
+    var c: Cabecalhos = .{};
+    defer c.deinit(gpa);
+    var out: std.ArrayList(u8) = .empty;
+    defer out.deinit(gpa);
+    const sps = [_]u8{ 0x67, 0x42, 0xc0, 0x1f, 0xda };
+    const pps = [_]u8{ 0x68, 0xce, 0x3c, 0x80 };
+    // Sem nada guardado ainda: o IDR sozinho segue como veio.
+    try t.expect(!try c.completa(gpa, &.{ 0, 0, 0, 1, 0x65, 0x88 }, &out));
+    // O primeiro quadro-chave traz os dois: fica igual, e eles ficam guardados.
+    const primeiro = [_]u8{ 0, 0, 0, 1 } ++ sps ++ [_]u8{ 0, 0, 0, 1 } ++ pps ++ [_]u8{ 0, 0, 1, 0x65, 0x88, 0x84 };
+    try t.expect(!try c.completa(gpa, &primeiro, &out));
+    // Um P sem eles: não é quadro-chave, segue como veio.
+    try t.expect(!try c.completa(gpa, &.{ 0, 0, 0, 1, 0x41, 0x9a }, &out));
+    // Um IDR sem eles (com um delimitador e um SEI na frente): os dois entram antes do IDR.
+    const sem = [_]u8{ 0, 0, 0, 1, 0x09, 0xf0, 0, 0, 0, 1, 0x06, 0x05, 0x01, 0x80, 0, 0, 0, 1, 0x65, 0x88, 0x84, 0x21 };
+    try t.expect(try c.completa(gpa, &sem, &out));
+    var it = rtp.NalIter{ .q = out.items };
+    try t.expectEqualSlices(u8, &.{ 0x09, 0xf0 }, it.next().?);
+    try t.expectEqualSlices(u8, &.{ 0x06, 0x05, 0x01, 0x80 }, it.next().?);
+    try t.expectEqualSlices(u8, &sps, it.next().?);
+    try t.expectEqualSlices(u8, &pps, it.next().?);
+    try t.expectEqualSlices(u8, &.{ 0x65, 0x88, 0x84, 0x21 }, it.next().?);
+    try t.expect(it.next() == null);
+    try t.expect(rtp.ehChave(.h264, out.items));
+    // Só o PPS veio: o SPS entra antes dele (o PPS aponta para o SPS).
+    const so_pps = [_]u8{ 0, 0, 0, 1 } ++ pps ++ [_]u8{ 0, 0, 0, 1, 0x65, 0x11 };
+    try t.expect(try c.completa(gpa, &so_pps, &out));
+    it = .{ .q = out.items };
+    try t.expectEqualSlices(u8, &sps, it.next().?);
+    try t.expectEqualSlices(u8, &pps, it.next().?);
+    try t.expectEqualSlices(u8, &.{ 0x65, 0x11 }, it.next().?);
+    try t.expect(it.next() == null);
+    // Só o SPS veio: o PPS entra antes do IDR, depois do SPS.
+    const sps2 = [_]u8{ 0x67, 0x42, 0xc0, 0x28, 0xda };
+    const so_sps = [_]u8{ 0, 0, 0, 1 } ++ sps2 ++ [_]u8{ 0, 0, 0, 1, 0x65, 0x22 };
+    try t.expect(try c.completa(gpa, &so_sps, &out));
+    it = .{ .q = out.items };
+    try t.expectEqualSlices(u8, &sps2, it.next().?);
+    try t.expectEqualSlices(u8, &pps, it.next().?);
+    try t.expectEqualSlices(u8, &.{ 0x65, 0x22 }, it.next().?);
+    // E o SPS novo é o que fica guardado.
+    try t.expectEqualSlices(u8, &sps2, c.sps.items);
+    // Esquecidos (outro tamanho): o IDR sozinho segue como veio.
+    c.esquece();
+    try t.expect(!try c.completa(gpa, &.{ 0, 0, 0, 1, 0x65, 0x88 }, &out));
 }

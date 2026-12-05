@@ -57,6 +57,25 @@ pub const Oferta = packed struct(u8) {
     }
 };
 
+/// A oferta da conexão de uma transmissão que vamos assistir: só decodifica, H264 e VP8, e o
+/// H264 sai primeiro. O AV1 fica de fora: o servidor escolhe o codec da transmissão entre os
+/// que todos decodificam, e com ele na lista podia escolher o que montamos com menos
+/// garantia (o rodapé do DAVE no último OBU).
+pub fn ofertaAssistir(o: Oferta) Oferta {
+    return .{ .h264 = o.h264, .vp8 = o.vp8 };
+}
+
+/// A oferta da conexão da nossa transmissão: só H264, com `encode` e `decode`, como o app
+/// oficial oferece ali. Com o VP8 junto, o servidor podia ficar com ele e o app oficial
+/// recebia só o som. Sem codificador de H264 nenhum, o VP8 sozinho (senão não haveria
+/// transmissão). `local`: a demonstração, que decodifica o eco de verdade (só o que o
+/// FFmpeg decodifica).
+pub fn ofertaTransmitir(o: Oferta, local: bool) Oferta {
+    if (o.enc_h264) return .{ .h264 = if (local) o.h264 else true, .enc_h264 = true };
+    if (o.enc_vp8) return .{ .vp8 = if (local) o.vp8 else true, .enc_vp8 = true };
+    return .{};
+}
+
 /// O codec que vamos mandar: o que o Discord escolheu (op 4, op 14), se dá para codificar;
 /// senão o H.264 (o padrão dele) ou o VP8. null: nada que dê.
 pub fn codecEnvio(sessao: ?rtp.Codec, o: Oferta) ?rtp.Codec {
@@ -158,19 +177,18 @@ pub fn querNosso(d: Value, ssrc: u32) ?u8 {
     return @intCast(std.math.clamp(v, 0, 100));
 }
 
-/// Op 15 (Media Sink Wants): o melhor de todo vídeo (`any` 100).
-pub fn op15(buf: []u8, qualidade: u8) ?[]const u8 {
-    return std.fmt.bufPrint(buf, "{{\"op\":15,\"d\":{{\"any\":{d}}}}}", .{@min(qualidade, 100)}) catch null;
-}
+/// Um vídeo no op 15 e quanto queremos dele (0 a 100).
+pub const Quer = struct { ssrc: u32, q: u8 };
 
-/// Op 15 sem vídeo: zero só nos SSRCs de vídeo que conhecemos e `any` 100 no resto. Um
-/// `{"any":0}` faz o servidor de voz parar de mandar tudo, a voz também (no teste real,
-/// "recebido: 0 pacotes de 2 pessoas" com a câmera dos outros desligada ou sem ninguém
-/// assistindo), então ele nunca sai.
-pub fn op15SemVideo(buf: []u8, videos: []const u32) ?[]const u8 {
+/// Op 15 (Media Sink Wants): cada vídeo que conhecemos com o seu valor e `any` 100 no resto.
+/// Um `{"any":0}` faz o servidor de voz parar de mandar tudo, a voz também (no teste real,
+/// "recebido: 0 pacotes de 2 pessoas"), então ele nunca sai: zero só num SSRC nomeado (uma
+/// câmera que ninguém está olhando). E querer de novo um vídeo diz o SSRC dele com 100: só o
+/// `any` não desfaz o zero que o servidor guardou para aquele SSRC.
+pub fn op15Videos(buf: []u8, videos: []const Quer) ?[]const u8 {
     var w: std.Io.Writer = .fixed(buf);
     w.writeAll("{\"op\":15,\"d\":{") catch return null;
-    for (videos) |ssrc| w.print("\"{d}\":0,", .{ssrc}) catch return null;
+    for (videos) |v| w.print("\"{d}\":{d},", .{ v.ssrc, @min(v.q, 100) }) catch return null;
     w.writeAll("\"any\":100}}") catch return null;
     return w.buffered();
 }
@@ -291,6 +309,60 @@ pub fn op22(buf: []u8, k: []const u8, pausada: bool) ?[]const u8 {
     return std.fmt.bufPrint(buf, "{{\"op\":22,\"d\":{{\"stream_key\":\"{s}\",\"paused\":{s}}}}}", .{ k, if (pausada) "true" else "false" }) catch null;
 }
 
+/// Um pedido do gateway principal sobre transmissões (18, 19, 20, 22), esperando a vez (o
+/// gateway pronto e o teto de envio, em net/transmissao_net.zig).
+pub const Pedido = struct { op: u8, chave: Chave, pausada: bool = false };
+
+/// A fila dos pedidos: são de um clique, então quatro bastam; cheia, o mais velho sai.
+pub const Fila = struct {
+    itens: [4]Pedido = undefined,
+    n: usize = 0,
+
+    pub fn poe(f: *Fila, p: Pedido) void {
+        if (f.n == f.itens.len) f.tira();
+        f.itens[f.n] = p;
+        f.n += 1;
+    }
+
+    pub fn primeiro(f: *const Fila) ?Pedido {
+        return if (f.n > 0) f.itens[0] else null;
+    }
+
+    pub fn tira(f: *Fila) void {
+        if (f.n == 0) return;
+        std.mem.copyForwards(Pedido, f.itens[0 .. f.n - 1], f.itens[1..f.n]);
+        f.n -= 1;
+    }
+
+    /// Começar a nossa: o op 18 e, logo atrás, o op 22 sem pausa. Para o servidor a
+    /// transmissão pode nascer pausada, e quem assiste uma pausada no app oficial fica só
+    /// com o som.
+    pub fn transmitir(f: *Fila, k: Chave) void {
+        f.poe(.{ .op = 18, .chave = k });
+        f.poe(.{ .op = 22, .chave = k, .pausada = false });
+    }
+};
+
+/// O JSON de um pedido. null: a chave não serve (o pedido vai fora).
+pub fn pedidoJson(buf: []u8, p: Pedido) ?[]const u8 {
+    const k = p.chave.slice();
+    return switch (p.op) {
+        20 => op20(buf, k),
+        22 => op22(buf, k, p.pausada),
+        18 => if (parseChave(k)) |a| op18(buf, a.guild, a.channel) else null,
+        else => op19(buf, k),
+    };
+}
+
+/// Entre dois "despausar" sozinhos, no mínimo isso (o servidor teimando não vira um vaivém).
+pub const despausa_intervalo_ms: i64 = 3000;
+
+/// O STREAM_CREATE ou STREAM_UPDATE da nossa diz `paused` sem a gente ter pausado: manda o
+/// op 22 sem pausa de novo (no máximo um a cada `despausa_intervalo_ms`).
+pub fn despausar(pausada_servidor: bool, pausada_por_nos: bool, agora: i64, ultimo: i64) bool {
+    return pausada_servidor and !pausada_por_nos and agora - ultimo >= despausa_intervalo_ms;
+}
+
 /// Op 5 do gateway de voz da transmissão: este SSRC manda o som da tela (SOUNDSHARE, sem o
 /// anel de quem fala).
 pub fn op5Som(buf: []u8, ssrc: u32) ?[]const u8 {
@@ -399,7 +471,7 @@ test "vídeo: codecs do Select Protocol só com o que decodifica, na ordem da pr
     try t.expectEqualStrings("{\"op\":1,\"d\":{\"protocol\":\"udp\",\"data\":{\"address\":\"1.2.3.4\",\"port\":5000,\"mode\":\"aead_xchacha20_poly1305_rtpsize\"},\"codecs\":[" ++
         "{\"name\":\"opus\",\"type\":\"audio\",\"priority\":1000,\"payload_type\":120}," ++
         "{\"name\":\"H264\",\"type\":\"video\",\"priority\":1000,\"payload_type\":101,\"rtx_payload_type\":102,\"encode\":false,\"decode\":true}," ++
-        "{\"name\":\"VP8\",\"type\":\"video\",\"priority\":2000,\"payload_type\":103,\"rtx_payload_type\":104,\"encode\":false,\"decode\":true}]}}", out.items);
+        "{\"name\":\"VP8\",\"type\":\"video\",\"priority\":2000,\"payload_type\":105,\"rtx_payload_type\":106,\"encode\":false,\"decode\":true}]}}", out.items);
     out.clearRetainingCapacity();
     try writeCodecs(&out, a, .{ .h264 = true, .vp8 = true, .av1 = true });
     const p = try parse(a, out.items);
@@ -407,7 +479,8 @@ test "vídeo: codecs do Select Protocol só com o que decodifica, na ordem da pr
     const list = p.value.array.items;
     try t.expectEqual(@as(usize, 4), list.len);
     try t.expectEqualStrings("AV1", j.str(j.get(list[1], "name")).?);
-    try t.expectEqual(@as(i64, 105), j.int(j.get(list[1], "payload_type")).?);
+    try t.expectEqual(@as(i64, 107), j.int(j.get(list[1], "payload_type")).?);
+    try t.expectEqual(@as(i64, 108), j.int(j.get(list[1], "rtx_payload_type")).?);
     try t.expectEqual(@as(i64, 1000), j.int(j.get(list[1], "priority")).?);
     try t.expectEqual(@as(i64, 3000), j.int(j.get(list[3], "priority")).?);
     // Cada payload aponta de volta para o codec certo.
@@ -425,20 +498,28 @@ test "vídeo: op 12, op 14 e op 15 que mandamos" {
     var out: std.ArrayList(u8) = .empty;
     defer out.deinit(a);
     try writeOp14(&out, a, .{ .vp8 = true });
-    try t.expectEqualStrings("{\"op\":14,\"d\":{\"codecs\":[{\"name\":\"opus\",\"type\":\"audio\",\"priority\":1000,\"payload_type\":120},{\"name\":\"VP8\",\"type\":\"video\",\"priority\":1000,\"payload_type\":103,\"rtx_payload_type\":104,\"encode\":false,\"decode\":true}]}}", out.items);
+    try t.expectEqualStrings("{\"op\":14,\"d\":{\"codecs\":[{\"name\":\"opus\",\"type\":\"audio\",\"priority\":1000,\"payload_type\":120},{\"name\":\"VP8\",\"type\":\"video\",\"priority\":1000,\"payload_type\":105,\"rtx_payload_type\":106,\"encode\":false,\"decode\":true}]}}", out.items);
     var b: [128]u8 = undefined;
     try t.expectEqualStrings("{\"op\":12,\"d\":{\"audio_ssrc\":4242,\"video_ssrc\":0,\"rtx_ssrc\":0,\"streams\":[]}}", op12SemVideo(&b, 4242).?);
-    try t.expectEqualStrings("{\"op\":15,\"d\":{\"any\":100}}", op15(&b, 100).?);
-    try t.expectEqualStrings("{\"op\":15,\"d\":{\"any\":0}}", op15(&b, 0).?);
-    // Sem vídeo: nunca "any":0 (que corta a voz), só os vídeos conhecidos em zero.
-    try t.expectEqualStrings("{\"op\":15,\"d\":{\"any\":100}}", op15SemVideo(&b, &.{}).?);
+    // Sem vídeo conhecido: só o `any` 100 (o som e o resto).
+    try t.expectEqualStrings("{\"op\":15,\"d\":{\"any\":100}}", op15Videos(&b, &.{}).?);
+    // Na call: zero só na câmera que ninguém olha, nunca "any":0 (que corta a voz).
     var b2: [96]u8 = undefined;
-    try t.expectEqualStrings("{\"op\":15,\"d\":{\"4321\":0,\"99\":0,\"any\":100}}", op15SemVideo(&b2, &.{ 4321, 99 }).?);
-    try t.expect(std.mem.indexOf(u8, op15SemVideo(&b2, &.{7}).?, "\"any\":0") == null);
+    try t.expectEqualStrings("{\"op\":15,\"d\":{\"4321\":0,\"99\":0,\"any\":100}}", op15Videos(&b2, &.{ .{ .ssrc = 4321, .q = 0 }, .{ .ssrc = 99, .q = 0 } }).?);
+    try t.expect(std.mem.indexOf(u8, op15Videos(&b2, &.{.{ .ssrc = 7, .q = 0 }}).?, "\"any\":0") == null);
+    // Voltando a olhar: o SSRC vai nomeado com 100 (só o `any` não desfaz o zero de antes).
+    try t.expectEqualStrings("{\"op\":15,\"d\":{\"4321\":100,\"99\":0,\"any\":100}}", op15Videos(&b2, &.{ .{ .ssrc = 4321, .q = 100 }, .{ .ssrc = 99, .q = 0 } }).?);
+    // Assistindo a uma transmissão: o vídeo de quem transmite (e o de antes) sempre em 100.
+    try t.expectEqualStrings("{\"op\":15,\"d\":{\"710\":100,\"720\":100,\"any\":100}}", op15Videos(&b2, &.{ .{ .ssrc = 710, .q = 100 }, .{ .ssrc = 720, .q = 100 } }).?);
+    try t.expectEqualStrings("{\"op\":15,\"d\":{\"5\":100,\"any\":100}}", op15Videos(&b2, &.{.{ .ssrc = 5, .q = 250 }}).?);
     // Sem espaço: nada sai, em vez de um JSON cortado.
     var pouco: [20]u8 = undefined;
-    try t.expect(op15SemVideo(&pouco, &.{ 4321, 99 }) == null);
-    try t.expectEqualStrings("{\"op\":15,\"d\":{\"any\":100}}", op15(&b, 250).?);
+    try t.expect(op15Videos(&pouco, &.{ .{ .ssrc = 4321, .q = 0 }, .{ .ssrc = 99, .q = 0 } }) == null);
+    // O pior caso da recepção (32 vídeos de SSRC enorme) cabe no buffer dela.
+    var muitos: [32]Quer = undefined;
+    for (&muitos, 0..) |*m, i| m.* = .{ .ssrc = std.math.maxInt(u32) - @as(u32, @intCast(i)), .q = 100 };
+    var grande: [768]u8 = undefined;
+    try t.expect(op15Videos(&grande, &muitos) != null);
 }
 
 test "vídeo envio: codecs com encode, o op 12 da câmera, o READY, o op 4 e o op 15" {
@@ -449,11 +530,11 @@ test "vídeo envio: codecs com encode, o op 12 da câmera, o READY, o op 4 e o o
     try writeOp14(&out, a, .{ .h264 = true, .vp8 = true, .enc_h264 = true });
     try t.expectEqualStrings("{\"op\":14,\"d\":{\"codecs\":[{\"name\":\"opus\",\"type\":\"audio\",\"priority\":1000,\"payload_type\":120}," ++
         "{\"name\":\"H264\",\"type\":\"video\",\"priority\":1000,\"payload_type\":101,\"rtx_payload_type\":102,\"encode\":true,\"decode\":true}," ++
-        "{\"name\":\"VP8\",\"type\":\"video\",\"priority\":2000,\"payload_type\":103,\"rtx_payload_type\":104,\"encode\":false,\"decode\":true}]}}", out.items);
+        "{\"name\":\"VP8\",\"type\":\"video\",\"priority\":2000,\"payload_type\":105,\"rtx_payload_type\":106,\"encode\":false,\"decode\":true}]}}", out.items);
     // Só codifica (sem decodificador nenhum): ainda entra, com decode false.
     out.clearRetainingCapacity();
     try writeSelectProtocol(&out, a, "1.2.3.4", 5000, "aead_xchacha20_poly1305_rtpsize", .{ .enc_vp8 = true });
-    try t.expect(std.mem.indexOf(u8, out.items, "{\"name\":\"VP8\",\"type\":\"video\",\"priority\":1000,\"payload_type\":103,\"rtx_payload_type\":104,\"encode\":true,\"decode\":false}") != null);
+    try t.expect(std.mem.indexOf(u8, out.items, "{\"name\":\"VP8\",\"type\":\"video\",\"priority\":1000,\"payload_type\":105,\"rtx_payload_type\":106,\"encode\":true,\"decode\":false}") != null);
     // O op 12 com a câmera: o vídeo, o RTX e a camada inteira.
     var b: [512]u8 = undefined;
     const op = op12Camera(&b, 4242, .{ .ssrc = 4243, .rtx = 4244, .w = 1280, .h = 720, .fps = 30, .taxa = 2_500_000 }).?;
@@ -500,6 +581,68 @@ test "vídeo envio: codecs com encode, o op 12 da câmera, o READY, o op 4 e o o
     const q2 = try parse(a, "{\"pixelCounts\":{}}");
     defer q2.deinit();
     try t.expect(querNosso(q2.value, 4243) == null);
+}
+
+test "vídeo: a oferta de quem assiste uma transmissão e a da nossa transmissão" {
+    const a = t.allocator;
+    var out: std.ArrayList(u8) = .empty;
+    defer out.deinit(a);
+    const tudo: Oferta = .{ .h264 = true, .vp8 = true, .av1 = true, .enc_h264 = true, .enc_vp8 = true };
+    // Assistindo: só decodifica, H264 primeiro e VP8; nem AV1 nem `encode`.
+    try writeCodecs(&out, a, ofertaAssistir(tudo));
+    try t.expectEqualStrings("[{\"name\":\"opus\",\"type\":\"audio\",\"priority\":1000,\"payload_type\":120}," ++
+        "{\"name\":\"H264\",\"type\":\"video\",\"priority\":1000,\"payload_type\":101,\"rtx_payload_type\":102,\"encode\":false,\"decode\":true}," ++
+        "{\"name\":\"VP8\",\"type\":\"video\",\"priority\":2000,\"payload_type\":105,\"rtx_payload_type\":106,\"encode\":false,\"decode\":true}]", out.items);
+    try t.expect(!ofertaAssistir(.{ .av1 = true }).alguma());
+    // A nossa transmissão: só H264, codifica e decodifica (mesmo sem o decodificador aqui).
+    out.clearRetainingCapacity();
+    try writeCodecs(&out, a, ofertaTransmitir(.{ .vp8 = true, .enc_h264 = true, .enc_vp8 = true }, false));
+    try t.expectEqualStrings("[{\"name\":\"opus\",\"type\":\"audio\",\"priority\":1000,\"payload_type\":120}," ++
+        "{\"name\":\"H264\",\"type\":\"video\",\"priority\":1000,\"payload_type\":101,\"rtx_payload_type\":102,\"encode\":true,\"decode\":true}]", out.items);
+    try t.expectEqual(rtp.Codec.h264, codecEnvio(.vp8, ofertaTransmitir(tudo, false)).?);
+    // Sem codificador de H264: o VP8 sozinho; sem nenhum, nada.
+    const so_vp8 = ofertaTransmitir(.{ .enc_vp8 = true }, false);
+    try t.expect(so_vp8.vp8 and so_vp8.enc_vp8 and !so_vp8.h264 and !so_vp8.enc_h264);
+    try t.expect(ofertaTransmitir(.{ .h264 = true, .vp8 = true }, false).vazia());
+    // A demonstração decodifica o eco de verdade: só o que o FFmpeg decodifica.
+    try t.expect(!ofertaTransmitir(.{ .enc_h264 = true }, true).h264);
+    try t.expect(ofertaTransmitir(.{ .h264 = true, .enc_h264 = true }, true).h264);
+}
+
+test "transmissão nossa: o op 22 sem pausa vai logo atrás do op 18, e o despausar sozinho" {
+    var kb: [max_chave]u8 = undefined;
+    const k = Chave.de(chave(&kb, .{ .guild = 10, .channel = 20, .user = 2 }).?).?;
+    var f: Fila = .{};
+    f.transmitir(k);
+    try t.expectEqual(@as(usize, 2), f.n);
+    var b: [200]u8 = undefined;
+    try t.expectEqualStrings("{\"op\":18,\"d\":{\"type\":\"guild\",\"guild_id\":\"10\",\"channel_id\":\"20\",\"preferred_region\":null}}", pedidoJson(&b, f.primeiro().?).?);
+    f.tira();
+    try t.expectEqualStrings("{\"op\":22,\"d\":{\"stream_key\":\"guild:10:20:2\",\"paused\":false}}", pedidoJson(&b, f.primeiro().?).?);
+    f.tira();
+    try t.expect(f.primeiro() == null);
+    // Numa DM: o op 18 de call, e o op 22 com a chave da call.
+    const kc = Chave.de(chave(&kb, .{ .channel = 30, .user = 2 }).?).?;
+    f.transmitir(kc);
+    try t.expectEqualStrings("{\"op\":18,\"d\":{\"type\":\"call\",\"guild_id\":null,\"channel_id\":\"30\",\"preferred_region\":null}}", pedidoJson(&b, f.itens[0]).?);
+    try t.expectEqualStrings("{\"op\":22,\"d\":{\"stream_key\":\"call:30:2\",\"paused\":false}}", pedidoJson(&b, f.itens[1]).?);
+    // Cheia: o mais velho sai, a ordem fica.
+    f.poe(.{ .op = 19, .chave = k });
+    f.poe(.{ .op = 20, .chave = k });
+    f.poe(.{ .op = 22, .chave = k, .pausada = true });
+    try t.expectEqual(@as(usize, 4), f.n);
+    try t.expectEqual(@as(u8, 22), f.itens[0].op);
+    try t.expectEqual(@as(u8, 19), f.itens[1].op);
+    try t.expect(f.itens[3].pausada);
+    // Chave que não serve: nada sai.
+    const ruim: Pedido = .{ .op = 22, .chave = Chave.de("lixo").? };
+    try t.expect(pedidoJson(&b, ruim) == null);
+    // Despausar: só a nossa pausada pelo servidor, sem pausa nossa, e não toda hora.
+    try t.expect(despausar(true, false, 10_000, 0));
+    try t.expect(!despausar(false, false, 10_000, 0));
+    try t.expect(!despausar(true, true, 10_000, 0));
+    try t.expect(!despausar(true, false, 10_000, 10_000 - despausa_intervalo_ms + 1));
+    try t.expect(despausar(true, false, 10_000, 10_000 - despausa_intervalo_ms));
 }
 
 test "vídeo: op 12 que chega diz de quem é cada SSRC de vídeo e o RTX" {
