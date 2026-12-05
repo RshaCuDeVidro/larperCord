@@ -29,12 +29,15 @@
 //! net/video_recebe.zig; mandar a nossa câmera, de net/video_envia.zig. A mesma
 //! thread também serve para assistir a uma transmissão (`tipo` .tela): a segunda conexão,
 //! no servidor da transmissão, sem microfone, sem som da mesa e sem anel de quem fala, com
-//! o vídeo e o som de quem transmite no volume dele (Configurações → Voz → Vídeo).
+//! o vídeo e o som de quem transmite no volume dele (Configurações → Voz → Vídeo). Ali só
+//! se decodifica, H264 e VP8 (net/video_json.zig `ofertaAssistir`).
 //!
 //! E a conexão da nossa transmissão (`tipo` .tela_envio): a mesma thread, no servidor da
 //! transmissão, sem microfone nem saída: manda a nossa tela (net/video_envia.zig com a fonte
-//! `tela`, de net/tela_envia.zig) e, com "compartilhar o som", o som da tela num SSRC de
-//! áudio com o `speaking` 2 (SOUNDSHARE) e a extensão 9 (core/tela_audio.zig).
+//! `tela`, de net/tela_envia.zig; só H264, `ofertaTransmitir`) e, com "compartilhar o som",
+//! o som da tela num SSRC de áudio com o `speaking` 2 (SOUNDSHARE) e a extensão 9
+//! (core/tela_audio.zig). O op 12 e o op 5 saem de novo quando alguém chega (op 11), quando
+//! o DAVE troca de chave e quando a transmissão volta da pausa (`reanunciar`).
 //!
 //! LARPER_VOICE_DEBUG=1 mostra no terminal o que acontece na call (opcodes,
 //! códigos de fechamento, DAVE). Nunca imprime token nem chaves.
@@ -171,6 +174,9 @@ pub const Voice = struct {
     demo_video: Id = 0,
     /// A nossa câmera ligada (o app liga e desliga; a thread manda o vídeo).
     camera: std.atomic.Value(bool) = .init(false),
+    /// A nossa transmissão voltou da pausa (op 22 no gateway principal): o op 12 e o op 5
+    /// saem de novo (a thread confere e apaga).
+    reanunciar: std.atomic.Value(bool) = .init(false),
 
     pub fn init(sink: Sink, guild: Id, channel: Id, user: Id, endpoint: []const u8, token: []const u8, session: []const u8, mute: bool, deaf: bool) Voice {
         var v: Voice = .{ .sink = sink, .guild = guild, .user = user };
@@ -688,7 +694,7 @@ const Worker = struct {
             if (debugOn() and now - w.video_stats_ms >= 3000) {
                 w.video_stats_ms = now;
                 const vs = vr.takeStats();
-                if (vs.pacotes > 0 or vs.plis > 0) dbg("vídeo: {d} pacotes ({d} RTX, {d} de SSRC desconhecido), {d} quadros, sem DAVE {d}, esperando quadro-chave {d}, PLIs {d}", .{ vs.pacotes, vs.rtx, vs.desconhecidos, vs.quadros, vs.sem_dave, vs.esperando_chave, vs.plis });
+                if (vs.pacotes > 0 or vs.plis > 0 or vs.nao_oferecidos > 0 or vs.sem_codec > 0) dbg("vídeo: {d} pacotes ({d} RTX, {d} de SSRC desconhecido, {d} pelo codec da sessão {s}), {d} de codec que não oferecemos, {d} sem codec, {d} quadros, sem DAVE {d}, esperando quadro-chave {d}, PLIs {d}", .{ vs.pacotes, vs.rtx, vs.desconhecidos, vs.pelo_codec_sessao, if (vr.codec_sessao) |cd| @tagName(cd) else "-", vs.nao_oferecidos, vs.sem_codec, vs.quadros, vs.sem_dave, vs.esperando_chave, vs.plis });
             }
         }
         // Ligaram a câmera dos outros com a call aberta sem vídeo e alguém com a câmera
@@ -706,16 +712,17 @@ const Worker = struct {
             if (debugOn() and w.envio.ligada and now - w.envio_stats_ms >= 3000) {
                 w.envio_stats_ms = now;
                 const es = w.envio.takeStats();
-                dbg("câmera: {d} quadros, {d} pacotes, {d} RTX, {d} quadros-chave pedidos, {d} fora da corrente, sem DAVE {d}, taxa {d}", .{ es.quadros, es.pacotes, es.rtx, es.chaves_pedidas, es.descartados, es.sem_dave, w.envio.taxa.valor() });
+                dbg("câmera: {d} quadros, {d} pacotes, {d} RTX, {d} quadros-chave pedidos, {d} fora da corrente, sem DAVE {d}, SPS/PPS postos {d}, taxa {d}", .{ es.quadros, es.pacotes, es.rtx, es.chaves_pedidas, es.descartados, es.sem_dave, es.cabecalhos_postos, w.envio.taxa.valor() });
             }
         }
         if (envia_tela) {
+            if (w.v.reanunciar.swap(false, .acq_rel)) w.reanuncia();
             const oferta: vj.Oferta = if (w.video) |vr| vr.oferta else .{};
             w.envio.tick(now, true, oferta, w.ssrc, w.podeMandarVideo(), EnvioIo{ .w = w });
             if (debugOn() and now - w.envio_stats_ms >= 3000) {
                 w.envio_stats_ms = now;
                 const es = w.envio.takeStats();
-                dbg("tela: {d} quadros, {d} pacotes, {d} RTX, {d} quadros-chave pedidos, {d} fora da corrente, sem DAVE {d}, taxa {d}", .{ es.quadros, es.pacotes, es.rtx, es.chaves_pedidas, es.descartados, es.sem_dave, w.envio.taxa.valor() });
+                dbg("tela: {d} quadros, {d} pacotes, {d} RTX, {d} quadros-chave pedidos, {d} fora da corrente, sem DAVE {d}, SPS/PPS postos {d}, taxa {d}", .{ es.quadros, es.pacotes, es.rtx, es.chaves_pedidas, es.descartados, es.sem_dave, es.cabecalhos_postos, w.envio.taxa.valor() });
             }
         }
     }
@@ -764,19 +771,12 @@ const Worker = struct {
         w.sem_video_por_opcao = !quer;
         if (!quer) return;
         var o: vj.Oferta = if (tela or envia_tela or ffmpeg.known() == true) ofertaVideo() else .{};
-        // Na transmissão dos outros só se assiste.
-        if (tela) {
-            o.enc_h264 = false;
-            o.enc_vp8 = false;
-        }
+        // Na transmissão dos outros só se assiste: H264 e VP8.
+        if (tela) o = vj.ofertaAssistir(o);
         if (tela and !o.alguma()) return;
         if (envia_tela) {
-            // Na nossa só se manda (na demonstração, a recepção decodifica o eco).
-            if (!w.v.local) {
-                o.h264 = false;
-                o.vp8 = false;
-                o.av1 = false;
-            }
+            // Na nossa, só H264 (na demonstração, a recepção decodifica o eco).
+            o = vj.ofertaTransmitir(o, w.v.local);
             if (!o.algumaCodifica()) return;
             w.envio.fonte = .tela;
         }
@@ -798,6 +798,13 @@ const Worker = struct {
 
         pub fn pli(io: VideoIo, media: u32) void {
             io.w.sendPli(media);
+        }
+
+        /// O relatório de recepção: o cabeçalho com o nosso SSRC de áudio em claro, os
+        /// blocos cifrados.
+        pub fn rr(io: VideoIo, blocos: []const u8, n: u5) void {
+            const cab = rtp.cabecalhoRr(io.w.ssrc, n);
+            io.w.sendRtcp(&cab, blocos);
         }
 
         pub fn texto(io: VideoIo, json: []const u8) void {
@@ -829,6 +836,13 @@ const Worker = struct {
             if (r.w.dave) |*dave| dave.setSsrcUser(ssrc, user);
         }
     };
+
+    /// O op 12 (e, na nossa transmissão, o op 5 do som) sai de novo: alguém chegou, a
+    /// transmissão voltou da pausa.
+    fn reanuncia(w: *Worker) void {
+        w.envio.reanuncia();
+        w.som_anunciado = false;
+    }
 
     /// O nosso op 12: o áudio e nenhum vídeo (sem ele o Discord não manda vídeo).
     fn announceVideo(w: *Worker) void {
@@ -907,7 +921,8 @@ const Worker = struct {
         if (sys.sendTo(w.udp, buf[0..total], &w.server) < 0) dbg("sendto do vídeo falhou", .{});
     }
 
-    /// RTCP que sai (o SR do nosso vídeo): os 8 primeiros bytes em claro, o resto cifrado.
+    /// RTCP que sai (o SR do nosso vídeo, o RR do que chega): os 8 primeiros bytes em claro,
+    /// o resto cifrado.
     fn sendRtcp(w: *Worker, cab: *const [8]u8, corpo: []const u8) void {
         if (!sys.valid(w.udp) or !w.have_secret or corpo.len > 256) return;
         var buf: [8 + 256 + 16 + 4]u8 = undefined;
@@ -936,7 +951,10 @@ const Worker = struct {
         const aead = std.crypto.aead.chacha_poly.XChaCha20Poly1305;
         aead.decrypt(plain[8..][0..cipher.len], cipher, tag, buf[0..8], nonce, w.secret) catch return;
         @memcpy(plain[0..8], buf[0..8]);
-        w.envio.rtcp(plain[0 .. 8 + cipher.len], nowMs(), EnvioIo{ .w = w });
+        const now = nowMs();
+        if (w.envio.ligada) w.envio.rtcp(plain[0 .. 8 + cipher.len], now, EnvioIo{ .w = w });
+        // O SR de quem manda vídeo (o RR que sai diz há quanto tempo chegou).
+        if (w.video) |*vr| vr.rtcp(plain[0 .. 8 + cipher.len], now);
     }
 
     /// A demonstração: a nossa câmera volta pela recepção da call (video_envia.Eco).
@@ -1193,14 +1211,20 @@ const Worker = struct {
             },
             5 => w.onSpeaking(d),
             12 => w.onVideo(d),
-            // O servidor trocou o codec que mandamos, ou quer (ou não) o nosso vídeo.
+            // O servidor trocou o codec da sessão (o que mandamos e o que chega), ou quer (ou
+            // não) o nosso vídeo.
             14 => {
                 dbg("op 14 recebido: {f}", .{std.json.fmt(d, .{})});
                 if (w.v.tipo != .tela) w.envio.onSessao(d);
+                if (w.video) |*vr| vr.onSessao(d);
             },
             15 => if (w.v.tipo != .tela) w.envio.onQuer(d),
-            11 => for (j.array(j.get(d, "user_ids"))) |u| {
-                if (j.id(u)) |uid| w.addCallUser(uid);
+            11 => {
+                for (j.array(j.get(d, "user_ids"))) |u| {
+                    if (j.id(u)) |uid| w.addCallUser(uid);
+                }
+                // Quem chegou também precisa do nosso op 12 (e do op 5 do som da tela).
+                w.reanuncia();
             },
             // Flags e plataforma de quem está na call: também diz que ele está aqui.
             18, 20 => if (j.id(j.get(d, "user_id"))) |uid| w.addCallUser(uid),
@@ -1223,6 +1247,7 @@ const Worker = struct {
             22 => if (w.dave) |*dave| {
                 dave.executeTransition();
                 w.envio.trocouChave();
+                w.som_anunciado = false;
             },
             24 => {
                 const epoch = j.int(j.get(d, "epoch")) orelse 0;
@@ -1271,6 +1296,7 @@ const Worker = struct {
                     if (tid != 0) w.sendReady(tid);
                     dave.setLocalSsrc(w.ssrc);
                     w.envio.trocouChave();
+                    w.som_anunciado = false;
                 } else {
                     // Commit/welcome inválido: avisa (op 31), recomeça o MLS
                     // e manda um key package novo.
@@ -1373,6 +1399,8 @@ const Worker = struct {
             w.envio.onSessao(d);
             w.envio.reinicia();
         }
+        // O codec da sessão também vale para o que chega (um número de payload de ninguém).
+        if (w.video) |*vr| vr.onSessao(d);
         if (w.v.tipo == .tela_envio) {
             // O som da tela: números de começo sorteados, e o op 5 de novo no primeiro som.
             var prng = std.Random.DefaultPrng.init(@as(u64, @bitCast(nowMs())) ^ w.ssrc);
@@ -1637,21 +1665,22 @@ const Worker = struct {
     fn onRtp(w: *Worker, buf: []const u8) void {
         if (buf.len < 12 + 16 + 4 or !w.have_secret) return;
         if ((buf[0] >> 6) != 2) return;
-        // RTCP (o retorno do nosso vídeo): só enquanto a câmera manda.
+        // RTCP: o retorno do nosso vídeo (enquanto ele sai) e o SR de quem manda vídeo.
         if (buf[1] >= 200 and buf[1] <= 206) {
-            if (w.envio.ligada) w.onRtcp(buf);
+            if (w.envio.ligada or w.video != null) w.onRtcp(buf);
             return;
         }
-        // Opus, ou vídeo com um número que anunciamos (RTCP e o resto ficam de fora).
+        // Opus, ou vídeo com um número que anunciamos, ou com um número de ninguém num SSRC
+        // de vídeo que o op 12 deu (vai pelo codec da sessão). O resto fica de fora.
         const pt = buf[1] & 0x7f;
-        const video = pt != 120 and w.video != null and rtp.doPt(pt) != null;
+        const ssrc = std.mem.readInt(u32, buf[8..12], .big);
+        const video = pt != 120 and w.video != null and (rtp.doPt(pt) != null or w.video.?.qualSsrc(ssrc) != .outro);
         if (pt != 120 and !video) {
             // Diagnóstico: o número de payload que não anunciamos (ou sem a recepção de vídeo).
             w.pt_descartado[pt] +%= 1;
-            w.pt_descartado_ssrc[pt] = std.mem.readInt(u32, buf[8..12], .big);
+            w.pt_descartado_ssrc[pt] = ssrc;
             return;
         }
-        const ssrc = std.mem.readInt(u32, buf[8..12], .big);
         if (ssrc == w.ssrc) return;
         // Nos modos "rtpsize" só o cabeçalho fixo, os CSRC e os 4 bytes do
         // cabeçalho da extensão vão em claro; o corpo da extensão vai

@@ -11,7 +11,11 @@
 //! Tudo com pouca espera: sem quadros B, perfil Baseline restrito no H.264 (o mesmo que o
 //! WebRTC manda), taxa quase constante (a taxa máxima e um buffer de meio segundo), um
 //! quadro-chave a cada 4 s e quando pedirem (PLI, alguém entrando, perda). O H.264 sai em
-//! Annex B, com o SPS e o PPS em todo quadro-chave; o VP8, como o libvpx entrega.
+//! Annex B, com o SPS e o PPS em todo quadro-chave (quem entra no meio só decodifica a
+//! partir de um assim): pedido a cada codificador que tem a opção, e o que já faz sozinho
+//! sem o cabeçalho global (que nunca pedimos) fica como está; o que escapar,
+//! net/video_envia.zig completa com os guardados (core/h264_sps.zig `Cabecalhos`). O VP8,
+//! como o libvpx entrega.
 //!
 //! Campos lidos e escritos direto (os mesmos deslocamentos nas libavcodec 61, 62 e 63,
 //! conferidos nos cabeçalhos de cada uma): no AVFrame, os planos, o tamanho, o formato e o
@@ -20,7 +24,7 @@
 //! formato da memória, o tamanho e a reserva de quadros. O resto vai por AVOptions.
 //!
 //! A tela que compartilhamos (`tela`) vai pelos mesmos codificadores, com o quadro-chave a
-//! cada 8 s (core/tela_formato.zig `chave_s`) e o que cada um tem para conteúdo de tela:
+//! cada 3 s (core/tela_formato.zig `chave_s`) e o que cada um tem para conteúdo de tela:
 //! menos filtro de bloco no x264 (o texto fica nítido), o modo de tela do libvpx e o
 //! cenário de área de trabalho remota do Media Foundation.
 //!
@@ -244,7 +248,8 @@ pub const Codificador = struct {
         _ = api.av_opt_set_int(ctx, "b", o.taxa, 0);
         _ = api.av_opt_set_int(ctx, "maxrate", o.taxa, 0);
         _ = api.av_opt_set_int(ctx, "bufsize", o.taxa / 2, 0);
-        _ = api.av_opt_set_int(ctx, "g", o.fps * (if (o.tela) @import("../core/tela_formato.zig").chave_s else 4), 0);
+        const gop = o.fps * (if (o.tela) @import("../core/tela_formato.zig").chave_s else 4);
+        _ = api.av_opt_set_int(ctx, "g", gop, 0);
         _ = api.av_opt_set_int(ctx, "bf", 0, 0);
         if (!cd.hw) _ = api.av_opt_set_int(ctx, "threads", if (o.w * o.h >= 1280 * 720) 4 else 2, 0);
         const n = cd.nome;
@@ -253,9 +258,11 @@ pub const Codificador = struct {
             opt(api, ctx, "tune", "zerolatency");
             opt(api, ctx, "profile", "baseline");
             opt(api, ctx, "forced-idr", "1");
-            // Tela: o filtro de bloco mais fraco deixa as letras sem borrão.
-            if (o.tela) opt(api, ctx, "x264-params", "deblock=-1,-1");
+            // O SPS e o PPS em todo quadro-chave. Tela: o filtro de bloco mais fraco deixa as
+            // letras sem borrão.
+            opt(api, ctx, "x264-params", if (o.tela) "repeat-headers=1:deblock=-1,-1" else "repeat-headers=1");
         } else if (std.mem.eql(u8, n, "libopenh264")) {
+            // O SPS e o PPS já vão em todo IDR (e o quadro-chave pedido é IDR).
             opt(api, ctx, "profile", "constrained_baseline");
             opt(api, ctx, "allow_skip_frames", "1");
             opt(api, ctx, "rc_mode", "bitrate");
@@ -275,22 +282,33 @@ pub const Codificador = struct {
             opt(api, ctx, "delay", "0");
             opt(api, ctx, "forced-idr", "1");
             opt(api, ctx, "profile", "baseline");
+            // Sem opção para o SPS e o PPS: sem o cabeçalho global, o NVENC repete os dois em
+            // todo IDR sozinho.
         } else if (std.mem.eql(u8, n, "h264_qsv")) {
             opt(api, ctx, "preset", "veryfast");
             opt(api, ctx, "async_depth", "1");
             opt(api, ctx, "look_ahead", "0");
             opt(api, ctx, "forced_idr", "1");
+            // Todo I é IDR (que leva o SPS), e o PPS vai em todo quadro.
+            opt(api, ctx, "idr_interval", "0");
+            opt(api, ctx, "repeat_pps", "1");
             opt(api, ctx, "profile", "baseline");
         } else if (std.mem.eql(u8, n, "h264_amf")) {
             opt(api, ctx, "usage", "ultralowlatency");
             opt(api, ctx, "quality", "speed");
             opt(api, ctx, "rc", "cbr");
             opt(api, ctx, "profile", "constrained_baseline");
+            // O quadro-chave pedido sai IDR com o SPS e o PPS, e os periódicos também.
+            opt(api, ctx, "forced_idr", "1");
+            var hb: [16]u8 = undefined;
+            opt(api, ctx, "header_spacing", std.fmt.bufPrintSentinel(&hb, "{d}", .{@min(gop, 1000)}, 0) catch "-1");
         } else if (std.mem.eql(u8, n, "h264_mf")) {
+            // O Media Foundation não tem opção para isso: o que vier sem, o envio completa.
             opt(api, ctx, "rate_control", "cbr");
             opt(api, ctx, "scenario", if (o.tela) "display_remoting" else "video_conference");
             opt(api, ctx, "hw_encoding", "1");
         } else if (std.mem.eql(u8, n, "h264_vaapi")) {
+            // Sem opção para o SPS e o PPS: sem o cabeçalho global, vão em todo IDR.
             opt(api, ctx, "rc_mode", "CBR");
             opt(api, ctx, "profile", "constrained_baseline");
             opt(api, ctx, "async_depth", "1");

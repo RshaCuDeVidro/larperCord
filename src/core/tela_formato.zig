@@ -68,9 +68,10 @@ pub fn taxa(q: Qualidade) u32 {
     };
 }
 
-/// Um quadro-chave a cada tantos segundos (e quando pedirem): tela parada não precisa de um
-/// a cada 4 s como a câmera, e cada um custa caro em 1080p.
-pub const chave_s: u32 = 8;
+/// Um quadro-chave a cada tantos segundos (e quando pedirem). Quem abre a transmissão no
+/// meio só vê imagem a partir do próximo, e o app oficial nem sempre pede um (PLI) ao entrar:
+/// com 8 s, a espera passava do que parece travado.
+pub const chave_s: u32 = 3;
 
 /// O tamanho que sai para uma tela `sw`×`sh`: cabe na caixa da qualidade sem distorcer,
 /// nunca maior que a própria tela, com os dois lados pares (o I420 pede).

@@ -9,15 +9,16 @@
 //!    ficaram em claro, e o rodapé dele termina o último NAL.
 //!  - VP8 (RFC 7741): o descritor com o PictureID de 15 bits, S no primeiro pacote.
 //!  - O cabeçalho RTP leva a extensão de um byte (0xBEDE) que o Discord espera no vídeo:
-//!    o número de transporte (id 5, para o controle de banda deles), o atraso de exibição
-//!    (id 6, mínimo e máximo 0: mostrar já) e o RID (id 11; no RTX, o RID reparado, id 12).
+//!    o número de transporte (id 5, para o controle de banda deles), na tela o tipo de
+//!    conteúdo (id 7, 1 = tela) e o RID (id 11; no RTX, o RID reparado, id 12). O atraso de
+//!    exibição (id 6) não vai: com ele, um dos apps oficiais mostra a transmissão preta.
 //!    Nos modos "rtpsize", só o cabeçalho fixo e os 4 bytes do preâmbulo vão em claro; os
 //!    elementos vão cifrados junto com a carga.
 //!  - RTX (RFC 4588): o histórico dos últimos pacotes; um NACK manda de novo no SSRC do RTX,
 //!    com a sequência original na frente da carga.
 //!  - RTCP: PLI e FIR (quadro-chave), NACK genérico, REMB (teto de banda), o retorno de
 //!    transporte (quantos chegaram e quantos se perderam) e a perda dos relatórios de
-//!    recepção; e o relatório de quem manda (SR), a cada 5 s.
+//!    recepção; e o relatório de quem manda (SR), a cada segundo.
 const std = @import("std");
 const rtp = @import("video_rtp.zig");
 
@@ -25,7 +26,8 @@ const rtp = @import("video_rtp.zig");
 /// transporte, o pacote fica perto de 1150 bytes, abaixo de qualquer MTU de verdade (o
 /// mesmo tamanho que os pacotes da demonstração usam).
 pub const max_carga: usize = 1100;
-/// Bytes da extensão que vão cifrados junto com a carga (os elementos, já com o enchimento).
+/// Bytes da extensão que vão cifrados junto com a carga (os elementos, já com o enchimento:
+/// sempre três palavras, a câmera com mais enchimento no fim).
 pub const ext_bytes: usize = 12;
 
 pub const Erro = error{ Quebrado, Grande, OutOfMemory };
@@ -170,6 +172,8 @@ pub const Ext = struct {
     transporte: u16,
     /// Pacote de RTX: o RID vai como reparado (id 12).
     reparo: bool = false,
+    /// A nossa tela (Go Live): o tipo de conteúdo (id 7) diz tela.
+    tela: bool = false,
 };
 
 /// O começo do pacote: o cabeçalho fixo e o preâmbulo da extensão em `cab` (vão em claro,
@@ -184,9 +188,19 @@ pub fn cabecalho(cab: *[16]u8, elems: *[ext_bytes]u8, pt: u7, marker: bool, seq:
     cab[12] = 0xBE;
     cab[13] = 0xDE;
     std.mem.writeInt(u16, cab[14..16], ext_bytes / 4, .big);
-    // id 5, 2 bytes; id 6, 3 bytes (mínimo 0, máximo 0); id 11 ou 12, "100"; enchimento.
-    elems.* = .{ 0x51, 0, 0, 0x62, 0, 0, 0, if (ext.reparo) 0xC2 else 0xB2, rid[0], rid[1], rid[2], 0 };
+    // Cada elemento: o id e o tamanho menos um num byte, depois o valor. id 5, 2 bytes; na
+    // tela, id 7 com 1; id 11 ou 12, "100"; o resto é enchimento (zeros).
+    elems.* = @splat(0);
+    elems[0] = 0x51;
     std.mem.writeInt(u16, elems[1..3], ext.transporte, .big);
+    var i: usize = 3;
+    if (ext.tela) {
+        elems[3] = 0x70;
+        elems[4] = 1;
+        i = 5;
+    }
+    elems[i] = if (ext.reparo) 0xC2 else 0xB2;
+    @memcpy(elems[i + 1 ..][0..3], rid);
 }
 
 /// A carga de um RTX: a sequência original e a carga original.
@@ -590,15 +604,45 @@ test "vídeo envio: VP8 com o descritor e o PictureID volta igual e é quadro-ch
     try t.expect(rtp.ehChave(.vp8, col.quadros.items[0]));
 }
 
-test "vídeo envio: cabeçalho com a extensão do vídeo (transporte, atraso, RID) e o RTX" {
+/// Os ids dos elementos de uma extensão de um byte (para ver o que foi e o que não foi).
+fn idsDaExtensao(el: []const u8, out: *[8]u8) []const u8 {
+    var n: usize = 0;
+    var i: usize = 0;
+    while (i < el.len) {
+        if (el[i] == 0) {
+            i += 1;
+            continue;
+        }
+        const id = el[i] >> 4;
+        const len: usize = (el[i] & 0x0F) + 1;
+        if (id == 15 or i + 1 + len > el.len) break;
+        out[n] = id;
+        n += 1;
+        i += 1 + len;
+    }
+    return out[0..n];
+}
+
+test "vídeo envio: cabeçalho com a extensão do vídeo (transporte, tipo de conteúdo, RID) e o RTX" {
     var cab: [16]u8 = undefined;
     var el: [ext_bytes]u8 = undefined;
+    var ids: [8]u8 = undefined;
+    // A câmera: transporte e RID, sem o atraso de exibição (id 6) e sem o tipo de conteúdo.
     cabecalho(&cab, &el, 101, true, 0xABCD, 0x01020304, 0xDEADBEEF, .{ .transporte = 0x0102 });
     try t.expectEqualSlices(u8, &.{ 0x90, 0x80 | 101, 0xAB, 0xCD, 1, 2, 3, 4, 0xDE, 0xAD, 0xBE, 0xEF, 0xBE, 0xDE, 0, 3 }, &cab);
-    try t.expectEqualSlices(u8, &.{ 0x51, 1, 2, 0x62, 0, 0, 0, 0xB2, '1', '0', '0', 0 }, &el);
+    try t.expectEqualSlices(u8, &.{ 0x51, 1, 2, 0xB2, '1', '0', '0', 0, 0, 0, 0, 0 }, &el);
+    try t.expectEqualSlices(u8, &.{ 5, 11 }, idsDaExtensao(&el, &ids));
+    // A tela: o tipo de conteúdo (id 7) com 1 entre o transporte e o RID.
+    cabecalho(&cab, &el, 101, false, 1, 2, 3, .{ .transporte = 0x0304, .tela = true });
+    try t.expectEqualSlices(u8, &.{ 0x51, 3, 4, 0x70, 1, 0xB2, '1', '0', '0', 0, 0, 0 }, &el);
+    try t.expectEqualSlices(u8, &.{ 5, 7, 11 }, idsDaExtensao(&el, &ids));
+    // O RTX: o RID reparado (id 12), na tela também com o tipo de conteúdo.
     cabecalho(&cab, &el, 102, false, 1, 2, 3, .{ .transporte = 7, .reparo = true });
     try t.expectEqual(@as(u8, 102), cab[1]);
-    try t.expectEqual(@as(u8, 0xC2), el[7]);
+    try t.expectEqualSlices(u8, &.{ 5, 12 }, idsDaExtensao(&el, &ids));
+    cabecalho(&cab, &el, 102, false, 1, 2, 3, .{ .transporte = 7, .reparo = true, .tela = true });
+    try t.expectEqualSlices(u8, &.{ 5, 7, 12 }, idsDaExtensao(&el, &ids));
+    try t.expectEqualSlices(u8, "100", el[6..9]);
     // O RTX leva a sequência original na frente; o lado que recebe (core/video_rtp.zig) tira.
     var b: [16]u8 = undefined;
     const r = cargaRtx(&b, 0x7788, &.{ 9, 8, 7 }).?;

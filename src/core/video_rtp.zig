@@ -30,15 +30,23 @@ pub const Codec = enum(u8) {
     }
 };
 
-/// Os números de payload que anunciamos no Select Protocol. São nossos: o Discord manda o
-/// vídeo de cada um com o número que quem recebe escolheu. A ordem é a preferência
-/// (`priority` 1000, 2000…), a mesma da documentação: AV1, depois H264, depois VP8.
+/// Os números de payload que anunciamos no Select Protocol, na numeração que o app oficial
+/// e os outros clientes usam: H264 101 (RTX 102), H265 103 (104), VP8 105 (106) e AV1 107
+/// (108). O servidor manda o vídeo de cada um com o número de quem recebe, mas nem sempre
+/// troca o número do pacote; com a mesma tabela de todo mundo, um pacote que passou sem
+/// troca ainda cai no codec certo. A ordem é a preferência (`priority` 1000, 2000…), a
+/// mesma da documentação: AV1, depois H264, depois VP8.
 pub const Tipo = struct { codec: Codec, nome: []const u8, pt: u7, rtx: u7 };
 pub const tipos = [_]Tipo{
-    .{ .codec = .av1, .nome = "AV1", .pt = 105, .rtx = 106 },
+    .{ .codec = .av1, .nome = "AV1", .pt = 107, .rtx = 108 },
     .{ .codec = .h264, .nome = "H264", .pt = 101, .rtx = 102 },
-    .{ .codec = .vp8, .nome = "VP8", .pt = 103, .rtx = 104 },
+    .{ .codec = .vp8, .nome = "VP8", .pt = 105, .rtx = 106 },
 };
+
+/// Os do H265: nunca oferecidos (ainda não decodificamos), mas reservados. Um pacote com
+/// eles é H265, não vale chutar outro codec para ele.
+pub const pt_h265: u7 = 103;
+pub const rtx_h265: u7 = 104;
 
 pub const Pt = struct { codec: Codec, rtx: bool };
 
@@ -49,6 +57,30 @@ pub fn doPt(pt: u8) ?Pt {
         if (pt == tp.rtx) return .{ .codec = tp.codec, .rtx = true };
     }
     return null;
+}
+
+/// O número de payload é do H265 (que não oferecemos).
+pub fn ehH265(pt: u8) bool {
+    return pt == pt_h265 or pt == rtx_h265;
+}
+
+/// O que se sabe do SSRC de um pacote de vídeo: é o vídeo de alguém (op 12), o RTX de
+/// alguém, ou nenhum dos dois.
+pub const Ssrc = enum { video, rtx, outro };
+
+/// O codec de um pacote: pelo número de payload ou, num número que não é de ninguém
+/// chegando num SSRC que o op 12 deu, pelo codec da sessão (`video_codec` do op 4 ou do
+/// op 14). O servidor nem sempre troca o número de quem manda pelo nosso; sem isso, o vídeo
+/// inteiro ia fora em silêncio. O H265 nunca entra por aqui (não é chute: é outro codec).
+pub fn tipoDoPacote(pt: u8, ssrc: Ssrc, sessao: ?Codec) ?Pt {
+    if (doPt(pt)) |tp| return tp;
+    if (ehH265(pt) or pt == 120) return null;
+    const cd = sessao orelse return null;
+    return switch (ssrc) {
+        .video => .{ .codec = cd, .rtx = false },
+        .rtx => .{ .codec = cd, .rtx = true },
+        .outro => null,
+    };
 }
 
 /// Teto de um quadro montado (um quadro-chave de 1080p fica bem abaixo).
@@ -622,6 +654,104 @@ pub fn pli(sender: u32, media: u32) Pli {
     return out;
 }
 
+// --- Relatório de recepção (RR) ----------------------------------------------------
+
+/// O que chegou de um SSRC de vídeo, para o relatório de recepção (RR, RFC 3550 6.4.2 e
+/// A.3): a maior sequência com as voltas, quantos chegaram, a variação da chegada e o
+/// último SR de quem manda. Sem ele o servidor não sabe como o vídeo está chegando aqui.
+pub const Rr = struct {
+    iniciado: bool = false,
+    base: u32 = 0,
+    maior: u32 = 0,
+    recebidos: u32 = 0,
+    esperados_antes: u32 = 0,
+    recebidos_antes: u32 = 0,
+    /// A variação da chegada (jitter), no relógio de 90 kHz, vezes 16.
+    jitter16: u32 = 0,
+    transito: ?u32 = null,
+    /// Os 32 bits do meio do NTP do último SR de quem manda, e quando chegou (ms).
+    lsr: u32 = 0,
+    lsr_ms: i64 = 0,
+
+    pub fn chegou(r: *Rr, seq: u16, ts: u32, now_ms: i64) void {
+        if (!r.iniciado) {
+            r.iniciado = true;
+            r.base = seq;
+            r.maior = seq;
+        } else {
+            const d: i16 = @bitCast(seq -% @as(u16, @truncate(r.maior)));
+            if (d > 0) r.maior +%= @as(u32, @intCast(d));
+        }
+        r.recebidos +%= 1;
+        // O trânsito no relógio do vídeo; a diferença de um pacote para o outro, suavizada.
+        const tr: u32 = @as(u32, @truncate(@as(u64, @bitCast(now_ms)) *% 90)) -% ts;
+        if (r.transito) |antes| {
+            const dif: i32 = @bitCast(tr -% antes);
+            const abs: u32 = @abs(dif);
+            r.jitter16 = r.jitter16 +% abs -% ((r.jitter16 +% 8) >> 4);
+        }
+        r.transito = tr;
+    }
+
+    /// O SR de quem manda chegou (os 32 bits do meio do relógio NTP dele).
+    pub fn sr(r: *Rr, ntp_meio: u32, now_ms: i64) void {
+        r.lsr = ntp_meio;
+        r.lsr_ms = now_ms;
+    }
+
+    /// Chegou algo desde o último bloco?
+    pub fn novo(r: *const Rr) bool {
+        return r.iniciado and r.recebidos != r.recebidos_antes;
+    }
+
+    /// O bloco de 24 bytes deste SSRC; o intervalo da perda recomeça.
+    pub fn bloco(r: *Rr, ssrc: u32, now_ms: i64, out: *[24]u8) void {
+        const esperados = r.maior -% r.base +% 1;
+        const perdidos = std.math.clamp(@as(i64, esperados) - @as(i64, r.recebidos), -0x800000, 0x7FFFFF);
+        const esp_i = esperados -% r.esperados_antes;
+        const rec_i = r.recebidos -% r.recebidos_antes;
+        r.esperados_antes = esperados;
+        r.recebidos_antes = r.recebidos;
+        const perd_i = @as(i64, esp_i) - @as(i64, rec_i);
+        const fracao: u8 = if (esp_i == 0 or perd_i <= 0) 0 else @intCast(@min(255, @divTrunc(perd_i * 256, @as(i64, esp_i))));
+        std.mem.writeInt(u32, out[0..4], ssrc, .big);
+        // A fração perdida e o total perdido (24 bits com sinal).
+        std.mem.writeInt(u32, out[4..8], (@as(u32, fracao) << 24) | (@as(u32, @bitCast(@as(i32, @intCast(perdidos)))) & 0xFF_FFFF), .big);
+        std.mem.writeInt(u32, out[8..12], r.maior, .big);
+        std.mem.writeInt(u32, out[12..16], r.jitter16 >> 4, .big);
+        std.mem.writeInt(u32, out[16..20], r.lsr, .big);
+        // Desde o último SR, em 1/65536 s (0 sem SR).
+        const dlsr: u32 = if (r.lsr_ms == 0) 0 else @intCast(@min(std.math.maxInt(u32), @divTrunc(@max(now_ms - r.lsr_ms, 0) * 65536, 1000)));
+        std.mem.writeInt(u32, out[20..24], dlsr, .big);
+    }
+};
+
+/// O começo de um RR com `n` blocos: os 8 bytes que vão em claro (o SSRC de quem relata é o
+/// nosso de áudio, como no PLI); os blocos vão cifrados.
+pub fn cabecalhoRr(sender: u32, n: u5) [8]u8 {
+    var cab: [8]u8 = .{ 0x80 | @as(u8, n), 201, 0, 0, 0, 0, 0, 0 };
+    std.mem.writeInt(u16, cab[2..4], @as(u16, n) * 6 + 1, .big);
+    std.mem.writeInt(u32, cab[4..8], sender, .big);
+    return cab;
+}
+
+/// Cada SR (RFC 3550 6.4.1) de um RTCP composto que chegou (já sem a criptografia do
+/// transporte): `sink.sr(ssrc, ntp_meio)`.
+pub fn leSrs(pacote: []const u8, sink: anytype) void {
+    var p = pacote;
+    while (p.len >= 4 and p[0] >> 6 == 2) {
+        const tam = (@as(usize, std.mem.readInt(u16, p[2..4], .big)) + 1) * 4;
+        if (tam > p.len) return;
+        if (p[1] == 200 and tam >= 28) {
+            const ssrc = std.mem.readInt(u32, p[4..8], .big);
+            const msw = std.mem.readInt(u32, p[8..12], .big);
+            const lsw = std.mem.readInt(u32, p[12..16], .big);
+            sink.sr(ssrc, (msw << 16) | (lsw >> 16));
+        }
+        p = p[tam..];
+    }
+}
+
 /// O cabeçalho RTP de um pacote de vídeo (o transporte já tirou a criptografia e a extensão).
 pub fn parseRtp(buf: []const u8) ?struct { pt: u7, marker: bool, seq: u16, ts: u32, ssrc: u32 } {
     if (buf.len < 12 or buf[0] >> 6 != 2) return null;
@@ -832,11 +962,32 @@ test "vídeo RTP: AV1 junta os pedaços (W, Y, Z) e o último OBU do quadro fica
 }
 
 test "vídeo RTP: números de payload, RTX, PLI e o cabeçalho" {
+    // A numeração de todo mundo: H264 101/102, H265 103/104, VP8 105/106, AV1 107/108.
     try t.expectEqual(Codec.h264, doPt(101).?.codec);
-    try t.expect(doPt(102).?.rtx);
-    try t.expectEqual(Codec.av1, doPt(106).?.codec);
+    try t.expect(!doPt(101).?.rtx and doPt(102).?.rtx);
+    try t.expectEqual(Codec.h264, doPt(102).?.codec);
+    try t.expectEqual(Codec.vp8, doPt(105).?.codec);
+    try t.expect(!doPt(105).?.rtx and doPt(106).?.rtx);
+    try t.expectEqual(Codec.vp8, doPt(106).?.codec);
+    try t.expectEqual(Codec.av1, doPt(107).?.codec);
+    try t.expect(!doPt(107).?.rtx and doPt(108).?.rtx);
+    try t.expectEqual(Codec.av1, doPt(108).?.codec);
+    // O H265 não é de nenhum dos nossos (nem vira VP8, que era o 103 antes).
+    try t.expect(doPt(103) == null and doPt(104) == null);
+    try t.expect(ehH265(103) and ehH265(104) and !ehH265(101) and !ehH265(105));
     try t.expect(doPt(120) == null);
     try t.expect(doPt(96) == null);
+    // Número que não é de ninguém num SSRC de vídeo conhecido: o codec da sessão.
+    try t.expectEqual(Pt{ .codec = .h264, .rtx = false }, tipoDoPacote(96, .video, .h264).?);
+    try t.expectEqual(Pt{ .codec = .vp8, .rtx = true }, tipoDoPacote(97, .rtx, .vp8).?);
+    // O número conhecido manda, mesmo com outro codec na sessão.
+    try t.expectEqual(Pt{ .codec = .vp8, .rtx = false }, tipoDoPacote(105, .video, .h264).?);
+    // Sem codec da sessão, num SSRC que ninguém anunciou, no H265 ou no Opus: nada.
+    try t.expect(tipoDoPacote(96, .video, null) == null);
+    try t.expect(tipoDoPacote(96, .outro, .h264) == null);
+    try t.expect(tipoDoPacote(103, .video, .h264) == null);
+    try t.expect(tipoDoPacote(104, .rtx, .h264) == null);
+    try t.expect(tipoDoPacote(120, .video, .h264) == null);
     const r = rtxOriginal(&.{ 0x12, 0x34, 0xAA }).?;
     try t.expectEqual(@as(u16, 0x1234), r.seq);
     try t.expectEqualSlices(u8, &.{0xAA}, r.dados);
@@ -852,4 +1003,69 @@ test "vídeo RTP: números de payload, RTX, PLI e o cabeçalho" {
     try t.expectEqual(@as(u32, 12345), h.ssrc);
     try t.expect(leb128(&.{ 0x80, 0x80 }) == null);
     try t.expectEqual(@as(usize, 300), leb128(&.{ 0xAC, 0x02 }).?.v);
+}
+
+test "vídeo RTP: relatório de recepção (perda, voltas da sequência, jitter, SR) e o cabeçalho" {
+    var r: Rr = .{};
+    try t.expect(!r.novo());
+    // 65534, 65535, 0 e 2 chegaram; o 1 se perdeu (a sequência deu a volta).
+    for ([_]u16{ 65534, 65535, 0, 2 }, 0..) |sq, i| r.chegou(sq, 9000, 1000 + @as(i64, @intCast(i)) * 10);
+    try t.expect(r.novo());
+    // O SR de quem manda, meio segundo antes do relatório.
+    r.sr(0xAABBCCDD, 1500);
+    var b: [24]u8 = undefined;
+    r.bloco(0x01020304, 2000, &b);
+    try t.expectEqual(@as(u32, 0x01020304), std.mem.readInt(u32, b[0..4], .big));
+    // 1 de 5 perdido: 51/256, e 1 no total.
+    try t.expectEqual(@as(u8, 51), b[4]);
+    try t.expectEqualSlices(u8, &.{ 0, 0, 1 }, b[5..8]);
+    // A maior sequência conta a volta: 65536 + 2.
+    try t.expectEqual(@as(u32, 65538), std.mem.readInt(u32, b[8..12], .big));
+    // O mesmo relógio RTP chegando 10 ms depois a cada vez: o jitter sobe.
+    try t.expect(std.mem.readInt(u32, b[12..16], .big) > 0);
+    try t.expectEqual(@as(u32, 0xAABBCCDD), std.mem.readInt(u32, b[16..20], .big));
+    try t.expectEqual(@as(u32, 32768), std.mem.readInt(u32, b[20..24], .big));
+    try t.expect(!r.novo());
+    // Próximo intervalo: tudo chegou, a fração volta a 0 e o total fica.
+    r.chegou(3, 9000, 1100);
+    r.chegou(4, 9000, 1110);
+    r.bloco(0x01020304, 3000, &b);
+    try t.expectEqual(@as(u8, 0), b[4]);
+    try t.expectEqualSlices(u8, &.{ 0, 0, 1 }, b[5..8]);
+    // Repetido demais (mais chegaram que o esperado): o total fica negativo, a fração 0.
+    var r2: Rr = .{};
+    r2.chegou(10, 0, 0);
+    r2.chegou(10, 0, 0);
+    r2.bloco(5, 0, &b);
+    try t.expectEqual(@as(u8, 0), b[4]);
+    try t.expectEqualSlices(u8, &.{ 0xFF, 0xFF, 0xFF }, b[5..8]);
+    try t.expectEqual(@as(u32, 0), std.mem.readInt(u32, b[20..24], .big));
+    // O cabeçalho: RC, PT 201, o tamanho em palavras menos um e quem relata.
+    try t.expectEqualSlices(u8, &.{ 0x82, 201, 0, 13, 0, 0, 0x30, 0x39 }, &cabecalhoRr(12345, 2));
+    // O SR que chega: de quem e o meio do NTP; o RR junto fica de fora.
+    const Srs = struct {
+        n: usize = 0,
+        ssrc: u32 = 0,
+        meio: u32 = 0,
+        pub fn sr(x: *@This(), ssrc: u32, meio: u32) void {
+            x.n += 1;
+            x.ssrc = ssrc;
+            x.meio = meio;
+        }
+    };
+    var comp: [28 + 8]u8 = @splat(0);
+    comp[0..4].* = .{ 0x80, 200, 0, 6 };
+    std.mem.writeInt(u32, comp[4..8], 777, .big);
+    std.mem.writeInt(u32, comp[8..12], 0x11223344, .big);
+    std.mem.writeInt(u32, comp[12..16], 0x55667788, .big);
+    comp[28..32].* = .{ 0x80, 201, 0, 1 };
+    var srs: Srs = .{};
+    leSrs(&comp, &srs);
+    try t.expectEqual(@as(usize, 1), srs.n);
+    try t.expectEqual(@as(u32, 777), srs.ssrc);
+    try t.expectEqual(@as(u32, 0x33445566), srs.meio);
+    // Cortado: nada.
+    srs = .{};
+    leSrs(comp[0..20], &srs);
+    try t.expectEqual(@as(usize, 0), srs.n);
 }

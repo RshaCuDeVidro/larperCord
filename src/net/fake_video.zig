@@ -25,6 +25,7 @@ const Claro = struct {
     pub fn pli(io: Claro, _: u32) void {
         io.cam.quer_chave = true;
     }
+    pub fn rr(_: Claro, _: []const u8, _: u5) void {}
     pub fn texto(_: Claro, _: []const u8) void {}
 };
 
