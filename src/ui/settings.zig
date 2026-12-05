@@ -445,14 +445,16 @@ const Page = struct {
         const bw = (p.w - gap * @as(f32, @floatFromInt(options.len - 1))) / @as(f32, @floatFromInt(options.len));
         for (options, 0..) |o, i| {
             const r: d.Rect = .{ .x = p.x + @as(f32, @floatFromInt(i)) * (bw + gap), .y = p.y, .w = bw, .h = 44 };
-            const hb = d.hit(ctx, p.id(), r);
+            const hid = p.id();
+            const hb = d.hit(ctx, hid, r);
             qa.mark(r, "seg:{s}", .{o});
             if (hb.clicked) value.* = @intCast(i);
             const sel = value.* == i;
-            // A chave é o endereço da configuração e a opção, misturados: somar os dois
-            // fazia a opção 4 de uma configuração bater com a 2 da que fica 2 bytes depois
-            // (dois seletores na mesma página piscavam puxando a mesma animação).
-            const k = anim.to(anim.id("seg", (@as(u64, @intFromPtr(value)) << 8) | i), if (sel) 1 else if (hb.hovered) 0.4 else 0, 20);
+            // A chave mistura o endereço do valor com o id do botão: o endereço sozinho não
+            // basta quando o valor é uma variável local (várias linhas do mesmo seletor,
+            // como as três de mídia sensível em Privacidade e segurança, caem no mesmo
+            // endereço da pilha e acendiam juntas com o mouse em cima de uma).
+            const k = anim.to(anim.id("seg", (@as(u64, @intFromPtr(value)) << 16) ^ hid), if (sel) 1 else if (hb.hovered) 0.4 else 0, 20);
             d.rect(p.dl, r, ctx.col(.rail).alpha(0.6).mix(ctx.col(.accent).alpha(0.22), k), ctx.th.radius + 2);
             d.border(p.dl, r, if (sel) ctx.col(.accent) else ctx.col(.border), ctx.th.radius + 2, if (sel) 2 else 1);
             // Uma opção longa (russo, alemão) diminui a fonte em vez de passar da borda.
