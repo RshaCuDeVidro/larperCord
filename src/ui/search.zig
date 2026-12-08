@@ -677,7 +677,7 @@ fn takeDelivered(ctx: *d.Ctx) void {
             retry_at_ms = ctx.now_ms + @max(r.retry_ms, 1000);
         },
         .forbidden => server = .forbidden,
-        .failed => serverFailed(ctx),
+        .failed, .rate_limited => serverFailed(ctx),
     }
 }
 

@@ -64,6 +64,7 @@ const registro = @import("registro_rede.zig");
 const insp = @import("../inspect/registros.zig");
 const insp_curl = @import("../inspect/curl_insp.zig");
 const limits_json = @import("limits_json.zig");
+const historico_obs = @import("historico_obs.zig");
 const debug_log = @import("../platform/debug_log.zig");
 const conta_net = @import("conta_net.zig");
 const conta_json = @import("conta_json.zig");
@@ -1457,6 +1458,8 @@ pub const Gateway = struct {
     /// (menção, perfil, os `merged_members`) não marca a pessoa como conhecida para o
     /// op 8: a cor do cargo não veio junto.
     pub fn memberFace(g: *Gateway, gid: Id, uid: Id, m: Value) void {
+        // O apelido e a foto de lá, para o histórico de perfis (só o objeto inteiro conta).
+        historico_obs.membro(gid, uid, m);
         var pb: [128]u8 = undefined;
         const read = face_json.read(&pb, gid, uid, m) orelse return;
         const ch = g.faces.filter(alloc, gid, uid, read) orelse return;
@@ -1818,6 +1821,7 @@ pub const Gateway = struct {
         if (std.mem.eql(u8, t, "GUILD_MEMBER_UPDATE") or std.mem.eql(u8, t, "USER_UPDATE")) {
             const u = j.get(d, "user") orelse d;
             const uid = j.id(j.get(u, "id")) orelse return;
+            historico_obs.usuario(u);
             if (uid == g.me and std.mem.eql(u8, t, "USER_UPDATE")) {
                 if (j.int(j.get(u, "premium_type"))) |p| g.emit(.{ .premium = @intCast(std.math.clamp(p, 0, 255)) });
                 if (limits_json.userFlagsOf(u)) |f| g.emit(.{ .account_flags = f });
@@ -1912,7 +1916,7 @@ pub const Gateway = struct {
                 if (j.get(m, "user")) |u| g.upsert(u);
                 g.memberColor(j.id(j.get(d, "guild_id")) orelse 0, user, m);
             }
-            g.emit(.{ .voice_state = .{ .channel = chan, .user = user, .flags = voiceFlagsOf(d) } });
+            g.emit(.{ .voice_state = .{ .channel = chan, .user = user, .flags = voiceFlagsOf(d), .guild = j.id(j.get(d, "guild_id")) orelse 0 } });
             if (user == g.me) {
                 if (g.voice_unconfirmed) |v| {
                     const vf = voiceFlagsOf(d);
@@ -2094,6 +2098,8 @@ pub const Gateway = struct {
 
     pub fn upsert(g: *Gateway, u: Value) void {
         const uid = j.id(j.get(u, "id")) orelse return;
+        // O histórico de perfis compara com o último visto (desligado, nada).
+        historico_obs.usuario(u);
         g.emit(.{ .user_upsert = .{ .id = uid, .name = dupe(userName(u)), .role = roleFor(uid), .status = .offline, .avatar = avatarOf(u), .decoration = decorationOf(u), .enfeites = enfeitesOf(u), .bot = user_json.isBot(u), .verified_bot = user_json.isVerifiedBot(u) } });
     }
 
@@ -3437,6 +3443,7 @@ pub const Gateway = struct {
                 const uid = j.id(j.get(u, "id")) orelse return;
                 if (set.contains(uid)) return;
                 set.put(alloc, uid, {}) catch return;
+                historico_obs.usuario(u);
                 list.append(alloc, .{ .id = uid, .name = dupe(userName(u)), .role = roleFor(uid), .status = status, .avatar = avatarOf(u), .decoration = decorationOf(u), .enfeites = enfeitesOf(u), .bot = user_json.isBot(u), .verified_bot = user_json.isVerifiedBot(u) }) catch {};
             }
         }.f;
@@ -4761,8 +4768,18 @@ pub const Gateway = struct {
                     std.fmt.bufPrint(&search_path, "/v9/guilds/{d}/messages/search?{s}", .{ s.guild, s.params })
                 else
                     std.fmt.bufPrint(&search_path, "/v9/channels/{d}/messages/search?{s}", .{ s.channel, s.params })) catch return g.emit(failed);
-                var resp = g.request("GET", path, null) orelse return g.emit(failed);
+                // Quem cuida do próprio ritmo (core/busca_pessoa.zig) recebe o 429 de volta.
+                g.no_retry = s.paced;
+                var resp = g.request("GET", path, null) orelse {
+                    g.no_retry = false;
+                    return g.emit(failed);
+                };
+                g.no_retry = false;
                 defer resp.body.deinit(alloc);
+                if (resp.status == 429) {
+                    const lim = limits_json.rateLimited(resp.body.items, null, false);
+                    return g.emit(.{ .search_results = .{ .req = s.req, .status = .rate_limited, .retry_ms = lim.ms } });
+                }
                 if (resp.status == 403) return g.emit(.{ .search_results = .{ .req = s.req, .status = .forbidden } });
                 if (resp.status != 200 and resp.status != 202) {
                     g.noticeHttp(i18n.tr("não consegui buscar no Discord", "couldn't search Discord"), &resp);

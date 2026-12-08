@@ -42,17 +42,20 @@ pub const Ready = struct {
 };
 
 /// A busca do Discord (`GET .../messages/search`). `params` já é a consulta em URL, alocada
-/// com o c_allocator. Com `guild` 0, busca só na conversa `channel`.
-pub const SearchRequest = struct { req: u32, guild: Id, channel: Id, params: []const u8 };
+/// com o c_allocator. Com `guild` 0, busca só na conversa `channel`. `paced`: quem pediu
+/// cuida do próprio ritmo (core/busca_pessoa.zig): o 429 volta como `rate_limited` em vez
+/// de esperar e repetir sozinho.
+pub const SearchRequest = struct { req: u32, guild: Id, channel: Id, params: []const u8, paced: bool = false };
 /// Um resultado. Os textos são alocados com o c_allocator e passam para quem recebe.
 pub const SearchHit = struct { channel: Id, id: Id, author: Id, author_name: []const u8, content: []const u8, files: []const u8 };
-pub const SearchStatus = enum { ok, indexing, forbidden, failed };
+pub const SearchStatus = enum { ok, indexing, forbidden, failed, rate_limited };
 pub const SearchResults = struct {
     req: u32,
     status: SearchStatus,
     hits: []SearchHit = &.{},
     total: u32 = 0,
-    /// Em `indexing`: quando tentar de novo, e quantas mensagens já estão prontas.
+    /// Em `indexing` (e no `rate_limited`): quando tentar de novo, e quantas mensagens já
+    /// estão prontas.
     retry_ms: u32 = 0,
     indexed: u32 = 0,
 };
@@ -197,7 +200,9 @@ pub const Event = union(enum) {
     /// `platforms`: os bits de core/plataformas.zig (null = a presença não trouxe
     /// `client_status`: fica o que era).
     presence_update: struct { user: Id, status: types.Status, activity: ?[]const u8 = null, activities: ?[]types.Activity = null, platforms: ?u8 = null },
-    voice_state: struct { channel: ?Id, user: Id, flags: VoiceFlags = .{} },
+    /// `guild`: o servidor do VOICE_STATE_UPDATE (0 = não veio; a saída de uma call sem
+    /// ele vale para todas).
+    voice_state: struct { channel: ?Id, user: Id, flags: VoiceFlags = .{}, guild: Id = 0 },
     /// Mudo/surdo de quem já estava na call ao conectar (READY, GUILD_CREATE
     /// trazem a lista de membros à parte).
     voice_member_flags: struct { user: Id, flags: VoiceFlags },

@@ -90,7 +90,7 @@ pub const Cache = struct {
                     e.retry_at = now_ms + @max(@as(i64, r.retry_ms), 2000);
                 },
                 // Sem resposta: de novo daqui a um minuto, se o perfil abrir.
-                .failed => {
+                .failed, .rate_limited => {
                     e.state = .retry;
                     e.retry_at = now_ms + 60_000;
                 },
