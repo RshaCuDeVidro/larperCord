@@ -1161,7 +1161,8 @@ fn tenorPage(curl: *?*c.CURL, jb: Job, bytes: *std.ArrayList(u8), stop: *std.ato
         pj.url = @constCast(webp);
         if (download(curl, pj, bytes, stop)) return true;
     }
-    if (ffmpeg.get() == null) return false;
+    // Já sabendo que tem (mesmo solto), nem carrega: quem decodifica carrega.
+    if (!(ffmpeg.known() orelse ffmpeg.tem())) return false;
     bytes.clearRetainingCapacity();
     pj.url = @constCast(video);
     if (!download(curl, pj, bytes, stop)) return false;
@@ -1777,7 +1778,9 @@ fn decodeWebp(data: []const u8, max_w: u16, max_h: u16, stop: *std.atomic.Value(
 /// mesmo limite de memória das outras animações. O tempo de cada quadro é
 /// a distância até o próximo.
 fn decodeVideo(data: []const u8, max_w: u16, max_h: u16, stop: *std.atomic.Value(bool), o: Opts) Pixels {
-    const a = ffmpeg.get() orelse return .{};
+    const a = ffmpeg.pega() orelse return .{};
+    // Por último, depois de fechar (os `defer` de baixo rodam antes).
+    defer ffmpeg.solta();
     var rd: ffmpeg.MemReader = .{ .data = data };
     var m = ffmpeg.Media.open(a, rd.io(), false, 1) catch return .{};
     defer m.close();

@@ -594,7 +594,7 @@ const ffmpeg_get = @import("net/ffmpeg_get.zig");
 fn ffmpegMissing(_: *App) void {
     // A bateria roda com LARPER_NO_FFMPEG, para isto não depender da máquina.
     ffmpeg_get.qa_no_network = true;
-    _ = ffmpeg_mod.get();
+    _ = ffmpeg_mod.tem();
 }
 fn ffmpegNotFound(_: *App) bool {
     return ffmpeg_mod.known() == false and qa.find("button:Baixar FFmpeg") != null;
@@ -843,7 +843,7 @@ pub const ops_extras = [_]Op{
 fn ffmpegRealLoads(_: *App) bool {
     if (ffmpeg_get.phase() == .failed) return true;
     if (ffmpeg_get.phase() != .done) return false;
-    return ffmpeg_mod.get() != null;
+    return ffmpeg_mod.tem();
 }
 fn ffmpegRealOk(_: *App) bool {
     return ffmpeg_get.phase() == .done and ffmpeg_mod.known() == true;

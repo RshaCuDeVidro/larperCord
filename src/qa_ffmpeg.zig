@@ -95,7 +95,7 @@ fn pathTo(comptime dir: []const u8) void {
     defer c.SDL_free(cwd);
     ffmpeg.qa_path = std.fmt.bufPrint(&path_buf, "{s}{s}/{s}", .{ std.mem.span(cwd), root, dir }) catch return;
     ffmpeg.forget();
-    _ = ffmpeg.get();
+    _ = ffmpeg.tem();
 }
 fn staticOnPath(_: *App) void {
     pathTo("estatico");
@@ -106,7 +106,7 @@ fn oldOnPath(_: *App) void {
 fn noPath(_: *App) void {
     ffmpeg.qa_path = null;
     ffmpeg.forget();
-    _ = ffmpeg.get();
+    _ = ffmpeg.tem();
 }
 fn diagStatic(_: *App) bool {
     return qa.find("ffmpeg-diag:estatico") != null and qa.find("ffmpeg-diag:procurei") != null and qa.find("button:Baixar FFmpeg") != null;

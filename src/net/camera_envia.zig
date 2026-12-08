@@ -215,6 +215,8 @@ const Trabalho = struct {
     cap: ?camera.Captura = null,
     mjpeg: ?ffc.Mjpeg = null,
     cod: ?ffc.Codificador = null,
+    /// O FFmpeg carregado enquanto a câmera está ligada (solto no fim, depois de fechar).
+    uso: ffmpeg.Uso = .{},
     cod_codec: ?rtp.Codec = null,
     /// Quando o codificador falhou ao abrir (tenta de novo depois de um tempo).
     cod_falhou_ms: i64 = 0,
@@ -233,6 +235,7 @@ const Trabalho = struct {
     fn deinit(t: *Trabalho) void {
         if (t.cod) |*x| x.fecha();
         if (t.mjpeg) |*x| x.fecha();
+        t.uso.solta();
         if (t.cap) |*x| x.fecha();
         if (t.saida.len > 0 and t.saida.ptr != t.bruto.ptr) alloc.free(t.saida);
         if (t.bruto.len > 0) alloc.free(t.bruto);
@@ -260,7 +263,7 @@ const Trabalho = struct {
         t.bruto = alloc.alloc(u8, fmt.tamanhoI420(modo.w, modo.h)) catch return t.falha(.falhou_camera);
         t.saida = if (modo.w == t.w and modo.h == t.h) t.bruto else alloc.alloc(u8, fmt.tamanhoI420(t.w, t.h)) catch return t.falha(.falhou_camera);
         if (modo.formato == .mjpeg) {
-            const api = ffmpeg.codificaApi() orelse return t.falha(.sem_ffmpeg);
+            const api = ffmpeg.codificaApi(&t.uso) orelse return t.falha(.sem_ffmpeg);
             t.mjpeg = ffc.Mjpeg.abre(api, alloc) catch return t.falha(.sem_ffmpeg);
         }
         e.situacao.store(.ligada, .release);
@@ -368,8 +371,8 @@ const Trabalho = struct {
         }
         if (t.cod == null) {
             if (t.cod_falhou_ms != 0 and agora - t.cod_falhou_ms < 5000) return;
-            const api = ffmpeg.codificaApi() orelse return t.falha(.sem_ffmpeg);
-            t.cod = ffc.Codificador.abre(api, .{ .codec = codec, .w = t.w, .h = t.h, .fps = fps, .taxa = taxa, .hw = t.o.hw }) catch |err| {
+            const api = ffmpeg.codificaApi(&t.uso) orelse return t.falha(.sem_ffmpeg);
+            t.cod = ffc.Codificador.abre(api, .{ .codec = codec, .w = t.w, .h = t.h, .fps = fps, .taxa = taxa, .hw = t.o.hw, .va_nvidia = ffmpeg.vaNvidia() }) catch |err| {
                 t.cod_falhou_ms = agora;
                 t.falha(if (err == error.SemCodificador) .sem_codificador else .falhou_codificador);
                 return;

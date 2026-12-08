@@ -1478,7 +1478,7 @@ For a while, only direct messages and mentions notify and mark unread.
 For direct messages and mentions, when you're not looking at the conversation.
 For other members the app keeps only their first 6 roles: if this person has more, some may be missing.
 For this, Discord only accepts a security key (WebAuthn), which this app doesn't use. Do it in the official app or website, or turn on another way to confirm on the account.
-For videos above 720p, uses the graphics card (VA-API on Linux, D3D11VA on Windows) when FFmpeg offers it. Opening the card costs memory, so smaller ones stay on the CPU, which handles them cheaply.
+For videos above 720p, uses the graphics card (VA-API on Linux, D3D11VA on Windows) when FFmpeg offers it. Opening the card costs memory, so smaller ones stay on the CPU, which handles them cheaply. With NVIDIA's VA-API driver on Linux, only a video shown large (like the stream in place of the grid, or fullscreen) goes to the card: that driver loads CUDA, which stays in memory until the app closes.
 For you
 Forest
 Forget the folder

@@ -25,9 +25,10 @@ pub fn podeTocar(f: formato.Formato) bool {
     return ffmpeg.known() != false;
 }
 
+/// O FFmpeg com um uso contado (o `Ff` solta ao fechar).
 fn temFfmpeg() ?*const ffmpeg.Api {
     if (qa_sem_ffmpeg) return null;
-    return ffmpeg.get();
+    return ffmpeg.pega();
 }
 
 pub const Fonte = union(enum) {
@@ -47,7 +48,10 @@ pub const Fonte = union(enum) {
         }
         // O resto (e o que os de cima recusaram) só pelo FFmpeg.
         const api = temFfmpeg() orelse return if (f.nativo()) error.Formato else error.PrecisaFfmpeg;
-        return .{ .ff = Ff.open(api, data) catch return error.Formato };
+        return .{ .ff = Ff.open(api, data) catch {
+            ffmpeg.solta();
+            return error.Formato;
+        } };
     }
 
     pub fn close(s: *Fonte) void {
@@ -223,6 +227,8 @@ const Ff = struct {
         f.m.close();
         f.pend.deinit(alloc);
         alloc.destroy(f);
+        // O uso de `temFfmpeg`, depois de fechar.
+        ffmpeg.solta();
     }
 
     fn seek(f: *Ff, frame: u64) void {

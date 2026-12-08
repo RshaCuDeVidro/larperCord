@@ -251,6 +251,8 @@ const Trabalho = struct {
     cv: tf.Conversor,
     esc: ?fft.Escala = null,
     cod: ?ffc.Codificador = null,
+    /// O FFmpeg carregado enquanto a tela vai (solto no fim, depois de fechar).
+    uso: ffmpeg.Uso = .{},
     cod_codec: ?rtp.Codec = null,
     cod_falhou_ms: i64 = 0,
     taxa_aplicada: u32 = 0,
@@ -269,6 +271,7 @@ const Trabalho = struct {
     fn deinit(t: *Trabalho) void {
         if (t.cod) |*x| x.fecha();
         if (t.esc) |*x| x.fecha();
+        t.uso.solta();
         if (t.som) |*x| x.fecha();
         if (t.cap) |*x| x.fecha();
         t.cv.deinit();
@@ -299,8 +302,8 @@ const Trabalho = struct {
             e.token_novo = true;
             unlock();
         }
-        if (ffmpeg.codificaApi() == null) return t.falha(.sem_ffmpeg);
-        if (ffmpeg.telaApi()) |api| t.esc = fft.Escala.init(api);
+        if (ffmpeg.codificaApi(&t.uso) == null) return t.falha(.sem_ffmpeg);
+        if (ffmpeg.telaApi(&t.uso)) |api| t.esc = fft.Escala.init(api);
         if (t.o.som and tela.tem_som) {
             if (tela.Som.abre(alloc, &e.som, &e.som_trava)) |s| {
                 t.som = s;
@@ -414,8 +417,8 @@ const Trabalho = struct {
         }
         if (t.cod == null) {
             if (t.cod_falhou_ms != 0 and agora - t.cod_falhou_ms < 5000) return;
-            const api = ffmpeg.codificaApi() orelse return t.falha(.sem_ffmpeg);
-            t.cod = ffc.Codificador.abre(api, .{ .codec = codec, .w = t.w, .h = t.h, .fps = fps, .taxa = taxa, .hw = t.o.hw, .tela = true }) catch |err| {
+            const api = ffmpeg.codificaApi(&t.uso) orelse return t.falha(.sem_ffmpeg);
+            t.cod = ffc.Codificador.abre(api, .{ .codec = codec, .w = t.w, .h = t.h, .fps = fps, .taxa = taxa, .hw = t.o.hw, .tela = true, .va_nvidia = ffmpeg.vaNvidia() }) catch |err| {
                 t.cod_falhou_ms = agora;
                 t.falha(if (err == error.SemCodificador) .sem_codificador else .falhou_codificador);
                 return;

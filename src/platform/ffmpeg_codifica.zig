@@ -143,7 +143,9 @@ pub const Entrada = enum { i420, nv12, vaapi };
 pub const Candidato = struct { nome: [:0]const u8, hw: bool, entrada: Entrada };
 
 /// A ordem em que os codificadores de `codec` são tentados (`hw`: a placa de vídeo vale).
-pub fn candidatos(codec: rtp.Codec, hw: bool) []const Candidato {
+/// `va_nvidia`: o VA-API daqui é o driver da NVIDIA, que só decodifica; abrir o dispositivo
+/// para tentar o h264_vaapi carregaria o CUDA à toa (o NVENC vem logo depois).
+pub fn candidatos(codec: rtp.Codec, hw: bool, va_nvidia: bool) []const Candidato {
     const linux_hw = [_]Candidato{
         .{ .nome = "h264_vaapi", .hw = true, .entrada = .vaapi },
         .{ .nome = "h264_nvenc", .hw = true, .entrada = .i420 },
@@ -162,7 +164,7 @@ pub fn candidatos(codec: rtp.Codec, hw: bool) []const Candidato {
     const todos_linux = linux_hw ++ sw;
     const todos_win = win_hw ++ sw;
     return switch (codec) {
-        .h264 => if (!hw) &sw else if (builtin.os.tag == .windows) &todos_win else &todos_linux,
+        .h264 => if (!hw) &sw else if (builtin.os.tag == .windows) &todos_win else if (va_nvidia) (&todos_linux)[1..] else &todos_linux,
         .vp8 => &.{.{ .nome = "libvpx", .hw = false, .entrada = .i420 }},
         .av1 => &.{},
     };
@@ -171,9 +173,9 @@ pub fn candidatos(codec: rtp.Codec, hw: bool) []const Candidato {
 pub const Disponiveis = struct { h264: bool = false, vp8: bool = false };
 
 /// O que este FFmpeg codifica (sem abrir nada: só procura os nomes).
-pub fn disponiveis(api: *const Api) Disponiveis {
+pub fn disponiveis(api: *const Api, va_nvidia: bool) Disponiveis {
     var r: Disponiveis = .{};
-    for (candidatos(.h264, true)) |cd| if (api.avcodec_find_encoder_by_name(cd.nome.ptr) != null) {
+    for (candidatos(.h264, true, va_nvidia)) |cd| if (api.avcodec_find_encoder_by_name(cd.nome.ptr) != null) {
         r.h264 = true;
     };
     r.vp8 = api.avcodec_find_encoder_by_name("libvpx") != null;
@@ -189,6 +191,8 @@ pub const Opcoes = struct {
     hw: bool = true,
     /// A tela compartilhada (não a câmera): quadro-chave mais espaçado e o texto nítido.
     tela: bool = false,
+    /// O VA-API daqui é o da NVIDIA (ver `candidatos`).
+    va_nvidia: bool = false,
 };
 
 pub const Erro = error{ SemCodificador, SemMemoria, NaoAbriu, Codificar };
@@ -216,7 +220,7 @@ pub const Codificador = struct {
     pub fn abre(api: *const Api, o: Opcoes) Erro!Codificador {
         if (o.w < 16 or o.h < 16 or o.w % 2 != 0 or o.h % 2 != 0 or o.fps == 0) return error.NaoAbriu;
         var achou = false;
-        for (candidatos(o.codec, o.hw)) |cd| {
+        for (candidatos(o.codec, o.hw, o.va_nvidia)) |cd| {
             const cdc = api.avcodec_find_encoder_by_name(cd.nome.ptr) orelse continue;
             achou = true;
             if (abreUm(api, cdc, cd, o)) |c| {
@@ -656,15 +660,24 @@ test "câmera codificada: VP8 do padrão pelo libvpx, pelo empacotador, pelo mon
 }
 
 test "câmera codificada: a ordem dos codificadores e o que existe" {
-    try t.expectEqualStrings("libx264", candidatos(.h264, false)[1].nome);
-    try t.expectEqual(@as(usize, 2), candidatos(.h264, false).len);
-    try t.expect(candidatos(.h264, true)[0].hw);
-    try t.expectEqualStrings("libvpx", candidatos(.vp8, true)[0].nome);
-    try t.expectEqual(@as(usize, 0), candidatos(.av1, true).len);
+    try t.expectEqualStrings("libx264", candidatos(.h264, false, false)[1].nome);
+    try t.expectEqual(@as(usize, 2), candidatos(.h264, false, false).len);
+    try t.expect(candidatos(.h264, true, false)[0].hw);
+    try t.expectEqualStrings("libvpx", candidatos(.vp8, true, false)[0].nome);
+    try t.expectEqual(@as(usize, 0), candidatos(.av1, true, false).len);
+    // No VA-API da NVIDIA (só decodifica), o h264_vaapi nem é tentado: o NVENC vem primeiro.
+    if (builtin.os.tag == .linux) {
+        try t.expectEqualStrings("h264_vaapi", candidatos(.h264, true, false)[0].nome);
+        const nv = candidatos(.h264, true, true);
+        try t.expectEqualStrings("h264_nvenc", nv[0].nome);
+        for (nv) |cd| try t.expect(!std.mem.eql(u8, cd.nome, "h264_vaapi"));
+        try t.expectEqual(candidatos(.h264, true, false).len - 1, nv.len);
+    }
+    try t.expectEqual(@as(usize, 2), candidatos(.h264, false, true).len);
     var libs = Libs.abre() orelse return error.SkipZigTest;
     defer libs.fecha();
     const api = Api.fill(&libs, Libs.lookup) orelse return error.SkipZigTest;
-    const d = disponiveis(&api);
+    const d = disponiveis(&api, false);
     // O FFmpeg daqui tem o libx264 e o libvpx; o do CI pode não ter, e então não exige.
     _ = d;
     try t.expect(pictOff(&api) != null);

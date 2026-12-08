@@ -250,7 +250,9 @@ pub fn keyOf(msg_id: u64, index: u64) u64 {
 /// demais), abre `page` no navegador.
 pub fn click(ctx: *d.Ctx, key: u64, link: []const u8, page: []const u8, r: d.Rect, size: u64) void {
     if (isActive(key)) return;
-    const ok = playable(link) and size <= max_bytes and ffmpeg.get() != null and start(ctx, key, link, page, r);
+    // Já se sabe que tem (mesmo solto por falta de uso): quem carrega é a thread do vídeo.
+    const tem = ffmpeg.known() orelse ffmpeg.tem();
+    const ok = playable(link) and size <= max_bytes and tem and start(ctx, key, link, page, r);
     if (ok) return;
     if (std.mem.startsWith(u8, page, "https://")) {
         @import("attachments.zig").openUrl(page);
@@ -1335,7 +1337,9 @@ fn decodeMain(ud: ?*anyopaque) callconv(.c) c_int {
         release(sh);
         _ = live.fetchSub(1, .acq_rel);
     }
-    const a = ffmpeg.get() orelse return failWith(sh, .format);
+    const a = ffmpeg.pega() orelse return failWith(sh, .format);
+    // Por último, depois de fechar tudo (os `defer` de baixo rodam antes).
+    defer ffmpeg.solta();
     var m = ffmpeg.Media.open(a, .{ .ctx = sh, .read = ioRead, .seek = ioSeek }, sh.audio_on, 2) catch return failWith(sh, .format);
     defer m.close();
     var dec: Decoder = .{ .sh = sh, .m = &m };

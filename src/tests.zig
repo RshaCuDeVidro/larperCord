@@ -40,6 +40,7 @@ test {
     _ = @import("platform/debug_log.zig");
     _ = @import("platform/spotify.zig");
     _ = @import("platform/ffmpeg_busca.zig");
+    _ = @import("platform/ffmpeg_uso.zig");
     _ = @import("core/types.zig");
     _ = @import("core/ritmo.zig");
     _ = @import("core/mem_use.zig");

@@ -25,7 +25,8 @@
 //! IDENTIFY diz `video`, pede a camada da nossa câmera e o op 12 sai com o nosso áudio e
 //! nenhum vídeo. O FFmpeg não carrega por isso: quando a primeira câmera aparece na tela
 //! (ou a nossa liga), ele carrega numa thread à parte e os codecs que ele decodifica e
-//! codifica vão num op 14 (com ele já carregado, no Select Protocol). Receber é de
+//! codifica vão num op 14 (já conhecidos de antes, no Select Protocol: ficam guardados
+//! mesmo com o FFmpeg solto, platform/ffmpeg.zig `codecsGuardados`). Receber é de
 //! net/video_recebe.zig; mandar a nossa câmera, de net/video_envia.zig. A mesma
 //! thread também serve para assistir a uma transmissão (`tipo` .tela): a segunda conexão,
 //! no servidor da transmissão, sem microfone, sem som da mesa e sem anel de quem fala, com
@@ -65,10 +66,8 @@ const video_recebe = @import("video_recebe.zig");
 const video_quadros = @import("video_quadros.zig");
 const tr = @import("../core/transmissao.zig");
 const ffmpeg = @import("../platform/ffmpeg.zig");
-const ffv = @import("../platform/ffmpeg_video.zig");
 const eco_audio = @import("eco_audio.zig");
 const video_envia = @import("video_envia.zig");
-const ffc = @import("../platform/ffmpeg_codifica.zig");
 const tela_audio = @import("../core/tela_audio.zig");
 const tela_envia = @import("tela_envia.zig");
 
@@ -121,18 +120,19 @@ const video_envia_max = @import("../core/video_envio.zig").ext_bytes + @import("
 /// O volume do som das transmissões (Configurações → Voz → Vídeo), 0 a 2.
 pub var ganho_tela: std.atomic.Value(u32) = .init(1000);
 
-/// Os codecs de vídeo que o FFmpeg carregado decodifica (carrega o FFmpeg na primeira vez).
+fn ofertaDe(k: ffmpeg.Codecs) vj.Oferta {
+    return .{ .h264 = k.h264, .vp8 = k.vp8, .av1 = k.av1, .enc_h264 = k.enc_h264, .enc_vp8 = k.enc_vp8 };
+}
+
+/// Os codecs de vídeo que o FFmpeg decodifica e codifica (carrega o FFmpeg se ainda não se
+/// sabe; não na thread de uma call com áudio, que usa `ofertaGuardada`).
 pub fn ofertaVideo() vj.Oferta {
-    const api = ffmpeg.videoApi() orelse return .{};
-    const o = ffv.oferta(api);
-    var r: vj.Oferta = .{ .h264 = o.h264, .vp8 = o.vp8, .av1 = o.av1 };
-    // E o que dá para codificar (a nossa câmera): só procura os nomes, não abre nada.
-    if (ffmpeg.codificaApi()) |ca| {
-        const d = ffc.disponiveis(ca);
-        r.enc_h264 = d.h264;
-        r.enc_vp8 = d.vp8;
-    }
-    return r;
+    return ofertaDe(ffmpeg.codecsVideo() orelse return .{});
+}
+
+/// Os mesmos, só se já se sabe: sem carregar nada.
+fn ofertaGuardada() ?vj.Oferta {
+    return ofertaDe(ffmpeg.codecsGuardados() orelse return null);
 }
 
 /// "Tirar ruído" e "Igualar volume" de uma pessoa (mixer da call; desligados de começo).
@@ -735,17 +735,14 @@ const Worker = struct {
         // A nossa câmera ligada: os codificadores entram no op 14 (`encode` true).
         const falta_enc = w.v.camera.load(.acquire) and !vr.oferta.algumaCodifica();
         if (!falta_dec and !falta_enc) return;
-        switch (ffmpeg.known() orelse {
+        if (ffmpeg.known() == false) return;
+        const o = ofertaGuardada() orelse {
             if (!w.carregando_ffmpeg) {
                 w.carregando_ffmpeg = true;
                 if (c.SDL_CreateThread(carregaFfmpeg, "ffmpeg", null)) |th| c.SDL_DetachThread(th);
             }
             return;
-        }) {
-            false => return,
-            true => {},
-        }
-        const o = ofertaVideo();
+        };
         if (o.vazia() or @as(u8, @bitCast(o)) == @as(u8, @bitCast(vr.oferta))) return;
         vr.oferta = o;
         var out: std.ArrayList(u8) = .empty;
@@ -756,7 +753,8 @@ const Worker = struct {
     }
 
     fn carregaFfmpeg(_: ?*anyopaque) callconv(.c) c_int {
-        _ = ffmpeg.videoApi();
+        // Carrega, guarda os codecs e solta o uso (o decodificador pega o dele).
+        _ = ffmpeg.codecsVideo();
         return 0;
     }
 
@@ -770,7 +768,8 @@ const Worker = struct {
         const quer = tela or envia_tela or video_quadros.cfg.cameras.load(.monotonic) or w.v.camera.load(.acquire);
         w.sem_video_por_opcao = !quer;
         if (!quer) return;
-        var o: vj.Oferta = if (tela or envia_tela or ffmpeg.known() == true) ofertaVideo() else .{};
+        // A call não carrega nada aqui: só os codecs já conhecidos. A transmissão carrega.
+        var o: vj.Oferta = ofertaGuardada() orelse if (tela or envia_tela) ofertaVideo() else .{};
         // Na transmissão dos outros só se assiste: H264 e VP8.
         if (tela) o = vj.ofertaAssistir(o);
         if (tela and !o.alguma()) return;
@@ -967,7 +966,9 @@ const Worker = struct {
             w.eco_cam = .{ .eu = w.v.user };
         }
         // O codec: o que o FFmpeg codifica (H.264, senão VP8), quando ele carregar.
-        if (cam and w.eco_cam_codec == null and ffmpeg.known() == true) w.eco_cam_codec = vj.codecEnvio(null, ofertaVideo());
+        if (cam and w.eco_cam_codec == null) if (ofertaGuardada()) |o| {
+            w.eco_cam_codec = vj.codecEnvio(null, o);
+        };
         w.eco_cam.?.passo(now, cam and w.eco_cam_codec != null, w.eco_cam_codec orelse .h264, vr);
     }
 
@@ -976,7 +977,9 @@ const Worker = struct {
     fn ecoTela(w: *Worker, now: i64) void {
         const vr = if (w.video) |*x| x else return;
         if (w.eco_cam == null) w.eco_cam = .{ .eu = w.v.user, .fonte = .tela };
-        if (w.eco_cam_codec == null and ffmpeg.known() == true) w.eco_cam_codec = vj.codecEnvio(null, ofertaVideo());
+        if (w.eco_cam_codec == null) if (ofertaGuardada()) |o| {
+            w.eco_cam_codec = vj.codecEnvio(null, o);
+        };
         w.eco_cam.?.passo(now, w.eco_cam_codec != null, w.eco_cam_codec orelse .h264, vr);
         // O som da tela não tem para onde ir aqui: a fila não passa de 100 ms sozinha.
     }
