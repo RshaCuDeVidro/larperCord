@@ -29,6 +29,8 @@ Como o cliente oficial, o app avisa o Discord do que você leu, no máximo uma v
 | Sons da mesa de som | `mesa/` na pasta de configurações, listados no `settings.kdl` | Cópias dos arquivos que você pôs; tirar um som apaga a cópia dele |
 | Rascunhos | `drafts.kdl` na pasta de configurações: `~/.config/larpercord/` no Linux (`chmod 600`), `%APPDATA%\larpercord\` no Windows | Enviar uma mensagem apaga o rascunho dela |
 | Mensagens salvas e anotações | `saved-<conta>.json` | Até 500. Nada vai para o Discord |
+| Histórico de nomes | `historico/<conta>/perfis.lph` na pasta de configurações (arquivos 600) | Nomes, nomes de usuário, apelidos e os IDs das fotos que o app já recebeu, a primeira vez que viu cada pessoa e depois só as mudanças. O Apagar cache não leva; Configurações → Privacidade desliga e apaga |
+| Histórico das calls | `historico/<conta>/calls-AAAA-MM.lch` na pasta de configurações (arquivos 600) | Quem entrou e saiu dos canais de voz com o app aberto. 90 dias e 8 MB no máximo; Configurações → Privacidade desliga e apaga |
 | Palavras de alerta, filtros, pessoas ignoradas | `settings.kdl` | Ninguém é avisado |
 | Registro de mensagens | Local, na tela | Desligado por padrão |
 | Volume, Silenciar para mim, Tirar ruído e Igualar volume de cada pessoa na call | `settings.kdl`, pelo ID da pessoa | Nada vai para o Discord |
@@ -44,7 +46,7 @@ A aba **Buscar sons** da mesa de som fala com `www.myinstants.com` ou `soundbutt
 
 No Windows há mais uma, só quando você clica: Configurações → Chat → **Baixar FFmpeg** baixa cerca de 80 MB de `github.com/BtbN/FFmpeg-Builds`, um projeto de terceiros, e confere com um SHA-256 gravado no app. No Linux, o FFmpeg vem dos pacotes do sistema e o app não baixa nada.
 
-- **Discord**: gateway, REST e mídia.
+- **Discord**: gateway, REST e mídia. Os históricos de nomes e de calls só guardam o que já chega; **Mensagens em todos os servidores** é o único recurso que pede mais à busca do Discord, um servidor de cada vez e só com a janela aberta.
 - **Mídia externa, só quando você pede**: os GIFs animados do Tenor e do Giphy ficam desligados por padrão porque esses sites veem o seu IP. Desligado, você recebe uma prévia parada pelo proxy do Discord.
 - Os links abrem no seu navegador. Um link cujo texto mostra outro endereço (um link mascarado) e os links dos cartões de bots e de sites perguntam antes, mostrando o domínio de verdade, a não ser que o domínio seja do Discord ou um em que você escolheu confiar; a lista fica em Configurações → Privacidade → Links.
 - **A página de entrada do Discord e o hCaptcha, só quando você pede**: **Entrar com e-mail e senha**, e o captcha que o Discord às vezes pede, abrem uma janelinha só deles, que fala só com `discord.com` e `hcaptcha.com` (veja [Sua conta](page:account)). A página do captcha nunca tem o seu token, e a janelinha da entrada com e-mail só passa o token para o app.

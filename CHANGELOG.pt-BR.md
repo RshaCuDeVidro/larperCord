@@ -15,6 +15,7 @@
 - Digitar em "Entrar em um servidor" não pergunta mais ao Discord por um convite a cada tecla: espera você parar de digitar por 400 ms, e só com códigos de pelo menos 2 caracteres.
 - Um quadro do gateway que nunca acaba de descomprimir agora reconecta em vez de ser entregue pela metade.
 - Trocar de conta não trava mais a janela enquanto o chaveiro (ou o Gerenciador de Credenciais) responde: o token é buscado numa thread própria, com "abrindo o chaveiro…" enquanto isso, e a troca acontece quando ele chega.
+- O tempo de fala nas calls não escreve mais durações de uma hora ou mais como "1 h +05 min": fica "1 h 05 min".
 
 **Segurança**
 - O token novo que o Discord pode mandar no READY (`auth_token`) agora é usado: a conexão passa para ele na hora, o antigo é apagado da memória e o novo fica guardado onde o antigo estava (o chaveiro, o Gerenciador de Credenciais ou o arquivo do token), então a próxima abertura entra com ele. Quem entrou pelo `LARPER_TOKEN` vê um aviso para trocar a variável.
@@ -29,6 +30,11 @@
 **Desempenho**
 
 **Interface**
+
+**Pessoas**
+- Histórico de nomes: o perfil de alguém mostra os nomes que a pessoa já usou ("Nomes anteriores"): nomes de exibição, nomes de usuário e apelidos em cada servidor, com a data em que cada um deixou de valer, e as fotos antigas numa fileira (o clique abre). O perfil completo também tem "Quem já se chamou…", que acha pessoas por um nome antigo. Só tem o que o app viu (o READY, mensagens, listas de membros, atualizações de membros): a primeira vez que alguém aparece é o ponto de partida, e depois só as mudanças ficam guardadas, num arquivo por conta que só cresce no fim, na pasta das configurações (o "Apagar cache" não leva). Configurações → Privacidade desliga e apaga.
+- Histórico das calls: "Histórico da call" no menu de um canal de voz lista quem entrou e saiu, quando e por quanto tempo, por dia e por call, com quem está na call agora em cima. A janela diz com todas as letras: só o que o app viu enquanto estava aberto; quem já estava na call quando o app viu, quem saiu com ele desconectado e quem ainda estava lá quando ele fechou ficam marcados. Um arquivo por mês na pasta das configurações, os meses de mais de 90 dias saem e o histórico inteiro fica abaixo de 8 MB. Configurações → Privacidade desliga e apaga.
+- "Mensagens em todos os servidores" no menu de alguém: tudo o que a pessoa mandou nos servidores em comum e na DM, numa lista só, da mais nova para a mais antiga, e o clique leva até a mensagem. Usa a busca do Discord um lugar de cada vez, com uma pausa entre os pedidos, espera quando o Discord ainda está indexando um servidor ou pede calma, e carrega mais conforme você rola; nada é pedido antes de você abrir.
 
 ## 0.8.0
 

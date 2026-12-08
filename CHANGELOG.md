@@ -15,6 +15,7 @@
 - Typing in "Join a server" no longer asks Discord about an invite at every keystroke: it waits until you stop typing for 400 ms, and only for codes of at least 2 characters.
 - A gateway frame that never finishes decompressing now reconnects instead of being delivered half done.
 - Switching accounts no longer freezes the window while the keyring (or Credential Manager) answers: the token is fetched on a thread of its own, with "opening the keyring…" meanwhile, and the switch happens when it arrives.
+- Talk time in calls no longer writes durations of an hour or more as "1 h +05 min": it's "1 h 05 min".
 
 **Security**
 - The new token Discord can send in READY (`auth_token`) is now used: the connection switches to it right away, the old one is wiped from memory, and the new one is saved where the old one was (the keyring, Credential Manager or the token file), so the next launch signs in with it. Signed in through `LARPER_TOKEN`, a notice says to replace the variable.
@@ -29,6 +30,11 @@
 **Performance**
 
 **Interface**
+
+**People**
+- Name history: a person's profile shows the names they used before ("Previous names"): display names, usernames and nicknames in each server, with the date each one stopped being used, and their old pictures in a row (clicking opens them). The full profile also has "Who used to be called…", which finds people by an old name. It only has what the app saw (READY, messages, member lists, member updates): the first time someone shows up is the starting point, and after that only changes are kept, in an append-only file per account in the settings folder ("Clear cache" doesn't touch it). Settings → Privacy turns it off and deletes it.
+- Call history: "Call history" in a voice channel's menu lists who joined and left, when and for how long, grouped by day and by call, with whoever is in the call now on top. The window says it plainly: only what the app saw while it was open; people already in the call when the app saw them, people who left while it was disconnected and people still there when it closed are marked. One file per month in the settings folder, months older than 90 days are removed and the whole history stays under 8 MB. Settings → Privacy turns it off and deletes it.
+- "Messages in All Servers" in someone's menu: everything they sent in your mutual servers and your DM, in one list, newest first, and a click jumps to the message. It uses Discord's search one place at a time, with a pause between requests, waits when Discord is still indexing a server or asks to slow down, and loads more as you scroll; nothing is requested until you open it.
 
 ## 0.8.0
 

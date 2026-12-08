@@ -29,6 +29,8 @@ Like the official client, the app tells Discord what you've read, at most once p
 | Soundboard sounds | `mesa/` in the settings folder, listed in `settings.kdl` | Copies of the files you added; removing a sound deletes its copy |
 | Drafts | `drafts.kdl` in the settings folder: `~/.config/larpercord/` on Linux (`chmod 600`), `%APPDATA%\larpercord\` on Windows | Sending a message clears its draft |
 | Saved messages and notes | `saved-<account>.json` | Up to 500. Nothing goes to Discord |
+| Name history | `historico/<account>/perfis.lph` in the settings folder (files 600) | Names, usernames, nicknames and picture IDs the app already received, the first time it saw each person and then only changes. Clear cache doesn't touch it; Settings → Privacy turns it off and deletes it |
+| Call history | `historico/<account>/calls-YYYY-MM.lch` in the settings folder (files 600) | Who joined and left voice channels while the app was open. 90 days and 8 MB at most; Settings → Privacy turns it off and deletes it |
 | Alert words, filters, ignored people | `settings.kdl` | Nobody is told |
 | Message log | Local, on screen | Off by default |
 | Each person's call volume, Mute for Me, Remove noise and Even out volume | `settings.kdl`, by user ID | Nothing goes to Discord |
@@ -44,7 +46,7 @@ The soundboard's **Find sounds** tab talks to `www.myinstants.com` or `soundbutt
 
 On Windows there's one more, only when you click it: Settings → Chat → **Download FFmpeg** downloads about 80 MB from `github.com/BtbN/FFmpeg-Builds`, a third-party project, and checks it against a SHA-256 written into the app. On Linux, FFmpeg comes from your system's packages and the app downloads nothing.
 
-- **Discord**: gateway, REST and media.
+- **Discord**: gateway, REST and media. The name and call history only keep what already arrives; **Messages in All Servers** is the one feature that asks Discord's search for more, one server at a time and only while you have it open.
 - **External media, only when you ask for it**: animated Tenor and Giphy GIFs are off by default because those sites see your IP. When off, you get a still preview through Discord's proxy.
 - Links open in your browser. A link whose text shows a different address (a masked link) and links in bot and website cards ask first, showing the real domain, unless the domain is Discord's or one you chose to trust; the trusted list is in Settings → Privacy → Links.
 - **Discord's login page and hCaptcha, only when you ask for it**: **Sign in with email and password**, and the captcha Discord sometimes asks for, open a small window of their own that talks to `discord.com` and `hcaptcha.com` only (see [Your account](page:account)). The captcha page never has your token, and the email sign-in window hands the app nothing but the token.

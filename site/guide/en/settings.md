@@ -79,6 +79,7 @@ In the settings folder:
 | `plugin-data/` | What each plugin stores, per account |
 | `drafts.kdl` | Unsent drafts per channel |
 | `saved-<account>.json` | Saved messages and notes |
+| `historico/<account>/` | Name history (`perfis.lph`) and call history (`calls-YYYY-MM.lch`, one per month), only what the app saw; Settings → Privacy turns them off and deletes them |
 | `accounts` | Saved accounts: ID, name and avatar only |
 | `tokens/<ID>` | Remembered tokens, only when there's no keyring (Linux) or Credential Manager fails (Windows) |
 | `sons/` | Copies of the sound files you picked in Settings → Voice |

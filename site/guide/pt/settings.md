@@ -79,6 +79,7 @@ Na pasta de configurações:
 | `plugin-data/` | O que cada plugin guarda, por conta |
 | `drafts.kdl` | Rascunhos não enviados por canal |
 | `saved-<conta>.json` | Mensagens salvas e anotações |
+| `historico/<conta>/` | Histórico de nomes (`perfis.lph`) e das calls (`calls-AAAA-MM.lch`, um por mês), só o que o app viu; Configurações → Privacidade desliga e apaga |
 | `accounts` | Contas guardadas: só ID, nome e foto |
 | `tokens/<ID>` | Tokens lembrados, só quando não há chaveiro (Linux) ou o Gerenciador de Credenciais falha (Windows) |
 | `sons/` | Cópias dos arquivos de som escolhidos em Configurações → Voz |
