@@ -18,7 +18,8 @@ const Id = @import("../core/types.zig").Id;
 /// "47 min", "1 h 05 min", "12 s".
 pub fn duracaoText(buf: []u8, ms: i64) []const u8 {
     const p = core.partes(ms);
-    if (p.h > 0) return i18n.fmt(buf, "{d} h {d:0>2} min", "{d} h {d:0>2} min", .{ p.h, p.min });
+    // Sem sinal: com largura, o inteiro com sinal sai com "+" ("1 h +05 min").
+    if (p.h > 0) return i18n.fmt(buf, "{d} h {d:0>2} min", "{d} h {d:0>2} min", .{ @as(u64, @intCast(p.h)), @as(u64, @intCast(p.min)) });
     if (p.min > 0) return i18n.fmt(buf, "{d} min", "{d} min", .{p.min});
     return i18n.fmt(buf, "{d} s", "{d} s", .{p.s});
 }
