@@ -293,6 +293,50 @@ fn parse(a: std.mem.Allocator, s: []const u8) !Value {
     return std.json.parseFromSliceLeaky(Value, a, s, .{});
 }
 
+/// Quantos banimentos vêm por página (o máximo do Discord).
+pub const bans_por_pagina = 1000;
+
+/// GET /guilds/{id}/bans, uma página: a primeira sem `after`, as outras a partir do último
+/// ID da anterior.
+pub fn bansPath(buf: []u8, guild: Id, after: Id) ?[]const u8 {
+    if (after == 0) return std.fmt.bufPrint(buf, "/guilds/{d}/bans?limit={d}", .{ guild, bans_por_pagina }) catch null;
+    return std.fmt.bufPrint(buf, "/guilds/{d}/bans?limit={d}&after={d}", .{ guild, bans_por_pagina, after }) catch null;
+}
+
+/// De onde continuar depois desta página: o maior ID dela. null = acabou (veio menos que
+/// uma página cheia, ou nada que ande para a frente de `after`).
+pub fn bansProxima(page: []const Value, after: Id) ?Id {
+    if (page.len < bans_por_pagina) return null;
+    var maior: Id = 0;
+    for (page) |b| if (j.get(b, "user")) |u| if (j.id(j.get(u, "id"))) |id| {
+        maior = @max(maior, id);
+    };
+    return if (maior > after) maior else null;
+}
+
+test "banimentos: as páginas de 1000 pelo after" {
+    var b: [96]u8 = undefined;
+    try std.testing.expectEqualStrings("/guilds/5/bans?limit=1000", bansPath(&b, 5, 0).?);
+    try std.testing.expectEqualStrings("/guilds/5/bans?limit=1000&after=42", bansPath(&b, 5, 42).?);
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    // Página cheia: continua do maior ID; incompleta: acabou.
+    var cheia: std.ArrayList(u8) = .empty;
+    try cheia.append(a, '[');
+    for (0..bans_por_pagina) |i| {
+        if (i > 0) try cheia.append(a, ',');
+        try cheia.print(a, "{{\"reason\":null,\"user\":{{\"id\":\"{d}\"}}}}", .{100 + i});
+    }
+    try cheia.append(a, ']');
+    const v = try std.json.parseFromSliceLeaky(Value, a, cheia.items, .{});
+    try std.testing.expectEqual(@as(?Id, 100 + bans_por_pagina - 1), bansProxima(j.array(v), 0));
+    // A mesma página de novo (o Discord não andou): para em vez de pedir para sempre.
+    try std.testing.expectEqual(@as(?Id, null), bansProxima(j.array(v), 100 + bans_por_pagina - 1));
+    const curta = try std.json.parseFromSliceLeaky(Value, a, "[{\"user\":{\"id\":\"7\"}}]", .{});
+    try std.testing.expectEqual(@as(?Id, null), bansProxima(j.array(curta), 0));
+}
+
 test "servidor admin json: o servidor inteiro" {
     var arena = std.heap.ArenaAllocator.init(t.allocator);
     defer arena.deinit();

@@ -8,6 +8,10 @@
 - "Hang Status" no longer shows as "Playing Hang Status": it shows like in Discord ("Chilling", "Gaming", "Focusing", "Be right back", "Watching stuff" or the person's own text).
 - More system messages are written out like in Discord instead of empty or raw lines: poll results (the question, the winning answer and its votes, or no winner), AutoMod alerts (blocked or flagged, the channel, the rule, the keyword and the text that triggered it), Stage start, end, new speaker, raised hand and topic, security actions turned on (until when) and off, raid and false alarm reports, and join requests approved, rejected or withdrawn. DM calls say "You missed a call from …" or how long the call lasted.
 - Bot and website cards: inline fields sit side by side (up to three per row, two next to a thumbnail), like in Discord; the author shows their icon and their name opens their link; the footer shows its icon and the card's date and time.
+- Pinning follows Discord's newer Pin Messages permission: people who have it (without Manage Messages) get Pin and Unpin in the message menu and in the pinned list, and plugins' `larper.pin` works for them too.
+- Slowmode no longer holds back people with Bypass Slowmode, nor people with Manage Threads inside a thread, like in Discord.
+- The ban list (a server's Bans) shows every ban, fetching 1000 at a time until the end instead of stopping at the first 1000, and bans and unbans made elsewhere show up in the open list right away.
+- The audit log describes 14 more actions instead of "did action N": onboarding questions, messages featured in the server home, the new member welcome, exceptions in recurring events, member verification, the server profile and Discord's move to the new Pin Messages and Bypass Slowmode permissions.
 
 **Security**
 - The new token Discord can send in READY (`auth_token`) is now used: the connection switches to it right away, the old one is wiped from memory, and the new one is saved where the old one was (the keyring, Credential Manager or the token file), so the next launch signs in with it. Signed in through `LARPER_TOKEN`, a notice says to replace the variable.

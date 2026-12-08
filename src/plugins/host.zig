@@ -287,7 +287,7 @@ fn action(ctx: *anyopaque, _: []const u8, title: []const u8, a: *const engine.Ac
         },
         .pin => |x| {
             const f = actionTarget(app, x.id) orelse return gone;
-            if (app.store.channelPermissions(&f.cs.info) & types.perm.manage_messages == 0) return i18n.tr("larper.pin: sem permissão para fixar neste canal", "larper.pin: no permission to pin in this channel");
+            if (!types.perm.canPin(app.store.channelPermissions(&f.cs.info))) return i18n.tr("larper.pin: sem permissão para fixar neste canal", "larper.pin: no permission to pin in this channel");
             if (f.m.msg.pinned == x.add) return null;
             app.handle(.{ .pin_message = .{ .channel = f.cs.info.id, .id = x.id, .add = x.add } });
         },

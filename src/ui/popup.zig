@@ -627,8 +627,8 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
                     add(&items, &n, .{ .label = "Criar thread", .en = "Create Thread", .id = 11 });
             }
             add(&items, &n, .{ .label = "Marcar como não lida", .en = "Mark Unread", .id = 7 });
-            // Fixar pede "gerenciar mensagens" no canal (numa DM, qualquer um).
-            if (found.m.msg.id != 0 and found.m.msg.system == .none and ctx.store.channelPermissions(&found.cs.info) & types.perm.manage_messages != 0)
+            // Fixar pede "Fixar mensagens" (ou "Gerenciar mensagens") no canal (numa DM, qualquer um).
+            if (found.m.msg.id != 0 and found.m.msg.system == .none and types.perm.canPin(ctx.store.channelPermissions(&found.cs.info)))
                 add(&items, &n, if (found.m.msg.pinned) .{ .label = "Desafixar mensagem", .en = "Unpin Message", .id = 13 } else .{ .label = "Fixar mensagem", .en = "Pin Message", .id = 13 });
             // Canal de anúncios: publicar nos servidores que seguem (uma vez por mensagem).
             if (ctx.store.canCrosspost(&found.cs.info, &found.m.msg)) add(&items, &n, .{ .label = "Publicar", .en = "Publish", .id = id_publish });

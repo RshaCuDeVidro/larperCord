@@ -3388,6 +3388,7 @@ pub const App = struct {
             .invite_created => |r| @import("ui/invites.zig").created(r),
             .moderated => |r| @import("ui/moderacao.zig").delivered(st, &app.store, r, now()),
             .bans => |b| @import("ui/moderacao.zig").bansDelivered(b),
+            .ban_live => |b| @import("ui/moderacao.zig").banLive(b),
             .entrada => |ee| @import("ui/entrada.zig").deliver(ee),
             .captcha => |p| if (comptime sys.web) p.deinit(std.heap.c_allocator) else app_verificacao.pedido(app, p),
             .invite_joined => |r| {

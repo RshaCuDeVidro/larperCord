@@ -49,7 +49,7 @@ pub fn draw(ctx: *d.Ctx, channel: Id) void {
     ctx.dl = bdl;
     const o = c.ImGui_GetCursorScreenPos();
     var y = o.y + 10;
-    const can_pin = ctx.store.channelPermissions(&cs.info) & types.perm.manage_messages != 0;
+    const can_pin = types.perm.canPin(ctx.store.channelPermissions(&cs.info));
 
     switch (state) {
         .none, .loading => {
@@ -60,7 +60,7 @@ pub fn draw(ctx: *d.Ctx, channel: Id) void {
         .failed => y = message(ctx, bdl, body, y, i18n.tr("Não consegui carregar as fixadas.", "Couldn't load the pinned messages."), i18n.tr("Feche e abra de novo para tentar outra vez.", "Close and reopen to try again."), "pins-failed"),
         .loaded => {
             const items = list.?.items.items;
-            if (items.len == 0) y = message(ctx, bdl, body, y, i18n.tr("Nada fixado neste canal.", "Nothing pinned in this channel."), i18n.tr("Quem pode gerenciar mensagens fixa pelo menu da mensagem.", "People who can manage messages pin from the message menu."), "pins-empty");
+            if (items.len == 0) y = message(ctx, bdl, body, y, i18n.tr("Nada fixado neste canal.", "Nothing pinned in this channel."), i18n.tr("Quem pode fixar mensagens fixa pelo menu da mensagem.", "People who can pin messages do it from the message menu."), "pins-empty");
             if (heights_w != body.w or heights_n != items.len) {
                 heights = @splat(0);
                 heights_w = body.w;

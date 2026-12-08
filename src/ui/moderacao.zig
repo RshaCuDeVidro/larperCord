@@ -370,6 +370,23 @@ pub fn bansDelivered(b: ev.Bans) void {
     bans_state = if (b.ok) .ok else .failed;
 }
 
+/// GUILD_BAN_ADD / GUILD_BAN_REMOVE: a lista de banimentos (já carregada) muda junto. O
+/// motivo não vem no evento: quem entra agora aparece sem ele até a lista ser aberta de novo.
+pub fn banLive(b: ev.BanLive) void {
+    if (b.guild != bans_guild or bans_state != .ok) return;
+    for (bans_list, 0..) |x, i| if (x.user == b.user) {
+        if (b.add) return;
+        if (x.motivo.len > 0) ca.free(x.motivo);
+        std.mem.copyForwards(ev.Ban, bans_list[i .. bans_list.len - 1], bans_list[i + 1 ..]);
+        bans_list = shrink(bans_list);
+        return;
+    };
+    if (!b.add) return;
+    const grown = (if (bans_list.len == 0) ca.alloc(ev.Ban, 1) else ca.realloc(bans_list, bans_list.len + 1)) catch return;
+    grown[grown.len - 1] = .{ .user = b.user };
+    bans_list = grown;
+}
+
 /// Quem está na lista de banimentos aberta (o QA confere).
 pub fn banidos() []const ev.Ban {
     return bans_list;

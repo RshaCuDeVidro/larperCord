@@ -68,6 +68,7 @@ const debug_log = @import("../platform/debug_log.zig");
 const conta_net = @import("conta_net.zig");
 const conta_json = @import("conta_json.zig");
 const mensagem_json = @import("mensagem_json.zig");
+const servidor_admin_json = @import("servidor_admin_json.zig");
 const seguranca_net = @import("seguranca_net.zig");
 const seguranca = @import("../core/seguranca.zig");
 const servidor_net = @import("servidor_net.zig");
@@ -1842,6 +1843,16 @@ pub const Gateway = struct {
         if (std.mem.eql(u8, t, "USER_GUILD_SETTINGS_UPDATE")) return conta_net.onGuildSettingsUpdate(g, d);
         if (std.mem.eql(u8, t, "GUILD_ROLE_DELETE")) {
             if (j.id(j.get(d, "role_id"))) |rid| g.emit(.{ .role_delete = rid });
+            return;
+        }
+        // Banido ou desbanido agora: a lista de banidos aberta muda junto (ui/moderacao.zig).
+        if (std.mem.eql(u8, t, "GUILD_BAN_ADD") or std.mem.eql(u8, t, "GUILD_BAN_REMOVE")) {
+            const gid = j.id(j.get(d, "guild_id")) orelse return;
+            const u = j.get(d, "user") orelse return;
+            const uid = j.id(j.get(u, "id")) orelse return;
+            const add = std.mem.eql(u8, t, "GUILD_BAN_ADD");
+            if (add) g.upsert(u);
+            g.emit(.{ .ban_live = .{ .guild = gid, .user = uid, .add = add } });
             return;
         }
         if (std.mem.eql(u8, t, "GUILD_MEMBER_REMOVE")) {
@@ -4142,31 +4153,50 @@ pub const Gateway = struct {
         } else |_| {}
     }
 
-    /// GET /guilds/{id}/bans: quem está banido (até 1000) e por quê.
+    /// GET /guilds/{id}/bans: quem está banido e por quê, de 1000 em 1000 pelo `after`
+    /// (servidor_admin_json.zig) até a página que vem incompleta.
     fn fetchBans(g: *Gateway, req: u32, guild: Id) void {
         var out: ev.Bans = .{ .req = req, .guild = guild, .ok = false };
         defer g.emit(.{ .bans = out });
-        var pb: [96]u8 = undefined;
-        const path = std.fmt.bufPrint(&pb, "/guilds/{d}/bans?limit=1000", .{guild}) catch return;
-        var resp = g.request("GET", path, null) orelse return;
-        defer resp.body.deinit(alloc);
-        if (resp.status != 200) return;
-        var arena = std.heap.ArenaAllocator.init(alloc);
-        defer arena.deinit();
-        const v = std.json.parseFromSliceLeaky(Value, arena.allocator(), resp.body.items, .{}) catch return;
-        const src = j.array(v);
-        const list = alloc.alloc(ev.Ban, src.len) catch return;
-        var n: usize = 0;
-        for (src) |bv| {
-            const u = j.get(bv, "user") orelse continue;
-            const uid = j.id(j.get(u, "id")) orelse continue;
-            g.upsert(u);
-            const why = j.str(j.get(bv, "reason")) orelse "";
-            list[n] = .{ .user = uid, .motivo = if (why.len > 0) alloc.dupe(u8, why) catch "" else "" };
-            n += 1;
+        var list: std.ArrayList(ev.Ban) = .empty;
+        var after: Id = 0;
+        // Teto de páginas: 100 mil banidos, e nunca um laço sem fim se o Discord repetir.
+        var pages: usize = 0;
+        while (pages < 100) : (pages += 1) {
+            var pb: [128]u8 = undefined;
+            const path = servidor_admin_json.bansPath(&pb, guild, after) orelse break;
+            var resp = g.request("GET", path, null) orelse break;
+            defer resp.body.deinit(alloc);
+            if (resp.status != 200) break;
+            var arena = std.heap.ArenaAllocator.init(alloc);
+            defer arena.deinit();
+            const v = std.json.parseFromSliceLeaky(Value, arena.allocator(), resp.body.items, .{}) catch break;
+            const src = j.array(v);
+            list.ensureUnusedCapacity(alloc, src.len) catch break;
+            for (src) |bv| {
+                const u = j.get(bv, "user") orelse continue;
+                const uid = j.id(j.get(u, "id")) orelse continue;
+                g.upsert(u);
+                const why = j.str(j.get(bv, "reason")) orelse "";
+                list.appendAssumeCapacity(.{ .user = uid, .motivo = if (why.len > 0) alloc.dupe(u8, why) catch "" else "" });
+            }
+            after = servidor_admin_json.bansProxima(src, after) orelse {
+                out.ok = true;
+                break;
+            };
         }
-        out.ok = true;
-        out.list = if (n == list.len) list else alloc.realloc(list, n) catch list[0..n];
+        // Uma página do meio falhou: o que veio até ali não é a lista inteira.
+        if (!out.ok) {
+            for (list.items) |b| if (b.motivo.len > 0) alloc.free(b.motivo);
+            list.deinit(alloc);
+            return;
+        }
+        out.list = list.toOwnedSlice(alloc) catch blk: {
+            for (list.items) |b| if (b.motivo.len > 0) alloc.free(b.motivo);
+            list.deinit(alloc);
+            out.ok = false;
+            break :blk &.{};
+        };
     }
 
     fn freeCommand(cmd: ev.Command) void {

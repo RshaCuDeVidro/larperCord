@@ -226,6 +226,16 @@ pub const perm = struct {
     pub const manage_webhooks: u64 = 1 << 29;
     pub const send_voice_messages: u64 = 1 << 46;
     pub const send_polls: u64 = 1 << 49;
+    /// Fixar mensagens (antes, só quem gerenciava mensagens fixava).
+    pub const pin_messages: u64 = 1 << 51;
+    /// Passar por cima do modo lento.
+    pub const bypass_slowmode: u64 = 1 << 52;
+
+    /// Pode fixar e desafixar no canal: "Fixar mensagens" ou, como antes, "Gerenciar
+    /// mensagens" (topics/permissions; `p` já é a permissão do canal, com o administrador).
+    pub fn canPin(p: u64) bool {
+        return p & (manage_messages | pin_messages | administrator) != 0;
+    }
 };
 
 /// O que só uma thread (ou post de fórum) tem. `Channel.parent` é o canal pai.

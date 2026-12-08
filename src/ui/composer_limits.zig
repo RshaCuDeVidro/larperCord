@@ -152,7 +152,7 @@ pub fn slowmodeLabel(ctx: *d.Ctx, fam: *d.Family, b: limites.Block, right: f32, 
     const tip = if (b.reason == .rate_limited)
         i18n.tr("O Discord recusou a última mensagem por envio rápido demais neste canal.", "Discord refused the last message for sending too fast in this channel.")
     else if (b.exempt)
-        i18n.tr("Você pode gerenciar mensagens ou o canal: o modo lento não vale para você.", "You can manage messages or the channel: slowmode doesn't apply to you.")
+        i18n.tr("As suas permissões neste canal passam por cima do modo lento.", "Your permissions in this channel let you skip slowmode.")
     else
         i18n.fmt(&tip_buf, "Cada pessoa pode enviar uma mensagem a cada {s} neste canal.", "Everyone can send one message every {s} in this channel.", .{limites.fmtSlowmode(&sb, b.slowmode_s)});
     d.tip(ctx, hr, tip, ctx.hovering(hr));

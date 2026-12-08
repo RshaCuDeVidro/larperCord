@@ -91,12 +91,16 @@ pub const Block = struct {
     exempt: bool = false,
 };
 
-pub fn bypassesSlowmode(perms: u64) bool {
-    return perms & (types.perm.manage_messages | manage_channels | types.perm.administrator) != 0;
+/// Quem o modo lento não segura (topics/permissions): "Passar por cima do modo lento",
+/// "Gerenciar mensagens" e "Gerenciar canais" (o que a permissão nova herdou na migração do
+/// Discord) e, numa thread, "Gerenciar threads".
+pub fn bypassesSlowmode(perms: u64, thread: bool) bool {
+    if (perms & (types.perm.bypass_slowmode | types.perm.manage_messages | manage_channels | types.perm.administrator) != 0) return true;
+    return thread and perms & types.perm.manage_threads != 0;
 }
 
 pub fn pick(in: Input) Block {
-    var b: Block = .{ .slowmode_s = in.slowmode_s, .exempt = bypassesSlowmode(in.perms) };
+    var b: Block = .{ .slowmode_s = in.slowmode_s, .exempt = bypassesSlowmode(in.perms, in.thread) };
     // Sem conexão nada sai, e nenhum outro motivo é certo ainda (vem do READY).
     if (!in.connected) {
         b.reason = .connecting;
@@ -347,6 +351,30 @@ test "modo lento: conta, e quem gerencia mensagens ou canais passa" {
     var over = in;
     over.now_ms = 8000;
     try t.expectEqual(Reason.none, pick(over).reason);
+}
+
+test "modo lento: a permissão de passar por cima, e gerenciar threads só numa thread" {
+    const in: Input = .{ .guild = 1, .perms = view | send, .guild_perms = view | send, .slowmode_s = 10, .cooldown_until_ms = 8000, .now_ms = 1000 };
+    var bypass = in;
+    bypass.perms |= types.perm.bypass_slowmode;
+    try t.expectEqual(Reason.none, pick(bypass).reason);
+    try t.expect(pick(bypass).exempt);
+    // Gerenciar threads não vale num canal comum...
+    var threads = in;
+    threads.perms |= types.perm.manage_threads;
+    try t.expectEqual(Reason.slowmode, pick(threads).reason);
+    try t.expect(!pick(threads).exempt);
+    // ...mas vale dentro de uma thread.
+    try t.expect(bypassesSlowmode(types.perm.manage_threads, true));
+    try t.expect(!bypassesSlowmode(types.perm.manage_threads, false));
+    try t.expect(!bypassesSlowmode(types.perm.pin_messages, true));
+}
+
+test "fixar: Fixar mensagens ou Gerenciar mensagens" {
+    try t.expect(types.perm.canPin(types.perm.pin_messages));
+    try t.expect(types.perm.canPin(types.perm.manage_messages));
+    try t.expect(types.perm.canPin(types.perm.administrator));
+    try t.expect(!types.perm.canPin(view | send | types.perm.bypass_slowmode));
 }
 
 test "429 sem modo lento que valha: conta do mesmo jeito; a nossa conta não" {
