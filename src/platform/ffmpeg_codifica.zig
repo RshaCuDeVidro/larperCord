@@ -197,13 +197,24 @@ pub fn placaConhecida() ?bool {
     };
 }
 
-/// Ainda sem saber: abre um H.264 pequeno com a placa permitida, só para ver qual abre, e
-/// fecha (a qualidade automática da tela precisa saber antes de escolher o tamanho).
+/// Ainda sem saber: tenta abrir um H.264 pequeno em cada codificador da placa, só para ver
+/// se algum abre, e fecha (a qualidade automática da tela precisa saber antes de escolher o
+/// tamanho). Os do processador nem são tentados.
 pub fn placaAbre(api: *const Api, va_nvidia: bool) bool {
     if (placaConhecida()) |k| return k;
-    var c = Codificador.abre(api, .{ .codec = .h264, .w = 1280, .h = 720, .fps = 30, .taxa = 3_000_000, .hw = true, .tela = true, .va_nvidia = va_nvidia }) catch return false;
-    defer c.fecha();
-    return c.cand.hw;
+    const o: Opcoes = .{ .codec = .h264, .w = 1280, .h = 720, .fps = 30, .taxa = 3_000_000, .hw = true, .tela = true, .va_nvidia = va_nvidia };
+    for (candidatos(.h264, true, va_nvidia)) |cd| {
+        if (!cd.hw) break;
+        const cdc = api.avcodec_find_encoder_by_name(cd.nome.ptr) orelse continue;
+        var c = Codificador.abreUm(api, cdc, cd, o) catch continue;
+        c.fecha();
+        std.log.info("vídeo: o H.264 pela placa abre ({s})", .{cd.nome});
+        placa_h264.store(2, .release);
+        return true;
+    }
+    std.log.info("vídeo: nenhum H.264 pela placa abriu: a tela automática vai em 720p", .{});
+    placa_h264.store(1, .release);
+    return false;
 }
 
 pub const Opcoes = struct {
