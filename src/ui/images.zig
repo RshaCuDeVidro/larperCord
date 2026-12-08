@@ -131,7 +131,6 @@ pub const Entry = struct {
     }
 };
 
-
 /// Uma cópia só, porque ela fica na memória enquanto estiver na área de transferência:
 /// BMP no Windows, que é o formato de imagem dele, e PNG no resto.
 const clip_is_bmp = @import("builtin").os.tag == .windows;
