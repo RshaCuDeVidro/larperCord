@@ -192,6 +192,11 @@ pub const Settings = struct {
     /// Quanto cada um falou na call (core/tempo_fala.zig): o resumo ao sair e o botão na
     /// barra da call. Só na memória.
     talk_time: bool = true,
+    /// Os nomes e fotos antigos de quem o app viu (core/historico_perfis.zig), no perfil.
+    /// Desligado, nada é anotado nem lido.
+    profile_history: bool = true,
+    /// Quem entrou e saiu de cada canal de voz com o app aberto (core/historico_calls.zig).
+    call_history: bool = true,
 
     // Chat
     show_spoilers: bool = false,

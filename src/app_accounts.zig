@@ -251,6 +251,7 @@ fn forget(id: types.Id) void {
     if (id == accounts_store.session) {
         msg_cache.detach();
         gif_clips.detach();
+        @import("ui/historicos_dados.zig").detach();
     }
     accounts_store.forgetToken(&acc);
     _ = accounts_store.list.remove(id);
@@ -259,6 +260,7 @@ fn forget(id: types.Id) void {
     // Os cookies do discord.com dessa conta (net/identidade.zig).
     identidade.esquecerConta(id);
     gif_clips.removeAccount(id);
+    @import("ui/historicos_dados.zig").removerConta(id);
     if (prev_account == id) prev_account = 0;
 }
 
@@ -350,6 +352,7 @@ pub fn ready(app: *App) void {
     const list = &accounts_store.list;
     msg_cache.setAccount(if (app.store.demo) 0 else me);
     gif_clips.setAccount(if (app.store.demo) 0 else me);
+    @import("app_historicos.zig").conta(app, me);
     const renovado = renovado_pendente;
     renovado_pendente = false;
     if (app.store.demo) {

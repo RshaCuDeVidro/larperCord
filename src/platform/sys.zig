@@ -626,6 +626,28 @@ pub fn writeNew(path: [*:0]const u8, bytes: []const u8, durable: bool) bool {
     return ok;
 }
 
+/// Põe `bytes` no fim do arquivo (criado só para o dono, se ainda não existe). Os
+/// históricos (ui/historicos_dados.zig) crescem assim, sem reescrever o que já está lá.
+pub fn appendBytes(path: [*:0]const u8, bytes: []const u8) bool {
+    const flags = if (windows) c.O_WRONLY | c.O_CREAT | c.O_APPEND | c.O_BINARY else c.O_WRONLY | c.O_CREAT | c.O_APPEND | c.O_CLOEXEC;
+    const fd = c.open(path, flags, @as(c_uint, 0o600));
+    if (fd < 0) return false;
+    if (!windows) _ = c.fchmod(fd, 0o600);
+    var off: usize = 0;
+    var ok = true;
+    while (off < bytes.len) {
+        const left = bytes.len - off;
+        const n = if (windows) c.write(fd, bytes[off..].ptr, @intCast(@min(left, 1 << 30))) else c.write(fd, bytes[off..].ptr, left);
+        if (n <= 0) {
+            ok = false;
+            break;
+        }
+        off += @intCast(n);
+    }
+    if (c.close(fd) != 0) ok = false;
+    return ok;
+}
+
 /// Troca um arquivo por outro de uma vez só, mesmo se o destino existe.
 pub fn replaceFile(from: [*:0]const u8, to: [*:0]const u8) bool {
     if (windows) return c.MoveFileExA(from, to, c.MOVEFILE_REPLACE_EXISTING | c.MOVEFILE_WRITE_THROUGH) != 0;

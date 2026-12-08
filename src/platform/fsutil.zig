@@ -59,6 +59,15 @@ pub fn replacePrivate(path: [:0]const u8, bytes: []const u8) bool {
     return replace(path, bytes, false);
 }
 
+/// Põe `bytes` no fim de `path` (só o dono lê), criando a pasta e o arquivo se faltarem.
+pub fn appendPrivate(path: [:0]const u8, bytes: []const u8) bool {
+    if (apagar.on()) return false;
+    if (std.mem.lastIndexOfScalar(u8, path, '/')) |slash| if (slash > 0) {
+        if (!ensureDir(path[0..slash])) return false;
+    };
+    return sys.appendBytes(path.ptr, bytes);
+}
+
 /// Um arquivo nosso que não deu para ler fica guardado como `<nome>.bad`:
 /// o próximo salvamento regravaria por cima o que a pessoa tinha ali.
 pub fn keepBroken(path: [:0]const u8) void {
