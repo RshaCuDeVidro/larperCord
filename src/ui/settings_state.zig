@@ -409,6 +409,13 @@ pub const Settings = struct {
     tela_qps: u8 = 30,
     tela_som: bool = false,
     tela_token: Text = .{},
+    /// Codificar a tela com (platform/codificador.zig `Modo`): 0 = automático (a placa de
+    /// vídeo e, se ela não abrir, o processador), 1 = só a placa, 2 = só o processador. A
+    /// qualidade automática (core/tela_auto.zig) cai para 30 q/s e depois a resolução
+    /// quando o computador não dá conta. E o cursor na imagem.
+    tela_codificar: u8 = 0,
+    tela_auto: bool = true,
+    tela_cursor: bool = true,
     /// Mudo da última vez: entrar numa call começa como estava ao sair da anterior
     /// (o atalho, o botão e o menu do dispositivo gravam aqui ao trocar).
     mute_me: bool = false,
@@ -837,6 +844,34 @@ test "a qualidade da tela de antes da 0.8.1 (tela_qualidade) vira resolução e 
     apply(&back, &nodes[0]);
     try std.testing.expectEqual(@as(u8, 4), back.tela_res);
     try std.testing.expectEqual(@as(u8, 60), back.tela_qps);
+}
+
+test "as opções da tela de antes da 0.8.1 (sem codificar com, automática, cursor) ficam no padrão e voltam do arquivo" {
+    const kdl = @import("../theme/kdl.zig");
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    // Um arquivo de antes: nada delas.
+    const velho = try kdl.parse(arena.allocator(), "settings tela_res=2 tela_qps=60\n", null);
+    var s: Settings = .{};
+    apply(&s, &velho[0]);
+    try std.testing.expectEqual(@as(u8, 0), s.tela_codificar);
+    try std.testing.expect(s.tela_auto);
+    try std.testing.expect(s.tela_cursor);
+    // Gravadas e lidas de volta.
+    s.tela_codificar = 2;
+    s.tela_auto = false;
+    s.tela_cursor = false;
+    var out: std.ArrayList(u8) = .empty;
+    defer out.deinit(std.testing.allocator);
+    try write(&s, "vidro", &out, std.testing.allocator);
+    const nodes = try kdl.parse(arena.allocator(), out.items, null);
+    var back: Settings = .{};
+    apply(&back, &nodes[0]);
+    try std.testing.expectEqual(@as(u8, 2), back.tela_codificar);
+    try std.testing.expect(!back.tela_auto);
+    try std.testing.expect(!back.tela_cursor);
+    // Um número que não existe vira o automático.
+    try std.testing.expectEqual(@import("../platform/codificador.zig").Modo.auto, @import("../platform/codificador.zig").Modo.de(7));
 }
 
 test "idioma de um arquivo de antes da 0.7 (só o número) vira o código" {

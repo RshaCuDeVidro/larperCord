@@ -405,6 +405,7 @@ Authorized Apps
 Auto
 Automatic
 Automatic (interface language)
+Automatic quality
 Automatic sensitivity
 Automatically play GIFs
 AutoMod
@@ -956,6 +957,7 @@ Counts how long each person talked, you included, from the green speaking ring. 
 Cover image
 Covers its ears at ALL CAPS, covers its eyes at a ||spoiler||, puts on glasses to review a code block, holds a scroll for a long message (and pulls back worried near the limit), points at the lists for @ and #, opens a tiny terminal for / at the start and offers tea when you delete a lot. And it has a few secrets. All worked out from the text on your computer.
 Cowboy
+CPU
 CPU time per frame
 Create
 Create a space for organized discussions
@@ -1361,6 +1363,9 @@ Enabled
 Enabled: codes can also arrive by SMS at {s}.
 Enabled: signing in and sensitive actions ask for your authenticator app's code.
 Enabling…
+ENCODE WITH
+Encoding on the CPU.
+Encoding on the graphics card.
 Encoding with {s}.
 encrypted
 Encryption (OpenSSL)
@@ -1600,6 +1605,7 @@ Go to tab N
 goes as an image
 Going live…
 Good connection to the voice server
+GPU
 GPU and memory
 Gradient
 Grape
@@ -1680,6 +1686,7 @@ Icon
 Idle
 Idle CPU
 If the language also has your own command on above, yours wins.
+If your computer can't keep up, 60 fps drops to 30 and then the resolution steps down; with headroom, it goes back up.
 Ignore
 Ignored people
 Ignoring isn't blocking: it's saved to your account, like in the official app, and messages are collapsed.
@@ -2504,7 +2511,9 @@ Only on this computer: none of this goes to Discord.
 only pinned
 Only runs if you turn it on under Code diagnostics
 Only the block you're typing goes to it, never other people's messages.
+Only the CPU (libopenh264 or libx264, from FFmpeg): the graphics card isn't even opened.
 Only the executable at this path counts, not another with the same name
+Only the graphics card: if it doesn't open, the stream stops with a notice.
 Only the messages that were on this computer: nothing was requested from Discord to export.
 Only the name changes: the tabs stay the same.
 Only the server owner can change this.
@@ -3210,6 +3219,7 @@ show
 Show All Channels
 Show avatars
 Show Boost Progress Bar
+Show cursor
 Show images from links
 Show Member List
 Show more
@@ -3583,6 +3593,7 @@ The folder change applies the next time the app starts: the FFmpeg already loade
 the folder has FFmpeg, but it didn't load: the reason is under Videos
 The form's other questions (application ones) stay as they are.
 the gateway sent a frame too large to decompress
+The graphics card (NVENC, VA-API or Media Foundation), and the CPU if it doesn't open.
 The group already has {d} people, the limit.
 The hills drift very slowly, at 10 frames per second. Turns itself off with "Reduce motion" and when the window is in the background.
 the house favorite
@@ -4327,6 +4338,7 @@ Your file
 Your friends list shows up here.
 Your mic (push to talk). Adjust it in Settings → Voice.
 Your mic: the bar is the level, the mark is the voice detection threshold. Adjust it in Settings → Voice.
+Your mouse cursor shows on the screen others see.
 Your name
 Your name, nickname or server tag matched an AutoMod rule. Change it to talk again.
 Your other devices get logged out; this app switches to the new session right away.

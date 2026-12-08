@@ -1,9 +1,11 @@
 //! A nossa tela (Go Live), do lado da tela: o botão "Compartilhar a tela" da barra da call
 //! (apagado com o porquê quando não dá), o painel que ele abre (a fonte: no Linux a escolha é
-//! do sistema, no Windows a lista de monitores e janelas daqui; a qualidade, com as de
-//! Nitro trancadas para quem não tem; compartilhar o som; Transmitir), e, no ar: "Você está
-//! ao vivo", quantos assistem, pausar e voltar, parar; e a nossa transmissão em foco no
-//! lugar da grade (com Voltar à grade), desenhada por ui/video_chamada.zig.
+//! do sistema, no Windows a lista de monitores e janelas daqui; a resolução e os qps; com o
+//! que codificar (automático, só a placa de vídeo, só o processador); a qualidade
+//! automática; o cursor; compartilhar o som; Transmitir), e, no ar: "Você está ao vivo",
+//! quantos assistem, a qualidade e o codificador em uso, pausar e voltar, parar; e a nossa
+//! transmissão em foco no lugar da grade (com Voltar à grade), desenhada por
+//! ui/video_chamada.zig.
 //!
 //! Quem liga, pausa e para é o app (app_tela.zig); a captura é de net/tela_envia.zig.
 const std = @import("std");
@@ -154,7 +156,8 @@ pub fn draw(ctx: *d.Ctx, x: f32, y: f32) void {
     // O cabeçalho da moldura ocupa uns 18 a mais que o título de antes. A fileira dos qps e o
     // aviso de qualidade pesada (quando aparece) somam à escolha.
     const nota_h: f32 = if (notaPesada(&ctx.st.settings)) |nota| inbox.wrapText(null, ctx.ui.get(.regular), 12, 0, 0, wd - 32, nota, 3, ctx.col(.muted)) + 6 else 0;
-    const h: f32 = if (vivo) 196 else if (app_tela.escolhendo()) 214 else (if (escolher_lista) @as(f32, 378) else 318) + 36 + nota_h;
+    // + a fileira do codificador (58) e as duas caixas (64).
+    const h: f32 = if (vivo) 196 else if (app_tela.escolhendo()) 214 else (if (escolher_lista) @as(f32, 378) else 318) + 36 + 122 + nota_h;
     const r = popup.lugar(ctx, x, y, wd, h, .{});
     const dl = popup.beginWindow("##tela-envio", r);
     defer c.ImGui_End();
@@ -269,25 +272,47 @@ fn painelComecar(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, escolher_lista: bool
         qa.mark(.{ .x = px, .y = yy, .w = pw, .h = nh }, "screen-heavy-note", .{});
         yy += nh + 6;
     }
-    yy += 4;
-    if (tela.tem_som or tela.so_teste.load(.acquire)) {
-        const sr: d.Rect = .{ .x = px, .y = yy, .w = pw, .h = 24 };
-        const sh = d.hit(ctx, id_base + 5, sr);
-        qa.mark(sr, "screen-sound", .{});
-        const caixa: d.Rect = .{ .x = px, .y = yy + 3, .w = 18, .h = 18 };
-        d.rect(dl, caixa, if (s.tela_som) ctx.col(.accent) else ctx.col(.rail), 4);
-        d.border(dl, caixa, if (s.tela_som) ctx.col(.accent) else ctx.col(.border), 4, 1);
-        if (s.tela_som) {
-            d.line(dl, caixa.x + 4, caixa.y + 9, caixa.x + 8, caixa.y + 13, ctx.col(.accent_text), 2);
-            d.line(dl, caixa.x + 8, caixa.y + 13, caixa.x + 14, caixa.y + 5, ctx.col(.accent_text), 2);
+    // Com o que codificar: a placa de vídeo (e o processador se ela não abrir), só ela, ou
+    // só o processador.
+    rotuloSecao(ctx, dl, px, yy, i18n.tr("CODIFICAR COM", "ENCODE WITH"));
+    yy += 20;
+    const mw = (pw - gap * 2) / 3;
+    const modo_sel: u8 = if (s.tela_codificar > 2) 0 else s.tela_codificar;
+    for (0..3) |i| {
+        const br: d.Rect = .{ .x = px + @as(f32, @floatFromInt(i)) * (mw + gap), .y = yy, .w = mw, .h = 30 };
+        const lbl = switch (i) {
+            0 => i18n.tr("Automático", "Automatic"),
+            1 => i18n.tr("Placa de vídeo", "GPU"),
+            else => i18n.tr("Processador", "CPU"),
+        };
+        const dica = switch (i) {
+            0 => i18n.tr("A placa de vídeo (NVENC, VA-API ou Media Foundation) e, se ela não abrir, o processador.", "The graphics card (NVENC, VA-API or Media Foundation), and the CPU if it doesn't open."),
+            1 => i18n.tr("Só a placa de vídeo: se ela não abrir, a transmissão para com o aviso.", "Only the graphics card: if it doesn't open, the stream stops with a notice."),
+            else => i18n.tr("Só o processador (libopenh264 ou libx264, do FFmpeg): a placa de vídeo nem é aberta.", "Only the CPU (libopenh264 or libx264, from FFmpeg): the graphics card isn't even opened."),
+        };
+        if (segmento(ctx, dl, id_base + 0x30 + i, br, lbl, modo_sel == i, dica)) {
+            s.tela_codificar = @intCast(i);
+            ctx.act(.save_settings);
         }
-        d.text(dl, ctx.ui.get(.medium), 13.5, px + 28, d.centerY(sr, 13.5), ctx.col(.text), i18n.tr("Compartilhar o som", "Share sound"));
+        qa.mark(br, "screen-encoder:{d}", .{i});
+    }
+    yy += 38;
+    if (caixaMarcar(ctx, dl, id_base + 15, .{ .x = px, .y = yy, .w = pw, .h = 24 }, s.tela_auto, i18n.tr("Qualidade automática", "Automatic quality"), i18n.tr("Se o computador não dá conta, os 60 qps caem para 30 e depois a resolução desce um degrau; com folga, volta.", "If your computer can't keep up, 60 fps drops to 30 and then the resolution steps down; with headroom, it goes back up."), "screen-auto-quality")) {
+        s.tela_auto = !s.tela_auto;
+        ctx.act(.save_settings);
+    }
+    yy += 32;
+    if (caixaMarcar(ctx, dl, id_base + 16, .{ .x = px, .y = yy, .w = pw, .h = 24 }, s.tela_cursor, i18n.tr("Mostrar o cursor", "Show cursor"), i18n.tr("O cursor do mouse aparece na tela que os outros veem.", "Your mouse cursor shows on the screen others see."), "screen-cursor")) {
+        s.tela_cursor = !s.tela_cursor;
+        ctx.act(.save_settings);
+    }
+    yy += 32;
+    if (tela.tem_som or tela.so_teste.load(.acquire)) {
         const dica = if (@import("builtin").os.tag == .windows)
             i18n.tr("Manda o som do computador junto com a tela, sem o som do larperCord (no Windows mais antigo que o build 20348, vai tudo, inclusive a call).", "Sends your computer's sound with the screen, without larperCord's own sound (on Windows older than build 20348, everything goes, including the call).")
         else
             i18n.tr("Manda junto o que toca na saída de som padrão, inclusive a call: use fones ou deixe desligado se a call vai voltar para quem assiste.", "Sends what plays on your default sound output along with the screen, including the call: leave it off if the call would echo back to viewers.");
-        d.tip(ctx, sr, dica, sh.hovered);
-        if (sh.clicked) {
+        if (caixaMarcar(ctx, dl, id_base + 5, .{ .x = px, .y = yy, .w = pw, .h = 24 }, s.tela_som, i18n.tr("Compartilhar o som", "Share sound"), dica, "screen-sound")) {
             s.tela_som = !s.tela_som;
             ctx.act(.save_settings);
         }
@@ -300,6 +325,23 @@ fn painelComecar(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, escolher_lista: bool
         ctx.act(.{ .tela = .transmitir });
     }
     if (porque) |p| d.tip(ctx, gr, p, ctx.hovering(gr));
+}
+
+/// Uma caixa de marcar com o texto do lado (o som, a qualidade automática, o cursor). true:
+/// clicou.
+fn caixaMarcar(ctx: *d.Ctx, dl: *c.ImDrawList, id: usize, sr: d.Rect, on: bool, label: []const u8, dica: []const u8, mark: []const u8) bool {
+    const sh = d.hit(ctx, id, sr);
+    qa.mark(sr, "{s}", .{mark});
+    const caixa: d.Rect = .{ .x = sr.x, .y = sr.y + 3, .w = 18, .h = 18 };
+    d.rect(dl, caixa, if (on) ctx.col(.accent) else ctx.col(.rail), 4);
+    d.border(dl, caixa, if (on) ctx.col(.accent) else ctx.col(.border), 4, 1);
+    if (on) {
+        d.line(dl, caixa.x + 4, caixa.y + 9, caixa.x + 8, caixa.y + 13, ctx.col(.accent_text), 2);
+        d.line(dl, caixa.x + 8, caixa.y + 13, caixa.x + 14, caixa.y + 5, ctx.col(.accent_text), 2);
+    }
+    _ = d.textClipped(dl, ctx.ui.get(.medium), 13.5, sr.x + 28, d.centerY(sr, 13.5), ctx.col(.text), label, sr.w - 28);
+    d.tip(ctx, sr, dica, sh.hovered);
+    return sh.clicked;
 }
 
 /// Um botão de uma fileira de escolhas (a resolução, os qps).
@@ -316,7 +358,7 @@ fn segmento(ctx: *d.Ctx, dl: *c.ImDrawList, id: usize, br: d.Rect, lbl: []const 
 /// O H.264 pela placa de vídeo abre aqui? (null: ainda não se sabe; com a opção desligada,
 /// não.)
 fn placaProvavel(s: *const @import("settings_state.zig").Settings) ?bool {
-    if (!s.video_hw_encode) return false;
+    if (s.tela_codificar == 2) return false;
     return @import("../platform/ffmpeg_codifica.zig").placaConhecida();
 }
 
@@ -375,11 +417,17 @@ fn painelNoAr(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, n: *const tr.Nossa) voi
     const o = tela_envia.opcoes();
     var b3: [48]u8 = undefined;
     const qual = rotuloSaindo(&b3, o);
-    const resumo = if (tela_envia.somAtivo())
+    const resumo0 = if (tela_envia.somAtivo())
         i18n.fmt(&b2, "{s} · {s} · com som", "{s} · {s} · with sound", .{ quem, qual })
     else
         i18n.fmt(&b2, "{s} · {s}", "{s} · {s}", .{ quem, qual });
+    // O codificador em uso ("NVENC", "VA-API (Intel)", "libx264"…).
+    var b4: [224]u8 = undefined;
+    const enc = tela_envia.codificadorNome();
+    const resumo = if (enc.len > 0) std.fmt.bufPrint(&b4, "{s} · {s}", .{ resumo0, enc }) catch resumo0 else resumo0;
+    const rr: d.Rect = .{ .x = px, .y = r.y + 46, .w = pw, .h = 20 };
     _ = d.textClipped(dl, ctx.ui.get(.regular), 13, px, r.y + 48, ctx.col(.muted), resumo, pw);
+    if (enc.len > 0) d.tip(ctx, rr, if (tela_envia.naPlaca()) i18n.tr("Codificando na placa de vídeo.", "Encoding on the graphics card.") else i18n.tr("Codificando no processador.", "Encoding on the CPU."), ctx.hovering(rr));
     if (!ctx.st.tela_foco) {
         const vr: d.Rect = .{ .x = px, .y = r.y + 76, .w = pw, .h = 30 };
         if (botaoTexto(ctx, dl, id_base + 9, vr, i18n.tr("Ver sua transmissão", "View Your Stream"), .comum, true, "screen-view")) {
