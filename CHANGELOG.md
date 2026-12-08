@@ -3,11 +3,14 @@
 ## 0.8.1
 
 **Fixes**
+- A link whose scheme is in capitals (`HTTPS://…`) opens like any other instead of being ignored, the same as links opened by plugins.
 
 **Security**
 - The new token Discord can send in READY (`auth_token`) is now used: the connection switches to it right away, the old one is wiped from memory, and the new one is saved where the old one was (the keyring, Credential Manager or the token file), so the next launch signs in with it. Signed in through `LARPER_TOKEN`, a notice says to replace the variable.
 - `LARPER_TOKEN` is read once when the app starts and then removed from the environment, with its bytes overwritten in memory so `/proc/<pid>/environ` no longer shows it. Plugin commands, the keyring helper, links opened in the browser, `notify-send` and the sign-in window no longer inherit it; only the restart after an update gets it, passed to that one process.
 - The sign-in and captcha window starts with a minimal environment (the display, the language, the session bus and what WebKitGTK or WebView2 needs) instead of everything the app was started with.
+- Masked links (text that shows one address and leads to another, the most common phishing trick on Discord) and links in bot and website cards now ask before opening in the browser, like the official "Leaving Discord" dialog: the real domain in large type, the full address under it and what the link text said, with Cancel, Visit Site and "Trust links from this domain from now on" (kept in Settings → Privacy → Links, where the list can be cleared). Discord's own domains and links whose text is the address itself open as before, and an address with `user@` in front shows the host the browser will really open.
+- A video attachment only plays inside the app from Discord's CDN, and a `file://` address only plays for files you picked yourself (a mark on the attachment, not the start of the address).
 
 **Performance**
 

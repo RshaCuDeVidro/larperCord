@@ -3,11 +3,14 @@
 ## 0.8.1
 
 **Correções**
+- Um link com o esquema em maiúsculas (`HTTPS://…`) abre como qualquer outro em vez de ser ignorado, igual aos links que os plugins abrem.
 
 **Segurança**
 - O token novo que o Discord pode mandar no READY (`auth_token`) agora é usado: a conexão passa para ele na hora, o antigo é apagado da memória e o novo fica guardado onde o antigo estava (o chaveiro, o Gerenciador de Credenciais ou o arquivo do token), então a próxima abertura entra com ele. Quem entrou pelo `LARPER_TOKEN` vê um aviso para trocar a variável.
 - O `LARPER_TOKEN` é lido uma vez ao abrir o app e depois tirado do ambiente, com os bytes apagados na memória para o `/proc/<pid>/environ` não mostrar mais. Os comandos dos plugins, o chaveiro, os links abertos no navegador, o `notify-send` e a janela de entrada não herdam mais o token; só o reinício depois de uma atualização recebe, passado só para aquele processo.
 - A janela de entrada e do captcha abre com um ambiente mínimo (a tela, o idioma, o barramento da sessão e o que o WebKitGTK ou o WebView2 precisa) em vez de tudo com que o app foi aberto.
+- Links mascarados (o texto mostra um endereço e leva a outro, o golpe mais comum no Discord) e os links dos cartões de bots e de sites agora perguntam antes de abrir no navegador, como o "Saindo do Discord" do app oficial: o domínio de verdade em letra grande, o endereço inteiro embaixo e o que o texto do link mostrava, com Cancelar, Abrir o site e "Confiar em links desse domínio daqui em diante" (guardado em Configurações → Privacidade → Links, onde dá para esquecer a lista). Os domínios do próprio Discord e os links cujo texto é o próprio endereço abrem como antes, e um endereço com `usuário@` na frente mostra o host que o navegador vai abrir de verdade.
+- Um vídeo anexado só toca dentro do app vindo do CDN do Discord, e um endereço `file://` só toca para arquivos que a própria pessoa escolheu (uma marca no anexo, não o começo do endereço).
 
 **Desempenho**
 

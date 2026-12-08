@@ -290,6 +290,9 @@ pub const Settings = struct {
     streamer_mode: bool = false,
     /// Aviso antes de entrar num servidor por convite (ui/entrada.zig).
     join_warning: bool = true,
+    /// Domínios em que a pessoa confia: os links mascarados e os dos cartões abrem sem
+    /// perguntar (core/link_seguro.zig). Separados por espaço, o mais novo primeiro.
+    trusted_domains: Text = .{},
     /// Proxy (socks5h://127.0.0.1:9050…): vazio = conexão direta. Só a mídia
     /// de fora passa por ele, ou tudo com `proxy_all` (net/proxy.zig).
     proxy: Text = .{},

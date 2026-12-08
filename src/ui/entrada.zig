@@ -45,7 +45,7 @@ fn wrap(font: *c.ImFont, dl: ?*c.ImDrawList, x: f32, y_in: f32, max_w: f32, fs: 
     return y - y_in;
 }
 
-fn checkbox(ctx: *d.Ctx, dl: *c.ImDrawList, x: f32, y: f32, on: bool) void {
+pub fn checkbox(ctx: *d.Ctx, dl: *c.ImDrawList, x: f32, y: f32, on: bool) void {
     const box: d.Rect = .{ .x = x, .y = y, .w = 18, .h = 18 };
     d.rect(dl, box, if (on) ctx.col(.accent) else ctx.col(.rail).mix(ctx.col(.surface), 0.25), 4);
     d.border(dl, box, if (on) ctx.col(.accent) else ctx.col(.border), 4, 1);

@@ -20,6 +20,7 @@ const video = @import("video.zig");
 const w_ui = @import("widgets.zig");
 const links = @import("../core/links.zig");
 const links_ui = @import("links.zig");
+const link_confirm = @import("link_confirm.zig");
 const cover = @import("media_cover.zig");
 const interact = @import("interact.zig");
 
@@ -308,7 +309,7 @@ fn inviteCard(ctx: *d.Ctx, dl: *c.ImDrawList, url: []const u8, x: f32, y_top: f3
     qa.mark(br, "invite-open:{s}", .{code});
     d.rect(dl, br, (if (hb.hovered) ctx.col(.accent) else ctx.col(.hover)).alpha(alpha), bh / 2);
     d.text(dl, bf, 13, br.x + 10, d.centerY(br, 13), (if (hb.hovered) ctx.col(.accent_text) else ctx.col(.text)).alpha(alpha), browser);
-    if (hb.clicked) att.openUrl(url);
+    if (hb.clicked) link_confirm.abrir(ctx, url, url, true);
     if (ok) {
         const gr: d.Rect = .{ .x = r.right() - 10 - bw, .y = y + 44, .w = bw, .h = bh };
         const gh = d.hit(ctx, @truncate(hit_id *% 31 +% 2), gr);
@@ -383,6 +384,8 @@ fn opts(ctx: *d.Ctx, size: f32) rich.Opts {
         .color = ctx.col(.text).mix(ctx.col(.muted), 0.15),
         .reveal_spoilers = ctx.st.settings.show_spoilers,
         .underline_links = ctx.st.settings.underline_links,
+        // Link de um cartão pergunta antes de sair (ui/link_confirm.zig).
+        .from_card = true,
     };
 }
 
@@ -529,7 +532,7 @@ fn mediaCell(ctx: *d.Ctx, dl: *c.ImDrawList, it: *const types.EmbedMedia, r: d.R
         if (held_back) {
             ctx.images.allow(it.url);
         } else if (it.video and it.link.len > 0) {
-            video.click(ctx, vkey, it.link, it.link, r, it.size);
+            video.click(ctx, vkey, it.link, it.link, r, it.size, false);
         } else openMedia(ctx, it);
     }
     if (hb.right and msg_id != 0) mediaMenu(ctx, msg_id, it);
@@ -548,7 +551,7 @@ fn fileRow(ctx: *d.Ctx, dl: ?*c.ImDrawList, it: *const types.EmbedMedia, x: f32,
     var sb: [32]u8 = undefined;
     d.text(l, ctx.ui.get(.regular), 12, x + 12, y + 25, ctx.col(.muted).alpha(alpha), att.formatSize(&sb, it.size));
     if (it.spoiler) spoilerCover(ctx, l, r, 6, alpha);
-    if (hb.clicked and it.link.len > 0) att.openUrl(it.link);
+    if (hb.clicked and it.link.len > 0) link_confirm.abrir(ctx, it.link, it.label, true);
     if (hb.right and msg_id != 0) mediaMenu(ctx, msg_id, it);
     return h;
 }
@@ -576,7 +579,7 @@ fn buttons(ctx: *d.Ctx, dl: ?*c.ImDrawList, b: *const types.EmbedBlock, x: f32, 
                 d.rect(l, r, (if (hb.hovered) ctx.col(.hover) else ctx.col(.text).alpha(0.08)).alpha(alpha), 6);
                 _ = d.textClipped(l, f, 13, r.x + 12, d.centerY(r, 13), ctx.col(.text).alpha(alpha), it.label, bw - 24);
                 d.tip(ctx, r, it.link, hb.hovered);
-                if (hb.clicked) links_ui.open(ctx, it.link);
+                if (hb.clicked) links_ui.openFrom(ctx, it.link, it.label, true);
             }
         }
         cx += bw + 6;
@@ -656,7 +659,7 @@ fn card(ctx: *d.Ctx, dl: ?*c.ImDrawList, e: *const types.Embed, spans: []const [
                 // Soltar sem arrastar: arrastar é selecionar o título.
                 // Link do Discord no título de um bot abre aqui.
                 const drag = c.ImGui_GetMouseDragDelta(0, -1);
-                if (c.ImGui_IsMouseReleased(0) and @abs(drag.x) + @abs(drag.y) < 4) links_ui.open(ctx, e.url);
+                if (c.ImGui_IsMouseReleased(0) and @abs(drag.x) + @abs(drag.y) < 4) links_ui.openFrom(ctx, e.url, e.title, true);
             }
         };
         y += 24;
@@ -739,12 +742,12 @@ fn image(ctx: *d.Ctx, dl: *c.ImDrawList, e: *const types.Embed, r: d.Rect, alpha
     }
     if (e.video and e.video_url.len > 0) {
         att.playIcon(dl, r.x + r.w / 2, r.y + r.h / 2, alpha);
-        d.tip(ctx, r, if (video.canPlay(e.video_url, 0)) i18n.tr("Tocar o vídeo", "Play video") else i18n.tr("Abrir o vídeo no navegador", "Open video in browser"), hb.hovered);
-        if (hb.clicked) video.click(ctx, vkey, e.video_url, if (e.url.len > 0) e.url else e.video_url, r, 0);
+        d.tip(ctx, r, if (video.canPlay(e.video_url, 0, false)) i18n.tr("Tocar o vídeo", "Play video") else i18n.tr("Abrir o vídeo no navegador", "Open video in browser"), hb.hovered);
+        if (hb.clicked) video.click(ctx, vkey, e.video_url, if (e.url.len > 0) e.url else e.video_url, r, 0, false);
     } else if (e.video) {
         att.playIcon(dl, r.x + r.w / 2, r.y + r.h / 2, alpha);
         d.tip(ctx, r, i18n.tr("Abrir o vídeo no navegador", "Open video in browser"), hb.hovered);
-        if (hb.clicked and e.url.len > 0) att.openUrl(e.url);
+        if (hb.clicked and e.url.len > 0) link_confirm.abrir(ctx, e.url, e.url, true);
     } else if (hb.clicked) {
         att.openImage(ctx, e.image, e.title, e.image_w, e.image_h);
         var pb: salvar.PickBuf = .{};

@@ -2704,7 +2704,8 @@ pub const Gateway = struct {
             errdefer alloc.free(att.url);
             att.filename = try alloc.dupe(u8, name);
             errdefer alloc.free(att.filename);
-            if (video and image) att.link = try alloc.dupe(u8, cdn);
+            // O vídeo toca daqui (ui/video.zig): só do CDN do Discord.
+            if (video and image and media_url.discordHost(cdn)) att.link = try alloc.dupe(u8, cdn);
             errdefer if (att.link.len > 0) alloc.free(att.link);
             if (voice) {
                 att.voice_ms = media_flags.secondsToMs(floatOf(j.get(a, "duration_secs")));

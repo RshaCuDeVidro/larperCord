@@ -260,6 +260,7 @@ fn popupKey(p: state.Popup) u64 {
         .sons_discord => 103,
         .efeitos_voz => 107,
         .tela => 137,
+        .link_confirm => 139 +% @as(u64, @import("link_confirm.zig").key()) *% 31,
         .status_voz => |t| 109 +% t.channel *% 31,
         .eventos => |t| 131 +% t.guild *% 31,
     };
@@ -390,6 +391,7 @@ pub fn draw(ctx: *d.Ctx) void {
         .seguranca => |t| @import("seguranca_dialogos.zig").draw(ctx, t.kind),
         .corretor => |t| @import("corretor.zig").drawPopup(ctx, t.x, t.y),
         .denuncia => |t| @import("denuncia.zig").draw(ctx, t.message),
+        .link_confirm => @import("link_confirm.zig").draw(ctx),
         .none => {},
     }
     defer n_tracked = 0;

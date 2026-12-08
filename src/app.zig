@@ -2197,6 +2197,7 @@ pub const App = struct {
                     .width = u.width,
                     .height = u.height,
                     .size = @intCast(@min(u.size, std.math.maxInt(u32))),
+                    .local = true,
                 };
                 files[i] = u.path;
             }
@@ -2260,6 +2261,7 @@ pub const App = struct {
             .url = std.fmt.allocPrint(ca, "file://{s}", .{up.path}) catch "",
             .filename = ca.dupe(u8, envio_json.voice_filename) catch "",
             .size = @intCast(@min(up.size, std.math.maxInt(u32))),
+            .local = true,
             .voice = true,
             .voice_ms = ms,
         };

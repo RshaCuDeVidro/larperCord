@@ -494,6 +494,9 @@ pub const Attachment = struct {
     /// mensagem (a página do GIF, o endereço da imagem): a chave dela nos favoritos.
     video: bool = false,
     link: []const u8 = "",
+    /// Arquivo escolhido pela própria pessoa (a cópia esperando o envio, `file://`): só ele
+    /// abre ou toca do disco (ui/video.zig). Nada da rede tem esta marca.
+    local: bool = false,
     /// Spoiler (nome SPOILER_ ou a marca do Discord) e conteúdo sensível
     /// (marcado pelo Discord): ficam cobertos até o clique (ui/media_cover.zig).
     spoiler: bool = false,

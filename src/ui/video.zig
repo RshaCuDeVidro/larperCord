@@ -231,13 +231,15 @@ pub fn isActive(key: u64) bool {
 
 /// Dá para tocar aqui dentro? (Para a dica: antes do primeiro play não se
 /// sabe se tem FFmpeg; aí a dica promete tocar e o play cai no navegador.)
-pub fn canPlay(link: []const u8, size: u64) bool {
-    return playable(link) and size <= max_bytes and ffmpeg.known() != false;
+/// `local`: o arquivo foi escolhido pela própria pessoa (a marca do anexo, nunca o
+/// começo do endereço: um `file://` vindo da rede não toca).
+pub fn canPlay(link: []const u8, size: u64, local: bool) bool {
+    return playable(link, local) and size <= max_bytes and ffmpeg.known() != false;
 }
 
-fn playable(link: []const u8) bool {
+fn playable(link: []const u8, local: bool) bool {
     if (std.mem.eql(u8, link, demo_link)) return true;
-    if (std.mem.startsWith(u8, link, "file://")) return true;
+    if (std.mem.startsWith(u8, link, "file://")) return local;
     return media_url.allowedHost(link);
 }
 
@@ -248,12 +250,13 @@ pub fn keyOf(msg_id: u64, index: u64) u64 {
 
 /// O play de uma prévia: toca `link` aqui ou, sem FFmpeg (ou grande
 /// demais), abre `page` no navegador.
-pub fn click(ctx: *d.Ctx, key: u64, link: []const u8, page: []const u8, r: d.Rect, size: u64) void {
+pub fn click(ctx: *d.Ctx, key: u64, link: []const u8, page: []const u8, r: d.Rect, size: u64, local: bool) void {
     if (isActive(key)) return;
-    const ok = playable(link) and size <= max_bytes and ffmpeg.get() != null and start(ctx, key, link, page, r);
+    const ok = playable(link, local) and size <= max_bytes and ffmpeg.get() != null and start(ctx, key, link, page, r);
     if (ok) return;
     if (std.mem.startsWith(u8, page, "https://")) {
-        @import("attachments.zig").openUrl(page);
+        // A página de um cartão (fora do Discord) pergunta antes, como os links dos cartões.
+        @import("link_confirm.zig").abrir(ctx, page, page, !media_url.discordHost(page));
         if (ffmpeg.known() == false) ctx.st.showToast(ctx.now_ms, false, "sem FFmpeg, abriu no navegador. Para tocar aqui: Configurações → Chat → Vídeos", "no FFmpeg, opened in the browser. To play here: Settings → Chat → Videos", .{});
     } else ctx.st.showToast(ctx.now_ms, false, "vídeo de demonstração (sem FFmpeg)", "demo video (no FFmpeg)", .{});
 }
@@ -1069,7 +1072,7 @@ fn failure(ctx: *d.Ctx, dl: *c.ImDrawList, p: *const Player, r: d.Rect, alpha: f
     d.rect(dl, br, d.Rgba.white.alpha((if (hb.hovered) @as(f32, 0.22) else 0.12) * alpha), 6);
     d.text(dl, f, 13, br.x + 12, d.centerY(br, 13), d.Rgba.white.alpha(alpha), label);
     if (!hb.clicked) return false;
-    @import("attachments.zig").openUrl(link);
+    @import("link_confirm.zig").abrir(ctx, link, link, !media_url.discordHost(link));
     stop();
     return true;
 }

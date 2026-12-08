@@ -1308,6 +1308,21 @@ fn page(p: *Page, previews: []const Preview) void {
             // O texto das imagens também fica no cache (ui/settings_ocr.zig).
             @import("settings_ocr.zig").section(p);
             p.divider();
+            // Os domínios em que a pessoa confiou na pergunta dos links (ui/link_confirm.zig).
+            p.heading(i18n.tr("Links", "Links"));
+            {
+                const lista = s.trusted_domains.slice();
+                var tb: [400]u8 = undefined;
+                p.note(i18n.tr("Um link cujo texto mostra outro endereço, e os links dos cartões de bots e de sites, perguntam antes de abrir no navegador, com o domínio de verdade à vista. Os do Discord nunca perguntam.", "A link whose text shows a different address, and links in bot and website cards, ask before opening in the browser, with the real domain in view. Discord's own links never ask."));
+                const y0 = p.y;
+                p.note(if (lista.len == 0) i18n.tr("Nenhum domínio de confiança ainda.", "No trusted domains yet.") else i18n.fmt(&tb, "Abrem sem perguntar: {s}", "Open without asking: {s}", .{lista}));
+                qa.mark(.{ .x = p.x, .y = y0, .w = p.w, .h = p.y - y0 }, "trusted-domains", .{});
+                if (lista.len > 0 and p.buttonSoft(i18n.tr("Esquecer os domínios de confiança", "Forget trusted domains"))) {
+                    s.trusted_domains = .{};
+                    ctx.act(.save_settings);
+                }
+            }
+            p.divider();
             p.heading(i18n.tr("Rede", "Network"));
             p.note(i18n.tr("O proxy (HTTP, HTTPS, SOCKS5 ou Tor) fica na página Rede.", "The proxy (HTTP, HTTPS, SOCKS5 or Tor) is on the Network page."));
             if (p.buttonSoft(i18n.tr("Abrir Rede", "Open Network"))) s.page = .rede;
