@@ -275,6 +275,7 @@ O [`community/studio-ink.kdl`](community/studio-ink.kdl) usa quase toda a lista 
 | `popup.close` | `hover` | `bg` `color` `radius` | o botão de fechar no canto do popup; `bg` aparece com o mouse em cima |
 | `popup.footer` | | `bg` `border` `border-width` | a faixa de baixo de um diálogo com os botões; `border` é a linha em cima dela |
 | `popup.button` | `hover` | `bg` `color` `border` `border-width` `radius` `weight` | o botão principal de um diálogo (Salvar, Criar, Enviar); os outros continuam discretos |
+| `guild-bar.dm` | `hover` | `border` `border-width` `opacity` | uma DM ou grupo não lido embaixo do botão das mensagens diretas (a foto e o número); `opacity=0` esconde, `border` põe um anel em volta de cada foto |
 
 Toda parte funciona em todas as variantes do componente dela (`messages`: cozy, irc, bubbles; `channel-list`: discord,
 tree, pills; `member-list`: discord, tty; `composer`: box, pill, prompt), com estes detalhes:
@@ -291,7 +292,9 @@ tree, pills; `member-list`: discord, tty; `composer`: box, pill, prompt), com es
 - `message.reply`: o texto citado (o nome continua na cor do cargo); com o mouse em cima, vira `text`.
 - `channel.item`: só as linhas dos canais de um servidor, não a lista de DMs nem as threads. Com `variant=tree` a linha
   inteira (`├ # nome`) fica com o `color`. `bar` é uma faixa reta: nas linhas redondas (`pills`), use um `radius`
-  pequeno.
+  pequeno. Sem a parte, a linha escolhida tem um fundo só, que desliza da linha de antes até a nova (Configurações →
+  Animações → Seleção); uma regra `:selected` com `bg`, `border` ou `bar` desenha a escolha do jeito dela, e cada
+  linha esmaece o seu fundo.
 - `channel.unread`: a pílula na beirada (discord), a bolinha (pills) ou o `●` (tree).
 - `channel.badge`: com `variant=tree` a contagem é só texto, `(3)`, na cor do `bg`.
 - `channel.voice-member`: `border` contorna a linha; o anel verde na foto de quem fala continua.
@@ -308,6 +311,9 @@ tree, pills; `member-list`: discord, tty; `composer`: box, pill, prompt), com es
 - `channel.typing`: os canais do servidor e a lista de DMs, em todas as variantes de `channel-list`.
 - `guild-bar.counter`: o `guild-bar` na barra vertical e com `variant=list`; a bolinha verde dos amigos continua com o
   token `online`. Configurações → Aparência → "Contadores na barra de servidores" desliga para todo mundo.
+- `guild-bar.dm`: as fotos ficam empilhadas embaixo do botão na barra vertical (até 5), logo depois dele na barra
+  horizontal (até 3) e uma linha cada com `variant=list`; com `shape=text` viram abas (`@nome(2)`). O número vermelho
+  no próprio botão das mensagens diretas (o total) continua mesmo com `opacity=0`.
 - `profile.theme`: o cartão de perfil, o perfil grande e a prévia em Configurações → Minha conta. O texto, os painéis e
   os botões de dentro seguem as cores do perfil (sempre legíveis nas duas pontas do degradê); `opacity=0.5` fica no
   meio do caminho com as cores do app. `border-width` é a moldura (4 quando não diz).

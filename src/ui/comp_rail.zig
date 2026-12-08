@@ -19,9 +19,13 @@ const icons = @import("icons.zig");
 const pastas_ui = @import("pastas.zig");
 const contadores = @import("contadores.zig");
 const cartao_servidor = @import("cartao_servidor.zig");
+const parts = @import("parts.zig");
+const dm_order = @import("../core/dm_order.zig");
+const dm_nao_lidas = @import("../core/dm_nao_lidas.zig");
 
 pub fn draw(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect) void {
     icon_style = std.meta.stringToEnum(IconStyle, d.pstr(n, "icon-style", "fill")) orelse .fill;
+    juntarDms(ctx);
     show_indicators = d.pflag(n, "indicators", true);
     const horizontal = if (n.str("orientation")) |o| std.mem.eql(u8, o, "horizontal") else r.w > r.h;
     const shape_s = d.pstr(n, "shape", "circle");
@@ -33,6 +37,100 @@ pub fn draw(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect) void {
 }
 
 const Store = @import("../core/store.zig").Store;
+
+// --- As DMs não lidas embaixo do botão das mensagens diretas ----------------------------
+// Como no Discord: a foto de cada conversa não lida (a mais recente em cima), com o número
+// dela, e o total no selo do botão. Clicar abre a conversa. A parte `guild-bar.dm` do tema
+// esconde (opacity=0) ou põe um anel (border) nas fotos.
+
+/// No máximo quantas aparecem: na barra em pé e na lista, e deitada (onde o espaço é dos
+/// servidores).
+const max_dm_pe = 5;
+const max_dm_deitada = 3;
+var dm_buf: [max_dm_pe]dm_nao_lidas.Entrada = undefined;
+var dm_res: dm_nao_lidas.Resumo = .{};
+
+/// As não lidas deste quadro (core/dm_nao_lidas.zig).
+fn juntarDms(ctx: *d.Ctx) void {
+    var p: dm_nao_lidas.Pilha = .{ .out = &dm_buf };
+    for (ctx.store.channelsOf(0)) |id| {
+        const cs = ctx.store.channel(id) orelse continue;
+        if (!dm_order.isDm(&cs.info)) continue;
+        p.add(.{
+            .id = id,
+            .unread = cs.info.unread,
+            .pings = ctx.st.filtros.count(id),
+            .muted = ctx.st.muted_channels.contains(id),
+            .request = cs.info.request != .none,
+            .last = cs.info.last_message,
+        });
+    }
+    dm_res = p.r;
+}
+
+/// O selo do botão das mensagens diretas: a soma das não lidas.
+fn dmTotal() u16 {
+    return @intCast(@min(dm_res.total, 999));
+}
+
+/// As que aparecem na barra (nenhuma se o tema esconde a parte).
+fn dmsNaBarra(ctx: *const d.Ctx, cap: usize) []const dm_nao_lidas.Entrada {
+    if (parts.look(ctx, .guild_bar_dm, .{}).opacity <= 0.01) return &.{};
+    return dm_buf[0..@min(dm_res.n, cap)];
+}
+
+/// O nome da conversa (o grupo, ou quem está do outro lado).
+fn dmNome(ctx: *const d.Ctx, cs: anytype) []const u8 {
+    if (cs.info.group) return cs.info.name;
+    if (ctx.store.user(cs.info.recipient)) |u| return u.name;
+    return "?";
+}
+
+/// Botão direito numa delas: o menu da conversa (do grupo, ou o da pessoa).
+fn dmMenu(ctx: *d.Ctx, cs: anytype) void {
+    if (cs.info.group)
+        ctx.popup(.{ .menu = .{ .kind = .channel, .id = cs.info.id, .x = ctx.mouse.x, .y = ctx.mouse.y } })
+    else
+        ctx.popup(.{ .menu = .{ .kind = .user, .id = cs.info.recipient, .x = ctx.mouse.x, .y = ctx.mouse.y } });
+}
+
+/// A foto de uma conversa não lida em `ir` (quadrado), com o selo e a dica.
+fn dmFace(ctx: *d.Ctx, dl: *c.ImDrawList, e: dm_nao_lidas.Entrada, ir: d.Rect, ind: Indicator) void {
+    const cs = ctx.store.channel(e.id) orelse return;
+    const hb = d.hit(ctx, @truncate(e.id *% 0x9E3779B1 +% 0x6D00), ir);
+    qa.mark(ir, "rail-dm:{d}", .{e.id});
+    const pst: parts.States = .{ .hover = hb.hovered };
+    const l = parts.look(ctx, .guild_bar_dm, pst);
+    parts.mark(ir, .guild_bar_dm, pst);
+    if (hb.clicked) ctx.act(.{ .select_channel = e.id });
+    if (hb.right) dmMenu(ctx, cs);
+    const fade = parts.Fade.begin(dl, l);
+    defer fade.end();
+    // Sempre do mesmo tamanho: a foto é pedida num tamanho só (um tamanho novo a cada quadro
+    // seria um pedido novo ao cache).
+    const s = ir.w;
+    const cx = ir.x + ir.w / 2;
+    const cy = ir.y + ir.h / 2;
+    if (cs.info.group) @import("comp_channels.zig").groupIcon(ctx, dl, &cs.info, cx, cy, s) else w.avatar(ctx, dl, cx, cy, s, cs.info.recipient, .circle, null, 1);
+    if (hb.hovered and l.border == null) c.ImDrawList_AddCircleEx(dl, d.v(cx, cy), s / 2 + 2.5, ctx.col(.text).alpha(0.25).u(), 0, 1.5, 0);
+    parts.border(ctx, dl, l, .{ .x = cx - s / 2, .y = cy - s / 2, .w = s, .h = s }, s / 2);
+    badge(ctx, dl, ir.right() + 2, ir.bottom() - 16, e.count, anim.id("badge-dm", e.id));
+    const name = dmNome(ctx, cs);
+    switch (ind) {
+        .left => tooltip(ctx, @truncate(e.id *% 0x85EBCA6B +% 0x6E00), ir.right() + 14, cy, name, hb.hovered),
+        .bottom => d.tip(ctx, ir, name, hb.hovered),
+    }
+}
+
+/// A pilha em pé, embaixo do botão. Devolve o y depois dela.
+fn dmStack(ctx: *d.Ctx, dl: *c.ImDrawList, cx: f32, y_in: f32, size: f32, step: f32) f32 {
+    var y = y_in;
+    for (dmsNaBarra(ctx, max_dm_pe)) |e| {
+        dmFace(ctx, dl, e, .{ .x = cx - size / 2, .y = y, .w = size, .h = size }, .left);
+        y += step;
+    }
+    return y;
+}
 
 /// Servidores na ordem da barra, sem pastas (para os formatos que não as mostram).
 fn flatOrder(ctx: *d.Ctx, out: []*types.Guild) []*types.Guild {
@@ -166,6 +264,8 @@ fn verticalBar(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect, shape: w.Shape) void 
     if (d.pflag(n, "home", true)) {
         icon(ctx, dl, null, cx, y, size, shape, .left, r);
         y += step;
+        // As conversas não lidas, como no Discord, antes da linha dos servidores.
+        y = dmStack(ctx, dl, cx, y, size, step);
         d.rect(dl, .{ .x = cx - size * 0.25, .y = y - 4, .w = size * 0.5, .h = 2 }, ctx.col(.text).alpha(0.08), 1);
         y += 6;
         // Amigos online e servidores, embaixo das mensagens diretas (ui/contadores.zig).
@@ -272,7 +372,9 @@ fn horizontalBar(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect, shape: w.Shape) voi
     const order = visualOrder(ctx, &vb);
     var lb: [128]u8 = undefined;
     var content_w: f32 = 10;
-    if (d.pflag(n, "home", true)) content_w += size + 12;
+    const home = d.pflag(n, "home", true);
+    const hdms: []const dm_nao_lidas.Entrada = if (home) dmsNaBarra(ctx, max_dm_deitada) else &.{};
+    if (home) content_w += size + 12 + @as(f32, @floatFromInt(hdms.len)) * (size + 10);
     for (order) |it| content_w += hWidth(ctx, it, size, labels, font, fs, &lb);
     content_w += 10;
 
@@ -286,9 +388,13 @@ fn horizontalBar(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect, shape: w.Shape) voi
     const cy = r.y + (r.h - 6) / 2;
     pastas_ui.begin(.horizontal, false, r);
 
-    if (d.pflag(n, "home", true)) {
+    if (home) {
         icon(ctx, dl, null, x + size / 2, cy - size / 2, size, shape, .bottom, r);
         x += size + 12;
+        for (hdms) |e| {
+            dmFace(ctx, dl, e, .{ .x = x, .y = cy - size / 2, .w = size, .h = size }, .bottom);
+            x += size + 10;
+        }
     }
     for (order, 0..) |it, vi| {
         const step = hWidth(ctx, it, size, labels, font, fs, &lb);
@@ -492,7 +598,11 @@ fn icon(ctx: *d.Ctx, dl: *c.ImDrawList, ref: ?GuildRef, cx: f32, y: f32, size: f
         c.ImDrawList_AddTriangleFilled(dl, d.v(cx - 7 * s, cy + 6 * s), d.v(cx - 1 * s, cy + 6 * s), d.v(cx - 9 * s, cy + 13 * s), ink.u());
         for ([_]f32{ -6, 0, 6 }) |dx| d.circle(dl, cx + dx * s, cy - 0.5 * s, 2 * s, bg);
         if (selected and ind == .left) d.rectFlags(dl, .{ .x = bar.x, .y = y + size / 2 - size * 0.42, .w = 4, .h = size * 0.83 }, ctx.col(.text), 4, c.ImDrawFlags_RoundRight);
+        // O total das conversas não lidas, no selo vermelho.
+        badge(ctx, dl, ir.right() + 2, ir.bottom() - 16, dmTotal(), anim.id("badge-home", 0));
+        if (dmTotal() > 0) qa.mark(ir, "home-badge:{d}", .{dmTotal()});
         if (ind == .left) tooltip(ctx, n, ir.right() + 14, y + size / 2, i18n.tr("Mensagens diretas", "Direct Messages"), hb.hovered);
+        if (ind == .bottom) d.tip(ctx, ir, i18n.tr("Mensagens diretas", "Direct Messages"), hb.hovered);
     }
 }
 
@@ -542,7 +652,15 @@ fn textTabs(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect) void {
     var fb: [256]*types.Guild = undefined;
     const order = flatOrder(ctx, &fb);
     var content_w: f32 = 8;
-    content_w += d.width(font, fs, " 0:DM ") + 2;
+    // " 0:DM(3) " com as não lidas, e cada conversa não lida numa aba " @ana(2) " depois.
+    var dmb: [24]u8 = undefined;
+    const dm_lbl = if (dmTotal() > 0) std.fmt.bufPrint(&dmb, " 0:DM({d}) ", .{dmTotal()}) catch " 0:DM " else " 0:DM ";
+    const tdms = dmsNaBarra(ctx, max_dm_deitada);
+    content_w += d.width(bold, fs, dm_lbl) + 2;
+    for (tdms) |e| {
+        var eb: [64]u8 = undefined;
+        content_w += d.width(font, fs, dmTab(ctx, e, &eb)) + 2;
+    }
     for (order, 0..) |g, i| {
         var buf: [64]u8 = undefined;
         const lbl = std.fmt.bufPrint(&buf, " {d}:{s} ", .{ i + 1, g.acronym }) catch continue;
@@ -562,7 +680,7 @@ fn textTabs(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect) void {
     // Primeiro as mensagens diretas, como a janela 0 do tmux.
     {
         const sel = ctx.st.guild == 0;
-        const lbl = " 0:DM ";
+        const lbl = dm_lbl;
         const tw = d.width(if (sel) bold else font, fs, lbl);
         const tr: d.Rect = .{ .x = x, .y = r.y + 2, .w = tw, .h = r.h - 4 };
         const hb = d.hit(ctx, 1999, tr);
@@ -571,8 +689,30 @@ fn textTabs(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect) void {
         if (hb.clicked) ctx.act(.{ .select_guild = 0 });
         if (hb.right) homeMenu(ctx);
         if (sel) d.rect(dl, tr, ctx.col(.accent), 0) else if (hb.hovered) d.rect(dl, tr, ctx.col(.hover), 0);
-        d.text(dl, if (sel) bold else font, fs, x, d.centerY(tr, fs), if (sel) ctx.col(.accent_text) else ctx.col(.text), lbl);
+        d.text(dl, if (sel) bold else font, fs, x, d.centerY(tr, fs), if (sel) ctx.col(.accent_text) else if (dmTotal() > 0) ctx.col(.danger) else ctx.col(.text), lbl);
+        if (dmTotal() > 0) qa.mark(tr, "home-badge:{d}", .{dmTotal()});
         d.tip(ctx, tr, i18n.tr("Mensagens diretas", "Direct Messages"), hb.hovered);
+        x += tw + 2;
+    }
+    // As conversas não lidas, como janelas com atividade no tmux.
+    for (tdms) |e| {
+        const cs = ctx.store.channel(e.id) orelse continue;
+        var eb: [64]u8 = undefined;
+        const lbl = dmTab(ctx, e, &eb);
+        const tw = d.width(font, fs, lbl);
+        const tr: d.Rect = .{ .x = x, .y = r.y + 2, .w = tw, .h = r.h - 4 };
+        const hb = d.hit(ctx, @truncate(e.id *% 0x9E3779B1 +% 0x6D00), tr);
+        qa.mark(tr, "rail-dm:{d}", .{e.id});
+        const pst: parts.States = .{ .hover = hb.hovered };
+        const l = parts.look(ctx, .guild_bar_dm, pst);
+        parts.mark(tr, .guild_bar_dm, pst);
+        if (hb.clicked) ctx.act(.{ .select_channel = e.id });
+        if (hb.right) dmMenu(ctx, cs);
+        const fade = parts.Fade.begin(dl, l);
+        if (hb.hovered) d.rect(dl, tr, ctx.col(.hover), 0);
+        parts.border(ctx, dl, l, tr, 0);
+        d.text(dl, font, fs, x, d.centerY(tr, fs), if (e.count > 0) ctx.col(.danger) else ctx.col(.text), lbl);
+        fade.end();
         x += tw + 2;
     }
     for (order, 0..) |g, i| {
@@ -650,6 +790,9 @@ fn dock(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect, shape: w.Shape) void {
             const fs = size * 0.34;
             const tw = d.width(ctx.ui.get(.bold), fs, t);
             d.text(dl, ctx.ui.get(.bold), fs, cx - tw / 2, ir.y + size / 2 - fs * 0.62, ctx.col(.accent_text), t);
+            // O total das conversas não lidas (o dock não tem lugar para as fotos).
+            badge(ctx, dl, ir.right() + 2, ir.y - 2, dmTotal(), anim.id("badge-home-dock", 0));
+            if (dmTotal() > 0) qa.mark(ir, "home-badge:{d}", .{dmTotal()});
         }
         if (ctx.st.guild == gid) d.circle(dl, cx, bg.bottom() - 3, 2.5, ctx.col(.accent));
         if (hb.hovered and pastas_ui.dragged() == null) {
@@ -733,11 +876,20 @@ fn list(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect, shape: w.Shape) void {
         const name = if (g) |gg| gg.name else i18n.tr("Mensagens diretas", "Direct Messages");
         const unread = if (g) |gg| gg.unread else false;
         _ = d.textClipped(dl, fam.get(if (sel or unread) .semibold else .medium), 14, rr.x + size + 14, d.centerY(rr, 14), if (sel) ctx.col(.text) else ctx.col(.muted), name, rr.w - size - 40);
-        if (g) |gg| if (gg.mentions > 0) mentionPill(fam, dl, rr, cy, gg.mentions, 0, ctx);
+        if (g) |gg| {
+            if (gg.mentions > 0) mentionPill(fam, dl, rr, cy, gg.mentions, 0, ctx);
+        } else if (dmTotal() > 0) {
+            mentionPill(fam, dl, rr, cy, dmTotal(), 0, ctx);
+            qa.mark(rr, "home-badge:{d}", .{dmTotal()});
+        }
         if (g) |gg| if (isDragged(.{ .guild = gg.id })) d.rect(dl, rr, ctx.col(.rail).alpha(0.6), ctx.th.radius);
         y += row_h;
-        // Amigos online e servidores, embaixo das mensagens diretas (ui/contadores.zig).
-        if (g == null) y = contadores.railRow(ctx, dl, r.x + 12, y, r);
+        // As conversas não lidas, uma linha cada, e os amigos online e os servidores
+        // (ui/contadores.zig), embaixo das mensagens diretas.
+        if (g == null) {
+            for (dmsNaBarra(ctx, max_dm_pe)) |e| y = dmListRow(ctx, dl, fam, e, r, y, size, row_h);
+            y = contadores.railRow(ctx, dl, r.x + 12, y, r);
+        }
     }
     dragGhost(ctx, size + 8, shape);
     pastas_ui.end(ctx);
@@ -752,4 +904,39 @@ fn mentionPill(fam: *d.Family, dl: *c.ImDrawList, rr: d.Rect, cy: f32, count: u1
     const br: d.Rect = .{ .x = rr.right() - tw - 16 - right_pad, .y = cy - 9, .w = tw + 10, .h = 18 };
     d.rect(dl, br, ctx.col(.danger), 9);
     d.text(dl, fam.get(.bold), 11, br.x + 5, d.centerY(br, 11), d.Rgba.white, t);
+}
+
+/// " @ana(2) " (ou " ⁂ grupo ") para a barra em texto.
+fn dmTab(ctx: *const d.Ctx, e: dm_nao_lidas.Entrada, buf: []u8) []const u8 {
+    const cs = ctx.store.channel(e.id) orelse return "";
+    const name = d.utf8Prefix(dmNome(ctx, cs), 14);
+    const sigil = if (cs.info.group) "⁂ " else "@";
+    if (e.count > 0) return std.fmt.bufPrint(buf, " {s}{s}({d}) ", .{ sigil, name, e.count }) catch " ";
+    return std.fmt.bufPrint(buf, " {s}{s} ", .{ sigil, name }) catch " ";
+}
+
+/// Uma conversa não lida na barra em lista: a foto, o nome e o número, um pouco para dentro.
+fn dmListRow(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, e: dm_nao_lidas.Entrada, r: d.Rect, y: f32, size: f32, row_h: f32) f32 {
+    const cs = ctx.store.channel(e.id) orelse return y;
+    const indent: f32 = 14;
+    const rr: d.Rect = .{ .x = r.x + 8 + indent, .y = y, .w = r.w - 16 - indent, .h = row_h - 2 };
+    const cy = rr.y + rr.h / 2;
+    const hb = d.hit(ctx, @truncate(e.id *% 0x9E3779B1 +% 0x6D00), rr);
+    qa.mark(rr, "rail-dm:{d}", .{e.id});
+    const pst: parts.States = .{ .hover = hb.hovered };
+    const l = parts.look(ctx, .guild_bar_dm, pst);
+    parts.mark(rr, .guild_bar_dm, pst);
+    if (hb.clicked) ctx.act(.{ .select_channel = e.id });
+    if (hb.right) dmMenu(ctx, cs);
+    const fade = parts.Fade.begin(dl, l);
+    defer fade.end();
+    const k = anim.to(anim.id("glist-dm", e.id), if (hb.hovered) 0.5 else 0, 22);
+    if (k > 0.01) d.rect(dl, rr, ctx.col(.selected).alpha(k), ctx.th.radius);
+    const acx = rr.x + 6 + size / 2;
+    if (cs.info.group) @import("comp_channels.zig").groupIcon(ctx, dl, &cs.info, acx, cy, size) else w.avatar(ctx, dl, acx, cy, size, cs.info.recipient, .circle, null, 1);
+    parts.border(ctx, dl, l, .{ .x = acx - size / 2, .y = cy - size / 2, .w = size, .h = size }, size / 2);
+    const pill_w: f32 = if (e.count > 0) 40 else 0;
+    _ = d.textClipped(dl, fam.get(.semibold), 14, rr.x + size + 14, d.centerY(rr, 14), ctx.col(.text), dmNome(ctx, cs), rr.w - size - 20 - pill_w);
+    if (e.count > 0) mentionPill(fam, dl, rr, cy, e.count, 0, ctx);
+    return y + row_h;
 }

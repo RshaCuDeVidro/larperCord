@@ -273,6 +273,7 @@ Theme section: it shows the name with the states it has right now, ready to past
 | `popup.close` | `hover` | `bg` `color` `radius` | the close button in the corner of a popup; `bg` shows with the mouse over it |
 | `popup.footer` | | `bg` `border` `border-width` | the bottom band of a dialog with its buttons; `border` is the line above it |
 | `popup.button` | `hover` | `bg` `color` `border` `border-width` `radius` `weight` | the main button of a dialog (Save, Create, Send); the others stay plain |
+| `guild-bar.dm` | `hover` | `border` `border-width` `opacity` | an unread DM or group shown under the Direct Messages button (its picture and its count); `opacity=0` hides them, `border` draws a ring around each picture |
 
 Every part works in every variant of its component (`messages`: cozy, irc, bubbles; `channel-list`: discord, tree,
 pills; `member-list`: discord, tty; `composer`: box, pill, prompt), with these details:
@@ -288,7 +289,9 @@ pills; `member-list`: discord, tty; `composer`: box, pill, prompt), with these d
   `muted` and a message still being sent stays half transparent.
 - `message.reply`: the quoted text (the name keeps its role color); with the mouse over it, it turns `text`.
 - `channel.item`: only the rows of a server's channels, not the DM list or threads. In `variant=tree` the whole line
-  (`├ # name`) takes `color`. `bar` is a straight stripe: on round rows (`pills`) keep `radius` small.
+  (`├ # name`) takes `color`. `bar` is a straight stripe: on round rows (`pills`) keep `radius` small. Without a part
+  the selected row has one background that slides from the old row to the new one (Settings → Animations →
+  Selection); a `:selected` rule with `bg`, `border` or `bar` draws the selection itself, and each row fades its own.
 - `channel.unread`: the pill at the edge (discord), the dot (pills) or `●` (tree).
 - `channel.badge`: in `variant=tree` the count is plain text, `(3)`, drawn in the `bg` color.
 - `channel.voice-member`: `border` goes around the row; the green ring on the photo of whoever talks stays.
@@ -305,6 +308,9 @@ pills; `member-list`: discord, tty; `composer`: box, pill, prompt), with these d
 - `channel.typing`: server channels and the DM list, in every `channel-list` variant.
 - `guild-bar.counter`: `guild-bar` in the vertical bar and `variant=list`; the green dot of the friends count keeps
   the `online` token. Settings → Appearance → "Counters in the server bar" turns them off for everyone.
+- `guild-bar.dm`: the pictures stack under the button in the vertical bar (up to 5), follow it in the horizontal bar
+  (up to 3) and get a row each in `variant=list`; `shape=text` shows them as tabs (`@name(2)`). The red count on the
+  Direct Messages button itself (the total) stays even with `opacity=0`.
 - `profile.theme`: the profile card, the full profile and the preview in Settings → My Account. The text, the panels
   and the buttons inside follow the profile's colors (always readable over both ends of the gradient); `opacity=0.5`
   meets the app's colors halfway. `border-width` is the frame (4 when not set).
