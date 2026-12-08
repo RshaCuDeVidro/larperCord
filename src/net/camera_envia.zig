@@ -6,7 +6,8 @@
 //! cada quadro para I420 (core/camera_formato.zig; o MJPEG pelo decodificador do FFmpeg),
 //! reduz ao tamanho de saída, publica a prévia (só quando a tela desenha o nosso quadro, e
 //! no tamanho em que desenha, por net/video_quadros.zig) e, quando a conexão de voz pede um
-//! codec, codifica (platform/ffmpeg_codifica.zig) e deixa o quadro numa fila de 4 para ela.
+//! codec, codifica (platform/codificador.zig: a placa de vídeo, ou o processador pelo FFmpeg)
+//! e deixa o quadro numa fila de 4 para ela.
 //!
 //! A conexão de voz (net/video_envia.zig) pede o codec (o que o Discord escolheu), um
 //! quadro-chave (PLI, alguém entrando, troca de chave do DAVE) e a taxa (banda); e pega os
@@ -20,6 +21,7 @@ const envio = @import("../core/video_envio.zig");
 const camera = @import("../platform/camera.zig");
 const ffmpeg = @import("../platform/ffmpeg.zig");
 const ffc = @import("../platform/ffmpeg_codifica.zig");
+const codif = @import("../platform/codificador.zig");
 const quadros = @import("video_quadros.zig");
 const Id = @import("../core/types.zig").Id;
 const Atomic = std.atomic.Value;
@@ -214,7 +216,7 @@ const Trabalho = struct {
     o: Opcoes,
     cap: ?camera.Captura = null,
     mjpeg: ?ffc.Mjpeg = null,
-    cod: ?ffc.Codificador = null,
+    cod: ?codif.Codificador = null,
     /// O FFmpeg carregado enquanto a câmera está ligada (solto no fim, depois de fechar).
     uso: ffmpeg.Uso = .{},
     cod_codec: ?rtp.Codec = null,
@@ -246,6 +248,11 @@ const Trabalho = struct {
     fn falha(t: *Trabalho, s: Situacao) void {
         _ = t;
         e.situacao.store(s, .release);
+    }
+
+    /// As funções do codificador do FFmpeg (carrega se preciso; null: sem FFmpeg).
+    fn ffApi(t: *Trabalho) ?*const ffc.Api {
+        return ffmpeg.codificaApi(&t.uso);
     }
 
     fn run(t: *Trabalho) void {
@@ -371,10 +378,15 @@ const Trabalho = struct {
         }
         if (t.cod == null) {
             if (t.cod_falhou_ms != 0 and agora - t.cod_falhou_ms < 5000) return;
-            const api = ffmpeg.codificaApi(&t.uso) orelse return t.falha(.sem_ffmpeg);
-            t.cod = ffc.Codificador.abre(api, .{ .codec = codec, .w = t.w, .h = t.h, .fps = fps, .taxa = taxa, .hw = t.o.hw, .va_nvidia = ffmpeg.vaNvidia() }) catch |err| {
+            ffmpeg.ligaAutotestePlaca();
+            // O FFmpeg só para o codificador do processador: com a placa, ele nem carrega.
+            t.cod = codif.Codificador.abrePegando(t, Trabalho.ffApi, .{ .codec = codec, .w = t.w, .h = t.h, .fps = fps, .taxa = taxa, .modo = if (t.o.hw) .auto else .processador, .va_nvidia = ffmpeg.vaNvidia() }) catch |err| {
                 t.cod_falhou_ms = agora;
-                t.falha(if (err == error.SemCodificador) .sem_codificador else .falhou_codificador);
+                t.falha(switch (err) {
+                    error.SemFfmpeg => .sem_ffmpeg,
+                    error.SemCodificador => .sem_codificador,
+                    else => .falhou_codificador,
+                });
                 return;
             };
             t.cod_falhou_ms = 0;
@@ -388,7 +400,7 @@ const Trabalho = struct {
         }
         const chave = e.chave.swap(false, .acq_rel);
         var sink: Sink = .{ .codec = codec, .ts = envio.ts90(agora), .w = @intCast(t.w), .h = @intCast(t.h) };
-        t.cod.?.codifica(t.saida, chave, &sink) catch {
+        t.cod.?.codificaI420(t.saida, chave, agora, &sink) catch {
             t.cod.?.fecha();
             t.cod = null;
             t.cod_falhou_ms = agora;

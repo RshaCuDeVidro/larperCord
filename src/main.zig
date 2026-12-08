@@ -87,6 +87,9 @@ fn keepEnvironCopy() void {
 }
 
 pub fn main(init: std.process.Init.Minimal) !void {
+    // Windows: as DLLs carregadas pelo nome só da System32 (e das pastas que o app
+    // acrescentar), nunca uma do lado do executável: antes de qualquer LoadLibrary.
+    @import("platform/dll_pasta.zig").protege();
     // Antes de qualquer thread (platform/mem_tune.zig).
     @import("platform/mem_tune.zig").init();
     // O SDL e o OpenSSL alocam pelas funções que contam (platform/mem_contas.zig): antes de

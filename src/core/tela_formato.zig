@@ -133,6 +133,15 @@ pub fn tamanhoSaida(sw: u32, sh: u32, q: Qualidade) [2]u16 {
     return .{ @intCast(@max(2, w & ~@as(u64, 1))), @intCast(@max(2, h & ~@as(u64, 1))) };
 }
 
+/// `o` (de `tamanhoSaida`) com a altura até `teto` (o da qualidade automática; 0: sem teto),
+/// sem distorcer e com os dois lados pares.
+pub fn comTeto(o: [2]u16, teto: u32) [2]u16 {
+    if (teto == 0 or o[1] <= teto) return o;
+    const h: u32 = @max(2, teto & ~@as(u32, 1));
+    const w: u32 = @max(2, @as(u32, @intCast(@as(u64, o[0]) * h / @max(o[1], 1))) & ~@as(u32, 1));
+    return .{ @intCast(w), @intCast(h) };
+}
+
 // --- Conversão --------------------------------------------------------------------
 
 /// Como cada pixel vem da captura (o byte de enchimento ou alfa fica de fora).
@@ -290,6 +299,41 @@ pub const Conversor = struct {
         }
     }
 };
+
+/// A prévia da nossa tela direto do quadro da captura (com o codificador da placa a tela não
+/// passa por I420): RGBA `dw`×`dh` em `dst`, cada pixel a média de um 2×2 em volta do ponto
+/// que cai nele (pequena e a no máximo 15 por segundo, não precisa da média da área toda).
+pub fn previaRgba(q: Quadro, dst: []u8, dw: u32, dh: u32) bool {
+    if (!q.valido() or dw == 0 or dh == 0 or dst.len < @as(usize, dw) * dh * 4) return false;
+    const ord = q.formato.rgb();
+    for (0..dh) |y| {
+        const sy0: usize = @min(q.h - 2, (y * 2 + 1) * q.h / (dh * 2));
+        const l0 = q.px[sy0 * q.passo ..];
+        const l1 = q.px[(sy0 + 1) * q.passo ..];
+        for (0..dw) |x| {
+            const sx: usize = @min(q.w - 2, (x * 2 + 1) * q.w / (dw * 2)) * 4;
+            const o = dst[(y * dw + x) * 4 ..][0..4];
+            inline for (0..3) |ch| {
+                const k = ord[ch];
+                const s = @as(u32, l0[sx + k]) + l0[sx + 4 + k] + l1[sx + k] + l1[sx + 4 + k];
+                o[ch] = @intCast((s + 2) / 4);
+            }
+            o[3] = 255;
+        }
+    }
+    return true;
+}
+
+/// Copia o quadro (já recortado) para `dst`, `q.w * 4` bytes por linha (o codificador da
+/// placa lê depois, sem segurar o buffer da captura).
+pub fn copia(q: Quadro, dst: []u8) bool {
+    const linha = @as(usize, q.w) * 4;
+    if (!q.valido() or dst.len < linha * q.h) return false;
+    if (q.passo == linha) {
+        @memcpy(dst[0 .. linha * q.h], q.px[0 .. linha * q.h]);
+    } else for (0..q.h) |y| @memcpy(dst[y * linha ..][0..linha], q.px[y * q.passo ..][0..linha]);
+    return true;
+}
 
 // --- A tela de teste ----------------------------------------------------------------
 
@@ -621,6 +665,45 @@ test "tela: BGRx e RGBx com passo para I420, no mesmo tamanho, reduzido e recort
     // Buffer curto (o passo diz mais do que veio): recusa.
     const curto: Quadro = .{ .px = buf[0 .. passo * 7], .w = 16, .h = 8, .passo = passo, .formato = .bgrx };
     try t.expectError(error.Tamanho, cv.converte(curto, &out, 16, 8));
+}
+
+test "tela: o teto da qualidade automática na altura, sem distorcer" {
+    try t.expectEqual([2]u16{ 1920, 1080 }, comTeto(.{ 1920, 1080 }, 0));
+    try t.expectEqual([2]u16{ 1920, 1080 }, comTeto(.{ 1920, 1080 }, 1440));
+    try t.expectEqual([2]u16{ 1600, 900 }, comTeto(.{ 1920, 1080 }, 900));
+    try t.expectEqual([2]u16{ 1280, 720 }, comTeto(.{ 1920, 1080 }, 720));
+    // Ultrawide e ímpar: pares.
+    try t.expectEqual([2]u16{ 1720, 720 }, comTeto(.{ 3440, 1440 }, 720));
+    try t.expectEqual([2]u16{ 638, 360 }, comTeto(.{ 1280, 722 }, 360));
+}
+
+test "tela: a prévia e a cópia direto do quadro da captura" {
+    const passo: u32 = 16 * 4 + 8;
+    var buf: [passo * 8]u8 = @splat(0xEE);
+    for ([_]Pixel{ .bgrx, .rgba }) |fmt| {
+        bgrx(&buf, 16, 8, passo, quatroCores, fmt);
+        const q: Quadro = .{ .px = &buf, .w = 16, .h = 8, .passo = passo, .formato = fmt };
+        // Metade do tamanho: cada quadrante continua da cor dele, em RGBA.
+        var p: [8 * 4 * 4]u8 = undefined;
+        try t.expect(previaRgba(q, &p, 8, 4));
+        try t.expectEqualSlices(u8, &.{ 255, 0, 0, 255 }, p[0..4]);
+        try t.expectEqualSlices(u8, &.{ 0, 255, 0, 255 }, p[7 * 4 ..][0..4]);
+        try t.expectEqualSlices(u8, &.{ 0, 0, 255, 255 }, p[(3 * 8) * 4 ..][0..4]);
+        try t.expectEqualSlices(u8, &.{ 255, 255, 255, 255 }, p[(3 * 8 + 7) * 4 ..][0..4]);
+        // Pequeno demais para o destino: recusa.
+        try t.expect(!previaRgba(q, p[0..10], 8, 4));
+    }
+    // A cópia tira o que sobra no fim de cada linha; a do quadrante recortado começa nele.
+    bgrx(&buf, 16, 8, passo, quatroCores, .bgrx);
+    const q: Quadro = .{ .px = &buf, .w = 16, .h = 8, .passo = passo, .formato = .bgrx };
+    var c: [16 * 8 * 4]u8 = undefined;
+    try t.expect(copia(q, &c));
+    try t.expectEqualSlices(u8, buf[passo .. passo + 64], c[64..128]);
+    const verde = q.recortado(.{ .x = 8, .y = 0, .w = 8, .h = 4 });
+    var cv: [8 * 4 * 4]u8 = undefined;
+    try t.expect(copia(verde, &cv));
+    for (0..32) |i| try t.expectEqualSlices(u8, &.{ 0, 255, 0 }, cv[i * 4 ..][0..3]);
+    try t.expect(!copia(q, c[0..100]));
 }
 
 test "tela: a tela de teste muda com o quadro e com o relógio" {

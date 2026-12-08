@@ -325,6 +325,29 @@ pub const Decoder = struct {
         return .{ @intCast(@max(0, frameWidth(f))), @intCast(@max(0, frameHeight(f))) };
     }
 
+    pub const Planos = struct { y: [*]const u8, u: [*]const u8, v: [*]const u8, ys: usize, uvs: usize, w: u32, h: u32 };
+
+    /// Os planos da última imagem, se ela é I420 (o decodificador do processador): o
+    /// autoteste do encoder da placa compara com o que entrou, sem converter.
+    pub fn planosI420(d: *Decoder) ?Planos {
+        if (!d.tem) return null;
+        const f = d.atual();
+        const fmt = frameFormat(f);
+        if (fmt != d.api.av_get_pix_fmt("yuv420p") and fmt != d.api.av_get_pix_fmt("yuvj420p")) return null;
+        const data = frameData(f);
+        const ls = frameLinesize(f);
+        if (ls[0] <= 0 or ls[1] <= 0 or ls[1] != ls[2]) return null;
+        return .{
+            .y = data[0] orelse return null,
+            .u = data[1] orelse return null,
+            .v = data[2] orelse return null,
+            .ys = @intCast(ls[0]),
+            .uvs = @intCast(ls[1]),
+            .w = @intCast(@max(0, frameWidth(f))),
+            .h = @intCast(@max(0, frameHeight(f))),
+        };
+    }
+
     /// A imagem passou pelo hardware?
     pub fn noHardware(d: *const Decoder) bool {
         return d.hw != null and !d.no_hw;

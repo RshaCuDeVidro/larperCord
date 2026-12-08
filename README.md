@@ -84,8 +84,9 @@ The official client is a whole browser dressed up as an app. On the same PC:
   again after 15 seconds without video. The camera button on the call bar sends **your own camera**
   (V4L2 on Linux, Media Foundation on Windows), encoded as H.264 on the graphics card or the CPU, or as
   VP8, with DAVE on each frame; your tile shows it mirrored. **Share Your Screen** goes live with a screen
-  or window (the system's picker through the portal and PipeWire on Linux; Windows Graphics Capture, or
-  DXGI duplication, on Windows) at 720p, 1080p, 1440p or the screen's own size, at 15, 30 or 60 fps, on any
+  or window (the system's picker through the portal and PipeWire on Linux; DXGI duplication for screens and
+  Windows Graphics Capture for windows on Windows), encoded on the graphics card (NVENC, VA-API, Media
+  Foundation) or the CPU, at 720p, 1080p, 1440p or the screen's own size, at 15, 30 or 60 fps, on any
   account (Auto picks 1080p with a hardware encoder, 720p without), optionally with its sound.
 - **Calls in DMs and groups**: the phone button in the header calls; an incoming call shows a card with
   Accept and Decline, a ringtone (silent in Do Not Disturb or a muted conversation), a system notification
@@ -498,5 +499,5 @@ swapping the fake gateway for the real one doesn't touch the UI.
 
 ## License
 
-larperCord is licensed under the [GNU General Public License v3.0](LICENSE) (`GPL-3.0-only`). Third-party code keeps its own license, in each folder of `third_party/`: Dear ImGui and dear_bindings are MIT, RNNoise and SpeexDSP are BSD, GNU FriBidi is LGPL-2.1 or later, dr_mp3 and dr_wav (dr_libs) are public domain or MIT No Attribution, mimalloc is MIT. The file
+larperCord is licensed under the [GNU General Public License v3.0](LICENSE) (`GPL-3.0-only`). Third-party code keeps its own license, in each folder of `third_party/`: Dear ImGui and dear_bindings are MIT, RNNoise and SpeexDSP are BSD, GNU FriBidi is LGPL-2.1 or later, dr_mp3 and dr_wav (dr_libs) are public domain or MIT No Attribution, mimalloc is MIT, and the headers of nv-codec-headers (NVIDIA's codec APIs, FFmpeg's copy) and libva are MIT. The file
 `third_party/imgui/misc/freetype/imgui_freetype.cpp` has changes marked with `[larperCord]`.

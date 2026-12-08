@@ -73,6 +73,8 @@ pub const Fluxo = struct {
     info: Info,
     /// Esperando a resposta do pedido de agora (o pedido já saiu).
     esperando: bool = false,
+    /// A pessoa desligou o cursor na imagem: pede o cursor escondido (se o portal tem).
+    sem_cursor: bool = false,
     /// O número de cada token (`larper_tela_N`), para nunca repetir um caminho.
     n: u32 = 0,
     token_buf: [32]u8 = undefined,
@@ -124,6 +126,7 @@ pub const Fluxo = struct {
     /// aqui). Portal sem a propriedade (versão 1): não manda.
     fn cursor(f: *const Fluxo) ?u32 {
         if (f.info.cursores == 0) return null;
+        if (f.sem_cursor and f.info.cursores & cursor_escondido != 0) return cursor_escondido;
         if (f.info.cursores & cursor_na_imagem != 0) return cursor_na_imagem;
         if (f.info.cursores & cursor_escondido != 0) return cursor_escondido;
         return null;
@@ -255,6 +258,20 @@ test "portal da tela: da sessão ao nó do PipeWire, com o token de lembrar" {
     try t.expectEqual(@as(u32, 77), f.stream.node);
     try t.expectEqualStrings("tk-123", f.tokenNovo());
     try t.expect(f.proximo() == .nada and f.acabou());
+}
+
+test "portal da tela: sem o cursor na imagem, pede o escondido (se o portal tem)" {
+    var f = Fluxo.init(.{ .versao = 5, .tipos = 3, .cursores = 7 }, "");
+    f.sem_cursor = true;
+    _ = f.proximo();
+    f.resposta(.{ .codigo = 0, .session_handle = "/s" });
+    try t.expectEqual(@as(?u32, cursor_escondido), f.proximo().select_sources.cursor);
+    // O portal que só desenha o cursor na imagem: fica assim.
+    var g = Fluxo.init(.{ .versao = 5, .tipos = 3, .cursores = cursor_na_imagem }, "");
+    g.sem_cursor = true;
+    _ = g.proximo();
+    g.resposta(.{ .codigo = 0, .session_handle = "/s" });
+    try t.expectEqual(@as(?u32, cursor_na_imagem), g.proximo().select_sources.cursor);
 }
 
 test "portal da tela: cancelar, portal antigo, token salvo e respostas ruins" {

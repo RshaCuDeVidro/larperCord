@@ -1,0 +1,12 @@
+libva - the VA-API headers (Intel)
+https://github.com/intel/libva
+
+Copied here, unchanged, from tag 2.22.0: va/va.h and the headers it includes,
+va/va_drmcommon.h and va/va_vpp.h. COPYING is the MIT license of libva.
+
+va/va_version.h is larperCord's: the build of libva generates it; here it only
+says the API version of these headers (VA-API 1.22.0).
+
+Only the types are used: libva.so.2 and libva-drm.so.2 are opened with dlopen
+when a video encoder opens (src/platform/video_c/hwva.c), so nothing links
+against libva and computers without it still run larperCord.

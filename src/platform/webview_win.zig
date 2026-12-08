@@ -384,7 +384,10 @@ pub fn run(cx: *Ctx) bool {
     _ = c.CoInitializeEx(null, 2); // COINIT_APARTMENTTHREADED
     var dll: [600:0]u16 = @splat(0);
     if (!acharRuntime(&dll)) return false;
-    const lib = c.LoadLibraryW(&dll) orelse return false;
+    // O runtime pelo caminho inteiro, com as DLLs que ele pede da pasta dele (a busca segura
+    // de DLLs, platform/dll_pasta.zig, não olha lá sozinha): LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR
+    // e LOAD_LIBRARY_SEARCH_DEFAULT_DIRS.
+    const lib = c.LoadLibraryExW(&dll, null, 0x100 | 0x1000) orelse return false;
     const Create = *const fn (bool, c_int, ?[*:0]const u16, ?*Com, *Com) callconv(.c) HRESULT;
     const create: Create = @ptrCast(c.GetProcAddress(lib, "CreateWebViewEnvironmentWithOptionsInternal") orelse return false);
     if (c.LoadLibraryW(W("shlwapi.dll"))) |sh| {

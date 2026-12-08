@@ -1,6 +1,7 @@
 //! A tela do computador para compartilhar, igual para os dois sistemas: no Linux, o portal
 //! (a escolha é do próprio sistema) e o PipeWire; no Windows, a lista de monitores e
-//! janelas daqui, o Windows Graphics Capture e a Duplicação do DXGI. E o som que vai junto
+//! janelas daqui, a Duplicação do DXGI (monitor) e o Windows Graphics Capture (janela), com
+//! o caminho pela placa de vídeo no monitor (platform/tela_win.zig). E o som que vai junto
 //! (o monitor da saída no PipeWire, o loopback do WASAPI).
 //!
 //! E a tela de teste (core/tela_formato.zig) com o tom de teste: com `so_teste` ligado (a
@@ -72,6 +73,14 @@ pub fn lista(out: []Item) usize {
 
 pub const Erro = error{ SemSuporte, SemPortal, SemPipewire, Cancelou, Falhou, Parou };
 
+/// Um quadro que já está na placa de vídeo (Windows, o monitor pelo DXGI): devolvido com
+/// `Captura.soltaPlaca` (core/tela_vigia.zig `Vagas`).
+pub const QuadroPlaca = if (windows) win.QuadroPlaca else struct { slot: *anyopaque, dev: u64, pitch: u32, w: u32, h: u32, previa: ?[]const u8 = null, previa_w: u32 = 0, previa_h: u32 = 0 };
+/// O retângulo que sai de cada quadro da placa (Windows): quem codifica diz o tamanho.
+pub const RectFn = if (windows) win.RectFn else *const fn () callconv(.c) void;
+/// O estado dos slots da placa (o vigia e o registro).
+pub const EstadoPlaca = if (windows) win.Estado else struct { acquired: c_int = 0, starved: c_int = 0, gpu_on: c_int = 0, gpu_failed: c_int = 0, retry: c_int = 0, n_slots: c_int = 0, held: [8]c_int = @splat(0) };
+
 /// A tela de teste no ritmo pedido.
 const Teste = struct {
     px: []u8,
@@ -90,8 +99,9 @@ pub const Captura = struct {
     janela: if (windows) ?*win.Captura else void = if (windows) null else {},
 
     /// Abre (no Linux, o portal mostra a escolha do sistema: pode demorar o tempo da pessoa;
-    /// `parar` desiste). `token`: o da escolha lembrada da última vez.
-    pub fn abre(gpa: std.mem.Allocator, origem: Item, qps: u32, token_salvo: []const u8, parar: *const std.atomic.Value(bool)) Erro!Captura {
+    /// `parar` desiste). `token`: o da escolha lembrada da última vez. `cursor`: o cursor
+    /// aparece na imagem (no Linux, pedido ao portal, se ele deixa escolher).
+    pub fn abre(gpa: std.mem.Allocator, origem: Item, qps: u32, token_salvo: []const u8, parar: *const std.atomic.Value(bool), cursor: bool) Erro!Captura {
         var c: Captura = .{ .gpa = gpa, .qps = @max(qps, 1) };
         if (so_teste.load(.acquire) or origem.tipo == .teste) {
             const px = gpa.alloc(u8, teste_w * teste_h * 4) catch return error.Falhou;
@@ -99,7 +109,7 @@ pub const Captura = struct {
             return c;
         }
         if (comptime linux) {
-            var s = portal.escolhe(token_salvo, parar) catch |e| return switch (e) {
+            var s = portal.escolhe(token_salvo, parar, cursor) catch |e| return switch (e) {
                 error.Cancelou => error.Cancelou,
                 error.Parou => error.Parou,
                 error.SemDbus, error.SemPortal => error.SemPortal,
@@ -114,7 +124,7 @@ pub const Captura = struct {
             c.sessao = s;
             return c;
         } else if (comptime windows) {
-            c.janela = win.Captura.abre(gpa, .{ .monitor = origem.tipo == .monitor, .handle = @intCast(origem.id) }) catch return error.Falhou;
+            c.janela = win.Captura.abre(gpa, .{ .monitor = origem.tipo == .monitor, .handle = @intCast(origem.id) }, cursor) catch return error.Falhou;
             return c;
         } else {
             return error.SemSuporte;
@@ -152,8 +162,49 @@ pub const Captura = struct {
         return false;
     }
 
-    /// Chama `f(ctx, lido)` com o quadro mais novo, se há um desde a última vez.
-    pub fn comQuadro(c: *Captura, agora_ms: i64, ctx: anytype, comptime f: fn (@TypeOf(ctx), tf.Lido) void) bool {
+    /// O caminho pela placa da NVIDIA (Windows, monitor): os quadros chegam em `fp` como
+    /// ponteiros CUDA do contexto de `cg` (platform/hwenc.zig `Cuda`). true: ligou.
+    pub fn ligaCuda(c: *Captura, cg: *anyopaque, rect: RectFn) bool {
+        if (comptime windows) if (c.janela) |j| return j.ligaCuda(cg, rect);
+        return false;
+    }
+
+    /// O caminho pela placa da Intel/AMD (Windows, monitor): texturas NV12 do dispositivo
+    /// devolvido, que o Media Foundation abre junto. null: não ligou.
+    pub fn ligaD3d(c: *Captura, rect: RectFn) ?*anyopaque {
+        if (comptime windows) if (c.janela) |j| return j.ligaD3d(rect);
+        return null;
+    }
+
+    pub fn desligaPlaca(c: *Captura) void {
+        if (comptime windows) if (c.janela) |j| j.desligaPlaca();
+    }
+
+    pub fn placaFalhou(c: *Captura) bool {
+        if (comptime windows) if (c.janela) |j| return j.placaFalhou();
+        return false;
+    }
+
+    pub fn soltaPlaca(c: *Captura, slot: *anyopaque) void {
+        if (comptime windows) if (c.janela) |j| j.soltaPlaca(slot);
+    }
+
+    pub fn soltaTudo(c: *Captura) void {
+        if (comptime windows) if (c.janela) |j| j.soltaTudo();
+    }
+
+    pub fn limpaPlaca(c: *Captura) void {
+        if (comptime windows) if (c.janela) |j| j.limpa();
+    }
+
+    pub fn estadoPlaca(c: *Captura) EstadoPlaca {
+        if (comptime windows) if (c.janela) |j| return j.estado();
+        return .{};
+    }
+
+    /// Chama `f(ctx, lido)` com o quadro mais novo, se há um desde a última vez (ou
+    /// `fp(ctx, quadro)`, com o caminho pela placa ligado).
+    pub fn comQuadro(c: *Captura, agora_ms: i64, ctx: anytype, comptime f: fn (@TypeOf(ctx), tf.Lido) void, comptime fp: fn (@TypeOf(ctx), QuadroPlaca) void) bool {
         if (c.teste) |*t| {
             if (agora_ms < t.proximo_ms) return false;
             const intervalo: i64 = @divTrunc(1000, @as(i64, c.qps));
@@ -169,7 +220,7 @@ pub const Captura = struct {
             return true;
         }
         if (comptime linux) if (c.video) |v| return v.comQuadro(ctx, f);
-        if (comptime windows) if (c.janela) |j| return j.comQuadro(ctx, f);
+        if (comptime windows) if (c.janela) |j| return j.comQuadro(ctx, f, fp);
         return false;
     }
 };

@@ -1,21 +1,18 @@
-//! A tela no Windows: Windows Graphics Capture (WinRT, Windows 10 1903 em diante) para um
-//! monitor ou uma janela, e a Duplicação da Área de Trabalho do DXGI quando o WGC não
-//! existe (só monitores). As interfaces COM/WinRT são só os números das funções nas tabelas
-//! (windows.graphics.capture.h, windows.graphics.directx.direct3d11.interop.h, d3d11.h,
-//! dxgi1_2.h), declarados à mão; as DLLs (combase, d3d11, dwmapi) carregam na hora.
+//! A tela no Windows: a lista dos monitores e das janelas (aqui) e a captura em C
+//! (src/platform/video_c/capture_win.c): a Duplicação da Área de Trabalho do DXGI para um
+//! monitor (sem a borda amarela em nenhum Windows; o GDI de reserva), o Windows Graphics
+//! Capture para uma janela (sem a borda no Windows 11; o PrintWindow de reserva), o cursor
+//! desenhado na imagem, a tela que volta depois de um jogo em tela cheia, da tela de
+//! bloqueio ou do driver reiniciar, e a janela que fecha e abre outra do mesmo programa.
 //!
 //! Escolher: a lista dos monitores (EnumDisplayMonitors) e das janelas visíveis com título
 //! (EnumWindows, sem as de ferramenta, as minimizadas, as escondidas pelo DWM e a nossa),
 //! na hora em que a pessoa abre a escolha no app.
 //!
-//! Capturar: o item (CreateForMonitor/CreateForWindow pelo IGraphicsCaptureItemInterop), o
-//! dispositivo D3D11, o pool de quadros livre de thread (CreateFreeThreaded, BGRA) e a sessão;
-//! cada TryGetNextFrame dá a textura, copiada para uma de leitura (staging) e mapeada só o
-//! tempo de converter. A janela que muda de tamanho recria o pool. No Windows 11 a sessão
-//! sai sem a borda amarela (IGraphicsCaptureSession3). No DXGI, AcquireNextFrame
-//! com espera curta, a mesma cópia e o ReleaseFrame. O cursor vem desenhado pelo WGC; no DXGI
-//! não (o cursor fica de fora). Tudo na thread da tela (COM multithread nela). Só compila no
-//! Windows.
+//! Capturar: cada quadro sai pela CPU (BGRX), ou, com o caminho pela placa ligado
+//! (`ligaCuda`, `ligaD3d`: só o monitor), num slot da placa já no tamanho que sai: um
+//! ponteiro CUDA para o NVENC ou uma textura NV12 para o Media Foundation, devolvido com
+//! `soltaPlaca`. Tudo na thread da tela (COM multithread nela). Só compila no Windows.
 const std = @import("std");
 const tf = @import("../core/tela_formato.zig");
 
@@ -23,33 +20,9 @@ const HRESULT = i32;
 const S_OK: HRESULT = 0;
 const HWND = ?*anyopaque;
 const HMONITOR = ?*anyopaque;
-const Guid = extern struct { a: u32, b: u16, c: u16, d: [8]u8 };
 const Rect = extern struct { l: i32, t: i32, r: i32, b: i32 };
-const Size = extern struct { w: i32, h: i32 };
 
-fn guid(a: u32, b: u16, cc: u16, d: [8]u8) Guid {
-    return .{ .a = a, .b = b, .c = cc, .d = d };
-}
-
-const IID_IGraphicsCaptureItemInterop = guid(0x3628E81B, 0x3CAC, 0x4C60, .{ 0xB7, 0xF4, 0x23, 0xCE, 0x0E, 0x0C, 0x33, 0x56 });
-const IID_IGraphicsCaptureItem = guid(0x79C3F95B, 0x31F7, 0x4EC2, .{ 0xA4, 0x64, 0x63, 0x2E, 0xF5, 0xD3, 0x07, 0x60 });
-const IID_IFramePoolStatics2 = guid(0x589B103F, 0x6BBC, 0x5DF5, .{ 0xA9, 0x91, 0x02, 0xE2, 0x8B, 0x3B, 0x66, 0xD5 });
-const IID_ISession2 = guid(0x2C39AE40, 0x7D2E, 0x5044, .{ 0x80, 0x4E, 0x8B, 0x67, 0x99, 0xD4, 0xCF, 0x9E });
-/// IGraphicsCaptureSession3: get_IsBorderRequired (6) e put_IsBorderRequired (7).
-const IID_ISession3 = guid(0xF2CDD966, 0x22AE, 0x5EA1, .{ 0x95, 0x96, 0x3A, 0x28, 0x93, 0x44, 0xC3, 0xBE });
-const IID_IClosable = guid(0x30D5A829, 0x7FA4, 0x4026, .{ 0x83, 0xBB, 0xD7, 0x5B, 0xAE, 0x4E, 0xA9, 0x9E });
-const IID_IDirect3DDevice = guid(0xA37624AB, 0x8D5F, 0x4650, .{ 0x9D, 0x3E, 0x9E, 0xAE, 0x3D, 0x9B, 0xC6, 0x70 });
-const IID_IDxgiInterfaceAccess = guid(0xA9B3D012, 0x3DF2, 0x4EE3, .{ 0xB8, 0xD1, 0x86, 0x95, 0xF4, 0x57, 0xD3, 0xC1 });
-const IID_ID3D11Texture2D = guid(0x6F15AAF2, 0xD208, 0x4E89, .{ 0x9A, 0xB4, 0x48, 0x95, 0x35, 0xD3, 0x4F, 0x9C });
-const IID_IDXGIDevice = guid(0x54EC77FA, 0x1377, 0x44E6, .{ 0x8C, 0x32, 0x88, 0xFD, 0x5F, 0x44, 0xC8, 0x4C });
-const IID_IDXGIOutput1 = guid(0x00CDDEA8, 0x939B, 0x4B83, .{ 0xA3, 0x40, 0xA6, 0x85, 0x22, 0x66, 0x66, 0xCC });
-
-/// DirectXPixelFormat_B8G8R8A8UIntNormalized (e o DXGI_FORMAT_B8G8R8A8_UNORM, o mesmo número).
-const bgra8: u32 = 87;
-const DXGI_ERROR_WAIT_TIMEOUT: HRESULT = @bitCast(@as(u32, 0x887A0027));
-const DXGI_ERROR_ACCESS_LOST: HRESULT = @bitCast(@as(u32, 0x887A0026));
-
-extern "kernel32" fn LoadLibraryW(nome: [*:0]const u16) callconv(.winapi) ?*anyopaque;
+extern "kernel32" fn LoadLibraryExW(nome: [*:0]const u16, arquivo: ?*anyopaque, flags: u32) callconv(.winapi) ?*anyopaque;
 extern "kernel32" fn GetProcAddress(m: *anyopaque, nome: [*:0]const u8) callconv(.winapi) ?*anyopaque;
 extern "user32" fn EnumDisplayMonitors(hdc: ?*anyopaque, clip: ?*const Rect, cb: *const fn (HMONITOR, ?*anyopaque, ?*Rect, isize) callconv(.winapi) i32, lp: isize) callconv(.winapi) i32;
 extern "user32" fn GetMonitorInfoW(m: HMONITOR, info: *MonitorInfoEx) callconv(.winapi) i32;
@@ -60,76 +33,23 @@ extern "user32" fn GetWindowTextW(h: HWND, buf: [*]u16, n: i32) callconv(.winapi
 extern "user32" fn GetWindowLongPtrW(h: HWND, idx: i32) callconv(.winapi) isize;
 extern "user32" fn GetWindowRect(h: HWND, r: *Rect) callconv(.winapi) i32;
 extern "user32" fn GetAncestor(h: HWND, flags: u32) callconv(.winapi) HWND;
-extern "user32" fn IsWindow(h: HWND) callconv(.winapi) i32;
 extern "kernel32" fn GetCurrentProcessId() callconv(.winapi) u32;
 extern "user32" fn GetWindowThreadProcessId(h: HWND, pid: ?*u32) callconv(.winapi) u32;
 
 const MonitorInfoEx = extern struct { cb: u32 = @sizeOf(MonitorInfoEx), monitor: Rect = undefined, trabalho: Rect = undefined, flags: u32 = 0, nome: [32]u16 = undefined };
 
-const Com = extern struct { vtbl: [*]const ?*const anyopaque };
-
-fn m(comptime F: type, obj: *Com, comptime i: usize) F {
-    return @ptrCast(obj.vtbl[i].?);
-}
-
-fn release(obj: ?*Com) void {
-    const o = obj orelse return;
-    _ = m(*const fn (*Com) callconv(.winapi) u32, o, 2)(o);
-}
-
-fn qi(obj: *Com, iid: *const Guid) ?*Com {
-    var out: ?*Com = null;
-    if (m(*const fn (*Com, *const Guid, *?*Com) callconv(.winapi) HRESULT, obj, 0)(obj, iid, &out) != S_OK) return null;
-    return out;
-}
-
 fn w(comptime s: []const u8) [*:0]const u16 {
     return std.unicode.utf8ToUtf16LeStringLiteral(s);
 }
 
-// --- As DLLs -----------------------------------------------------------------------
-
-const Dlls = struct {
-    RoInitialize: *const fn (u32) callconv(.winapi) HRESULT,
-    RoGetActivationFactory: *const fn (?*anyopaque, *const Guid, *?*Com) callconv(.winapi) HRESULT,
-    WindowsCreateString: *const fn ([*]const u16, u32, *?*anyopaque) callconv(.winapi) HRESULT,
-    WindowsDeleteString: *const fn (?*anyopaque) callconv(.winapi) HRESULT,
-    D3D11CreateDevice: *const fn (?*Com, u32, ?*anyopaque, u32, ?*const u32, u32, u32, *?*Com, ?*u32, *?*Com) callconv(.winapi) HRESULT,
-    CreateDirect3D11DeviceFromDXGIDevice: *const fn (*Com, *?*Com) callconv(.winapi) HRESULT,
-};
-
-var dlls: Dlls = undefined;
-/// 0 = não tentou, 2 = pronto, 3 = falta algo (Windows antigo: só o DXGI, se o d3d11 abrir).
-var estado_dlls: std.atomic.Value(u8) = .init(0);
-var d3d11_create: ?*const fn (?*Com, u32, ?*anyopaque, u32, ?*const u32, u32, u32, *?*Com, ?*u32, *?*Com) callconv(.winapi) HRESULT = null;
+/// DwmGetWindowAttribute (a janela escondida pelo DWM sai da lista), só da pasta do sistema.
 var dwm_attr: ?*const fn (HWND, u32, *anyopaque, u32) callconv(.winapi) HRESULT = null;
+var dwm_tentou: std.atomic.Value(bool) = .init(false);
 
-fn carrega() ?*const Dlls {
-    switch (estado_dlls.load(.acquire)) {
-        2 => return &dlls,
-        3 => return null,
-        else => {},
-    }
-    const d3d = LoadLibraryW(w("d3d11.dll"));
-    if (d3d) |x| d3d11_create = @ptrCast(GetProcAddress(x, "D3D11CreateDevice"));
-    if (LoadLibraryW(w("dwmapi.dll"))) |x| dwm_attr = @ptrCast(GetProcAddress(x, "DwmGetWindowAttribute"));
-    const combase = LoadLibraryW(w("combase.dll"));
-    if (d3d == null or combase == null) {
-        estado_dlls.store(3, .release);
-        return null;
-    }
-    var tmp: Dlls = undefined;
-    const info = @typeInfo(Dlls).@"struct";
-    inline for (info.field_names, info.field_types) |nome, T| {
-        const p = GetProcAddress(combase.?, nome) orelse GetProcAddress(d3d.?, nome) orelse {
-            estado_dlls.store(3, .release);
-            return null;
-        };
-        @field(tmp, nome) = @as(T, @ptrCast(p));
-    }
-    dlls = tmp;
-    estado_dlls.store(2, .release);
-    return &dlls;
+fn carrega() void {
+    if (dwm_tentou.swap(true, .acq_rel)) return;
+    // LOAD_LIBRARY_SEARCH_SYSTEM32
+    if (LoadLibraryExW(w("dwmapi.dll"), null, 0x800)) |x| dwm_attr = @ptrCast(GetProcAddress(x, "DwmGetWindowAttribute"));
 }
 
 // --- A lista ---------------------------------------------------------------------------
@@ -203,273 +123,204 @@ fn umaJanela(h: HWND, lp: isize) callconv(.winapi) i32 {
 
 /// Os monitores, depois as janelas.
 pub fn lista(out: []Item) usize {
-    _ = carrega();
+    carrega();
     var col: Coleta = .{ .out = out, .pid = GetCurrentProcessId() };
     _ = EnumDisplayMonitors(null, null, umMonitor, @bitCast(@intFromPtr(&col)));
     _ = EnumWindows(umaJanela, @bitCast(@intFromPtr(&col)));
     return col.n;
 }
 
-// --- Capturar ---------------------------------------------------------------------------
+// --- Capturar (capture_win.c) -------------------------------------------------------
 
-const Tex2dDesc = extern struct {
+const Cap = opaque {};
+
+/// O cap_frame de capture.h.
+const Frame = extern struct {
+    data: ?[*]const u8 = null,
+    width: c_int = 0,
+    height: c_int = 0,
+    stride: c_int = 0,
+    format: c_int = 0,
+    cursor_draw: c_int = 0,
+    cursor_x: c_int = 0,
+    cursor_y: c_int = 0,
+    cursor_scale: f32 = 0,
+    cursor_known: c_int = 0,
+    cursor_px: c_int = 0,
+    cursor_py: c_int = 0,
+    gpu: ?*anyopaque = null,
+    gpu_dev: u64 = 0,
+    gpu_pitch: c_int = 0,
+    gpu_src_w: c_int = 0,
+    gpu_src_h: c_int = 0,
+    preview: ?[*]const u8 = null,
+    preview_w: c_int = 0,
+    preview_h: c_int = 0,
+    preview_full: c_int = 0,
+    source_wait: c_int = 0,
+};
+
+/// O cap_stat de capture.h.
+pub const Estado = extern struct {
+    acquired: c_int = 0,
+    starved: c_int = 0,
+    gpu_on: c_int = 0,
+    gpu_failed: c_int = 0,
+    retry: c_int = 0,
+    n_slots: c_int = 0,
+    held: [8]c_int = @splat(0),
+};
+
+pub const RectFn = *const fn (c_int, c_int, [*c]const f32, c_int, *c_int, *c_int, *c_int, *c_int, *c_int, *c_int) callconv(.c) void;
+
+extern fn cap_open_monitor(hmon: ?*anyopaque, cursor: c_int, err: [*]u8, errlen: c_int) ?*Cap;
+extern fn cap_open_window(hwnd: ?*anyopaque, cursor: c_int, err: [*]u8, errlen: c_int) ?*Cap;
+extern fn cap_next(c: *Cap, out: *Frame, timeout_ms: c_int, err: [*]u8, errlen: c_int) c_int;
+extern fn cap_backend(c: *Cap) [*:0]const u8;
+extern fn cap_close(c: *Cap) void;
+extern fn cap_gpu_enable(c: *Cap, cg: ?*anyopaque, rect: RectFn, cursor: ?*anyopaque) c_int;
+extern fn cap_gpu_enable_d3d(c: *Cap, rect: RectFn, err: [*]u8, errlen: c_int) c_int;
+extern fn cap_d3d_device(c: *Cap) ?*anyopaque;
+extern fn cap_gpu_disable(c: *Cap) void;
+extern fn cap_gpu_release(c: *Cap, gpu: ?*anyopaque) void;
+extern fn cap_gpu_release_all(c: *Cap) void;
+extern fn cap_gpu_failed(c: *Cap) c_int;
+extern fn cap_gpu_gc(c: *Cap) void;
+extern fn cap_stats(c: *Cap, st: *Estado) void;
+extern fn cap_gpu_set_preview(c: *Cap, want: c_int, max_w: c_int) void;
+
+pub const Erro = error{ NaoAbriu, Fechou };
+
+/// Um quadro que já está na placa, no tamanho que sai.
+pub const QuadroPlaca = struct {
+    slot: *anyopaque,
+    /// Ponteiro CUDA (BGRX) ou a textura NV12 do D3D11.
+    dev: u64,
+    pitch: u32,
     w: u32,
     h: u32,
-    mips: u32,
-    array: u32,
-    formato: u32,
-    amostras: u32,
-    qualidade: u32,
-    uso: u32,
-    bind: u32,
-    cpu: u32,
-    misc: u32,
+    /// A prévia pequena em RGBA (a placa faz, no máximo 15 por segundo), quando veio.
+    previa: ?[]const u8 = null,
+    previa_w: u32 = 0,
+    previa_h: u32 = 0,
 };
-const Mapeado = extern struct { dados: ?[*]u8, passo: u32, profundidade: u32 };
-
-const D3d = struct {
-    const create_texture2d = 5;
-    const ctx_map = 14;
-    const ctx_unmap = 15;
-    const ctx_copy_resource = 47;
-    const tex_get_desc = 10;
-};
-
-pub const Erro = error{ SemWgc, SemD3d, NaoAbriu, Fechou };
 
 pub const Captura = struct {
-    dev: *Com,
-    ctx: *Com,
-    leitura: ?*Com = null,
-    st_w: u32 = 0,
-    st_h: u32 = 0,
-    // WGC.
-    item: ?*Com = null,
-    pool: ?*Com = null,
-    sessao: ?*Com = null,
-    winrt_dev: ?*Com = null,
-    pool_tam: Size = .{ .w = 0, .h = 0 },
-    janela: usize = 0,
-    // DXGI.
-    dup: ?*Com = null,
+    c: *Cap,
     acabou: bool = false,
+    /// A captura do monitor (a Duplicação do DXGI): só ela tem o caminho pela placa.
+    dxgi: bool = false,
+    err: [256]u8 = @splat(0),
 
-    fn criaDispositivo(dev: *?*Com, ctx: *?*Com) bool {
-        const f = d3d11_create orelse return false;
-        // D3D_DRIVER_TYPE_HARDWARE, D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_SDK_VERSION.
-        return f(null, 1, null, 0x20, null, 0, 7, dev, null, ctx) == S_OK and dev.* != null and ctx.* != null;
-    }
-
-    /// Abre a captura de `it` (o WGC; para um monitor sem WGC, o DXGI).
-    pub fn abre(gpa: std.mem.Allocator, it: Item) Erro!*Captura {
-        const api = carrega();
-        if (api) |a| _ = a.RoInitialize(1);
-        var dev: ?*Com = null;
-        var ctx: ?*Com = null;
-        if (!criaDispositivo(&dev, &ctx)) return error.SemD3d;
-        const c = gpa.create(Captura) catch {
-            release(ctx);
-            release(dev);
+    pub fn abre(gpa: std.mem.Allocator, it: Item, cursor: bool) Erro!*Captura {
+        var err: [256]u8 = @splat(0);
+        const h: ?*anyopaque = @ptrFromInt(it.handle);
+        const cap = (if (it.monitor) cap_open_monitor(h, @intFromBool(cursor), &err, err.len) else cap_open_window(h, @intFromBool(cursor), &err, err.len)) orelse {
+            std.log.info("tela: a captura não abriu ({s})", .{std.mem.sliceTo(&err, 0)});
             return error.NaoAbriu;
         };
-        c.* = .{ .dev = dev.?, .ctx = ctx.?, .janela = if (it.monitor) 0 else it.handle };
-        if (api) |a| if (c.abreWgc(a, it)) return c;
-        c.fechaWgc();
-        if (it.monitor and c.abreDxgi(it.handle)) return c;
-        c.fecha(gpa);
-        return if (api == null) error.SemWgc else error.NaoAbriu;
-    }
-
-    fn abreWgc(c: *Captura, api: *const Dlls, it: Item) bool {
-        const classe_item = w("Windows.Graphics.Capture.GraphicsCaptureItem");
-        const classe_pool = w("Windows.Graphics.Capture.Direct3D11CaptureFramePool");
-        var hs: ?*anyopaque = null;
-        if (api.WindowsCreateString(classe_item, @intCast(std.mem.len(classe_item)), &hs) != S_OK) return false;
-        var interop: ?*Com = null;
-        const rc = api.RoGetActivationFactory(hs, &IID_IGraphicsCaptureItemInterop, &interop);
-        _ = api.WindowsDeleteString(hs);
-        if (rc != S_OK or interop == null) return false;
-        defer release(interop);
-        const Cria = *const fn (*Com, ?*anyopaque, *const Guid, *?*Com) callconv(.winapi) HRESULT;
-        const idx: usize = if (it.monitor) 4 else 3;
-        const cria = if (idx == 4) m(Cria, interop.?, 4) else m(Cria, interop.?, 3);
-        if (cria(interop.?, @ptrFromInt(it.handle), &IID_IGraphicsCaptureItem, &c.item) != S_OK or c.item == null) return false;
-        // O dispositivo do WinRT por cima do D3D11.
-        const dxgi = qi(c.dev, &IID_IDXGIDevice) orelse return false;
-        defer release(dxgi);
-        var insp: ?*Com = null;
-        if (api.CreateDirect3D11DeviceFromDXGIDevice(dxgi, &insp) != S_OK or insp == null) return false;
-        defer release(insp);
-        c.winrt_dev = qi(insp.?, &IID_IDirect3DDevice) orelse return false;
-        var tam: Size = .{ .w = 0, .h = 0 };
-        if (m(*const fn (*Com, *Size) callconv(.winapi) HRESULT, c.item.?, 7)(c.item.?, &tam) != S_OK or tam.w <= 0 or tam.h <= 0) return false;
-        var hp: ?*anyopaque = null;
-        if (api.WindowsCreateString(classe_pool, @intCast(std.mem.len(classe_pool)), &hp) != S_OK) return false;
-        var estaticas: ?*Com = null;
-        const rp = api.RoGetActivationFactory(hp, &IID_IFramePoolStatics2, &estaticas);
-        _ = api.WindowsDeleteString(hp);
-        if (rp != S_OK or estaticas == null) return false;
-        defer release(estaticas);
-        const CriaPool = *const fn (*Com, *Com, u32, i32, Size, *?*Com) callconv(.winapi) HRESULT;
-        if (m(CriaPool, estaticas.?, 6)(estaticas.?, c.winrt_dev.?, bgra8, 2, tam, &c.pool) != S_OK or c.pool == null) return false;
-        c.pool_tam = tam;
-        if (m(*const fn (*Com, *Com, *?*Com) callconv(.winapi) HRESULT, c.pool.?, 10)(c.pool.?, c.item.?, &c.sessao) != S_OK or c.sessao == null) return false;
-        // O cursor na imagem (a sessão 2 existe do Windows 10 2004 em diante).
-        if (qi(c.sessao.?, &IID_ISession2)) |s2| {
-            _ = m(*const fn (*Com, u8) callconv(.winapi) HRESULT, s2, 7)(s2, 1);
-            release(s2);
-        }
-        // Sem a borda amarela em volta do que é capturado: a sessão 3 (Windows 11, build
-        // 20348 em diante); no Windows 10 não tem como, e a borda fica.
-        if (qi(c.sessao.?, &IID_ISession3)) |s3| {
-            _ = m(*const fn (*Com, u8) callconv(.winapi) HRESULT, s3, 7)(s3, 0);
-            release(s3);
-        }
-        return m(*const fn (*Com) callconv(.winapi) HRESULT, c.sessao.?, 6)(c.sessao.?) == S_OK;
-    }
-
-    fn fecha1(o: *?*Com) void {
-        const x = o.* orelse return;
-        if (qi(x, &IID_IClosable)) |cl| {
-            _ = m(*const fn (*Com) callconv(.winapi) HRESULT, cl, 6)(cl);
-            release(cl);
-        }
-        release(x);
-        o.* = null;
-    }
-
-    fn fechaWgc(c: *Captura) void {
-        fecha1(&c.sessao);
-        fecha1(&c.pool);
-        release(c.item);
-        c.item = null;
-        release(c.winrt_dev);
-        c.winrt_dev = null;
-    }
-
-    fn abreDxgi(c: *Captura, monitor: usize) bool {
-        const dxgi = qi(c.dev, &IID_IDXGIDevice) orelse return false;
-        defer release(dxgi);
-        var adaptador: ?*Com = null;
-        if (m(*const fn (*Com, *?*Com) callconv(.winapi) HRESULT, dxgi, 7)(dxgi, &adaptador) != S_OK or adaptador == null) return false;
-        defer release(adaptador);
-        var i: u32 = 0;
-        while (i < 16) : (i += 1) {
-            var saida: ?*Com = null;
-            if (m(*const fn (*Com, u32, *?*Com) callconv(.winapi) HRESULT, adaptador.?, 7)(adaptador.?, i, &saida) != S_OK or saida == null) return false;
-            defer release(saida);
-            var desc: [96]u8 align(8) = undefined;
-            if (m(*const fn (*Com, *[96]u8) callconv(.winapi) HRESULT, saida.?, 7)(saida.?, &desc) != S_OK) continue;
-            const h = std.mem.readInt(usize, desc[88..96], .little);
-            if (h != monitor) continue;
-            const s1 = qi(saida.?, &IID_IDXGIOutput1) orelse return false;
-            defer release(s1);
-            return m(*const fn (*Com, *Com, *?*Com) callconv(.winapi) HRESULT, s1, 22)(s1, c.dev, &c.dup) == S_OK and c.dup != null;
-        }
-        return false;
+        const c = gpa.create(Captura) catch {
+            cap_close(cap);
+            return error.NaoAbriu;
+        };
+        const b = std.mem.span(cap_backend(cap));
+        c.* = .{ .c = cap, .dxgi = std.mem.eql(u8, b, "DXGI") };
+        std.log.info("tela: capturando por {s}", .{b});
+        return c;
     }
 
     pub fn fecha(c: *Captura, gpa: std.mem.Allocator) void {
-        c.fechaWgc();
-        release(c.dup);
-        release(c.leitura);
-        release(c.ctx);
-        release(c.dev);
+        cap_close(c.c);
         gpa.destroy(c);
     }
 
-    /// A textura de leitura do tamanho certo.
-    fn texLeitura(c: *Captura, wd: u32, ht: u32) ?*Com {
-        if (c.leitura != null and c.st_w == wd and c.st_h == ht) return c.leitura;
-        release(c.leitura);
-        c.leitura = null;
-        // D3D11_USAGE_STAGING, D3D11_CPU_ACCESS_READ.
-        const desc: Tex2dDesc = .{ .w = wd, .h = ht, .mips = 1, .array = 1, .formato = bgra8, .amostras = 1, .qualidade = 0, .uso = 3, .bind = 0, .cpu = 0x20000, .misc = 0 };
-        if (m(*const fn (*Com, *const Tex2dDesc, ?*const anyopaque, *?*Com) callconv(.winapi) HRESULT, c.dev, D3d.create_texture2d)(c.dev, &desc, null, &c.leitura) != S_OK) return null;
-        c.st_w = wd;
-        c.st_h = ht;
-        return c.leitura;
+    pub fn backend(c: *const Captura) []const u8 {
+        return std.mem.span(cap_backend(c.c));
     }
 
-    /// Copia a textura para a de leitura, mapeia e chama `f(ctx, lido)`.
-    fn leTextura(c: *Captura, tex: *Com, recorte: ?Size, ctx: anytype, comptime f: fn (@TypeOf(ctx), tf.Lido) void) bool {
-        var desc: Tex2dDesc = undefined;
-        m(*const fn (*Com, *Tex2dDesc) callconv(.winapi) void, tex, D3d.tex_get_desc)(tex, &desc);
-        if (desc.formato != bgra8 or desc.w < 2 or desc.h < 2) return false;
-        const st = c.texLeitura(desc.w, desc.h) orelse return false;
-        m(*const fn (*Com, *Com, *Com) callconv(.winapi) void, c.ctx, D3d.ctx_copy_resource)(c.ctx, st, tex);
-        var mp: Mapeado = undefined;
-        // D3D11_MAP_READ.
-        if (m(*const fn (*Com, *Com, u32, u32, u32, *Mapeado) callconv(.winapi) HRESULT, c.ctx, D3d.ctx_map)(c.ctx, st, 0, 1, 0, &mp) != S_OK) return false;
-        defer m(*const fn (*Com, *Com, u32) callconv(.winapi) void, c.ctx, D3d.ctx_unmap)(c.ctx, st, 0);
-        const px = mp.dados orelse return false;
-        const q: tf.Quadro = .{ .px = px[0 .. @as(usize, mp.passo) * desc.h], .w = desc.w, .h = desc.h, .passo = mp.passo, .formato = .bgra };
-        if (!q.valido()) return false;
-        // A janela menor que o pool (o pool ainda não foi recriado): só a parte com conteúdo.
-        const r: ?tf.Recorte = if (recorte) |s| (if (s.w > 1 and s.h > 1 and (@as(u32, @intCast(s.w)) < desc.w or @as(u32, @intCast(s.h)) < desc.h)) tf.Recorte{ .x = 0, .y = 0, .w = @intCast(s.w), .h = @intCast(s.h) } else null) else null;
-        f(ctx, .{ .q = q, .recorte = r });
+    /// O caminho pela placa da NVIDIA: o quadro do DXGI vai para a memória da placa (o
+    /// contexto de `cg`, de cudagl.c), reduzido por `rect` e com o cursor. true: ligou.
+    pub fn ligaCuda(c: *Captura, cg: *anyopaque, rect: RectFn) bool {
+        if (!c.dxgi) return false;
+        if (cap_gpu_enable(c.c, cg, rect, null) == 0) return false;
+        cap_gpu_set_preview(c.c, 1, 640);
         return true;
     }
 
-    /// O quadro mais novo, se veio um. false: nenhum novo (ou a janela fechou: `acabou`).
-    pub fn comQuadro(c: *Captura, ctx: anytype, comptime f: fn (@TypeOf(ctx), tf.Lido) void) bool {
-        if (c.janela != 0 and IsWindow(@ptrFromInt(c.janela)) == 0) {
+    /// O caminho pela placa da Intel/AMD: o processador de vídeo do D3D11 converte para
+    /// NV12. O dispositivo para abrir o Media Foundation com ele, ou null.
+    pub fn ligaD3d(c: *Captura, rect: RectFn) ?*anyopaque {
+        if (!c.dxgi) return null;
+        var err: [256]u8 = @splat(0);
+        if (cap_gpu_enable_d3d(c.c, rect, &err, err.len) == 0) {
+            std.log.info("tela: o processador de vídeo do D3D11 não ligou ({s})", .{std.mem.sliceTo(&err, 0)});
+            return null;
+        }
+        cap_gpu_set_preview(c.c, 1, 640);
+        return cap_d3d_device(c.c);
+    }
+
+    /// Daqui para a frente, pela CPU.
+    pub fn desligaPlaca(c: *Captura) void {
+        cap_gpu_disable(c.c);
+    }
+
+    pub fn placaFalhou(c: *Captura) bool {
+        return cap_gpu_failed(c.c) != 0;
+    }
+
+    pub fn soltaPlaca(c: *Captura, slot: *anyopaque) void {
+        cap_gpu_release(c.c, slot);
+    }
+
+    pub fn soltaTudo(c: *Captura) void {
+        cap_gpu_release_all(c.c);
+    }
+
+    /// Um codificador novo abriu: os buffers de tamanho antigo podem ir embora.
+    pub fn limpa(c: *Captura) void {
+        cap_gpu_gc(c.c);
+    }
+
+    pub fn estado(c: *Captura) Estado {
+        var st: Estado = .{};
+        cap_stats(c.c, &st);
+        return st;
+    }
+
+    /// O quadro mais novo, se veio um: `f(ctx, lido)` pela CPU, `fp(ctx, quadro)` pela
+    /// placa. false: nenhum novo (ou a captura acabou: `acabou`).
+    pub fn comQuadro(c: *Captura, ctx: anytype, comptime f: fn (@TypeOf(ctx), tf.Lido) void, comptime fp: fn (@TypeOf(ctx), QuadroPlaca) void) bool {
+        if (c.acabou) return false;
+        var fr: Frame = .{};
+        const r = cap_next(c.c, &fr, 0, &c.err, c.err.len);
+        if (r < 0) {
+            std.log.info("tela: a captura parou ({s})", .{std.mem.sliceTo(&c.err, 0)});
             c.acabou = true;
             return false;
         }
-        if (c.pool) |pool| return c.quadroWgc(pool, ctx, f);
-        if (c.dup) |dup| return c.quadroDxgi(dup, ctx, f);
-        return false;
-    }
-
-    fn quadroWgc(c: *Captura, pool: *Com, ctx: anytype, comptime f: fn (@TypeOf(ctx), tf.Lido) void) bool {
-        // Só o mais novo: os do meio voltam para o pool.
-        var quadro: ?*Com = null;
-        while (true) {
-            var prox: ?*Com = null;
-            if (m(*const fn (*Com, *?*Com) callconv(.winapi) HRESULT, pool, 7)(pool, &prox) != S_OK or prox == null) break;
-            fecha1(&quadro);
-            quadro = prox;
+        if (r != 1) return false;
+        if (fr.gpu) |slot| {
+            if (fr.width < 2 or fr.height < 2) {
+                cap_gpu_release(c.c, slot);
+                return false;
+            }
+            var q: QuadroPlaca = .{ .slot = slot, .dev = fr.gpu_dev, .pitch = @intCast(@max(fr.gpu_pitch, 0)), .w = @intCast(fr.width), .h = @intCast(fr.height) };
+            if (fr.preview) |p| if (fr.preview_w > 1 and fr.preview_h > 1) {
+                q.previa = p[0 .. @as(usize, @intCast(fr.preview_w)) * @as(usize, @intCast(fr.preview_h)) * 4];
+                q.previa_w = @intCast(fr.preview_w);
+                q.previa_h = @intCast(fr.preview_h);
+            };
+            fp(ctx, q);
+            return true;
         }
-        const fr = quadro orelse return false;
-        defer fecha1(&quadro);
-        var tam: Size = .{ .w = 0, .h = 0 };
-        _ = m(*const fn (*Com, *Size) callconv(.winapi) HRESULT, fr, 8)(fr, &tam);
-        var sup: ?*Com = null;
-        if (m(*const fn (*Com, *?*Com) callconv(.winapi) HRESULT, fr, 6)(fr, &sup) != S_OK or sup == null) return false;
-        defer release(sup);
-        const acesso = qi(sup.?, &IID_IDxgiInterfaceAccess) orelse return false;
-        defer release(acesso);
-        var tex: ?*Com = null;
-        if (m(*const fn (*Com, *const Guid, *?*Com) callconv(.winapi) HRESULT, acesso, 3)(acesso, &IID_ID3D11Texture2D, &tex) != S_OK or tex == null) return false;
-        defer release(tex);
-        const ok = c.leTextura(tex.?, tam, ctx, f);
-        // A janela mudou de tamanho: o pool novo vale a partir do próximo quadro.
-        if (tam.w > 0 and tam.h > 0 and (tam.w != c.pool_tam.w or tam.h != c.pool_tam.h)) {
-            if (m(*const fn (*Com, *Com, u32, i32, Size) callconv(.winapi) HRESULT, pool, 6)(pool, c.winrt_dev.?, bgra8, 2, tam) == S_OK) c.pool_tam = tam;
-        }
-        return ok;
-    }
-
-    fn quadroDxgi(c: *Captura, dup: *Com, ctx: anytype, comptime f: fn (@TypeOf(ctx), tf.Lido) void) bool {
-        var info: [64]u8 align(8) = undefined;
-        var recurso: ?*Com = null;
-        const rc = m(*const fn (*Com, u32, *[64]u8, *?*Com) callconv(.winapi) HRESULT, dup, 8)(dup, 5, &info, &recurso);
-        if (rc == DXGI_ERROR_WAIT_TIMEOUT) return false;
-        if (rc == DXGI_ERROR_ACCESS_LOST) {
-            // A tela trocou de modo (resolução, tela cheia, UAC): a duplicação recomeça.
-            release(c.dup);
-            c.dup = null;
-            c.acabou = true;
-            return false;
-        }
-        if (rc != S_OK or recurso == null) return false;
-        defer _ = m(*const fn (*Com) callconv(.winapi) HRESULT, dup, 14)(dup);
-        defer release(recurso);
-        // Sem quadro novo (só o cursor mexeu): AccumulatedFrames 0.
-        if (std.mem.readInt(u32, info[16..20], .little) == 0) return false;
-        const tex = qi(recurso.?, &IID_ID3D11Texture2D) orelse return false;
-        defer release(tex);
-        return c.leTextura(tex, null, ctx, f);
+        const px = fr.data orelse return false;
+        if (fr.width < 2 or fr.height < 2 or fr.stride < fr.width * 4) return false;
+        const qw: u32 = @intCast(fr.width);
+        const qh: u32 = @intCast(fr.height);
+        const passo: u32 = @intCast(fr.stride);
+        const q: tf.Quadro = .{ .px = px[0 .. @as(usize, passo) * (qh - 1) + @as(usize, qw) * 4], .w = qw, .h = qh, .passo = passo, .formato = if (fr.format == 1) .rgbx else .bgrx };
+        f(ctx, .{ .q = q, .recorte = null });
+        return true;
     }
 };

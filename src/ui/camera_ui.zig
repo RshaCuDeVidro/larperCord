@@ -194,7 +194,7 @@ pub fn section(p: anytype) void {
     d.text(p.dl, p.font(.bold), 12, p.x, p.y, ctx.col(.muted), i18n.tr("QUADROS POR SEGUNDO", "FRAME RATE"));
     p.y += 22;
     p.segmented(&.{ "15", "30" }, &s.video_fps);
-    p.toggle(i18n.tr("Codificar pela placa de vídeo", "Hardware encoding"), i18n.tr("Manda a câmera em H.264 pela placa de vídeo quando o FFmpeg oferece (VA-API, NVENC ou Quick Sync no Linux; Media Foundation, NVENC, Quick Sync ou AMF no Windows); senão, pelo processador (libopenh264, libx264 ou, em VP8, libvpx).", "Sends your camera as H.264 through the graphics card when FFmpeg offers it (VA-API, NVENC or Quick Sync on Linux; Media Foundation, NVENC, Quick Sync or AMF on Windows); otherwise on the CPU (libopenh264, libx264 or, as VP8, libvpx)."), &s.video_hw_encode);
+    p.toggle(i18n.tr("Codificar pela placa de vídeo", "Hardware encoding"), i18n.tr("Manda a câmera em H.264 pela placa de vídeo (NVENC na NVIDIA; no Linux, VA-API na Intel e na AMD; no Windows, Media Foundation); senão, pelo processador com o FFmpeg (libopenh264, libx264 ou, em VP8, libvpx).", "Sends your camera as H.264 through the graphics card (NVENC on NVIDIA; VA-API on Intel and AMD on Linux; Media Foundation on Windows); otherwise on the CPU through FFmpeg (libopenh264, libx264 or, as VP8, libvpx)."), &s.video_hw_encode);
     const ligada = ctx.st.camera or ctx.st.camera_previa;
     if (ctx.st.camera) {
         p.note(i18n.tr("A câmera está ligada na call. Mudar aqui vale na hora.", "Your camera is on in the call. Changes here apply right away."));

@@ -204,22 +204,26 @@ fn isFile(path: [:0]const u8) bool {
     return c.SDL_GetPathInfo(path.ptr, &info) and info.type == c.SDL_PATHTYPE_FILE;
 }
 
-/// O Windows procura nesta pasta as bibliotecas que a DLL pede (leptonica, libpng…).
-fn useDllDir(dir: ?[]const u8) void {
-    if (builtin.os.tag != .windows) return;
-    const SetDllDirectoryW = @extern(*const fn (?[*:0]const u16) callconv(.winapi) c_int, .{ .name = "SetDllDirectoryW", .library_name = "kernel32" });
-    const d = dir orelse {
-        _ = SetDllDirectoryW(null);
-        return;
-    };
-    var wb: [640:0]u16 = undefined;
-    if (d.len >= wb.len) return;
-    const n = std.unicode.wtf8ToWtf16Le(&wb, d) catch return;
-    for (wb[0..n]) |*ch| {
-        if (ch.* == '/') ch.* = '\\';
+/// O Windows procura nesta pasta as bibliotecas que a DLL pede (leptonica, libpng…), só
+/// enquanto ela carrega (platform/dll_pasta.zig: fora isso, só a System32).
+var pasta_dll: @import("dll_pasta.zig").Pasta = .{};
+
+/// A DLL do Tesseract numa pasta, pelo caminho inteiro. true: abriu.
+fn abreNaPasta(dir: []const u8, st: *Status) bool {
+    for (windows_names) |name| {
+        var pb: [512]u8 = undefined;
+        const path = std.fmt.bufPrintSentinel(&pb, "{s}/{s}", .{ dir, name }, 0) catch continue;
+        if (!isFile(path)) continue;
+        pasta_dll.usa(dir);
+        defer pasta_dll.solta();
+        if (tryOpen(path, st)) {
+            const n = @min(dir.len, dll_dir_buf.len);
+            @memcpy(dll_dir_buf[0..n], dir[0..n]);
+            dll_dir_len = n;
+            return true;
+        }
     }
-    wb[n] = 0;
-    _ = SetDllDirectoryW(&wb);
+    return false;
 }
 
 /// A pasta onde a DLL foi achada (Windows): os idiomas costumam estar do lado.
@@ -241,24 +245,15 @@ fn openLib(st: *Status) bool {
                 nd += 1;
             } else |_| {}
         }
-        for (dirs[0..nd]) |dir| for (windows_names) |name| {
-            var pb: [512]u8 = undefined;
-            const path = std.fmt.bufPrintSentinel(&pb, "{s}/{s}", .{ dir, name }, 0) catch continue;
-            if (!isFile(path)) continue;
-            useDllDir(dir);
-            defer useDllDir(null);
-            if (tryOpen(path, st)) {
-                const n = @min(dir.len, dll_dir_buf.len);
-                @memcpy(dll_dir_buf[0..n], dir[0..n]);
-                dll_dir_len = n;
-                return true;
-            }
-        };
-        // Pelo nome: o PATH.
-        for (windows_names) |name| {
-            var pb: [64]u8 = undefined;
-            const path = std.fmt.bufPrintSentinel(&pb, "{s}", .{name}, 0) catch continue;
-            if (tryOpen(path, st)) return true;
+        for (dirs[0..nd]) |dir| if (abreNaPasta(dir, st)) return true;
+        // Cada pasta do PATH, pelo caminho inteiro (o LoadLibrary pelo nome não olha o PATH
+        // com a busca segura de DLLs).
+        const path_env = std.mem.span(c.SDL_getenv("PATH") orelse return false);
+        var it = std.mem.tokenizeScalar(u8, path_env, ';');
+        while (it.next()) |raw| {
+            const dir = std.mem.trim(u8, raw, " \"\\/");
+            if (dir.len == 0 or dir.len > 400) continue;
+            if (abreNaPasta(dir, st)) return true;
         }
         return false;
     }

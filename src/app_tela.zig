@@ -55,7 +55,9 @@ fn comeca(app: *App) void {
         // O automático decide na thread, com o codificador (1080p com a placa, senão 720p).
         .qualidade = tf.daConfig(s.tela_res, s.tela_qps, false),
         .som = s.tela_som and tela.tem_som,
-        .hw = s.video_hw_encode,
+        .codificar = @import("platform/codificador.zig").Modo.de(s.tela_codificar),
+        .auto_q = s.tela_auto,
+        .cursor = s.tela_cursor,
         .eu = app.store.me,
         // Na demonstração não há rede: a nossa tela mostra o que voltou pelo caminho inteiro.
         .sem_previa = app.store.demo,

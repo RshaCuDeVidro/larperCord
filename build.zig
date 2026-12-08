@@ -99,6 +99,27 @@ fn addDrLibs(b: *std.Build, m: *std.Build.Module, extra: []const []const u8) voi
     m.addCSourceFile(.{ .file = b.path("third_party/dr_libs/dr_libs.c"), .flags = flags });
 }
 
+/// O H.264 pela placa de vídeo (src/platform/video_c; src/platform/hwenc.zig): o NVENC nos
+/// dois sistemas, o VA-API no Linux e o Media Foundation no Windows; e, no Windows, a
+/// captura da tela (DXGI, Windows Graphics Capture, GDI; src/platform/tela_win.zig). Do
+/// third_party só vêm cabeçalhos (nv-codec-headers, libva): as bibliotecas do driver e o
+/// d3d11/dxgi/dwmapi carregam na hora, e quem não tem placa codifica pelo FFmpeg.
+fn addVideoC(b: *std.Build, m: *std.Build.Module) void {
+    const os = m.resolved_target.?.result.os.tag;
+    if (os != .linux and os != .windows) return;
+    const flags: []const []const u8 = &.{ "-std=gnu11", "-O2", "-fno-sanitize=undefined", "-Wno-unused-function" };
+    m.addIncludePath(b.path("third_party/nv-codec-headers/include"));
+    m.addIncludePath(b.path("src/platform/video_c"));
+    m.addCSourceFiles(.{ .root = b.path("src/platform/video_c"), .files = &.{ "hwenc.c", "hwenc_nvenc.c", "cudagl.c" }, .flags = flags });
+    if (os == .linux) {
+        m.addIncludePath(b.path("third_party/libva"));
+        m.addCSourceFile(.{ .file = b.path("src/platform/video_c/hwva.c"), .flags = flags });
+    } else {
+        m.addCSourceFiles(.{ .root = b.path("src/platform/video_c"), .files = &.{ "hwenc_mf.c", "capture_win.c", "d3dvp_win.c" }, .flags = flags });
+        for ([_][]const u8{ "ole32", "user32", "gdi32" }) |l| m.linkSystemLibrary(l, .{ .use_pkg_config = .no });
+    }
+}
+
 /// GNU FriBidi (third_party/fribidi): árabe com as letras ligadas e texto da direita para a
 /// esquerda na ordem de desenho (src/ui/bidi.zig). Estático em todos os alvos, sem DLL nova.
 /// Os includes vão só nestes arquivos: o config.h e o common.h dele têm nomes comuns demais.
@@ -449,6 +470,7 @@ pub fn build(b: *std.Build) void {
     addSpeexdsp(b, mod);
     addFribidi(b, mod);
     addDrLibs(b, mod, &.{});
+    addVideoC(b, mod);
     if (mimalloc) addMimalloc(b, mod);
     if (windows) {
         const ft = win_deps.path(b, "src/freetype");
@@ -584,6 +606,7 @@ pub fn build(b: *std.Build) void {
         test_mod.addCSourceFile(.{ .file = b.path("src/net/dave_teste.cpp"), .flags = &.{ "-std=c++17", "-fno-strict-aliasing" } });
     }
     addDrLibs(b, test_mod, &.{});
+    addVideoC(b, test_mod);
     // O esquema dos temas: o teste compara o JSON guardado com as tabelas e varre o código
     // de src/theme e src/ui atrás de propriedades que o esquema não tem.
     test_mod.addAnonymousImport("theme_schema_json", .{ .root_source_file = b.path("docs/assets/site/theme-schema.json") });

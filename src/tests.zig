@@ -256,6 +256,13 @@ test {
     _ = @import("core/tela_audio.zig");
     _ = @import("platform/ffmpeg_tela.zig");
     _ = @import("platform/pipewire.zig");
+    // O codificador da tela e da câmera: a placa (NVENC, VA-API, Media Foundation) ou o
+    // FFmpeg, decodificado de volta (pulado sem placa ou sem FFmpeg).
+    _ = @import("platform/hwenc.zig");
+    _ = @import("platform/codificador.zig");
+    _ = @import("core/tela_vigia.zig");
+    _ = @import("core/tela_auto.zig");
+    _ = @import("platform/dll_pasta.zig");
     _ = @import("net/dave_video_teste.zig");
     _ = @import("net/rpc_proto.zig");
     _ = @import("ui/apng.zig");
