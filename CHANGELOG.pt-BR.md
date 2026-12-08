@@ -1,5 +1,15 @@
 # O que mudou em cada versão
 
+## 0.8.1
+
+**Correções**
+
+**Segurança**
+
+**Desempenho**
+
+**Interface**
+
 ## 0.8.0
 
 **Destaques**

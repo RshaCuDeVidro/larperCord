@@ -1,5 +1,15 @@
 # What changed in each version
 
+## 0.8.1
+
+**Fixes**
+
+**Security**
+
+**Performance**
+
+**Interface**
+
 ## 0.8.0
 
 **Highlights**
