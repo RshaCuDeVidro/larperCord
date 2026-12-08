@@ -12,7 +12,8 @@ exercised without a Discord account and without leaving the machine.
     payload ends with the Z_SYNC_FLUSH suffix 00 00 ff ff. HELLO asks for a tiny
     heartbeat interval (HB_MS) so the heartbeat and zombie checks take a second.
   * REST: /api/v10 and /api/v9, the paths the app uses at startup and in the suite
-    (history, send, acks, settings); anything else is a logged 404.
+    (history, send, acks, settings, and the message search of a guild or a DM:
+    author_id, max_id/offset, limit, newest first); anything else is a logged 404.
   * Auth: only the fixed fake TOKEN below (deliberately not shaped like a Discord token).
     Any other token gets 401 on REST and close 4004 on the gateway.
 
@@ -34,6 +35,12 @@ Control channel (same port, used by src/qa_rede.zig; all GET, answers JSON):
   /ctl/rate429?channel=ID&count=N&retry_after=S   next N history GETs answer 429
   /ctl/echo?ms=N                        delay the MESSAGE_CREATE echo of a sent message
   /ctl/voz?user=ID                      VOICE_STATE_UPDATE: that bot joins #voz, member and user included
+  /ctl/sai?user=ID                      VOICE_STATE_UPDATE with no channel: that user leaves #voz
+  /ctl/nome?user=ID&global=G&nick=N     GUILD_MEMBER_UPDATE with the full user: display name G and nickname N
+                                        (empty = null), for the name history
+  /ctl/indexando?guild=ID&n=N&retry_after=S   the next N searches in that guild (or DM channel) answer
+                                        202 "index not ready", like Discord before the index is built
+  /ctl/rate429?path=P&count=N&retry_after=S   like the one above, for any GET path (the searches too)
   /ctl/check/<name>?...                 {"ok": bool, "why": "..."} (see CHECKS)
   /ctl/summary                          checks whose last answer was not ok, unknown paths
   /ctl/state                            connections, heartbeats and requests (debugging)
@@ -113,6 +120,8 @@ state = {
     "split": 0,
     "fragment": 0,
     "rate429": {},
+    # Searches still "indexing" (202), per guild or DM channel: how many more.
+    "indexando": {},
     "trigger": None,
     "op8": [],
     "checks": {},
@@ -949,9 +958,24 @@ def ctl(name, q):
             if c:
                 c.noack_at = now()
         return c is not None
+    if name == "sai":
+        uid = int(q1(q, "user", str(BOT2)))
+        return dispatch("VOICE_STATE_UPDATE", {**voice_state(uid), "channel_id": None, "guild_id": str(GUILD)})
+    if name == "nome":
+        uid = int(q1(q, "user", str(BIA)))
+        un, _ = NAMES[uid]
+        NAMES[uid] = (un, q1(q, "global", "") or None)
+        nick = q1(q, "nick", "") or None
+        return dispatch("GUILD_MEMBER_UPDATE", {"guild_id": str(GUILD), "user": user(uid), **member(), "nick": nick,
+                                                 "avatar": None})
+    if name == "indexando":
+        with lock:
+            state["indexando"][int(q1(q, "guild", str(GUILD)))] = {
+                "n": int(q1(q, "n", "1")), "retry_after": float(q1(q, "retry_after", "0.5"))}
+        return True
     if name == "rate429":
         with lock:
-            state["rate429"][f"/channels/{cid}/messages"] = {
+            state["rate429"][q1(q, "path", f"/channels/{cid}/messages")] = {
                 "count": int(q1(q, "count", "1")), "retry_after": float(q1(q, "retry_after", "0.5")), "armed": now()}
         return True
     if name == "echo":
@@ -962,6 +986,37 @@ def ctl(name, q):
             state["trafego"] = q1(q, "on", "1") == "1"
         return True
     return None
+
+
+def search(where, in_guild, q):
+    """GET /guilds/{id}/messages/search and /channels/{id}/messages/search: the stored
+    messages of that guild (or that DM) by author_id, newest first, paged by max_id or
+    offset. 202 while the place is armed with /ctl/indexando."""
+    with lock:
+        ix = state["indexando"].get(where)
+        if ix and ix["n"] > 0:
+            ix["n"] -= 1
+            return 202, {"message": "Index not yet available. Try again later", "code": 110000,
+                         "documents_indexed": 42, "retry_after": ix["retry_after"]}, {}, None
+        if in_guild and where != GUILD:
+            return 404, {"message": "Unknown Guild", "code": 10004}, {}, None
+        chans = [c for c in messages if c != DM] if in_guild else ([where] if where in messages else [])
+        if not in_guild and where not in messages:
+            return 404, {"message": "Unknown Channel", "code": 10003}, {}, None
+        found = [m for c in chans for m in messages[c]]
+    authors = q.get("author_id", [])
+    if authors:
+        found = [m for m in found if m["author"]["id"] in authors]
+    max_id = int(q1(q, "max_id", "0") or 0)
+    if max_id:
+        found = [m for m in found if int(m["id"]) < max_id]
+    found.sort(key=lambda m: int(m["id"]), reverse=True)
+    total = len(found)
+    off = int(q1(q, "offset", "0") or 0)
+    lim = max(1, min(25, int(q1(q, "limit", "25") or 25)))
+    page = found[off:off + lim]
+    return 200, {"analytics_id": "falso", "doing_deep_historical_index": False, "total_results": total,
+                 "messages": [[dict(m, hit=True)] for m in page], "threads": [], "members": []}, {}, None
 
 
 def remember(m):
@@ -1143,6 +1198,8 @@ class Handler(BaseHTTPRequestHandler):
                     else:
                         dispatch("MESSAGE_CREATE", ev)
                 return 200, m, {}, echo
+        if len(parts) == 4 and parts[0] in ("guilds", "channels") and parts[2:] == ["messages", "search"] and method == "GET":
+            return search(int(parts[1]) if parts[1].isdigit() else 0, parts[0] == "guilds", parse_qs(u.query))
         if len(parts) == 5 and parts[0] == "channels" and parts[2] == "messages" and parts[4] == "ack":
             return 200, {"token": None}, {}, None
         if p == "/read-states/ack-bulk":
