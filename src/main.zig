@@ -24,6 +24,7 @@ const timeline = @import("platform/timeline.zig");
 const instance = @import("platform/instance.zig");
 const apagar = @import("platform/apagar.zig");
 const web_client = @import("net/web_client.zig");
+const token_env = @import("platform/token_env.zig");
 
 const usage =
     \\larperCord — cliente de Discord nativo e leve
@@ -64,7 +65,8 @@ const usage =
 /// disso, como o XDG_ACTIVATION_TOKEN que o lançador manda para dar o foco à janela,
 /// o unsetenv da libc encolhe essa mesma lista no lugar e o Zig lê um nulo no fim:
 /// o app caía ao abrir pelo lançador (#44). Numa cópia só do Zig, o que a libc
-/// apagar depois não mexe (as strings continuam onde estavam).
+/// apagar depois não mexe (as strings continuam onde estavam). O LARPER_TOKEN não entra
+/// na cópia: ele sai do ambiente logo depois (platform/token_env.zig).
 fn keepEnvironCopy() void {
     const Block = std.process.Environ.Block;
     if (comptime !@hasField(Block, "slice") or @FieldType(Block, "slice") != [:null]const ?[*:0]const u8) return;
@@ -73,8 +75,15 @@ fn keepEnvironCopy() void {
     // Até o primeiro nulo: se alguém já tiver apagado uma, a lista já encolheu.
     const block = all[0 .. std.mem.indexOfScalar(?[*:0]const u8, all, null) orelse all.len];
     const copy = std.heap.c_allocator.allocSentinel(?[*:0]const u8, block.len, null) catch return;
-    @memcpy(copy, block);
-    t.environ.process_environ.block = .{ .slice = copy };
+    var n: usize = 0;
+    for (block) |e| {
+        const entry = e orelse continue;
+        if (std.mem.startsWith(u8, std.mem.span(entry), token_env.nome ++ "=")) continue;
+        copy[n] = entry;
+        n += 1;
+    }
+    @memset(copy[n..], null);
+    t.environ.process_environ.block = .{ .slice = copy[0..n :null] };
 }
 
 pub fn main(init: std.process.Init.Minimal) !void {
@@ -84,6 +93,8 @@ pub fn main(init: std.process.Init.Minimal) !void {
     // qualquer alocação deles.
     @import("platform/mem_contas.zig").instalar();
     keepEnvironCopy();
+    // O LARPER_TOKEN sai do ambiente antes de qualquer thread ou processo filho.
+    token_env.tirar();
     sys.init();
     var opts: Options = .{};
     var restarted = false;

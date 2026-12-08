@@ -18,6 +18,7 @@ const c = @import("c");
 const platform = @import("platform/window.zig");
 const sys = @import("platform/sys.zig");
 const fsutil = @import("platform/fsutil.zig");
+const token_env = @import("platform/token_env.zig");
 
 /// De onde veio o token da conexão atual (decide o que guardar no READY).
 /// `env`: LARPER_TOKEN, nunca guardado. `legacy`: a entrada única de antes
@@ -222,6 +223,23 @@ pub fn others(buf: []*const accounts.Account) []const *const accounts.Account {
     return buf[0..n];
 }
 
+/// O READY trouxe um token novo e a primeira sessão ainda não guardou a conta: `ready`
+/// cuida dele junto.
+var renovado_pendente = false;
+
+/// O READY trouxe um token novo (net/discord.zig `refreshToken`), que a conexão já usa.
+/// Numa sessão já aberta (o READY de uma reconexão), guarda agora; na primeira, `ready`
+/// guarda junto com a conta.
+pub fn readyComTokenNovo(app: *App, me: types.Id) void {
+    if (accounts_store.session != 0 and accounts_store.session == me) tokenRenovado(app) else renovado_pendente = true;
+}
+
+/// O token da conexão (o novo) vai para onde o de antes estava guardado.
+fn tokenRenovado(app: *App) void {
+    if (app.net != .real) return;
+    tokenNovo(app, app.net.real.token);
+}
+
 /// A senha mudou (ou a autenticação em duas etapas foi ligada ou desligada): o Discord
 /// deu outro token e o de antes deixou de valer. A conexão já usa o novo
 /// (net/seguranca_net.zig); aqui ele vai para onde o de antes estava guardado (o chaveiro,
@@ -230,7 +248,11 @@ pub fn others(buf: []*const accounts.Account) []const *const accounts.Account {
 pub fn tokenNovo(app: *App, token: []const u8) void {
     const me = app.store.me;
     switch (token_source) {
-        .env => return app.st.showToast(nowMs(), true, "o token mudou: troque o LARPER_TOKEN, o antigo não vale mais", "the token changed: replace LARPER_TOKEN, the old one no longer works", .{}),
+        .env => {
+            // Reabrir depois de uma atualização entra com o novo (platform/token_env.zig).
+            token_env.trocar(token);
+            return app.st.showToast(nowMs(), true, "o token mudou: troque o LARPER_TOKEN, o antigo não vale mais", "the token changed: replace LARPER_TOKEN, the old one no longer works", .{});
+        },
         .none => return,
         .legacy, .saved, .typed => {},
     }
@@ -278,12 +300,17 @@ pub fn ready(app: *App) void {
     const list = &accounts_store.list;
     msg_cache.setAccount(if (app.store.demo) 0 else me);
     gif_clips.setAccount(if (app.store.demo) 0 else me);
+    const renovado = renovado_pendente;
+    renovado_pendente = false;
     if (app.store.demo) {
         // (No QA a troca de conta entra na demonstração: fica a escolhida.)
         if (list.find(accounts_store.session) == null) accounts_store.session = me;
         return;
     }
     accounts_store.session = me;
+    // O token renovado no READY: depois de a conta estar na lista. O do login (`typed`)
+    // já é guardado aqui embaixo, e o que se guarda é o da conexão, que já é o novo.
+    defer if (renovado and token_source != .typed) tokenRenovado(app);
     const u = app.store.user(me);
     const name = if (u) |x| x.name else app.store.me_username orelse "?";
     const avatar = if (u) |x| x.avatar orelse "" else "";

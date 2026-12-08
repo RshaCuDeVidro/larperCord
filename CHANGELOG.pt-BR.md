@@ -5,6 +5,9 @@
 **Correções**
 
 **Segurança**
+- O token novo que o Discord pode mandar no READY (`auth_token`) agora é usado: a conexão passa para ele na hora, o antigo é apagado da memória e o novo fica guardado onde o antigo estava (o chaveiro, o Gerenciador de Credenciais ou o arquivo do token), então a próxima abertura entra com ele. Quem entrou pelo `LARPER_TOKEN` vê um aviso para trocar a variável.
+- O `LARPER_TOKEN` é lido uma vez ao abrir o app e depois tirado do ambiente, com os bytes apagados na memória para o `/proc/<pid>/environ` não mostrar mais. Os comandos dos plugins, o chaveiro, os links abertos no navegador, o `notify-send` e a janela de entrada não herdam mais o token; só o reinício depois de uma atualização recebe, passado só para aquele processo.
+- A janela de entrada e do captcha abre com um ambiente mínimo (a tela, o idioma, o barramento da sessão e o que o WebKitGTK ou o WebView2 precisa) em vez de tudo com que o app foi aberto.
 
 **Desempenho**
 

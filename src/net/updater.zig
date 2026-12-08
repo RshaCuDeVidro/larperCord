@@ -10,6 +10,7 @@ const version = @import("../core/version.zig");
 const at = @import("../core/atualizacao.zig");
 const sys = @import("../platform/sys.zig");
 const proxy = @import("proxy.zig");
+const token_env = @import("../platform/token_env.zig");
 
 const alloc = std.heap.c_allocator;
 
@@ -315,5 +316,19 @@ pub fn spawnSelf() void {
     const path = std.fmt.bufPrintSentinel(&pb, "{s}", .{exe}, 0) catch return;
     const flag: [:0]const u8 = "--restarted";
     var argv = [_:null]?[*:0]const u8{ path.ptr, flag.ptr };
-    if (c.SDL_CreateProcess(@ptrCast(&argv), false)) |p| c.SDL_DestroyProcess(p);
+    // O LARPER_TOKEN saiu do ambiente logo ao abrir (platform/token_env.zig), e quem entrou
+    // por ele voltaria sem conta. Ele vai de novo só para este processo, num ambiente
+    // próprio: é o mesmo programa, que lê e apaga a variável assim que abre, e o ambiente
+    // de um processo só o próprio usuário lê. Um pipe na entrada padrão evitaria até isso,
+    // mas pediria um caminho de leitura só para o reinício; nenhum outro filho (plugins,
+    // secret-tool, navegador, notificações, a janelinha web) recebe o token.
+    const env = c.SDL_CreateEnvironment(true) orelse return;
+    defer c.SDL_DestroyEnvironment(env);
+    if (token_env.valor()) |t| _ = c.SDL_SetEnvironmentVariable(env, token_env.nome, t.ptr, true);
+    const props = c.SDL_CreateProperties();
+    if (props == 0) return;
+    defer c.SDL_DestroyProperties(props);
+    _ = c.SDL_SetPointerProperty(props, c.SDL_PROP_PROCESS_CREATE_ARGS_POINTER, @ptrCast(&argv));
+    _ = c.SDL_SetPointerProperty(props, c.SDL_PROP_PROCESS_CREATE_ENVIRONMENT_POINTER, env);
+    if (c.SDL_CreateProcessWithProperties(props)) |p| c.SDL_DestroyProcess(p);
 }

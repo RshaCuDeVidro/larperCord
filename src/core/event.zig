@@ -36,6 +36,9 @@ pub const Ready = struct {
     /// Veio do retrato da conta em disco (net/state_cache.zig), não do Discord: a tela
     /// aparece, mas a sessão ainda não está pronta (`store.ready` continua falso).
     cached: bool = false,
+    /// O READY trouxe um token novo (`auth_token`) e a conexão já usa ele: o app guarda
+    /// onde o de antes estava (app_accounts.zig `tokenRenovado`).
+    token_novo: bool = false,
 };
 
 /// A busca do Discord (`GET .../messages/search`). `params` já é a consulta em URL, alocada

@@ -6,8 +6,9 @@
 //! bwrap estão no grupo), para nada ficar rodando sozinho. Cancelar é só fechar a entrada.
 //! Uma janelinha por vez.
 //!
-//! O processo herda o ambiente do app (a tela, o idioma). Com LARPER_WEBVIEW_DEBUG, a saída
-//! de erro dele aparece junto da do app.
+//! O processo recebe só uma parte do ambiente do app: a tela, o idioma, o barramento da
+//! sessão e o que o WebKitGTK (ou o WebView2) precisa (`proto.ambienteMantido`). Com
+//! LARPER_WEBVIEW_DEBUG, a saída de erro dele aparece junto da do app.
 const std = @import("std");
 const c = @import("c");
 const sys = @import("sys.zig");
@@ -81,7 +82,10 @@ pub fn abrir(wake: u32, pedido: proto.Pedido) bool {
     if (props == 0) return false;
     defer c.SDL_DestroyProperties(props);
     const debug = c.SDL_getenv("LARPER_WEBVIEW_DEBUG") != null;
+    const env = ambiente() orelse return false;
+    defer c.SDL_DestroyEnvironment(env);
     _ = c.SDL_SetPointerProperty(props, c.SDL_PROP_PROCESS_CREATE_ARGS_POINTER, @ptrCast(&args));
+    _ = c.SDL_SetPointerProperty(props, c.SDL_PROP_PROCESS_CREATE_ENVIRONMENT_POINTER, env);
     _ = c.SDL_SetNumberProperty(props, c.SDL_PROP_PROCESS_CREATE_STDIN_NUMBER, c.SDL_PROCESS_STDIO_APP);
     _ = c.SDL_SetNumberProperty(props, c.SDL_PROP_PROCESS_CREATE_STDOUT_NUMBER, c.SDL_PROCESS_STDIO_APP);
     _ = c.SDL_SetNumberProperty(props, c.SDL_PROP_PROCESS_CREATE_STDERR_NUMBER, if (debug) c.SDL_PROCESS_STDIO_INHERITED else c.SDL_PROCESS_STDIO_NULL);
@@ -111,6 +115,24 @@ pub fn abrir(wake: u32, pedido: proto.Pedido) bool {
         return false;
     };
     return true;
+}
+
+/// O ambiente da janelinha: o do app filtrado (`proto.ambienteMantido`), em vez dele inteiro.
+fn ambiente() ?*c.SDL_Environment {
+    const env = c.SDL_CreateEnvironment(false) orelse return null;
+    const todas = c.SDL_GetEnvironmentVariables(c.SDL_GetEnvironment()) orelse return env;
+    defer c.SDL_free(@ptrCast(todas));
+    var i: usize = 0;
+    while (true) : (i += 1) {
+        const kv = todas[i] orelse break;
+        const s = std.mem.span(kv);
+        const eq = std.mem.indexOfScalar(u8, s, '=') orelse continue;
+        if (eq == 0 or !proto.ambienteMantido(s[0..eq], sys.windows)) continue;
+        var nb: [256]u8 = undefined;
+        const nome = std.fmt.bufPrintSentinel(&nb, "{s}", .{s[0..eq]}, 0) catch continue;
+        _ = c.SDL_SetEnvironmentVariable(env, nome.ptr, kv + eq + 1, true);
+    }
+    return env;
 }
 
 /// O executável, pelo nome de verdade (como o processo do ícone da bandeja).

@@ -66,6 +66,7 @@ const insp_curl = @import("../inspect/curl_insp.zig");
 const limits_json = @import("limits_json.zig");
 const debug_log = @import("../platform/debug_log.zig");
 const conta_net = @import("conta_net.zig");
+const conta_json = @import("conta_json.zig");
 const seguranca_net = @import("seguranca_net.zig");
 const seguranca = @import("../core/seguranca.zig");
 const servidor_net = @import("servidor_net.zig");
@@ -3225,6 +3226,10 @@ pub const Gateway = struct {
         _ = arena;
         const me = j.get(d, "user") orelse return;
         g.me = j.id(j.get(me, "id")) orelse return;
+        // AUTH_TOKEN_REFRESH (bit 8 das capacidades do IDENTIFY): um `auth_token` no READY
+        // substitui o token de agora, que deve ser jogado fora. A troca vem antes do evento
+        // `ready`: quem guarda o token (app_accounts.zig) lê o da conexão depois dele.
+        const token_novo = g.refreshToken(conta_json.authToken(d));
         // Sessão nova: o que esperava o teto de envio era da anterior (o que
         // ainda vale sai de novo logo abaixo e no fim). Quem estava num op 8 que
         // não saiu volta a poder ser pedido.
@@ -3371,6 +3376,7 @@ pub const Gateway = struct {
             .username = optDupe(j.str(j.get(me, "username"))),
             .email = optDupe(j.str(j.get(me, "email"))),
             .premium_type = @intCast(std.math.clamp(j.int(j.get(me, "premium_type")) orelse 0, 0, 255)),
+            .token_novo = token_novo,
         } });
         g.emitReadStates(d);
         g.emit(.{ .account_flags = limits_json.userFlagsOf(me) orelse 0 });
@@ -3397,6 +3403,18 @@ pub const Gateway = struct {
         if (identidade.conectou()) g.anunciarUso();
         // Sessão nova: a lista de membros que estava aberta precisa ser pedida de novo.
         if (g.sub_guild != 0) g.subscribe(g.sub_guild, g.sub_channel, g.sub_thread);
+    }
+
+    /// O token novo do READY passa a valer na conexão; o velho é zerado e solto. true = trocou.
+    fn refreshToken(g: *Gateway, novo: ?[]const u8) bool {
+        const t = novo orelse return false;
+        if (std.mem.eql(u8, t, g.token)) return false;
+        const z = alloc.dupeSentinel(u8, t, 0) catch return false;
+        std.crypto.secureZero(u8, g.token);
+        alloc.free(g.token);
+        g.token = z;
+        if (debug_log.isOn()) std.log.info("gateway: o READY trouxe um token novo (o de antes foi descartado)", .{});
+        return true;
     }
 
     /// READY/RESUMED: o que esperava o gateway volta para a fila.
@@ -5628,11 +5646,10 @@ pub fn loadToken() ?[:0]u8 {
     return envToken() orelse loadSavedToken();
 }
 
-/// Só a variável LARPER_TOKEN (nunca é guardada em lugar nenhum).
+/// Só a variável LARPER_TOKEN (nunca é guardada em lugar nenhum). Ela já saiu do
+/// ambiente ao abrir: esta é a cópia lida naquela hora (platform/token_env.zig).
 pub fn envToken() ?[:0]u8 {
-    const t = c.SDL_getenv("LARPER_TOKEN") orelse return null;
-    const s = std.mem.trim(u8, std.mem.span(t), " \n\r\t");
-    return if (s.len > 20) alloc.dupeSentinel(u8, s, 0) catch null else null;
+    return @import("../platform/token_env.zig").copia();
 }
 
 /// Só o token guardado na entrada antiga (chaveiro, depois o arquivo).

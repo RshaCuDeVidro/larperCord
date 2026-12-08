@@ -3261,6 +3261,8 @@ pub const App = struct {
             // O READY de verdade em cima do retrato do disco: os silenciados vêm de novo
             // logo atrás dele (read_states), e o que deixou de ser silenciado sai.
             if (e == .ready and !e.ready.cached and app.store.from_cache) app.st.muted_channels.clearRetainingCapacity();
+            // O Discord renovou o token no READY: vai para onde o de antes estava guardado.
+            if (e == .ready and e.ready.token_novo and !e.ready.cached) app_accounts.readyComTokenNovo(app, e.ready.me);
             // Palcos, sons, status e eventos (antes do Store, que fica com o texto).
             @import("app_voz_eventos.zig").antes(app, e);
             // A busca local antes do Store: depois dele, o texto do evento já é dele (ou saiu).

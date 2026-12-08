@@ -389,7 +389,7 @@ pub fn caminho(url: []const u8) []const u8 {
 pub fn apiEntrada(url: []const u8) bool {
     if (!apiDiscord(url)) return false;
     const p = partes(url).?.path;
-    const resto = p[std.mem.indexOfScalarPos(u8, p, 1, '/').? ..];
+    const resto = p[std.mem.indexOfScalarPos(u8, p, 1, '/').?..];
     const depois = resto[std.mem.indexOfScalarPos(u8, resto, 1, '/') orelse return false ..];
     if (std.mem.eql(u8, depois, "/auth/login")) return true;
     const mfa = "/auth/mfa/";
@@ -617,6 +617,109 @@ pub const Desmonte = struct {
         return true;
     }
 };
+
+// --- O ambiente da janelinha ---------------------------------------------------------
+
+/// O que a janelinha herda do ambiente do app: só o que o WebKitGTK (ou o WebView2) e o
+/// GTK precisam para abrir na tela certa, no idioma certo e com o tema e os ajustes de
+/// renderização de quem usa. Nada de token, chave de API ou o resto do que o terminal de
+/// quem abriu o app tinha.
+const env_linux = [_][]const u8{
+    // A tela e o barramento da sessão (o portal, o a11y, o tema).
+    "DISPLAY",
+    "WAYLAND_DISPLAY",
+    "WAYLAND_SOCKET",
+    "XAUTHORITY",
+    "XDG_RUNTIME_DIR",
+    "XDG_SESSION_TYPE",
+    "XDG_CURRENT_DESKTOP",
+    "XDG_SESSION_DESKTOP",
+    "DBUS_SESSION_BUS_ADDRESS",
+    "GDK_BACKEND",
+    "GDK_SCALE",
+    "GDK_DPI_SCALE",
+    "GTK_THEME",
+    "GTK_A11Y",
+    "NO_AT_BRIDGE",
+    "XCURSOR_THEME",
+    "XCURSOR_SIZE",
+    "QT_SCALE_FACTOR",
+    // Onde moram as coisas: casa, cache do WebKit, esquemas do GSettings, fontes, ícones.
+    "HOME",
+    "PATH",
+    "USER",
+    "LOGNAME",
+    "XDG_DATA_DIRS",
+    "XDG_CONFIG_DIRS",
+    "XDG_DATA_HOME",
+    "XDG_CONFIG_HOME",
+    "XDG_CACHE_HOME",
+    "XDG_STATE_HOME",
+    "GSETTINGS_SCHEMA_DIR",
+    "FONTCONFIG_FILE",
+    "FONTCONFIG_PATH",
+    "TMPDIR",
+    "TZ",
+    // Idioma.
+    "LANG",
+    "LANGUAGE",
+    // Placa de vídeo (quem precisa forçar o software, ou outro driver, para o WebKit abrir).
+    "LIBGL_ALWAYS_SOFTWARE",
+    "__GLX_VENDOR_LIBRARY_NAME",
+    "__EGL_VENDOR_LIBRARY_FILENAMES",
+    "LD_LIBRARY_PATH",
+    // Certificados fora do lugar de sempre.
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    // A saída de erro dela junto da do app (platform/webview_proc.zig).
+    "LARPER_WEBVIEW_DEBUG",
+};
+/// O mesmo, por prefixo: LC_ALL, LC_MESSAGES…; os ajustes do WebKit (WEBKIT_DISABLE_*) e do Mesa.
+const env_linux_prefixos = [_][]const u8{ "LC_", "WEBKIT_", "MESA_" };
+
+/// No Windows (os nomes não diferenciam maiúsculas): o sistema, o perfil (onde o WebView2
+/// guarda os dados dele) e onde o runtime do Edge está.
+const env_windows = [_][]const u8{
+    "SystemRoot",
+    "SystemDrive",
+    "WINDIR",
+    "ComSpec",
+    "PATH",
+    "PATHEXT",
+    "TEMP",
+    "TMP",
+    "USERPROFILE",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "HOMEDRIVE",
+    "HOMEPATH",
+    "USERNAME",
+    "USERDOMAIN",
+    "ProgramFiles",
+    "ProgramFiles(x86)",
+    "ProgramW6432",
+    "CommonProgramFiles",
+    "CommonProgramFiles(x86)",
+    "ProgramData",
+    "PROCESSOR_ARCHITECTURE",
+    "NUMBER_OF_PROCESSORS",
+    "OS",
+    "LARPER_WEBVIEW_DEBUG",
+};
+/// As opções do próprio WebView2 (WEBVIEW2_BROWSER_EXECUTABLE_FOLDER e afins).
+const env_windows_prefixos = [_][]const u8{"WEBVIEW2_"};
+
+/// A variável `nome` vai para a janelinha?
+pub fn ambienteMantido(nome: []const u8, windows: bool) bool {
+    if (windows) {
+        for (env_windows) |k| if (std.ascii.eqlIgnoreCase(nome, k)) return true;
+        for (env_windows_prefixos) |p| if (std.ascii.startsWithIgnoreCase(nome, p)) return true;
+        return false;
+    }
+    for (env_linux) |k| if (std.mem.eql(u8, nome, k)) return true;
+    for (env_linux_prefixos) |p| if (std.mem.startsWith(u8, nome, p)) return true;
+    return false;
+}
 
 // --- Testes ---------------------------------------------------------------------------
 
@@ -1081,4 +1184,15 @@ test "webview: o desmonte é um só, espera o processo da página e tem teto" {
     try t.expect(!f.podeSair(0));
     try t.expect(f.pedir(0));
     try t.expect(f.podeSair(0));
+}
+
+test "webview: o ambiente da janelinha só leva o que ela precisa" {
+    for ([_][]const u8{ "DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "HOME", "LANG", "LC_ALL", "LC_MESSAGES", "DBUS_SESSION_BUS_ADDRESS", "XDG_DATA_DIRS", "XDG_CONFIG_HOME", "GDK_BACKEND", "PATH", "XAUTHORITY", "WEBKIT_DISABLE_DMABUF_RENDERER" }) |k|
+        try t.expect(ambienteMantido(k, false));
+    for ([_][]const u8{ "LARPER_TOKEN", "DISCORD_TOKEN", "AWS_SECRET_ACCESS_KEY", "GITHUB_TOKEN", "SSH_AUTH_SOCK", "LD_PRELOAD", "display", "LCX", "HISTFILE" }) |k|
+        try t.expect(!ambienteMantido(k, false));
+    for ([_][]const u8{ "SystemRoot", "SYSTEMROOT", "windir", "LOCALAPPDATA", "APPDATA", "TEMP", "TMP", "USERPROFILE", "Path", "WEBVIEW2_USER_DATA_FOLDER" }) |k|
+        try t.expect(ambienteMantido(k, true));
+    for ([_][]const u8{ "LARPER_TOKEN", "DISPLAY", "GITHUB_TOKEN" }) |k|
+        try t.expect(!ambienteMantido(k, true));
 }
