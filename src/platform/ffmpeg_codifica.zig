@@ -182,6 +182,30 @@ pub fn disponiveis(api: *const Api, va_nvidia: bool) Disponiveis {
     return r;
 }
 
+/// O H.264 pela placa de vídeo abre neste computador? 0 = ainda não se sabe, 1 = não (cai
+/// no processador), 2 = sim. Anotado pelo primeiro codificador de H.264 que abrir com a
+/// placa permitida (a câmera ou a tela); a qualidade automática da tela e o aviso de
+/// "pesado no processador" olham aqui.
+pub var placa_h264: std.atomic.Value(u8) = .init(0);
+
+/// `placa_h264` como opcional.
+pub fn placaConhecida() ?bool {
+    return switch (placa_h264.load(.acquire)) {
+        1 => false,
+        2 => true,
+        else => null,
+    };
+}
+
+/// Ainda sem saber: abre um H.264 pequeno com a placa permitida, só para ver qual abre, e
+/// fecha (a qualidade automática da tela precisa saber antes de escolher o tamanho).
+pub fn placaAbre(api: *const Api, va_nvidia: bool) bool {
+    if (placaConhecida()) |k| return k;
+    var c = Codificador.abre(api, .{ .codec = .h264, .w = 1280, .h = 720, .fps = 30, .taxa = 3_000_000, .hw = true, .tela = true, .va_nvidia = va_nvidia }) catch return false;
+    defer c.fecha();
+    return c.cand.hw;
+}
+
 pub const Opcoes = struct {
     codec: rtp.Codec,
     w: u32,
@@ -226,6 +250,7 @@ pub const Codificador = struct {
             if (abreUm(api, cdc, cd, o)) |c| {
                 // Qual codificador abriu (o da placa ou o do processador), para o registro.
                 std.log.info("vídeo: codificador {s} ({d}x{d}, {d} quadros/s, {d} bit/s)", .{ cd.nome, o.w, o.h, o.fps, o.taxa });
+                if (o.codec == .h264 and o.hw) placa_h264.store(if (cd.hw) 2 else 1, .release);
                 return c;
             } else |e| std.log.info("vídeo: o codificador {s} não abriu ({s})", .{ cd.nome, @errorName(e) });
         }

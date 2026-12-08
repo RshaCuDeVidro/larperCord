@@ -79,12 +79,14 @@ The official client is a whole browser dressed up as an app. On the same PC:
 - **Cameras and streams**: whoever turns on their camera shows up on video in their call tile
   (click for focus or fullscreen), and **Watch Stream** opens someone's Go Live stream over a second voice
   connection with its own DAVE session. H.264, VP8 and AV1 through the system's FFmpeg, loaded at runtime,
-  with hardware decoding above 720p when it's offered; only what's on screen is decoded, and FFmpeg only
-  loads once someone's video shows up. The camera button on the call bar sends **your own camera**
+  with hardware decoding above 720p when it's offered (with NVIDIA's VA-API driver, only for a video shown
+  large); only what's on screen is decoded, and FFmpeg only loads once someone's video shows up and unloads
+  again after 15 seconds without video. The camera button on the call bar sends **your own camera**
   (V4L2 on Linux, Media Foundation on Windows), encoded as H.264 on the graphics card or the CPU, or as
   VP8, with DAVE on each frame; your tile shows it mirrored. **Share Your Screen** goes live with a screen
   or window (the system's picker through the portal and PipeWire on Linux; Windows Graphics Capture, or
-  DXGI duplication, on Windows) at 720p 30 or, with Nitro, 1080p 30/60, optionally with its sound.
+  DXGI duplication, on Windows) at 720p, 1080p, 1440p or the screen's own size, at 15, 30 or 60 fps, on any
+  account (Auto picks 1080p with a hardware encoder, 720p without), optionally with its sound.
 - **Calls in DMs and groups**: the phone button in the header calls; an incoming call shows a card with
   Accept and Decline, a ringtone (silent in Do Not Disturb or a muted conversation), a system notification
   and a taskbar flash, even from the tray. Right-click the mic or headphone button to switch devices

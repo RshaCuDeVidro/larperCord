@@ -56,7 +56,8 @@ pub const Situacao = enum(u8) {
 
 pub const Opcoes = struct {
     origem: tela.Item = .{},
-    qualidade: tf.Qualidade = .hd720_30,
+    /// Com `auto`, a resolução de verdade sai na thread (`placaAbre`): 1080p com a placa.
+    qualidade: tf.Qualidade = .{},
     som: bool = false,
     hw: bool = true,
     eu: Id = 0,
@@ -209,9 +210,12 @@ pub fn saida() camera.Saida {
     return .{ .w = @truncate(v >> 32), .h = @truncate(v >> 16), .fps = @truncate(v) };
 }
 
-/// A taxa da qualidade escolhida (o teto; a banda baixa daí).
+/// A taxa do tamanho e dos qps que saem (o teto; a banda baixa daí). Antes do primeiro
+/// quadro, a do tamanho máximo da qualidade.
 pub fn taxaAlvo() u32 {
-    return tf.taxa(e.opcoes.qualidade);
+    const s = saida();
+    if (s.w != 0 and s.h != 0) return tf.taxa(s.w, s.h, if (s.fps != 0) s.fps else 30);
+    return tf.taxaDa(e.opcoes.qualidade);
 }
 
 pub fn pega(out: *Quadro) bool {
@@ -302,8 +306,11 @@ const Trabalho = struct {
             e.token_novo = true;
             unlock();
         }
-        if (ffmpeg.codificaApi(&t.uso) == null) return t.falha(.sem_ffmpeg);
+        const capi = ffmpeg.codificaApi(&t.uso) orelse return t.falha(.sem_ffmpeg);
         if (ffmpeg.telaApi(&t.uso)) |api| t.esc = fft.Escala.init(api);
+        // Automática: 1080p se o H.264 da placa de vídeo abre (da primeira vez, abre um pequeno
+        // para ver), senão 720p: no processador, 1080p pesa e o som dos outros falha.
+        if (t.o.qualidade.auto) t.o.qualidade.res = if (t.o.hw and ffc.placaAbre(capi, ffmpeg.vaNvidia())) .p1080 else .p720;
         if (t.o.som and tela.tem_som) {
             if (tela.Som.abre(alloc, &e.som, &e.som_trava)) |s| {
                 t.som = s;
@@ -400,7 +407,7 @@ const Trabalho = struct {
             return;
         }
         const codec: rtp.Codec = @enumFromInt(pedido - 1);
-        const teto = tf.taxa(t.o.qualidade);
+        const teto = tf.taxa(t.w, t.h, fps);
         const pedida = e.taxa.load(.acquire);
         const taxa = if (pedida != 0) @min(pedida, teto) else teto;
         if (t.cod != null and t.cod_codec != codec) {

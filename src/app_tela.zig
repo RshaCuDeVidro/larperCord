@@ -52,7 +52,8 @@ fn comeca(app: *App) void {
     const s = &st.settings;
     var o: tela_envia.Opcoes = .{
         .origem = tela_ui.escolhida(),
-        .qualidade = tf.daConfig(s.tela_qualidade, app.store.premium_type),
+        // O automático decide na thread, com o codificador (1080p com a placa, senão 720p).
+        .qualidade = tf.daConfig(s.tela_res, s.tela_qps, false),
         .som = s.tela_som and tela.tem_som,
         .hw = s.video_hw_encode,
         .eu = app.store.me,

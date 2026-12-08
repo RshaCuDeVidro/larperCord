@@ -1,6 +1,7 @@
-//! A tela que compartilhamos (Go Live), sem rede nem SDL (testável): as qualidades que o
-//! Discord deixa (sem Nitro, até 720p a 30 qps), o tamanho que sai (cabe na qualidade sem
-//! distorcer e sem aumentar), a taxa e o intervalo dos quadros-chave de quem mostra texto,
+//! A tela que compartilhamos (Go Live), sem rede nem SDL (testável): as qualidades (720p,
+//! 1080p, 1440p ou o tamanho da própria tela, a 15, 30 ou 60 qps, para qualquer conta), o
+//! tamanho que sai (cabe na qualidade sem distorcer e sem aumentar), a taxa e o intervalo
+//! dos quadros-chave de quem mostra texto,
 //! e a conversão dos quadros da captura (BGRx, RGBx, BGRA ou RGBA, com o passo de cada
 //! linha e o recorte) para o I420 do codificador, reduzindo pela média da área: cada pixel
 //! que sai é a média de todos os que caem nele, e o texto continua legível (o vizinho mais
@@ -14,58 +15,96 @@ const camera_formato = @import("camera_formato.zig");
 
 // --- Qualidades ------------------------------------------------------------------
 
-pub const Qualidade = enum(u8) {
-    hd720_30,
-    hd1080_30,
-    hd1080_60,
+/// O tamanho máximo do que sai (cabe na caixa sem distorcer; uma tela menor sai do tamanho
+/// dela). `fonte`: o tamanho da própria tela, até 4K.
+pub const Resolucao = enum(u8) {
+    p720,
+    p1080,
+    p1440,
+    fonte,
 
-    pub fn largura(q: Qualidade) u16 {
-        return if (q == .hd720_30) 1280 else 1920;
+    pub fn caixa(r: Resolucao) [2]u16 {
+        return switch (r) {
+            .p720 => .{ 1280, 720 },
+            .p1080 => .{ 1920, 1080 },
+            .p1440 => .{ 2560, 1440 },
+            .fonte => .{ 3840, 2160 },
+        };
     }
 
-    pub fn altura(q: Qualidade) u16 {
-        return if (q == .hd720_30) 720 else 1080;
-    }
-
-    pub fn qps(q: Qualidade) u8 {
-        return if (q == .hd1080_60) 60 else 30;
-    }
-
-    /// Acima de 720p a 30 qps, o Discord só deixa com Nitro.
-    pub fn nitro(q: Qualidade) bool {
-        return q != .hd720_30;
-    }
-
-    pub fn rotulo(q: Qualidade) []const u8 {
-        return switch (q) {
-            .hd720_30 => "720p 30",
-            .hd1080_30 => "1080p 30",
-            .hd1080_60 => "1080p 60",
+    /// "720p"…; a `fonte` não tem número (quem mostra diz "Original" no idioma da pessoa).
+    pub fn rotulo(r: Resolucao) ?[]const u8 {
+        return switch (r) {
+            .p720 => "720p",
+            .p1080 => "1080p",
+            .p1440 => "1440p",
+            .fonte => null,
         };
     }
 };
 
-/// A conta pode transmitir nessa qualidade? (`premium_type`: 0 sem Nitro, 1 Nitro Classic,
-/// 2 Nitro, 3 Nitro Basic; o Basic não tem as transmissões em HD.)
-pub fn permitida(q: Qualidade, premium_type: u8) bool {
-    return !q.nitro() or premium_type == 1 or premium_type == 2;
+/// Os quadros por segundo que dá para escolher.
+pub const qps_validos = [_]u8{ 15, 30, 60 };
+
+pub const Qualidade = struct {
+    res: Resolucao = .p720,
+    qps_: u8 = 30,
+    /// A resolução veio do automático: 1080p se o codificador da placa de vídeo abre, senão
+    /// 720p (no processador, 1080p pesa e o som dos outros falha num processador fraco).
+    auto: bool = false,
+
+    pub fn largura(q: Qualidade) u16 {
+        return q.res.caixa()[0];
+    }
+
+    pub fn altura(q: Qualidade) u16 {
+        return q.res.caixa()[1];
+    }
+
+    pub fn qps(q: Qualidade) u8 {
+        return q.qps_;
+    }
+
+    /// Passa de 1080p a 30 qps: no processador (sem o codificador da placa), avisa.
+    pub fn pesada(q: Qualidade) bool {
+        return @as(u64, q.largura()) * q.altura() * q.qps() > 1920 * 1080 * 30;
+    }
+};
+
+/// O que fica nas Configurações: `tela_res` (0 = automático, 1 = 720p, 2 = 1080p, 3 = 1440p,
+/// 4 = o tamanho da tela) e `tela_qps` (15, 30 ou 60). `placa`: o codificador da placa de
+/// vídeo abre (o automático vai a 1080p). Um valor estranho vira o padrão.
+pub fn daConfig(res: u8, qps: u8, placa: bool) Qualidade {
+    const f: u8 = if (std.mem.indexOfScalar(u8, &qps_validos, qps) != null) qps else 30;
+    if (res == 0 or res > 4) return .{ .res = if (placa) .p1080 else .p720, .qps_ = f, .auto = true };
+    return .{ .res = @enumFromInt(res - 1), .qps_ = f };
 }
 
-/// A qualidade gravada nas Configurações, valendo para esta conta (a que ela não pode cai
-/// para 720p 30).
-pub fn daConfig(v: u8, premium_type: u8) Qualidade {
-    const q: Qualidade = if (v <= @intFromEnum(Qualidade.hd1080_60)) @enumFromInt(v) else .hd720_30;
-    return if (permitida(q, premium_type)) q else .hd720_30;
-}
-
-/// A taxa do codificador: tela tem texto e bordas finas, então mais que a câmera do mesmo
-/// tamanho.
-pub fn taxa(q: Qualidade) u32 {
-    return switch (q) {
-        .hd720_30 => 3_000_000,
-        .hd1080_30 => 4_500_000,
-        .hd1080_60 => 6_000_000,
+/// O `tela_qualidade` de antes (0 = 720p 30, o padrão; 1 = 1080p 30; 2 = 1080p 60; acima de
+/// 720p 30 só com Nitro) para `tela_res` e `tela_qps`. O 0 nunca foi escolha de verdade (era
+/// o único sem Nitro): vira o automático.
+pub fn migra(antigo: u8) struct { res: u8, qps: u8 } {
+    return switch (antigo) {
+        1 => .{ .res = 2, .qps = 30 },
+        2 => .{ .res = 2, .qps = 60 },
+        else => .{ .res = 0, .qps = 30 },
     };
+}
+
+/// A taxa do codificador para `w`×`h` a `fps`: 3 Mbit/s em 720p 30 (tela tem texto e bordas
+/// finas, mais que a câmera do mesmo tamanho), crescendo com os pixels por segundo à
+/// potência 0,75 (o dobro de pixels não pede o dobro de bits): ~5,5 em 1080p 30, ~9,3 em
+/// 1080p 60, ~8,5 em 1440p 30. Entre 1 e 16 Mbit/s.
+pub fn taxa(w: u32, h: u32, fps: u32) u32 {
+    const px: f64 = @as(f64, @floatFromInt(w)) * @as(f64, @floatFromInt(h)) * @as(f64, @floatFromInt(@max(fps, 1)));
+    const base: f64 = 1280.0 * 720.0 * 30.0;
+    const bps = 3_000_000.0 * std.math.pow(f64, @max(px, 1) / base, 0.75);
+    return @intFromFloat(std.math.clamp(bps, 1_000_000.0, 16_000_000.0));
+}
+
+/// A taxa do tamanho máximo da qualidade (antes de saber o da tela).
+pub fn taxaDa(q: Qualidade) u32 {
+    return taxa(q.largura(), q.altura(), q.qps());
 }
 
 /// Um quadro-chave a cada tantos segundos (e quando pedirem). Quem abre a transmissão no
@@ -440,24 +479,69 @@ pub fn atualizaTela(px: []u8, w: u32, h: u32, passo: u32, n: u32, ms: i64) void 
 
 const t = std.testing;
 
-test "tela: qualidades, Nitro e o tamanho que sai" {
-    try t.expect(permitida(.hd720_30, 0));
-    try t.expect(!permitida(.hd1080_30, 0));
-    try t.expect(!permitida(.hd1080_60, 3));
-    try t.expect(permitida(.hd1080_60, 2) and permitida(.hd1080_30, 1));
-    try t.expectEqual(Qualidade.hd720_30, daConfig(2, 0));
-    try t.expectEqual(Qualidade.hd1080_60, daConfig(2, 2));
-    try t.expectEqual(Qualidade.hd720_30, daConfig(77, 2));
-    try t.expectEqual(@as(u8, 60), Qualidade.hd1080_60.qps());
-    // 2560×1440 em 720p: 1280×720; em 1080p: 1920×1080.
-    try t.expectEqual([2]u16{ 1280, 720 }, tamanhoSaida(2560, 1440, .hd720_30));
-    try t.expectEqual([2]u16{ 1920, 1080 }, tamanhoSaida(2560, 1440, .hd1080_60));
+const q720: Qualidade = .{ .res = .p720 };
+const q1080_30: Qualidade = .{ .res = .p1080 };
+const q1080_60: Qualidade = .{ .res = .p1080, .qps_ = 60 };
+
+test "tela: qualidade das Configurações, sem Nitro, com o automático pela placa de vídeo" {
+    // Automático: 1080p 30 com a placa, 720p 30 sem.
+    try t.expectEqual(Qualidade{ .res = .p1080, .qps_ = 30, .auto = true }, daConfig(0, 30, true));
+    try t.expectEqual(Qualidade{ .res = .p720, .qps_ = 30, .auto = true }, daConfig(0, 30, false));
+    // Escolhida: vale para qualquer conta, com ou sem a placa.
+    try t.expectEqual(Qualidade{ .res = .p1440, .qps_ = 60 }, daConfig(3, 60, false));
+    try t.expectEqual(Qualidade{ .res = .fonte, .qps_ = 15 }, daConfig(4, 15, true));
+    try t.expectEqual(Qualidade{ .res = .p720, .qps_ = 60 }, daConfig(1, 60, false));
+    // Valores estranhos: automático e 30 qps.
+    try t.expectEqual(Qualidade{ .res = .p720, .qps_ = 30, .auto = true }, daConfig(77, 24, false));
+    try t.expectEqual(@as(?[]const u8, null), Resolucao.fonte.rotulo());
+    try t.expectEqualStrings("1440p", Resolucao.p1440.rotulo().?);
+    // Pesada: acima de 1080p 30.
+    try t.expect(!q1080_30.pesada());
+    try t.expect(!q720.pesada());
+    try t.expect(q1080_60.pesada());
+    try t.expect((Qualidade{ .res = .p1440 }).pesada());
+    try t.expect(!(Qualidade{ .res = .p720, .qps_ = 60 }).pesada());
+}
+
+test "tela: o tela_qualidade antigo vira resolução e qps" {
+    // 0 era o padrão (e o único sem Nitro): automático.
+    try t.expectEqual(@as(u8, 0), migra(0).res);
+    try t.expectEqual(@as(u8, 30), migra(0).qps);
+    try t.expectEqual(Qualidade{ .res = .p1080, .qps_ = 30 }, daConfig(migra(1).res, migra(1).qps, false));
+    try t.expectEqual(Qualidade{ .res = .p1080, .qps_ = 60 }, daConfig(migra(2).res, migra(2).qps, false));
+    try t.expectEqual(@as(u8, 0), migra(200).res);
+}
+
+test "tela: a taxa cresce com os pixels por segundo, entre os tetos" {
+    const t720 = taxa(1280, 720, 30);
+    try t.expectEqual(@as(u32, 3_000_000), t720);
+    const t1080_30 = taxa(1920, 1080, 30);
+    const t1080_60 = taxa(1920, 1080, 60);
+    try t.expect(t1080_30 > 5_000_000 and t1080_30 < 6_000_000);
+    try t.expect(t1080_60 >= 8_000_000 and t1080_60 <= 10_000_000);
+    try t.expect(taxa(2560, 1440, 30) > t1080_30);
+    try t.expect(taxa(2560, 1440, 60) > t1080_60);
+    // 15 qps: menos que 30, mas não de graça.
+    try t.expect(taxa(1280, 720, 15) < t720 and taxa(1280, 720, 15) >= 1_000_000);
+    // Os tetos: 4K a 60 não passa de 16 Mbit/s; uma janela minúscula não fica abaixo de 1.
+    try t.expectEqual(@as(u32, 16_000_000), taxa(3840, 2160, 60));
+    try t.expectEqual(@as(u32, 1_000_000), taxa(64, 64, 15));
+    try t.expectEqual(t1080_60, taxaDa(q1080_60));
+}
+
+test "tela: o tamanho que sai" {
+    // 2560×1440 em 720p: 1280×720; em 1080p: 1920×1080; em 1440p e no original, o mesmo.
+    try t.expectEqual([2]u16{ 1280, 720 }, tamanhoSaida(2560, 1440, q720));
+    try t.expectEqual([2]u16{ 1920, 1080 }, tamanhoSaida(2560, 1440, q1080_60));
+    try t.expectEqual([2]u16{ 2560, 1440 }, tamanhoSaida(2560, 1440, .{ .res = .p1440 }));
+    try t.expectEqual([2]u16{ 2560, 1440 }, tamanhoSaida(2560, 1440, .{ .res = .fonte }));
+    // O original para em 4K: uma tela 5K sai em 3840×2160.
+    try t.expectEqual([2]u16{ 3840, 2160 }, tamanhoSaida(5120, 2880, .{ .res = .fonte }));
     // Ultrawide: pela largura. Em pé: pela altura. Menor que a caixa: o mesmo (par).
-    try t.expectEqual([2]u16{ 1280, 534 }, tamanhoSaida(3440, 1440, .hd720_30));
-    try t.expectEqual([2]u16{ 404, 720 }, tamanhoSaida(1080, 1920, .hd720_30));
-    try t.expectEqual([2]u16{ 800, 600 }, tamanhoSaida(800, 601, .hd1080_30));
-    try t.expectEqual([2]u16{ 2, 2 }, tamanhoSaida(1, 1, .hd720_30));
-    try t.expect(taxa(.hd1080_60) > taxa(.hd720_30));
+    try t.expectEqual([2]u16{ 1280, 534 }, tamanhoSaida(3440, 1440, q720));
+    try t.expectEqual([2]u16{ 404, 720 }, tamanhoSaida(1080, 1920, q720));
+    try t.expectEqual([2]u16{ 800, 600 }, tamanhoSaida(800, 601, q1080_30));
+    try t.expectEqual([2]u16{ 2, 2 }, tamanhoSaida(1, 1, q720));
 }
 
 fn bgrx(buf: []u8, w: u32, h: u32, passo: u32, cor: fn (u32, u32) [3]u8, fmt: Pixel) void {
@@ -559,7 +643,7 @@ test "tela: a tela de teste muda com o quadro e com o relógio" {
     // Passa pela conversão como a captura de verdade.
     var cv = Conversor.init(gpa);
     defer cv.deinit();
-    const o = tamanhoSaida(w, h, .hd720_30);
+    const o = tamanhoSaida(w, h, .{});
     const out = try gpa.alloc(u8, camera_formato.tamanhoI420(o[0], o[1]));
     defer gpa.free(out);
     try cv.converte(.{ .px = a, .w = w, .h = h, .passo = w * 4, .formato = .bgrx }, out, o[0], o[1]);
