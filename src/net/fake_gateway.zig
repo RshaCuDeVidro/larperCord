@@ -1497,21 +1497,30 @@ pub const Gateway = struct {
         const total: u32 = if (std.mem.eql(u8, term, "nada")) 0 else 60;
         var num_buf: [16]u8 = undefined;
         const offset = std.fmt.parseInt(u32, searchParam(s.params, "offset", &num_buf), 10) catch 0;
-        const count = @min(25, total -| offset);
         var id_buf: [24]u8 = undefined;
         const only = std.fmt.parseInt(Id, searchParam(s.params, "channel_id", &id_buf), 10) catch 0;
         // `author_id` (o "from:" da busca e a última mensagem do perfil): tudo dessa pessoa.
         var by_buf: [24]u8 = undefined;
         const by = std.fmt.parseInt(Id, searchParam(s.params, "author_id", &by_buf), 10) catch 0;
-        const hits = try alloc.alloc(ev.SearchHit, count);
         // Antigas de verdade: `fetch_around` monta a conversa em volta de cada uma.
         const base_id: Id = @as(Id, @intCast(nowMs() - 30 * 86_400_000 - 1420070400000)) << 22;
+        // A busca da pessoa em todos os servidores (a única que pede include_nsfw): cada
+        // servidor com as suas mensagens (IDs diferentes) e a página seguinte pelo `max_id`.
+        const por_servidor = std.mem.indexOf(u8, s.params, "include_nsfw=true") != null;
+        const desvio: Id = if (por_servidor) ((s.guild % 997) + (s.channel % 991) + 1) * (@as(Id, 600_000) << 22) else 0;
+        var max_buf: [24]u8 = undefined;
+        const max_id = std.fmt.parseInt(Id, searchParam(s.params, "max_id", &max_buf), 10) catch 0;
+        var inicio: u32 = offset;
+        while (max_id != 0 and inicio < total and base_id - (@as(Id, inicio) + 1) * (@as(Id, 3_600_000) << 22) - desvio >= max_id) inicio += 1;
+        const count = @min(25, total -| inicio);
+        const hits = try alloc.alloc(ev.SearchHit, count);
         for (hits, 0..) |*h, i| {
-            const at = offset + i;
+            const at = inicio + i;
             const other = s.guild == guildId(0) and (at / 8) % 2 == 1;
             h.* = .{
-                .channel = if (only != 0) only else if (other) channelId(0, 5) else s.channel,
-                .id = base_id - (@as(Id, @intCast(at)) + 1) * (@as(Id, 3_600_000) << 22),
+                // Na busca da pessoa, o #geral de cada servidor (num canal de verdade).
+                .channel = if (only != 0) only else if (other) channelId(0, 5) else if (por_servidor and s.guild >= guildId(0)) channelId(@intCast((s.guild - guildId(0)) / 1000), 4) else s.channel,
+                .id = base_id - (@as(Id, @intCast(at)) + 1) * (@as(Id, 3_600_000) << 22) - desvio,
                 .author = if (by != 0) by else 1001 + @as(Id, @intCast(at % 2)),
                 .author_name = try alloc.dupe(u8, if (by != 0) "" else if (at % 2 == 0) "ana.exe" else "bruno"),
                 .content = try std.fmt.allocPrint(alloc, "resultado {d}: alguém falou de {s} nesta mensagem antiga, e a conversa continuou por um bom tempo depois disso, com mais gente dando opinião", .{ at + 1, if (term.len > 0) term else "isso" }),

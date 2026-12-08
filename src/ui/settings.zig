@@ -1344,6 +1344,9 @@ fn page(p: *Page, previews: []const Preview) void {
             p.heading(i18n.tr("Rede", "Network"));
             p.note(i18n.tr("O proxy (HTTP, HTTPS, SOCKS5 ou Tor) fica na página Rede.", "The proxy (HTTP, HTTPS, SOCKS5 or Tor) is on the Network page."));
             if (p.buttonSoft(i18n.tr("Abrir Rede", "Open Network"))) s.page = .rede;
+            // Os históricos de nomes e de calls, fora do cache (ui/settings_historicos.zig), no
+            // fim da página.
+            @import("settings_historicos.zig").section(p);
         },
         .rede => rede.page(p),
         .atalhos => {

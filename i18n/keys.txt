@@ -27,6 +27,7 @@
 "{s}" is over 10 MB
 "{s}": use WAV, MP3 or Ogg Opus
 #RRGGBB or #RRGGBBAA. Applies only to this theme and mode.
+#{s} · {s}
 (channel without access)
 (deleted)
 (edited)
@@ -313,6 +314,7 @@ Allow multiple answers
 Allowed
 Allowed words (comma-separated)
 Already on the soundboard
+already there
 Also records with the Inspector closed (click to record only while open)
 Also works while another window is focused, and that app still gets the key.
 Alt text
@@ -328,6 +330,7 @@ An event somewhere else needs an end time.
 An export is already running.
 an extra '}'
 an image
+An old name (Enter)
 An option's description is up to 100 characters.
 and {d} more
 Angry
@@ -349,6 +352,7 @@ Antennae
 Anyone with your token has your account. Never share it.
 API
 API guide and examples: docs/plugins.md
+app closed
 app deauthorized
 app overlay (not from the theme)
 APP SETTINGS
@@ -361,6 +365,7 @@ Approve this host
 Approved, with credentials: the plugin sends its key here
 Approved: the plugin can talk to the subdomains of this domain
 Approved: the plugin can talk to this address
+approx. leave
 Apps and sites you signed in to with Discord. Each one only sees what's listed under its name.
 Apps Permissions
 Arabic
@@ -510,6 +515,10 @@ by {s} · {s}.kdl
 Bypass Slowmode
 cache cleared
 Call
+Call History
+Call history
+call history deleted
+Call history is off (Settings → Privacy).
 Call in floating window
 Call mixer
 Call mixer · right-click: devices
@@ -633,6 +642,8 @@ Clear this color
 Click
 Click a frame to see its content.
 Click again to delete
+Click again to delete the call history
+Click again to delete the name history
 Click again to disable
 Click again to log out all the others
 Click again to remove
@@ -1027,6 +1038,7 @@ data saver: images load on click
 Data saver: the list only loads when you ask.
 DATE  (or 2026-11-06, 06/11/2026)
 DATE RANGE
+Dates in the full profile
 days
 Deafen
 Deafen  ({s})
@@ -1059,6 +1071,7 @@ Delete Account…
 Delete after
 Delete After…
 Delete all data…
+Delete call history ({s})
 Delete Category
 Delete Category…
 Delete Channel
@@ -1066,6 +1079,7 @@ Delete Channel…
 Delete everything and close
 Delete Message
 DELETE MESSAGE HISTORY
+Delete name history ({s})
 Delete Role
 Delete Rule
 Delete Tab Set
@@ -1172,6 +1186,7 @@ Discord doesn't accept that repetition.
 Discord filtered these conversations as spam.
 Discord gathers your messages, servers, purchases and the rest of the account into a file and emails you the link. It can take up to 30 days, and you can ask again after 30 days.
 Discord is preparing search here
+Discord is preparing search in {s} ({d} ready); it retries on its own.
 Discord is rate limiting streams in this server right now.
 Discord is still indexing this server's members. Try again in a few seconds.
 Discord may ask for a captcha. If it does, it opens in a small window (or in your browser).
@@ -1221,6 +1236,7 @@ Dismiss message
 Display as activity
 Display current activity as a status message
 Display name
+display name
 Display Name Style
 Display on profile
 Display role members separately from online members
@@ -1471,6 +1487,7 @@ Final results
 Find or start a conversation
 Find sounds
 Find text inside images
+First seen on {s}
 First, Discord sends a code to your current email, to check it's yours.
 Fit
 Fixed rules applied to the text as you send; the plugin doesn't see what you write
@@ -1554,9 +1571,11 @@ FROM
 From
 from
 From a message in {s}{s}
+From a voice channel's menu: who joined and left, when and for how long, by day and by call. Only what the app saw while open; 90 days, on this computer.
 From everyone
 From non-friends
 from someone
+From someone's menu: everything they sent in your mutual servers and your DM, in one list. Uses Discord's search, one place at a time, only when you open it.
 From the file
 From the Shop
 Full fit
@@ -1717,7 +1736,9 @@ In calls
 In calls, removes from the mic the others' voices coming out of your speakers, before noise suppression. With headphones it makes no difference; applies right away, mid-call.
 In calls, removes from your mic the others' voices coming out of your speakers. Runs on this computer.
 in Credential Manager
+In mutual servers and your DM · through Discord's search, one place at a time
 In someone's profile in a server, when they last wrote there, with a click that jumps to it. Asks Discord's search when the profile opens.
+in the call
 In the call: what the others hear. You: "Hear it too", sounds outside a call and the Find sounds previews.
 In the demo, only with LARPER_CTL=1 (for testing).
 IN THE END
@@ -1868,6 +1889,7 @@ KDL themes that rearrange the whole interface, reloaded on save.
 Keep messages on disk
 Keep these codes somewhere safe: each one works once instead of the app's code, if you lose your phone.
 Keeps secrets
+Kept on this computer only, in the settings folder ("Clear cache" doesn't touch them). Only what Discord already sends to the open app goes in: nothing extra is requested for them.
 Key
 key
 Key from the email
@@ -1946,6 +1968,7 @@ Leave Thread
 Leave “{s}”
 Leaving larperCord
 left tab set “{s}”
+Left while the app was disconnected: the leave time is when it noticed.
 Less memory costs a little network and CPU: what left is fetched again when it comes back on screen, and big GIFs skip frames.
 Less space between groups and smaller avatars.
 less than 1 min
@@ -2027,6 +2050,7 @@ Looking for Tesseract…
 Looking for the dictionary…
 Looking for the system voice…
 Looking on this computer…
+Looking up mutual servers…
 Low
 low
 Lower Hand
@@ -2121,6 +2145,9 @@ Messages ({d})
 Messages arriving, yours going from sending to sent, reactions, images fading in, the loading placeholder, "typing" and a deleted message closing up.
 Messages from server members you may not know go to requests instead of straight in.
 messages from someone
+Messages from {s}
+Messages in All Servers
+Messages in all servers
 Messages in memory
 Messages in servers
 Messages loaded
@@ -2208,6 +2235,8 @@ My Account
 My mascot
 Name
 Name (e.g. work, games)
+Name history
+name history deleted
 name style saved
 Nameplate
 nameplate saved
@@ -2262,6 +2291,7 @@ Next tab set
 Next theme
 Next week
 Nickname
+nickname in {s}
 Nitro
 Nitro emoji and stickers as images
 No
@@ -2332,6 +2362,7 @@ No media is scanned.
 No message requests.
 No messages · created {s}
 No mutual friends.
+No mutual servers or DM to search.
 No mutual servers.
 No name
 no new images to read in the loaded messages
@@ -2395,6 +2426,7 @@ Nobody ignored.
 Nobody is banned from this server.
 Nobody is speaking yet
 Nobody matches: nothing to prune.
+Nobody this app saw used that name.
 Nobody with that name or role.
 Noise gate
 Noise suppression
@@ -2432,6 +2464,7 @@ Notebook: ruled paper with a red margin, serif headings and an index.
 Nothing
 nothing changed
 Nothing found
+Nothing found in the places that can be searched.
 Nothing found.
 Nothing here yet. Type help below to see the commands.
 Nothing in spam.
@@ -2442,6 +2475,7 @@ Nothing on this computer
 Nothing pinned in this channel.
 nothing to mark: everything was already read
 Nothing to undo
+Nothing yet. People who join and leave this channel while the app is open show up here.
 Nothing yet: use the app (open a channel, send a message) and the events show up here.
 Notifications
 Notifications…
@@ -2449,6 +2483,7 @@ Notify everyone (@everyone) that it started
 notify everyone in this channel
 notify everyone online
 NOW
+now
 Now and then it rolls a d20 when you send a message. Drag an emoji from the picker or a reaction onto it and it eats it; a link dropped on it goes into a portal and an image becomes a framed picture. Every so often it hides behind a panel: click the tips of its ears to find it. And it reacts to Ctrl+K, Ctrl+S, Ctrl+P, Ctrl+X, Ctrl+V and Esc, without changing what the keys do.
 Now: discord.gg/{s} · {d} uses
 Now: {s}
@@ -2464,6 +2499,7 @@ Off: only shows up in "Channels & Roles".
 Off: stays on the list without showing up
 Offline
 Old API
+old picture
 Oldest
 Oldest first
 on
@@ -2510,6 +2546,7 @@ Only the name changes: the tabs stay the same.
 Only the server owner can change this.
 Only this file
 Only turn on if you trust the program below. If the plugin changes the command, it goes back to off.
+Only what this app saw, on this computer.
 Only while the window is unfocused or hidden in the tray.
 Only works while the larperCord window is focused: outside it the app can't see the key.
 Only you can see this ·
@@ -2732,6 +2769,7 @@ PREVIEW
 Preview
 Previews are hosted by the GIF site (KLIPY or Tenor), which sees your IP.
 Previous image (←)
+PREVIOUS NAMES
 Previous tab
 Previous tab  ({s})
 Previous theme
@@ -2750,6 +2788,7 @@ profile colors saved
 Profile Effect
 profile effect saved
 Profile effects, animated nameplates and avatar decorations, and super reaction sparks.
+profile picture
 profile saved
 Profile Theme
 Program (the executable)
@@ -2807,6 +2846,7 @@ Reading Discord's game list…
 Reading the list of files (only the end of the zip)…
 reading the text from the image…
 reading {d} images, one at a time
+Reading…
 Reads messages
 Reads messages sent with /tts and the ones you pick with "Read Aloud", in the system voice. /tts sends yours.
 Reads messages, sends when you ask, shows notices and proposes programs
@@ -3086,6 +3126,7 @@ Search this list…
 Search {s}
 Searching Discord…
 searching the server…
+Searching: {d} of {d} places…
 seconds of the minute (0 to 59)
 SECTIONS
 Security check
@@ -3163,6 +3204,7 @@ Server Onboarding…
 Server Overview
 Server Owner
 Server owner: has every permission
+server picture
 server profile saved
 Server Profile Theme
 Server rules
@@ -3558,6 +3600,9 @@ The description is over 1000 characters.
 The description is up to 140 characters.
 The description is up to 300 characters.
 The devices signed in to your account right now. Log out the ones you don't recognize and, if one looks odd, change your password too.
+The display names, usernames, nicknames and pictures each person has used, with dates, in their profile ("Previous names"), and the "Who used to be called…" search in the full profile. The first time someone shows up is the starting point; after that, only changes. Off: nothing is recorded or read.
+The display names, usernames, nicknames and pictures each person has used, with dates, in their profile; and who used to go by a name. Only what the app saw, kept on this computer.
+the DM
 The double margin line, like a school notebook.
 The downloaded file doesn't match what was expected, so nothing was installed.
 the edited image is over 10 MB; crop a smaller part
@@ -3759,6 +3804,8 @@ This list wins over Discord's: a game here shows up with the name you gave it, a
 This member's own overwrite in this channel
 This message deletes itself in {s}
 this message has no text to read
+This month's call history is full (8 MB): new calls go in from next month.
+This month's history is full: new calls go in from next month.
 This needs Microsoft's WebView2 Runtime (it comes with up-to-date Windows 10 and 11).
 This needs two-factor authentication: confirm with your code, or turn on 2FA in Settings → My Account.
 This needs WebKitGTK: install webkitgtk-6.0 (Arch), libwebkitgtk-6.0-4 (Debian and Ubuntu) or webkitgtk6.0 (Fedora).
@@ -4134,6 +4181,9 @@ Wants to message you
 Warn before joining a server
 warning
 Warnings
+Was already in the call when the app saw it: the join time is approximate.
+Was still in the call when the app closed: the leave time is when it closed.
+was “{s}{s}” until {s}
 Watch
 Watch Stream
 watch takes --waybar or --format json|waybar|text
@@ -4199,6 +4249,8 @@ Where will it be?
 While the window is focused, like Discord. When off, a GIF plays while you hover it.
 Whistle
 Who can send you a friend request
+Who joined and left each voice channel, when and for how long ("Call history" in the channel's menu). Only what the app saw while it was open; anyone still in the call when it closed is marked. One file per month; months older than 90 days are removed.
+WHO USED TO BE CALLED…
 Whole
 whole number
 Why remember?
@@ -4258,6 +4310,7 @@ wrong or missing key
 wrote too much
 Yes
 yes
+Yesterday
 yesterday
 Yesterday at {s}
 yesterday {s}
@@ -4375,10 +4428,12 @@ Zoom
 {d} members will be removed.
 {d} mentions
 {d} mentions in {s}
+{d} messages found
 {d} messages in this range
 {d} messages on this computer, since {s}.
 {d} messages ready so far. The search retries on its own.
 {d} messages · last {s}
+{d} messages · {d} places don't allow search
 {d} min
 {d} min ago
 {d} min left
@@ -4529,6 +4584,7 @@ Zoom
 {s} theme options
 {s} unbanned {s}
 {s} unpinned a message by {s}
+{s} until {s}
 {s} updated member verification
 {s} updated the server
 {s} updated the server profile
@@ -4539,6 +4595,7 @@ Zoom
 {s} · added by {s}{s}
 {s} · created by {s}
 {s} · needs Nitro outside its server
+{s} · only what this app saw while it was open
 {s} · saver
 {s} · sent as an attached image
 {s} · starting any minute
@@ -4546,10 +4603,12 @@ Zoom
 {s} · this channel doesn't allow external stickers
 {s} · unavailable (the server lost its boost)
 {s} · unavailable on its server · sent as an attached image
+{s} · until {s}
 {s} · {d} messages from this computer, {s} to {s}
 {s} · {d} watching
 {s} · {s}
 {s} · {s} · with sound
+{s} – {s} · {s}
 {s} ✓
 {s}'s server
 {s}'s timeout was removed

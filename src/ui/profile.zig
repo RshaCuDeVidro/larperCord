@@ -17,6 +17,7 @@ const dropdown = @import("dropdown.zig");
 const popup = @import("popup.zig");
 const plataformas = @import("plataformas.zig");
 const ultima_msg = @import("ultima_msg.zig");
+const historicos = @import("historicos.zig");
 const horario = @import("horario.zig");
 const parts = @import("parts.zig");
 const enfeites = @import("enfeites.zig");
@@ -1160,6 +1161,14 @@ fn body(col: *Col, uid: Id, pf: ?types.Profile, gid: Id) void {
     since(col, uid, pf, gid, false);
     lastMessage(col, uid, gid);
     roles(col, uid, gid);
+    historico(col, uid, gid, false);
+}
+
+/// Os nomes e fotos antigos que o app viu (ui/historicos.zig): no cartão, só quando tem
+/// algum; no perfil grande, também a busca "Quem já se chamou…".
+fn historico(col: *Col, uid: Id, gid: Id, grande: bool) void {
+    if (isWebhook(col.ctx, uid)) return;
+    col.y += historicos.secao(col.ctx, col.dl, col.x, col.y, col.w, uid, gid, grande, col.ids);
 }
 
 // --- Perfil grande ----------------------------------------------------------------
@@ -1209,6 +1218,8 @@ pub fn full(ctx: *d.Ctx, uid: Id, gid: Id) void {
         roles(&col, uid, gid);
         connections(&col, pf);
         note(&col, uid);
+        // Depois de tudo: o que já existia no perfil fica onde estava.
+        historico(&col, uid, gid, true);
         // O efeito do perfil por cima do cartão da esquerda.
         if (pf) |p| efeito(ctx, ldl, left, uid, p.efeito, &fx_grande, c.ImGui_IsWindowHovered(c.ImGuiHoveredFlags_RootAndChildWindows));
         d.endRegion(ctx, col.y + 12, left.x);

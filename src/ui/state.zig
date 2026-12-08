@@ -31,6 +31,8 @@ pub const ServidorDialogo = enum(u8) {
 /// O que o menu rápido de dispositivos mostra (ui/device_menu.zig).
 pub const DeviceMenu = enum { mic, out, both };
 
+pub const HistoricoKind = enum { calls, mensagens };
+
 pub const Popup = union(enum) {
     none,
     menu: struct { kind: MenuKind, id: Id, x: f32, y: f32 },
@@ -119,6 +121,9 @@ pub const Popup = union(enum) {
     edicoes: struct { message: Id, x: f32, y: f32 },
     /// Quanto cada um falou na call em que estamos (ui/tempo_fala.zig).
     tempo_fala: struct { x: f32, y: f32 },
+    /// Os históricos (ui/historicos.zig): as calls de um canal de voz (`id` = o canal) ou
+    /// as mensagens de alguém em todos os servidores (`id` = a pessoa).
+    historicos: struct { kind: HistoricoKind, id: Id },
     /// O Discord pediu um captcha e a janelinha dele está aberta (ui/verificacao.zig).
     verificacao,
     /// Senha, e-mail, nome, 2FA, desativar e excluir a conta, e a autenticação que o

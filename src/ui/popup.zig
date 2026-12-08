@@ -251,6 +251,7 @@ fn popupKey(p: state.Popup) u64 {
         .servidor => |t| 61 +% t.id *% 31 +% @as(u64, @intFromEnum(t.kind)) *% 7,
         .edicoes => |t| 73 +% t.message *% 31,
         .tempo_fala => 79,
+        .historicos => |t| 163 +% t.id *% 31 +% @as(u64, @intFromEnum(t.kind)) *% 7,
         .verificacao => 89,
         .seguranca => |t| 97 +% @as(u64, @intFromEnum(t.kind)) *% 7,
         .corretor => 113,
@@ -387,6 +388,7 @@ pub fn draw(ctx: *d.Ctx) void {
         .servidor => |t| @import("servidor_dialogos.zig").draw(ctx, t.kind, t.id),
         .edicoes => |t| @import("edicoes.zig").drawPopup(ctx, t.message, t.x, t.y),
         .tempo_fala => |t| @import("tempo_fala.zig").drawPopup(ctx, t.x, t.y),
+        .historicos => |t| @import("historicos.zig").draw(ctx, t.kind, t.id),
         .verificacao => @import("verificacao.zig").draw(ctx),
         .seguranca => |t| @import("seguranca_dialogos.zig").draw(ctx, t.kind),
         .corretor => |t| @import("corretor.zig").drawPopup(ctx, t.x, t.y),
@@ -687,6 +689,8 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
             if (voice_items and n > conta_at) items[conta_at].sep = true;
             // Na lista de DMs o botão direito abre este menu: exportar a conversa com a pessoa.
             if (dmWith(ctx, id) != null and exportar_ui.available()) add(&items, &n, .{ .label = "Exportar conversa…", .en = "Export Conversation…", .id = id_export, .sep = true });
+            // Tudo o que a pessoa mandou nos servidores em comum (ui/historicos.zig).
+            if (@import("historicos.zig").temMensagens(ctx, id)) add(&items, &n, .{ .label = "Mensagens em todos os servidores", .en = "Messages in All Servers", .id = @import("historicos.zig").id_menu_mensagens, .sep = true });
             add(&items, &n, .{ .label = "Copiar nome de usuário", .en = "Copy Username", .id = 24, .sep = true });
             if (dev and !hook) add(&items, &n, .{ .label = "Copiar ID do usuário", .en = "Copy User ID", .id = 25 });
             if (movable(ctx, id) != null) {
@@ -712,6 +716,8 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
                 add(&items, &n, .{ .label = "Marcar como não lida", .en = "Mark Unread", .id = id_channel_unread });
             // Canal de voz (ou de palco): o chat dele, sem entrar na call.
             if (ctx.store.channel(id)) |vcs| if (vcs.info.kind == .voice and ctx.store.canAccess(&vcs.info)) add(&items, &n, .{ .label = "Abrir chat", .en = "Open Chat", .id = id_open_chat });
+            // Quem entrou e saiu deste canal de voz (ui/historicos.zig).
+            if (@import("historicos.zig").temCalls(ctx, id)) add(&items, &n, .{ .label = "Histórico da call", .en = "Call History", .id = @import("historicos.zig").id_menu_calls });
             add(&items, &n, .{ .label = "Abrir em nova aba", .en = "Open in New Tab", .id = 41 });
             // Tela dividida: o canal ao lado do que está aberto (até 3).
             if (mosaic.canOpenBeside(ctx, id)) add(&items, &n, .{ .label = "Abrir ao lado", .en = "Open to the Side", .id = 45 });
@@ -1146,6 +1152,8 @@ fn choose(ctx: *d.Ctx, kind: state.MenuKind, id: Id, item: u8, r: d.Rect) void {
         @import("video_chamada.zig").id_assistir, @import("video_chamada.zig").id_parar => @import("video_chamada.zig").escolheu(ctx, id, item),
         @import("eventos.zig").id_menu => if (kind == .guild) @import("eventos.zig").abrirCriar(ctx, id),
         id_palco_convidar, id_palco_plateia => if (palcoOutro(ctx, id)) |po| ctx.act(.{ .voz_eventos = .{ .palco_outro = .{ .req = @import("../core/voz_eventos.zig").novoReq(), .guild = po.guild, .channel = po.channel, .user = id, .suppress = item == id_palco_plateia } } }),
+        @import("historicos.zig").id_menu_calls => @import("historicos.zig").abrirCalls(ctx, id),
+        @import("historicos.zig").id_menu_mensagens => @import("historicos.zig").abrirMensagens(ctx, id),
         170...174 => @import("servidor.zig").escolheu(ctx, id, item),
         54 => if (ctx.store.channel(id)) |cs| if (cs.info.icon) |h| {
             var ub: [192]u8 = undefined;
