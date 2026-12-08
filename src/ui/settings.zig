@@ -675,6 +675,9 @@ const Page = struct {
     }
 };
 
+/// O fundo da página escolhida no menu, que desliza (ui/realce.zig).
+var realce_menu: @import("realce.zig").Realce = .{};
+
 pub fn draw(ctx: *d.Ctx, previews: []const Preview) void {
     const s = &ctx.st.settings;
     // Abrem e fecham esmaecendo, com um leve zoom (Configurações → Animações → Navegação).
@@ -730,6 +733,15 @@ pub fn draw(ctx: *d.Ctx, previews: []const Preview) void {
     var y = win.y + top;
     const mx = side.right() - 210;
     const fam = ctx.ui;
+    // A página escolhida: um fundo só, que desliza até a nova (ui/realce.zig), ou cada linha
+    // com o dele ("Seleção: Esmaece" em Configurações → Animações).
+    const slide = s.anim_selecao == 0;
+    const sel_bg = ctx.col(.selected).mix(ctx.col(.text), 0.04);
+    if (slide) {
+        c.ImDrawList_ChannelsSplit(dl, 2);
+        c.ImDrawList_ChannelsSetCurrent(dl, 1);
+        realce_menu.quadro(0, @as(u64, @intFromEnum(s.page)) + 1, @intCast(@max(c.ImGui_GetFrameCount(), 0)));
+    }
     for (sections, 0..) |sec, si| {
         d.text(dl, fam.get(.bold), 11.5, mx + 10, y, ctx.col(.faint), i18n.tr(sec.title, sec.title_en));
         y += 24;
@@ -743,13 +755,19 @@ pub fn draw(ctx: *d.Ctx, previews: []const Preview) void {
                 page_top = true;
             }
             const sel = s.page == it.page;
-            if (sel) d.rect(dl, r, ctx.col(.selected).mix(ctx.col(.text), 0.04), ctx.th.radius) else if (hb.hovered) d.rect(dl, r, ctx.col(.hover), ctx.th.radius);
+            if (sel and slide) realce_menu.marca(.{ .x = r.x, .y = r.y, .w = r.w, .h = r.h });
+            if (sel and !slide) d.rect(dl, r, sel_bg, ctx.th.radius) else if (hb.hovered and !sel) d.rect(dl, r, ctx.col(.hover), ctx.th.radius);
             d.text(dl, fam.get(if (sel) .semibold else .medium), 15, r.x + 10, d.centerY(r, 15), if (sel) ctx.col(.text) else ctx.col(.muted), label);
             y += step;
         }
         y += 8;
         d.line(dl, mx + 10, y, mx + 192, y, ctx.col(.border), 1);
         y += 14;
+    }
+    if (slide) {
+        c.ImDrawList_ChannelsSetCurrent(dl, 0);
+        if (realce_menu.passo(anim.on(.navegacao))) |sr| d.rect(dl, .{ .x = sr.x, .y = sr.y, .w = sr.w, .h = sr.h }, sel_bg, ctx.th.radius);
+        c.ImDrawList_ChannelsMerge(dl);
     }
     {
         const r: d.Rect = .{ .x = mx, .y = y, .w = 192, .h = step - 2 };

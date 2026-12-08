@@ -48,6 +48,13 @@ pub fn page(p: anytype) void {
     for (std.enums.values(anim.Group)) |grp| {
         const txt = groupText(grp);
         p.toggleIf(txt[0], txt[1], S.animGroup(s, grp), on);
+        // Junto da navegação: como a linha escolhida troca nas listas (ui/realce.zig).
+        if (grp == .navegacao) {
+            p.line(.bold, 12, ctx.col(.muted), i18n.tr("SELEÇÃO", "SELECTION"), 22);
+            p.segmented(&.{ i18n.tr("Desliza", "Slide"), i18n.tr("Esmaece", "Fade") }, &s.anim_selecao);
+            s.anim_selecao = @min(s.anim_selecao, 1);
+            p.note(i18n.tr("A linha escolhida nos canais, nas conversas e no menu das Configurações: um fundo só que desliza até a nova, ou uma apaga e a outra acende. Sem as animações de navegação, ele pula direto.", "The selected row in channels, conversations and the Settings menu: one highlight that slides to the new one, or one fades out as the other fades in. With navigation animations off, it jumps straight there."));
+        }
         // O mascote do canto tem as opções dele: um caminho até lá, sem repetir nada aqui.
         if (grp == .fundo) {
             p.note(i18n.tr("O que o mascote do canto faz sozinho tem as opções dele, na página Mascote.", "What the corner mascot does on its own has its own options, on the Mascot page."));

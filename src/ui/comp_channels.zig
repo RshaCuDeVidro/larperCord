@@ -36,12 +36,93 @@ const plataformas = @import("plataformas.zig");
 const palco_ui = @import("palco.zig");
 const eventos_ui = @import("eventos.zig");
 const efeitos_ui = @import("efeitos_voz.zig");
+const realce_mod = @import("realce.zig");
 const Id = types.Id;
 
 const Variant = enum { discord, tree, pills };
 
 /// Rolagem da lista no quadro anterior: o banner sobe junto com ela.
 var banner_scroll: f32 = 0;
+
+// --- O fundo da escolhida que desliza (ui/realce.zig) -----------------------------------
+// Um por lista: a de canais (e threads) de um servidor e a de DMs. Com ele valendo, a linha
+// escolhida não desenha o fundo dela: o fundo é um só, embaixo das linhas (o canal 0 da
+// lista de desenho), e anda até a escolhida nova.
+
+var realce_canais: realce_mod.Realce = .{};
+var realce_dms: realce_mod.Realce = .{};
+var realce_atual: *realce_mod.Realce = &realce_canais;
+/// A lista deste quadro usa o fundo que desliza (ui/comp_threads.zig pergunta também).
+pub var desliza: bool = false;
+/// O topo do conteúdo da lista deste quadro: o y do realce conta daqui (rolar não o move).
+var realce_topo: f32 = 0;
+
+/// O fundo que desliza vale aqui? Não com "Seleção: Esmaece" (Configurações → Animações),
+/// nem num tema que desenha a linha escolhida do jeito dele (a parte `channel.item:selected`
+/// com fundo, borda ou faixa): aí cada linha continua com o fundo dela.
+fn usaRealce(ctx: *const d.Ctx, part: ?parts.Part) bool {
+    if (ctx.st.settings.anim_selecao != 0) return false;
+    if (part) |pt| {
+        const l = parts.look(ctx, pt, .{ .selected = true });
+        if (l.bg != null or l.border != null or l.bar != null) return false;
+    }
+    return true;
+}
+
+fn realceComeca(dl: *c.ImDrawList, r: *realce_mod.Realce, escopo: u64, sel: Id, topo: f32) void {
+    c.ImDrawList_ChannelsSplit(dl, 2);
+    c.ImDrawList_ChannelsSetCurrent(dl, 1);
+    r.quadro(escopo, sel, @intCast(@max(c.ImGui_GetFrameCount(), 0)));
+    realce_atual = r;
+    realce_topo = topo;
+    desliza = true;
+}
+
+/// Desenha o fundo embaixo das linhas, no lugar dele agora, e junta os dois canais.
+fn realceTermina(ctx: *d.Ctx, dl: *c.ImDrawList, variant: Variant) void {
+    if (!desliza) return;
+    desliza = false;
+    c.ImDrawList_ChannelsSetCurrent(dl, 0);
+    if (realce_atual.passo(anim.on(.navegacao))) |sr| {
+        const rr: d.Rect = .{ .x = sr.x, .y = sr.y + realce_topo, .w = sr.w, .h = sr.h };
+        switch (variant) {
+            .discord => d.rect(dl, rr, ctx.col(.selected), ctx.th.radius),
+            .pills => d.rect(dl, rr, ctx.col(.accent), rr.h / 2),
+            .tree => d.rect(dl, rr, ctx.col(.accent), 0),
+        }
+        qa.mark(rr, "selection-slide", .{});
+    }
+    c.ImDrawList_ChannelsMerge(dl);
+}
+
+/// A linha escolhida foi desenhada em `rr`: o fundo vai até ela.
+pub fn marcaRealce(rr: d.Rect) void {
+    if (desliza) realce_atual.marca(.{ .x = rr.x, .y = rr.y - realce_topo, .w = rr.w, .h = rr.h });
+}
+
+/// Quanto do fundo da escolhida está em cima de `rr` (0 a 1): a tinta da linha acompanha.
+/// Sem o fundo que desliza, é a linha escolhida ou não.
+pub fn cobreRealce(rr: d.Rect, selected: bool) f32 {
+    if (!desliza) return if (selected) 1 else 0;
+    return realce_atual.cobre(.{ .x = rr.x, .y = rr.y - realce_topo, .w = rr.w, .h = rr.h });
+}
+
+/// A cor do nome de uma linha de canal ou de conversa (sem o fundo da escolhida). Não lida:
+/// a cor do texto, cheia; lida: apagada, e um pouco mais clara com o mouse em cima (ou na
+/// call); silenciada (ou trancada): a mais apagada de todas.
+pub fn nameInk(ctx: *const d.Ctx, selected: bool, unread: bool, muted: bool, near: bool) d.Rgba {
+    if (selected) return ctx.col(.text);
+    if (muted) return ctx.col(.faint);
+    if (unread) return ctx.col(.text);
+    const read = ctx.col(.muted).mix(ctx.col(.faint), 0.2);
+    return if (near) read.mix(ctx.col(.text), 0.55) else read;
+}
+
+/// A linha marcada na lista de canais: na tela da call, o canal de voz dela.
+fn escolhidaNaLista(ctx: *const d.Ctx) Id {
+    if (ctx.st.call_view) if (ctx.st.voice) |v| return v;
+    return ctx.st.activeChannel() orelse 0;
+}
 
 pub fn channelList(ctx: *d.Ctx, n: *const kdl.Node, r_in: d.Rect) void {
     const variant = std.meta.stringToEnum(Variant, d.pstr(n, "variant", "discord")) orelse .discord;
@@ -151,6 +232,8 @@ pub fn channelList(ctx: *d.Ctx, n: *const kdl.Node, r_in: d.Rect) void {
     if (eventos_ui.temEntrada(ctx, g.id)) y = eventos_ui.entrada(ctx, dl, r, y, variant == .tree);
     const y_top = y;
     const active = ctx.st.activeChannel();
+    // O fundo da escolhida que desliza: de um servidor para outro, ele pula.
+    if (usaRealce(ctx, .channel_item)) realceComeca(dl, &realce_canais, g.id, escolhidaNaLista(ctx), o.y);
     // Passou do que aparece e nada mudou desde o último quadro inteiro: a altura
     // total já é conhecida. Sem isso, cada quadro consulta os canais que nem
     // estão na tela (são centenas num servidor grande).
@@ -208,6 +291,7 @@ pub fn channelList(ctx: *d.Ctx, n: *const kdl.Node, r_in: d.Rect) void {
         list_h = y - y_top;
     }
     mover.fimDaLista(ctx, dl, y, r);
+    realceTermina(ctx, dl, variant);
     d.endRegion(ctx, y + 12, r.x);
 }
 
@@ -399,7 +483,12 @@ fn row(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, variant: Variant, cs: any
         .category => {},
     };
 
-    const k = anim.to(anim.id("chan", ch.id), if (selected) 1 else if (hb.hovered) 0.5 else 0, 24);
+    // Com o fundo que desliza, a linha só acende com o mouse (a escolhida não: o fundo dela
+    // já está embaixo); a tinta acompanha o quanto o fundo cobre a linha.
+    if (selected) marcaRealce(rr);
+    const slide = desliza;
+    const k = anim.to(anim.id("chan", ch.id), if (selected and !slide) 1 else if (hb.hovered and !(selected and slide)) 0.5 else 0, 24);
+    const cov = cobreRealce(rr, selected);
     // Sem permissão para ver (ou entrar, se é de voz): cadeado e apagado;
     // clicar só avisa (app.zig), não vai ao Discord.
     const locked = ch.kind != .category and !ctx.store.canAccess(ch);
@@ -408,13 +497,15 @@ fn row(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, variant: Variant, cs: any
         d.tip(ctx, rr, if (ch.kind == .voice) i18n.tr("Você não pode entrar neste canal", "You can't join this channel") else i18n.tr("Você não tem acesso a este canal", "You don't have access to this channel"), hb.hovered);
     }
     const muted_ch = ctx.st.muted_channels.contains(ch.id) or locked;
-    const bright = (selected or hb.hovered or ch.unread or in_voice) and !muted_ch;
-    const name_col = if (selected) ctx.col(.text) else if (bright) ctx.col(.text).mix(ctx.col(.muted), 0.15) else if (muted_ch) ctx.col(.faint) else ctx.col(.muted);
+    // Canal silenciado não fica aceso (como no Discord); menção continua contando.
+    const lit = ch.unread and !muted_ch;
+    // Como no Discord: não lido é o nome claro e forte; lido fica apagado (o mouse em cima
+    // clareia um pouco) e o silenciado, mais apagado ainda (ui/realce.zig não muda isso).
+    const name_col = nameInk(ctx, selected, lit, muted_ch, hb.hovered or in_voice);
+    const bright = (selected or lit or hb.hovered or in_voice) and !muted_ch;
     const fs = ctx.th.font_size;
     // Menções e palavras de alerta não lidas (core/filtros.zig).
     const pings = if (selected) 0 else ctx.st.filtros.count(ch.id);
-    // Canal silenciado não fica aceso (como no Discord); menção continua contando.
-    const lit = ch.unread and !muted_ch;
     // O tempo da call, à direita (ui/voice_timer.zig): o nome corta antes dele e,
     // sem lugar nem para o começo do nome, ele não aparece.
     var tb: [96]u8 = undefined;
@@ -435,20 +526,21 @@ fn row(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, variant: Variant, cs: any
     };
     const custom_bg = parts.fill(ctx, dl, il, rr, row_radius);
     const rad = il.radius orelse row_radius;
-    const name_ink = parts.colorOr(ctx, il.color, if (selected and variant != .discord) ctx.col(.accent_text) else name_col);
+    const name_ink = parts.colorOr(ctx, il.color, if (variant != .discord) name_col.mix(ctx.col(.accent_text), cov) else name_col);
 
     switch (variant) {
         .discord => {
             if (!custom_bg and k > 0.01) d.rect(dl, rr, ctx.col(.selected).alpha(k), rad);
             parts.border(ctx, dl, il, rr, row_radius);
             parts.bar(ctx, dl, il, rr, false, row_radius);
-            const ic = ctx.col(.faint).mix(ctx.col(.muted), if (bright) 0.5 else 0);
+            // O # do canal não lido também clareia.
+            const ic = if (muted_ch) ctx.col(.faint).alpha(0.8) else if (lit or selected) ctx.col(.muted).mix(ctx.col(.text), 0.45) else ctx.col(.faint).mix(ctx.col(.muted), if (bright) 0.5 else 0.15);
             if (locked) icons.lock(dl, rr.x + 18, rr.y + rr.h / 2 - 2, ic.u()) else switch (ch.kind) {
                 .voice => if (ch.stage) palco_ui.icone(dl, rr.x + 18, rr.y + rr.h / 2, ic.u()) else icons.speaker(dl, rr.x + 18, rr.y + rr.h / 2, ic.u()),
                 .forum => (if (ch.media) &icons.media else &icons.forum)(dl, rr.x + 18, rr.y + rr.h / 2, ic.u()),
                 else => d.text(dl, fam.get(.medium), 20, rr.x + 10, rr.y + 3.5, ic, "#"),
             }
-            const nf = fam.get(parts.weightOr(il, if (lit and !selected) .semibold else .medium));
+            const nf = fam.get(parts.weightOr(il, if (lit and !selected) .bold else .medium));
             const name_x = rr.x + 34;
             const badge_w: f32 = if (pings > 0) badgeWidth(fam, pings) + 6 else 0;
             const name_w = timerBeside(ctx, dl, timer, rr, r, ch.id, name_x, rr.w - 42 - typing_w, beforeChat(rr.right() - 8 - badge_w - typing_w, timer_end), 30);
@@ -464,13 +556,13 @@ fn row(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, variant: Variant, cs: any
         },
         .pills => {
             const pr = rr;
-            if (!custom_bg and k > 0.01) d.rect(dl, pr, if (selected) ctx.col(.accent) else ctx.col(.hover), rad);
+            if (!custom_bg and k > 0.01) d.rect(dl, pr, if (selected and !slide) ctx.col(.accent) else ctx.col(.hover), rad);
             parts.border(ctx, dl, il, pr, row_radius);
             parts.bar(ctx, dl, il, pr, false, row_radius);
             const on = selected;
-            const ic_bg = if (on) ctx.col(.accent_text).alpha(0.22) else ctx.col(.elevated);
+            const ic_bg = ctx.col(.elevated).mix(ctx.col(.accent_text).alpha(0.22), cov);
             d.circle(dl, pr.x + 20, pr.y + pr.h / 2, 13, ic_bg);
-            const ink = if (on) ctx.col(.accent_text) else ctx.col(.muted);
+            const ink = (if (lit) ctx.col(.muted).mix(ctx.col(.text), 0.45) else ctx.col(.muted)).mix(ctx.col(.accent_text), cov);
             if (locked) icons.lock(dl, pr.x + 20, pr.y + pr.h / 2 - 2, ink.u()) else switch (ch.kind) {
                 .voice => if (ch.stage) palco_ui.icone(dl, pr.x + 20, pr.y + pr.h / 2, ink.u()) else icons.speaker(dl, pr.x + 21, pr.y + pr.h / 2, ink.u()),
                 .forum => (if (ch.media) &icons.media else &icons.forum)(dl, pr.x + 20, pr.y + pr.h / 2, ink.u()),
@@ -481,7 +573,7 @@ fn row(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, variant: Variant, cs: any
             }
             const ind: f32 = if (pings > 0) badgeWidth(fam, pings) + 4 else if (lit and !on) 14 else 0;
             const name_w = timerBeside(ctx, dl, timer, pr, r, ch.id, pr.x + 42, pr.w - 60 - typing_w, beforeChat(pr.right() - 14 - ind - typing_w, timer_end), 30);
-            const nw = d.textClipped(dl, fam.get(parts.weightOr(il, if (lit or on) .semibold else .medium)), fs - 1, pr.x + 42, d.centerY(pr, fs - 1), name_ink, ch.name, name_w);
+            const nw = d.textClipped(dl, fam.get(parts.weightOr(il, if (lit and !on) .bold else if (on) .semibold else .medium)), fs - 1, pr.x + 42, d.centerY(pr, fs - 1), name_ink, ch.name, name_w);
             if (timer != null) qa.mark(.{ .x = pr.x + 42, .y = pr.y + 2, .w = nw, .h = pr.h - 4 }, "vt-name:{d}", .{ch.id});
             if (pings > 0) {
                 badge(ctx, dl, fam, pr.right() - 8, pr.y + pr.h / 2, pings, bl);
@@ -493,7 +585,7 @@ fn row(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, variant: Variant, cs: any
         },
         .tree => {
             if (!custom_bg) {
-                if (selected) d.rect(dl, rr, ctx.col(.accent), rad) else if (hb.hovered) d.rect(dl, rr, ctx.col(.hover), rad);
+                if (selected and !slide) d.rect(dl, rr, ctx.col(.accent), rad) else if (hb.hovered and !(selected and slide)) d.rect(dl, rr, ctx.col(.hover), rad);
             }
             parts.border(ctx, dl, il, rr, row_radius);
             parts.bar(ctx, dl, il, rr, false, row_radius);
@@ -1206,6 +1298,10 @@ fn dmList(ctx: *d.Ctx, n: *const kdl.Node, fam: *d.Family, variant: Variant, r_i
     const dl = d.beginRegion(ctx, "##dms", r, c.ImGuiWindowFlags_NoScrollbar);
     const o = c.ImGui_GetCursorScreenPos();
     var y = o.y + 10;
+    // O fundo da escolhida que desliza também entre as conversas (e o "Amigos").
+    const dm_variant: Variant = if (tree) .tree else variant;
+    if (usaRealce(ctx, null)) realceComeca(dl, &realce_dms, 0, if (ctx.st.friends) 1 else ctx.st.activeChannel() orelse 0, o.y);
+    const slide = desliza;
     // "Amigos": abre a lista de amigos no lugar da conversa.
     {
         const row_h: f32 = if (tree) 24 else 42;
@@ -1217,19 +1313,22 @@ fn dmList(ctx: *d.Ctx, n: *const kdl.Node, fam: *d.Family, variant: Variant, r_i
             ctx.act(.open_friends);
         }
         const sel = ctx.st.friends;
-        const k = anim.to(anim.id("dm-friends", 0), if (sel) 1 else if (hb.hovered) 0.5 else 0, 24);
+        if (sel) marcaRealce(rr);
+        const cov = cobreRealce(rr, sel);
+        const k = anim.to(anim.id("dm-friends", 0), if (sel and !slide) 1 else if (hb.hovered and !(sel and slide)) 0.5 else 0, 24);
         var pending: u16 = 0;
         var rit = ctx.store.relationships.valueIterator();
         while (rit.next()) |rk| if (rk.* == .incoming) {
             pending += 1;
         };
         if (tree) {
-            if (sel) d.rect(dl, rr, ctx.col(.accent), 0) else if (hb.hovered) d.rect(dl, rr, ctx.col(.hover), 0);
-            d.text(dl, fam.get(.bold), fs - 1, rr.x + 4, d.centerY(rr, fs - 1), if (sel) ctx.col(.accent_text) else ctx.col(.text), i18n.tr("├ ☺ amigos", "├ ☺ friends"));
+            if (sel and !slide) d.rect(dl, rr, ctx.col(.accent), 0) else if (hb.hovered and !(sel and slide)) d.rect(dl, rr, ctx.col(.hover), 0);
+            d.text(dl, fam.get(.bold), fs - 1, rr.x + 4, d.centerY(rr, fs - 1), ctx.col(.text).mix(ctx.col(.accent_text), cov), i18n.tr("├ ☺ amigos", "├ ☺ friends"));
         } else {
             const on = variant == .pills and sel;
-            if (k > 0.01) d.rect(dl, rr, if (on) ctx.col(.accent) else ctx.col(.selected).alpha(k), if (variant == .pills) rr.h / 2 else ctx.th.radius);
-            const ink = if (on) ctx.col(.accent_text) else if (sel) ctx.col(.text) else ctx.col(.muted).mix(ctx.col(.text), k);
+            if (k > 0.01) d.rect(dl, rr, if (on and !slide) ctx.col(.accent) else ctx.col(.selected).alpha(k), if (variant == .pills) rr.h / 2 else ctx.th.radius);
+            const base_ink = if (sel) ctx.col(.text) else ctx.col(.muted).mix(ctx.col(.text), k);
+            const ink = if (variant == .pills) base_ink.mix(ctx.col(.accent_text), cov) else base_ink;
             icons.members(dl, rr.x + 21, rr.y + rr.h / 2 - 1, ink.u());
             d.text(dl, fam.get(.semibold), fs, rr.x + 46, d.centerY(rr, fs), ink, i18n.tr("Amigos", "Friends"));
         }
@@ -1242,6 +1341,7 @@ fn dmList(ctx: *d.Ctx, n: *const kdl.Node, fam: *d.Family, variant: Variant, r_i
     y = dm_requests.entry(ctx, dl, fam, tree, variant == .pills, r, y, reqs);
     if (dm_requests.view != .none) {
         y = dm_requests.list(ctx, dl, fam, tree, variant == .pills, r, y, dms, reqs);
+        realceTermina(ctx, dl, dm_variant);
         return d.endRegion(ctx, y + 12, r.x);
     }
     // As fixadas no topo (core/dm_order.zig `Pins`, só neste computador), na ordem em que
@@ -1299,13 +1399,18 @@ fn dmList(ctx: *d.Ctx, n: *const kdl.Node, fam: *d.Family, variant: Variant, r_i
             .{ .kind = .channel, .id = id, .x = ctx.mouse.x, .y = ctx.mouse.y }
         else
             .{ .kind = .user, .id = u.?.id, .x = ctx.mouse.x, .y = ctx.mouse.y } });
-        const k = anim.to(anim.id("dm", id), if (selected) 1 else if (hb.hovered) 0.5 else 0, 24);
-        const name_col = if (selected or cs.info.unread) ctx.col(.text) else ctx.col(.muted).mix(ctx.col(.text), k * 0.5);
+        if (selected) marcaRealce(rr);
+        const cov = cobreRealce(rr, selected);
+        const k = anim.to(anim.id("dm", id), if (selected and !slide) 1 else if (hb.hovered and !(selected and slide)) 0.5 else 0, 24);
+        // Não lida: clara e forte; lida, apagada; silenciada, mais ainda (como nos canais).
+        const dm_muted = ctx.st.muted_channels.contains(id);
+        const dm_lit = cs.info.unread and !dm_muted;
+        const name_col = nameInk(ctx, selected, dm_lit, dm_muted, hb.hovered);
         const name = if (group) cs.info.name else u.?.name;
         // Alguém digitando na conversa: os pontinhos no fim da linha.
         const typing_w = typingWidth(ctx, cs);
         if (tree) {
-            if (selected) d.rect(dl, rr, ctx.col(.accent), 0) else if (hb.hovered) d.rect(dl, rr, ctx.col(.hover), 0);
+            if (selected and !slide) d.rect(dl, rr, ctx.col(.accent), 0) else if (hb.hovered and !(selected and slide)) d.rect(dl, rr, ctx.col(.hover), 0);
             var buf: [96]u8 = undefined;
             const branch = if (!item.pinned and id == last_free) "└" else "├";
             const t = if (group)
@@ -1313,16 +1418,18 @@ fn dmList(ctx: *d.Ctx, n: *const kdl.Node, fam: *d.Family, variant: Variant, r_i
             else
                 std.fmt.bufPrint(&buf, "{s} {s} @{s}{s}", .{ branch, w.statusGlyph(u.?.status), name, w.botSuffix(u) }) catch name;
             if (u != null and u.?.bot) qa.mark(rr, "bot-tag:{d}", .{u.?.id});
-            _ = d.textClipped(dl, fam.get(if (cs.info.unread) .bold else .regular), fs - 1, rr.x + 4, d.centerY(rr, fs - 1), if (selected) ctx.col(.accent_text) else name_col, t, rr.w - 8 - typing_w);
+            _ = d.textClipped(dl, fam.get(if (dm_lit or selected) .bold else .regular), fs - 1, rr.x + 4, d.centerY(rr, fs - 1), name_col.mix(ctx.col(.accent_text), cov), t, rr.w - 8 - typing_w);
             _ = typingDots(ctx, dl, cs, rr.right() - 4, rr.y + rr.h / 2, hb.hovered);
         } else {
             const radius = if (variant == .pills) rr.h / 2 else ctx.th.radius;
-            if (k > 0.01) d.rect(dl, rr, if (variant == .pills and selected) ctx.col(.accent) else ctx.col(.selected).alpha(k), radius);
-            const on = variant == .pills and selected;
+            if (k > 0.01) d.rect(dl, rr, if (variant == .pills and selected and !slide) ctx.col(.accent) else ctx.col(.selected).alpha(k), radius);
+            // No estilo pílula a escolhida fica na cor de destaque: com o fundo que desliza,
+            // ela é "a escolhida" quando o fundo já cobre a maior parte da linha.
+            const on = variant == .pills and (if (slide) cov > 0.5 else selected);
             // A plaquinha da pessoa atrás da linha (ui/enfeites.zig).
             if (!group and !on) enfeites.plaquinha(ctx, dl, rr, u.?, .{ .hover = hb.hovered, .selected = selected });
             if (group) groupIcon(ctx, dl, &cs.info, rr.x + 22, rr.y + rr.h / 2, 32) else w.avatar(ctx, dl, rr.x + 22, rr.y + rr.h / 2, 32, u.?.id, .circle, if (on) ctx.col(.accent) else ctx.col(.sidebar), 1);
-            const tc = if (on) ctx.col(.accent_text) else name_col;
+            const tc = if (variant == .pills) name_col.mix(ctx.col(.accent_text), cov) else name_col;
             var sb: [48]u8 = undefined;
             const sub: ?[]const u8 = if (group)
                 (if (cs.info.recipients.len == 0) i18n.tr("só você", "just you") else i18n.fmt(&sb, "{d} membros", "{d} members", .{cs.info.recipients.len + 1}))
@@ -1337,7 +1444,7 @@ fn dmList(ctx: *d.Ctx, n: *const kdl.Node, fam: *d.Family, variant: Variant, r_i
             const name_room = rr.w - 60 - w.botTagSpace(ctx, tagged, false) - plat_w - typing_w - right_w;
             const name_cy = if (sub != null) rr.y + 12 else rr.y + rr.h / 2;
             // O estilo do nome do Nitro: a fonte sempre, as cores com o mouse em cima.
-            const nw = enfeites.nome(ctx, dl, rr.x + 46, if (sub != null) rr.y + 3 else d.centerY(rr, fs - 1), fs - 1, name, tagged, fam.get(if (cs.info.unread) .semibold else .medium), tc, .{ .vivo = hb.hovered and !on, .fundo = ctx.col(.sidebar), .max_w = name_room, .pst = .{ .hover = hb.hovered } });
+            const nw = enfeites.nome(ctx, dl, rr.x + 46, if (sub != null) rr.y + 3 else d.centerY(rr, fs - 1), fs - 1, name, tagged, fam.get(if (dm_lit and !selected) .bold else .medium), tc, .{ .vivo = hb.hovered and !on, .fundo = ctx.col(.sidebar), .max_w = name_room, .pst = .{ .hover = hb.hovered } });
             const tag_w = w.botTag(ctx, dl, rr.x + 46 + nw, name_cy, tagged, false, 1);
             if (tagged) |pu| _ = plataformas.draw(ctx, dl, rr.x + 46 + nw + tag_w + 2, name_cy, pu, hb.hovered);
             if (sub) |a| _ = d.textClipped(dl, fam.get(.regular), 12, rr.x + 46, rr.y + 22, if (on) tc.alpha(0.8) else ctx.col(.faint), a, rr.w - 60 - typing_w - right_w);
@@ -1350,6 +1457,7 @@ fn dmList(ctx: *d.Ctx, n: *const kdl.Node, fam: *d.Family, variant: Variant, r_i
     }
     // Nenhuma conversa: o título fica, como antes.
     if (section == .none) y = dmHeading(ctx, dl, fam, tree, r, y, false, false);
+    realceTermina(ctx, dl, dm_variant);
     d.endRegion(ctx, y + 12, r.x);
 }
 
