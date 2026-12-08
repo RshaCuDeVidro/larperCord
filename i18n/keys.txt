@@ -13,8 +13,10 @@
  and {d} more
  or 
  · disabled
+ · keyword: **{s}**
  · live
  · not found
+ · rule: **{s}**
 "(edited)" shows what was removed and what was added, word by word. In memory only.
 "Create one for me": Discord creates the channel (the updates one visible to moderators only).
 "Delete after…" in your message's menu and in the box's send options: 5 min, 1 h, 8 h, 24 h or 7 days. The app deletes it on time, open or in the tray; if it was closed, it deletes as soon as it connects again. The list stays on this computer only.
@@ -33,15 +35,32 @@
 **{s}** added **{s}** to the group.
 **{s}** changed the channel name to **{s}**.
 **{s}** changed the group icon.
+**{s}** changed the Stage topic: **{s}**
+**{s}** disabled security actions.
+**{s}** enabled security actions until <t:{d}:f>.
+**{s}** enabled security actions.
+**{s}** ended **{s}**
 **{s}** followed an announcement channel here.
+**{s}** is now a speaker.
 **{s}** joined the server.
 **{s}** just boosted the server!
 **{s}** just boosted the server! It reached **Level {d}**!
 **{s}** left the group.
 **{s}** pinned a message to this channel.
 **{s}** removed **{s}** from the group.
+**{s}** reported a false alarm in this server.
+**{s}** reported a raid in this server.
+**{s}** requested to speak.
+**{s}** started **{s}**
+**{s}** started a call that lasted {s}.
 **{s}** started a call.
 **{s}** started a thread: **{s}**
+**{s}**'s application to **{s}** has been withdrawn.
+**{s}**'s application to **{s}** was approved! Welcome!
+**{s}**'s application to **{s}** was rejected.
+**{s}**'s poll **{s}** has ended with no winner ({d} votes).
+**{s}**'s poll **{s}** has ended: **{s}** won with {d} of {d} votes.
+**{s}**'s poll has ended.
 + Add a note
 + Add answer
 +{d}
@@ -105,6 +124,7 @@
 [camera ●]
 [camera]
 [chat]
+[deleted]
 [file] {s}
 [hand raised]
 [hang up]
@@ -149,6 +169,7 @@ A Community server needs at least the "Low" verification level.
 A copy goes without the GPS, the camera model and the rest hidden in the file (JPEG, PNG, WebP, MP4 and MOV). The file on your computer stays as it is.
 A curtain of light in the theme colors behind the cards. Still: generated once.
 A downloaded file doesn't match: nothing was installed.
+a few seconds
 A field is empty or a value is out of range.
 a file
 a format the soundboard can't play
@@ -157,6 +178,7 @@ a light, native Discord, your way
 a link
 a link preview
 A link that creates a new server with this one's channels, roles and permissions (no messages, no members).
+A link whose text shows a different address, and links in bot and website cards, ask before opening in the browser, with the real domain in view. Discord's own links never ask.
 A list in the message box; what you pick goes in the box and is never sent on its own
 A little pot next to it that it waters and that grows a bit each day you use the app. Stay away too long and it wilts, until it waters it again.
 A MAGAZINE OF TALK
@@ -382,8 +404,13 @@ Automatic (interface language)
 Automatic sensitivity
 Automatically play GIFs
 AutoMod
+AutoMod acted on a message from **{s}**.
 AutoMod blocked a message by {s}
+AutoMod blocked a message from **{s}**
+AutoMod blocked a message from **{s}** in {s}
 AutoMod flagged a message by {s}
+AutoMod flagged a message from **{s}**
+AutoMod flagged a message from **{s}** in {s}
 AutoMod quarantined you in this server.
 AutoMod quarantined {s}
 AutoMod timed out {s}
@@ -422,6 +449,7 @@ banner color saved
 banner removed
 Bans
 Ban…
+Be right back
 Beanie
 before
 before a date
@@ -573,6 +601,7 @@ Checking for an earlier request…
 Checking…
 Chef
 Cherokee
+Chilling
 Choose a file?
 Choose a file…
 Choose an option
@@ -1449,6 +1478,7 @@ focus mode: only DMs and mentions notify
 Focus mode: until I turn it off
 Focus · {d} min
 Focus: a centered column, bigger text and navigation that hides itself.
+Focusing
 Folder
 Folder Color
 Folder Name
@@ -1482,6 +1512,7 @@ For videos above 720p, uses the graphics card (VA-API on Linux, D3D11VA on Windo
 For you
 Forest
 Forget the folder
+Forget trusted domains
 Forgets the screen the system remembered.
 FORMAT
 Formatting bar
@@ -1526,6 +1557,7 @@ Games and apps with Rich Presence show what you're doing.
 Games Discord knows show as "Playing …" without adding them to your list.
 Games on Discord's list: {d}
 Games on Discord's list: {d} (checking for a newer one…)
+Gaming
 Garden
 Gateway
 General
@@ -1897,6 +1929,7 @@ Leave the text box
 Leave this channel's call
 Leave Thread
 Leave “{s}”
+Leaving larperCord
 left tab set “{s}”
 Less memory costs a little network and CPU: what left is fetched again when it comes back on screen, and big GIFs skip frames.
 Less space between groups and smaller avatars.
@@ -1922,6 +1955,7 @@ limit of {d} saved messages
 Line: 16.7 ms (60 per second). Light bar: the frame came out the same and wasn't drawn.
 Link
 link
+Links
 Links are sent without the preview card
 list is full ({d} at most)
 Listen (only you)
@@ -2327,6 +2361,7 @@ no tab sets saved
 no text found in the image
 No timings (the request didn't finish or failed before connecting).
 No transparency: solid cards (lighter). The best look on Windows, which has no blur.
+No trusted domains yet.
 No unread DMs or mentions.
 No upcoming events.
 No View Channel: no other permission counts
@@ -2495,13 +2530,16 @@ Open this channel
 Open Thread
 Open to the Side
 Open video in browser
+Open without asking: {s}
 opened from cache, waiting for READY
 OpenGL
 OpenGL ES 2
 Opening
 Opening and closing menus, profiles, dialogs and the pickers.
+opening Credential Manager…
 opening the conversation… send it again once it opens
 Opening the gateway connection
+opening the keyring…
 Opening the microphone…
 opens a Discord link or a channel ID
 Opens addresses in the browser when you click something of its own
@@ -2517,6 +2555,7 @@ Or paste the token of another account.
 Orbit system
 Origin
 Original message could not be loaded
+Original message was deleted
 Other files
 Others see "typing…" while you write.
 Others see the game or app you're using.
@@ -2577,7 +2616,7 @@ People
 People ({d})
 PEOPLE AND ROLES
 People and servers
-People who can manage messages pin from the message menu.
+People who can pin messages do it from the message menu.
 Performance
 Permissions
 Permissions not synced with category: {s}
@@ -3296,6 +3335,7 @@ Sticker
 sticker
 Stickers
 Still connecting: your message stays in the box and you can send it once connected.
+still opening the keyring…
 Still phosphor contour lines behind the panels.
 Still stars behind the panels (generated once, costs nothing).
 Stop
@@ -3441,6 +3481,9 @@ The app name drawn above the channel list.
 The app name drawn in characters above the channels.
 The app's optional features in one place. Each switch is the same option as on its own page; Adjust… opens that page.
 The application did not respond
+The application to **{s}** has been withdrawn.
+The application to **{s}** was approved! Welcome!
+The application to **{s}** was rejected.
 the audio didn't upload: the voice message wasn't sent
 the audio output didn't open: you won't hear the call
 The author will be pinged
@@ -3512,6 +3555,7 @@ the floating window isn't available in the browser
 The folder change applies the next time the app starts: the FFmpeg already loaded stays until then.
 the folder has FFmpeg, but it didn't load: the reason is under Videos
 The form's other questions (application ones) stay as they are.
+the gateway sent a frame too large to decompress
 The group already has {d} people, the limit.
 The hills drift very slowly, at 10 frames per second. Turns itself off with "Reduce motion" and when the window is in the background.
 the house favorite
@@ -3528,6 +3572,7 @@ the language name is empty
 The LARPER_RENDERER variable is set and wins over this choice.
 The left strip disappears until the mouse gets close.
 The link and the code only show something once the widget is enabled and saved.
+The link text said: {s}
 The mention limit is 1 to 50.
 The message isn't sent; the author sees the notice below (or Discord's default).
 the message will delete itself in {s}
@@ -3680,6 +3725,7 @@ This is the start of the chat of ♪{s}.
 This is the start of the thread {s}
 This item can only be answered in the official Discord app.
 This key only works while the larperCord window is focused. To use it while another window is focused, pick another one, like a letter, F13 to F24 or a side mouse button.
+This link is taking you to:
 this list
 This list wins over Discord's: a game here shows up with the name you gave it, and one switched off here doesn't show up. Nothing else you have open leaves your computer.
 This member's own overwrite in this channel
@@ -3799,6 +3845,7 @@ Trending
 Tricks
 Trigger
 True
+Trust {s} links from now on
 Try Again
 Try again
 Try again: {s}
@@ -4005,6 +4052,7 @@ Viking
 Vim navigation
 Vim-style navigation
 Viral
+Visit Site
 Visor
 Visual
 VOICE
@@ -4058,6 +4106,7 @@ Watch Stream
 watch takes --waybar or --format json|waybar|text
 Watching
 Watching 
+Watching stuff
 WAV, MP3 or Ogg Opus, up to 10 MB and 60 s. The file is copied into larperCord's mesa folder, in the settings; it's the same for every account.
 Wavy
 Web
@@ -4183,7 +4232,6 @@ You aren't allowed to watch this stream.
 You called?
 You can add friends with their Discord username.
 You can change this channel's permissions, but not the rest.
-You can manage messages or the channel: slowmode doesn't apply to you.
 You can reply by DM
 You can wear several. Glasses and neckwear: one at a time.
 you can't create invites here
@@ -4211,6 +4259,8 @@ You haven't requested your data yet.
 You joined a call
 You joined on {s}
 You left a call
+You missed a call from **{s}** that lasted {s}.
+You missed a call from **{s}**.
 You need Manage Roles in this channel to change these: you can only look.
 You pick the file, and it waits in the message box until you send it. The plugin never learns which one.
 You sign in on Discord's own page, in a separate window: your email, password, captcha and two-factor code stay there. The window closes by itself once you're in.
@@ -4249,6 +4299,7 @@ Your own
 Your own colors
 Your own sounds played into your microphone in a call, from the button on the voice bar, shortcuts or larpercord ctl. Playing a sound transmits, even with voice activity idle or the push-to-talk key up; muted, nothing goes out.
 Your own sounds played into your microphone in a call, from the voice bar, shortcuts or larpercord ctl.
+Your permissions in this channel let you skip slowmode.
 Your sounds
 Your status, mic and headphones, connection, theme, RAM and clock, tucked away at the bottom.
 Your Stream
@@ -4278,6 +4329,7 @@ Zoom
 {d} h
 {d} h ago
 {d} h {d:0>2} min
+{d} hours
 {d} hours ago
 {d} images read, {d} with text: search finds them now
 {d} items
@@ -4294,6 +4346,7 @@ Zoom
 {d} min
 {d} min ago
 {d} min left
+{d} minutes
 {d} minutes ago
 {d} months ago
 {d} more waiting
@@ -4350,6 +4403,8 @@ Zoom
 {s} changed the roles of {s}
 {s} cleared the status of {s}
 {s} commands · {s} theme
+{s} created an exception for a recurring event
+{s} created an onboarding question
 {s} created the AutoMod rule {s}
 {s} created the channel {s}
 {s} created the emoji {s}
@@ -4361,6 +4416,8 @@ Zoom
 {s} created the thread {s}
 {s} created the webhook {s}
 {s} deleted a message by {s}
+{s} deleted an exception for a recurring event
+{s} deleted an onboarding question
 {s} deleted the AutoMod rule {s}
 {s} deleted the channel {s}
 {s} deleted the emoji {s}
@@ -4375,19 +4432,23 @@ Zoom
 {s} disconnected members from voice
 {s} doesn't have FFmpeg's libraries.
 {s} edited a stage
+{s} edited an exception for a recurring event
 {s} edited an integration
+{s} edited an onboarding question
 {s} edited onboarding
 {s} edited the AutoMod rule {s}
 {s} edited the channel {s}
 {s} edited the emoji {s}
 {s} edited the event {s}
 {s} edited the invite {s}
+{s} edited the new member welcome
 {s} edited the role {s}
 {s} edited the sound {s}
 {s} edited the sticker {s}
 {s} edited the thread {s}
 {s} edited the webhook {s}
 {s} ended a stage
+{s} featured a message in the server home
 {s} friends online
 {s} has FFmpeg {d} (libavformat {d}), and the app only works with FFmpeg {s}.
 {s} has FFmpeg {d}, but it didn't load.
@@ -4405,12 +4466,15 @@ Zoom
 {s} member since
 {s} members
 {s} method
+{s} moved Manage Messages to the new Pin Messages permission
+{s} moved Manage Messages, Manage Channels and Manage Threads and Posts to the new Bypass Slowmode permission
 {s} moved members between voice channels
 {s} online · {s} members
 {s} only has ffmpeg.exe: it's a static build, a single program without the libraries (DLLs) the app loads.
 {s} only has ffmpeg: it's a static build, without the libraries (libavcodec and the others) the app loads.
 {s} pinned a message by {s}
 {s} pruned inactive members
+{s} removed a message from the server home
 {s} removed an integration
 {s} removed permissions from {s}
 {s} revoked the invite {s}
@@ -4419,11 +4483,14 @@ Zoom
 {s} servers
 {s} set the status of {s}
 {s} set up onboarding
+{s} set up the new member welcome
 {s} started a stage
 {s} theme options
 {s} unbanned {s}
 {s} unpinned a message by {s}
+{s} updated member verification
 {s} updated the server
+{s} updated the server profile
 {s} updated {s}
 {s} was banned
 {s} was kicked
