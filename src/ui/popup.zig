@@ -484,6 +484,12 @@ fn dmWith(ctx: *d.Ctx, uid: Id) ?Id {
     return null;
 }
 const id_mute_local: u8 = 39;
+/// "Marcar como não lida" no menu de um canal (167) e, no menu de alguém com DM, "Marcar
+/// como lido" e "Marcar como não lida" da conversa (168 e 169): longe dos 160 a 166 da
+/// moderação e dos 170+ do servidor.
+const id_channel_unread: u8 = 167;
+const id_dm_read: u8 = 168;
+const id_dm_unread: u8 = 169;
 /// "Editar perfil do servidor…" (ui/perfil_servidor.zig): longe dos 96 e 97 das pastas,
 /// dos 100+ das listas e dos 160+ da moderação.
 const id_server_profile: u8 = 178;
@@ -649,7 +655,15 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
             if (own or mod) add(&items, &n, .{ .label = "Excluir mensagem", .en = "Delete Message", .id = 9, .danger = true, .sep = true });
         },
         .user => {
-            add(&items, &n, .{ .label = "Perfil", .en = "Profile", .id = 20 });
+            // A DM com a pessoa: lida ou não lida, como no menu da conversa no Discord. "Marcar
+            // como lido" aparece onde for (a DM está acesa); o contrário, só nas mensagens diretas.
+            if (dmWith(ctx, id)) |dm| if (ctx.store.channel(dm)) |dcs| {
+                if (dcs.info.unread or ctx.st.filtros.count(dm) > 0)
+                    add(&items, &n, .{ .label = "Marcar como lido", .en = "Mark As Read", .id = id_dm_read })
+                else if (ctx.st.guild == 0 and dcs.info.last_message != 0)
+                    add(&items, &n, .{ .label = "Marcar como não lida", .en = "Mark Unread", .id = id_dm_unread });
+            };
+            add(&items, &n, .{ .label = "Perfil", .en = "Profile", .id = 20, .sep = n > 0 });
             if (ctx.store.user(id)) |pu| if (pu.avatar != null or (if (ctx.store.face(ctx.st.guild, id)) |f| f.avatar != null else false)) add(&items, &n, .{ .label = "Ver foto de perfil", .en = "View Picture", .id = 27 });
             add(&items, &n, .{ .label = "Mencionar", .en = "Mention", .id = 21 });
             const hook = if (ctx.store.user(id)) |u| u.webhook else false;
@@ -691,6 +705,9 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
         },
         .channel => {
             add(&items, &n, .{ .label = "Marcar como lido", .en = "Mark As Read", .id = 40 });
+            // A última mensagem volta a ser não lida (com a linha "NOVAS"), como no menu dela.
+            if (ctx.store.channel(id)) |ucs| if (ucs.info.hasChat() and ucs.info.last_message != 0 and !ucs.info.unread)
+                add(&items, &n, .{ .label = "Marcar como não lida", .en = "Mark Unread", .id = id_channel_unread });
             // Canal de voz (ou de palco): o chat dele, sem entrar na call.
             if (ctx.store.channel(id)) |vcs| if (vcs.info.kind == .voice and ctx.store.canAccess(&vcs.info)) add(&items, &n, .{ .label = "Abrir chat", .en = "Open Chat", .id = id_open_chat });
             add(&items, &n, .{ .label = "Abrir em nova aba", .en = "Open in New Tab", .id = 41 });
@@ -1177,6 +1194,9 @@ fn choose(ctx: *d.Ctx, kind: state.MenuKind, id: Id, item: u8, r: d.Rect) void {
         28 => st.popup = .{ .menu = .{ .kind = .voice_move, .id = id, .x = r.x + r.w - 8, .y = r.y + r.h - 70 } },
         29 => if (movable(ctx, id)) |cs| ctx.act(.{ .move_member = .{ .guild = cs.info.guild, .user = id, .channel = null } }),
         40, 60 => ctx.act(.{ .mark_read = id }),
+        id_channel_unread => ctx.act(.{ .mark_channel_unread = id }),
+        id_dm_read => if (dmWith(ctx, id)) |dm| ctx.act(.{ .mark_read = dm }),
+        id_dm_unread => if (dmWith(ctx, id)) |dm| ctx.act(.{ .mark_channel_unread = dm }),
         id_read_all => ctx.act(.mark_all_read),
         id_open_chat => ctx.act(.{ .select_channel = id }),
         id_end_poll => ctx.act(.{ .end_poll = id }),

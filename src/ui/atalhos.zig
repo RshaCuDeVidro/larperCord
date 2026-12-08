@@ -55,6 +55,7 @@ pub const lista = [_]Atalho{
     .{ .grupo = .geral, .pt = "Caixa de entrada", .en = "Inbox", .teclas = "Ctrl+I", .acao = .caixa_entrada },
     .{ .grupo = .geral, .pt = "Mensagens salvas", .en = "Saved messages", .teclas = "Ctrl+Shift+S", .acao = .salvas },
     .{ .grupo = .geral, .pt = "Copiar o texto selecionado nas mensagens", .en = "Copy the text selected in messages", .teclas = "Ctrl+C" },
+    .{ .grupo = .geral, .pt = "Marcar como não lida a partir da mensagem", .en = "Mark unread from a message", .teclas = "Alt+Click", .teclas_pt = "Alt+Clique" },
     .{ .grupo = .geral, .pt = "Tocar ou pausar o áudio sob o mouse", .en = "Play or pause the audio under the mouse", .teclas = "Space", .teclas_pt = "Espaço" },
     .{ .grupo = .geral, .pt = "Voltar ou avançar 5 s no áudio sob o mouse", .en = "Skip back or forward 5 s in the audio under the mouse", .teclas = "← / →" },
     .{ .grupo = .geral, .pt = "Vídeo em tela cheia (o do mouse ou o que está tocando)", .en = "Video in fullscreen (the one under the mouse or playing)", .teclas = "F" },
