@@ -1167,6 +1167,9 @@ pub const App = struct {
         // abas da conta para o arquivo dela.
         msg_cache.flushDirty(&app.store);
         _ = state_cache.save(&app.store);
+        // Os históricos da conta que sai vão para a pasta dela (quem estava numa call fecha
+        // agora); o que a próxima mandar espera a conta dela.
+        app_historicos.sair(app);
         busca_local.reset();
         // O texto das imagens na fila era desta conta.
         @import("app_ocr.zig").reset();

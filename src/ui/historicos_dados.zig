@@ -183,6 +183,9 @@ pub fn detach() void {
     fechar(0);
     abertas.por_pessoa.clearRetainingCapacity();
     conta = null;
+    // O que a rede mandar daqui em diante é da próxima conta: espera o "último visto" dela.
+    geracao +%= 1;
+    if (perfis_on) obs.recomecar(geracao, true);
 }
 
 /// Liga e desliga pelas Configurações (a cada volta do laço; parado, só compara).
@@ -218,7 +221,8 @@ fn carregar(perfis: bool, calls: bool, now_ms: i64) void {
     geracao +%= 1;
     if (perfis) {
         obs.ligar(true);
-        obs.recomecar(geracao);
+        // O que esperava desde a troca de conta já é desta (o READY dela).
+        obs.recomecar(geracao, false);
     }
     if (memoria) {
         if (perfis) {

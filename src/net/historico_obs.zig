@@ -72,16 +72,17 @@ pub fn ligar(on: bool) void {
     ligado_at.store(on, .release);
 }
 
-/// Outra conta: esquece o "último visto" e o que esperava (quem chama já recolheu o que
-/// era da conta de antes). Até o próximo `carregar` com a mesma `ger`, o que chega espera.
-pub fn recomecar(ger: u32) void {
+/// Outra conta: esquece o "último visto" e o que já estava pronto (quem chama já recolheu o
+/// que era da conta de antes). Até o próximo `carregar` com a mesma `ger`, o que chega
+/// espera. `limpar_antes`: o que esperava também sai (era da conta que saiu).
+pub fn recomecar(ger: u32, limpar_antes: bool) void {
     if (mutex == null) return;
     lock();
     defer unlock();
     geracao = ger;
     if (ultimos.ativo()) ultimos.limpar();
     pendente.clearRetainingCapacity();
-    antes.clearRetainingCapacity();
+    if (limpar_antes or carregado) antes.clearRetainingCapacity();
     tamanho_at.store(0, .release);
     carregado = false;
 }
@@ -226,7 +227,7 @@ test "histórico de perfis: antes de carregar espera, depois compara com o que v
     init();
     defer deinit();
     ligar(true);
-    recomecar(7);
+    recomecar(7, true);
     // O app estava fechado quando o kaio trocou de nome: o disco sabe o de antes.
     var disco = try hp.Ultimos.init(alloc, grupos);
     defer disco.deinit(alloc);

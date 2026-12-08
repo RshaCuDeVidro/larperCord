@@ -67,6 +67,14 @@ fn sincronizarDoStore(app: *App, now_ms: i64) void {
     for (f.items) |x| anotar(app, x);
 }
 
+/// A sessão acabou (troca de conta, saída para o login): quem estava numa call fecha agora,
+/// tudo vai para a pasta da conta que sai, e nada mais é anotado até a próxima conta.
+pub fn sair(app: *App) void {
+    if (dados.contaAtual() == null) return;
+    fecharTodas(app, nowMs(), hc.aberta_ao_sair);
+    dados.detach();
+}
+
 /// Antes do Store (que solta a lista de quem está em call do READY e do GUILD_CREATE).
 pub fn antes(app: *App, e: ev.Event) void {
     if (!dados.ligadoCalls()) return;
