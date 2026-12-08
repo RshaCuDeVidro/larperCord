@@ -416,6 +416,9 @@ pub const Store = struct {
     friend_since: std.AutoHashMapUnmanaged(Id, i64) = .empty,
     /// Notas que só a gente vê (buscadas ao abrir o perfil).
     notes: std.AutoHashMapUnmanaged(Id, []const u8) = .empty,
+    /// As mensagens respondidas que vieram junto das respostas (`referenced_message`): a
+    /// prévia da resposta usa quando a original não está carregada (ui/comp_messages.zig).
+    reply_refs: std.AutoHashMapUnmanaged(Id, event.ReplyRef) = .empty,
     /// Todos os nossos cargos em cada servidor (para as exceções dos canais).
     my_roles: std.AutoHashMapUnmanaged(Id, []Id) = .empty,
     /// Servidores onde o nosso membro está pendente: falta passar pelas regras (core/entrada.zig).
@@ -548,6 +551,8 @@ pub const Store = struct {
         var ni = s.notes.valueIterator();
         while (ni.next()) |n| ev_alloc.free(n.*);
         s.notes.deinit(s.gpa);
+        s.clearReplyRefs();
+        s.reply_refs.deinit(s.gpa);
         var ii = s.app_icons.valueIterator();
         while (ii.next()) |n| if (n.len > 0) ev_alloc.free(n.*);
         s.app_icons.deinit(s.gpa);
@@ -597,6 +602,31 @@ pub const Store = struct {
 
     /// Guarda o cartão de um convite (com um teto: passando, esquece todos e
     /// eles são pedidos de novo se voltarem à tela).
+    /// Teto de mensagens respondidas guardadas: passou, começa de novo (as das conversas
+    /// abertas voltam com o próximo histórico).
+    pub const max_reply_refs = 4096;
+
+    fn putReplyRef(s: *Store, r: event.ReplyRef) void {
+        if (s.reply_refs.count() >= max_reply_refs and !s.reply_refs.contains(r.id)) s.clearReplyRefs();
+        const gop = s.reply_refs.getOrPut(s.gpa, r.id) catch {
+            if (r.text.len > 0) ev_alloc.free(r.text);
+            return;
+        };
+        if (gop.found_existing and gop.value_ptr.text.len > 0) ev_alloc.free(gop.value_ptr.text);
+        gop.value_ptr.* = r;
+    }
+
+    fn clearReplyRefs(s: *Store) void {
+        var it = s.reply_refs.valueIterator();
+        while (it.next()) |r| if (r.text.len > 0) ev_alloc.free(r.text);
+        s.reply_refs.clearRetainingCapacity();
+    }
+
+    /// A mensagem respondida que veio junto de uma resposta (null = não veio).
+    pub fn replyRef(s: *const Store, id: Id) ?*const event.ReplyRef {
+        return s.reply_refs.getPtr(id);
+    }
+
     pub fn putInvite(s: *Store, code: []const u8, inv: types.Invite) void {
         if (s.invites.getPtr(code)) |old| {
             freeInvite(old.*);
@@ -1413,13 +1443,14 @@ pub const Store = struct {
     pub fn apply(s: *Store, ev: Event, now_ms: i64) !void {
         // O que chega o tempo todo e não aparece na caixa de entrada não conta.
         switch (ev) {
-            .typing_start, .presence_update, .member_face, .voice_state, .voice_member_flags, .voice_speaking, .voice_ping, .voice_audio, .voice_status, .call, .channel_info, .voice_start, .latency, .status, .net_fail, .notice, .member_list, .profile, .relationship, .note, .app_icon, .profile_effect, .colecionaveis, .pins, .pins_changed, .invite, .read, .thread_members, .thread_joined, .thread_open, .threads_page, .conta, .seguranca, .member_search, .servidor, .voz_eventos, .transmissao => {},
+            .typing_start, .presence_update, .member_face, .voice_state, .voice_member_flags, .voice_speaking, .voice_ping, .voice_audio, .voice_status, .call, .channel_info, .voice_start, .latency, .status, .net_fail, .notice, .member_list, .profile, .relationship, .note, .app_icon, .profile_effect, .colecionaveis, .pins, .pins_changed, .invite, .read, .thread_members, .thread_joined, .thread_open, .threads_page, .conta, .seguranca, .member_search, .servidor, .voz_eventos, .transmissao, .ban_live => {},
             else => s.rev +%= 1,
         }
         if (ev == .presence_update or ev == .relationship or ev == .ready) s.people_rev +%= 1;
         switch (ev) {
             // Quem cuida é a busca (ver App.afterEvent).
-            .search_results, .invite_joined, .invite_created, .conta, .seguranca, .bans => {},
+            .search_results, .invite_joined, .invite_created, .conta, .seguranca, .bans, .ban_live => {},
+            .reply_ref => |r| s.putReplyRef(r),
             // Quem cuida é a janelinha do captcha (app_verificacao.zig, pelo App.afterEvent).
             .captcha => {},
             // Quem cuida é ui/servidor.zig (App.drainEvents); aqui só chega o que sobrou.

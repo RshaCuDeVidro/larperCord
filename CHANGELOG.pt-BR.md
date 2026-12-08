@@ -4,6 +4,10 @@
 
 **Correções**
 - Um link com o esquema em maiúsculas (`HTTPS://…`) abre como qualquer outro em vez de ser ignorado, igual aos links que os plugins abrem.
+- Respostas a mensagens que não estão carregadas mostram o autor e o texto da original (ou o que ela tem: um arquivo, uma imagem, uma figurinha, uma enquete), pela cópia que o Discord manda junto de cada resposta, em vez de "mensagem original não carregada"; quando a original foi apagada, a resposta diz "A mensagem original foi apagada".
+- O "status da call" (Hang Status) não aparece mais como "Jogando Hang Status": aparece como no Discord ("Relaxando", "Jogando", "Focado", "Já volto", "Assistindo umas coisas" ou o texto que a pessoa escreveu).
+- Mais mensagens de sistema aparecem escritas como no Discord em vez de vazias ou cruas: o resultado de enquetes (a pergunta, a resposta vencedora e os votos, ou sem vencedora), os alertas do AutoMod (bloqueada ou sinalizada, o canal, a regra, a palavra e o texto que disparou), o palco começando, acabando, alguém passando a falar, pedindo a palavra e o assunto mudando, as ações de segurança ligadas (até quando) e desligadas, os avisos de invasão e de alarme falso, e os pedidos para entrar no servidor aceitos, recusados ou retirados. As chamadas das DMs dizem "Você perdeu uma chamada de …" ou quanto a chamada durou.
+- Cartões de bots e de sites: os campos "inline" ficam lado a lado (até três por linha, dois ao lado da miniatura), como no Discord; o autor aparece com o ícone e o nome abre o link dele; o rodapé mostra o ícone e a data e a hora do cartão.
 
 **Segurança**
 - O token novo que o Discord pode mandar no READY (`auth_token`) agora é usado: a conexão passa para ele na hora, o antigo é apagado da memória e o novo fica guardado onde o antigo estava (o chaveiro, o Gerenciador de Credenciais ou o arquivo do token), então a próxima abertura entra com ele. Quem entrou pelo `LARPER_TOKEN` vê um aviso para trocar a variável.

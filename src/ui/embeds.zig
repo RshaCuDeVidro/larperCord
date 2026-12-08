@@ -643,36 +643,50 @@ fn card(ctx: *d.Ctx, dl: ?*c.ImDrawList, e: *const types.Embed, spans: []const [
         y += 18;
     }
     if (e.author.len > 0) {
-        _ = plainText(ctx, dl, fam.get(.semibold), 13.5, ix, y, 20, ctx.col(.text).alpha(alpha), e.author, tw, sel);
+        // O ícone do autor (pelo proxy do Discord) e o nome, que leva ao link dele se tiver.
+        var ax = ix;
+        if (e.author_icon.len > 0) {
+            if (dl) |l| icon(ctx, l, e.author_icon, .{ .x = ix, .y = y + 1, .w = 18, .h = 18 }, alpha);
+            ax += 24;
+        }
+        const linked = e.author_url.len > 0;
+        const at = plainText(ctx, dl, fam.get(.semibold), 13.5, ax, y, 20, ctx.col(.text).alpha(alpha), e.author, tw - (ax - ix), sel);
+        if (dl) |l| if (linked and textLink(ctx, l, .{ .x = at.x, .y = y, .w = at.w, .h = 18 }, ctx.col(.text).alpha(alpha))) links_ui.openFrom(ctx, e.author_url, e.author, true);
         y += 20;
     }
     if (e.title.len > 0) {
         const linked = e.url.len > 0;
         const col = if (linked) ctx.col(.link) else ctx.col(.text);
         const at = plainText(ctx, dl, fam.get(.semibold), 15, ix, y, 22, col.alpha(alpha), e.title, tw, sel);
-        if (dl) |l| if (linked) {
-            const tr: d.Rect = .{ .x = at.x, .y = y, .w = at.w, .h = 20 };
-            const over = tr.contains(ctx.mouse.x, ctx.mouse.y) and c.ImGui_IsWindowHovered(c.ImGuiHoveredFlags_RootAndChildWindows);
-            if (over) {
-                d.line(l, tr.x, tr.bottom() - 1, tr.right(), tr.bottom() - 1, col.alpha(0.6), 1);
-                c.ImGui_SetMouseCursor(c.ImGuiMouseCursor_Hand);
-                // Soltar sem arrastar: arrastar é selecionar o título.
-                // Link do Discord no título de um bot abre aqui.
-                const drag = c.ImGui_GetMouseDragDelta(0, -1);
-                if (c.ImGui_IsMouseReleased(0) and @abs(drag.x) + @abs(drag.y) < 4) links_ui.openFrom(ctx, e.url, e.title, true);
-            }
-        };
+        // Link do Discord no título de um bot abre aqui.
+        if (dl) |l| if (linked and textLink(ctx, l, .{ .x = at.x, .y = y, .w = at.w, .h = 20 }, col)) links_ui.openFrom(ctx, e.url, e.title, true);
         y += 24;
     }
     if (e.description.len > 0) {
         const th = richText(ctx, dl, if (spans.len > 0) spans[0] else &.{}, e.description, ix, y, tw, 14, sel);
         if (th > 0) y += th + 4;
     }
-    for (e.fields, 0..) |f, si| {
-        _ = plainText(ctx, dl, fam.get(.bold), 13, ix, y, 19, ctx.col(.text).alpha(alpha), f.name, tw, sel);
-        y += 19;
-        const th = richText(ctx, dl, if (si + 1 < spans.len) spans[si + 1] else &.{}, f.value, ix, y, tw, 13.5, sel);
-        if (th > 0) y += th + 6;
+    // Os campos: os `inline` seguidos dividem a linha (até 3, ou 2 com a miniatura ao
+    // lado), como no Discord; a linha tem a altura do mais alto.
+    var fi: usize = 0;
+    while (fi < e.fields.len) {
+        const n = types.fieldRow(e.fields, fi, has_thumb);
+        const col_gap: f32 = 12;
+        const nf: f32 = @floatFromInt(n);
+        const col_w = @max(40, (tw - col_gap * (nf - 1)) / nf);
+        var row_h: f32 = 0;
+        for (0..n) |k| {
+            const si = fi + k;
+            const f = e.fields[si];
+            const fx = ix + @as(f32, @floatFromInt(k)) * (col_w + col_gap);
+            _ = plainText(ctx, dl, fam.get(.bold), 13, fx, y, 19, ctx.col(.text).alpha(alpha), f.name, col_w, sel);
+            var fh: f32 = 19;
+            const th = richText(ctx, dl, if (si + 1 < spans.len) spans[si + 1] else &.{}, f.value, fx, y + 19, col_w, 13.5, sel);
+            if (th > 0) fh += th + 6;
+            row_h = @max(row_h, fh);
+        }
+        y += row_h;
+        fi += n;
     }
     if (e.blocks.len > 0) y += blocks(ctx, dl, e, spans, ix, y, w - 4 - pad * 2, alpha, msg_id, sel);
     if (e.image.len > 0) {
@@ -687,9 +701,28 @@ fn card(ctx: *d.Ctx, dl: ?*c.ImDrawList, e: *const types.Embed, spans: []const [
         }
         y += r.h + 4;
     }
-    if (e.footer.len > 0) {
+    if (e.footer.len > 0 or e.timestamp > 0) {
+        // O rodapé: o ícone (pelo proxy do Discord), o texto e o horário do cartão.
         y += 2;
-        _ = plainText(ctx, dl, fam.get(.regular), 12, ix, y, 18, ctx.col(.muted).alpha(alpha), e.footer, w - 4 - pad * 2, sel);
+        const fw = w - 4 - pad * 2;
+        var fx = ix;
+        if (e.footer_icon.len > 0 and e.footer.len > 0) {
+            if (dl) |l| icon(ctx, l, e.footer_icon, .{ .x = ix, .y = y + 1, .w = 16, .h = 16 }, alpha);
+            fx += 21;
+        }
+        const ft = plainText(ctx, dl, fam.get(.regular), 12, fx, y, 18, ctx.col(.muted).alpha(alpha), e.footer, fw - (fx - ix), sel);
+        if (e.timestamp > 0) if (dl) |l| {
+            var sb: [96]u8 = undefined;
+            var tb: [112]u8 = undefined;
+            const when = rich.stampText(&sb, @as(u64, @intCast(e.timestamp)) << 8 | 'f');
+            const txt = if (e.footer.len > 0) std.fmt.bufPrint(&tb, " • {s}", .{when}) catch when else when;
+            const tx = if (e.footer.len > 0) ft.x + ft.w else fx;
+            if (tx < ix + fw) {
+                const tr: d.Rect = .{ .x = tx, .y = y, .w = d.width(fam.get(.regular), 12, txt), .h = 18 };
+                qa.mark(tr, "embed-time:{d}", .{e.timestamp});
+                _ = d.textClipped(l, fam.get(.regular), 12, tx, y, ctx.col(.muted).alpha(alpha), txt, ix + fw - tx);
+            }
+        };
         y += 18;
     }
     if (has_thumb) {
@@ -716,6 +749,26 @@ fn card(ctx: *d.Ctx, dl: ?*c.ImDrawList, e: *const types.Embed, spans: []const [
     }
     if (e.spoiler) if (dl) |l| spoilerCover(ctx, l, .{ .x = x, .y = y0, .w = w, .h = h }, 6, alpha);
     return y + 10 - y0;
+}
+
+/// Um texto que é link (título, autor): sublinha e mostra a mãozinha com o mouse em cima.
+/// true = soltou o clique sem arrastar (arrastar é selecionar o texto).
+fn textLink(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, col: d.Rgba) bool {
+    const over = r.contains(ctx.mouse.x, ctx.mouse.y) and c.ImGui_IsWindowHovered(c.ImGuiHoveredFlags_RootAndChildWindows);
+    if (!over) return false;
+    d.line(dl, r.x, r.bottom() - 1, r.right(), r.bottom() - 1, col.alpha(0.6), 1);
+    c.ImGui_SetMouseCursor(c.ImGuiMouseCursor_Hand);
+    const drag = c.ImGui_GetMouseDragDelta(0, -1);
+    return c.ImGui_IsMouseReleased(0) and @abs(drag.x) + @abs(drag.y) < 4;
+}
+
+/// O ícone redondo do autor ou do rodapé.
+fn icon(ctx: *d.Ctx, dl: *c.ImDrawList, url: []const u8, r: d.Rect, alpha: f32) void {
+    const scale = ctx.io.*.DisplayFramebufferScale.x;
+    switch (ctx.images.getEx(url, r.w * scale, r.h * scale, ctx.st.autoplayGifs())) {
+        .ready => |t| c.ImDrawList_AddImageRounded(dl, t.ref, d.v(r.x, r.y), d.v(r.right(), r.bottom()), d.v(0, 0), d.v(1, 1), d.Rgba.white.col(alpha * movimento.imageAlpha(t)), r.w / 2, 0),
+        else => d.circle(dl, r.x + r.w / 2, r.y + r.h / 2, r.w / 2, ctx.col(.text).alpha(0.08 * alpha)),
+    }
 }
 
 fn image(ctx: *d.Ctx, dl: *c.ImDrawList, e: *const types.Embed, r: d.Rect, alpha: f32, msg_id: types.Id) void {

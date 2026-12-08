@@ -3,6 +3,7 @@
 const std = @import("std");
 const types = @import("../core/types.zig");
 const j = @import("jsonx.zig");
+const i18n = @import("../ui/i18n.zig");
 const Id = types.Id;
 const Value = std.json.Value;
 
@@ -48,6 +49,32 @@ pub fn guildPath(buf: []u8, guild: Id, user: Id, comptime kind: []const u8, hash
 
 fn parseValue(arena: *std.heap.ArenaAllocator, text: []const u8) !Value {
     return std.json.parseFromSliceLeaky(Value, arena.allocator(), text, .{});
+}
+
+/// O texto do status da call (atividade HANG, tipo 6), como o Discord mostra: o `state`
+/// diz qual dos prontos (pode vir com `:variante` do ícone, como "chilling:illocons"), e o
+/// `custom` usa o `details`. Vazio = nada a mostrar.
+pub fn hangText(state: []const u8, details: []const u8) []const u8 {
+    const base = state[0 .. std.mem.indexOfScalar(u8, state, ':') orelse state.len];
+    if (std.mem.eql(u8, base, "custom")) return details;
+    if (std.mem.eql(u8, base, "chilling")) return i18n.tr("Relaxando", "Chilling");
+    if (std.mem.eql(u8, base, "gaming")) return i18n.tr("Jogando", "Gaming");
+    if (std.mem.eql(u8, base, "focusing")) return i18n.tr("Focado", "Focusing");
+    if (std.mem.eql(u8, base, "brb")) return i18n.tr("Já volto", "Be right back");
+    if (std.mem.eql(u8, base, "watching")) return i18n.tr("Assistindo umas coisas", "Watching stuff");
+    // Um que o app ainda não conhece: o texto de quem pôs, se tiver.
+    return details;
+}
+
+test "status da call (HANG): os prontos, a variante do ícone e o personalizado" {
+    i18n.set("en");
+    defer i18n.set("pt");
+    try std.testing.expectEqualStrings("Chilling", hangText("chilling", ""));
+    try std.testing.expectEqualStrings("Chilling", hangText("chilling:illocons", ""));
+    try std.testing.expectEqualStrings("Be right back", hangText("brb", "x"));
+    try std.testing.expectEqualStrings("estudando cálculo", hangText("custom", "estudando cálculo"));
+    try std.testing.expectEqualStrings("", hangText("custom", ""));
+    try std.testing.expectEqualStrings("", hangText("", ""));
 }
 
 test "bot e bot verificado" {

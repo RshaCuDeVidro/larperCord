@@ -67,6 +67,7 @@ const limits_json = @import("limits_json.zig");
 const debug_log = @import("../platform/debug_log.zig");
 const conta_net = @import("conta_net.zig");
 const conta_json = @import("conta_json.zig");
+const mensagem_json = @import("mensagem_json.zig");
 const seguranca_net = @import("seguranca_net.zig");
 const seguranca = @import("../core/seguranca.zig");
 const servidor_net = @import("servidor_net.zig");
@@ -2112,6 +2113,13 @@ pub const Gateway = struct {
             if (state.len == 0) return "";
             return std.fmt.allocPrint(alloc, "{s}", .{state}) catch null;
         }
+        if (kind == 6) {
+            // Status da call (HANG): "Relaxando", "Já volto"… ou o texto de quem pôs; nunca
+            // "Jogando Hang Status".
+            const hang = user_json.hangText(j.str(j.get(a, "state")) orelse "", j.str(j.get(a, "details")) orelse "");
+            if (hang.len == 0) return "";
+            return std.fmt.allocPrint(alloc, "{s}", .{hang}) catch null;
+        }
         if (name.len == 0) return "";
         const prefix: []const u8 = switch (kind) {
             1 => i18n.tr("Transmitindo ", "Streaming "),
@@ -2131,7 +2139,8 @@ pub const Gateway = struct {
         for (acts) |a| {
             const kind = j.int(j.get(a, "type")) orelse 0;
             const name = j.str(j.get(a, "name")) orelse "";
-            if (kind == 4 or name.len == 0 or out.items.len == 3) continue;
+            // O status personalizado e o da call (HANG) já são o texto de `presenceActivity`.
+            if (kind == 4 or kind == 6 or name.len == 0 or out.items.len == 3) continue;
             const ts = j.get(a, "timestamps");
             const app = j.id(j.get(a, "application_id")) orelse 0;
             var ib: [512]u8 = undefined;
@@ -2562,7 +2571,7 @@ pub const Gateway = struct {
         const roles = try mentionRolesOf(m);
         errdefer if (roles.len > 0) alloc.free(roles);
         // Mensagens de sistema vêm sem texto: monta o que o Discord mostra.
-        const sys_msg = try systemText(m, author);
+        const sys_msg = try systemText(m, author, g.me);
         if (sys_msg.text) |t| {
             alloc.free(content);
             content = t;
@@ -2572,6 +2581,9 @@ pub const Gateway = struct {
         if (j.get(m, "message_reference")) |ref| {
             if (msg_type == 19) reply = j.id(j.get(ref, "message_id")) orelse 0;
         }
+        // A original vem junto (`referenced_message`): a prévia da resposta não depende de ela
+        // estar carregada, e nula quer dizer apagada.
+        if (reply != 0) g.emitReplyRef(reply, m);
         // Quem abriu a thread: o cartão na própria mensagem, ou na linha de
         // sistema "fulano criou uma thread" (que aponta para ela).
         var thread: Id = if (j.get(m, "thread")) |tv| j.id(j.get(tv, "id")) orelse 0 else 0;
@@ -2602,6 +2614,25 @@ pub const Gateway = struct {
         };
     }
 
+    /// A mensagem respondida, do jeito que a prévia da resposta mostra (core/store.zig
+    /// `reply_refs`): quem escreveu e o começo do texto (ou o que ela tem), ou que foi apagada.
+    fn emitReplyRef(g: *Gateway, id: Id, m: Value) void {
+        switch (mensagem_json.referenced(m)) {
+            .desconhecida => {},
+            .apagada => g.emit(.{ .reply_ref = .{ .id = id, .deleted = true } }),
+            .veio => |rv| {
+                g.upsertUsers(rv);
+                const lb = mensagem_json.previa(rv);
+                const raw = mensagem_json.corte(lb.text, 400);
+                // O emoji personalizado vira `:nome:`, como na mensagem.
+                const simple = j.simplifyContent(alloc, raw) catch return;
+                defer alloc.free(simple);
+                const text = alloc.dupe(u8, mensagem_json.corte(simple, 240)) catch return;
+                g.emit(.{ .reply_ref = .{ .id = id, .author = user_json.authorId(rv), .kind = lb.kind, .text = text } });
+            },
+        }
+    }
+
     /// Estamos no `mentions` da mensagem: menção direta ou a resposta que marca
     /// quem foi respondido (core/mencao.zig).
     fn mentionedMe(g: *const Gateway, m: Value) bool {
@@ -2629,7 +2660,7 @@ pub const Gateway = struct {
 
     /// Texto das mensagens de sistema (tipos do Discord), com os nomes em
     /// negrito: "**ana** adicionou **bruno** ao grupo."
-    fn systemText(m: Value, author: Value) !struct { kind: types.SystemKind = .none, text: ?[]u8 = null } {
+    fn systemText(m: Value, author: Value, me: Id) !struct { kind: types.SystemKind = .none, text: ?[]u8 = null } {
         const kind = j.int(j.get(m, "type")) orelse 0;
         const who = userName(author);
         const mentions = j.array(j.get(m, "mentions"));
@@ -2642,7 +2673,7 @@ pub const Gateway = struct {
                 .{ .kind = .leave, .text = try i18n.allocPrint(alloc, "**{s}** saiu do grupo.", "**{s}** left the group.", .{who}) }
             else
                 .{ .kind = .leave, .text = try i18n.allocPrint(alloc, "**{s}** removeu **{s}** do grupo.", "**{s}** removed **{s}** from the group.", .{ who, other }) },
-            3 => .{ .kind = .call, .text = try i18n.allocPrint(alloc, "**{s}** começou uma chamada.", "**{s}** started a call.", .{who}) },
+            3 => .{ .kind = .call, .text = try callText(m, who, me) },
             4 => .{ .kind = .edit, .text = try i18n.allocPrint(alloc, "**{s}** mudou o nome do canal para **{s}**.", "**{s}** changed the channel name to **{s}**.", .{ who, content }) },
             5 => .{ .kind = .edit, .text = try i18n.allocPrint(alloc, "**{s}** mudou o ícone do grupo.", "**{s}** changed the group icon.", .{who}) },
             6 => .{ .kind = .pin, .text = try i18n.allocPrint(alloc, "**{s}** fixou uma mensagem neste canal.", "**{s}** pinned a message to this channel.", .{who}) },
@@ -2651,7 +2682,110 @@ pub const Gateway = struct {
             9, 10, 11 => .{ .kind = .boost, .text = try i18n.allocPrint(alloc, "**{s}** deu um impulso no servidor! Ele chegou ao **nível {d}**!", "**{s}** just boosted the server! It reached **Level {d}**!", .{ who, kind - 8 }) },
             12 => .{ .kind = .other, .text = try i18n.allocPrint(alloc, "**{s}** passou a seguir um canal de anúncios aqui.", "**{s}** followed an announcement channel here.", .{who}) },
             18 => .{ .kind = .other, .text = try i18n.allocPrint(alloc, "**{s}** criou um tópico: **{s}**", "**{s}** started a thread: **{s}**", .{ who, content }) },
+            24 => .{ .kind = .other, .text = try autoModText(m, who) },
+            // Palco: começou, acabou, alguém passou a falar, pediu a palavra, mudou o assunto.
+            27 => .{ .kind = .other, .text = try i18n.allocPrint(alloc, "**{s}** começou **{s}**", "**{s}** started **{s}**", .{ who, content }) },
+            28 => .{ .kind = .other, .text = try i18n.allocPrint(alloc, "**{s}** encerrou **{s}**", "**{s}** ended **{s}**", .{ who, content }) },
+            29 => .{ .kind = .other, .text = try i18n.allocPrint(alloc, "**{s}** agora pode falar.", "**{s}** is now a speaker.", .{who}) },
+            30 => .{ .kind = .other, .text = try i18n.allocPrint(alloc, "**{s}** pediu para falar.", "**{s}** requested to speak.", .{who}) },
+            31 => .{ .kind = .edit, .text = try i18n.allocPrint(alloc, "**{s}** mudou o assunto do palco: **{s}**", "**{s}** changed the Stage topic: **{s}**", .{ who, content }) },
+            // Segurança do servidor: o bloqueio de atividade (até quando: `content`) e os alertas.
+            36 => blk: {
+                const ate = j.isoTime(content);
+                break :blk .{ .kind = .other, .text = if (ate > 0)
+                    try i18n.allocPrint(alloc, "**{s}** ligou as ações de segurança até <t:{d}:f>.", "**{s}** enabled security actions until <t:{d}:f>.", .{ who, ate })
+                else
+                    try i18n.allocPrint(alloc, "**{s}** ligou as ações de segurança.", "**{s}** enabled security actions.", .{who}) };
+            },
+            37 => .{ .kind = .other, .text = try i18n.allocPrint(alloc, "**{s}** desligou as ações de segurança.", "**{s}** disabled security actions.", .{who}) },
+            38 => .{ .kind = .other, .text = try i18n.allocPrint(alloc, "**{s}** avisou de uma invasão (raid) neste servidor.", "**{s}** reported a raid in this server.", .{who}) },
+            39 => .{ .kind = .other, .text = try i18n.allocPrint(alloc, "**{s}** avisou que foi alarme falso neste servidor.", "**{s}** reported a false alarm in this server.", .{who}) },
+            46 => .{ .kind = .other, .text = try pollResultText(m, who) },
+            // Pedidos para entrar no servidor: o nome do servidor em `content`; quem pediu, se veio.
+            52, 53, 54 => .{ .kind = if (kind == 52) .join else .other, .text = try joinRequestText(kind, mentions, content) },
             else => .{},
+        };
+    }
+
+    /// "12 minutos", "1 hora e 5 minutos", "alguns segundos".
+    fn durationText(buf: []u8, secs: i64) []const u8 {
+        if (secs < 60) return i18n.tr("alguns segundos", "a few seconds");
+        const min: u64 = @intCast(@divTrunc(secs, 60));
+        if (min < 60) return i18n.plural(buf, min, "{d} minuto", "{d} minutos", "{d} minute", "{d} minutes", .{min});
+        const h = min / 60;
+        return i18n.plural(buf, h, "{d} hora", "{d} horas", "{d} hour", "{d} hours", .{h});
+    }
+
+    /// DM ou grupo: a chamada (perdida, encerrada com a duração, ou em andamento).
+    fn callText(m: Value, who: []const u8, me: Id) ![]u8 {
+        const ch = mensagem_json.chamada(m, me);
+        var db: [64]u8 = undefined;
+        if (!ch.participou) {
+            if (ch.duracao_s) |s| return i18n.allocPrint(alloc, "Você perdeu uma chamada de **{s}** que durou {s}.", "You missed a call from **{s}** that lasted {s}.", .{ who, durationText(&db, s) });
+            return i18n.allocPrint(alloc, "Você perdeu uma chamada de **{s}**.", "You missed a call from **{s}**.", .{who});
+        }
+        if (ch.duracao_s) |s| return i18n.allocPrint(alloc, "**{s}** começou uma chamada que durou {s}.", "**{s}** started a call that lasted {s}.", .{ who, durationText(&db, s) });
+        return i18n.allocPrint(alloc, "**{s}** começou uma chamada.", "**{s}** started a call.", .{who});
+    }
+
+    /// O alerta do AutoMod: quem, onde, a regra, a palavra e o que foi escrito.
+    fn autoModText(m: Value, who: []const u8) ![]u8 {
+        const e = mensagem_json.cartao(m, "auto_moderation_message") orelse
+            return i18n.allocPrint(alloc, "O AutoMod agiu numa mensagem de **{s}**.", "AutoMod acted on a message from **{s}**.", .{who});
+        const al = mensagem_json.alertaAutoMod(e);
+        var out: std.ArrayList(u8) = .empty;
+        errdefer out.deinit(alloc);
+        var cb: [32]u8 = undefined;
+        const canal = if (al.canal != 0) std.fmt.bufPrint(&cb, "<#{d}>", .{al.canal}) catch "" else "";
+        var lb: [512]u8 = undefined;
+        try out.appendSlice(alloc, if (al.bloqueada)
+            (if (canal.len > 0) i18n.fmt(&lb, "O AutoMod bloqueou uma mensagem de **{s}** em {s}", "AutoMod blocked a message from **{s}** in {s}", .{ who, canal }) else i18n.fmt(&lb, "O AutoMod bloqueou uma mensagem de **{s}**", "AutoMod blocked a message from **{s}**", .{who}))
+        else
+            (if (canal.len > 0) i18n.fmt(&lb, "O AutoMod sinalizou uma mensagem de **{s}** em {s}", "AutoMod flagged a message from **{s}** in {s}", .{ who, canal }) else i18n.fmt(&lb, "O AutoMod sinalizou uma mensagem de **{s}**", "AutoMod flagged a message from **{s}**", .{who})));
+        if (al.regra.len > 0) try out.appendSlice(alloc, i18n.fmt(&lb, " · regra: **{s}**", " · rule: **{s}**", .{mensagem_json.corte(al.regra, 200)}));
+        if (al.palavra.len > 0) try out.appendSlice(alloc, i18n.fmt(&lb, " · palavra: **{s}**", " · keyword: **{s}**", .{mensagem_json.corte(al.palavra, 200)}));
+        if (al.conteudo.len > 0) {
+            // O texto que disparou, citado (uma linha por linha dele).
+            var it = std.mem.splitScalar(u8, mensagem_json.corte(al.conteudo, 600), '\n');
+            while (it.next()) |line| {
+                try out.appendSlice(alloc, "\n> ");
+                try out.appendSlice(alloc, line);
+            }
+        }
+        return out.toOwnedSlice(alloc);
+    }
+
+    /// O resultado de uma enquete: a vencedora com os votos, ou que não teve vencedora.
+    fn pollResultText(m: Value, who: []const u8) ![]u8 {
+        const e = mensagem_json.cartao(m, "poll_result") orelse
+            return i18n.allocPrint(alloc, "A enquete de **{s}** terminou.", "**{s}**'s poll has ended.", .{who});
+        const r = mensagem_json.resultadoEnquete(e);
+        const q = mensagem_json.corte(r.pergunta, 300);
+        if (r.vencedora.len == 0) return i18n.allocPrint(alloc, "A enquete **{s}** de **{s}** terminou sem vencedora ({d} votos).", "**{s}**'s poll **{s}** has ended with no winner ({d} votes).", .{ who, q, r.total });
+        var ab: [400]u8 = undefined;
+        const answer = if (r.emoji.len == 0)
+            mensagem_json.corte(r.vencedora, 300)
+        else if (r.emoji_custom)
+            std.fmt.bufPrint(&ab, ":{s}: {s}", .{ mensagem_json.corte(r.emoji, 40), mensagem_json.corte(r.vencedora, 300) }) catch r.vencedora
+        else
+            std.fmt.bufPrint(&ab, "{s} {s}", .{ mensagem_json.corte(r.emoji, 40), mensagem_json.corte(r.vencedora, 300) }) catch r.vencedora;
+        return i18n.allocPrint(alloc, "A enquete **{s}** de **{s}** terminou: venceu **{s}**, com {d} de {d} votos.", "**{s}**'s poll **{s}** has ended: **{s}** won with {d} of {d} votes.", .{ who, q, answer, r.votos, r.total });
+    }
+
+    /// Pedido para entrar no servidor aceito (52), recusado (53) ou retirado (54).
+    fn joinRequestText(kind: i64, mentions: []const Value, guild_name: []const u8) ![]u8 {
+        if (mentions.len > 0) {
+            const u = userName(mentions[0]);
+            return switch (kind) {
+                52 => i18n.allocPrint(alloc, "O pedido de **{s}** para entrar em **{s}** foi aceito! Boas-vindas!", "**{s}**'s application to **{s}** was approved! Welcome!", .{ u, guild_name }),
+                53 => i18n.allocPrint(alloc, "O pedido de **{s}** para entrar em **{s}** foi recusado.", "**{s}**'s application to **{s}** was rejected.", .{ u, guild_name }),
+                else => i18n.allocPrint(alloc, "O pedido de **{s}** para entrar em **{s}** foi retirado.", "**{s}**'s application to **{s}** has been withdrawn.", .{ u, guild_name }),
+            };
+        }
+        return switch (kind) {
+            52 => i18n.allocPrint(alloc, "O pedido para entrar em **{s}** foi aceito! Boas-vindas!", "The application to **{s}** was approved! Welcome!", .{guild_name}),
+            53 => i18n.allocPrint(alloc, "O pedido para entrar em **{s}** foi recusado.", "The application to **{s}** was rejected.", .{guild_name}),
+            else => i18n.allocPrint(alloc, "O pedido para entrar em **{s}** foi retirado.", "The application to **{s}** has been withdrawn.", .{guild_name}),
         };
     }
 
@@ -2986,6 +3120,9 @@ pub const Gateway = struct {
             if (list.items.len >= 6) break;
             const kind = j.str(j.get(e, "type")) orelse "rich";
             if (std.mem.eql(u8, kind, "image") or std.mem.eql(u8, kind, "gifv")) continue;
+            // O resultado da enquete e o alerta do AutoMod viram o texto da mensagem de sistema
+            // (`systemText`): os campos crus deles não são para ler.
+            if (std.mem.eql(u8, kind, "poll_result") or std.mem.eql(u8, kind, "auto_moderation_message")) continue;
             var out: types.Embed = .{};
             if (j.int(j.get(e, "color"))) |col| {
                 out.color = @intCast(std.math.clamp(col, 0, 0xffffff));
@@ -2998,6 +3135,8 @@ pub const Gateway = struct {
             }.f;
             out.provider = try dupeOpt(sub(e, "provider", "name"));
             out.author = try dupeOpt(sub(e, "author", "name"));
+            out.author_icon = try dupeOpt(mensagem_json.icone(j.get(e, "author")));
+            out.author_url = try dupeOpt(mensagem_json.linkAutor(e));
             out.title = try dupeOpt(j.str(j.get(e, "title")) orelse "");
             out.url = try dupeOpt(j.str(j.get(e, "url")) orelse "");
             // Link escondido num ||spoiler||: a prévia fica coberta também.
@@ -3005,12 +3144,10 @@ pub const Gateway = struct {
             out.sensitive = media_flags.sensitive(media_flags.flagsValue(j.int(j.get(e, "flags"))));
             out.description = try dupeOpt(j.str(j.get(e, "description")) orelse "");
             out.footer = try dupeOpt(sub(e, "footer", "text"));
-            var fields: std.ArrayList(types.EmbedField) = .empty;
-            for (j.array(j.get(e, "fields"))) |fv| {
-                if (fields.items.len >= 25) break;
-                try fields.append(alloc, .{ .name = try alloc.dupe(u8, j.str(j.get(fv, "name")) orelse ""), .value = try alloc.dupe(u8, j.str(j.get(fv, "value")) orelse "") });
-            }
-            out.fields = try fields.toOwnedSlice(alloc);
+            out.footer_icon = try dupeOpt(mensagem_json.icone(j.get(e, "footer")));
+            out.timestamp = mensagem_json.horario(e);
+            // Os campos, com o `inline` (lado a lado, até 3 por linha: ui/embeds.zig).
+            out.fields = try mensagem_json.campos(alloc, e);
             // Vídeo (YouTube…): a miniatura grande vira a imagem, com play.
             out.video = j.get(e, "video") != null;
             // Só o arquivo pelo proxy do Discord toca aqui (o do YouTube é uma página).

@@ -4,6 +4,10 @@
 
 **Fixes**
 - A link whose scheme is in capitals (`HTTPS://…`) opens like any other instead of being ignored, the same as links opened by plugins.
+- Replies to messages that aren't loaded show the original's author and text (or what it has: a file, an image, a sticker, a poll), from the copy Discord sends with each reply, instead of "Original message could not be loaded"; when the original was deleted, the reply says "Original message was deleted".
+- "Hang Status" no longer shows as "Playing Hang Status": it shows like in Discord ("Chilling", "Gaming", "Focusing", "Be right back", "Watching stuff" or the person's own text).
+- More system messages are written out like in Discord instead of empty or raw lines: poll results (the question, the winning answer and its votes, or no winner), AutoMod alerts (blocked or flagged, the channel, the rule, the keyword and the text that triggered it), Stage start, end, new speaker, raised hand and topic, security actions turned on (until when) and off, raid and false alarm reports, and join requests approved, rejected or withdrawn. DM calls say "You missed a call from …" or how long the call lasted.
+- Bot and website cards: inline fields sit side by side (up to three per row, two next to a thumbnail), like in Discord; the author shows their icon and their name opens their link; the footer shows its icon and the card's date and time.
 
 **Security**
 - The new token Discord can send in READY (`auth_token`) is now used: the connection switches to it right away, the old one is wiped from memory, and the new one is saved where the old one was (the keyring, Credential Manager or the token file), so the next launch signs in with it. Signed in through `LARPER_TOKEN`, a notice says to replace the variable.

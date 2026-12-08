@@ -540,10 +540,16 @@ pub const Embed = struct {
     has_color: bool = false,
     provider: []const u8 = "",
     author: []const u8 = "",
+    /// O ícone do autor (só pelo proxy de mídia do Discord) e o link do nome dele.
+    author_icon: []const u8 = "",
+    author_url: []const u8 = "",
     title: []const u8 = "",
     url: []const u8 = "",
     description: []const u8 = "",
     footer: []const u8 = "",
+    /// O ícone do rodapé (pelo proxy de mídia do Discord) e o horário do cartão (s Unix; 0 = não tem).
+    footer_icon: []const u8 = "",
+    timestamp: i64 = 0,
     fields: []const EmbedField = &.{},
     /// Imagem grande (ou a prévia do vídeo) e a miniatura do canto.
     image: []const u8 = "",
@@ -569,7 +575,20 @@ pub const Embed = struct {
     sensitive: bool = false,
 };
 
-pub const EmbedField = struct { name: []const u8, value: []const u8 };
+/// `inline_`: divide a linha com os vizinhos que também são (até 3, como no Discord).
+pub const EmbedField = struct { name: []const u8, value: []const u8, inline_: bool = false };
+
+/// Como os campos de um cartão se arrumam em linhas, como no Discord: os `inline` seguidos
+/// dividem a linha, até 3 (até 2 com a miniatura ao lado); um que não é inline fica
+/// sozinho. Devolve quantos campos vão na linha que começa em `from`.
+pub fn fieldRow(fields: []const EmbedField, from: usize, with_thumb: bool) usize {
+    if (from >= fields.len) return 0;
+    if (!fields[from].inline_) return 1;
+    const max: usize = if (with_thumb) 2 else 3;
+    var n: usize = 1;
+    while (n < max and from + n < fields.len and fields[from + n].inline_) n += 1;
+    return n;
+}
 
 /// Imagem, vídeo, arquivo ou botão de link de um bloco.
 pub const EmbedMedia = struct {
@@ -621,7 +640,7 @@ pub fn freeEmbeds(gpa: std.mem.Allocator, list: []const Embed) void {
 
 /// Só os textos de um embed (a lista em que ele está não).
 pub fn freeEmbed(gpa: std.mem.Allocator, e: Embed) void {
-    for ([_][]const u8{ e.provider, e.author, e.title, e.url, e.description, e.footer, e.image, e.thumb, e.video_url }) |t| if (t.len > 0) gpa.free(t);
+    for ([_][]const u8{ e.provider, e.author, e.author_icon, e.author_url, e.title, e.url, e.description, e.footer, e.footer_icon, e.image, e.thumb, e.video_url }) |t| if (t.len > 0) gpa.free(t);
     for (e.fields) |f| {
         gpa.free(f.name);
         gpa.free(f.value);
