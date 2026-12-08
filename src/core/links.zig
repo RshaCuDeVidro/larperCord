@@ -31,6 +31,24 @@ pub const InviteCode = struct {
     }
 };
 
+/// A janela "Entrar em um servidor" só pergunta ao Discord pelo convite quando a pessoa para
+/// de digitar por `espera_convite_ms` e o código tem pelo menos `min_codigo_convite`
+/// letras: antes, cada tecla buscava um convite (o "a", o "ab", o "abc"…).
+pub const espera_convite_ms: i64 = 400;
+pub const min_codigo_convite = 2;
+
+pub fn buscarConvite(code_len: usize, parado_ms: i64) bool {
+    return code_len >= min_codigo_convite and parado_ms >= espera_convite_ms;
+}
+
+test "convite digitado: espera parar de digitar e um código de 2 letras" {
+    try std.testing.expect(!buscarConvite(8, 0));
+    try std.testing.expect(!buscarConvite(8, 399));
+    try std.testing.expect(buscarConvite(8, 400));
+    try std.testing.expect(!buscarConvite(1, 5000));
+    try std.testing.expect(buscarConvite(2, 5000));
+}
+
 /// O caminho depois de `https://host/`, se o host é um dos nossos.
 fn pathOf(url: []const u8, hosts: []const []const u8) ?[]const u8 {
     var rest = url;

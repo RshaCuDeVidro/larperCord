@@ -162,6 +162,12 @@ pub fn pump(app: *App) bool {
     ctl.take(&list);
     var redraw = false;
     for (list.items) |req| {
+        // Quem pediu já foi embora (passou do prazo esperando a interface): nada roda, nem um
+        // comando com efeito que a pessoa já deu por perdido.
+        if (ctl.abandoned(req)) {
+            ctl.finish(req);
+            continue;
+        }
         var out: Out = .{ .req = req };
         // O Inspetor recebe a linha inteira (um `type` pode ter mais palavras que as 16 partes).
         if (inspectLine(req.line) != null) {

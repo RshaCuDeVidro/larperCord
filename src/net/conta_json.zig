@@ -162,6 +162,32 @@ pub fn refusal(arena: std.mem.Allocator, body: []const u8, prefer: []const u8) ?
     return if (top.len > 0) top else null;
 }
 
+/// O token novo do READY (`auth_token`, que vem com a capacidade AUTH_TOKEN_REFRESH do
+/// IDENTIFY): o de antes deve ser jogado fora e este usado daqui em diante. null = não veio
+/// (ou veio algo que não pode ser token: vazio, longo demais, com espaço ou quebra de linha,
+/// que no cabeçalho Authorization viraria outro cabeçalho).
+pub fn authToken(ready: Value) ?[]const u8 {
+    const t = j.str(j.get(ready, "auth_token")) orelse return null;
+    if (t.len == 0 or t.len > 200) return null;
+    for (t) |ch| if (ch < 0x21 or ch > 0x7e) return null;
+    return t;
+}
+
+test "READY auth_token: o token novo, e nada que não seja token" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    try std.testing.expectEqualStrings("abc.def-ghi_jkl", authToken(try parse(a, "{\"v\":9,\"user\":{\"id\":\"1\"},\"auth_token\":\"abc.def-ghi_jkl\"}")).?);
+    // Sem o campo (a maioria dos READY), nulo ou de outro tipo: fica o de antes.
+    try std.testing.expect(authToken(try parse(a, "{\"v\":9,\"user\":{\"id\":\"1\"}}")) == null);
+    try std.testing.expect(authToken(try parse(a, "{\"auth_token\":null}")) == null);
+    try std.testing.expect(authToken(try parse(a, "{\"auth_token\":12}")) == null);
+    try std.testing.expect(authToken(try parse(a, "{\"auth_token\":\"\"}")) == null);
+    // Quebra de linha ou espaço viraria outro cabeçalho no pedido.
+    try std.testing.expect(authToken(try parse(a, "{\"auth_token\":\"abc\\r\\nX-Evil: 1\"}")) == null);
+    try std.testing.expect(authToken(try parse(a, "{\"auth_token\":\"abc def\"}")) == null);
+}
+
 test "user_guild_settings: os bits de \"Explorar canais\"" {
     var a = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer a.deinit();

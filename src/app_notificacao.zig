@@ -108,7 +108,12 @@ fn notifySend(app: *App, titulo: []const u8, corpo: []const u8) bool {
     if (app.notifiers.items.len >= 8) return false;
     const t = app.gpa.dupeSentinel(u8, titulo, 0) catch return false;
     defer app.gpa.free(t);
-    const b = app.gpa.dupeSentinel(u8, corpo, 0) catch return false;
+    // O corpo é marcação para o servidor de notificações (o notify-send manda como está):
+    // `&`, `<` e `>` de uma mensagem viram texto, não tags (core/notificacao.zig `limpar`).
+    var body: std.ArrayList(u8) = .empty;
+    defer body.deinit(app.gpa);
+    n.limpar(app.gpa, &body, corpo, .markup) catch return false;
+    const b = app.gpa.dupeSentinel(u8, body.items, 0) catch return false;
     defer app.gpa.free(b);
     // O ícone pelo nome: o do mascote escolhido (ver applyMascot e icone_sistema).
     var args = [_:null]?[*:0]const u8{ notify_send.ptr, "--app-name=larperCord", "--icon=larpercord", "--", t.ptr, b.ptr };

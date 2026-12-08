@@ -5,6 +5,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const c = @import("c");
 const build_options = @import("build_options");
+const at_rules = @import("../core/atualizacao.zig");
 
 pub const windows = builtin.os.tag == .windows;
 /// A demonstração no navegador (src/web_main.zig): sem threads, sem rede e sem as
@@ -533,6 +534,74 @@ pub fn ownerOnly(path: [*:0]const u8) bool {
     if (windows or web) return exists(path);
     var st: c.struct_stat = undefined;
     return c.stat(path, &st) == 0 and st.st_mode & 0o077 == 0;
+}
+
+/// A pasta do download da atualização: uma pasta de verdade (não um link), nossa e sem
+/// permissão para mais ninguém (core/atualizacao.zig `pastaSegura`). Nossa com permissões
+/// abertas (de uma versão antiga, ou do umask) é fechada antes. No Windows, a pasta do
+/// programa já é só de quem instalou.
+pub fn stagingDirOk(path: [*:0]const u8) bool {
+    if (windows or web) return exists(path);
+    var st: c.struct_stat = undefined;
+    if (c.lstat(path, &st) != 0) return false;
+    const me: u32 = @intCast(c.getuid());
+    if (st.st_mode & c.S_IFMT == c.S_IFDIR and st.st_uid == me and st.st_mode & 0o077 != 0) {
+        if (c.chmod(path, 0o700) != 0 or c.lstat(path, &st) != 0) return false;
+    }
+    return at_rules.pastaSegura(@intCast(st.st_mode), @intCast(st.st_uid), me);
+}
+
+/// Grava um arquivo da atualização na pasta do download: sempre um arquivo novo (O_EXCL),
+/// sem seguir link (O_NOFOLLOW), e confere o SHA-256 relendo do próprio arquivo aberto, para
+/// o que foi parar no disco ser o que foi conferido.
+pub fn writeStaged(path: [*:0]const u8, bytes: []const u8, want: *const [32]u8) bool {
+    // Sobra de uma tentativa anterior (ou algo posto ali): sai antes. Um link é apagado,
+    // não seguido.
+    _ = c.unlink(path);
+    const flags = if (windows) c.O_RDWR | c.O_CREAT | c.O_EXCL | c.O_BINARY else c.O_RDWR | c.O_CREAT | c.O_EXCL | c.O_NOFOLLOW | c.O_CLOEXEC;
+    const fd = c.open(path, flags, @as(c_uint, 0o600));
+    if (fd < 0) return false;
+    defer _ = c.close(fd);
+    var off: usize = 0;
+    while (off < bytes.len) {
+        const left = bytes.len - off;
+        const n = if (windows) c.write(fd, bytes[off..].ptr, @intCast(@min(left, 1 << 30))) else c.write(fd, bytes[off..].ptr, left);
+        if (n <= 0) return false;
+        off += @intCast(n);
+    }
+    if ((if (windows) c._commit(fd) else c.fsync(fd)) != 0) return false;
+    if (c.lseek(fd, 0, c.SEEK_SET) != 0) return false;
+    var got: [32]u8 = undefined;
+    if (!hashFd(fd, &got)) return false;
+    return std.mem.eql(u8, &got, want);
+}
+
+/// O SHA-256 de um arquivo baixado, logo antes da troca: aberto sem seguir link, e só se for
+/// um arquivo comum nosso (core/atualizacao.zig `baixadoSeguro`).
+pub fn hashStaged(path: [*:0]const u8, out: *[32]u8) bool {
+    const flags = if (windows) c.O_RDONLY | c.O_BINARY else c.O_RDONLY | c.O_NOFOLLOW | c.O_CLOEXEC;
+    const fd = c.open(path, flags);
+    if (fd < 0) return false;
+    defer _ = c.close(fd);
+    if (!windows and !web) {
+        var st: c.struct_stat = undefined;
+        if (c.fstat(fd, &st) != 0) return false;
+        if (!at_rules.baixadoSeguro(@intCast(st.st_mode), @intCast(st.st_uid), @intCast(c.getuid()))) return false;
+    }
+    return hashFd(fd, out);
+}
+
+fn hashFd(fd: c_int, out: *[32]u8) bool {
+    var h = std.crypto.hash.sha2.Sha256.init(.{});
+    var buf: [64 * 1024]u8 = undefined;
+    while (true) {
+        const n = if (windows) c.read(fd, &buf, @intCast(buf.len)) else c.read(fd, &buf, buf.len);
+        if (n < 0) return false;
+        if (n == 0) break;
+        h.update(buf[0..@intCast(n)]);
+    }
+    h.final(out);
+    return true;
 }
 
 /// Grava `bytes` num arquivo novo só do dono. O chamador renomeia depois.

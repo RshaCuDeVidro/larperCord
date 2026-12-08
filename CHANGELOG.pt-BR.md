@@ -3,8 +3,28 @@
 ## 0.8.1
 
 **Correções**
+- Um link com o esquema em maiúsculas (`HTTPS://…`) abre como qualquer outro em vez de ser ignorado, igual aos links que os plugins abrem.
+- Respostas a mensagens que não estão carregadas mostram o autor e o texto da original (ou o que ela tem: um arquivo, uma imagem, uma figurinha, uma enquete), pela cópia que o Discord manda junto de cada resposta, em vez de "mensagem original não carregada"; quando a original foi apagada, a resposta diz "A mensagem original foi apagada".
+- O "status da call" (Hang Status) não aparece mais como "Jogando Hang Status": aparece como no Discord ("Relaxando", "Jogando", "Focado", "Já volto", "Assistindo umas coisas" ou o texto que a pessoa escreveu).
+- Mais mensagens de sistema aparecem escritas como no Discord em vez de vazias ou cruas: o resultado de enquetes (a pergunta, a resposta vencedora e os votos, ou sem vencedora), os alertas do AutoMod (bloqueada ou sinalizada, o canal, a regra, a palavra e o texto que disparou), o palco começando, acabando, alguém passando a falar, pedindo a palavra e o assunto mudando, as ações de segurança ligadas (até quando) e desligadas, os avisos de invasão e de alarme falso, e os pedidos para entrar no servidor aceitos, recusados ou retirados. As chamadas das DMs dizem "Você perdeu uma chamada de …" ou quanto a chamada durou.
+- Cartões de bots e de sites: os campos "inline" ficam lado a lado (até três por linha, dois ao lado da miniatura), como no Discord; o autor aparece com o ícone e o nome abre o link dele; o rodapé mostra o ícone e a data e a hora do cartão.
+- Fixar segue a permissão mais nova do Discord, "Fixar mensagens": quem tem (sem "Gerenciar mensagens") ganha Fixar e Desafixar no menu da mensagem e na lista de fixadas, e o `larper.pin` dos plugins também funciona para essas pessoas.
+- O modo lento não segura mais quem tem "Ignorar o modo lento", nem quem tem "Gerenciar threads e posts" dentro de uma thread, como no Discord.
+- A lista de banimentos de um servidor mostra todos, buscando de 1000 em 1000 até o fim em vez de parar nos primeiros 1000, e banimentos e revogações feitos em outro lugar aparecem na lista aberta na hora.
+- O registro de auditoria descreve mais 14 ações em vez de "fez a ação N": perguntas das boas-vindas, mensagens destacadas no início do servidor, as boas-vindas para membros novos, exceções em eventos que se repetem, a verificação de membros, o perfil do servidor e a passagem do Discord para as permissões novas "Fixar mensagens" e "Ignorar o modo lento".
+- Digitar em "Entrar em um servidor" não pergunta mais ao Discord por um convite a cada tecla: espera você parar de digitar por 400 ms, e só com códigos de pelo menos 2 caracteres.
+- Um quadro do gateway que nunca acaba de descomprimir agora reconecta em vez de ser entregue pela metade.
+- Trocar de conta não trava mais a janela enquanto o chaveiro (ou o Gerenciador de Credenciais) responde: o token é buscado numa thread própria, com "abrindo o chaveiro…" enquanto isso, e a troca acontece quando ele chega.
 
 **Segurança**
+- O token novo que o Discord pode mandar no READY (`auth_token`) agora é usado: a conexão passa para ele na hora, o antigo é apagado da memória e o novo fica guardado onde o antigo estava (o chaveiro, o Gerenciador de Credenciais ou o arquivo do token), então a próxima abertura entra com ele. Quem entrou pelo `LARPER_TOKEN` vê um aviso para trocar a variável.
+- O `LARPER_TOKEN` é lido uma vez ao abrir o app e depois tirado do ambiente, com os bytes apagados na memória para o `/proc/<pid>/environ` não mostrar mais. Os comandos dos plugins, o chaveiro, os links abertos no navegador, o `notify-send` e a janela de entrada não herdam mais o token; só o reinício depois de uma atualização recebe, passado só para aquele processo.
+- A janela de entrada e do captcha abre com um ambiente mínimo (a tela, o idioma, o barramento da sessão e o que o WebKitGTK ou o WebView2 precisa) em vez de tudo com que o app foi aberto.
+- Links mascarados (o texto mostra um endereço e leva a outro, o golpe mais comum no Discord) e os links dos cartões de bots e de sites agora perguntam antes de abrir no navegador, como o "Saindo do Discord" do app oficial: o domínio de verdade em letra grande, o endereço inteiro embaixo e o que o texto do link mostrava, com Cancelar, Abrir o site e "Confiar em links desse domínio daqui em diante" (guardado em Configurações → Privacidade → Links, onde dá para esquecer a lista). Os domínios do próprio Discord e os links cujo texto é o próprio endereço abrem como antes, e um endereço com `usuário@` na frente mostra o host que o navegador vai abrir de verdade.
+- Um vídeo anexado só toca dentro do app vindo do CDN do Discord, e um endereço `file://` só toca para arquivos que a própria pessoa escolheu (uma marca no anexo, não o começo do endereço).
+- As atualizações só são baixadas na pasta ao lado do app se ela for uma pasta de verdade, sua, que ninguém mais abre (um link, ou uma pasta em que outros podem escrever, para a atualização); cada arquivo é criado novo sem seguir links, o SHA-256 é conferido de novo relendo o que foi gravado, e mais uma vez logo antes de ele trocar o programa.
+- As notificações pelo `notify-send` mostram `&`, `<` e `>` de uma mensagem como texto, em vez de deixar o servidor de notificações ler como marcação (links, imagens).
+- Um comando do `larpercord ctl` cuja conexão já desistiu de esperar (passou do prazo ou fechou) não roda mais quando a interface chega nele.
 
 **Desempenho**
 

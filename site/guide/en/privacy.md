@@ -9,6 +9,8 @@
 - It's wiped from memory when the app exits.
 - It's stored in the system's safe storage when possible: the keyring on Linux (through `secret-tool`) and Credential Manager on Windows. Without it, it goes in a file only you can read: `chmod 600` on Linux, inside your user profile (`%APPDATA%\larpercord\tokens`) on Windows. On Linux, a token file other users can read is ignored.
 - With "Remember" on, it's only saved after Discord accepts it.
+- When Discord sends a new token for the account (the `auth_token` in READY), the connection switches to it, the old one is wiped from memory and the new one is saved where the old one was.
+- `LARPER_TOKEN` is read once when the app starts and removed from the environment right away (its bytes overwritten too), so the programs the app opens (plugin commands, the keyring helper, the browser, notifications, the sign-in window) don't inherit it. Only the app itself, restarted after an update, gets it back.
 - `LARPER_VOICE_DEBUG`, `LARPER_DEBUG_MEDIA` and the debug log (Settings → Advanced) never contain tokens or keys, and the debug log also masks anything shaped like a token.
 
 It's only sent to Discord.
@@ -44,7 +46,7 @@ On Windows there's one more, only when you click it: Settings → Chat → **Dow
 
 - **Discord**: gateway, REST and media.
 - **External media, only when you ask for it**: animated Tenor and Giphy GIFs are off by default because those sites see your IP. When off, you get a still preview through Discord's proxy.
-- Links open in your browser.
+- Links open in your browser. A link whose text shows a different address (a masked link) and links in bot and website cards ask first, showing the real domain, unless the domain is Discord's or one you chose to trust; the trusted list is in Settings → Privacy → Links.
 - **Discord's login page and hCaptcha, only when you ask for it**: **Sign in with email and password**, and the captcha Discord sometimes asks for, open a small window of their own that talks to `discord.com` and `hcaptcha.com` only (see [Your account](page:account)). The captcha page never has your token, and the email sign-in window hands the app nothing but the token.
 
 Media downloads only go to allowed hosts, redirects are checked, images are limited to 8192 pixels per side, and downloads stop at 32 MB for images and 64 MB for video.

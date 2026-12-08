@@ -36,6 +36,9 @@ pub const Ready = struct {
     /// Veio do retrato da conta em disco (net/state_cache.zig), não do Discord: a tela
     /// aparece, mas a sessão ainda não está pronta (`store.ready` continua falso).
     cached: bool = false,
+    /// O READY trouxe um token novo (`auth_token`) e a conexão já usa ele: o app guarda
+    /// onde o de antes estava (app_accounts.zig `tokenRenovado`).
+    token_novo: bool = false,
 };
 
 /// A busca do Discord (`GET .../messages/search`). `params` já é a consulta em URL, alocada
@@ -77,6 +80,21 @@ pub const Ban = struct { user: Id, motivo: []const u8 = "" };
 /// GET /guilds/{id}/bans (a lista passa para quem recebe).
 pub const Bans = struct { req: u32, guild: Id, ok: bool, list: []Ban = &.{} };
 
+/// Um banimento que chegou pelo gateway (GUILD_BAN_ADD, GUILD_BAN_REMOVE): a lista de
+/// banidos aberta muda junto (ui/moderacao.zig).
+pub const BanLive = struct { guild: Id, user: Id, add: bool };
+
+/// A mensagem respondida, como a prévia da resposta mostra (net/discord.zig `emitReplyRef`):
+/// quem escreveu, o que mostrar e o texto (c_allocator; o Store fica com ele), ou que ela
+/// foi apagada (o `referenced_message` veio nulo).
+pub const ReplyRef = struct {
+    id: Id,
+    author: Id = 0,
+    kind: @import("reply_preview.zig").Kind = .empty,
+    text: []const u8 = "",
+    deleted: bool = false,
+};
+
 /// Um canal de voz com call e quando ela começou (s Unix), do CHANNEL_INFO.
 pub const VoiceStart = struct { channel: Id, start_s: i64 };
 
@@ -89,6 +107,8 @@ pub const Event = union(enum) {
     invite_created: InviteCreated,
     moderated: Moderated,
     bans: Bans,
+    ban_live: BanLive,
+    reply_ref: ReplyRef,
     search_results: SearchResults,
     message_create: types.Message,
     /// `older`: página antes da mais antiga que já temos (rolou para cima).

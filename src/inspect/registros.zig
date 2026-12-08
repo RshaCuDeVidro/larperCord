@@ -85,9 +85,11 @@ fn free(s: []u8) void {
     if (s.len > 0) gpa.free(s);
 }
 
-/// O valor de `"token":"…"` (onde houver) vira asteriscos, sem mudar o tamanho.
+/// O valor de `"token":"…"` (onde houver) vira asteriscos, sem mudar o tamanho. Também o
+/// `"auth_token"` do READY (o token renovado da conta).
 pub fn hideToken(s: []u8) void {
     hideKey(s, "\"token\":");
+    hideKey(s, "\"auth_token\":");
 }
 
 /// Os campos que levam a senha, um código ou um segredo da conta (core/seguranca.zig):
@@ -779,6 +781,10 @@ test "token do IDENTIFY, do RESUME e da voz vira asterisco" {
     hideToken(&r);
     try t.expect(std.mem.indexOf(u8, &r, "q") == null);
     try t.expect(std.mem.indexOf(u8, &r, "session_id") != null);
+    // O token renovado no READY (auth_token) também.
+    var a = "{\"t\":\"READY\",\"d\":{\"v\":9,\"auth_token\":\"novo.tok\"}}".*;
+    hideToken(&a);
+    try t.expectEqualStrings("{\"t\":\"READY\",\"d\":{\"v\":9,\"auth_token\":\"********\"}}", &a);
     // Sem token: nada muda.
     var n = "{\"op\":1,\"d\":42}".*;
     hideToken(&n);

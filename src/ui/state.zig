@@ -136,6 +136,9 @@ pub const Popup = union(enum) {
     status_voz: struct { channel: Id },
     /// Os eventos marcados de um servidor: a lista, um evento e o formulário (ui/eventos.zig).
     eventos: struct { guild: Id },
+    /// "Saindo do larperCord": um link mascarado ou de um cartão, antes do navegador (o
+    /// endereço fica em ui/link_confirm.zig).
+    link_confirm,
 };
 
 /// Seleção de texto entre mensagens: âncora e cabeça (mensagem + byte).

@@ -9,6 +9,8 @@
 - É apagado da memória quando o app fecha.
 - É guardado no lugar seguro do sistema quando possível: o chaveiro no Linux (pelo `secret-tool`) e o Gerenciador de Credenciais no Windows. Sem ele, vai para um arquivo que só você lê: `chmod 600` no Linux, dentro do seu perfil de usuário (`%APPDATA%\larpercord\tokens`) no Windows. No Linux, um arquivo de token que outros usuários conseguem ler é ignorado.
 - Com "Lembrar" ligado, ele só é salvo depois que o Discord o aceita.
+- Quando o Discord manda um token novo para a conta (o `auth_token` do READY), a conexão passa para ele, o antigo é apagado da memória e o novo fica guardado onde o antigo estava.
+- O `LARPER_TOKEN` é lido uma vez quando o app abre e tirado do ambiente na hora (com os bytes apagados também), então os programas que o app abre (comandos dos plugins, o chaveiro, o navegador, as notificações, a janela de entrada) não herdam o token. Só o próprio app, reaberto depois de uma atualização, recebe de volta.
 - `LARPER_VOICE_DEBUG`, `LARPER_DEBUG_MEDIA` e o registro de depuração (Configurações → Avançado) nunca têm tokens nem chaves, e o registro ainda esconde qualquer coisa com cara de token.
 
 Ele só é enviado ao Discord.
@@ -44,7 +46,7 @@ No Windows há mais uma, só quando você clica: Configurações → Chat → **
 
 - **Discord**: gateway, REST e mídia.
 - **Mídia externa, só quando você pede**: os GIFs animados do Tenor e do Giphy ficam desligados por padrão porque esses sites veem o seu IP. Desligado, você recebe uma prévia parada pelo proxy do Discord.
-- Os links abrem no seu navegador.
+- Os links abrem no seu navegador. Um link cujo texto mostra outro endereço (um link mascarado) e os links dos cartões de bots e de sites perguntam antes, mostrando o domínio de verdade, a não ser que o domínio seja do Discord ou um em que você escolheu confiar; a lista fica em Configurações → Privacidade → Links.
 - **A página de entrada do Discord e o hCaptcha, só quando você pede**: **Entrar com e-mail e senha**, e o captcha que o Discord às vezes pede, abrem uma janelinha só deles, que fala só com `discord.com` e `hcaptcha.com` (veja [Sua conta](page:account)). A página do captcha nunca tem o seu token, e a janelinha da entrada com e-mail só passa o token para o app.
 
 Os downloads de mídia só vão para hosts permitidos, os redirecionamentos são conferidos, as imagens são limitadas a 8192 pixels por lado, e os downloads param em 32 MB para imagens e 64 MB para vídeo.

@@ -1155,7 +1155,12 @@ fn replyPhrase(k: reply_preview.Kind) []const u8 {
 /// Original sem texto: um ícone pequeno e o que ela tem. O nome que veio dela
 /// (arquivo, figurinha, pergunta, título do embed) fica normal; a frase, em itálico.
 fn replyMedia(dl: *c.ImDrawList, fam: *d.Family, ref: *const StoredMessage, id: Id, x: f32, y: f32, max_w: f32, col: d.Rgba) void {
-    const lb = reply_preview.of(&ref.msg);
+    replyLabel(dl, fam, reply_preview.of(&ref.msg), id, x, y, max_w, col);
+}
+
+/// O mesmo, a partir da etiqueta (a da mensagem carregada, ou a que veio junto da
+/// resposta, `Store.replyRef`).
+fn replyLabel(dl: *c.ImDrawList, fam: *d.Family, lb: reply_preview.Label, id: Id, x: f32, y: f32, max_w: f32, col: d.Rgba) void {
     const ic = col.u();
     // 14 px: cabe na linha de 13 px, centrado nela.
     const s: f32 = 0.6;
@@ -1242,9 +1247,40 @@ fn replyLine(ctx: *d.Ctx, dl: *c.ImDrawList, g: Geo, m: *const StoredMessage, x:
             _ = d.textClipped(dl, fam.get(.regular), 13, xx, y + 1, col, snippet(buf[40..], quoted), max_w - (xx - x))
         else
             replyMedia(dl, fam, f.m, m.msg.id, xx, y, max_w - (xx - x), col);
+    } else if (ctx.store.replyRef(m.msg.reply_to)) |ref| {
+        // A original não está carregada, mas veio junto da resposta (`referenced_message`).
+        if (ref.deleted) {
+            qa.mark(replyRect(x, y, max_w), "reply-deleted:{d}", .{m.msg.id});
+            d.text(dl, fam.get(.italic), 13, x, y + 1, muted, i18n.tr("A mensagem original foi apagada", "Original message was deleted"));
+            return;
+        }
+        const gid = guildOf(ctx, m.msg.channel);
+        var xx = x;
+        if (g.avatar > 0) {
+            w.avatarIn(ctx, dl, gid, xx + 8, y + 9, 16, ref.author, .circle, null, 1);
+            xx += 20;
+        }
+        const name = ctx.store.nameIn(gid, ref.author) orelse "?";
+        const nc = if (on_accent) ctx.col(.bubble_self_text) else w.nameColor(ctx, gid, ref.author);
+        const nm = std.fmt.bufPrint(buf[0..40], "@{s}", .{name}) catch name;
+        d.text(dl, fam.get(.semibold), 13, xx, y + 1, nc, nm);
+        w.markName(.{ .x = xx, .y = y, .w = d.width(fam.get(.semibold), 13, nm), .h = 18 }, "reply", ref.author, name);
+        xx += d.width(fam.get(.semibold), 13, nm);
+        if (!on_accent) xx += w.botTag(ctx, dl, xx, y + 9, ctx.store.user(ref.author), false, 1);
+        xx += 6;
+        const col = if (hb.hovered) ctx.col(.text) else muted;
+        qa.mark(replyRect(x, y, max_w), "reply-ref:{d}", .{m.msg.id});
+        if (ref.kind == .text)
+            _ = d.textClipped(dl, fam.get(.regular), 13, xx, y + 1, col, snippet(buf[40..], ref.text), max_w - (xx - x))
+        else
+            replyLabel(dl, fam, .{ .kind = ref.kind, .text = ref.text }, m.msg.id, xx, y, max_w - (xx - x), col);
     } else {
         d.text(dl, fam.get(.italic), 13, x, y + 1, muted, i18n.tr("mensagem original não carregada", "Original message could not be loaded"));
     }
+}
+
+fn replyRect(x: f32, y: f32, width: f32) d.Rect {
+    return .{ .x = x, .y = y, .w = width, .h = reply_h };
 }
 
 /// `:nome:` de uma reação personalizada (modo economia, dica do mouse).
@@ -1780,13 +1816,15 @@ fn drawMessage(ctx: *d.Ctx, dl: *c.ImDrawList, g: Geo, m: *StoredMessage, flags:
             if (flash > 0) d.rect(dl, row, ctx.col(.accent).alpha(0.25 * flash), 0);
             if (reply) {
                 const found = ctx.store.findNear(m.msg.channel, m.msg.reply_to);
-                const ru = if (found) |f| ctx.store.nameIn(gid, f.m.msg.author) else null;
+                // Não carregada: a que veio junto da resposta (`Store.replyRef`).
+                const ref = if (found == null) ctx.store.replyRef(m.msg.reply_to) else null;
+                const ru = if (found) |f| ctx.store.nameIn(gid, f.m.msg.author) else if (ref) |rf| (if (rf.deleted) null else ctx.store.nameIn(gid, rf.author)) else null;
                 var rb: [160]u8 = undefined;
                 var sb: [96]u8 = undefined;
                 // Original sem texto: a etiqueta entre colchetes ("[arquivo] nome.html").
                 const quoted = if (found) |f| quotedText(ctx, f.m) else "";
-                const tag: ?reply_preview.Label = if (found) |f| (if (quoted.len == 0) reply_preview.of(&f.m.msg) else null) else null;
-                const body = if (tag) |lb| ttyReplyLabel(&sb, lb) else if (found != null) snippet(&sb, quoted) else "…";
+                const tag: ?reply_preview.Label = if (found) |f| (if (quoted.len == 0) reply_preview.of(&f.m.msg) else null) else if (ref) |rf| (if (rf.deleted) null else reply_preview.Label{ .kind = rf.kind, .text = rf.text }) else null;
+                const body = if (tag) |lb| ttyReplyLabel(&sb, lb) else if (found != null) snippet(&sb, quoted) else if (ref != null) i18n.tr("[apagada]", "[deleted]") else "…";
                 const head = std.fmt.bufPrint(&rb, "↳ {s}: ", .{ru orelse "?"}) catch "";
                 const line = std.fmt.bufPrint(rb[head.len..], "{s}", .{body}) catch "";
                 const full = rb[0 .. head.len + line.len];

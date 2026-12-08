@@ -717,10 +717,24 @@ pub const acoes = [_]Acao{
     .{ .tipo = 144, .alvo = .pessoa, .pt = "O AutoMod sinalizou uma mensagem de {s}", .en = "AutoMod flagged a message by {s}" },
     .{ .tipo = 145, .alvo = .pessoa, .pt = "O AutoMod castigou {s}", .en = "AutoMod timed out {s}" },
     .{ .tipo = 146, .alvo = .pessoa, .pt = "O AutoMod pôs {s} em quarentena", .en = "AutoMod quarantined {s}" },
+    .{ .tipo = 163, .alvo = .nada, .pt = "{s} criou uma pergunta das boas-vindas", .en = "{s} created an onboarding question" },
+    .{ .tipo = 164, .alvo = .nada, .pt = "{s} editou uma pergunta das boas-vindas", .en = "{s} edited an onboarding question" },
+    .{ .tipo = 165, .alvo = .nada, .pt = "{s} apagou uma pergunta das boas-vindas", .en = "{s} deleted an onboarding question" },
     .{ .tipo = 166, .alvo = .nada, .pt = "{s} criou as boas-vindas", .en = "{s} set up onboarding" },
     .{ .tipo = 167, .alvo = .nada, .pt = "{s} editou as boas-vindas", .en = "{s} edited onboarding" },
+    .{ .tipo = 171, .alvo = .nada, .pt = "{s} destacou uma mensagem no início do servidor", .en = "{s} featured a message in the server home" },
+    .{ .tipo = 172, .alvo = .nada, .pt = "{s} tirou uma mensagem do início do servidor", .en = "{s} removed a message from the server home" },
+    .{ .tipo = 190, .alvo = .nada, .pt = "{s} criou as boas-vindas para membros novos", .en = "{s} set up the new member welcome" },
+    .{ .tipo = 191, .alvo = .nada, .pt = "{s} editou as boas-vindas para membros novos", .en = "{s} edited the new member welcome" },
     .{ .tipo = 192, .alvo = .canal, .pt = "{s} mudou o status do canal {s}", .en = "{s} set the status of {s}" },
     .{ .tipo = 193, .alvo = .canal, .pt = "{s} limpou o status do canal {s}", .en = "{s} cleared the status of {s}" },
+    .{ .tipo = 200, .alvo = .nada, .pt = "{s} criou uma exceção num evento que se repete", .en = "{s} created an exception for a recurring event" },
+    .{ .tipo = 201, .alvo = .nada, .pt = "{s} editou uma exceção num evento que se repete", .en = "{s} edited an exception for a recurring event" },
+    .{ .tipo = 202, .alvo = .nada, .pt = "{s} apagou uma exceção num evento que se repete", .en = "{s} deleted an exception for a recurring event" },
+    .{ .tipo = 210, .alvo = .nada, .pt = "{s} mudou a verificação de membros", .en = "{s} updated member verification" },
+    .{ .tipo = 211, .alvo = .nada, .pt = "{s} atualizou o perfil do servidor", .en = "{s} updated the server profile" },
+    .{ .tipo = 212, .alvo = .nada, .pt = "{s} passou o \"Gerenciar mensagens\" para a nova permissão \"Fixar mensagens\"", .en = "{s} moved Manage Messages to the new Pin Messages permission" },
+    .{ .tipo = 213, .alvo = .nada, .pt = "{s} passou o \"Gerenciar mensagens\", o \"Gerenciar canais\" e o \"Gerenciar threads e posts\" para a nova permissão \"Ignorar o modo lento\"", .en = "{s} moved Manage Messages, Manage Channels and Manage Threads and Posts to the new Bypass Slowmode permission" },
 };
 
 /// As ações do AutoMod não têm quem fez: a frase só cita o alvo (o autor da mensagem).
@@ -1632,6 +1646,12 @@ test "servidor: o caminho e as frases do registro" {
     for (filtro_acoes) |tp| try testing.expect(acao(tp) != null);
     try testing.expectEqualStrings("{s} banned {s}", acao(22).?.en);
     try testing.expect(semAutor(143) and !semAutor(22));
+    // Os tipos que faltavam (resources/audit-log): todos com frase, e cada um uma vez só.
+    for ([_]u16{ 163, 164, 165, 171, 172, 190, 191, 200, 201, 202, 210, 211, 212, 213 }) |tp| {
+        const a = acao(tp) orelse return error.SemFrase;
+        try testing.expect(a.alvo == .nada and std.mem.count(u8, a.en, "{s}") == 1 and std.mem.count(u8, a.pt, "{s}") == 1);
+    }
+    for (acoes, 0..) |a, i| for (acoes[i + 1 ..]) |o| try testing.expect(a.tipo != o.tipo);
 }
 
 test "servidor: pedidos de visão geral, segurança, membros, comunidade e sons" {

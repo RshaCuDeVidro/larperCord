@@ -58,6 +58,9 @@ pub const Opts = struct {
     align_w: f32 = 0,
     /// Servidor do texto (0 = DM ou grupo): a menção a alguém mostra o apelido de lá.
     guild: u64 = 0,
+    /// Texto de um cartão (embed): todo link dele pergunta antes de sair para o navegador
+    /// (ui/link_confirm.zig), não só o mascarado.
+    from_card: bool = false,
 };
 
 /// Tamanho de um trecho em relação ao texto normal (títulos e `-#`).
@@ -730,8 +733,10 @@ fn drawWord(dl: *c.ImDrawList, th: anytype, sp: *const md.Span, font: *c.ImFont,
             c.ImGui_SetMouseCursor(c.ImGuiMouseCursor_Hand);
             const drag = c.ImGui_GetMouseDragDelta(0, -1);
             if (c.ImGui_IsMouseReleased(0) and @abs(drag.x) + @abs(drag.y) < 4) {
-                // Link do Discord abre aqui dentro; o resto, no navegador.
-                if (o.ctx) |ctx| @import("links.zig").open(ctx, sp.target()) else @import("attachments.zig").openUrl(sp.target());
+                // Link do Discord abre aqui dentro; o resto, no navegador. O mascarado (o texto
+                // mostra outra coisa) pergunta antes, com o endereço de verdade (ui/link_confirm.zig).
+                // Sem contexto (sem como perguntar), só o link sem máscara abre.
+                if (o.ctx) |ctx| @import("links.zig").openFrom(ctx, sp.target(), sp.text, o.from_card) else if (sp.url.len == 0) @import("attachments.zig").openUrl(sp.target());
             }
             // Link com texto: o endereço de verdade aparece antes do clique.
             if (sp.url.len > 0) if (o.ctx) |ctx| d.tip(ctx, r, sp.url, true);

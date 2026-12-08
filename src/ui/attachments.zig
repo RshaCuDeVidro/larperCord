@@ -156,7 +156,7 @@ fn image(ctx: *d.Ctx, dl: *c.ImDrawList, a: *const Attachment, r: d.Rect, scale:
     // Falhou com o link vencido: entra no próximo pedido de links novos.
     if (look == .failed and res.note(url, @divTrunc(ctx.now_ms, 1000))) ctx.act(.refresh_media);
     // O vídeo que foi clicado com o link vencido toca quando o novo chega.
-    if (a.video and res.open_ready and res.takeOpen(a.link)) video.click(ctx, vkey, res.resolve(a.link), res.resolve(a.link), r, a.size);
+    if (a.video and res.open_ready and res.takeOpen(a.link)) video.click(ctx, vkey, res.resolve(a.link), res.resolve(a.link), r, a.size, a.local);
     var playing = false;
     // Modo economia: no lugar da imagem, um "clique para carregar".
     const held_back = look == .failed and ctx.images.blocked(url);
@@ -226,11 +226,11 @@ fn image(ctx: *d.Ctx, dl: *c.ImDrawList, a: *const Attachment, r: d.Rect, scale:
             const ro = res.requestOpen(link, @divTrunc(ctx.now_ms, 1000));
             if (ro.pending) {
                 if (ro.notify) ctx.act(.refresh_media);
-            } else video.click(ctx, vkey, link, link, r, a.size);
+            } else video.click(ctx, vkey, link, link, r, a.size, a.local);
         } else open(ctx, a, url, msg_id, index);
     }
     if (held_back) d.tip(ctx, r, i18n.tr("Modo economia: clique para baixar", "Data saver: click to download"), hb.hovered);
-    if (a.video and !held_back) d.tip(ctx, r, if (video.canPlay(a.link, a.size)) i18n.tr("Tocar o vídeo", "Play video") else i18n.tr("Abrir o vídeo no navegador", "Open video in browser"), hb.hovered);
+    if (a.video and !held_back) d.tip(ctx, r, if (video.canPlay(a.link, a.size, a.local)) i18n.tr("Tocar o vídeo", "Play video") else i18n.tr("Abrir o vídeo no navegador", "Open video in browser"), hb.hovered);
     if (hb.right and msg_id != 0 and !ctx.pip) mediaMenu(ctx, msg_id, a);
 }
 
@@ -321,9 +321,10 @@ pub fn playIcon(dl: *c.ImDrawList, cx: f32, cy: f32, alpha: f32) void {
 pub var last_opened: [512]u8 = undefined;
 pub var last_opened_len: usize = 0;
 
-/// Abre no navegador; só http(s), nada de file:// ou esquemas estranhos.
+/// Abre no navegador; só http(s), nada de file:// ou esquemas estranhos. O esquema sem
+/// diferenciar maiúsculas (como o navegador): "HTTPS://" também é https.
 pub fn openUrl(url: []const u8) void {
-    if (!std.mem.startsWith(u8, url, "https://") and !std.mem.startsWith(u8, url, "http://")) return;
+    if (!std.ascii.startsWithIgnoreCase(url, "https://") and !std.ascii.startsWithIgnoreCase(url, "http://")) return;
     // No QA não abre o navegador: só anota (o teste confere).
     if (qa.on()) {
         const n = @min(url.len, last_opened.len);

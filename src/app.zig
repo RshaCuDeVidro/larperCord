@@ -1339,14 +1339,14 @@ pub const App = struct {
             },
             .pick => {
                 lg.clearToken();
-                if (!app_accounts.switchAccount(app, lg.picked)) lg.fail(i18n.tr("Não achei o token dessa conta no chaveiro.", "Couldn't find that account's token in the keyring."));
+                if (!app_accounts.switchAccount(app, lg.picked, .tela_login)) lg.fail(i18n.tr("Não achei o token dessa conta no chaveiro.", "Couldn't find that account's token in the keyring."));
             },
             .back => {
                 lg.clearToken();
                 lg.back_len = 0;
                 // Adicionando conta com a sessão aberta: só fecha o login.
                 if (app.store.ready) return lg.setPhase(.leaving);
-                if (accounts_store.list.find(app_accounts.prev_account) != null and app_accounts.switchAccount(app, app_accounts.prev_account)) return;
+                if (accounts_store.list.find(app_accounts.prev_account) != null and app_accounts.switchAccount(app, app_accounts.prev_account, .tela_login)) return;
                 lg.fail(i18n.tr("Não achei o token dessa conta no chaveiro.", "Couldn't find that account's token in the keyring."));
             },
         }
@@ -2197,6 +2197,7 @@ pub const App = struct {
                     .width = u.width,
                     .height = u.height,
                     .size = @intCast(@min(u.size, std.math.maxInt(u32))),
+                    .local = true,
                 };
                 files[i] = u.path;
             }
@@ -2260,6 +2261,7 @@ pub const App = struct {
             .url = std.fmt.allocPrint(ca, "file://{s}", .{up.path}) catch "",
             .filename = ca.dupe(u8, envio_json.voice_filename) catch "",
             .size = @intCast(@min(up.size, std.math.maxInt(u32))),
+            .local = true,
             .voice = true,
             .voice_ms = ms,
         };
@@ -3261,6 +3263,8 @@ pub const App = struct {
             // O READY de verdade em cima do retrato do disco: os silenciados vêm de novo
             // logo atrás dele (read_states), e o que deixou de ser silenciado sai.
             if (e == .ready and !e.ready.cached and app.store.from_cache) app.st.muted_channels.clearRetainingCapacity();
+            // O Discord renovou o token no READY: vai para onde o de antes estava guardado.
+            if (e == .ready and e.ready.token_novo and !e.ready.cached) app_accounts.readyComTokenNovo(app, e.ready.me);
             // Palcos, sons, status e eventos (antes do Store, que fica com o texto).
             @import("app_voz_eventos.zig").antes(app, e);
             // A busca local antes do Store: depois dele, o texto do evento já é dele (ou saiu).
@@ -3384,6 +3388,7 @@ pub const App = struct {
             .invite_created => |r| @import("ui/invites.zig").created(r),
             .moderated => |r| @import("ui/moderacao.zig").delivered(st, &app.store, r, now()),
             .bans => |b| @import("ui/moderacao.zig").bansDelivered(b),
+            .ban_live => |b| @import("ui/moderacao.zig").banLive(b),
             .entrada => |ee| @import("ui/entrada.zig").deliver(ee),
             .captcha => |p| if (comptime sys.web) p.deinit(std.heap.c_allocator) else app_verificacao.pedido(app, p),
             .invite_joined => |r| {

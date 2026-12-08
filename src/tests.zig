@@ -74,6 +74,7 @@ test {
     _ = @import("core/volumes.zig");
     _ = @import("core/leitura.zig");
     _ = @import("core/links.zig");
+    _ = @import("core/link_seguro.zig");
     _ = @import("core/voz.zig");
     _ = @import("core/sons.zig");
     _ = @import("core/aviso.zig");
@@ -221,6 +222,7 @@ test {
     _ = @import("net/social.zig");
     _ = @import("core/thread_edit.zig");
     _ = @import("net/user_json.zig");
+    _ = @import("net/mensagem_json.zig");
     _ = @import("net/face_json.zig");
     _ = @import("net/enfeites_json.zig");
     _ = @import("core/perfil_tema.zig");

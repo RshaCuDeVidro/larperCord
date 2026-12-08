@@ -18,6 +18,7 @@ const c = @import("c");
 const platform = @import("platform/window.zig");
 const sys = @import("platform/sys.zig");
 const fsutil = @import("platform/fsutil.zig");
+const token_env = @import("platform/token_env.zig");
 
 /// De onde veio o token da conexão atual (decide o que guardar no READY).
 /// `env`: LARPER_TOKEN, nunca guardado. `legacy`: a entrada única de antes
@@ -35,46 +36,71 @@ pub fn envStartupToken() ?[:0]u8 {
     return t;
 }
 
-/// A busca no chaveiro roda em outra thread (o `secret-tool` não pode segurar
-/// a primeira tela). Ela só mexe nestes campos e na cópia da lista.
+/// A busca no chaveiro roda em outra thread (o `secret-tool` não pode segurar a interface,
+/// nem na primeira tela nem ao trocar de conta). A thread só mexe nestes campos e na cópia
+/// da lista; a interface só lê depois de `lookup_done` (e do `Wake.token`).
 const Lookup = struct {
     list: accounts.List = .{},
     wake_type: u32 = 0,
     token: ?[:0]u8 = null,
     source: TokenSource = .none,
+    /// Troca de conta: a conta procurada (0 = a abertura, que procura a usada por último).
+    alvo: types.Id = 0,
+    /// O que fazer se o token da conta não estiver lá (só na troca).
+    falha: Falha = .aviso,
 };
+/// Troca sem o token: um aviso (a sessão aberta continua), o erro na tela de login, ou a
+/// tela de login (a conta aberta acabou de ser removida).
+pub const Falha = enum { aviso, tela_login, ir_ao_login };
 var lookup: Lookup = .{};
+/// Só na thread da interface.
 var lookup_running = false;
+/// A thread terminou e escreveu a resposta em `lookup`.
+var lookup_done = std.atomic.Value(bool).init(false);
 /// Ainda vale usar a resposta? (Deixa de valer se a pessoa agiu antes dela.)
 var lookup_wanted = false;
 
-/// A conta usada da última vez (ou outra guardada) e, por fim, a entrada antiga.
-pub fn startStartupLookup(wake_type: u32) void {
-    lookup = .{ .list = accounts_store.list, .wake_type = wake_type };
+fn startLookup(l: Lookup) void {
+    lookup = l;
     lookup_running = true;
     lookup_wanted = true;
+    lookup_done.store(false, .release);
     if (c.SDL_CreateThread(lookupMain, "token", null)) |t| {
         // Desligada: um chaveiro travado não segura o encerramento do app.
         c.SDL_DetachThread(t);
     } else _ = lookupMain(null);
 }
 
+/// A conta usada da última vez (ou outra guardada) e, por fim, a entrada antiga.
+pub fn startStartupLookup(wake_type: u32) void {
+    startLookup(.{ .list = accounts_store.list, .wake_type = wake_type });
+}
+
 fn lookupMain(_: ?*anyopaque) callconv(.c) c_int {
-    var id: types.Id = 0;
-    if (accounts_store.startupTokenFrom(&lookup.list, &id)) |t| {
-        lookup.token = t;
-        lookup.source = .{ .saved = id };
-    } else if (discord.loadSavedToken()) |t| {
-        lookup.token = t;
-        lookup.source = .legacy;
+    if (lookup.alvo != 0) {
+        if (lookup.list.find(lookup.alvo)) |a| if (accounts_store.tokenFor(a)) |t| {
+            lookup.token = t;
+            lookup.source = .{ .saved = lookup.alvo };
+        };
+    } else {
+        var id: types.Id = 0;
+        if (accounts_store.startupTokenFrom(&lookup.list, &id)) |t| {
+            lookup.token = t;
+            lookup.source = .{ .saved = id };
+        } else if (discord.loadSavedToken()) |t| {
+            lookup.token = t;
+            lookup.source = .legacy;
+        }
     }
+    // Antes de acordar a interface: ela só lê o que está acima depois de ver isto.
+    lookup_done.store(true, .release);
     platform.Window.wake(lookup.wake_type, .token);
     return 0;
 }
 
-/// A procura da conta guardada (no chaveiro) ainda não voltou.
+/// A procura da conta guardada (no chaveiro) ao abrir o app ainda não voltou.
 pub fn lookupRunning() bool {
-    return lookup_running;
+    return lookup_running and lookup.alvo == 0;
 }
 
 pub fn abandonStartupLookup() void {
@@ -83,10 +109,11 @@ pub fn abandonStartupLookup() void {
 
 /// A resposta do chaveiro chegou (na thread da UI).
 pub fn finishStartupLookup(app: *App) void {
-    if (!lookup_running) return;
+    if (!lookup_running or !lookup_done.load(.acquire)) return;
     lookup_running = false;
     const token = lookup.token;
     lookup.token = null;
+    if (lookup.alvo != 0) return finishSwitch(app, token, lookup.alvo, lookup.falha);
     if (token) |t| {
         if (!lookup_wanted or app.net != .none) return discardToken(t);
         token_source = lookup.source;
@@ -119,7 +146,7 @@ pub fn handle(app: *App, a: ev.Action) void {
             toLogin(app);
         },
         .switch_account => |id| if (id != accounts_store.session) {
-            _ = switchAccount(app, id);
+            _ = switchAccount(app, id, .aviso);
         },
         .add_account => {
             // O login aparece por cima; a conta aberta continua conectada
@@ -137,8 +164,8 @@ pub fn handle(app: *App, a: ev.Action) void {
             const current = id == accounts_store.session;
             forget(id);
             if (!current) return app.st.showToast(nowMs(), false, "conta removida", "account removed", .{});
-            // Era a aberta: entra em outra guardada, ou volta ao login.
-            if (accounts_store.list.len > 0 and switchAccount(app, accounts_store.list.items[0].id)) return;
+            // Era a aberta: entra em outra guardada (sem o token dela, o login), ou volta ao login.
+            if (accounts_store.list.len > 0 and switchAccount(app, accounts_store.list.items[0].id, .ir_ao_login)) return;
             toLogin(app);
         },
         else => {},
@@ -153,10 +180,12 @@ fn toLogin(app: *App) void {
     app.login.t = 10; // sem a abertura de novo
 }
 
-/// Troca de conta: desconecta e entra na outra (a tela de abertura
-/// aparece até o READY). false = não achou o token (nada muda).
-pub fn switchAccount(app: *App, id: types.Id) bool {
-    const acc = accounts_store.list.find(id) orelse return false;
+/// Troca de conta: o token dela sai do chaveiro numa thread (o `secret-tool` pode demorar,
+/// ou pedir a senha do chaveiro), e só então desconecta e entra na outra (a tela de abertura
+/// aparece até o READY). false = a conta não está na lista (nada muda). Sem o token, `falha`
+/// diz o que acontece (ver `finishSwitch`).
+pub fn switchAccount(app: *App, id: types.Id, falha: Falha) bool {
+    if (accounts_store.list.find(id) == null) return false;
     if (app.opts.qa) {
         // O QA nunca fala com o Discord: a "outra conta" é a demonstração de novo.
         app.stopNet();
@@ -170,10 +199,34 @@ pub fn switchAccount(app: *App, id: types.Id) bool {
         app.login.t = 10;
         return true;
     }
-    const token = accounts_store.tokenFor(acc) orelse {
-        app.st.showToast(nowMs(), true, "não achei o token dessa conta no chaveiro", "couldn't find that account's token in the keyring", .{});
-        return false;
+    if (lookup_running) {
+        // Uma busca no chaveiro por vez: a outra resposta ainda não voltou.
+        app.st.showToast(nowMs(), false, "ainda abrindo o chaveiro…", "still opening the keyring…", .{});
+        return true;
+    }
+    startLookup(.{ .list = accounts_store.list, .wake_type = app.win.wake_type, .alvo = id, .falha = falha });
+    // No Windows o "chaveiro" é o Gerenciador de Credenciais.
+    if (sys.windows)
+        app.st.showToast(nowMs(), false, "abrindo o Gerenciador de Credenciais…", "opening Credential Manager…", .{})
+    else
+        app.st.showToast(nowMs(), false, "abrindo o chaveiro…", "opening the keyring…", .{});
+    return true;
+}
+
+/// O token da conta escolhida voltou do chaveiro (ou não).
+fn finishSwitch(app: *App, token: ?[:0]u8, id: types.Id, falha: Falha) void {
+    const t = token orelse {
+        if (!lookup_wanted) return;
+        const msg = i18n.tr("Não achei o token dessa conta no chaveiro.", "Couldn't find that account's token in the keyring.");
+        return switch (falha) {
+            .aviso => app.st.showToast(nowMs(), true, "não achei o token dessa conta no chaveiro", "couldn't find that account's token in the keyring", .{}),
+            .tela_login => app.login.fail(msg),
+            .ir_ao_login => toLogin(app),
+        };
     };
+    // A pessoa fez outra coisa enquanto isso (entrou com outro token, saiu), ou a conta
+    // saiu da lista: a troca não acontece mais.
+    if (!lookup_wanted or accounts_store.list.find(id) == null) return discardToken(t);
     prev_account = accounts_store.session;
     app.stopNet();
     app.resetSession();
@@ -184,12 +237,10 @@ pub fn switchAccount(app: *App, id: types.Id) bool {
     accounts_store.save();
     app.login.begin(.connecting);
     app.login.t = 10;
-    app.startReal(token) catch {
-        std.crypto.secureZero(u8, token);
-        std.heap.c_allocator.free(token);
+    app.startReal(t) catch {
+        discardToken(t);
         app.login.fail(i18n.tr("Não consegui iniciar a conexão.", "Couldn't start the connection."));
     };
-    return true;
 }
 
 /// Esquece uma conta guardada: token, lugar na lista e o cache dela.
@@ -222,6 +273,23 @@ pub fn others(buf: []*const accounts.Account) []const *const accounts.Account {
     return buf[0..n];
 }
 
+/// O READY trouxe um token novo e a primeira sessão ainda não guardou a conta: `ready`
+/// cuida dele junto.
+var renovado_pendente = false;
+
+/// O READY trouxe um token novo (net/discord.zig `refreshToken`), que a conexão já usa.
+/// Numa sessão já aberta (o READY de uma reconexão), guarda agora; na primeira, `ready`
+/// guarda junto com a conta.
+pub fn readyComTokenNovo(app: *App, me: types.Id) void {
+    if (accounts_store.session != 0 and accounts_store.session == me) tokenRenovado(app) else renovado_pendente = true;
+}
+
+/// O token da conexão (o novo) vai para onde o de antes estava guardado.
+fn tokenRenovado(app: *App) void {
+    if (app.net != .real) return;
+    tokenNovo(app, app.net.real.token);
+}
+
 /// A senha mudou (ou a autenticação em duas etapas foi ligada ou desligada): o Discord
 /// deu outro token e o de antes deixou de valer. A conexão já usa o novo
 /// (net/seguranca_net.zig); aqui ele vai para onde o de antes estava guardado (o chaveiro,
@@ -230,7 +298,11 @@ pub fn others(buf: []*const accounts.Account) []const *const accounts.Account {
 pub fn tokenNovo(app: *App, token: []const u8) void {
     const me = app.store.me;
     switch (token_source) {
-        .env => return app.st.showToast(nowMs(), true, "o token mudou: troque o LARPER_TOKEN, o antigo não vale mais", "the token changed: replace LARPER_TOKEN, the old one no longer works", .{}),
+        .env => {
+            // Reabrir depois de uma atualização entra com o novo (platform/token_env.zig).
+            token_env.trocar(token);
+            return app.st.showToast(nowMs(), true, "o token mudou: troque o LARPER_TOKEN, o antigo não vale mais", "the token changed: replace LARPER_TOKEN, the old one no longer works", .{});
+        },
         .none => return,
         .legacy, .saved, .typed => {},
     }
@@ -278,12 +350,17 @@ pub fn ready(app: *App) void {
     const list = &accounts_store.list;
     msg_cache.setAccount(if (app.store.demo) 0 else me);
     gif_clips.setAccount(if (app.store.demo) 0 else me);
+    const renovado = renovado_pendente;
+    renovado_pendente = false;
     if (app.store.demo) {
         // (No QA a troca de conta entra na demonstração: fica a escolhida.)
         if (list.find(accounts_store.session) == null) accounts_store.session = me;
         return;
     }
     accounts_store.session = me;
+    // O token renovado no READY: depois de a conta estar na lista. O do login (`typed`)
+    // já é guardado aqui embaixo, e o que se guarda é o da conexão, que já é o novo.
+    defer if (renovado and token_source != .typed) tokenRenovado(app);
     const u = app.store.user(me);
     const name = if (u) |x| x.name else app.store.me_username orelse "?";
     const avatar = if (u) |x| x.avatar orelse "" else "";

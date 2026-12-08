@@ -56,7 +56,7 @@ pub const Request = struct {
 
 const queued: u8 = 0;
 const done: u8 = 1;
-const abandoned: u8 = 2;
+const state_abandoned: u8 = 2;
 
 const Client = struct {
     sock: sys.Socket = sys.no_socket,
@@ -205,6 +205,12 @@ fn freeRequest(req: *Request) void {
 /// Os pedidos que chegaram (a interface chama em `Wake.ctl`).
 pub fn take(out: *std.ArrayList(*Request)) void {
     if (queue) |*q| q.drain(out);
+}
+
+/// A conexão já desistiu deste pedido (o tempo acabou ou o cliente fechou): ninguém lê a
+/// resposta, e um comando com efeito (mandar mensagem, mudar status) não deve rodar mais.
+pub fn abandoned(req: *const Request) bool {
+    return req.state.load(.acquire) == state_abandoned;
 }
 
 /// O pedido respondido: volta para a conexão, ou é solto se ela desistiu de esperar.
@@ -387,7 +393,7 @@ fn waitReply(cl: *Client, req: *Request) bool {
         sys.poll(&fds, 1, @intCast(deadline - now));
         if (fds[0].revents != 0) cl.wake.drain();
     }
-    if (req.state.cmpxchgStrong(queued, abandoned, .acq_rel, .acquire) == null) {
+    if (req.state.cmpxchgStrong(queued, state_abandoned, .acq_rel, .acquire) == null) {
         // Um `watch` registrado bem nessa hora não fica pendurado nesta conexão.
         locked();
         if (cl.format != null) _ = watchers.fetchSub(1, .acq_rel);
