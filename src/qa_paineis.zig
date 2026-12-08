@@ -569,7 +569,7 @@ const images_mod = @import("ui/images.zig");
 fn longGifEntry(app: *App) ?*images_mod.Entry {
     _ = app.images.get("demo:longgif", 400, 240);
     var it = app.images.map.iterator();
-    while (it.next()) |e| if (std.mem.endsWith(u8, e.key_ptr.*, " demo:longgif")) return e.value_ptr;
+    while (it.next()) |e| if (std.mem.endsWith(u8, e.value_ptr.name, " demo:longgif")) return e.value_ptr;
     return null;
 }
 fn longGifStreams(app: *App) bool {

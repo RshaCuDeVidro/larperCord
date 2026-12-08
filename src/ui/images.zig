@@ -23,6 +23,7 @@ const enderecos = @import("../net/enderecos.zig");
 const janela = @import("../core/janela.zig");
 const quadros = @import("../core/gif_quadros.zig");
 const gif_stream = @import("gif_stream.zig");
+const ic = @import("../core/imagem_cache.zig");
 
 const alloc = std.heap.c_allocator;
 
@@ -80,6 +81,11 @@ const Frame = struct {
 };
 
 pub const Entry = struct {
+    /// "LxA url" (com um "s" depois do tamanho na que toca aos poucos): para o QA e o
+    /// registro. O mapa usa a chave de `ic.chave`.
+    name: []u8 = &.{},
+    /// `ic.chaveUrl` do endereço (esquecer em todos os tamanhos).
+    url_hash: u64 = 0,
     state: State = .loading,
     frames: []Frame = &.{},
     w: u16 = 0,
@@ -98,6 +104,8 @@ pub const Entry = struct {
     ready_ms: i64 = 0,
 
     fn free(e: *Entry) void {
+        if (e.name.len > 0) alloc.free(e.name);
+        e.name = &.{};
         for (e.frames) |f| c.SDL_DestroyTexture(f.tex);
         if (e.frames.len > 0) alloc.free(e.frames);
         e.frames = &.{};
@@ -123,8 +131,6 @@ pub const Entry = struct {
     }
 };
 
-/// Pedido de cópia: anda pela mesma fila, mas não entra no cache.
-const clip_prefix = "clip:";
 
 /// Uma cópia só, porque ela fica na memória enquanto estiver na área de transferência:
 /// BMP no Windows, que é o formato de imagem dele, e PNG no resto.
@@ -154,7 +160,11 @@ fn clipCleanup(user: ?*anyopaque) callconv(.c) void {
 }
 
 const Job = struct {
-    key: []u8,
+    /// `ic.chave` da entrada (0 fora do cache).
+    key: u64 = 0,
+    /// Pedido de cópia para a área de transferência: anda pela mesma fila, mas não entra
+    /// no cache.
+    clip: bool = false,
     url: []u8,
     max_w: u16,
     max_h: u16,
@@ -198,7 +208,8 @@ pub const PixFrame = struct { data: []u8, delay_ms: u32 };
 const tintOf = @import("tint.zig").tintOf;
 
 const Result = struct {
-    key: []u8,
+    key: u64,
+    clip: bool = false,
     px: Pixels = .{},
 };
 
@@ -216,7 +227,7 @@ pub const Cache = struct {
     /// Null com a janela na bandeja (`detach`/`attach`).
     renderer: ?*c.SDL_Renderer,
     wake_type: u32,
-    map: std.StringHashMapUnmanaged(Entry) = .empty,
+    map: std.AutoHashMapUnmanaged(u64, Entry) = .empty,
     jobs: Queue(Job),
     results: Queue(Result),
     /// Downloads em paralelo: com uma só, os avatares de uma lista de
@@ -236,7 +247,9 @@ pub const Cache = struct {
     /// o "não aparece há um tempo": depois de o app dormir mais de um minuto,
     /// o que está na tela não pode ser solto antes de o quadro novo pedir.
     drawn_ms: i64 = 0,
+    /// Os resultados esperando virar textura; os de antes de `backlog_head` já foram.
     backlog: std.ArrayList(Result) = .empty,
+    backlog_head: usize = 0,
     uploading: ?Upload = null,
     /// Modo economia (atualizado a cada quadro pelo app): o que ainda não
     /// está no cache só baixa depois de um clique (`allow`).
@@ -278,30 +291,26 @@ pub const Cache = struct {
 
     pub fn deinit(cache: *Cache) void {
         cache.stopping.store(true, .release);
-        cache.jobs.wakeAll();
+        cache.jobs.stop();
         for (cache.threads) |th| if (th) |t| c.SDL_WaitThread(t, null);
         gif_stream.deinit();
-        if (curl_inited) {
-            c.curl_global_cleanup();
-            curl_inited = false;
-        }
+        // Sem curl_global_cleanup: o app está saindo, e alguma thread solta (os sons, o
+        // OCR, uma exportação) ainda pode estar dentro do curl; limpar por baixo dela
+        // derrubava o app na saída. O sistema recolhe tudo com o processo.
         for (cache.jobs.items.items) |jb| freeJob(jb);
         var rest: std.ArrayList(Result) = .empty;
         defer rest.deinit(alloc);
         cache.results.drain(&rest);
         for (rest.items) |r| freeResult(r);
-        for (cache.backlog.items) |r| freeResult(r);
+        for (cache.backlog.items[cache.backlog_head..]) |r| freeResult(r);
         cache.backlog.deinit(alloc);
         if (cache.uploading) |u| {
             for (u.frames[0..u.n]) |f| c.SDL_DestroyTexture(f.tex);
             alloc.free(u.frames);
             freeResult(u.r);
         }
-        var it = cache.map.iterator();
-        while (it.next()) |e| {
-            e.value_ptr.free();
-            alloc.free(e.key_ptr.*);
-        }
+        var it = cache.map.valueIterator();
+        while (it.next()) |e| e.free();
         cache.map.deinit(alloc);
         var ait = cache.allowed.keyIterator();
         while (ait.next()) |k| alloc.free(k.*);
@@ -320,11 +329,15 @@ pub const Cache = struct {
         return cache.getEx(url, max_w, max_h, false);
     }
 
+    /// A chave da imagem de `url` cabendo em max_w×max_h (os tamanhos arredondados: quem
+    /// pede 301 ou 330 de largura usa a mesma).
+    fn keyOf(url: []const u8, max_w: f32, max_h: f32, stream: bool) u64 {
+        return ic.chave(media_url.sizeBucket(max_w), media_url.sizeBucket(max_h), stream, url);
+    }
+
     /// A cor de uma imagem já pronta nesse tamanho (0xRRGGBB; ver `tintOf`).
     pub fn tint(cache: *Cache, url: []const u8, max_w: f32, max_h: f32) ?u32 {
-        var kbuf: [2200]u8 = undefined;
-        const key = std.fmt.bufPrint(&kbuf, "{d}x{d} {s}", .{ media_url.sizeBucket(max_w), media_url.sizeBucket(max_h), url }) catch return null;
-        const e = cache.map.getPtr(key) orelse return null;
+        const e = cache.map.getPtr(keyOf(url, max_w, max_h, false)) orelse return null;
         if (e.state != .ready or e.tint == 0) return null;
         return e.tint & 0xffffff;
     }
@@ -351,9 +364,7 @@ pub const Cache = struct {
     /// se não está). Quem mostra a de antes enquanto a nova carrega (core/imagem_mostrada.zig)
     /// olha por aqui, e a de antes continua em uso, sem sair do cache.
     pub fn peekStill(cache: *Cache, url: []const u8, max_w: f32, max_h: f32) ?Tex {
-        var kbuf: [2200]u8 = undefined;
-        const key = std.fmt.bufPrint(&kbuf, "{d}x{d} {s}", .{ media_url.sizeBucket(max_w), media_url.sizeBucket(max_h), url }) catch return null;
-        const e = cache.map.getPtr(key) orelse return null;
+        const e = cache.map.getPtr(keyOf(url, max_w, max_h, false)) orelse return null;
         if (e.state != .ready) return null;
         if (e.frames.len == 0 and !cache.unpark(e)) return null;
         e.used_ms = cache.now_ms;
@@ -365,16 +376,13 @@ pub const Cache = struct {
     /// do fim, o último quadro. Não marca o próximo quadro: quem chama decide o ritmo
     /// (`anim.at`). A animação que toca aos poucos segue o relógio de todos.
     pub fn getAt(cache: *Cache, url: []const u8, max_w: f32, max_h: f32, t_ms: u32) Lookup {
-        const l = cache.lookup(url, max_w, max_h, false, false);
+        const key = keyOf(url, max_w, max_h, false);
+        const l = cache.lookupKey(key, url, max_w, max_h, false, false);
         const t = switch (l) {
             .ready => |x| x,
             else => return l,
         };
         if (!t.animated) return l;
-        const bw = media_url.sizeBucket(max_w);
-        const bh = media_url.sizeBucket(max_h);
-        var kbuf: [2200]u8 = undefined;
-        const key = std.fmt.bufPrint(&kbuf, "{d}x{d} {s}", .{ bw, bh, url }) catch return l;
         const e = cache.map.getPtr(key) orelse return l;
         if (e.stream != null or e.frames.len < 2) return .{ .ready = .{ .ref = .{ ._TexData = null, ._TexID = @intFromPtr(cache.frameOf(e, true)) }, .w = t.w, .h = t.h, .animated = true, .ready_ms = t.ready_ms } };
         var tex = e.frames[e.frames.len - 1].tex;
@@ -388,11 +396,7 @@ pub const Cache = struct {
     /// Quanto dura uma volta da animação já pronta (0 = parada, ainda não veio ou toca aos
     /// poucos).
     pub fn duration(cache: *Cache, url: []const u8, max_w: f32, max_h: f32) u32 {
-        const bw = media_url.sizeBucket(max_w);
-        const bh = media_url.sizeBucket(max_h);
-        var kbuf: [2200]u8 = undefined;
-        const key = std.fmt.bufPrint(&kbuf, "{d}x{d} {s}", .{ bw, bh, url }) catch return 0;
-        const e = cache.map.getPtr(key) orelse return 0;
+        const e = cache.map.getPtr(keyOf(url, max_w, max_h, false)) orelse return 0;
         if (e.state != .ready or e.stream != null or e.frames.len < 2) return 0;
         return e.total();
     }
@@ -413,28 +417,22 @@ pub const Cache = struct {
     /// Esquece `url` em todos os tamanhos (o arquivo do clipe mudou ou saiu). O que ainda
     /// está carregando chega e sai na próxima vez que ninguém pedir.
     pub fn forget(cache: *Cache, url: []const u8) void {
-        while (true) {
-            var victim: ?[]const u8 = null;
-            var it = cache.map.iterator();
-            while (it.next()) |e| {
-                const k = e.key_ptr.*;
-                const sp = std.mem.indexOfScalar(u8, k, ' ') orelse continue;
-                if (e.value_ptr.state != .loading and std.mem.eql(u8, k[sp + 1 ..], url)) {
-                    victim = k;
-                    break;
-                }
-            }
-            cache.drop(victim orelse return);
+        const uh = ic.chaveUrl(url);
+        var gone: std.ArrayList(u64) = .empty;
+        defer gone.deinit(alloc);
+        var it = cache.map.iterator();
+        while (it.next()) |e| {
+            if (e.value_ptr.state != .loading and e.value_ptr.url_hash == uh) gone.append(alloc, e.key_ptr.*) catch break;
         }
+        for (gone.items) |k| cache.drop(k);
     }
 
     fn lookup(cache: *Cache, url: []const u8, max_w: f32, max_h: f32, play: bool, stream: bool) Lookup {
-        // Tamanhos arredondados: quem pede 301 ou 330 de largura usa a mesma.
-        const bw = media_url.sizeBucket(max_w);
-        const bh = media_url.sizeBucket(max_h);
-        var kbuf: [2200]u8 = undefined;
-        // (A que toca aos poucos é outra entrada: o "s" depois do tamanho.)
-        const key = std.fmt.bufPrint(&kbuf, "{d}x{d}{s} {s}", .{ bw, bh, if (stream) "s" else "", url }) catch return .failed;
+        // (A que toca aos poucos é outra entrada.)
+        return cache.lookupKey(keyOf(url, max_w, max_h, stream), url, max_w, max_h, play, stream);
+    }
+
+    fn lookupKey(cache: *Cache, key: u64, url: []const u8, max_w: f32, max_h: f32, play: bool, stream: bool) Lookup {
         if (cache.map.getPtr(key)) |e| {
             e.used_ms = cache.now_ms;
             if (e.state == .ready and e.frames.len == 0 and !cache.unpark(e)) {
@@ -450,20 +448,32 @@ pub const Cache = struct {
         }
         // Modo economia: nada de rede até a pessoa pedir.
         if (cache.blocked(url)) return .failed;
-        const owned = alloc.dupe(u8, key) catch return .failed;
-        cache.map.put(alloc, owned, .{ .used_ms = cache.now_ms }) catch {
-            alloc.free(owned);
-            return .failed;
-        };
+        const bw = media_url.sizeBucket(max_w);
+        const bh = media_url.sizeBucket(max_h);
+        // O pedido primeiro: sem ele, a entrada ficaria "carregando" para sempre.
         const job: Job = .{
-            .key = alloc.dupe(u8, key) catch return .failed,
+            .key = key,
             .url = alloc.dupe(u8, url) catch return .failed,
             .max_w = bw,
             .max_h = bh,
             .stream = stream,
         };
+        const name = std.fmt.allocPrint(alloc, "{d}x{d}{s} {s}", .{ bw, bh, if (stream) "s" else "", url }) catch {
+            freeJob(job);
+            return .failed;
+        };
+        cache.map.put(alloc, key, .{ .name = name, .url_hash = ic.chaveUrl(url), .used_ms = cache.now_ms }) catch {
+            alloc.free(name);
+            freeJob(job);
+            return .failed;
+        };
         cache.startWorkers();
-        cache.jobs.push(job);
+        if (!cache.jobs.tryPush(job)) {
+            // A fila não cresceu: falha agora (fica como falhada, sem pedir de novo a cada quadro).
+            freeJob(job);
+            if (cache.map.getPtr(key)) |e| e.state = .failed;
+            return .failed;
+        }
         return .loading;
     }
 
@@ -506,14 +516,15 @@ pub const Cache = struct {
     /// interface, e o resultado sai em `takeCopied`.
     pub fn copyImage(cache: *Cache, url: []const u8) void {
         if (cache.copying) return;
-        const key = std.fmt.allocPrint(alloc, clip_prefix ++ "{s}", .{url}) catch return;
-        const owned_url = alloc.dupe(u8, url) catch {
-            alloc.free(key);
-            return;
-        };
-        cache.copying = true;
+        const owned_url = alloc.dupe(u8, url) catch return;
         cache.startWorkers();
-        cache.jobs.push(.{ .key = key, .url = owned_url, .max_w = 4096, .max_h = 4096 });
+        const jb: Job = .{ .clip = true, .url = owned_url, .max_w = 4096, .max_h = 4096 };
+        if (!cache.jobs.tryPush(jb)) {
+            freeJob(jb);
+            cache.copied = false;
+            return;
+        }
+        cache.copying = true;
     }
 
     /// true/false quando uma cópia acabou de dar certo ou falhar.
@@ -556,7 +567,7 @@ pub const Cache = struct {
         defer batch.deinit(alloc);
         cache.results.drain(&batch);
         for (batch.items) |r| {
-            if (std.mem.startsWith(u8, r.key, clip_prefix)) {
+            if (r.clip) {
                 cache.finishCopy(r);
             } else if (cache.renderer == null) {
                 // Na bandeja: o que ainda chega não vira textura nem fica em pixels
@@ -566,7 +577,7 @@ pub const Cache = struct {
                 freeResult(r);
             } else cache.backlog.append(alloc, r) catch freeResult(r);
         }
-        const worked = cache.backlog.items.len > 0 or cache.uploading != null;
+        const worked = cache.backlog.items.len > cache.backlog_head or cache.uploading != null;
         // Passou a rajada: bastante memória foi solta nas arenas das threads.
         if (!worked and cache.freed_bytes >= trim_after_bytes) {
             cache.freed_bytes = 0;
@@ -575,8 +586,15 @@ pub const Cache = struct {
         const t0 = c.SDL_GetTicksNS();
         while (cache.renderer != null) {
             if (cache.uploading == null) {
-                if (cache.backlog.items.len == 0) break;
-                cache.beginUpload(cache.backlog.orderedRemove(0));
+                if (cache.backlog_head >= cache.backlog.items.len) {
+                    // Tudo já subiu: recomeça do começo (sem mover nada a cada um que sai).
+                    cache.backlog.clearRetainingCapacity();
+                    cache.backlog_head = 0;
+                    break;
+                }
+                const r = cache.backlog.items[cache.backlog_head];
+                cache.backlog_head += 1;
+                cache.beginUpload(r);
                 continue;
             }
             cache.stepUpload();
@@ -591,7 +609,6 @@ pub const Cache = struct {
     }
 
     fn freeResult(r: Result) void {
-        alloc.free(r.key);
         r.px.deinit();
     }
 
@@ -657,62 +674,54 @@ pub const Cache = struct {
             stream = gif_stream.create(cache.renderer.?, sd, px.w, px.h);
             if (stream) |st| bytes += st.bytes;
         }
-        e.* = .{ .state = .ready, .frames = alloc.realloc(done.frames, done.n) catch done.frames[0..done.n], .w = px.w, .h = px.h, .bytes = bytes, .used_ms = cache.now_ms, .stream = stream, .tint = tintOf(px.frames[0].data, px.w, px.h), .ready_ms = cache.now_ms - qa_skew_ms };
+        e.* = .{ .name = e.name, .url_hash = e.url_hash, .state = .ready, .frames = alloc.realloc(done.frames, done.n) catch done.frames[0..done.n], .w = px.w, .h = px.h, .bytes = bytes, .used_ms = cache.now_ms, .stream = stream, .tint = tintOf(px.frames[0].data, px.w, px.h), .ready_ms = cache.now_ms - qa_skew_ms };
         cache.bytes += bytes;
     }
 
     /// Solta o que não aparece há `idle_ms` e, se passar do limite, as menos
     /// usadas recentemente (nunca as que estão na tela agora).
     fn evict(cache: *Cache) void {
-        while (true) {
-            var oldest: ?[]const u8 = null;
-            var oldest_ms: i64 = std.math.maxInt(i64);
-            var it = cache.map.iterator();
-            while (it.next()) |e| {
-                if (e.value_ptr.state == .loading) continue;
-                const idle = cache.drawn_ms - e.value_ptr.used_ms;
-                if (idle > idle_ms or (cache.bytes > cache.budget_bytes and idle > 1000)) {
-                    if (e.value_ptr.used_ms < oldest_ms) {
-                        oldest_ms = e.value_ptr.used_ms;
-                        oldest = e.key_ptr.*;
-                    }
-                }
-            }
-            cache.drop(oldest orelse return);
-            // O que saiu precisa voltar ao sistema, senão a RAM não desce.
-            cache.trim_due = true;
+        // Uma passada: as que podem sair (nunca as que carregam nem as vistas há menos de
+        // 1 s), da menos usada para a mais, e quantas do começo saem (`ic.vitimas`).
+        var cs: std.ArrayList(ic.Candidata) = .empty;
+        defer cs.deinit(alloc);
+        var it = cache.map.iterator();
+        while (it.next()) |e| {
+            const v = e.value_ptr;
+            if (v.state == .loading or cache.drawn_ms - v.used_ms <= 1000) continue;
+            cs.append(alloc, .{ .chave = e.key_ptr.*, .usada_ms = v.used_ms, .bytes = v.bytes }) catch return;
         }
+        const n = ic.vitimas(cs.items, cache.drawn_ms, idle_ms, cache.bytes, cache.budget_bytes);
+        for (cs.items[0..n]) |cd| cache.drop(cd.chave);
+        // O que saiu precisa voltar ao sistema, senão a RAM não desce.
+        if (n > 0) cache.trim_due = true;
     }
 
-    fn drop(cache: *Cache, key: []const u8) void {
-        var kv = cache.map.fetchRemove(key).?;
+    fn drop(cache: *Cache, key: u64) void {
+        var kv = cache.map.fetchRemove(key) orelse return;
         kv.value.free();
         cache.bytes -= kv.value.bytes;
-        alloc.free(kv.key);
     }
 
     /// A janela está na bandeja ou minimizada há um tempo (ver janela.zig). Sem
     /// quadros, `evict` não solta nada: o relógio dele é o último quadro desenhado.
     /// Retorna true se soltou alguma coisa. O que ainda chega é solto na próxima vez.
     pub fn releaseHidden(cache: *Cache) bool {
-        var freed = false;
-        while (true) {
-            var victim: ?[]const u8 = null;
-            var it = cache.map.iterator();
-            while (it.next()) |e| {
-                const v = e.value_ptr;
-                if (v.state == .loading) continue;
-                if (v.state == .ready and janela.keepsImageHidden(v.bytes, v.frameCount(), cache.drawn_ms - v.used_ms)) continue;
-                victim = e.key_ptr.*;
-                break;
-            }
-            cache.drop(victim orelse return freed);
-            freed = true;
+        var gone: std.ArrayList(u64) = .empty;
+        defer gone.deinit(alloc);
+        var it = cache.map.iterator();
+        while (it.next()) |e| {
+            const v = e.value_ptr;
+            if (v.state == .loading) continue;
+            if (v.state == .ready and janela.keepsImageHidden(v.bytes, v.frameCount(), cache.drawn_ms - v.used_ms)) continue;
+            gone.append(alloc, e.key_ptr.*) catch break;
         }
+        for (gone.items) |k| cache.drop(k);
+        return gone.items.len > 0;
     }
 
     /// Uma entrada que ainda não tem imagem sai do cache (o pedido dela foi descartado).
-    fn forgetPending(cache: *Cache, key: []const u8) void {
+    fn forgetPending(cache: *Cache, key: u64) void {
         const e = cache.map.getPtr(key) orelse return;
         if (e.state == .loading) cache.drop(key);
     }
@@ -733,18 +742,23 @@ pub const Cache = struct {
             cache.forgetPending(u.r.key);
             freeResult(u.r);
         }
-        for (cache.backlog.items) |res| {
+        for (cache.backlog.items[cache.backlog_head..]) |res| {
             cache.forgetPending(res.key);
             freeResult(res);
         }
         cache.backlog.clearRetainingCapacity();
+        cache.backlog_head = 0;
         // Os pedidos que nenhuma thread pegou ainda (a cópia para a área de transferência fica).
         var jobs: std.ArrayList(Job) = .empty;
         defer jobs.deinit(alloc);
         cache.jobs.drain(&jobs);
         for (jobs.items) |jb| {
-            if (std.mem.startsWith(u8, jb.key, clip_prefix)) {
-                cache.jobs.push(jb);
+            if (jb.clip) {
+                if (!cache.jobs.tryPush(jb)) {
+                    freeJob(jb);
+                    cache.copying = false;
+                    cache.copied = false;
+                }
                 continue;
             }
             cache.forgetPending(jb.key);
@@ -760,7 +774,7 @@ pub const Cache = struct {
         };
         const target = if (max_w > 0) c.SDL_CreateTexture(r, c.SDL_PIXELFORMAT_RGBA32, c.SDL_TEXTUREACCESS_TARGET, max_w, max_h) else null;
         defer if (target) |t| c.SDL_DestroyTexture(t);
-        var gone: std.ArrayList([]const u8) = .empty;
+        var gone: std.ArrayList(u64) = .empty;
         defer gone.deinit(alloc);
         it = cache.map.iterator();
         while (it.next()) |e| {
@@ -847,7 +861,6 @@ pub const Cache = struct {
     }
 
     fn freeJob(jb: Job) void {
-        alloc.free(jb.key);
         alloc.free(jb.url);
     }
 
@@ -894,11 +907,7 @@ pub const Cache = struct {
             defer freeJob(jb);
             var curl: ?*c.CURL = null;
             const res = load(&curl, jb, &cache.stopping);
-            const key = alloc.dupe(u8, jb.key) catch {
-                res.deinit();
-                continue;
-            };
-            cache.results.push(.{ .key = key, .px = res });
+            if (!cache.results.tryPush(.{ .key = jb.key, .clip = jb.clip, .px = res })) res.deinit();
         }
     }
 
@@ -911,21 +920,22 @@ pub const Cache = struct {
         var curl: ?*c.CURL = null;
         defer if (curl) |h| c.curl_easy_cleanup(h);
         while (!cache.stopping.load(.acquire)) {
-            // O pedido mais novo primeiro: é o que está na tela agora.
-            const jb = cache.jobs.waitPop(1000) orelse continue;
+            // O pedido mais novo primeiro: é o que está na tela agora. Sem pedido, dorme até
+            // chegar um (ou até `deinit` parar a fila), sem acordar à toa.
+            const jb = cache.jobs.waitPop(-1) orelse continue;
             defer freeJob(jb);
             const res = load(&curl, jb, &cache.stopping);
-            const key = alloc.dupe(u8, jb.key) catch {
-                res.deinit();
-                continue;
-            };
             if (cache.stopping.load(.acquire)) {
                 // Encerrando: ninguém mais vai ler a fila de resultados.
-                alloc.free(key);
                 res.deinit();
                 continue;
             }
-            cache.results.push(.{ .key = key, .px = res });
+            // Sem memória para pôr na fila: solta os pixels e tenta mandar só o resultado
+            // vazio, que vira falha no `pump` (senão a entrada ficaria carregando).
+            if (!cache.results.tryPush(.{ .key = jb.key, .clip = jb.clip, .px = res })) {
+                res.deinit();
+                _ = cache.results.tryPush(.{ .key = jb.key, .clip = jb.clip });
+            }
             platform.Window.wake(cache.wake_type, .media);
         }
         return 0;
@@ -1062,7 +1072,7 @@ pub fn recentOriginal(url: []const u8, out: *std.ArrayList(u8)) bool {
 pub fn demoPng(url: []const u8, side: u16, out: *std.ArrayList(u8)) bool {
     if (!std.mem.startsWith(u8, url, "demo:")) return false;
     var stop: std.atomic.Value(bool) = .init(false);
-    const px = demo(.{ .key = @constCast(""), .url = @constCast(url), .max_w = side, .max_h = side }, &stop);
+    const px = demo(.{ .url = @constCast(url), .max_w = side, .max_h = side }, &stop);
     defer px.deinit();
     if (px.frames.len == 0 or px.w == 0 or px.h == 0) return false;
     const surface = c.SDL_CreateSurfaceFrom(px.w, px.h, c.SDL_PIXELFORMAT_RGBA32, px.frames[0].data.ptr, @as(c_int, px.w) * 4) orelse return false;
@@ -1176,7 +1186,7 @@ fn tenorPage(curl: *?*c.CURL, jb: Job, bytes: *std.ArrayList(u8), stop: *std.ato
 /// do Tenor virando o WebP ou o MP4 (`allow_video` = true: só abre com FFmpeg). `out` no
 /// c_allocator. Qualquer thread menos a da interface.
 pub fn downloadSource(curl: *?*c.CURL, url: []const u8, side: u16, out: *std.ArrayList(u8), stop: *std.atomic.Value(bool), allow_video: *bool) bool {
-    const jb: Job = .{ .key = @constCast(""), .url = @constCast(url), .max_w = side, .max_h = side };
+    const jb: Job = .{ .url = @constCast(url), .max_w = side, .max_h = side };
     if (std.mem.startsWith(u8, url, media_url.tenor_page)) return tenorPage(curl, jb, out, stop, allow_video);
     var info: FetchInfo = .{};
     var got = downloadAs(curl, jb, out, stop, false, &info);
@@ -1218,7 +1228,7 @@ pub fn decodeFrames(data: []const u8, side: u16, stop: *std.atomic.Value(bool), 
 /// qualquer thread).
 pub fn demoFrames(url: []const u8, side: u16, stop: *std.atomic.Value(bool)) Pixels {
     if (!std.mem.startsWith(u8, url, "demo:")) return .{};
-    return demo(.{ .key = @constCast(""), .url = @constCast(url), .max_w = side, .max_h = side }, stop);
+    return demo(.{ .url = @constCast(url), .max_w = side, .max_h = side }, stop);
 }
 
 /// Decodifica numa das vagas (no máximo 2 ao mesmo tempo).
@@ -1519,6 +1529,10 @@ fn decode(data: []const u8, max_w: u16, max_h: u16, stop: *std.atomic.Value(bool
     var w: c_int = 0;
     var h: c_int = 0;
     var comp: c_int = 0;
+    // O tamanho pelo cabeçalho antes: o stb decodifica tudo em tamanho cheio antes de
+    // reduzir, e uma foto enorme custaria centenas de MB (fica no lugar dela a falha).
+    if (c.stbi_info_from_memory(data.ptr, @intCast(data.len), &w, &h, &comp) == 0) return .{};
+    if (ic.pixelsDemais(w, h)) return .{};
     const px = c.stbi_load_from_memory(data.ptr, @intCast(data.len), &w, &h, &comp, 4) orelse return .{};
     defer c.stbi_image_free(px);
     return still(px, w, h, max_w, max_h);
@@ -1728,6 +1742,34 @@ fn decodeGif(data: []const u8, max_w: u16, max_h: u16, stop: *std.atomic.Value(b
     return if (sink.streaming) sink.seedFrom(data) else sink.finish();
 }
 
+/// Um WebP parado decodificado direto no tamanho final: o libwebp reduz enquanto
+/// decodifica (`use_scaling`), sem a imagem inteira na memória (uma de 8000×6000 cabia em
+/// 15 MB em vez de 191 MB no pico).
+fn webpStill(data: []const u8, w: c_int, h: c_int, max_w: u16, max_h: u16) Pixels {
+    const dims = fit(@intCast(w), @intCast(h), max_w, max_h);
+    var cfg: c.WebPDecoderConfig = undefined;
+    if (c.WebPInitDecoderConfigInternal(&cfg, c.WEBP_DECODER_ABI_VERSION) == 0) return .{};
+    const out = alloc.alloc(u8, dims[0] * dims[1] * 4) catch return .{};
+    if (dims[0] != @as(usize, @intCast(w)) or dims[1] != @as(usize, @intCast(h))) {
+        cfg.options.use_scaling = 1;
+        cfg.options.scaled_width = @intCast(dims[0]);
+        cfg.options.scaled_height = @intCast(dims[1]);
+    }
+    cfg.output.colorspace = c.MODE_RGBA;
+    cfg.output.is_external_memory = 1;
+    cfg.output.u.RGBA.rgba = out.ptr;
+    cfg.output.u.RGBA.stride = @intCast(dims[0] * 4);
+    cfg.output.u.RGBA.size = out.len;
+    const st = c.WebPDecode(data.ptr, data.len, &cfg);
+    // Com a memória nossa, isto só solta o que o libwebp guardou por dentro.
+    c.WebPFreeDecBuffer(&cfg.output);
+    if (st != c.VP8_STATUS_OK) {
+        alloc.free(out);
+        return .{};
+    }
+    return Pixels.single(out, dims[0], dims[1]);
+}
+
 /// "RIFF", tamanho, "WEBP".
 fn isWebp(data: []const u8) bool {
     return data.len >= 12 and std.mem.eql(u8, data[0..4], "RIFF") and std.mem.eql(u8, data[8..12], "WEBP");
@@ -1740,13 +1782,7 @@ fn decodeWebp(data: []const u8, max_w: u16, max_h: u16, stop: *std.atomic.Value(
     if (c.WebPGetFeatures(data.ptr, data.len, &feat) != c.VP8_STATUS_OK) return .{};
     // O tamanho vem no cabeçalho: recusa antes de alocar (mesmo limite do stb).
     if (feat.width <= 0 or feat.height <= 0 or feat.width > 8192 or feat.height > 8192) return .{};
-    if (feat.has_animation == 0) {
-        var w: c_int = 0;
-        var h: c_int = 0;
-        const px = c.WebPDecodeRGBA(data.ptr, data.len, &w, &h) orelse return .{};
-        defer c.WebPFree(px);
-        return still(px, w, h, max_w, max_h);
-    }
+    if (feat.has_animation == 0) return webpStill(data, feat.width, feat.height, max_w, max_h);
     var opts: c.WebPAnimDecoderOptions = undefined;
     if (c.WebPAnimDecoderOptionsInit(&opts) == 0) return .{};
     opts.color_mode = c.MODE_RGBA;
@@ -1868,39 +1904,8 @@ fn decodeApng(data: []const u8, max_w: u16, max_h: u16, stop: *std.atomic.Value(
 }
 
 /// Redução por média de área (sem serrilhado), com alpha pré-multiplicado
-/// para as bordas transparentes não ficarem escuras.
-pub fn resize(src: []const u8, sw: usize, sh: usize, dst: []u8, dw: usize, dh: usize) void {
-    for (0..dh) |dy| {
-        const y0 = dy * sh / dh;
-        const y1 = @max(y0 + 1, (dy + 1) * sh / dh);
-        for (0..dw) |dx| {
-            const x0 = dx * sw / dw;
-            const x1 = @max(x0 + 1, (dx + 1) * sw / dw);
-            var acc: [4]u32 = .{ 0, 0, 0, 0 };
-            for (y0..y1) |y| {
-                const row = src[y * sw * 4 ..];
-                for (x0..x1) |x| {
-                    const p = row[x * 4 ..][0..4];
-                    const a: u32 = p[3];
-                    acc[0] += p[0] * a;
-                    acc[1] += p[1] * a;
-                    acc[2] += p[2] * a;
-                    acc[3] += a;
-                }
-            }
-            const n: u32 = @intCast((y1 - y0) * (x1 - x0));
-            const o = dst[(dy * dw + dx) * 4 ..][0..4];
-            if (acc[3] == 0) {
-                o.* = .{ 0, 0, 0, 0 };
-            } else {
-                o[0] = @intCast(acc[0] / acc[3]);
-                o[1] = @intCast(acc[1] / acc[3]);
-                o[2] = @intCast(acc[2] / acc[3]);
-                o[3] = @intCast(acc[3] / n);
-            }
-        }
-    }
-}
+/// para as bordas transparentes não ficarem escuras (core/imagem_cache.zig).
+pub const resize = ic.reduz;
 
 // --- Imagens da demonstração (geradas, para não pesar no executável) -----------
 

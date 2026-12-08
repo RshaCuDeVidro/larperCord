@@ -266,17 +266,17 @@ fn otherGuildMembers(app: *App) bool {
 }
 fn avatarsLoaded(app: *App) bool {
     var it = app.images.map.iterator();
-    while (it.next()) |e| if (std.mem.indexOf(u8, e.key_ptr.*, " demo:av:") != null and e.value_ptr.state == .ready) return true;
+    while (it.next()) |e| if (std.mem.indexOf(u8, e.value_ptr.name, " demo:av:") != null and e.value_ptr.state == .ready) return true;
     return false;
 }
 fn iconsLoaded(app: *App) bool {
     var it = app.images.map.iterator();
-    while (it.next()) |e| if (std.mem.indexOf(u8, e.key_ptr.*, " demo:icon:") != null and e.value_ptr.state == .ready) return true;
+    while (it.next()) |e| if (std.mem.indexOf(u8, e.value_ptr.name, " demo:icon:") != null and e.value_ptr.state == .ready) return true;
     return false;
 }
 fn gifAnimated(app: *App) bool {
     var it = app.images.map.iterator();
-    while (it.next()) |e| if (std.mem.endsWith(u8, e.key_ptr.*, " demo:gif") and e.value_ptr.state == .ready and e.value_ptr.frames.len > 1) return true;
+    while (it.next()) |e| if (std.mem.endsWith(u8, e.value_ptr.name, " demo:gif") and e.value_ptr.state == .ready and e.value_ptr.frames.len > 1) return true;
     return false;
 }
 fn openFirstDm(app: *App) void {
@@ -521,8 +521,8 @@ fn mp4GifStill(app: *App) bool {
     var it = app.images.map.iterator();
     var still = false;
     while (it.next()) |e| {
-        if (std.mem.endsWith(u8, e.key_ptr.*, " demo:mp4")) return false;
-        if (std.mem.endsWith(u8, e.key_ptr.*, " demo:2") and e.value_ptr.state == .ready) still = true;
+        if (std.mem.endsWith(u8, e.value_ptr.name, " demo:mp4")) return false;
+        if (std.mem.endsWith(u8, e.value_ptr.name, " demo:2") and e.value_ptr.state == .ready) still = true;
     }
     return still;
 }
@@ -530,17 +530,17 @@ fn mp4GifAnimated(app: *App) bool {
     var it = app.images.map.iterator();
     if (c.SDL_getenv("QA_DEBUG") != null) {
         var it2 = app.images.map.iterator();
-        while (it2.next()) |e| if (std.mem.indexOf(u8, e.key_ptr.*, "demo:mp4") != null) std.debug.print("[mp4] {s} {s} {d}\n", .{ e.key_ptr.*, @tagName(e.value_ptr.state), e.value_ptr.frames.len });
+        while (it2.next()) |e| if (std.mem.indexOf(u8, e.value_ptr.name, "demo:mp4") != null) std.debug.print("[mp4] {s} {s} {d}\n", .{ e.value_ptr.name, @tagName(e.value_ptr.state), e.value_ptr.frames.len });
     }
     var mp4_failed = false;
     var still_ok = false;
     while (it.next()) |e| {
-        if (std.mem.endsWith(u8, e.key_ptr.*, " demo:mp4")) {
+        if (std.mem.endsWith(u8, e.value_ptr.name, " demo:mp4")) {
             // 3 s a no máximo 30 qps (o MP4 é de 60).
             if (e.value_ptr.state == .ready and e.value_ptr.frames.len > 10 and e.value_ptr.frames.len <= 91) return hasFfmpeg();
             if (e.value_ptr.state == .failed) mp4_failed = true;
         }
-        if (std.mem.endsWith(u8, e.key_ptr.*, " demo:2") and e.value_ptr.state == .ready) still_ok = true;
+        if (std.mem.endsWith(u8, e.value_ptr.name, " demo:2") and e.value_ptr.state == .ready) still_ok = true;
     }
     return ffmpeg.known() == false and mp4_failed and still_ok;
 }
@@ -648,7 +648,7 @@ fn jumpToFile(app: *App) void {
 }
 fn demoImageReady(app: *App) bool {
     var it = app.images.map.iterator();
-    while (it.next()) |e| if (std.mem.endsWith(u8, e.key_ptr.*, " demo:1") and e.value_ptr.state == .ready) return true;
+    while (it.next()) |e| if (std.mem.endsWith(u8, e.value_ptr.name, " demo:1") and e.value_ptr.state == .ready) return true;
     return false;
 }
 fn noImageLoading(app: *App) bool {

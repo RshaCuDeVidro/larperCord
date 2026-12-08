@@ -302,17 +302,17 @@ fn attMark(app: *App, url: []const u8) ?Rect {
 fn imageReady(app: *App, url: []const u8) ?*images.Entry {
     var it = app.images.map.iterator();
     while (it.next()) |e| {
-        const k = e.key_ptr.*;
+        const k = e.value_ptr.name;
         const at = std.mem.indexOfScalar(u8, k, ' ') orelse continue;
         if (std.mem.eql(u8, k[at + 1 ..], url) and e.value_ptr.state == .ready) return e.value_ptr;
     }
     return null;
 }
 fn imageCached(app: *App, url: []const u8) bool {
-    var it = app.images.map.keyIterator();
-    while (it.next()) |k| {
-        const at = std.mem.indexOfScalar(u8, k.*, ' ') orelse continue;
-        if (std.mem.eql(u8, k.*[at + 1 ..], url)) return true;
+    var it = app.images.map.valueIterator();
+    while (it.next()) |e| {
+        const at = std.mem.indexOfScalar(u8, e.name, ' ') orelse continue;
+        if (std.mem.eql(u8, e.name[at + 1 ..], url)) return true;
     }
     return false;
 }

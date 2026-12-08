@@ -71,7 +71,7 @@ fn jump(app: *App, filename: []const u8) void {
 }
 fn imageReady(app: *App, key_part: []const u8) bool {
     var it = app.images.map.iterator();
-    while (it.next()) |e| if (std.mem.indexOf(u8, e.key_ptr.*, key_part) != null and e.value_ptr.state == .ready) return true;
+    while (it.next()) |e| if (std.mem.indexOf(u8, e.value_ptr.name, key_part) != null and e.value_ptr.state == .ready) return true;
     return false;
 }
 
@@ -226,7 +226,7 @@ fn klipyBadge(app: *App) bool {
 /// A animação que a conversa desenha (o anexo aponta para o GIF longo da demonstração).
 fn klipyStream(app: *App) ?*gif_stream.Stream {
     var it = app.images.map.iterator();
-    while (it.next()) |e| if (std.mem.endsWith(u8, e.key_ptr.*, " demo:longgif") and e.value_ptr.state == .ready) return e.value_ptr.stream;
+    while (it.next()) |e| if (std.mem.endsWith(u8, e.value_ptr.name, " demo:longgif") and e.value_ptr.state == .ready) return e.value_ptr.stream;
     return null;
 }
 fn klipyStreams(app: *App) bool {
