@@ -34,6 +34,9 @@ pub var join_state: ev.JoinStatus = .idle;
 /// verificação não foi feita (a pessoa fechou a janelinha).
 var captcha_navegador = true;
 var join_last_ms: i64 = -join_gap_ms;
+/// O código digitado por último na janela de entrar e quando ele mudou.
+var typed_code: links.InviteCode = .{};
+var typed_ms: i64 = 0;
 /// Entrou, e o servidor ainda não chegou pelo gateway: abre assim que chegar.
 pub var pending_guild: Id = 0;
 const join_gap_ms: i64 = 30_000;
@@ -133,7 +136,20 @@ pub fn drawJoin(ctx: *d.Ctx) void {
     if (forum.textInput(ctx, dl, nr, "##join-input", "https://discord.gg/…", &join_buf, 0)) join_state = .idle;
 
     const code = parseCode(std.mem.sliceTo(&join_buf, 0));
-    if (code) |cd| if (ctx.store.invites.get(cd) == null) ctx.act(.{ .want_invite = links.InviteCode.init(cd) });
+    if (code) |cd| {
+        // Cada mudança no texto recomeça a espera: o convite só é buscado quando a pessoa
+        // para de digitar (core/links.zig `buscarConvite`), não a cada tecla.
+        if (!std.mem.eql(u8, cd, typed_code.slice())) {
+            typed_code = links.InviteCode.init(cd);
+            typed_ms = ctx.now_ms;
+        }
+        if (ctx.store.invites.get(cd) == null) {
+            if (links.buscarConvite(cd.len, ctx.now_ms - typed_ms))
+                ctx.act(.{ .want_invite = links.InviteCode.init(cd) })
+            else
+                @import("anim.zig").at(typed_ms + links.espera_convite_ms);
+        }
+    }
     const inv = if (code) |cd| ctx.store.invites.get(cd) else null;
     const preview: d.Rect = .{ .x = r.x + 18, .y = r.y + 118, .w = r.w - 36, .h = 72 };
     previewCard(ctx, dl, preview, code, inv);

@@ -1339,14 +1339,14 @@ pub const App = struct {
             },
             .pick => {
                 lg.clearToken();
-                if (!app_accounts.switchAccount(app, lg.picked)) lg.fail(i18n.tr("Não achei o token dessa conta no chaveiro.", "Couldn't find that account's token in the keyring."));
+                if (!app_accounts.switchAccount(app, lg.picked, .tela_login)) lg.fail(i18n.tr("Não achei o token dessa conta no chaveiro.", "Couldn't find that account's token in the keyring."));
             },
             .back => {
                 lg.clearToken();
                 lg.back_len = 0;
                 // Adicionando conta com a sessão aberta: só fecha o login.
                 if (app.store.ready) return lg.setPhase(.leaving);
-                if (accounts_store.list.find(app_accounts.prev_account) != null and app_accounts.switchAccount(app, app_accounts.prev_account)) return;
+                if (accounts_store.list.find(app_accounts.prev_account) != null and app_accounts.switchAccount(app, app_accounts.prev_account, .tela_login)) return;
                 lg.fail(i18n.tr("Não achei o token dessa conta no chaveiro.", "Couldn't find that account's token in the keyring."));
             },
         }

@@ -259,6 +259,9 @@ fn runInstall() !void {
     const stage = at.stageDir(&dir_buf, exe, sys.windows) orelse return error.Disk;
     sys.mkdirPrivate(stage.ptr);
     if (!sys.exists(stage.ptr)) return error.ReadOnly;
+    // Uma pasta de verdade, nossa e fechada (não um link nem algo que outro usuário possa
+    // mexer): é ali que os arquivos esperam entre a conferência e a troca.
+    if (!sys.stagingDirOk(stage.ptr)) return error.Disk;
 
     // Baixa tudo antes de trocar qualquer coisa: uma falha aqui não estraga nada.
     for (files, 0..) |f, i| {
@@ -271,7 +274,8 @@ fn runInstall() !void {
         if (!std.mem.eql(u8, &got, &want)) return error.BadHash;
         var pb: [1100]u8 = undefined;
         const tmp = at.staged(&pb, stage, f) orelse return error.Disk;
-        if (!sys.writeNew(tmp.ptr, data.items, true)) return error.Disk;
+        // Arquivo novo, sem seguir link, e o SHA-256 conferido de novo relendo o que foi gravado.
+        if (!sys.writeStaged(tmp.ptr, data.items, &want)) return error.Disk;
         set(.downloading, .none, @intCast((i + 1) * 90 / files.len));
     }
 
@@ -283,6 +287,15 @@ fn runInstall() !void {
             const dst = at.place(&pb, exe, f, "", sys.windows) orelse continue;
             sys.restoreOld(dst.ptr);
         }
+    }
+    // Antes de qualquer troca, cada arquivo baixado é conferido de novo na pasta: o que vai
+    // virar o programa é o que a lista assinada diz.
+    for (files) |f| {
+        var pa: [1100]u8 = undefined;
+        const src = at.staged(&pa, stage, f) orelse return error.Disk;
+        const want = version.sumFor(sums.items, f.asset) orelse return error.BadHash;
+        var got: [32]u8 = undefined;
+        if (!sys.hashStaged(src.ptr, &got) or !std.mem.eql(u8, &got, &want)) return error.BadHash;
     }
     for (files) |f| {
         var pa: [1100]u8 = undefined;

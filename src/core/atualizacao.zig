@@ -62,6 +62,20 @@ pub fn staged(buf: []u8, stage: []const u8, f: File) ?[:0]const u8 {
     return std.fmt.bufPrintSentinel(buf, "{s}/{s}", .{ stage, f.asset }, 0) catch null;
 }
 
+/// A pasta do download pode receber os arquivos novos? Só uma pasta de verdade (não um link
+/// para outro lugar), nossa e sem nenhuma permissão para o grupo ou os outros: quem mais
+/// escrevesse ali poderia trocar um arquivo já conferido antes de ele virar o programa.
+/// `modo`: o `st_mode` inteiro (o tipo e as permissões).
+pub fn pastaSegura(modo: u32, dono: u32, eu: u32) bool {
+    const tipo = modo & 0o170000;
+    return tipo == 0o040000 and dono == eu and modo & 0o077 == 0;
+}
+
+/// Um arquivo baixado na pasta, antes da troca: arquivo comum, nosso.
+pub fn baixadoSeguro(modo: u32, dono: u32, eu: u32) bool {
+    return modo & 0o170000 == 0o100000 and dono == eu;
+}
+
 // --- Testes -----------------------------------------------------------------------
 
 const t = std.testing;
@@ -137,4 +151,17 @@ test "nenhum arquivo publicado aparece duas vezes na lista" {
             try t.expect(!std.mem.eql(u8, a.asset, z.asset));
         };
     }
+}
+
+test "pasta do download: só pasta de verdade, nossa e fechada" {
+    try t.expect(pastaSegura(0o040700, 1000, 1000));
+    // Com permissão para o grupo ou os outros, de outro dono, um link ou um arquivo: não.
+    try t.expect(!pastaSegura(0o040750, 1000, 1000));
+    try t.expect(!pastaSegura(0o040707, 1000, 1000));
+    try t.expect(!pastaSegura(0o040700, 0, 1000));
+    try t.expect(!pastaSegura(0o120777, 1000, 1000));
+    try t.expect(!pastaSegura(0o100600, 1000, 1000));
+    try t.expect(baixadoSeguro(0o100600, 1000, 1000));
+    try t.expect(!baixadoSeguro(0o120777, 1000, 1000));
+    try t.expect(!baixadoSeguro(0o100600, 1001, 1000));
 }

@@ -474,6 +474,11 @@ test "limpar: escape, UTF-8 quebrado e controle" {
     try limpar(gpa, &out, "<b>oi</b> & tchau \"x\"", .markup);
     try tt.expectEqualStrings("&lt;b&gt;oi&lt;/b&gt; &amp; tchau \"x\"", out.items);
     out.clearRetainingCapacity();
+    // O corpo do notify-send (o caminho de antes no Linux) também: um link ou uma imagem numa
+    // mensagem não vira link nem imagem na notificação.
+    try limpar(gpa, &out, "<a href=\"https://golpe.io\">clique</a><img src=\"file:///x\"/>", .markup);
+    try tt.expectEqualStrings("&lt;a href=\"https://golpe.io\"&gt;clique&lt;/a&gt;&lt;img src=\"file:///x\"/&gt;", out.items);
+    out.clearRetainingCapacity();
     try limpar(gpa, &out, "</text><action arguments='x'/>&amp;\"", .xml);
     try tt.expectEqualStrings("&lt;/text&gt;&lt;action arguments=&apos;x&apos;/&gt;&amp;amp;&quot;", out.items);
     out.clearRetainingCapacity();

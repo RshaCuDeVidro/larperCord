@@ -12,6 +12,9 @@
 - Slowmode no longer holds back people with Bypass Slowmode, nor people with Manage Threads inside a thread, like in Discord.
 - The ban list (a server's Bans) shows every ban, fetching 1000 at a time until the end instead of stopping at the first 1000, and bans and unbans made elsewhere show up in the open list right away.
 - The audit log describes 14 more actions instead of "did action N": onboarding questions, messages featured in the server home, the new member welcome, exceptions in recurring events, member verification, the server profile and Discord's move to the new Pin Messages and Bypass Slowmode permissions.
+- Typing in "Join a server" no longer asks Discord about an invite at every keystroke: it waits until you stop typing for 400 ms, and only for codes of at least 2 characters.
+- A gateway frame that never finishes decompressing now reconnects instead of being delivered half done.
+- Switching accounts no longer freezes the window while the keyring (or Credential Manager) answers: the token is fetched on a thread of its own, with "opening the keyring…" meanwhile, and the switch happens when it arrives.
 
 **Security**
 - The new token Discord can send in READY (`auth_token`) is now used: the connection switches to it right away, the old one is wiped from memory, and the new one is saved where the old one was (the keyring, Credential Manager or the token file), so the next launch signs in with it. Signed in through `LARPER_TOKEN`, a notice says to replace the variable.
@@ -19,6 +22,9 @@
 - The sign-in and captcha window starts with a minimal environment (the display, the language, the session bus and what WebKitGTK or WebView2 needs) instead of everything the app was started with.
 - Masked links (text that shows one address and leads to another, the most common phishing trick on Discord) and links in bot and website cards now ask before opening in the browser, like the official "Leaving Discord" dialog: the real domain in large type, the full address under it and what the link text said, with Cancel, Visit Site and "Trust links from this domain from now on" (kept in Settings → Privacy → Links, where the list can be cleared). Discord's own domains and links whose text is the address itself open as before, and an address with `user@` in front shows the host the browser will really open.
 - A video attachment only plays inside the app from Discord's CDN, and a `file://` address only plays for files you picked yourself (a mark on the attachment, not the start of the address).
+- Updates are only downloaded into the folder next to the app if it's a real folder of yours that nobody else can open (a link, or a folder others can write to, stops the update); each file is created new without following links, its SHA-256 is checked again by reading back what was written, and once more right before it replaces the program.
+- Notifications sent through `notify-send` show `&`, `<` and `>` from a message as text, instead of letting the notification daemon read them as markup (links, images).
+- A `larpercord ctl` command whose connection already gave up waiting (timed out or closed) is no longer run when the interface gets to it.
 
 **Performance**
 

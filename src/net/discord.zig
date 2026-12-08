@@ -830,6 +830,11 @@ pub const Gateway = struct {
                 return .retry;
             }
             if (g.z.avail_in == 0 and produced < out.len) break;
+        } else {
+            // 4096 voltas de 32 KiB (128 MiB) sem acabar o quadro: não é um payload do
+            // Discord. Entregar o que saiu até ali seria um JSON pela metade; a conexão volta.
+            g.notice("o gateway mandou um quadro grande demais para descomprimir", "the gateway sent a frame too large to decompress", .{});
+            return .retry;
         }
         g.frame.clearRetainingCapacity();
         if (g.zout.items.len == 0) return null;
