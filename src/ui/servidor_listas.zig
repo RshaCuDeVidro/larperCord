@@ -19,6 +19,9 @@ const image_uri = @import("../core/image_uri.zig");
 const types = @import("../core/types.zig");
 const stickers = @import("../core/stickers.zig");
 const sv = @import("../core/servidor.zig");
+const aud = @import("../core/auditoria.zig");
+const icons = @import("icons.zig");
+const anim = @import("anim.zig");
 const State = @import("state.zig").State;
 const ui = @import("servidor.zig");
 const Id = types.Id;
@@ -36,6 +39,7 @@ pub fn limpar() void {
     registros.clearAndFree(ca);
     registro_estado = .nada;
     registro_mais = false;
+    abertos.clearAndFree(ca);
     sv.freeExpressoes(ca, exprs);
     exprs = &.{};
     exprs_estado = .nada;
@@ -254,20 +258,35 @@ fn alvoTexto(ctx: *d.Ctx, e: sv.Registro, alvo: sv.Alvo, buf: []u8) []const u8 {
     return std.fmt.bufPrint(buf, "{d}", .{e.alvo}) catch "?";
 }
 
-/// "ana baniu brunão", "kaique criou o canal #geral"… (core/servidor.zig `acoes`).
-fn frase(ctx: *d.Ctx, buf: []u8, e: sv.Registro) []const u8 {
-    var ab: [96]u8 = undefined;
-    var tb: [96]u8 = undefined;
-    const autor = nomeDe(ctx, e.autor, &ab);
+/// A frase da entrada com as marcas de core/auditoria.zig no lugar dos nomes (quem fez, o
+/// alvo e um canal a mais): "\x01 baniu \x02" (core/servidor.zig `acoes`). Com uma contagem
+/// (gente desconectada ou movida, mensagens apagadas, inativos removidos), a frase diz quantos.
+fn fraseMarcada(buf: []u8, e: sv.Registro) []const u8 {
+    const A = aud.marca_autor;
+    const T = aud.marca_alvo;
+    const C = aud.marca_canal;
+    if (e.quantos > 0) switch (e.tipo) {
+        27 => return i18n.plural(buf, e.quantos, "{s} desconectou {d} membro da call", "{s} desconectou {d} membros da call", "{s} disconnected {d} member from voice", "{s} disconnected {d} members from voice", .{ A, e.quantos }),
+        26 => if (e.canal != 0) return i18n.plural(buf, e.quantos, "{s} moveu {d} membro para {s}", "{s} moveu {d} membros para {s}", "{s} moved {d} member to {s}", "{s} moved {d} members to {s}", .{ A, e.quantos, C }),
+        72 => if (e.canal != 0) return i18n.plural(buf, e.quantos, "{s} apagou {d} mensagem de {s} em {s}", "{s} apagou {d} mensagens de {s} em {s}", "{s} deleted {d} message by {s} in {s}", "{s} deleted {d} messages by {s} in {s}", .{ A, e.quantos, T, C }),
+        73 => return i18n.plural(buf, e.quantos, "{s} apagou {d} mensagem de uma vez em {s}", "{s} apagou {d} mensagens de uma vez em {s}", "{s} bulk deleted {d} message in {s}", "{s} bulk deleted {d} messages in {s}", .{ A, e.quantos, T }),
+        21 => return i18n.plural(buf, e.quantos, "{s} removeu {d} membro inativo", "{s} removeu {d} membros inativos", "{s} pruned {d} inactive member", "{s} pruned {d} inactive members", .{ A, e.quantos }),
+        else => {},
+    };
     inline for (sv.acoes) |a| {
         if (a.tipo == e.tipo) {
-            const alvo = alvoTexto(ctx, e, a.alvo, &tb);
-            if (comptime a.alvo == .nada) return i18n.fmt(buf, a.pt, a.en, .{autor});
-            if (comptime sv.semAutor(a.tipo)) return i18n.fmt(buf, a.pt, a.en, .{alvo});
-            return i18n.fmt(buf, a.pt, a.en, .{ autor, alvo });
+            if (comptime a.alvo == .nada) return i18n.fmt(buf, a.pt, a.en, .{A});
+            if (comptime sv.semAutor(a.tipo)) return i18n.fmt(buf, a.pt, a.en, .{T});
+            return i18n.fmt(buf, a.pt, a.en, .{ A, T });
         }
     }
-    return i18n.fmt(buf, "{s} fez a ação {d}", "{s} did action {d}", .{ autor, e.tipo });
+    return i18n.fmt(buf, "{s} fez a ação {d}", "{s} did action {d}", .{ A, e.tipo });
+}
+
+/// O tipo do alvo da ação (core/servidor.zig `acoes`).
+fn alvoDe(tipo: u16) sv.Alvo {
+    inline for (sv.acoes) |a| if (a.tipo == tipo) return a.alvo;
+    return .outro;
 }
 
 fn nomeAcao(tipo: u16, buf: []u8) []const u8 {
@@ -351,37 +370,409 @@ pub fn auditoria(p: *ui.Pg) void {
         }
     }
     if (!estadoLinha(p, registro_estado, registros.items.len == 0, i18n.tr("Nada no registro com esses filtros.", "Nothing in the log with these filters."))) return;
-    const now_s = @divTrunc(ctx.now_ms, 1000);
-    for (registros.items) |e| {
-        const linhas: f32 = 1 + @as(f32, @floatFromInt(@intFromBool(e.motivo.len > 0))) + @as(f32, @floatFromInt(@intFromBool(e.resumo.len > 0)));
-        const h: f32 = 30 + linhas * 18;
-        defer p.y += h + 4;
-        if (!p.visivel(h)) continue;
-        const r: d.Rect = .{ .x = p.x, .y = p.y, .w = p.w, .h = h };
-        qa.mark(r, "sv-registro:{d}", .{e.id});
-        w.avatar(ctx, p.dl, r.x + 18, r.y + 20, 28, if (sv.semAutor(e.tipo)) e.alvo else e.autor, .circle, null, 1);
-        var fb: [320]u8 = undefined;
-        _ = d.textClipped(p.dl, fam.get(.semibold), 14, r.x + 42, r.y + 4, ctx.col(.text), frase(ctx, &fb, e), r.w - 42);
-        var sb: [64]u8 = undefined;
-        var yy = r.y + 26;
-        _ = d.textClipped(p.dl, fam.get(.regular), 12, r.x + 42, yy, ctx.col(.faint), w.stamp(&sb, @divTrunc(types.snowflakeTime(e.id), 1000), now_s), r.w - 42);
-        yy += 18;
-        if (e.quantos > 0) {
-            var qb: [64]u8 = undefined;
-            const q = i18n.plural(&qb, e.quantos, "{d} item", "{d} itens", "{d} item", "{d} items", .{e.quantos});
-            _ = d.textClipped(p.dl, fam.get(.regular), 12, r.x + 42 + 160, yy - 18, ctx.col(.faint), q, r.w - 202);
-        }
-        if (e.motivo.len > 0) {
-            var mb: [600]u8 = undefined;
-            _ = d.textClipped(p.dl, fam.get(.regular), 13, r.x + 42, yy, ctx.col(.muted), i18n.fmt(&mb, "Motivo: {s}", "Reason: {s}", .{e.motivo}), r.w - 42);
-            yy += 18;
-        }
-        if (e.resumo.len > 0) _ = d.textClipped(p.dl, ctx.mono.get(.regular), 12, r.x + 42, yy, ctx.col(.faint), e.resumo, r.w - 42);
-    }
+    for (registros.items, 0..) |e, i| cartao(p, e, i);
     if (registro_mais) {
         p.y += 8;
         if (p.botao(if (registro_req != 0) i18n.tr("Carregando…", "Loading…") else i18n.tr("Carregar mais", "Load More"), .suave, registro_req == 0)) carregarAuditoria(ctx, true);
     }
+}
+
+// --- Os cartões do registro ----------------------------------------------------------------
+// Como no Discord: cada entrada é um cartão com o ícone da ação na cor dela (verde cria,
+// amarelo muda, vermelho apaga), a foto e o nome de quem fez, o alvo clicável (#canal abre o
+// canal, a pessoa abre o perfil, o cargo abre a aba Cargos nele) e a hora à direita. A seta
+// abre o que mudou: "Campo: antes → depois", os cargos dados e tirados (e as permissões)
+// como etiquetas, e o motivo.
+
+/// Os cartões abertos (os IDs das entradas).
+var abertos: std.AutoHashMapUnmanaged(Id, void) = .empty;
+
+const cab_h: f32 = 50;
+const previa_h: f32 = 18;
+const linha_h: f32 = 24;
+const pill_h: f32 = 22;
+
+/// A cor do tom da ação.
+fn tomCor(ctx: *const d.Ctx, t: aud.Tom) d.Rgba {
+    return switch (t) {
+        .cria => ctx.col(.online),
+        .muda => ctx.col(.idle),
+        .apaga => ctx.col(.danger),
+    };
+}
+
+/// A linha embaixo da frase, com o cartão fechado: o status que ficou no canal de voz, ou o motivo.
+fn previa(e: sv.Registro, buf: []u8) ?[]const u8 {
+    if (e.tipo == 192) for (e.mudancas) |m| if (m.tipo == .campo and std.mem.eql(u8, m.chave, "status") and m.tem_novo)
+        return std.fmt.bufPrint(buf, "“{s}”", .{d.utf8Prefix(m.novo, buf.len - 8)}) catch m.novo;
+    if (e.motivo.len > 0) return i18n.fmt(buf, "Motivo: {s}", "Reason: {s}", .{e.motivo});
+    return null;
+}
+
+fn temDetalhes(e: sv.Registro) bool {
+    return e.mudancas.len > 0 or e.motivo.len > 0;
+}
+
+fn cartao(p: *ui.Pg, e: sv.Registro, pos: usize) void {
+    const ctx = p.ctx;
+    var pb: [600]u8 = undefined;
+    const prev = previa(e, &pb);
+    const head_h = cab_h + (if (prev != null) previa_h else 0);
+    const det = temDetalhes(e);
+    const aberto = det and abertos.contains(e.id);
+    const k = anim.g(.navegacao).to(anim.id("sv-reg", e.id), if (aberto) 1 else 0, 20);
+    const inner_x = p.x + 80;
+    const inner_w = p.w - 94;
+    const det_h = if (k > 0.01) detalhes(ctx, null, e, inner_x, 0, inner_w) else 0;
+    const h = head_h + det_h * k;
+    defer p.y += h + 8;
+    if (!p.visivel(h)) return;
+    const dl = p.dl;
+    const r: d.Rect = .{ .x = p.x, .y = p.y, .w = p.w, .h = h };
+    qa.mark(r, "sv-registro:{d}", .{e.id});
+    const head: d.Rect = .{ .x = r.x, .y = r.y, .w = r.w, .h = head_h };
+    // O cabeçalho inteiro abre e fecha; os nomes dentro dele ganham o clique deles.
+    const hb = d.hitUnder(ctx, @truncate(e.id *% 0x9E3779B1 +% 0x5A01), head);
+    if (det) qa.mark(head, "sv-registro-abrir:{d}", .{e.id});
+    // Pela posição na lista também (os prints não sabem os IDs).
+    qa.mark(head, "sv-registro-n:{d}", .{pos});
+    if (hb.clicked and det) {
+        if (aberto) _ = abertos.remove(e.id) else abertos.put(ca, e.id, {}) catch {};
+    }
+    // Tema de cantos retos (o terminal): cartão reto também.
+    const radius: f32 = if (ctx.th.radius > 0) ctx.th.radius + 2 else 0;
+    d.rect(dl, r, ctx.col(.elevated).alpha(if (hb.hovered and det) 0.85 else 0.6), radius);
+    d.border(dl, r, ctx.col(.border), radius, 1);
+
+    // O ícone da ação, na cor dela.
+    const t = aud.tom(e.tipo);
+    const tc = tomCor(ctx, t);
+    const cy = r.y + 25;
+    d.circle(dl, r.x + 24, cy, 15, tc.alpha(0.16));
+    switch (t) {
+        .cria => icons.plus(dl, r.x + 24, cy, 5.5, tc.u()),
+        .muda => icons.pencil(dl, r.x + 24, cy, 0.5, tc.u()),
+        .apaga => {
+            d.line(dl, r.x + 19.5, cy - 4.5, r.x + 28.5, cy + 4.5, tc, 2);
+            d.line(dl, r.x + 28.5, cy - 4.5, r.x + 19.5, cy + 4.5, tc, 2);
+        },
+    }
+    qa.mark(.{ .x = r.x + 9, .y = cy - 15, .w = 30, .h = 30 }, "sv-registro-tom:{d}:{s}", .{ e.id, @tagName(t) });
+    // A foto de quem fez (do alvo, nas ações do AutoMod, que não têm quem fez).
+    if (sv.semAutor(e.tipo)) {
+        d.circle(dl, r.x + 60, cy, 14, ctx.col(.accent).alpha(0.18));
+        icons.shield(dl, r.x + 60, cy, ctx.col(.accent).u());
+    } else w.avatar(ctx, dl, r.x + 60, cy, 28, e.autor, .circle, null, 1);
+
+    // A hora, à direita, e a seta.
+    const now_s = @divTrunc(ctx.now_ms, 1000);
+    var sb: [64]u8 = undefined;
+    const quando = w.stamp(&sb, @divTrunc(types.snowflakeTime(e.id), 1000), now_s);
+    const qf = ctx.ui.get(.regular);
+    const qw = d.width(qf, 12, quando);
+    const right = r.right() - (if (det) @as(f32, 36) else 14);
+    d.text(dl, qf, 12, right - qw, cy - 8, ctx.col(.faint), quando);
+    if (det) icons.chevron(dl, r.right() - 20, cy, (if (hb.hovered) ctx.col(.text) else ctx.col(.muted)).u(), k);
+
+    // A frase, com quem fez e o alvo destacados.
+    var fb: [400]u8 = undefined;
+    frase(ctx, dl, e, fraseMarcada(&fb, e), inner_x, cy - 10, right - qw - 14 - inner_x);
+    if (prev) |txt| _ = d.textClipped(dl, ctx.ui.get(.regular), 13, inner_x, cy + 12, ctx.col(.muted), txt, r.right() - 14 - inner_x);
+
+    // O que mudou.
+    if (k > 0.01) {
+        const top = r.y + head_h;
+        c.ImDrawList_PushClipRect(dl, d.v(r.x, top), d.v(r.right(), r.bottom()), true);
+        defer c.ImDrawList_PopClipRect(dl);
+        d.line(dl, inner_x, top, r.right() - 14, top, ctx.col(.border), 1);
+        _ = detalhes(ctx, dl, e, inner_x, top, inner_w);
+    }
+}
+
+/// Um pedaço da frase que dá para clicar.
+const Clique = union(enum) { nada, pessoa: Id, canal: Id, cargo: Id };
+
+/// A frase em pedaços (core/auditoria.zig): o texto comum, quem fez em negrito, o alvo e o
+/// canal destacados e clicáveis. O que não cabe sai com "…".
+fn frase(ctx: *d.Ctx, dl: *c.ImDrawList, e: sv.Registro, s: []const u8, x: f32, y: f32, max_w: f32) void {
+    var pieces: [8]aud.Pedaco = undefined;
+    var xx = x;
+    const end = x + @max(max_w, 40);
+    const fs: f32 = 14.5;
+    for (aud.pedacos(s, &pieces), 0..) |pc, i| {
+        var nb: [128]u8 = undefined;
+        var font = ctx.ui.get(.regular);
+        var col = ctx.col(.text).mix(ctx.col(.muted), 0.25);
+        var click: Clique = .nada;
+        const txt: []const u8 = switch (pc.kind) {
+            .texto => pc.text,
+            .autor => blk: {
+                font = ctx.ui.get(.semibold);
+                col = ctx.col(.text);
+                if (e.autor != 0) click = .{ .pessoa = e.autor };
+                break :blk nomeDe(ctx, e.autor, &nb);
+            },
+            .alvo => blk: {
+                font = ctx.ui.get(.semibold);
+                const kind = alvoDe(e.tipo);
+                const t = alvoTexto(ctx, e, kind, &nb);
+                switch (kind) {
+                    .pessoa => {
+                        col = ctx.col(.text);
+                        if (e.alvo != 0) click = .{ .pessoa = e.alvo };
+                    },
+                    .canal => {
+                        col = ctx.col(.link);
+                        if (ctx.store.channel(e.alvo) != null) click = .{ .canal = e.alvo };
+                    },
+                    .cargo => {
+                        col = if (ctx.store.roles.get(e.alvo)) |ro| (if (ro.color != 0) d.Rgba.hex(ro.color) else ctx.col(.link)) else ctx.col(.text);
+                        if (ctx.store.roles.get(e.alvo) != null) click = .{ .cargo = e.alvo };
+                    },
+                    else => col = ctx.col(.text),
+                }
+                break :blk t;
+            },
+            .canal => blk: {
+                font = ctx.ui.get(.semibold);
+                col = ctx.col(.link);
+                if (ctx.store.channel(e.canal)) |cs| {
+                    click = .{ .canal = e.canal };
+                    break :blk std.fmt.bufPrint(&nb, "#{s}", .{d.utf8Prefix(cs.info.name, 60)}) catch cs.info.name;
+                }
+                break :blk "#?";
+            },
+        };
+        if (txt.len == 0) continue;
+        const room = end - xx;
+        if (room <= 8) break;
+        const tw = d.textClipped(dl, font, fs, xx, y, col, txt, room);
+        const tr: d.Rect = .{ .x = xx, .y = y - 2, .w = tw, .h = fs + 6 };
+        if (click != .nada) {
+            const hb = d.hit(ctx, @truncate(e.id *% 0x85EBCA6B +% @as(u64, i) +% 0x5A10), tr);
+            qa.mark(tr, "sv-registro-nome:{d}:{d}", .{ e.id, i });
+            if (hb.hovered) d.line(dl, tr.x, tr.bottom() - 2, tr.right(), tr.bottom() - 2, col.alpha(0.7), 1);
+            if (hb.clicked) clicar(ctx, click);
+        }
+        xx += tw;
+    }
+}
+
+fn clicar(ctx: *d.Ctx, cl: Clique) void {
+    switch (cl) {
+        .nada => {},
+        .pessoa => |uid| ctx.popup(.{ .profile = .{ .user = uid, .x = ctx.mouse.x + 8, .y = ctx.mouse.y + 8 } }),
+        .canal => |id| {
+            const cs = ctx.store.channel(id) orelse return;
+            if (!ctx.store.canAccess(&cs.info) or (!cs.info.hasChat() and cs.info.kind != .forum)) return;
+            ctx.act(.{ .select_channel = id });
+            ui.fechar();
+        },
+        .cargo => |id| ui.abrirCargo(ctx, id),
+    }
+}
+
+// --- O que mudou ---------------------------------------------------------------------------------
+
+/// O nome de um campo do Discord, como a tela mostra (o que não está aqui sai da chave).
+fn nomeCampo(key: []const u8, buf: []u8) []const u8 {
+    const Par = struct { k: []const u8, pt: []const u8, en: []const u8 };
+    const tabela = [_]Par{
+        .{ .k = "name", .pt = "Nome", .en = "Name" },
+        .{ .k = "topic", .pt = "Tópico", .en = "Topic" },
+        .{ .k = "nick", .pt = "Apelido", .en = "Nickname" },
+        .{ .k = "color", .pt = "Cor", .en = "Color" },
+        .{ .k = "hoist", .pt = "Mostrar separado", .en = "Display separately" },
+        .{ .k = "mentionable", .pt = "Mencionável", .en = "Mentionable" },
+        .{ .k = "permissions", .pt = "Permissões", .en = "Permissions" },
+        .{ .k = "allow", .pt = "Permitido", .en = "Allowed" },
+        .{ .k = "deny", .pt = "Negado", .en = "Denied" },
+        .{ .k = "nsfw", .pt = "Conteúdo adulto", .en = "Age-restricted" },
+        .{ .k = "rate_limit_per_user", .pt = "Modo lento", .en = "Slowmode" },
+        .{ .k = "bitrate", .pt = "Taxa de bits", .en = "Bitrate" },
+        .{ .k = "user_limit", .pt = "Limite de pessoas", .en = "User limit" },
+        .{ .k = "position", .pt = "Posição", .en = "Position" },
+        .{ .k = "type", .pt = "Tipo", .en = "Type" },
+        .{ .k = "status", .pt = "Status", .en = "Status" },
+        .{ .k = "communication_disabled_until", .pt = "Castigo até", .en = "Timed out until" },
+        .{ .k = "deaf", .pt = "Ensurdecido no servidor", .en = "Server deafened" },
+        .{ .k = "mute", .pt = "Silenciado no servidor", .en = "Server muted" },
+        .{ .k = "code", .pt = "Código", .en = "Code" },
+        .{ .k = "channel_id", .pt = "Canal", .en = "Channel" },
+        .{ .k = "max_uses", .pt = "Usos máximos", .en = "Max uses" },
+        .{ .k = "max_age", .pt = "Expira depois de", .en = "Expires after" },
+        .{ .k = "temporary", .pt = "Temporário", .en = "Temporary" },
+        .{ .k = "uses", .pt = "Usos", .en = "Uses" },
+        .{ .k = "description", .pt = "Descrição", .en = "Description" },
+        .{ .k = "archived", .pt = "Arquivada", .en = "Archived" },
+        .{ .k = "locked", .pt = "Trancada", .en = "Locked" },
+        .{ .k = "auto_archive_duration", .pt = "Arquivar depois de", .en = "Hide after inactivity" },
+        .{ .k = "rtc_region", .pt = "Região", .en = "Region" },
+        .{ .k = "afk_channel_id", .pt = "Canal de ausentes", .en = "Inactive channel" },
+        .{ .k = "afk_timeout", .pt = "Tempo para ausente", .en = "Inactive timeout" },
+        .{ .k = "system_channel_id", .pt = "Canal do sistema", .en = "System messages channel" },
+        .{ .k = "verification_level", .pt = "Nível de verificação", .en = "Verification level" },
+        .{ .k = "explicit_content_filter", .pt = "Filtro de conteúdo", .en = "Explicit content filter" },
+        .{ .k = "default_message_notifications", .pt = "Notificações padrão", .en = "Default notifications" },
+        .{ .k = "vanity_url_code", .pt = "Link personalizado", .en = "Vanity URL" },
+        .{ .k = "owner_id", .pt = "Dono", .en = "Owner" },
+        .{ .k = "enabled", .pt = "Ligada", .en = "Enabled" },
+        .{ .k = "parent_id", .pt = "Categoria", .en = "Category" },
+    };
+    for (tabela) |t| if (std.mem.eql(u8, t.k, key)) return i18n.tr(t.pt, t.en);
+    return aud.chaveLegivel(buf, key);
+}
+
+/// Um valor de uma mudança como a tela mostra: sim e não, o canal pelo nome, a pessoa (o
+/// dono) pelo nome, durações, a taxa de bits; o resto como veio.
+fn valorTexto(ctx: *d.Ctx, key: []const u8, v: []const u8, buf: []u8) []const u8 {
+    if (aud.booleano(v)) |b| return if (b) i18n.tr("Sim", "Yes") else i18n.tr("Não", "No");
+    if (aud.chaveDeCanal(key)) if (std.fmt.parseInt(Id, v, 10) catch null) |id| if (ctx.store.channel(id)) |cs|
+        return std.fmt.bufPrint(buf, "#{s}", .{d.utf8Prefix(cs.info.name, 60)}) catch cs.info.name;
+    if (std.mem.eql(u8, key, "owner_id")) if (std.fmt.parseInt(Id, v, 10) catch null) |id| return nomeDe(ctx, id, buf);
+    if (aud.chaveDeSegundos(key)) if (std.fmt.parseInt(u64, v, 10) catch null) |secs| {
+        if (secs == 0) return if (std.mem.eql(u8, key, "max_age")) i18n.tr("Nunca", "Never") else i18n.tr("Desligado", "Off");
+        return aud.duracao(buf, secs);
+    };
+    if (aud.chaveDeMinutos(key)) if (std.fmt.parseInt(u64, v, 10) catch null) |mins| return aud.duracao(buf, mins * 60);
+    if (std.mem.eql(u8, key, "bitrate")) if (std.fmt.parseInt(u64, v, 10) catch null) |bps| return std.fmt.bufPrint(buf, "{d} kbps", .{bps / 1000}) catch v;
+    return v;
+}
+
+/// O rótulo da linha, numa coluna à esquerda. Devolve a largura da coluna.
+fn rotulo(ctx: *d.Ctx, dl: ?*c.ImDrawList, x: f32, y: f32, wd: f32, txt: []const u8) f32 {
+    const col_w = @min(150, wd * 0.32);
+    if (dl) |l| _ = d.textClipped(l, ctx.ui.get(.semibold), 12.5, x, y + 4, ctx.col(.muted), txt, col_w - 10);
+    return col_w;
+}
+
+/// O que mudou numa entrada aberta, a partir de `y`. Com `dl` null só mede. Devolve a altura.
+fn detalhes(ctx: *d.Ctx, dl: ?*c.ImDrawList, e: sv.Registro, x: f32, y: f32, wd: f32) f32 {
+    var yy = y + 10;
+    // Os cargos dados e tirados, numa linha de etiquetas.
+    var cargos_n: usize = 0;
+    for (e.mudancas) |m| {
+        if (m.tipo != .campo) cargos_n += 1;
+    }
+    if (cargos_n > 0) {
+        const cw = rotulo(ctx, dl, x, yy, wd, i18n.tr("Cargos", "Roles"));
+        var px = x + cw;
+        var py = yy;
+        for (e.mudancas, 0..) |m, i| {
+            if (m.tipo == .campo) continue;
+            const role_col: ?d.Rgba = if (ctx.store.roles.get(m.cargo)) |ro| (if (ro.color != 0) d.Rgba.hex(ro.color) else null) else null;
+            const pw = etiqueta(ctx, dl, &px, &py, x + cw, x + wd, m.tipo == .cargo_mais, m.novo, role_col);
+            if (dl != null) qa.mark(.{ .x = px - pw - 6, .y = py, .w = pw, .h = pill_h }, "sv-registro-cargo:{d}:{d}", .{ e.id, i });
+        }
+        yy = py + pill_h + 6;
+    }
+    for (e.mudancas) |m| {
+        if (m.tipo != .campo) continue;
+        var kb: [64]u8 = undefined;
+        const label = nomeCampo(m.chave, &kb);
+        // Permissões: o que entrou e o que saiu, pelo nome, como etiquetas.
+        if (aud.chaveDePermissao(m.chave)) if (aud.bitsMudaram(m.velho, m.novo)) |bm| {
+            const cw = rotulo(ctx, dl, x, yy, wd, label);
+            var px = x + cw;
+            var py = yy;
+            var any = false;
+            for (sv.grupos) |g| for (g.itens) |it| {
+                const mais = bm.mais & it.valor != 0;
+                if (!mais and bm.menos & it.valor == 0) continue;
+                _ = etiqueta(ctx, dl, &px, &py, x + cw, x + wd, mais, i18n.tr(it.pt, it.en), null);
+                any = true;
+            };
+            if (!any and dl != null) d.text(dl.?, ctx.ui.get(.regular), 13, px, py + 4, ctx.col(.faint), "—");
+            yy = py + pill_h + 6;
+            continue;
+        };
+        const cw = rotulo(ctx, dl, x, yy, wd, label);
+        const vx = x + cw;
+        const vw = wd - cw;
+        // O status do canal de voz (e outros textos longos): o texto inteiro, em até 3 linhas.
+        if (std.mem.eql(u8, m.chave, "status") or std.mem.eql(u8, m.chave, "topic") or std.mem.eql(u8, m.chave, "description")) {
+            const txt = if (m.tem_novo) m.novo else m.velho;
+            const strike = !m.tem_novo;
+            const th = inbox.wrapText(dl, ctx.ui.get(.regular), 13.5, vx, yy + 3, vw, if (txt.len > 0) txt else "—", 3, if (strike) ctx.col(.faint) else ctx.col(.text));
+            yy += @max(linha_h, @round(th) + 6);
+            continue;
+        }
+        if (dl) |l| campoValores(ctx, l, m, vx, yy, vw);
+        yy += linha_h;
+    }
+    if (e.motivo.len > 0) {
+        const cw = rotulo(ctx, dl, x, yy, wd, i18n.tr("Motivo", "Reason"));
+        const th = inbox.wrapText(dl, ctx.ui.get(.regular), 13.5, x + cw, yy + 3, wd - cw, e.motivo, 4, ctx.col(.text));
+        yy += @max(linha_h, @round(th) + 6);
+    }
+    return yy - y + 6;
+}
+
+/// "antes → depois" (o antes apagado), "→ depois" quando não tinha, "antes → —" quando saiu.
+/// A cor ganha o quadradinho dela.
+fn campoValores(ctx: *d.Ctx, dl: *c.ImDrawList, m: aud.Mudanca, x: f32, y: f32, wd: f32) void {
+    const font = ctx.ui.get(.regular);
+    const fs: f32 = 13.5;
+    const ty = y + 3;
+    var xx = x;
+    const end = x + wd;
+    var ob: [96]u8 = undefined;
+    var nb: [96]u8 = undefined;
+    const old = if (m.tem_velho) valorTexto(ctx, m.chave, m.velho, &ob) else "";
+    const new = if (m.tem_novo) valorTexto(ctx, m.chave, m.novo, &nb) else "—";
+    if (m.tem_velho) {
+        xx = valor(ctx, dl, xx, ty, (end - xx) * 0.45, old, ctx.col(.faint), fs, font);
+        const arrow = " → ";
+        d.text(dl, font, fs, xx, ty, ctx.col(.faint), arrow);
+        xx += d.width(font, fs, arrow);
+    }
+    _ = valor(ctx, dl, xx, ty, end - xx, new, ctx.col(.text), fs, font);
+}
+
+/// Um valor (com o quadradinho, se for uma cor). Devolve o x depois dele.
+fn valor(ctx: *d.Ctx, dl: *c.ImDrawList, x: f32, y: f32, max_w: f32, txt: []const u8, col: d.Rgba, fs: f32, font: *c.ImFont) f32 {
+    var xx = x;
+    if (aud.hexCor(txt)) |rgb| {
+        const sw: d.Rect = .{ .x = xx, .y = y + 2, .w = 14, .h = 14 };
+        d.rect(dl, sw, d.Rgba.hex(rgb), 3);
+        d.border(dl, sw, ctx.col(.border), 3, 1);
+        xx += 20;
+    }
+    return xx + d.textClipped(dl, font, fs, xx, y, col, txt, @max(max_w - (xx - x), 12));
+}
+
+/// Uma etiqueta "+ nome" (verde) ou "− nome" (vermelha), com a bolinha da cor do cargo. Anda
+/// `x` e, sem lugar, vai para a próxima linha (`y`). Devolve a largura dela.
+fn etiqueta(ctx: *d.Ctx, dl: ?*c.ImDrawList, x: *f32, y: *f32, left: f32, right: f32, mais: bool, nome: []const u8, cor: ?d.Rgba) f32 {
+    const font = ctx.ui.get(.semibold);
+    const fs: f32 = 12.5;
+    const sinal = if (mais) "+" else "−";
+    const sw = d.width(font, fs, sinal);
+    const dot: f32 = if (cor != null) 12 else 0;
+    const max_name = @max(right - left - sw - dot - 26, 30);
+    const nw = @min(d.width(font, fs, nome), max_name);
+    const pw = sw + dot + nw + 22;
+    if (x.* + pw > right and x.* > left) {
+        x.* = left;
+        y.* += pill_h + 6;
+    }
+    if (dl) |l| {
+        const r: d.Rect = .{ .x = x.*, .y = y.*, .w = pw, .h = pill_h };
+        const tc = if (mais) ctx.col(.online) else ctx.col(.danger);
+        const pr: f32 = if (ctx.th.radius > 0) pill_h / 2 else 0;
+        d.rect(l, r, tc.alpha(0.12), pr);
+        d.border(l, r, tc.alpha(0.5), pr, 1);
+        const cy = r.y + pill_h / 2;
+        d.text(l, font, fs, r.x + 9, d.centerY(r, fs), tc, sinal);
+        var tx = r.x + 9 + sw + 5;
+        if (cor) |cc| {
+            d.circle(l, tx + 4, cy, 4, cc);
+            tx += dot;
+        }
+        _ = d.textClipped(l, font, fs, tx, d.centerY(r, fs), ctx.col(.text), nome, nw + 1);
+    }
+    x.* += pw + 6;
+    return pw;
 }
 
 /// Uma caixa de escolha (abre um `dropdown`).

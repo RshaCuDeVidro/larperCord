@@ -54,6 +54,11 @@ pub fn limpar() void {
     sync_req = 0;
 }
 
+/// Escolhe o cargo `id` na lista (o registro de auditoria leva até ele).
+pub fn selecionar(id: Id) void {
+    sel = id;
+}
+
 fn ordem(store: *const Store, a: Id, b: Id) bool {
     const ra = store.roles.get(a) orelse return false;
     const rb = store.roles.get(b) orelse return true;

@@ -288,6 +288,14 @@ fn irPara(ctx: *d.Ctx, a: Aba) void {
     abriuAba(ctx);
 }
 
+/// Vai para a aba Cargos com o cargo `id` escolhido (clicando num cargo do registro de
+/// auditoria). Sem poder mexer em cargos, não faz nada.
+pub fn abrirCargo(ctx: *d.Ctx, id: Id) void {
+    if (!pode(ctx.store, .cargos) or ctx.store.roles.get(id) == null) return;
+    irPara(ctx, .cargos);
+    cargos.selecionar(id);
+}
+
 /// A aba abriu: o que ela mostra e o Store não tem é pedido agora (uma vez).
 fn abriuAba(ctx: *d.Ctx) void {
     switch (aba) {

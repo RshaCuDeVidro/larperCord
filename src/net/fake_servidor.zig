@@ -674,11 +674,37 @@ fn convites(g: anytype, req: u32, guild: Id) void {
 fn auditoria(g: anytype, req: u32, guild: Id, before: Id, user: Id, tipo: u16) void {
     var out: std.ArrayList(servidor.Registro) = .empty;
     const base = types.makeSnowflake(gw.nowMs() - 3 * 86_400_000, 0);
+    const en = @import("../ui/i18n.zig").en();
+    const M = @import("../core/auditoria.zig").Mudanca;
+    // Os cartões do registro com o que cada um mostra: cargos dados e tirados, o status do
+    // canal de voz, campos com antes e depois, permissões, contagens e motivos. Os IDs são
+    // os da demonstração (fake_gateway.zig): canais `guild + 1 + i`, cargos `guild + 901…903`.
+    const cargos = [_]M{
+        .{ .tipo = .cargo_mais, .novo = if (en) "Moderators" else "Moderação", .tem_novo = true, .cargo = guild + 902 },
+        .{ .tipo = .cargo_menos, .novo = if (en) "Members" else "Membros", .tem_novo = true, .cargo = guild + 903 },
+    };
+    const cor = [_]M{
+        .{ .chave = "color", .velho = "#000000", .novo = "#3ba55c", .tem_velho = true, .tem_novo = true },
+        .{ .chave = "hoist", .velho = "false", .novo = "true", .tem_velho = true, .tem_novo = true },
+        .{ .chave = "permissions", .velho = "104324673", .novo = "1099780063297", .tem_velho = true, .tem_novo = true },
+    };
+    const canal = [_]M{
+        .{ .chave = "name", .velho = "papo", .novo = if (en) "general" else "geral", .tem_velho = true, .tem_novo = true },
+        .{ .chave = "rate_limit_per_user", .velho = "0", .novo = "10", .tem_velho = true, .tem_novo = true },
+        .{ .chave = "nsfw", .velho = "true", .novo = "false", .tem_velho = true, .tem_novo = true },
+    };
+    const status = [_]M{
+        .{ .chave = "status", .novo = if (en) "ranked 2\u{FE0F}\u{20E3}v2\u{FE0F}\u{20E3} 🇧🇷" else "rankeada 2\u{FE0F}\u{20E3}v2\u{FE0F}\u{20E3} 🇧🇷", .tem_novo = true },
+    };
     const seeds = [_]servidor.Registro{
+        .{ .id = base + 9, .autor = 1001, .alvo = guild + 15, .tipo = 192, .mudancas = &status },
+        .{ .id = base + 8, .autor = me, .tipo = 27, .quantos = 1 },
+        .{ .id = base + 7, .autor = 1001, .alvo = 1006, .tipo = 72, .quantos = 3, .canal = guild + 6 },
+        .{ .id = base + 6, .autor = me, .alvo = guild + 5, .tipo = 11, .mudancas = &canal },
         .{ .id = base + 5, .autor = me, .alvo = 1004, .tipo = 20 },
-        .{ .id = base + 4, .autor = 1001, .alvo = 1003, .tipo = 25, .resumo = "+Mod" },
+        .{ .id = base + 4, .autor = 1001, .alvo = 1003, .tipo = 25, .resumo = "+Mod", .mudancas = &cargos },
         .{ .id = base + 3, .autor = me, .alvo = 1011, .tipo = 22, .motivo = "spam" },
-        .{ .id = base + 2, .autor = 1001, .alvo = guild + 902, .tipo = 31, .resumo = "color: 0 → 3447003" },
+        .{ .id = base + 2, .autor = 1001, .alvo = guild + 902, .tipo = 31, .resumo = "color: 0 → 3447003", .mudancas = &cor },
         .{ .id = base + 1, .autor = me, .alvo = guild + 1, .tipo = 10 },
     };
     var i = feitos.items.len;
@@ -696,6 +722,7 @@ fn auditoria(g: anytype, req: u32, guild: Id, before: Id, user: Id, tipo: u16) v
         var r = s;
         r.motivo = if (s.motivo.len > 0) alloc.dupe(u8, s.motivo) catch "" else "";
         r.resumo = if (s.resumo.len > 0) alloc.dupe(u8, s.resumo) catch "" else "";
+        r.mudancas = if (s.mudancas.len > 0) @import("../core/auditoria.zig").dupe(alloc, s.mudancas) catch &.{} else &.{};
         out.append(alloc, r) catch {};
     }
     const more = out.items.len == servidor.pagina_auditoria;
