@@ -84,8 +84,9 @@ The official client is a whole browser dressed up as an app. On the same PC:
   again after 15 seconds without video. The camera button on the call bar sends **your own camera**
   (V4L2 on Linux, Media Foundation on Windows), encoded as H.264 on the graphics card or the CPU, or as
   VP8, with DAVE on each frame; your tile shows it mirrored. **Share Your Screen** goes live with a screen
-  or window (the system's picker through the portal and PipeWire on Linux; Windows Graphics Capture, or
-  DXGI duplication, on Windows) at 720p, 1080p, 1440p or the screen's own size, at 15, 30 or 60 fps, on any
+  or window (the system's picker through the portal and PipeWire on Linux; DXGI duplication for screens and
+  Windows Graphics Capture for windows on Windows), encoded on the graphics card (NVENC, VA-API, Media
+  Foundation) or the CPU, at 720p, 1080p, 1440p or the screen's own size, at 15, 30 or 60 fps, on any
   account (Auto picks 1080p with a hardware encoder, 720p without), optionally with its sound.
 - **Calls in DMs and groups**: the phone button in the header calls; an incoming call shows a card with
   Accept and Decline, a ringtone (silent in Do Not Disturb or a muted conversation), a system notification

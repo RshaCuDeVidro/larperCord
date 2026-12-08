@@ -1,20 +1,29 @@
 //! A nossa tela (Go Live), da captura ao quadro codificado, numa thread própria que só existe
 //! enquanto a tela é compartilhada: sem ela, nenhum portal, nenhum PipeWire, nenhuma captura,
-//! nada carregado.
+//! nenhum codificador, nada carregado.
 //!
 //! A thread abre a captura (platform/tela.zig: no Linux, o portal mostra a escolha do
-//! sistema primeiro), converte cada quadro novo para I420 no tamanho da qualidade (o swscale
-//! do FFmpeg, platform/ffmpeg_tela.zig; sem ele, core/tela_formato.zig), publica a prévia (só
-//! quando a tela desenha a nossa transmissão, no tamanho em que desenha) e, quando a conexão
-//! da transmissão pede um codec, codifica (platform/ffmpeg_codifica.zig, como tela) e deixa o
-//! quadro numa fila de 4 para ela. Tela parada não manda quadro: o último vai de novo a cada
-//! segundo (e quando pedem um quadro-chave), para quem chega ver alguma coisa.
+//! sistema primeiro) e leva cada quadro novo até o codificador (platform/codificador.zig):
+//!  - com a placa de vídeo no mesmo tamanho da tela, o quadro vai como veio (BGRX), e a
+//!    placa converte a cor;
+//!  - com a NVIDIA e a tela maior que a qualidade, sobe para a placa e é reduzido lá
+//!    (platform/hwenc.zig `Cuda`): reduzir 1440p no processador custava mais que codificar;
+//!  - senão, vira I420 do tamanho da qualidade (o swscale do FFmpeg,
+//!    platform/ffmpeg_tela.zig; sem ele, core/tela_formato.zig) para o processador.
+//! O FFmpeg só carrega quando o swscale ou o codificador do processador é preciso. A prévia
+//! sai direto do quadro da captura (só quando a tela desenha a nossa transmissão, no tamanho
+//! em que desenha). Quando a conexão da transmissão pede um codec, codifica e deixa o quadro
+//! numa fila de 4 para ela. Tela parada não manda quadro: o último vai de novo a cada segundo
+//! (e quando pedem um quadro-chave), para quem chega ver alguma coisa.
 //!
 //! O som (com "compartilhar o som"): a captura de platform/tela.zig põe na fila de
 //! core/tela_audio.zig, e a conexão tira 20 ms por vez (`pegaSom`).
 //!
 //! A conexão (net/video_envia.zig, a fonte `tela`) pede o codec, um quadro-chave e a taxa,
-//! e pega os quadros numerados (como os da câmera, net/camera_envia.zig).
+//! e pega os quadros numerados (como os da câmera, net/camera_envia.zig). Nada daqui olha a
+//! interface: entra a fonte e a qualidade (`liga`), os pedidos (`pedeCodec`, `pedeChave`,
+//! `pedeTaxa`, `pausar`); sai o quadro codificado (`pega`), o som (`pegaSom`), a prévia
+//! (net/video_quadros.zig) e o estado (`situacao`, `saida`, `codificador`, `naPlaca`).
 const std = @import("std");
 const c = @import("c");
 const rtp = @import("../core/video_rtp.zig");
@@ -26,6 +35,10 @@ const tela = @import("../platform/tela.zig");
 const ffmpeg = @import("../platform/ffmpeg.zig");
 const ffc = @import("../platform/ffmpeg_codifica.zig");
 const fft = @import("../platform/ffmpeg_tela.zig");
+const hwenc = @import("../platform/hwenc.zig");
+const codificador = @import("../platform/codificador.zig");
+const vigia = @import("../core/tela_vigia.zig");
+const tela_auto = @import("../core/tela_auto.zig");
 const camera = @import("camera_envia.zig");
 const quadros = @import("video_quadros.zig");
 const Id = @import("../core/types.zig").Id;
@@ -59,7 +72,13 @@ pub const Opcoes = struct {
     /// Com `auto`, a resolução de verdade sai na thread (`placaAbre`): 1080p com a placa.
     qualidade: tf.Qualidade = .{},
     som: bool = false,
-    hw: bool = true,
+    /// Codificar com: automático, só a placa, só o processador (a escolha do painel de
+    /// compartilhar; a da câmera é outra).
+    codificar: codificador.Modo = .auto,
+    /// O cursor na imagem (no Linux, pedido ao portal).
+    cursor: bool = true,
+    /// A qualidade automática: sem dar conta, 60 q/s caem para 30 e depois a resolução desce.
+    auto_q: bool = true,
     eu: Id = 0,
     /// A demonstração: sem prévia local (o que a tela mostra voltou pelo caminho inteiro).
     sem_previa: bool = false,
@@ -88,6 +107,8 @@ const Estado = struct {
     saida: Atomic(u64) = .init(0),
     /// O som está saindo da captura (a de som abriu).
     som_ativo: Atomic(bool) = .init(false),
+    /// O codificador aberto é o da placa de vídeo.
+    na_placa: Atomic(bool) = .init(false),
     nome_cod: [32]u8 = @splat(0),
     // Sob `mutex`.
     fila: [max_fila]Quadro = @splat(.{}),
@@ -176,8 +197,14 @@ pub fn somAtivo() bool {
     return e.som_ativo.load(.acquire);
 }
 
-pub fn codificador() []const u8 {
+/// O nome do codificador em uso ("" antes de abrir): "NVENC", "VA-API (Intel)", "libx264"…
+pub fn codificadorNome() []const u8 {
     return std.mem.sliceTo(&e.nome_cod, 0);
+}
+
+/// O codificador em uso é o da placa de vídeo.
+pub fn naPlaca() bool {
+    return e.na_placa.load(.acquire);
 }
 
 /// O token novo da escolha lembrada (uma vez; null: nenhum novo).
@@ -242,56 +269,146 @@ pub fn pegaSom(out: *[tela_audio.quadro_len]i16) bool {
 // --- A thread --------------------------------------------------------------------------
 
 fn threadMain(_: ?*anyopaque) callconv(.c) c_int {
-    var t: Trabalho = .{ .o = e.opcoes, .cv = tf.Conversor.init(alloc) };
+    var t: Trabalho = .{ .o = e.opcoes, .cv = tf.Conversor.init(alloc), .modo = modoDe(e.opcoes) };
     t.run();
     t.deinit();
     return 0;
 }
 
+fn modoDe(o: Opcoes) codificador.Modo {
+    return o.codificar;
+}
+
+/// O que os buffers do último quadro guardam (o que o codificador vai ler).
+const Caminho = enum(u8) {
+    nenhum,
+    /// I420 do tamanho que sai (`yuv`): o processador, ou a placa sem o CUDA.
+    i420,
+    /// O quadro da captura copiado como veio (`bgrx`): a placa, no mesmo tamanho.
+    bgrx,
+    /// Na memória da placa da NVIDIA, já reduzido (`cuda`).
+    cuda,
+    /// Um slot da captura na placa (Windows, monitor): ponteiro CUDA ou textura NV12.
+    placa,
+
+    pub fn nome(cm: Caminho) []const u8 {
+        return switch (cm) {
+            .nenhum => "-",
+            .i420 => "I420",
+            .bgrx => "BGRX",
+            .cuda => "CUDA",
+            .placa => "DXGI na placa",
+        };
+    }
+};
+
 const Trabalho = struct {
     o: Opcoes,
+    modo: codificador.Modo,
     cap: ?tela.Captura = null,
     som: ?tela.Som = null,
     cv: tf.Conversor,
     esc: ?fft.Escala = null,
-    cod: ?ffc.Codificador = null,
-    /// O FFmpeg carregado enquanto a tela vai (solto no fim, depois de fechar).
+    esc_sem: bool = false,
+    cod: ?codificador.Codificador = null,
+    /// O FFmpeg (o swscale e o codificador do processador), carregado só quando um dos dois
+    /// é preciso e solto no fim: com a placa no mesmo tamanho ele nem carrega.
     uso: ffmpeg.Uso = .{},
+    ff_sem: bool = false,
+    /// A placa da NVIDIA reduzindo a tela (quando o tamanho que sai é menor), e o contexto
+    /// do caminho pela placa da captura do Windows.
+    cuda: ?hwenc.Cuda = null,
+    cuda_falhou: bool = false,
+    /// O caminho pela placa da captura (Windows, monitor): ligado e por onde.
+    placa_capt: enum { nenhum, cuda, d3d } = .nenhum,
+    placa_tentou: bool = false,
+    d3d: ?*anyopaque = null,
+    /// O último quadro da placa (o slot preso) e o vigia.
+    placa_q: ?tela.QuadroPlaca = null,
+    vagas: vigia.Vagas = .{},
+    vig: vigia.Vigia = .{},
+    fonte_antes: c_int = 0,
+    capturados_vigia: u32 = 0,
+    /// A qualidade automática: o que ela decidiu, o tempo de converter e codificar um
+    /// quadro (média, µs) e a altura sem o teto dela.
+    aq: tela_auto.AutoQuality = .{},
+    carga_us: u64 = 0,
+    h_livre: u32 = 0,
+    /// Os qps valendo agora (a automática pode descer para 30).
+    fps: u32 = 30,
+    /// O H.264 pela placa abre (decidido antes do primeiro quadro, com o automático).
+    placa_prevista: bool = false,
+    /// Erros seguidos da placa no meio: dois e o automático vai para o processador.
+    erros_placa: u8 = 0,
     cod_codec: ?rtp.Codec = null,
     cod_falhou_ms: i64 = 0,
     taxa_aplicada: u32 = 0,
-    /// O I420 do tamanho que sai (0: nenhum quadro ainda).
+    caminho: Caminho = .nenhum,
+    formato: tf.Pixel = .bgrx,
+    /// O I420 ou o BGRX do tamanho que sai (0: nenhum quadro ainda).
     yuv: []u8 = &.{},
+    bgrx: []u8 = &.{},
     w: u32 = 0,
     h: u32 = 0,
     rgba: []u8 = &.{},
+    agora: i64 = 0,
     proximo_ms: i64 = 0,
     codificado_ms: i64 = 0,
     previa_ms: i64 = 0,
     /// Um quadro convertido desde a última codificação.
     novo: bool = false,
     erro_conversao: bool = false,
+    // Para o registro de depuração (a cada 5 s).
+    capturados: u32 = 0,
+    codificados: u32 = 0,
+    bytes: u64 = 0,
+    stats_ms: i64 = 0,
 
     fn deinit(t: *Trabalho) void {
         if (t.cod) |*x| x.fecha();
+        if (t.som) |*x| x.fecha();
+        if (t.vagas.solta()) |sl| if (t.cap) |*x| x.soltaPlaca(sl);
+        // A captura antes do CUDA: os buffers da placa dela são do contexto dele.
+        if (t.cap) |*x| x.fecha();
+        if (t.cuda) |*x| x.fecha();
         if (t.esc) |*x| x.fecha();
         t.uso.solta();
-        if (t.som) |*x| x.fecha();
-        if (t.cap) |*x| x.fecha();
         t.cv.deinit();
         if (t.yuv.len > 0) alloc.free(t.yuv);
+        if (t.bgrx.len > 0) alloc.free(t.bgrx);
         if (t.rgba.len > 0) alloc.free(t.rgba);
         e.saida.store(0, .release);
+        e.na_placa.store(false, .release);
     }
 
     fn falha(_: *Trabalho, s: Situacao) void {
         e.situacao.store(s, .release);
     }
 
+    /// As funções do codificador do FFmpeg (carrega na primeira vez; null: sem FFmpeg).
+    fn ffApi(t: *Trabalho) ?*const ffc.Api {
+        if (t.ff_sem) return null;
+        ffmpeg.ligaAutotestePlaca();
+        return ffmpeg.codificaApi(&t.uso) orelse {
+            t.ff_sem = true;
+            return null;
+        };
+    }
+
+    /// O swscale (null: sem FFmpeg; a conversão daqui serve).
+    fn escala(t: *Trabalho) ?*fft.Escala {
+        if (t.esc == null and !t.esc_sem) {
+            if (ffmpeg.telaApi(&t.uso)) |api| t.esc = fft.Escala.init(api) else t.esc_sem = true;
+        }
+        return if (t.esc) |*x| x else null;
+    }
+
     fn run(t: *Trabalho) void {
         const q = t.o.qualidade;
-        const fps: u32 = q.qps();
-        t.cap = tela.Captura.abre(alloc, t.o.origem, fps, t.o.tokenSlice(), &e.parar) catch |err| return t.falha(switch (err) {
+        t.fps = q.qps();
+        rect_qual = t.o.qualidade;
+        rect_teto = 0;
+        t.cap = tela.Captura.abre(alloc, t.o.origem, t.fps, t.o.tokenSlice(), &e.parar, t.o.cursor) catch |err| return t.falha(switch (err) {
             error.Cancelou, error.Parou => .cancelou,
             error.SemPortal, error.SemSuporte => .sem_portal,
             error.SemPipewire => .sem_pipewire,
@@ -306,11 +423,13 @@ const Trabalho = struct {
             e.token_novo = true;
             unlock();
         }
-        const capi = ffmpeg.codificaApi(&t.uso) orelse return t.falha(.sem_ffmpeg);
-        if (ffmpeg.telaApi(&t.uso)) |api| t.esc = fft.Escala.init(api);
+        ffmpeg.ligaAutotestePlaca();
         // Automática: 1080p se o H.264 da placa de vídeo abre (da primeira vez, abre um pequeno
         // para ver), senão 720p: no processador, 1080p pesa e o som dos outros falha.
-        if (t.o.qualidade.auto) t.o.qualidade.res = if (t.o.hw and ffc.placaAbre(capi, ffmpeg.vaNvidia())) .p1080 else .p720;
+        t.placa_prevista = t.modo != .processador and codificador.placaAbre(t.modo, ffmpeg.vaNvidia());
+        if (t.o.qualidade.auto) t.o.qualidade.res = if (t.placa_prevista) .p1080 else .p720;
+        rect_qual = t.o.qualidade;
+        if (!t.placa_prevista and t.ffApi() == null) return t.falha(.sem_ffmpeg);
         if (t.o.som and tela.tem_som) {
             if (tela.Som.abre(alloc, &e.som, &e.som_trava)) |s| {
                 t.som = s;
@@ -318,9 +437,10 @@ const Trabalho = struct {
             } else |_| {}
         }
         e.situacao.store(.ligada, .release);
-        const intervalo: i64 = @divTrunc(1000, @as(i64, fps));
+        t.stats_ms = nowMs();
         while (!e.parar.load(.acquire)) {
             const agora = nowMs();
+            t.agora = agora;
             if (t.som) |*s| s.poll(agora);
             if (t.cap.?.acabou()) return t.falha(.acabou);
             if (e.pausada.load(.acquire)) {
@@ -328,106 +448,317 @@ const Trabalho = struct {
                 continue;
             }
             if (agora >= t.proximo_ms) {
+                const intervalo: i64 = @divTrunc(1000, @as(i64, t.fps));
                 t.proximo_ms = @max(t.proximo_ms + intervalo, agora - intervalo);
-                if (t.cap.?.comQuadro(agora, t, converte)) {
+                const c0 = relogioUs();
+                var veio = false;
+                if (t.cap.?.comQuadro(agora, t, converte, convertePlaca)) {
                     if (t.erro_conversao) return t.falha(.falhou_captura);
                     t.novo = true;
-                    if (!t.o.sem_previa) t.previa(agora);
+                    veio = true;
                 }
                 const repete = t.w != 0 and (e.chave.load(.acquire) or agora - t.codificado_ms >= repete_ms);
-                if (t.novo or repete) t.codifica(agora, fps);
+                if (t.novo or repete) t.codifica(agora, t.fps);
+                // Converter e codificar um quadro novo: o que a qualidade automática mede.
+                if (veio and t.codificado_ms == agora) {
+                    const us: u64 = @intCast(@max(0, relogioUs() - c0));
+                    t.carga_us = if (t.carga_us == 0) us else (t.carga_us * 7 + us) / 8;
+                    t.autoQualidade(agora);
+                }
             }
+            t.vigiar(agora);
+            t.estatisticas(agora);
             const falta = t.proximo_ms - nowMs();
             c.SDL_Delay(@intCast(std.math.clamp(falta, 1, 20)));
         }
     }
 
-    /// O quadro da captura (com o recorte) para o I420 do tamanho da qualidade.
+    /// No registro de depuração, a cada 5 s: quantos quadros entraram e saíram e por onde.
+    fn estatisticas(t: *Trabalho, agora: i64) void {
+        if (agora - t.stats_ms < 5000) return;
+        const s: f32 = @as(f32, @floatFromInt(agora - t.stats_ms)) / 1000;
+        if (@import("../platform/debug_log.zig").isOn()) {
+            std.log.info("tela: captura {d:.1} q/s, codificados {d:.1} q/s, {d} kbit/s, {d}x{d} por {s} ({s})", .{
+                @as(f32, @floatFromInt(t.capturados)) / s,
+                @as(f32, @floatFromInt(t.codificados)) / s,
+                @as(u64, @intFromFloat(@as(f32, @floatFromInt(t.bytes * 8)) / s / 1000)),
+                t.w,
+                t.h,
+                if (t.cod) |*x| x.nome() else "-",
+                t.caminho.nome(),
+            });
+            if (t.placa_capt != .nenhum) t.registraSlots("tela");
+        }
+        t.capturados = 0;
+        t.codificados = 0;
+        t.bytes = 0;
+        t.stats_ms = agora;
+    }
+
+    /// O codificador é (ou vai ser) o da placa: o quadro da captura entra direto, sem I420.
+    fn querPlaca(t: *const Trabalho) bool {
+        if (t.cod) |*x| return x.naPlaca();
+        return t.placa_prevista and t.modo != .processador;
+    }
+
+    fn garante(buf: *[]u8, n: usize) bool {
+        if (buf.len >= n) return true;
+        if (buf.len > 0) alloc.free(buf.*);
+        buf.* = alloc.alloc(u8, n) catch {
+            buf.* = &.{};
+            return false;
+        };
+        return true;
+    }
+
+    /// A qualidade automática, depois de cada quadro novo codificado: os qps e o teto da
+    /// altura mudam aqui (o codificador abre de novo no tamanho ou nos qps novos).
+    fn autoQualidade(t: *Trabalho, agora: i64) void {
+        if (!t.o.auto_q or t.h == 0) return;
+        const pedido = t.o.qualidade.qps();
+        const livre = if (t.h_livre != 0) t.h_livre else t.h;
+        if (!t.aq.step(@intCast(agora * 1000), t.carga_us, t.fps, pedido == 60, t.h, livre, livre)) return;
+        const fps: u32 = if (t.aq.fps30 and pedido == 60) 30 else pedido;
+        std.log.info("tela: qualidade automática: {d}p a {d} q/s → teto {d}p, {d} q/s ({d:.1} ms por quadro){s}", .{
+            t.h,
+            t.fps,
+            t.aq.cap,
+            fps,
+            @as(f32, @floatFromInt(t.carga_us)) / 1000,
+            if (t.aq.reverted) " (descer não adiantou: volta)" else "",
+        });
+        if (fps != t.fps) {
+            t.fps = fps;
+            t.fechaCodificador();
+            e.saida.store(@as(u64, t.w) << 32 | @as(u64, t.h) << 16 | t.fps, .release);
+        }
+        // O teto vale no próximo quadro (o tamanho muda e o codificador abre de novo).
+        rect_teto = t.aq.cap;
+        t.carga_us = 0;
+    }
+
+    /// O tamanho que sai para uma fonte `sw`×`sh`: o da qualidade e o teto da automática.
+    fn saidaDe(t: *Trabalho, sw: u32, sh: u32) [2]u16 {
+        const o = tf.tamanhoSaida(sw, sh, t.o.qualidade);
+        t.h_livre = o[1];
+        return tf.comTeto(o, rect_teto);
+    }
+
+    /// No registro: cada slot da placa (preso ou livre), o que seguramos e as faltas.
+    fn registraSlots(t: *Trabalho, quem: []const u8) void {
+        const st = t.cap.?.estadoPlaca();
+        var b: [64]u8 = undefined;
+        var n: usize = 0;
+        for (st.held[0..@intCast(@max(0, @min(st.n_slots, 8)))]) |h| {
+            if (n + 2 > b.len) break;
+            b[n] = if (h != 0) '1' else '0';
+            b[n + 1] = ' ';
+            n += 2;
+        }
+        std.log.info("{s}: slots da placa [{s}] (1 = preso), seguramos {d}, faltou slot {d} vezes, refazer {d}, caminho {s}, placa {s}", .{
+            quem,
+            std.mem.trimEnd(u8, b[0..n], " "),
+            t.vagas.segura(),
+            st.starved,
+            st.retry,
+            @tagName(t.placa_capt),
+            if (st.gpu_failed != 0) "falhou" else if (st.gpu_on != 0) "ligada" else "desligada",
+        });
+    }
+
+    /// O vigia: ao vivo, a tela trazendo quadros e nada codificado por 2 s.
+    fn vigiar(t: *Trabalho, agora: i64) void {
+        const cap = if (t.cap) |*x| x else return;
+        const st = cap.estadoPlaca();
+        // Os quadros novos da fonte (no Windows, os da tela mesmo quando não viram quadro
+        // para codificar: um slot preso aparece; no Linux, os que chegaram).
+        const fonte: u32 = if (comptime tela.tem_tela and @import("builtin").os.tag == .windows) @intCast(@max(0, st.acquired -% t.fonte_antes)) else t.capturados_vigia;
+        t.fonte_antes = st.acquired;
+        t.capturados_vigia = 0;
+        t.vig.capturou(fonte, agora);
+        const ao_vivo = e.codec.load(.acquire) != 0 and !e.pausada.load(.acquire) and t.w != 0;
+        const a = t.vig.confere(agora, ao_vivo);
+        if (a == .nada) return;
+        std.log.info("tela: ao vivo, a tela trazendo quadros e nenhum codificado por 2 s ({s}): {s}", .{
+            if (t.cod) |*x| x.nome() else "sem codificador",
+            if (a == .solta) "todo slot volta, o codificador abre de novo e sai um quadro-chave" else "de novo: a captura sai da placa",
+        });
+        t.registraSlots("tela (vigia)");
+        if (t.vagas.solta()) |sl| cap.soltaPlaca(sl);
+        cap.soltaTudo();
+        t.placa_q = null;
+        if (t.caminho == .placa) t.caminho = .nenhum;
+        t.fechaCodificador();
+        e.chave.store(true, .release);
+        if (a == .sai_da_placa) {
+            if (t.placa_capt != .nenhum) {
+                cap.desligaPlaca();
+                t.placa_capt = .nenhum;
+                t.d3d = null;
+            } else if (t.modo == .auto) {
+                // Sem a captura pela placa (Linux, janela): o codificador vai para o processador.
+                t.modo = .processador;
+                t.placa_prevista = false;
+            }
+        }
+    }
+
+    /// Um quadro que já está na placa (Windows, monitor): o slot fica com a gente até o
+    /// próximo chegar (é o que vai de novo com a tela parada).
+    fn convertePlaca(t: *Trabalho, q: tela.QuadroPlaca) void {
+        if (q.w != t.w or q.h != t.h) {
+            t.w = q.w;
+            t.h = q.h;
+            if (t.cod) |*x| x.fecha();
+            t.cod = null;
+            e.na_placa.store(false, .release);
+            e.saida.store(@as(u64, t.w) << 32 | @as(u64, t.h) << 16 | t.fps, .release);
+        }
+        t.capturados += 1;
+        t.capturados_vigia += 1;
+        if (t.vagas.novo(q.slot)) |velho| t.cap.?.soltaPlaca(velho);
+        t.placa_q = q;
+        t.caminho = .placa;
+        if (!t.o.sem_previa) if (q.previa) |p| {
+            if (t.agora - t.previa_ms >= 66) {
+                t.previa_ms = t.agora;
+                quadros.publicar(.{ .origem = .nossa_tela, .user = t.o.eu }, p, q.previa_w, q.previa_h, t.w, t.h);
+            }
+        };
+    }
+
+    /// Windows, monitor: liga o caminho pela placa da captura para o codificador que abriu
+    /// (o NVENC lê a memória da placa; o Media Foundation, a textura do D3D11).
+    fn ligaPlacaCuda(t: *Trabalho) void {
+        if (comptime @import("builtin").os.tag != .windows) return;
+        if (t.placa_tentou or t.placa_capt != .nenhum) return;
+        const cod = if (t.cod) |*x| x else return;
+        if (!cod.aceitaCuda()) return;
+        t.placa_tentou = true;
+        if (t.cuda == null) t.cuda = hwenc.Cuda.abre();
+        const cu = if (t.cuda) |*x| x else return;
+        if (t.cap.?.ligaCuda(cu.g, rectDaQualidade)) {
+            t.placa_capt = .cuda;
+            std.log.info("tela: o quadro vai da tela ao NVENC sem passar pela CPU", .{});
+        }
+    }
+
+    /// O quadro da captura (com o recorte) para o que o codificador lê: o BGRX copiado
+    /// (placa, mesmo tamanho), a redução na placa da NVIDIA, ou o I420 do tamanho que sai.
     fn converte(t: *Trabalho, l: tf.Lido) void {
         const q = l.q.recortado(l.recorte);
-        const o = tf.tamanhoSaida(q.w, q.h, t.o.qualidade);
+        const o = t.saidaDe(q.w, q.h);
         if (o[0] != t.w or o[1] != t.h) {
             // A tela (ou a janela) mudou de tamanho: o codificador abre de novo.
-            if (t.yuv.len > 0) alloc.free(t.yuv);
-            t.yuv = alloc.alloc(u8, fmt.tamanhoI420(o[0], o[1])) catch {
-                t.yuv = &.{};
-                t.w = 0;
-                t.h = 0;
-                t.erro_conversao = true;
-                return;
-            };
             t.w = o[0];
             t.h = o[1];
             if (t.cod) |*x| x.fecha();
             t.cod = null;
-            e.saida.store(@as(u64, t.w) << 32 | @as(u64, t.h) << 16 | t.o.qualidade.qps(), .release);
+            e.saida.store(@as(u64, t.w) << 32 | @as(u64, t.h) << 16 | t.fps, .release);
         }
-        if (t.esc) |*x| if (x.converte(q, t.yuv, t.w, t.h)) return;
-        t.cv.converte(q, t.yuv, t.w, t.h) catch {
+        t.capturados += 1;
+        t.capturados_vigia += 1;
+        // Voltou a vir pela CPU (a placa falhou ou o vigia desligou): o slot que estava com a
+        // gente volta para a captura.
+        if (t.vagas.solta()) |sl| t.cap.?.soltaPlaca(sl);
+        t.placa_q = null;
+        if (!t.o.sem_previa) t.previa(q);
+        t.formato = q.formato;
+        if (t.querPlaca()) {
+            if (q.w == t.w and q.h == t.h) {
+                if (garante(&t.bgrx, @as(usize, q.w) * q.h * 4) and tf.copia(q, t.bgrx)) {
+                    t.caminho = .bgrx;
+                    return;
+                }
+            } else if (!t.cuda_falhou and (t.cod == null or t.cod.?.aceitaCuda())) {
+                if (t.cuda == null) t.cuda = hwenc.Cuda.abre();
+                if (t.cuda) |*cu| if (cu.reduz(q.px, q.w, q.h, q.passo, t.w, t.h) != null) {
+                    t.caminho = .cuda;
+                    return;
+                };
+                std.log.info("tela: a redução na placa não deu, segue pelo processador", .{});
+                t.cuda_falhou = true;
+            }
+        }
+        t.caminho = .nenhum;
+        if (!garante(&t.yuv, fmt.tamanhoI420(t.w, t.h))) {
             t.erro_conversao = true;
-        };
-    }
-
-    /// A prévia da nossa transmissão, se a tela desenha ela (no máximo 15 por segundo).
-    fn previa(t: *Trabalho, agora: i64) void {
-        const k: quadros.Chave = .{ .origem = .nossa_tela, .user = t.o.eu };
-        const cx = quadros.caixaVisivel(k) orelse {
-            if (agora - t.previa_ms < 1000) return;
-            t.previa_ms = agora;
-            t.publica(k, 320, 180);
+            return;
+        }
+        if (t.escala()) |x| if (x.converte(q, t.yuv, t.w, t.h)) {
+            t.caminho = .i420;
             return;
         };
-        if (agora - t.previa_ms < 66) return;
-        t.previa_ms = agora;
-        t.publica(k, cx[0], cx[1]);
+        t.cv.converte(q, t.yuv, t.w, t.h) catch {
+            t.erro_conversao = true;
+            return;
+        };
+        t.caminho = .i420;
     }
 
-    fn publica(t: *Trabalho, k: quadros.Chave, bw: u32, bh: u32) void {
+    /// A prévia da nossa transmissão, se a tela desenha ela (no máximo 15 por segundo), direto
+    /// do quadro da captura.
+    fn previa(t: *Trabalho, q: tf.Quadro) void {
+        const k: quadros.Chave = .{ .origem = .nossa_tela, .user = t.o.eu };
+        const cx = quadros.caixaVisivel(k) orelse {
+            if (t.agora - t.previa_ms < 1000) return;
+            t.previa_ms = t.agora;
+            t.publica(k, q, 320, 180);
+            return;
+        };
+        if (t.agora - t.previa_ms < 66) return;
+        t.previa_ms = t.agora;
+        t.publica(k, q, cx[0], cx[1]);
+    }
+
+    fn publica(t: *Trabalho, k: quadros.Chave, q: tf.Quadro, bw: u32, bh: u32) void {
         const ffv = @import("../platform/ffmpeg_video.zig");
         const sz = ffv.caber(t.w, t.h, @max(bw, 2), @max(bh, 2));
-        if (sz[0] == 0 or t.yuv.len == 0) return;
+        if (sz[0] == 0) return;
         const need = @as(usize, sz[0]) * sz[1] * 4;
-        if (t.rgba.len < need) {
-            if (t.rgba.len > 0) alloc.free(t.rgba);
-            t.rgba = alloc.alloc(u8, need) catch {
-                t.rgba = &.{};
-                return;
-            };
-        }
-        fmt.i420ParaRgba(t.yuv, t.w, t.h, t.rgba[0..need], sz[0], sz[1]);
+        if (!garante(&t.rgba, need)) return;
+        if (!tf.previaRgba(q, t.rgba[0..need], sz[0], sz[1])) return;
         quadros.publicar(k, t.rgba[0..need], sz[0], sz[1], t.w, t.h);
+    }
+
+    fn fechaCodificador(t: *Trabalho) void {
+        if (t.cod) |*x| x.fecha();
+        t.cod = null;
+        t.cod_codec = null;
+        e.na_placa.store(false, .release);
     }
 
     fn codifica(t: *Trabalho, agora: i64, fps: u32) void {
         const pedido = e.codec.load(.acquire);
-        if (pedido == 0 or t.w == 0) {
-            if (t.cod) |*x| x.fecha();
-            t.cod = null;
-            t.cod_codec = null;
-            return;
-        }
+        if (pedido == 0 or t.w == 0) return t.fechaCodificador();
         const codec: rtp.Codec = @enumFromInt(pedido - 1);
         const teto = tf.taxa(t.w, t.h, fps);
         const pedida = e.taxa.load(.acquire);
         const taxa = if (pedida != 0) @min(pedida, teto) else teto;
-        if (t.cod != null and t.cod_codec != codec) {
-            t.cod.?.fecha();
-            t.cod = null;
-        }
+        if (t.cod != null and t.cod_codec != codec) t.fechaCodificador();
         if (t.cod != null and diferente(taxa, t.taxa_aplicada)) {
             if (t.cod.?.mudaTaxa(taxa)) {
                 t.taxa_aplicada = taxa;
-            } else {
-                t.cod.?.fecha();
-                t.cod = null;
-            }
+            } else t.fechaCodificador();
         }
         if (t.cod == null) {
             if (t.cod_falhou_ms != 0 and agora - t.cod_falhou_ms < 5000) return;
-            const api = ffmpeg.codificaApi(&t.uso) orelse return t.falha(.sem_ffmpeg);
-            t.cod = ffc.Codificador.abre(api, .{ .codec = codec, .w = t.w, .h = t.h, .fps = fps, .taxa = taxa, .hw = t.o.hw, .tela = true, .va_nvidia = ffmpeg.vaNvidia() }) catch |err| {
+            // Windows, Intel/AMD: o processador de vídeo do D3D11 liga antes, para o Media
+            // Foundation abrir com o dispositivo dele.
+            if (comptime @import("builtin").os.tag == .windows) {
+                if (!t.placa_tentou and t.placa_prevista and codificador.tipoPlaca() == .mf and codec == .h264) {
+                    t.placa_tentou = true;
+                    t.d3d = t.cap.?.ligaD3d(rectDaQualidade);
+                    if (t.d3d != null) t.placa_capt = .d3d;
+                }
+            }
+            t.cod = codificador.Codificador.abrePegando(t, Trabalho.ffApi, .{ .codec = codec, .w = t.w, .h = t.h, .fps = fps, .taxa = taxa, .modo = t.modo, .tela = true, .va_nvidia = ffmpeg.vaNvidia(), .d3d = if (t.placa_capt == .d3d) t.d3d else null }) catch |err| {
                 t.cod_falhou_ms = agora;
-                t.falha(if (err == error.SemCodificador) .sem_codificador else .falhou_codificador);
+                t.falha(switch (err) {
+                    error.SemFfmpeg => .sem_ffmpeg,
+                    error.SemCodificador => .sem_codificador,
+                    else => .falhou_codificador,
+                });
                 return;
             };
             t.cod_falhou_ms = 0;
@@ -435,24 +766,106 @@ const Trabalho = struct {
             t.taxa_aplicada = taxa;
             e.chave.store(true, .release);
             e.situacao.store(.ligada, .release);
+            e.na_placa.store(t.cod.?.naPlaca(), .release);
+            if (t.placa_capt == .d3d and !t.cod.?.aceitaD3d()) {
+                // O encoder não aceitou a textura: tudo pela CPU, como antes.
+                t.cap.?.desligaPlaca();
+                t.placa_capt = .nenhum;
+                t.d3d = null;
+            }
+            t.cap.?.limpaPlaca();
+            t.ligaPlacaCuda();
             const nome = t.cod.?.nome();
+            lock();
             @memset(&e.nome_cod, 0);
             const n = @min(nome.len, e.nome_cod.len - 1);
             @memcpy(e.nome_cod[0..n], nome[0..n]);
+            unlock();
+        }
+        var cod = &t.cod.?;
+        // O quadro guardado é para a placa, mas o codificador é o do processador (a placa não
+        // abriu agora): o BGRX vira I420 aqui; o da placa da NVIDIA espera o próximo.
+        if (!cod.aceitaBgrx() and t.caminho == .bgrx) {
+            const q: tf.Quadro = .{ .px = t.bgrx, .w = t.w, .h = t.h, .passo = t.w * 4, .formato = t.formato };
+            if (garante(&t.yuv, fmt.tamanhoI420(t.w, t.h)) and ((if (t.escala()) |x| x.converte(q, t.yuv, t.w, t.h) else false) or (if (t.cv.converte(q, t.yuv, t.w, t.h)) |_| true else |_| false))) {
+                t.caminho = .i420;
+            } else t.caminho = .nenhum;
+        }
+        if (t.caminho == .placa and !(cod.aceitaCuda() or cod.aceitaD3d())) {
+            // O quadro está na placa, mas o codificador agora é o do processador: a captura
+            // passa para a CPU (o próximo quadro já vem por lá).
+            if (t.vagas.solta()) |sl| t.cap.?.soltaPlaca(sl);
+            t.placa_q = null;
+            t.cap.?.desligaPlaca();
+            t.placa_capt = .nenhum;
+            t.caminho = .nenhum;
+        }
+        if ((t.caminho == .cuda and !cod.aceitaCuda()) or t.caminho == .nenhum) {
+            t.novo = false;
+            return;
         }
         const chave = e.chave.swap(false, .acq_rel);
         var sink: Sink = .{ .codec = codec, .ts = envio.ts90(agora), .w = @intCast(t.w), .h = @intCast(t.h) };
-        t.cod.?.codifica(t.yuv, chave, &sink) catch {
-            t.cod.?.fecha();
-            t.cod = null;
+        const r = switch (t.caminho) {
+            .bgrx => cod.codificaQuadro(.{ .px = t.bgrx, .w = t.w, .h = t.h, .passo = t.w * 4, .formato = t.formato }, chave, agora, &sink),
+            .cuda => cod.codificaDev(t.cuda.?.saida, t.cuda.?.saida_pitch, switch (t.formato) {
+                .rgbx, .rgba => .rgbx,
+                else => .bgrx,
+            }, chave, agora, &sink),
+            .i420 => cod.codificaI420(t.yuv, chave, agora, &sink),
+            .placa => cod.codificaDev(t.placa_q.?.dev, t.placa_q.?.pitch, .bgrx, chave, agora, &sink),
+            .nenhum => unreachable,
+        };
+        r catch {
+            const era_placa = cod.naPlaca();
+            std.log.info("tela: o codificador {s} falhou no meio", .{cod.nome()});
+            t.fechaCodificador();
+            e.chave.store(true, .release);
+            if (era_placa) {
+                t.erros_placa += 1;
+                // Uma vez: abre de novo (um soluço do driver). Duas: no automático, o resto da
+                // transmissão vai pelo processador.
+                if (t.erros_placa >= 2 and t.modo == .auto) {
+                    std.log.info("tela: a placa falhou duas vezes, o resto vai pelo processador", .{});
+                    t.modo = .processador;
+                    t.placa_prevista = false;
+                }
+                return;
+            }
             t.cod_falhou_ms = agora;
             t.falha(.falhou_codificador);
             return;
         };
+        t.erros_placa = 0;
+        t.vig.codificou();
         t.novo = false;
         t.codificado_ms = agora;
+        t.codificados += 1;
+        t.bytes += sink.bytes;
     }
 };
+
+/// A qualidade da transmissão (e o teto da qualidade automática, 0: nenhum) para o
+/// retângulo que a captura pela placa pede (a mesma thread: só a tela compartilha por vez).
+var rect_qual: tf.Qualidade = .{};
+var rect_teto: u32 = 0;
+
+fn relogioUs() i64 {
+    return @intCast(c.SDL_GetTicksNS() / 1000);
+}
+
+/// Do quadro inteiro (sem recorte) para o tamanho que sai (core/tela_formato.zig).
+fn rectDaQualidade(fw: c_int, fh: c_int, crop: [*c]const f32, max_h: c_int, x: *c_int, y: *c_int, w: *c_int, h: *c_int, ow: *c_int, oh: *c_int) callconv(.c) void {
+    _ = crop;
+    _ = max_h;
+    x.* = 0;
+    y.* = 0;
+    w.* = fw;
+    h.* = fh;
+    const o = tf.comTeto(tf.tamanhoSaida(@intCast(@max(fw, 2)), @intCast(@max(fh, 2)), rect_qual), rect_teto);
+    ow.* = o[0];
+    oh.* = o[1];
+}
 
 fn diferente(a: u32, b: u32) bool {
     const d = if (a > b) a - b else b - a;
@@ -465,8 +878,10 @@ const Sink = struct {
     ts: u32,
     w: u16,
     h: u16,
+    bytes: usize = 0,
 
     pub fn pacote(s: *Sink, dados: []const u8, chave: bool) void {
+        s.bytes += dados.len;
         lock();
         defer unlock();
         e.numero +%= 1;

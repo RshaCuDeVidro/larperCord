@@ -208,26 +208,10 @@ pub fn localDir(buf: []u8) ?[]const u8 {
     return std.fmt.bufPrint(buf, "{s}/larpercord/ffmpeg", .{base}) catch null;
 }
 
-/// O Windows também procura nesta pasta as bibliotecas pedidas pelo nome e as que
-/// elas pedem (o swresample, que o avcodec carrega sozinho).
-fn useDllDir(dir: []const u8) void {
-    if (@import("builtin").os.tag != .windows) return;
-    const SetDllDirectoryW = @extern(*const fn ([*:0]const u16) callconv(.winapi) c_int, .{ .name = "SetDllDirectoryW", .library_name = "kernel32" });
-    var wb: [640:0]u16 = undefined;
-    // Cada byte vira no máximo um u16: assim nunca passa do buffer.
-    if (dir.len >= wb.len) return;
-    const n = std.unicode.wtf8ToWtf16Le(&wb, dir) catch return;
-    for (wb[0..n]) |*ch| {
-        if (ch.* == '/') ch.* = '\\';
-    }
-    wb[n] = 0;
-    _ = SetDllDirectoryW(&wb);
-}
-
-fn useLocalDir() void {
-    var ub: [512]u8 = undefined;
-    useDllDir(localDir(&ub) orelse return);
-}
+/// Windows: a pasta das DLLs entra na busca só enquanto elas carregam (as que elas pedem,
+/// como o swresample que o avcodec carrega, saem de lá); fora isso, o LoadLibrary só olha a
+/// System32 (platform/dll_pasta.zig).
+var pasta_dll: @import("dll_pasta.zig").Pasta = .{};
 
 /// Depois de instalar: se não tinha achado, procura de novo no próximo uso.
 pub fn forget() void {
@@ -387,7 +371,22 @@ fn search(dg: *Diag) bool {
         }
     }
     if (!off) {
-        useLocalDir();
+        if (busca.native == .windows) {
+            // Com a busca segura de DLLs (platform/dll_pasta.zig), o nome sozinho só acha a
+            // System32: a pasta do "Baixar FFmpeg" e a do executável vão pelo caminho inteiro.
+            var ub: [512]u8 = undefined;
+            if (localDir(&ub)) |d| switch (checkDir(d)) {
+                .ok => |s| if (loadFrom(d, s, dg)) return done(s, .system, ""),
+                else => {},
+            };
+            if (c.SDL_GetBasePath()) |bp| {
+                const d = std.mem.trimEnd(u8, std.mem.span(bp), "\\/");
+                switch (checkDir(d)) {
+                    .ok => |s| if (loadFrom(d, s, dg)) return done(s, .system, ""),
+                    else => {},
+                }
+            }
+        }
         for (sets) |s| if (loadSet(s, null, dg)) return done(s, .system, "");
     }
     const path_env: PathEnv = if (off) .{ .text = qa_path orelse "" } else .get();
@@ -475,7 +474,8 @@ fn systemLibs(dg: *Diag) void {
 
 /// Uma pasta com um conjunto inteiro: cada biblioteca pelo caminho inteiro.
 fn loadFrom(dir: []const u8, s: Set, dg: *Diag) bool {
-    useDllDir(dir);
+    pasta_dll.usa(dir);
+    defer pasta_dll.solta();
     // Linux: uma .so de fora das pastas do sistema só acha as irmãs que já estão
     // carregadas. O swresample, que o avcodec pede, vai antes (o mais novo da pasta).
     var extra: ?*c.SDL_SharedObject = null;
@@ -588,6 +588,30 @@ pub fn videoApi(u: *Uso) ?*const ffv.Api {
         } else video_state.store(3, .release);
     }
     return if (video_state.load(.acquire) == 2) &video_api else null;
+}
+
+// --- O autoteste do VA-API (platform/codificador.zig) ------------------------------
+
+var autoteste_ligado: std.atomic.Value(bool) = .init(false);
+
+/// O decodificador que confere o primeiro H.264 do VA-API: um uso do FFmpeg só durante o
+/// autoteste (solto em `autotesteSolta`).
+fn autotestePega() ?*const ffv.Api {
+    var u: Uso = .{};
+    const a = videoApi(&u);
+    if (a == null) u.solta();
+    return a;
+}
+
+fn autotesteSolta() void {
+    solta();
+}
+
+/// Liga o autoteste do encoder do VA-API ao decodificador do FFmpeg (uma vez; sem FFmpeg, o
+/// autoteste confere só os NALs).
+pub fn ligaAutotestePlaca() void {
+    if (autoteste_ligado.swap(true, .acq_rel)) return;
+    @import("codificador.zig").ligaAutoteste(.{ .pega = autotestePega, .solta = autotesteSolta });
 }
 
 // --- A nossa câmera (platform/ffmpeg_codifica.zig) ----------------------------------

@@ -85,8 +85,9 @@ O cliente oficial é um navegador inteiro disfarçado de app. No mesmo PC:
   aparece e sai de novo depois de 15 segundos sem vídeo. O botão da câmera na barra da call manda **a sua
   câmera** (V4L2 no Linux, Media Foundation no Windows), codificada em H.264 pela placa de vídeo ou pelo
   processador, ou em VP8, com o DAVE em cada quadro; o seu quadro mostra ela espelhada. **Compartilhar a
-  tela** transmite uma tela ou janela (a escolha do sistema pelo portal e o PipeWire no Linux; o Windows
-  Graphics Capture, ou a duplicação do DXGI, no Windows) em 720p, 1080p, 1440p ou no tamanho da tela, a 15,
+  tela** transmite uma tela ou janela (a escolha do sistema pelo portal e o PipeWire no Linux; a duplicação
+  do DXGI para telas e o Windows Graphics Capture para janelas no Windows), codificada pela placa de vídeo
+  (NVENC, VA-API, Media Foundation) ou pelo processador, em 720p, 1080p, 1440p ou no tamanho da tela, a 15,
   30 ou 60 qps, em qualquer conta (o Auto escolhe 1080p com o codificador da placa, 720p sem), com o som
   dela se você quiser.
 - **Calls em DM e grupo**: o botão de telefone no cabeçalho liga; uma chamada chegando mostra um cartão

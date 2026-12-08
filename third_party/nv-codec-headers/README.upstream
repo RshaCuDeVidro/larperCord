@@ -1,0 +1,14 @@
+nv-codec-headers - FFmpeg's copy of the headers for NVIDIA's codec APIs
+https://github.com/FFmpeg/nv-codec-headers
+
+Copied here, unchanged, from tag n11.1.5.3 (Video Codec SDK 11.1.5):
+  include/ffnvcodec/dynlink_loader.h   (loads libcuda/libnvidia-encode or
+  include/ffnvcodec/dynlink_cuda.h      nvcuda.dll/nvEncodeAPI64.dll at run time)
+  include/ffnvcodec/dynlink_cuviddec.h
+  include/ffnvcodec/dynlink_nvcuvid.h
+  include/ffnvcodec/nvEncodeAPI.h
+  LICENSE (MIT, the notice at the top of each header)
+
+Only the types and the run-time loader are used: nothing from NVIDIA is linked.
+API 11.1 runs on drivers 470.57 (Linux) / 471.41 (Windows) and newer.
+src/platform/video_c/hwenc_nvenc.c and cudagl.c use them.

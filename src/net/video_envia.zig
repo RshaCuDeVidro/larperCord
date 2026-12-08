@@ -127,6 +127,8 @@ pub const Envio = struct {
     /// O tamanho que o último op 12 disse (outro tamanho: o op 12 sai de novo).
     anunciada_w: u16 = 0,
     anunciada_h: u16 = 0,
+    /// Os qps que o último op 12 disse (a qualidade automática da tela muda).
+    anunciada_fps: u8 = 0,
     /// O servidor pediu 0 do nosso vídeo (op 15).
     pausada: bool = false,
     seq: u16 = 0,
@@ -307,9 +309,9 @@ pub const Envio = struct {
             e.pedeChave(now, false);
             return;
         }
-        if (e.anunciada and (q.w != e.anunciada_w or q.h != e.anunciada_h)) {
-            // Outro tamanho (a janela compartilhada mudou, outra qualidade): o op 12 diz o
-            // novo, e o SPS guardado era do de antes.
+        if (e.anunciada and (q.w != e.anunciada_w or q.h != e.anunciada_h or e.fonte.saida().fps != e.anunciada_fps)) {
+            // Outro tamanho (a janela compartilhada mudou, outra qualidade) ou outros qps (a
+            // qualidade automática): o op 12 diz o novo, e o SPS guardado era do de antes.
             e.anunciada = false;
             e.cabecalhos.esquece();
         }
@@ -320,6 +322,7 @@ pub const Envio = struct {
             e.anunciada = true;
             e.anunciada_w = q.w;
             e.anunciada_h = q.h;
+            e.anunciada_fps = s.fps;
         }
         var dados: []const u8 = q.dados.items;
         if (q.codec == .h264) {

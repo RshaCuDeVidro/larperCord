@@ -235,7 +235,7 @@ fn novoPedido(membro: [*:0]const u8) ?*dbus.Msg {
 
 /// Abre o portal, mostra a escolha do sistema e devolve a sessão com o fd e o nó. Para
 /// quando `parar` liga (a pessoa desistiu pelo app).
-pub fn escolhe(token_salvo: []const u8, parar: *const std.atomic.Value(bool)) Erro!Sessao {
+pub fn escolhe(token_salvo: []const u8, parar: *const std.atomic.Value(bool), cursor: bool) Erro!Sessao {
     if (!dbus.load()) return error.SemDbus;
     var err: dbus.Err = undefined;
     d.dbus_error_init(&err);
@@ -255,6 +255,7 @@ pub fn escolhe(token_salvo: []const u8, parar: *const std.atomic.Value(bool)) Er
         .tipos = propriedade(conn, "AvailableSourceTypes"),
         .cursores = propriedade(conn, "AvailableCursorModes"),
     }, token_salvo);
+    f.sem_cursor = !cursor;
     var cb: [256]u8 = undefined;
     var zb: [512]u8 = undefined;
     while (true) {
