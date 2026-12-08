@@ -64,6 +64,8 @@ const app_pastas = @import("app_pastas.zig");
 const app_dividir = @import("app_dividir.zig");
 const app_autodestruir = @import("app_autodestruir.zig");
 const app_tempo_fala = @import("app_tempo_fala.zig");
+const app_historicos = @import("app_historicos.zig");
+const historicos_dados = @import("ui/historicos_dados.zig");
 const app_verificacao = @import("app_verificacao.zig");
 const dividir = @import("core/dividir.zig");
 const msg_cache = @import("net/msg_cache.zig");
@@ -413,6 +415,8 @@ pub const App = struct {
         msg_cache.init(opts.qa);
         msg_cache.off = opts.shot != null;
         gif_clips.off = opts.shot != null;
+        // Prints: os históricos ficam só na memória.
+        historicos_dados.off = opts.shot != null;
         // O modo QA já desde aqui: a abertura pelo retrato lê arquivos (os conjuntos de
         // abas) antes do laço, e no QA eles ficam em qa-out/, nunca nos de verdade.
         if (opts.qa) qa_mod.enable();
@@ -476,6 +480,7 @@ pub const App = struct {
         @import("ui/exportar.zig").init(app.win.wake_type);
         // Os clipes dos GIFs favoritos (o QA em qa-out/, nunca no cache de verdade).
         gif_clips.init(app.win.wake_type, opts.qa);
+        historicos_dados.init(app.win.wake_type, opts.qa);
         // A figurinha como imagem: uma thread só dela, nem a da interface nem a da rede.
         figurinha_imagem.init(app.win.wake_type);
         // Buscar sons da mesa de som: nada roda até a aba abrir.
@@ -847,6 +852,9 @@ pub const App = struct {
         }
         busca_local.deinit();
         msg_cache.deinit();
+        // Quem ainda estava numa call fecha com a hora da saída, e os históricos vão para o
+        // disco (a rede já parou; o Store ainda está de pé para os nomes).
+        app_historicos.encerrar(app, keep);
         app.login.clearToken();
         app.events.deinit();
         app.clearUploads();
@@ -3267,6 +3275,8 @@ pub const App = struct {
             if (e == .ready and e.ready.token_novo and !e.ready.cached) app_accounts.readyComTokenNovo(app, e.ready.me);
             // Palcos, sons, status e eventos (antes do Store, que fica com o texto).
             @import("app_voz_eventos.zig").antes(app, e);
+            // O histórico das calls (antes do Store, que solta a lista de quem está em call).
+            app_historicos.antes(app, e);
             // A busca local antes do Store: depois dele, o texto do evento já é dele (ou saiu).
             busca_local.beforeEvent(&app.store, e);
             app.store.apply(e, now()) catch {};
@@ -3384,7 +3394,7 @@ pub const App = struct {
             // seguem (o que saiu sai, o que falta entra na fila).
             .gifs => |g| if (g.favorites and g.ok and g.req == app.store.gif_favorites.req) gif_clips.sync(app.store.gif_favorites.items, &app.images),
             // A última mensagem de alguém no perfil (ui/ultima_msg.zig) tem pedidos à parte.
-            .search_results => |r| if (ultima_msg.owns(r.req)) ultima_msg.deliver(r) else @import("ui/search.zig").deliver(r),
+            .search_results => |r| if (ultima_msg.owns(r.req)) ultima_msg.deliver(r) else if (@import("ui/historicos.zig").ownsSearch(r.req)) @import("ui/historicos.zig").deliverSearch(r) else @import("ui/search.zig").deliver(r),
             .invite_created => |r| @import("ui/invites.zig").created(r),
             .moderated => |r| @import("ui/moderacao.zig").delivered(st, &app.store, r, now()),
             .bans => |b| @import("ui/moderacao.zig").bansDelivered(b),
@@ -3689,6 +3699,8 @@ pub const App = struct {
         msg_cache.enabled = app.st.settings.message_cache;
         msg_cache.setAccount(acct);
         gif_clips.setAccount(acct);
+        // Os históricos começam a ler o "último visto" já (o READY chega comparando).
+        if (acct != 0) app_historicos.conta(app, acct);
         var arena = std.heap.ArenaAllocator.init(app.gpa);
         defer arena.deinit();
         const snap = state_cache.load(arena.allocator()) orelse return false;
@@ -4358,6 +4370,8 @@ pub const App = struct {
             app_autodestruir.pump(app);
             // Saiu da call (por qualquer caminho): o resumo do tempo de fala.
             app_tempo_fala.sync(app);
+            // Os históricos: as Configurações valem e o que juntou vai para o disco.
+            app_historicos.sync(app);
             app.applyMascot();
             app.loginAfterReady();
             if (running) app.syncTray();
@@ -4943,6 +4957,7 @@ pub const App = struct {
         app_dividir.pump(app);
         app_autodestruir.pump(app);
         app_tempo_fala.sync(app);
+        app_historicos.sync(app);
         app.applyMascot();
         app.loginAfterReady();
         app.images.now_ms = now_ms;

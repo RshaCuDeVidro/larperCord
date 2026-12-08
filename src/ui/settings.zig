@@ -1307,6 +1307,8 @@ fn page(p: *Page, previews: []const Preview) void {
             p.note(i18n.tr("Fora isso, imagens e avatares só vêm dos servidores do Discord.", "Everything else (images, avatars) only comes from Discord's servers."));
             // O texto das imagens também fica no cache (ui/settings_ocr.zig).
             @import("settings_ocr.zig").section(p);
+            // Os históricos de nomes e de calls, fora do cache (ui/settings_historicos.zig).
+            @import("settings_historicos.zig").section(p);
             p.divider();
             // Os domínios em que a pessoa confiou na pergunta dos links (ui/link_confirm.zig).
             p.heading(i18n.tr("Links", "Links"));
