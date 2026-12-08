@@ -21,6 +21,7 @@ const tf = @import("../core/tela_formato.zig");
 const tr = @import("../core/transmissao.zig");
 const tela_envia = @import("../net/tela_envia.zig");
 const video_chamada = @import("video_chamada.zig");
+const inbox = @import("inbox.zig");
 
 /// Ids de `d.hit` daqui (longe dos de ui/video_chamada.zig e ui/camera_ui.zig).
 const id_base: usize = 0x5A3300;
@@ -150,8 +151,10 @@ pub fn draw(ctx: *d.Ctx, x: f32, y: f32) void {
     const app_tela = @import("../app_tela.zig");
     const n = &ctx.store.tr.nossa;
     const vivo = n.ativa() or n.situacao == .acabou;
-    // O cabeçalho da moldura ocupa uns 18 a mais que o título de antes.
-    const h: f32 = if (vivo) 196 else if (app_tela.escolhendo()) 214 else if (escolher_lista) 378 else 318;
+    // O cabeçalho da moldura ocupa uns 18 a mais que o título de antes. A fileira dos qps e o
+    // aviso de qualidade pesada (quando aparece) somam à escolha.
+    const nota_h: f32 = if (notaPesada(&ctx.st.settings)) |nota| inbox.wrapText(null, ctx.ui.get(.regular), 12, 0, 0, wd - 32, nota, 3, ctx.col(.muted)) + 6 else 0;
+    const h: f32 = if (vivo) 196 else if (app_tela.escolhendo()) 214 else (if (escolher_lista) @as(f32, 378) else 318) + 36 + nota_h;
     const r = popup.lugar(ctx, x, y, wd, h, .{});
     const dl = popup.beginWindow("##tela-envio", r);
     defer c.ImGui_End();
@@ -225,29 +228,48 @@ fn painelComecar(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, escolher_lista: bool
     }
     rotuloSecao(ctx, dl, px, yy, i18n.tr("QUALIDADE", "QUALITY"));
     yy += 20;
-    const premium = ctx.store.premium_type;
-    const qs = [_]tf.Qualidade{ .hd720_30, .hd1080_30, .hd1080_60 };
-    const atual = tf.daConfig(s.tela_qualidade, premium);
     const gap: f32 = 6;
-    const bw = (pw - gap * 2) / 3;
-    for (qs, 0..) |q, i| {
+    // A resolução: automática, 720p, 1080p, 1440p ou o tamanho da tela.
+    const res_sel: u8 = if (s.tela_res > 4) 0 else s.tela_res;
+    const bw = (pw - gap * 4) / 5;
+    for (0..5) |i| {
         const br: d.Rect = .{ .x = px + @as(f32, @floatFromInt(i)) * (bw + gap), .y = yy, .w = bw, .h = 30 };
-        const pode = tf.permitida(q, premium);
-        const hb = d.hit(ctx, id_base + 0x20 + i, br);
-        qa.mark(br, "screen-quality:{d}", .{i});
-        const sel = q == atual;
-        d.rect(dl, br, if (sel) ctx.col(.accent) else if (hb.hovered and pode) ctx.col(.hover) else ctx.col(.rail).mix(ctx.col(.elevated), 0.3), ctx.th.radius);
-        const f = ctx.ui.get(.semibold);
-        const lbl = q.rotulo();
-        const tw = d.width(f, 13, lbl);
-        d.text(dl, f, 13, br.x + (br.w - tw) / 2, d.centerY(br, 13), if (sel) ctx.col(.accent_text) else if (pode) ctx.col(.text) else ctx.col(.faint), lbl);
-        if (!pode) d.tip(ctx, br, i18n.tr("Acima de 720p a 30 qps, o Discord pede Nitro.", "Above 720p at 30 fps, Discord requires Nitro."), hb.hovered);
-        if (hb.clicked and pode) {
-            s.tela_qualidade = @intFromEnum(q);
+        const lbl = switch (i) {
+            0 => i18n.tr("Auto", "Auto"),
+            4 => i18n.tr("Original", "Source"),
+            else => (@as(tf.Resolucao, @enumFromInt(i - 1))).rotulo().?,
+        };
+        const dica: ?[]const u8 = switch (i) {
+            0 => i18n.tr("1080p se a placa de vídeo codifica, senão 720p.", "1080p if your graphics card encodes, otherwise 720p."),
+            4 => i18n.tr("O tamanho da sua tela ou janela, até 4K.", "Your screen or window's own size, up to 4K."),
+            else => null,
+        };
+        if (segmento(ctx, dl, id_base + 0x20 + i, br, lbl, res_sel == i, dica)) {
+            s.tela_res = @intCast(i);
             ctx.act(.save_settings);
         }
+        qa.mark(br, "screen-res:{d}", .{i});
     }
-    yy += 42;
+    yy += 36;
+    // Os quadros por segundo.
+    const atual = tf.daConfig(s.tela_res, s.tela_qps, placaProvavel(s) orelse true);
+    const fw = (pw - gap * 2) / 3;
+    for (tf.qps_validos, 0..) |f, i| {
+        const br: d.Rect = .{ .x = px + @as(f32, @floatFromInt(i)) * (fw + gap), .y = yy, .w = fw, .h = 30 };
+        var lb: [24]u8 = undefined;
+        if (segmento(ctx, dl, id_base + 0x28 + i, br, i18n.fmt(&lb, "{d} qps", "{d} fps", .{f}), atual.qps() == f, null)) {
+            s.tela_qps = f;
+            ctx.act(.save_settings);
+        }
+        qa.mark(br, "screen-fps:{d}", .{f});
+    }
+    yy += 38;
+    if (notaPesada(s)) |nota| {
+        const nh = inbox.wrapText(dl, ctx.ui.get(.regular), 12, px, yy, pw, nota, 3, ctx.col(.muted));
+        qa.mark(.{ .x = px, .y = yy, .w = pw, .h = nh }, "screen-heavy-note", .{});
+        yy += nh + 6;
+    }
+    yy += 4;
     if (tela.tem_som or tela.so_teste.load(.acquire)) {
         const sr: d.Rect = .{ .x = px, .y = yy, .w = pw, .h = 24 };
         const sh = d.hit(ctx, id_base + 5, sr);
@@ -278,6 +300,40 @@ fn painelComecar(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, escolher_lista: bool
         ctx.act(.{ .tela = .transmitir });
     }
     if (porque) |p| d.tip(ctx, gr, p, ctx.hovering(gr));
+}
+
+/// Um botão de uma fileira de escolhas (a resolução, os qps).
+fn segmento(ctx: *d.Ctx, dl: *c.ImDrawList, id: usize, br: d.Rect, lbl: []const u8, sel: bool, dica: ?[]const u8) bool {
+    const hb = d.hit(ctx, id, br);
+    d.rect(dl, br, if (sel) ctx.col(.accent) else if (hb.hovered) ctx.col(.hover) else ctx.col(.rail).mix(ctx.col(.elevated), 0.3), ctx.th.radius);
+    const f = ctx.ui.get(.semibold);
+    const tw = @min(d.width(f, 13, lbl), br.w - 6);
+    _ = d.textClipped(dl, f, 13, br.x + (br.w - tw) / 2, d.centerY(br, 13), if (sel) ctx.col(.accent_text) else ctx.col(.text), lbl, br.w - 6);
+    if (dica) |t| d.tip(ctx, br, t, hb.hovered);
+    return hb.clicked;
+}
+
+/// O H.264 pela placa de vídeo abre aqui? (null: ainda não se sabe; com a opção desligada,
+/// não.)
+fn placaProvavel(s: *const @import("settings_state.zig").Settings) ?bool {
+    if (!s.video_hw_encode) return false;
+    return @import("../platform/ffmpeg_codifica.zig").placaConhecida();
+}
+
+/// O aviso da qualidade pesada: acima de 1080p 30 sem o codificador da placa de vídeo (no
+/// processador, o som dos outros na call falha num computador fraco). null: nada a dizer.
+fn notaPesada(s: *const @import("settings_state.zig").Settings) ?[]const u8 {
+    const placa = placaProvavel(s) orelse return null;
+    if (placa or !tf.daConfig(s.tela_res, s.tela_qps, false).pesada()) return null;
+    return i18n.tr("Sem a placa de vídeo, acima de 1080p 30 o processador pode não dar conta, e a voz dos outros na call falha.", "Without the graphics card, above 1080p 30 the CPU may not keep up, and other people's voices in the call can crackle.");
+}
+
+/// A qualidade que está saindo ("1080p 30"; com um tamanho fora da caixa, a altura dele).
+fn rotuloSaindo(buf: []u8, o: *const tela_envia.Opcoes) []const u8 {
+    const sd = tela_envia.saida();
+    if (sd.h != 0) return std.fmt.bufPrint(buf, "{d}p {d}", .{ sd.h, if (sd.fps != 0) sd.fps else o.qualidade.qps() }) catch "";
+    const r = o.qualidade.res.rotulo() orelse i18n.tr("Original", "Source");
+    return std.fmt.bufPrint(buf, "{s} {d}", .{ r, o.qualidade.qps() }) catch "";
 }
 
 fn painelEscolhendo(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, y0: f32) void {
@@ -317,10 +373,12 @@ fn painelNoAr(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, n: *const tr.Nossa) voi
     const quem = i18n.plural(&b, n.espectadores, "{d} assistindo", "{d} assistindo", "{d} watching", "{d} watching", .{n.espectadores});
     var b2: [160]u8 = undefined;
     const o = tela_envia.opcoes();
+    var b3: [48]u8 = undefined;
+    const qual = rotuloSaindo(&b3, o);
     const resumo = if (tela_envia.somAtivo())
-        i18n.fmt(&b2, "{s} · {s} · com som", "{s} · {s} · with sound", .{ quem, o.qualidade.rotulo() })
+        i18n.fmt(&b2, "{s} · {s} · com som", "{s} · {s} · with sound", .{ quem, qual })
     else
-        i18n.fmt(&b2, "{s} · {s}", "{s} · {s}", .{ quem, o.qualidade.rotulo() });
+        i18n.fmt(&b2, "{s} · {s}", "{s} · {s}", .{ quem, qual });
     _ = d.textClipped(dl, ctx.ui.get(.regular), 13, px, r.y + 48, ctx.col(.muted), resumo, pw);
     if (!ctx.st.tela_foco) {
         const vr: d.Rect = .{ .x = px, .y = r.y + 76, .w = pw, .h = 30 };

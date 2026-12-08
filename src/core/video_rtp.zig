@@ -331,6 +331,8 @@ const Desemp = struct {
     }
 
     fn anexa(d: *Desemp, gpa: std.mem.Allocator, codec: Codec, dados: []const u8, marker: bool, out: *std.ArrayList(u8)) Erro!void {
+        // A folga cobre o início de um NAL; o STAP-A, que ganha 4 bytes por NAL dentro dele,
+        // confere cada um (`h264`).
         if (out.items.len + dados.len + 64 > max_quadro) return error.Grande;
         defer d.primeiro = false;
         switch (codec) {
@@ -362,6 +364,8 @@ fn h264(d: *Desemp, gpa: std.mem.Allocator, p: []const u8, out: *std.ArrayList(u
                 const len = std.mem.readInt(u16, p[i..][0..2], .big);
                 i += 2;
                 if (len == 0 or i + len > p.len) return error.Quebrado;
+                // Cada NAL de 1 byte (3 no pacote) vira 5 aqui: a folga do `anexa` não basta.
+                if (out.items.len + inicio4.len + len > max_quadro) return error.Grande;
                 try out.appendSlice(gpa, &inicio4);
                 try out.appendSlice(gpa, p[i .. i + len]);
                 i += len;
@@ -819,6 +823,30 @@ test "vídeo RTP: H.264 com STAP-A, FU-A e NAL único vira Annex B, passando da 
     try t.expectEqual(@as(u32, 3000), col.tss.items[0]);
     try t.expect(ehChave(.h264, col.quadros.items[0]));
     try t.expect(!ehChave(.h264, col.quadros.items[1]));
+}
+
+test "vídeo RTP: STAP-A de NALs minúsculos não passa do tamanho máximo do quadro" {
+    // Falta pouco para o máximo: o pacote cabe na folga, mas 40 NALs de 1 byte (3 bytes
+    // cada no pacote) viram 200 bytes com os inícios.
+    var out: std.ArrayList(u8) = .empty;
+    defer out.deinit(t.allocator);
+    try out.appendNTimes(t.allocator, 0, max_quadro - 190);
+    var p: [1 + 40 * 3]u8 = undefined;
+    p[0] = 24;
+    for (0..40) |i| {
+        p[1 + i * 3] = 0;
+        p[2 + i * 3] = 1;
+        p[3 + i * 3] = 0x41;
+    }
+    var d: Desemp = .{};
+    defer d.parcial.deinit(t.allocator);
+    try t.expectError(error.Grande, d.anexa(t.allocator, .h264, &p, true, &out));
+    try t.expect(out.items.len <= max_quadro);
+    // Com espaço, o mesmo pacote entra inteiro.
+    out.clearRetainingCapacity();
+    d.reset();
+    try d.anexa(t.allocator, .h264, &p, true, &out);
+    try t.expectEqual(@as(usize, 40 * 5), out.items.len);
 }
 
 test "vídeo RTP: fora de ordem espera o buraco fechar e sai igual" {

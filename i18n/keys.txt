@@ -79,6 +79,7 @@
 10 answers at most.
 10 min
 10 min limit
+1080p if your graphics card encodes, otherwise 720p.
 12 hours
 15 min
 1st
@@ -215,7 +216,6 @@ A webhook lets a service (a CI bot, a feed, a form) post in a channel without be
 About
 ABOUT ME
 About me
-Above 720p at 30 fps, Discord requires Nitro.
 Above 96 kbps needs server boosts (level 1: 128, level 2: 256, level 3: 384).
 Accent
 Accent color
@@ -402,6 +402,7 @@ authentication was cancelled
 Authenticator app
 Authenticator app code
 Authorized Apps
+Auto
 Automatic
 Automatic (interface language)
 Automatic sensitivity
@@ -1519,7 +1520,7 @@ For a while, only direct messages and mentions notify and mark unread.
 For direct messages and mentions, when you're not looking at the conversation.
 For other members the app keeps only their first 6 roles: if this person has more, some may be missing.
 For this, Discord only accepts a security key (WebAuthn), which this app doesn't use. Do it in the official app or website, or turn on another way to confirm on the account.
-For videos above 720p, uses the graphics card (VA-API on Linux, D3D11VA on Windows) when FFmpeg offers it. Opening the card costs memory, so smaller ones stay on the CPU, which handles them cheaply.
+For videos above 720p, uses the graphics card (VA-API on Linux, D3D11VA on Windows) when FFmpeg offers it. Opening the card costs memory, so smaller ones stay on the CPU, which handles them cheaply. With NVIDIA's VA-API driver on Linux, only a video shown large (like the stream in place of the grid, or fullscreen) goes to the card: that driver loads CUDA, which stays in memory until the app closes.
 For you
 Forest
 Forget the folder
@@ -3306,6 +3307,7 @@ Soundboard settings
 soundboard updated
 Soundboard volume in the call
 Sounds
+Source
 Space
 Space helmet
 Spain
@@ -4237,6 +4239,7 @@ Without FFmpeg, the camera can't send video (Settings → Chat → Videos).
 Without it, anyone who learns your password can get in. Discord asks for the code one last time to confirm.
 Without Nitro, animated emoji and emoji from another server, and stickers from another server (or from a server that lost its boosts), go as images: the emoji as a link Discord shows as the image, the sticker as an attached image (an APNG becomes an animated WebP). What the channel or server blocks stays locked: outside emoji and stickers, emoji only for some roles, and channels without embedded links or attachments. Reactions don't change.
 Without Nitro, outside or animated emoji go as a link and stickers as an attached image. What the channel blocks stays locked.
+Without the graphics card, above 1080p 30 the CPU may not keep up, and other people's voices in the call can crackle.
 Wizard
 Word filter
 Words and focus mode stay on this computer: nobody is told.
@@ -4332,6 +4335,7 @@ Your own colors
 Your own sounds played into your microphone in a call, from the button on the voice bar, shortcuts or larpercord ctl. Playing a sound transmits, even with voice activity idle or the push-to-talk key up; muted, nothing goes out.
 Your own sounds played into your microphone in a call, from the voice bar, shortcuts or larpercord ctl.
 Your permissions in this channel let you skip slowmode.
+Your screen or window's own size, up to 4K.
 Your sounds
 Your status, mic and headphones, connection, theme, RAM and clock, tucked away at the bottom.
 Your Stream
@@ -4358,6 +4362,7 @@ Zoom
 {d} Events
 {d} files · {s} unpacked · the zip is {s}
 {d} found
+{d} fps
 {d} h
 {d} h ago
 {d} h {d:0>2} min

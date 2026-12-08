@@ -80,12 +80,14 @@ O cliente oficial é um navegador inteiro disfarçado de app. No mesmo PC:
 - **Câmeras e transmissões**: quem liga a câmera aparece em vídeo no quadro dele na call
   (clique para foco ou tela cheia), e **Assistir transmissão** abre o Go Live de alguém por uma segunda
   conexão de voz, com a sessão DAVE dela. H.264, VP8 e AV1 pelo FFmpeg do sistema, carregado em tempo de
-  execução, com a placa de vídeo acima de 720p quando ele oferece; só o que está na tela é decodificado, e o
-  FFmpeg só carrega quando o vídeo de alguém aparece. O botão da câmera na barra da call manda **a sua
+  execução, com a placa de vídeo acima de 720p quando ele oferece (no driver VA-API da NVIDIA, só num vídeo
+  mostrado grande); só o que está na tela é decodificado, e o FFmpeg só carrega quando o vídeo de alguém
+  aparece e sai de novo depois de 15 segundos sem vídeo. O botão da câmera na barra da call manda **a sua
   câmera** (V4L2 no Linux, Media Foundation no Windows), codificada em H.264 pela placa de vídeo ou pelo
   processador, ou em VP8, com o DAVE em cada quadro; o seu quadro mostra ela espelhada. **Compartilhar a
   tela** transmite uma tela ou janela (a escolha do sistema pelo portal e o PipeWire no Linux; o Windows
-  Graphics Capture, ou a duplicação do DXGI, no Windows) em 720p 30 ou, com Nitro, 1080p 30/60, com o som
+  Graphics Capture, ou a duplicação do DXGI, no Windows) em 720p, 1080p, 1440p ou no tamanho da tela, a 15,
+  30 ou 60 qps, em qualquer conta (o Auto escolhe 1080p com o codificador da placa, 720p sem), com o som
   dela se você quiser.
 - **Calls em DM e grupo**: o botão de telefone no cabeçalho liga; uma chamada chegando mostra um cartão
   com Atender e Recusar, um toque (mudo no Não perturbe ou numa conversa silenciada), a notificação do

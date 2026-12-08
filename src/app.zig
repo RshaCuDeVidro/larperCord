@@ -1370,7 +1370,11 @@ pub const App = struct {
         const T = struct {
             var em_call = false;
         };
-        if (@import("core/mem_partes.zig").callAcabou(&T.em_call, em_call_agora)) app.trim_wanted.store(true, .release);
+        const call_acabou = @import("core/mem_partes.zig").callAcabou(&T.em_call, em_call_agora);
+        if (call_acabou) app.trim_wanted.store(true, .release);
+        // O FFmpeg que ninguém usa há um tempo (nenhum vídeo na tela, nada codificando) sai da
+        // memória; saindo da call, sem esperar o tempo.
+        if (if (call_acabou) ffmpeg.soltarSemUso() else ffmpeg.soltarSeOcioso()) app.trim_wanted.store(true, .release);
         if (!em_call_agora) {
             const all = app.giveback_wanted.swap(false, .acq_rel);
             if (app.trim_wanted.swap(false, .acq_rel) or all) mem_tune.trim();

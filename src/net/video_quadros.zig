@@ -7,8 +7,9 @@
 //! Só decodifica o que aparece: a tela marca cada quadro de vídeo que desenhou (`ver`), e
 //! o que ficou um tempo sem ser desenhado (outra conversa aberta, a janela minimizada ou
 //! na bandeja, o quadro rolado para fora) para de receber da rede e a thread dorme e
-//! depois sai, soltando o decodificador. Ninguém com vídeo: nenhuma vaga ocupada, nenhuma
-//! thread, nada carregado.
+//! depois sai, soltando o decodificador e o uso do FFmpeg (platform/ffmpeg.zig solta as
+//! bibliotecas depois de um tempo sem ninguém). Ninguém com vídeo: nenhuma vaga ocupada,
+//! nenhuma thread, nada carregado.
 const std = @import("std");
 const c = @import("c");
 const rtp = @import("../core/video_rtp.zig");
@@ -52,10 +53,6 @@ pub var cfg: Cfg = .{};
 pub const visto_ms: i64 = 800;
 /// A thread sem quadro nenhum por mais que isso sai e solta o decodificador.
 const ocioso_ms: i64 = 5000;
-/// Só vídeo maior que isso vai para a placa de vídeo: abrir o dispositivo carrega o driver
-/// dela (VA-API do Mesa: mais de 100 MB de memória aqui), e numa câmera pequena o
-/// processador decodifica com quase nada.
-const hw_px: u64 = 1280 * 720;
 /// A vaga sem desenho nem quadro por mais que isso é esquecida.
 const esquece_ms: i64 = 30_000;
 const max_vagas = 16;
@@ -362,18 +359,24 @@ fn threadMain(data: ?*anyopaque) callconv(.c) c_int {
 const Decodificando = struct {
     v: *Vaga,
     dec: ?ffv.Decoder = null,
+    /// O FFmpeg carregado enquanto o decodificador existe.
+    uso: ffmpeg.Uso = .{},
     codec: rtp.Codec = .h264,
-    /// Com que escolha de hardware o decodificador abriu (mudou nas Configurações, ou o
-    /// vídeo passou de 720p: abre de novo no próximo quadro-chave).
+    /// Com que escolha de hardware o decodificador abriu (mudou nas Configurações, o vídeo
+    /// passou de 720p, ou a caixa cresceu no driver da NVIDIA: abre de novo no próximo
+    /// quadro-chave; ver `ffv.usaPlaca`).
     hw_aberto: bool = false,
-    /// A última imagem passava de 720p.
-    grande: bool = false,
+    /// Largura × altura da última imagem (0: nenhuma ainda).
+    src_px: u64 = 0,
     /// Depois de um erro: só a partir do próximo quadro-chave.
     espera_chave: bool = true,
     back: []u8 = &.{},
 
     fn deinit(t: *Decodificando) void {
         if (t.dec) |*d| d.close();
+        t.dec = null;
+        // Só depois de fechar: sem uso, o FFmpeg pode sair da memória.
+        t.uso.solta();
         if (t.back.len > 0) alloc.free(t.back);
     }
 
@@ -386,7 +389,8 @@ const Decodificando = struct {
             while (v.n == 0 and !v.parar) {
                 const ocioso = nowMs() - v.ultimo_quadro > ocioso_ms;
                 if (ocioso and nowMs() - v.visto.load(.monotonic) > visto_ms) {
-                    // Sem nada para fazer: sai e devolve a memória. A próxima entrega cria outra.
+                    // Sem nada para fazer: sai e devolve a memória (o `deinit` solta o uso do
+                    // FFmpeg). A próxima entrega cria outra.
                     if (t.dec) |*d| d.close();
                     t.dec = null;
                     // A thread se solta sozinha (ninguém vai esperar por ela).
@@ -419,19 +423,30 @@ const Decodificando = struct {
 
     fn um(t: *Decodificando, q: Codificado, mais: bool) void {
         const v = t.v;
-        const hw = cfg.hw.load(.monotonic) and t.grande and q.codec != .av1;
+        const cx0 = v.caixa.load(.monotonic);
+        const hw = ffv.usaPlaca(.{
+            .ligada = cfg.hw.load(.monotonic),
+            .codec = q.codec,
+            .src_px = t.src_px,
+            .caixa_w = @intCast(cx0 >> 32),
+            .caixa_h = @intCast(cx0 & 0xFFFF_FFFF),
+            .nvidia = ffmpeg.vaNvidia(),
+            .na_placa = t.dec != null and t.hw_aberto and t.codec == q.codec,
+        });
         // A placa de vídeo entrando ou saindo: só num quadro-chave (pede um).
         if (t.dec != null and t.codec == q.codec and t.hw_aberto != hw and !q.chave) v.quer_chave.store(true, .monotonic);
         if (t.dec == null or t.codec != q.codec or (t.hw_aberto != hw and q.chave)) {
             if (t.dec) |*d| d.close();
             t.dec = null;
-            const api = ffmpeg.videoApi() orelse return t.falha(.sem_ffmpeg);
+            const api = ffmpeg.videoApi(&t.uso) orelse return t.falha(.sem_ffmpeg);
             t.dec = ffv.Decoder.open(api, alloc, q.codec, .{ .hw = hw }) catch |err| {
                 return t.falha(if (err == error.SemDecodificador) .sem_ffmpeg else .falhou);
             };
             t.codec = q.codec;
             t.hw_aberto = hw;
             t.espera_chave = true;
+            // Qual driver respondeu pela placa (uma vez, no registro de depuração).
+            if (t.dec.?.hw) |dev| ffmpeg.vaConfere(dev);
         }
         const d = &t.dec.?;
         if (t.espera_chave and !q.chave) {
@@ -447,7 +462,7 @@ const Decodificando = struct {
         };
         if (!nova) return;
         const src = d.size();
-        t.grande = @as(u64, src[0]) * src[1] > hw_px;
+        t.src_px = @as(u64, src[0]) * src[1];
         // Fora da tela, ou já atrasado (vem outro na fila): decodifica e não converte.
         const agora = nowMs();
         const visivel = agora - v.visto.load(.monotonic) <= visto_ms;

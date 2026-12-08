@@ -221,7 +221,7 @@ fn injectImage(app: *App) void {
 }
 fn inCache(app: *App, url: []const u8) ?bool {
     var it = app.images.map.iterator();
-    while (it.next()) |e| if (std.mem.endsWith(u8, e.key_ptr.*, url) and e.key_ptr.*[e.key_ptr.len - url.len - 1] == ' ') return e.value_ptr.state == .ready;
+    while (it.next()) |e| if (std.mem.endsWith(u8, e.value_ptr.name, url) and e.value_ptr.name.len > url.len and e.value_ptr.name[e.value_ptr.name.len - url.len - 1] == ' ') return e.value_ptr.state == .ready;
     return null;
 }
 fn imageHeld(app: *App) bool {

@@ -71,7 +71,7 @@ fn jump(app: *App, filename: []const u8) void {
 }
 fn imageReady(app: *App, key_part: []const u8) bool {
     var it = app.images.map.iterator();
-    while (it.next()) |e| if (std.mem.indexOf(u8, e.key_ptr.*, key_part) != null and e.value_ptr.state == .ready) return true;
+    while (it.next()) |e| if (std.mem.indexOf(u8, e.value_ptr.name, key_part) != null and e.value_ptr.state == .ready) return true;
     return false;
 }
 
@@ -226,7 +226,7 @@ fn klipyBadge(app: *App) bool {
 /// A animação que a conversa desenha (o anexo aponta para o GIF longo da demonstração).
 fn klipyStream(app: *App) ?*gif_stream.Stream {
     var it = app.images.map.iterator();
-    while (it.next()) |e| if (std.mem.endsWith(u8, e.key_ptr.*, " demo:longgif") and e.value_ptr.state == .ready) return e.value_ptr.stream;
+    while (it.next()) |e| if (std.mem.endsWith(u8, e.value_ptr.name, " demo:longgif") and e.value_ptr.state == .ready) return e.value_ptr.stream;
     return null;
 }
 fn klipyStreams(app: *App) bool {
@@ -310,7 +310,7 @@ const tWavPlay = markAudio("audio-play:", gw.audio_wav);
 /// Sem o FFmpeg (o CI não tem), o FLAC é cartão de arquivo e não há o que tocar: o
 /// alvo vazio pula o clique.
 fn tFlacPlay(app: *App, buf: []u8) []const u8 {
-    if (ffmpeg.get() == null) return "";
+    if (!ffmpeg.tem()) return "";
     return markOf(buf, "audio-play:", idOf(app, gw.audio_flac));
 }
 
@@ -466,11 +466,11 @@ fn minusFive(app: *App) bool {
 // FLAC: só com o FFmpeg. Com ele, toca; sem ele (ou com o QA fingindo que não tem),
 // fica o cartão de arquivo com o aviso.
 fn flacByFfmpeg(app: *App) bool {
-    if (ffmpeg.get() == null) return fallbackShown(app);
+    if (!ffmpeg.tem()) return fallbackShown(app);
     return playerShown(app, gw.audio_flac);
 }
 fn flacPlays(app: *App) bool {
-    if (ffmpeg.get() == null) return true;
+    if (!ffmpeg.tem()) return true;
     return playingFile(app, gw.audio_flac, 2950, 3050);
 }
 fn pauseNow(_: *App) void {
@@ -489,7 +489,7 @@ fn fallbackShown(app: *App) bool {
     return shown("audio-fallback:", id) and !shown("audio-play:", id) and qa.find(att) != null;
 }
 fn flacCardBack(app: *App) bool {
-    if (ffmpeg.get() == null) return fallbackShown(app);
+    if (!ffmpeg.tem()) return fallbackShown(app);
     return playerShown(app, gw.audio_flac);
 }
 /// Os nativos continuam player sem o FFmpeg.

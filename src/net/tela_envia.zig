@@ -56,7 +56,8 @@ pub const Situacao = enum(u8) {
 
 pub const Opcoes = struct {
     origem: tela.Item = .{},
-    qualidade: tf.Qualidade = .hd720_30,
+    /// Com `auto`, a resolução de verdade sai na thread (`placaAbre`): 1080p com a placa.
+    qualidade: tf.Qualidade = .{},
     som: bool = false,
     hw: bool = true,
     eu: Id = 0,
@@ -209,9 +210,12 @@ pub fn saida() camera.Saida {
     return .{ .w = @truncate(v >> 32), .h = @truncate(v >> 16), .fps = @truncate(v) };
 }
 
-/// A taxa da qualidade escolhida (o teto; a banda baixa daí).
+/// A taxa do tamanho e dos qps que saem (o teto; a banda baixa daí). Antes do primeiro
+/// quadro, a do tamanho máximo da qualidade.
 pub fn taxaAlvo() u32 {
-    return tf.taxa(e.opcoes.qualidade);
+    const s = saida();
+    if (s.w != 0 and s.h != 0) return tf.taxa(s.w, s.h, if (s.fps != 0) s.fps else 30);
+    return tf.taxaDa(e.opcoes.qualidade);
 }
 
 pub fn pega(out: *Quadro) bool {
@@ -251,6 +255,8 @@ const Trabalho = struct {
     cv: tf.Conversor,
     esc: ?fft.Escala = null,
     cod: ?ffc.Codificador = null,
+    /// O FFmpeg carregado enquanto a tela vai (solto no fim, depois de fechar).
+    uso: ffmpeg.Uso = .{},
     cod_codec: ?rtp.Codec = null,
     cod_falhou_ms: i64 = 0,
     taxa_aplicada: u32 = 0,
@@ -269,6 +275,7 @@ const Trabalho = struct {
     fn deinit(t: *Trabalho) void {
         if (t.cod) |*x| x.fecha();
         if (t.esc) |*x| x.fecha();
+        t.uso.solta();
         if (t.som) |*x| x.fecha();
         if (t.cap) |*x| x.fecha();
         t.cv.deinit();
@@ -299,8 +306,11 @@ const Trabalho = struct {
             e.token_novo = true;
             unlock();
         }
-        if (ffmpeg.codificaApi() == null) return t.falha(.sem_ffmpeg);
-        if (ffmpeg.telaApi()) |api| t.esc = fft.Escala.init(api);
+        const capi = ffmpeg.codificaApi(&t.uso) orelse return t.falha(.sem_ffmpeg);
+        if (ffmpeg.telaApi(&t.uso)) |api| t.esc = fft.Escala.init(api);
+        // Automática: 1080p se o H.264 da placa de vídeo abre (da primeira vez, abre um pequeno
+        // para ver), senão 720p: no processador, 1080p pesa e o som dos outros falha.
+        if (t.o.qualidade.auto) t.o.qualidade.res = if (t.o.hw and ffc.placaAbre(capi, ffmpeg.vaNvidia())) .p1080 else .p720;
         if (t.o.som and tela.tem_som) {
             if (tela.Som.abre(alloc, &e.som, &e.som_trava)) |s| {
                 t.som = s;
@@ -397,7 +407,7 @@ const Trabalho = struct {
             return;
         }
         const codec: rtp.Codec = @enumFromInt(pedido - 1);
-        const teto = tf.taxa(t.o.qualidade);
+        const teto = tf.taxa(t.w, t.h, fps);
         const pedida = e.taxa.load(.acquire);
         const taxa = if (pedida != 0) @min(pedida, teto) else teto;
         if (t.cod != null and t.cod_codec != codec) {
@@ -414,8 +424,8 @@ const Trabalho = struct {
         }
         if (t.cod == null) {
             if (t.cod_falhou_ms != 0 and agora - t.cod_falhou_ms < 5000) return;
-            const api = ffmpeg.codificaApi() orelse return t.falha(.sem_ffmpeg);
-            t.cod = ffc.Codificador.abre(api, .{ .codec = codec, .w = t.w, .h = t.h, .fps = fps, .taxa = taxa, .hw = t.o.hw, .tela = true }) catch |err| {
+            const api = ffmpeg.codificaApi(&t.uso) orelse return t.falha(.sem_ffmpeg);
+            t.cod = ffc.Codificador.abre(api, .{ .codec = codec, .w = t.w, .h = t.h, .fps = fps, .taxa = taxa, .hw = t.o.hw, .tela = true, .va_nvidia = ffmpeg.vaNvidia() }) catch |err| {
                 t.cod_falhou_ms = agora;
                 t.falha(if (err == error.SemCodificador) .sem_codificador else .falhou_codificador);
                 return;

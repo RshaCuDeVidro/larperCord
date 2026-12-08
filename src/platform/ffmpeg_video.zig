@@ -14,7 +14,8 @@
 //! byte 560 nas três versões que o app conhece (libavcodec 61, 62 e 63, conferido nos
 //! cabeçalhos de cada uma); outra versão fica no software. Sem o dispositivo, ou se o
 //! FFmpeg recusar o formato, o próprio FFmpeg cai no software. O AV1 vai sempre pelo
-//! dav1d (ou libaom): o decodificador "av1" do FFmpeg só funciona com hardware.
+//! dav1d (ou libaom): o decodificador "av1" do FFmpeg só funciona com hardware. Quem vai
+//! para a placa e quem fica no processador é `usaPlaca`.
 const std = @import("std");
 const builtin = @import("builtin");
 const rtp = @import("../core/video_rtp.zig");
@@ -91,6 +92,58 @@ fn acha(api: *const Api, codec: rtp.Codec) ?*const Codec {
 /// O que dá para decodificar com este FFmpeg.
 pub fn oferta(api: *const Api) struct { h264: bool, vp8: bool, av1: bool } {
     return .{ .h264 = acha(api, .h264) != null, .vp8 = acha(api, .vp8) != null, .av1 = acha(api, .av1) != null };
+}
+
+// --- Placa de vídeo ou processador ------------------------------------------------
+
+/// Só vídeo maior que isso vai para a placa de vídeo: abrir o dispositivo carrega o driver
+/// dela (VA-API do Mesa: mais de 100 MB de memória aqui), e numa câmera pequena o
+/// processador decodifica com quase nada.
+pub const placa_px: u64 = 1280 * 720;
+/// No driver da NVIDIA, a caixa em que a tela desenha também precisa ser grande (a
+/// transmissão no lugar da grade, ou em tela cheia): o CUDA que ele carrega fica na memória
+/// até o app fechar.
+pub const placa_caixa_nvidia: u64 = 960 * 540;
+
+pub const Escolha = struct {
+    /// Configurações → Voz → Vídeo, "Decodificar pela placa de vídeo".
+    ligada: bool,
+    codec: rtp.Codec,
+    /// Largura × altura do vídeo de verdade (0: ainda não se sabe).
+    src_px: u64,
+    /// A caixa em que a tela desenha agora, em pixels.
+    caixa_w: u32,
+    caixa_h: u32,
+    /// O VA-API vai pelo driver da NVIDIA (`vaDaNvidia`).
+    nvidia: bool,
+    /// Este decodificador já está na placa: fica até fechar (a memória da NVIDIA já foi
+    /// gasta, e trocar de novo pede outro quadro-chave).
+    na_placa: bool,
+};
+
+/// Decodifica pela placa de vídeo?
+pub fn usaPlaca(e: Escolha) bool {
+    if (!e.ligada or e.codec == .av1 or e.src_px <= placa_px) return false;
+    if (!e.nvidia) return true;
+    return e.na_placa or @as(u64, e.caixa_w) * e.caixa_h >= placa_caixa_nvidia;
+}
+
+/// O VA-API vai cair no driver da NVIDIA? `driver`: o LIBVA_DRIVER_NAME (quem escolhe o
+/// driver na mão); senão `fabricante`, o vendor do primeiro nó de render (o que o FFmpeg
+/// abre), 0x10de na NVIDIA.
+pub fn vaDaNvidia(driver: ?[]const u8, fabricante: ?[]const u8) bool {
+    if (driver) |d| {
+        const n = std.mem.trim(u8, d, " \t\r\n");
+        if (n.len > 0) return std.ascii.eqlIgnoreCase(n, "nvidia");
+    }
+    const v = fabricante orelse return false;
+    return std.ascii.eqlIgnoreCase(std.mem.trim(u8, v, " \t\r\n"), "0x10de");
+}
+
+/// O que o vaQueryVendorString diz é do driver da NVIDIA ("VA-API NVDEC driver [direct
+/// backend]")?
+pub fn fornecedorNvidia(s: []const u8) bool {
+    return std.ascii.findIgnoreCase(s, "nvdec") != null or std.ascii.findIgnoreCase(s, "nvidia") != null;
 }
 
 fn field(comptime T: type, p: anytype, off: usize) *T {
@@ -317,6 +370,62 @@ pub fn caber(src_w: u32, src_h: u32, box_w: u32, box_h: u32) [2]u32 {
 
 const t = std.testing;
 const amostras = @import("../core/video_amostras.zig");
+
+test "vídeo: na NVIDIA a câmera pequena fica no processador, a transmissão grande vai para a placa" {
+    const base: Escolha = .{ .ligada = true, .codec = .h264, .src_px = 1920 * 1080, .caixa_w = 1600, .caixa_h = 900, .nvidia = false, .na_placa = false };
+    // Fora da NVIDIA: acima de 720p vai, a caixa não importa.
+    try t.expect(usaPlaca(base));
+    var e = base;
+    e.caixa_w = 320;
+    e.caixa_h = 180;
+    try t.expect(usaPlaca(e));
+    // Até 720p, AV1, ou a opção desligada: nunca.
+    e = base;
+    e.src_px = 1280 * 720;
+    try t.expect(!usaPlaca(e));
+    e = base;
+    e.codec = .av1;
+    try t.expect(!usaPlaca(e));
+    e = base;
+    e.ligada = false;
+    try t.expect(!usaPlaca(e));
+    // NVIDIA: o quadro da grade fica no processador mesmo com 1080p…
+    e = base;
+    e.nvidia = true;
+    e.caixa_w = 480;
+    e.caixa_h = 270;
+    try t.expect(!usaPlaca(e));
+    // …a transmissão grande vai…
+    e.caixa_w = 1600;
+    e.caixa_h = 900;
+    try t.expect(usaPlaca(e));
+    // …e, aberta na placa, fica nela quando a caixa diminui.
+    e.caixa_w = 480;
+    e.caixa_h = 270;
+    e.na_placa = true;
+    try t.expect(usaPlaca(e));
+    // Ainda sem o tamanho do vídeo: processador.
+    e = base;
+    e.src_px = 0;
+    try t.expect(!usaPlaca(e));
+}
+
+test "vídeo: o VA-API da NVIDIA pelo LIBVA_DRIVER_NAME, pelo fabricante ou pelo driver" {
+    try t.expect(vaDaNvidia(null, "0x10de\n"));
+    try t.expect(vaDaNvidia(null, "0x10DE"));
+    try t.expect(!vaDaNvidia(null, "0x8086\n"));
+    try t.expect(!vaDaNvidia(null, "0x1002"));
+    try t.expect(!vaDaNvidia(null, null));
+    // Escolhido na mão: vale mais que o primeiro nó (Intel no nó, NVIDIA pelo nome e vice-versa).
+    try t.expect(vaDaNvidia("nvidia", "0x8086"));
+    try t.expect(!vaDaNvidia("iHD", "0x10de"));
+    try t.expect(!vaDaNvidia("radeonsi", null));
+    // Vazio é como não ter.
+    try t.expect(vaDaNvidia("", "0x10de"));
+    try t.expect(fornecedorNvidia("VA-API NVDEC driver [direct backend]"));
+    try t.expect(!fornecedorNvidia("Intel iHD driver for Intel(R) Gen Graphics - 24.1.0"));
+    try t.expect(!fornecedorNvidia("Mesa Gallium driver 26.2.5 for AMD Radeon RX 6600"));
+}
 
 test "vídeo: caber reduz sem distorcer e nunca aumenta" {
     try t.expectEqual([2]u32{ 640, 360 }, caber(1280, 720, 640, 640));

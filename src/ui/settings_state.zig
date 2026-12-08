@@ -401,10 +401,12 @@ pub const Settings = struct {
     video_res: u8 = 1,
     video_fps: u8 = 1,
     video_hw_encode: bool = true,
-    /// A nossa tela (ui/tela_ui.zig): a qualidade (core/tela_formato.zig Qualidade: 0 =
-    /// 720p 30, 1 = 1080p 30, 2 = 1080p 60; acima de 720p 30 só com Nitro), compartilhar o
-    /// som junto e o token da escolha lembrada pelo portal (Linux; vazio: nenhum).
-    tela_qualidade: u8 = 0,
+    /// A nossa tela (ui/tela_ui.zig): a resolução (core/tela_formato.zig `daConfig`: 0 =
+    /// automática, 1 = 720p, 2 = 1080p, 3 = 1440p, 4 = o tamanho da tela), os quadros por
+    /// segundo (15, 30 ou 60), compartilhar o som junto e o token da escolha lembrada pelo
+    /// portal (Linux; vazio: nenhum). O `tela_qualidade` de antes vira os dois (`apply`).
+    tela_res: u8 = 0,
+    tela_qps: u8 = 30,
     tela_som: bool = false,
     tela_token: Text = .{},
     /// Mudo da última vez: entrar numa call começa como estava ao sair da anterior
@@ -744,6 +746,12 @@ pub fn apply(s: *Settings, node: anytype) void {
         }
     }
     if (node.num("limits_rev") == null) migrateLimits(s);
+    // Arquivo de antes da 0.8.1: a qualidade da tela num número só (core/tela_formato.zig `migra`).
+    if (node.num("tela_res") == null) if (node.num("tela_qualidade")) |v| {
+        const m = @import("../core/tela_formato.zig").migra(@intFromFloat(std.math.clamp(v, 0, 255)));
+        s.tela_res = m.res;
+        s.tela_qps = m.qps;
+    };
     // Arquivo de antes da 0.7: só o número do idioma.
     if (node.str("language_code") == null) s.language_code.set(switch (s.language) {
         1 => "pt",
@@ -794,6 +802,41 @@ test "limites de memória voltam do arquivo como estavam e o arquivo da 0.6.1 é
     var later: Settings = .{};
     apply(&later, &now[0]);
     try std.testing.expectEqual(@as(f32, 12), later.gif_limit_mb);
+}
+
+test "a qualidade da tela de antes da 0.8.1 (tela_qualidade) vira resolução e qps" {
+    const kdl = @import("../theme/kdl.zig");
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const cases = [_]struct { []const u8, u8, u8 }{
+        // O 0 era o padrão: automático. 1 e 2 eram 1080p 30 e 1080p 60.
+        .{ "settings tela_qualidade=0\n", 0, 30 },
+        .{ "settings tela_qualidade=1\n", 2, 30 },
+        .{ "settings tela_qualidade=2\n", 2, 60 },
+        // Já no formato novo: o antigo que sobrou no arquivo não manda.
+        .{ "settings tela_qualidade=2 tela_res=3 tela_qps=15\n", 3, 15 },
+        // Nenhum dos dois: o padrão.
+        .{ "settings mute_me=#true\n", 0, 30 },
+    };
+    for (cases) |cs| {
+        const nodes = try kdl.parse(arena.allocator(), cs[0], null);
+        var s: Settings = .{};
+        apply(&s, &nodes[0]);
+        try std.testing.expectEqual(cs[1], s.tela_res);
+        try std.testing.expectEqual(cs[2], s.tela_qps);
+    }
+    // E volta do arquivo como foi gravado.
+    var s: Settings = .{};
+    s.tela_res = 4;
+    s.tela_qps = 60;
+    var out: std.ArrayList(u8) = .empty;
+    defer out.deinit(std.testing.allocator);
+    try write(&s, "vidro", &out, std.testing.allocator);
+    const nodes = try kdl.parse(arena.allocator(), out.items, null);
+    var back: Settings = .{};
+    apply(&back, &nodes[0]);
+    try std.testing.expectEqual(@as(u8, 4), back.tela_res);
+    try std.testing.expectEqual(@as(u8, 60), back.tela_qps);
 }
 
 test "idioma de um arquivo de antes da 0.7 (só o número) vira o código" {

@@ -11,7 +11,8 @@
 //! Capturar: o item (CreateForMonitor/CreateForWindow pelo IGraphicsCaptureItemInterop), o
 //! dispositivo D3D11, o pool de quadros livre de thread (CreateFreeThreaded, BGRA) e a sessão;
 //! cada TryGetNextFrame dá a textura, copiada para uma de leitura (staging) e mapeada só o
-//! tempo de converter. A janela que muda de tamanho recria o pool. No DXGI, AcquireNextFrame
+//! tempo de converter. A janela que muda de tamanho recria o pool. No Windows 11 a sessão
+//! sai sem a borda amarela (IGraphicsCaptureSession3). No DXGI, AcquireNextFrame
 //! com espera curta, a mesma cópia e o ReleaseFrame. O cursor vem desenhado pelo WGC; no DXGI
 //! não (o cursor fica de fora). Tudo na thread da tela (COM multithread nela). Só compila no
 //! Windows.
@@ -34,6 +35,8 @@ const IID_IGraphicsCaptureItemInterop = guid(0x3628E81B, 0x3CAC, 0x4C60, .{ 0xB7
 const IID_IGraphicsCaptureItem = guid(0x79C3F95B, 0x31F7, 0x4EC2, .{ 0xA4, 0x64, 0x63, 0x2E, 0xF5, 0xD3, 0x07, 0x60 });
 const IID_IFramePoolStatics2 = guid(0x589B103F, 0x6BBC, 0x5DF5, .{ 0xA9, 0x91, 0x02, 0xE2, 0x8B, 0x3B, 0x66, 0xD5 });
 const IID_ISession2 = guid(0x2C39AE40, 0x7D2E, 0x5044, .{ 0x80, 0x4E, 0x8B, 0x67, 0x99, 0xD4, 0xCF, 0x9E });
+/// IGraphicsCaptureSession3: get_IsBorderRequired (6) e put_IsBorderRequired (7).
+const IID_ISession3 = guid(0xF2CDD966, 0x22AE, 0x5EA1, .{ 0x95, 0x96, 0x3A, 0x28, 0x93, 0x44, 0xC3, 0xBE });
 const IID_IClosable = guid(0x30D5A829, 0x7FA4, 0x4026, .{ 0x83, 0xBB, 0xD7, 0x5B, 0xAE, 0x4E, 0xA9, 0x9E });
 const IID_IDirect3DDevice = guid(0xA37624AB, 0x8D5F, 0x4650, .{ 0x9D, 0x3E, 0x9E, 0xAE, 0x3D, 0x9B, 0xC6, 0x70 });
 const IID_IDxgiInterfaceAccess = guid(0xA9B3D012, 0x3DF2, 0x4EE3, .{ 0xB8, 0xD1, 0x86, 0x95, 0xF4, 0x57, 0xD3, 0xC1 });
@@ -315,6 +318,12 @@ pub const Captura = struct {
         if (qi(c.sessao.?, &IID_ISession2)) |s2| {
             _ = m(*const fn (*Com, u8) callconv(.winapi) HRESULT, s2, 7)(s2, 1);
             release(s2);
+        }
+        // Sem a borda amarela em volta do que é capturado: a sessão 3 (Windows 11, build
+        // 20348 em diante); no Windows 10 não tem como, e a borda fica.
+        if (qi(c.sessao.?, &IID_ISession3)) |s3| {
+            _ = m(*const fn (*Com, u8) callconv(.winapi) HRESULT, s3, 7)(s3, 0);
+            release(s3);
         }
         return m(*const fn (*Com) callconv(.winapi) HRESULT, c.sessao.?, 6)(c.sessao.?) == S_OK;
     }

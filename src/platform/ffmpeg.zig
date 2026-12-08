@@ -2,6 +2,12 @@
 //! tocar, um GIF do Tenor só existe em MP4): SDL_LoadObject, sem dependência
 //! de build nem de execução. Sem FFmpeg instalado, vídeo abre no navegador.
 //!
+//! E solto de novo: quem usa pega um uso (`pega`/`solta`, ou um `Uso` para quem segura
+//! por mais tempo) e, sem ninguém usando há `ocioso_ms`, o tique do app descarrega as
+//! bibliotecas (`soltarSeOcioso`); o próximo uso carrega de novo. A conta é de
+//! platform/ffmpeg_uso.zig. Os codecs que ele decodifica e codifica ficam guardados
+//! (`codecsGuardados`): a call anuncia o vídeo sem carregar nada.
+//!
 //! Os protótipos estão declarados aqui à mão. As structs do FFmpeg são
 //! opacas para nós; os poucos campos que lemos (o começo de AVFrame,
 //! AVPacket, AVStream, AVFormatContext e AVIOContext) estão nos deslocamentos
@@ -102,25 +108,97 @@ var api: Api = undefined;
 var loaded: Set = undefined;
 /// As bibliotecas carregadas (o vídeo das calls procura as funções dele nelas).
 var loaded_libs: [4]*c.SDL_SharedObject = undefined;
+/// O swresample de uma pasta fora do sistema (Linux), carregado antes das outras.
+var loaded_extra: ?*c.SDL_SharedObject = null;
 var rgba_fmt: c_int = -1;
-/// 0 = não tentou, 1 = carregando, 2 = pronto, 3 = não tem.
-var state: std.atomic.Value(u8) = .init(0);
 
-/// O FFmpeg, carregando na primeira vez (de qualquer thread). null = não tem
-/// (ou é de uma versão que não conhecemos).
-pub fn get() ?*const Api {
-    switch (state.load(.acquire)) {
-        2 => return &api,
-        3 => return null,
-        else => {},
+const uso = @import("ffmpeg_uso.zig");
+var carga: uso.Carga = .{};
+/// Sem ninguém usando por isso, as bibliotecas saem da memória (o tique do app confere).
+pub const ocioso_ms: i64 = 15_000;
+
+fn agora() i64 {
+    return @intCast(c.SDL_GetTicks());
+}
+
+fn esperaCarga() void {
+    c.SDL_Delay(1);
+}
+
+fn carregaTudo(_: void) bool {
+    const ok = loadAll();
+    if (ok) std.log.info("ffmpeg: carregado (libavformat {d}, {t})", .{ loaded.lavf, source });
+    return ok;
+}
+
+/// O FFmpeg carregado, contando um uso (de qualquer thread; carrega se preciso). Cada
+/// `pega` que não voltou null tem um `solta` depois de fechar o que abriu com ele. null =
+/// não tem (ou é de uma versão que não conhecemos).
+pub fn pega() ?*const Api {
+    return if (carga.pega(agora(), {}, carregaTudo, esperaCarga)) &api else null;
+}
+
+pub fn solta() void {
+    carga.solta(agora());
+}
+
+const pegaUm = pega;
+const soltaUm = solta;
+
+/// Tem FFmpeg? Procura (e carrega) se ainda não sabe; não fica segurando nada.
+pub fn tem() bool {
+    if (pega() == null) return false;
+    solta();
+    return true;
+}
+
+/// Um uso que dura (um decodificador, um codificador, a captura da tela): `pega` uma vez,
+/// `solta` no fim, depois de fechar o que abriu.
+pub const Uso = struct {
+    ativo: bool = false,
+
+    pub fn pega(u: *Uso) ?*const Api {
+        if (u.ativo) return &api;
+        const a = pegaUm() orelse return null;
+        u.ativo = true;
+        return a;
     }
-    if (state.cmpxchgStrong(0, 1, .acq_rel, .acquire) == null) {
-        const ok = loadAll();
-        state.store(if (ok) 2 else 3, .release);
-        return if (ok) &api else null;
+
+    pub fn solta(u: *Uso) void {
+        if (!u.ativo) return;
+        u.ativo = false;
+        soltaUm();
     }
-    while (state.load(.acquire) == 1) c.SDL_Delay(1);
-    return if (state.load(.acquire) == 2) &api else null;
+};
+
+/// O tique do app (a cada poucos segundos, de qualquer thread): ninguém usou o FFmpeg nos
+/// últimos `ocioso_ms` e ele sai da memória. true = soltou.
+pub fn soltarSeOcioso() bool {
+    return carga.soltaSeOcioso(agora(), ocioso_ms, false, descarregaTudo);
+}
+
+/// A call acabou: sem ninguém usando agora, sai já (sem esperar `ocioso_ms`).
+pub fn soltarSemUso() bool {
+    return carga.soltaSeOcioso(agora(), 0, true, descarregaTudo);
+}
+
+/// As bibliotecas estão na memória agora?
+pub fn carregado() bool {
+    return carga.carregado();
+}
+
+/// Ninguém tem um uso (garantido por `Carga`): as funções guardadas das outras partes
+/// também deixam de valer, e o próximo uso procura tudo de novo.
+fn descarregaTudo(fim_da_call: bool) void {
+    video_state.store(0, .release);
+    cod_state.store(0, .release);
+    tela_state.store(0, .release);
+    unload(&loaded_libs);
+    if (loaded_extra) |l| c.SDL_UnloadObject(l);
+    loaded_extra = null;
+    if (fim_da_call) {
+        std.log.info("ffmpeg: solto (a call acabou e ninguém usava)", .{});
+    } else std.log.info("ffmpeg: solto (ninguém usou por {d} s)", .{@divTrunc(ocioso_ms, 1000)});
 }
 
 /// Onde o botão "Baixar FFmpeg" do Windows deixa as bibliotecas.
@@ -153,16 +231,14 @@ fn useLocalDir() void {
 
 /// Depois de instalar: se não tinha achado, procura de novo no próximo uso.
 pub fn forget() void {
-    _ = state.cmpxchgStrong(3, 0, .acq_rel, .acquire);
+    carga.esquece();
+    esqueceCodecs();
 }
 
-/// Já se sabe se tem FFmpeg? (null = ainda não tentou carregar).
+/// Já se sabe se tem FFmpeg? (null = ainda não tentou carregar). Carregado ou solto por
+/// falta de uso, é true: o próximo uso carrega de novo.
 pub fn known() ?bool {
-    return switch (state.load(.acquire)) {
-        2 => true,
-        3 => false,
-        else => null,
-    };
+    return carga.tem();
 }
 
 // --- A pasta escolhida -------------------------------------------------------------
@@ -186,6 +262,8 @@ pub fn setDir(dir: []const u8) void {
     if (n == dir_len and std.mem.eql(u8, dir_buf[0..n], dir[0..n])) return;
     @memcpy(dir_buf[0..n], dir[0..n]);
     dir_len = n;
+    // Outra pasta pode ter outro FFmpeg: os codecs guardados não valem mais.
+    esqueceCodecs();
 }
 
 fn chosenDir(out: *[256]u8) []const u8 {
@@ -411,7 +489,10 @@ fn loadFrom(dir: []const u8, s: Set, dg: *Diag) bool {
             if (isFile(path)) extra = c.SDL_LoadObject(path.ptr);
         }
     }
-    if (loadSet(s, dir, dg)) return true;
+    if (loadSet(s, dir, dg)) {
+        loaded_extra = extra;
+        return true;
+    }
     if (extra) |l| c.SDL_UnloadObject(l);
     return false;
 }
@@ -435,7 +516,7 @@ fn unload(libs: []const *c.SDL_SharedObject) void {
 fn loadSet(s: Set, dir: ?[]const u8, dg: *Diag) bool {
     var libs: [4]*c.SDL_SharedObject = undefined;
     var n: usize = 0;
-    // (Carregado fica até o fim: o app usa de novo e o custo é só o mapeamento.)
+    // (Carregado fica até ninguém usar por `ocioso_ms`: ver `soltarSeOcioso`.)
     for (std.enums.values(busca.Lib)) |lib| {
         var nb: [48]u8 = undefined;
         var pb: [640]u8 = undefined;
@@ -489,15 +570,15 @@ fn lookupSym(libs: *const [4]*c.SDL_SharedObject, name: [:0]const u8) ?*anyopaqu
     return null;
 }
 
-/// As funções do vídeo das calls, carregando o FFmpeg se preciso. null: sem FFmpeg, ou um
-/// FFmpeg sem alguma delas.
-pub fn videoApi() ?*const ffv.Api {
+/// As funções do vídeo das calls, carregando o FFmpeg se preciso (com um uso em `u`, solto
+/// por quem chama). null: sem FFmpeg, ou um FFmpeg sem alguma delas.
+pub fn videoApi(u: *Uso) ?*const ffv.Api {
+    _ = u.pega() orelse return null;
     switch (video_state.load(.acquire)) {
         2 => return &video_api,
         3 => return null,
         else => {},
     }
-    _ = get() orelse return null;
     lockFlag(&video_lock);
     defer video_lock.store(false, .release);
     if (video_state.load(.acquire) == 0) {
@@ -516,15 +597,15 @@ var cod_api: ffc.Api = undefined;
 var cod_state: std.atomic.Value(u8) = .init(0);
 var cod_lock: std.atomic.Value(bool) = .init(false);
 
-/// As funções de codificar a câmera, carregando o FFmpeg se preciso. null: sem FFmpeg, ou
-/// um FFmpeg sem alguma delas.
-pub fn codificaApi() ?*const ffc.Api {
+/// As funções de codificar a câmera, carregando o FFmpeg se preciso (com um uso em `u`).
+/// null: sem FFmpeg, ou um FFmpeg sem alguma delas.
+pub fn codificaApi(u: *Uso) ?*const ffc.Api {
+    _ = u.pega() orelse return null;
     switch (cod_state.load(.acquire)) {
         2 => return &cod_api,
         3 => return null,
         else => {},
     }
-    _ = get() orelse return null;
     lockFlag(&cod_lock);
     defer cod_lock.store(false, .release);
     if (cod_state.load(.acquire) == 0) {
@@ -543,14 +624,15 @@ var tela_api: fft.Api = undefined;
 var tela_state: std.atomic.Value(u8) = .init(0);
 var tela_lock: std.atomic.Value(bool) = .init(false);
 
-/// O swscale da tela que compartilhamos, carregando o FFmpeg se preciso. null: sem FFmpeg.
-pub fn telaApi() ?*const fft.Api {
+/// O swscale da tela que compartilhamos, carregando o FFmpeg se preciso (com um uso em
+/// `u`). null: sem FFmpeg.
+pub fn telaApi(u: *Uso) ?*const fft.Api {
+    _ = u.pega() orelse return null;
     switch (tela_state.load(.acquire)) {
         2 => return &tela_api,
         3 => return null,
         else => {},
     }
-    _ = get() orelse return null;
     lockFlag(&tela_lock);
     defer tela_lock.store(false, .release);
     if (tela_state.load(.acquire) == 0) {
@@ -560,6 +642,114 @@ pub fn telaApi() ?*const fft.Api {
         } else tela_state.store(3, .release);
     }
     return if (tela_state.load(.acquire) == 2) &tela_api else null;
+}
+
+// --- Os codecs, guardados (o anúncio do vídeo nas calls) ---------------------------
+
+/// O que este FFmpeg decodifica e codifica no vídeo das calls.
+pub const Codecs = struct {
+    h264: bool = false,
+    vp8: bool = false,
+    av1: bool = false,
+    enc_h264: bool = false,
+    enc_vp8: bool = false,
+};
+
+var codecs_lock: std.atomic.Value(bool) = .init(false);
+var codecs_ok = false;
+var codecs_val: Codecs = .{};
+
+/// Os codecs da última vez que o FFmpeg carregou, sem carregar nada (null: ainda não se
+/// sabe). A thread de voz só olha aqui: o dlopen não pode segurar o áudio.
+pub fn codecsGuardados() ?Codecs {
+    lockFlag(&codecs_lock);
+    defer codecs_lock.store(false, .release);
+    return if (codecs_ok) codecs_val else null;
+}
+
+fn esqueceCodecs() void {
+    lockFlag(&codecs_lock);
+    defer codecs_lock.store(false, .release);
+    codecs_ok = false;
+}
+
+/// Os codecs, carregando o FFmpeg se ainda não se sabe (fora da thread de voz). Guardados,
+/// ficam valendo com as bibliotecas soltas. null: sem FFmpeg (ou sem as funções do vídeo).
+pub fn codecsVideo() ?Codecs {
+    if (codecsGuardados()) |k| return k;
+    var u: Uso = .{};
+    defer u.solta();
+    const va = videoApi(&u) orelse return null;
+    const o = ffv.oferta(va);
+    var k: Codecs = .{ .h264 = o.h264, .vp8 = o.vp8, .av1 = o.av1 };
+    // O que dá para codificar (a nossa câmera): só procura os nomes, não abre nada.
+    if (codificaApi(&u)) |ca| {
+        const d = ffc.disponiveis(ca, vaNvidia());
+        k.enc_h264 = d.h264;
+        k.enc_vp8 = d.vp8;
+    }
+    lockFlag(&codecs_lock);
+    defer codecs_lock.store(false, .release);
+    codecs_val = k;
+    codecs_ok = true;
+    return k;
+}
+
+// --- A placa de vídeo (VA-API) -----------------------------------------------------
+
+/// 0 = não olhou, 1 = não é, 2 = é.
+var va_nvidia: std.atomic.Value(u8) = .init(0);
+
+/// O VA-API deste computador vai pelo driver da NVIDIA (nvidia-vaapi-driver, com o CUDA
+/// por baixo)? Abrir a placa ali carrega o CUDA e uns 50 MB que não saem mais da memória,
+/// nem soltando o FFmpeg (medido numa GTX 1050 Ti, driver 580): o vídeo pequeno fica no
+/// processador. Olha o LIBVA_DRIVER_NAME e o fabricante do primeiro nó de render, que é o
+/// que o FFmpeg abre; sem carregar nada.
+pub fn vaNvidia() bool {
+    if (@import("builtin").os.tag != .linux) return false;
+    switch (va_nvidia.load(.acquire)) {
+        1 => return false,
+        2 => return true,
+        else => {},
+    }
+    const env: ?[]const u8 = if (c.SDL_getenv("LIBVA_DRIVER_NAME")) |e| std.mem.span(e) else null;
+    var vb: [16]u8 = undefined;
+    var n: u8 = 0;
+    const vendor: ?[]const u8 = while (n < 8) : (n += 1) {
+        var pb: [64]u8 = undefined;
+        const path = std.fmt.bufPrintSentinel(&pb, "/sys/class/drm/renderD{d}/device/vendor", .{128 + @as(u32, n)}, 0) catch break null;
+        var size: usize = 0;
+        const data = c.SDL_LoadFile(path.ptr, &size) orelse continue;
+        defer c.SDL_free(data);
+        const k = @min(size, vb.len);
+        @memcpy(vb[0..k], @as([*]const u8, @ptrCast(data))[0..k]);
+        break vb[0..k];
+    } else null;
+    const sim = ffv.vaDaNvidia(env, vendor);
+    va_nvidia.store(if (sim) 2 else 1, .release);
+    return sim;
+}
+
+var fornecedor_dito = std.atomic.Value(bool).init(false);
+
+/// Um decodificador abriu a placa pelo VA-API (`dev`, o AVBufferRef do dispositivo): diz no
+/// registro qual driver respondeu (uma vez) e, se é o da NVIDIA que `vaNvidia` não previu,
+/// passa a tratar como NVIDIA. Lê AVBufferRef.data (byte 8), AVHWDeviceContext.hwctx (16,
+/// libavutil 59 a 61) e AVVAAPIDeviceContext.display (0), e pergunta ao libva.
+pub fn vaConfere(dev: *anyopaque) void {
+    if (@import("builtin").os.tag != .linux) return;
+    if (fornecedor_dito.swap(true, .acq_rel)) return;
+    if (loaded.lavu < 59 or loaded.lavu > 61) return;
+    const lib = c.SDL_LoadObject("libva.so.2") orelse return;
+    defer c.SDL_UnloadObject(lib);
+    const f = c.SDL_LoadFunction(lib, "vaQueryVendorString") orelse return;
+    const query: *const fn (?*anyopaque) callconv(.c) ?[*:0]const u8 = @ptrCast(f);
+    const data = field(?*anyopaque, dev, 8).* orelse return;
+    const hwctx = field(?*anyopaque, data, 16).* orelse return;
+    const display = field(?*anyopaque, hwctx, 0).* orelse return;
+    const s = std.mem.span(query(display) orelse return);
+    std.log.info("vídeo: VA-API pelo driver \"{s}\"", .{s});
+    if (ffv.fornecedorNvidia(s)) va_nvidia.store(2, .release);
 }
 
 // --- Campos lidos direto (deslocamentos das versões acima, 64 bits) ----------

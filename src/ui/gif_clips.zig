@@ -810,7 +810,7 @@ fn makeClip(j: *const Job) Result {
         defer bytes.deinit(alloc);
         var allow_video = clipe.clipVideo(j.src);
         // Vídeo sem o FFmpeg: nem baixa (a célula mostra um quadro parado dele).
-        if (allow_video and @import("../platform/ffmpeg.zig").get() == null) return .{};
+        if (allow_video and !(@import("../platform/ffmpeg.zig").known() orelse @import("../platform/ffmpeg.zig").tem())) return .{};
         if (!images.cachedSource(j.src, &bytes)) {
             bytes.clearRetainingCapacity();
             if (!images.downloadSource(&curl, j.src, j.side, &bytes, &stopping, &allow_video)) return .{};

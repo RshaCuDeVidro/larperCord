@@ -161,7 +161,7 @@ fn tilesFromClips(app: *App) bool {
     var playing: usize = 0;
     var it = app.images.map.iterator();
     while (it.next()) |e| {
-        const k = e.key_ptr.*;
+        const k = e.value_ptr.name;
         if (std.mem.indexOf(u8, k, "s file://") == null or std.mem.indexOf(u8, k, "gif-favorites") == null) continue;
         if (e.value_ptr.state == .ready and e.value_ptr.stream != null) playing += 1;
     }
@@ -324,9 +324,9 @@ fn tenorSrcs(app: *App) void {
 }
 
 fn noNetwork(app: *App) bool {
-    var it = app.images.map.keyIterator();
-    while (it.next()) |k| if (std.mem.indexOf(u8, k.*, "media.tenor.com") != null) {
-        std.debug.print("    pedido à rede: {s}\n", .{k.*});
+    var it = app.images.map.valueIterator();
+    while (it.next()) |e| if (std.mem.indexOf(u8, e.name, "media.tenor.com") != null) {
+        std.debug.print("    pedido à rede: {s}\n", .{e.name});
         return false;
     };
     return tilesFromClips(app) and noDownloads(app) and gif_clips.made == 0 and !gif_clips.busy();

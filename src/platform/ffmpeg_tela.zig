@@ -136,7 +136,7 @@ fn telaCodificada(q: tf.Qualidade) !void {
     const dw: u32 = o[0];
     const dh: u32 = o[1];
     try t.expectEqual(@as(u32, q.largura()), dw);
-    var cod = ffc.Codificador.abre(&capi, .{ .codec = .h264, .w = dw, .h = dh, .fps = q.qps(), .taxa = tf.taxa(q), .hw = false, .tela = true }) catch |e| switch (e) {
+    var cod = ffc.Codificador.abre(&capi, .{ .codec = .h264, .w = dw, .h = dh, .fps = q.qps(), .taxa = tf.taxa(dw, dh, q.qps()), .hw = false, .tela = true }) catch |e| switch (e) {
         error.SemCodificador => return error.SkipZigTest,
         else => return e,
     };
@@ -188,9 +188,13 @@ fn telaCodificada(q: tf.Qualidade) !void {
 }
 
 test "tela codificada: 720p 30 da tela de teste em 2560×1440, de ida e volta" {
-    try telaCodificada(.hd720_30);
+    try telaCodificada(.{ .res = .p720 });
 }
 
 test "tela codificada: 1080p 60 da tela de teste em 2560×1440, de ida e volta" {
-    try telaCodificada(.hd1080_60);
+    try telaCodificada(.{ .res = .p1080, .qps_ = 60 });
+}
+
+test "tela codificada: 1440p 15 (sem Nitro, o tamanho da tela) de ida e volta" {
+    try telaCodificada(.{ .res = .p1440, .qps_ = 15 });
 }

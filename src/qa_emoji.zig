@@ -54,7 +54,7 @@ fn findMsg(app: *App, needle: []const u8) ?*StoredMessage {
 
 fn imageReady(app: *App, key_part: []const u8, min_frames: usize) bool {
     var it = app.images.map.iterator();
-    while (it.next()) |e| if (std.mem.indexOf(u8, e.key_ptr.*, key_part) != null and e.value_ptr.state == .ready and e.value_ptr.frames.len >= min_frames) return true;
+    while (it.next()) |e| if (std.mem.indexOf(u8, e.value_ptr.name, key_part) != null and e.value_ptr.state == .ready and e.value_ptr.frames.len >= min_frames) return true;
     return false;
 }
 

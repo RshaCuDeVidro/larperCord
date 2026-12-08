@@ -62,7 +62,7 @@ pub fn section(p: anytype) void {
     }
     if (known == null) {
         p.note(i18n.tr("Com o FFmpeg, os vídeos tocam aqui no app. Sem ele, abrem no navegador.", "With FFmpeg, videos play in the app. Without it, they open in the browser."));
-        if (p.buttonSoft(i18n.tr("Verificar se tem FFmpeg", "Check for FFmpeg"))) _ = ffmpeg.get();
+        if (p.buttonSoft(i18n.tr("Verificar se tem FFmpeg", "Check for FFmpeg"))) _ = ffmpeg.tem();
         folderRows(p, true);
         return;
     }
@@ -84,7 +84,7 @@ pub fn section(p: anytype) void {
     folderRows(p, true);
     if (p.buttonSoft(i18n.tr("Procurar de novo", "Check again"))) {
         ffmpeg.forget();
-        _ = ffmpeg.get();
+        _ = ffmpeg.tem();
     }
 }
 
@@ -182,7 +182,7 @@ fn forgetDir(s: *S.Settings) void {
         true => pending_restart = ffmpeg.loadedSource() == .chosen,
         false => {
             ffmpeg.forget();
-            _ = ffmpeg.get();
+            _ = ffmpeg.tem();
         },
     }
 }
@@ -212,7 +212,7 @@ pub fn takePicked(st: anytype, now_ms: i64, path: [:0]const u8) bool {
         },
         false => {
             ffmpeg.forget();
-            if (ffmpeg.get() != null) {
+            if (ffmpeg.tem()) {
                 st.showToast(now_ms, false, "FFmpeg {d} carregado da pasta", "FFmpeg {d} loaded from the folder", .{ffmpeg.loadedVersion()});
             } else st.showToast(now_ms, true, "a pasta tem o FFmpeg, mas ele não carregou: o motivo está em Vídeos", "the folder has FFmpeg, but it didn't load: the reason is under Videos", .{});
         },
