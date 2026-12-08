@@ -1160,8 +1160,8 @@ fn body(col: *Col, uid: Id, pf: ?types.Profile, gid: Id) void {
     voice(col, uid);
     since(col, uid, pf, gid, false);
     lastMessage(col, uid, gid);
-    historico(col, uid, gid, false);
     roles(col, uid, gid);
+    historico(col, uid, gid, false);
 }
 
 /// Os nomes e fotos antigos que o app viu (ui/historicos.zig): no cartão, só quando tem
@@ -1216,9 +1216,10 @@ pub fn full(ctx: *d.Ctx, uid: Id, gid: Id) void {
         since(&col, uid, pf, gid, true);
         lastMessage(&col, uid, gid);
         roles(&col, uid, gid);
-        historico(&col, uid, gid, true);
         connections(&col, pf);
         note(&col, uid);
+        // Depois de tudo: o que já existia no perfil fica onde estava.
+        historico(&col, uid, gid, true);
         // O efeito do perfil por cima do cartão da esquerda.
         if (pf) |p| efeito(ctx, ldl, left, uid, p.efeito, &fx_grande, c.ImGui_IsWindowHovered(c.ImGuiHoveredFlags_RootAndChildWindows));
         d.endRegion(ctx, col.y + 12, left.x);
