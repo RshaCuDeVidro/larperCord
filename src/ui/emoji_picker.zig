@@ -161,6 +161,11 @@ extern fn larper_text_ink(font: *c.ImFont, size: f32, s: [*]const u8, e: [*]cons
 /// A caixa do desenho de `s` no tamanho (em pixels) `px`, a partir do ponto em que o
 /// texto é desenhado. Sem nada visível, a da largura e da linha.
 pub fn inkBox(font: *c.ImFont, px: f32, s: []const u8) d.Rect {
+    // A tecla (2️⃣) e a bandeira (🇧🇷) são desenhadas no lugar de um emoji comum (ui/emoji_lig.zig).
+    if (@import("emoji_seq.zig").single(s) != null) {
+        const b = @import("emoji_lig.zig").box(font, px);
+        return .{ .x = b[0], .y = b[1], .w = b[2], .h = b[3] };
+    }
     var ink: [4]f32 = undefined;
     if (s.len > 0 and larper_text_ink(font, px, s.ptr, s.ptr + s.len, &ink)) return .{ .x = ink[0], .y = ink[1], .w = ink[2] - ink[0], .h = ink[3] - ink[1] };
     const b: [*]const u8 = s.ptr;
@@ -185,7 +190,13 @@ pub fn drawCentered(dl: *c.ImDrawList, font: *c.ImFont, s: []const u8, size: f32
     }
     const x = @round(box.x + box.w / 2 - (ink.x + ink.w / 2));
     const y = @round(box.y + box.h / 2 - (ink.y + ink.h / 2));
-    if (s.len > 0 and color.a > 0.001) c.ImDrawList_AddTextImFontPtrEx(dl, font, px, d.v(x, y), color.u(), s.ptr, s.ptr + s.len, 0, null);
+    if (s.len > 0 and color.a > 0.001) {
+        // A tecla e a bandeira: um emoji só, como no texto (ui/emoji_lig.zig).
+        if (@import("emoji_seq.zig").single(s)) |q|
+            @import("emoji_lig.zig").draw(dl, font, px, x, y, color.u(), q)
+        else
+            c.ImDrawList_AddTextImFontPtrEx(dl, font, px, d.v(x, y), color.u(), s.ptr, s.ptr + s.len, 0, null);
+    }
     return .{ .x = x + ink.x, .y = y + ink.y, .w = ink.w, .h = ink.h };
 }
 

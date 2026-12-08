@@ -121,6 +121,8 @@ fn panelK(key: u64, on: bool) f32 {
 }
 
 pub fn frame(ctx: *d.Ctx, placed: *std.ArrayList(layout.Placed), previews: []const Preview) void {
+    // A tecla e a bandeira desenhadas pela fonte de emoji (ui/emoji_lig.zig).
+    @import("emoji_lig.zig").setSource(ctx.images.renderer, ctx.fonts.emoji);
     const vp = c.ImGui_GetMainViewport();
     c.ImGui_SetNextWindowPos(vp.*.Pos, 0);
     c.ImGui_SetNextWindowSize(vp.*.Size, 0);

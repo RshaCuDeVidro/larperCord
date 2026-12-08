@@ -13,6 +13,8 @@ const Store = @import("../core/store.zig").Store;
 const Action = @import("../core/event.zig").Action;
 const State = @import("state.zig").State;
 const insp = @import("../inspect/captura.zig");
+const emoji_seq = @import("emoji_seq.zig");
+const emoji_lig = @import("emoji_lig.zig");
 
 pub const Rgba = theme_mod.Rgba;
 pub const Rect = layout.Rect;
@@ -219,16 +221,34 @@ pub fn fontPx(size: f32) f32 {
 pub fn width(font: *c.ImFont, size: f32, s: []const u8) f32 {
     if (s.len == 0) return 0;
     const t = bidi.visual(s) orelse s;
-    const b: [*]const u8 = t.ptr;
-    return c.ImFont_CalcTextSizeAEx(font, fontPx(size), std.math.floatMax(f32), 0, b, b + t.len, null).x;
+    return widthPx(font, fontPx(size), t);
 }
 
 /// A largura de um trecho numa direção já resolvida (ver `textDir`).
 pub fn widthRun(font: *c.ImFont, size: f32, s: []const u8, dir: bidi.Dir) f32 {
     if (s.len == 0) return 0;
     const t = visualDir(s, dir) orelse s;
+    return widthPx(font, fontPx(size), t);
+}
+
+fn widthPlain(font: *c.ImFont, px: f32, t: []const u8) f32 {
+    if (t.len == 0) return 0;
     const b: [*]const u8 = t.ptr;
-    return c.ImFont_CalcTextSizeAEx(font, fontPx(size), std.math.floatMax(f32), 0, b, b + t.len, null).x;
+    return c.ImFont_CalcTextSizeAEx(font, px, std.math.floatMax(f32), 0, b, b + t.len, null).x;
+}
+
+/// A largura de `t` já na ordem da tela, no tamanho de verdade `px`. A tecla (2️⃣) e a
+/// bandeira (🇧🇷) contam como um emoji só (ui/emoji_seq.zig); sem nenhuma, que é quase todo
+/// texto, é a conta de sempre do ImGui.
+fn widthPx(font: *c.ImFont, px: f32, t: []const u8) f32 {
+    if (!emoji_seq.any(t)) return widthPlain(font, px, t);
+    var wd: f32 = 0;
+    var i: usize = 0;
+    while (emoji_seq.next(t, i)) |q| {
+        wd += widthPlain(font, px, t[i..q.start]) + emoji_lig.advance(font, px);
+        i = q.start + q.len;
+    }
+    return wd + widthPlain(font, px, t[i..]);
 }
 
 fn visualDir(s: []const u8, dir: bidi.Dir) ?[]const u8 {
@@ -253,9 +273,36 @@ pub fn textDir(dl: *c.ImDrawList, font: *c.ImFont, size: f32, x: f32, y: f32, co
     const sz = fontPx(size);
     // Mantém o texto centrado na linha quando a escala muda.
     const dy = (size - sz) * 0.6;
+    if (emoji_seq.any(t)) return textSeq(dl, font, sz, @round(x), @round(y + dy), color, t, s);
     c.ImDrawList_AddTextImFontPtrEx(dl, font, sz, v(@round(x), @round(y + dy)), color.u(), b, b + t.len, 0, null);
     // O Inspetor guarda o texto como se lê (não na ordem visual do bidi), com a largura de verdade.
     if (insp.recording()) insp.text(dl, font, sz, @round(x), @round(y + dy), c.ImFont_CalcTextSizeAEx(font, sz, std.math.floatMax(f32), 0, b, b + t.len, null).x, color.u(), s);
+}
+
+/// Texto com tecla ou bandeira (ui/emoji_seq.zig): os pedaços comuns pelo ImGui e cada
+/// sequência como um emoji só (ui/emoji_lig.zig), no lugar e do tamanho de um emoji.
+fn textSeq(dl: *c.ImDrawList, font: *c.ImFont, sz: f32, x: f32, y: f32, color: Rgba, t: []const u8, logical: []const u8) void {
+    const col = color.u();
+    var pen = x;
+    var i: usize = 0;
+    while (emoji_seq.next(t, i)) |q| {
+        if (q.start > i) {
+            const part = t[i..q.start];
+            const b: [*]const u8 = part.ptr;
+            c.ImDrawList_AddTextImFontPtrEx(dl, font, sz, v(@round(pen), y), col, b, b + part.len, 0, null);
+            pen += widthPlain(font, sz, part);
+        }
+        emoji_lig.draw(dl, font, sz, @round(pen), y, col, q);
+        pen += emoji_lig.advance(font, sz);
+        i = q.start + q.len;
+    }
+    if (i < t.len) {
+        const part = t[i..];
+        const b: [*]const u8 = part.ptr;
+        c.ImDrawList_AddTextImFontPtrEx(dl, font, sz, v(@round(pen), y), col, b, b + part.len, 0, null);
+        pen += widthPlain(font, sz, part);
+    }
+    if (insp.recording()) insp.text(dl, font, sz, x, y, pen - x, col, logical);
 }
 
 /// Quantos bytes de `s` cabem em `max_w`, sem partir um caractere (busca
@@ -289,7 +336,8 @@ pub fn fitBytes(font: *c.ImFont, size: f32, s: []const u8, max_w: f32) usize {
         }
         if (width(font, size, s[0..mid]) <= max_w) lo = mid else hi = mid - 1;
     }
-    return lo;
+    // Sem partir uma tecla ou uma bandeira no meio (o "2" sem a tecla).
+    return emoji_seq.safeCut(s, lo);
 }
 
 /// O começo de `s` com no máximo `n` bytes, sem partir um caractere no meio.
