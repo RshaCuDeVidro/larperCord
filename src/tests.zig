@@ -50,6 +50,8 @@ test {
     _ = @import("core/atualizacao.zig");
     _ = @import("core/sort.zig");
     _ = @import("core/dm_order.zig");
+    _ = @import("core/dm_nao_lidas.zig");
+    _ = @import("core/auditoria.zig");
     _ = @import("core/plataformas.zig");
     _ = @import("core/locais.zig");
     _ = @import("core/contadores.zig");
@@ -170,6 +172,8 @@ test {
     _ = @import("theme/custom.zig");
     _ = @import("theme/layout.zig");
     _ = @import("ui/anim.zig");
+    _ = @import("ui/realce.zig");
+    _ = @import("ui/emoji_seq.zig");
     _ = @import("platform/movimento_sistema.zig");
     _ = @import("ui/mascote_contas.zig");
     _ = @import("ui/mascote_visual.zig");

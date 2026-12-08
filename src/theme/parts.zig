@@ -105,6 +105,7 @@ pub const Part = enum(u6) {
     popup_close,
     popup_footer,
     popup_button,
+    guild_bar_dm,
 };
 
 /// `states` e `props`: nomes separados por espaço (uma entrada por linha: o
@@ -143,6 +144,7 @@ pub const partes = [_]PartSpec{
     .{ .name = "popup.close", .states = "hover", .props = "bg color radius", .desc = "the close button in the corner of a popup; bg shows with the mouse over it" },
     .{ .name = "popup.footer", .states = "", .props = "bg border border-width", .desc = "the bottom band of a dialog with its buttons; border is the line above it" },
     .{ .name = "popup.button", .states = "hover", .props = "bg color border border-width radius weight", .desc = "the main button of a dialog (Save, Create, Send); the others stay plain" },
+    .{ .name = "guild-bar.dm", .states = "hover", .props = "border border-width opacity", .desc = "an unread DM or group shown under the Direct Messages button (its picture and its count); opacity=0 hides them, border draws a ring around each picture" },
 };
 
 pub const n_parts = partes.len;

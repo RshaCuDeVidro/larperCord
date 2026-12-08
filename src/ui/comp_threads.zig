@@ -101,7 +101,12 @@ fn threadRow(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, style: Style, id: I
     qa.mark(rr, "channel:{d}", .{id});
     if (hb.clicked or hb.middle) ctx.act(.{ .select_channel = id });
     if (hb.right) ctx.popup(.{ .menu = .{ .kind = .channel, .id = id, .x = ctx.mouse.x, .y = ctx.mouse.y } });
-    const k = anim.to(anim.id("thread", id), if (selected) 1 else if (hb.hovered) 0.5 else 0, 24);
+    // O fundo da escolhida que desliza (ui/comp_channels.zig): a thread escolhida não tem o
+    // dela, e a tinta acompanha o fundo que chega.
+    const slide = channels.desliza;
+    if (selected) channels.marcaRealce(rr);
+    const cov = channels.cobreRealce(rr, selected);
+    const k = anim.to(anim.id("thread", id), if (selected and !slide) 1 else if (hb.hovered and !(selected and slide)) 0.5 else 0, 24);
     // O pai trancado tranca a thread: apagada e com cadeado, clicar só avisa.
     const locked = !ctx.store.canAccess(ch);
     if (locked) {
@@ -111,8 +116,9 @@ fn threadRow(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, style: Style, id: I
     const muted = ctx.st.muted_channels.contains(id) or locked;
     const fs = ctx.th.font_size - 1;
     const pings = if (selected) 0 else ctx.st.filtros.count(id);
-    const name_col = if (selected) ctx.col(.text) else if (muted) ctx.col(.faint) else if (hb.hovered or ch.unread) ctx.col(.text).mix(ctx.col(.muted), 0.15) else ctx.col(.muted);
-    const font = fam.get(if (ch.unread and !selected) .semibold else .medium);
+    const lit = ch.unread and !muted;
+    const name_col = channels.nameInk(ctx, selected, lit, muted, hb.hovered);
+    const font = fam.get(if (lit and !selected) .bold else .medium);
     switch (style) {
         .discord => {
             // Linha que liga ao pai.
@@ -128,8 +134,8 @@ fn threadRow(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, style: Style, id: I
             if (pings > 0) channels.badgeAt(ctx, dl, fam, rr.right() - 6, rr.y + rr.h / 2, pings);
         },
         .pills => {
-            if (k > 0.01) d.rect(dl, rr, if (selected) ctx.col(.accent) else ctx.col(.hover), rr.h / 2);
-            const tc = if (selected) ctx.col(.accent_text) else name_col;
+            if (k > 0.01) d.rect(dl, rr, if (selected and !slide) ctx.col(.accent) else ctx.col(.hover), rr.h / 2);
+            const tc = name_col.mix(ctx.col(.accent_text), cov);
             if (locked) icons.lock(dl, rr.x + 14, rr.y + rr.h / 2 - 2, tc.u()) else icons.thread(dl, rr.x + 14, rr.y + rr.h / 2, tc.alpha(0.8).u());
             _ = d.textClipped(dl, font, fs, rr.x + 28, d.centerY(rr, fs), tc, ch.name, rr.w - 44);
             if (pings > 0) {
@@ -137,10 +143,10 @@ fn threadRow(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, style: Style, id: I
             } else if (ch.unread and !selected) d.circle(dl, rr.right() - 12, rr.y + rr.h / 2, 3.5, ctx.col(.accent));
         },
         .tree => {
-            if (selected) d.rect(dl, rr, ctx.col(.accent), 0) else if (hb.hovered) d.rect(dl, rr, ctx.col(.hover), 0);
+            if (selected and !slide) d.rect(dl, rr, ctx.col(.accent), 0) else if (hb.hovered and !(selected and slide)) d.rect(dl, rr, ctx.col(.hover), 0);
             var buf: [120]u8 = undefined;
             const t = d.printClip(&buf, "│ └ {s}{s}", .{ if (locked) "× " else "", ch.name });
-            const tc = if (selected) ctx.col(.accent_text) else name_col;
+            const tc = name_col.mix(ctx.col(.accent_text), cov);
             _ = d.textClipped(dl, fam.get(if (ch.unread or selected) .bold else .regular), fs, rr.x + 4, d.centerY(rr, fs), tc, t, rr.w - 24);
             if (pings > 0) {
                 var pb: [12]u8 = undefined;

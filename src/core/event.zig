@@ -734,6 +734,8 @@ pub const Action = union(enum) {
     deco_dismiss: struct { run: u32, id: Id },
     /// "Marcar como não lida" a partir desta mensagem.
     mark_unread: Id,
+    /// "Marcar como não lida" no menu de um canal ou conversa: a partir da última mensagem.
+    mark_channel_unread: Id,
     /// Busca em volta da mensagem (a conversa carregada não chega nela).
     fetch_around: struct { channel: Id, id: Id },
     /// Fora do presente, chegando no fim do que está carregado.

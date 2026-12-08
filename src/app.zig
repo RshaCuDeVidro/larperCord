@@ -2068,6 +2068,36 @@ pub const App = struct {
         app.cmd(.{ .ack = .{ .channel = cs.info.id, .message = prev, .manual = true, .mentions = pings } });
     }
 
+    /// "Marcar como não lida" no menu de um canal (ou da conversa na lista de DMs): a última
+    /// mensagem volta a ser não lida, como "Marcar como não lida" nela. Fora da memória (o
+    /// canal nunca foi aberto), o marcador vai para logo antes da última que o Discord
+    /// contou, com a conta de menções que dá para saber (numa DM, uma mensagem).
+    fn markChannelUnread(app: *App, id: types.Id) void {
+        const cs = app.store.channel(id) orelse return;
+        const last = cs.info.last_message;
+        if (last == 0 or !cs.info.hasChat()) return;
+        var i = cs.messages.items.len;
+        while (i > 0) {
+            i -= 1;
+            const m = cs.messages.items[i].msg;
+            if (m.id == 0) continue;
+            if (m.id == last) return app.markUnreadAction(last);
+            break;
+        }
+        const prev = leitura.beforeId(last);
+        cs.read_id = prev;
+        cs.info.unread = true;
+        cs.hold_unread = app.viewing == id;
+        cs.divider_after = prev;
+        cs.divider_seen = false;
+        cs.pos_unread = false;
+        const pings: u16 = if (cs.info.guild == 0) 1 else app.st.filtros.count(id);
+        app.st.filtros.setCount(app.gpa, &app.store, id, pings);
+        app.store.refreshGuildUnread(cs.info.guild);
+        app.store.rev +%= 1;
+        app.cmd(.{ .ack = .{ .channel = id, .message = prev, .manual = true, .mentions = pings } });
+    }
+
     /// O texto da caixa de mensagem (Enter, o botão de enviar, ou "Enviar em N mensagens"
     /// com `split`). Passou do limite da conta sem `split`: fica na caixa e a caixa
     /// oferece dividir.
@@ -2886,6 +2916,7 @@ pub const App = struct {
             .channel_seen => |id| app.readChannel(id, false),
             .deco_dismiss => |dd| app.plugins.dismissDeco(dd.run, dd.id),
             .mark_unread => |id| app.markUnreadAction(id),
+            .mark_channel_unread => |id| app.markChannelUnread(id),
             .typing => |id| {
                 if (!st.settings.send_typing or app.store.demo) return;
                 const now_ms = now();

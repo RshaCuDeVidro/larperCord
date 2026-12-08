@@ -5,6 +5,7 @@
 const std = @import("std");
 const types = @import("../core/types.zig");
 const servidor = @import("../core/servidor.zig");
+const auditoria_mod = @import("../core/auditoria.zig");
 const automod = servidor.automod;
 const InviteCode = @import("../core/links.zig").InviteCode;
 const j = @import("jsonx.zig");
@@ -168,6 +169,66 @@ pub fn resumo(buf: []u8, changes: []const Value) []const u8 {
     return w.buffered();
 }
 
+/// Um valor de uma mudança como texto curto (core/auditoria.zig): o texto até 200 caracteres,
+/// números, "true"/"false", a cor como "#rrggbb" e os nomes de uma lista.
+fn textoDoValor(gpa: std.mem.Allocator, key: []const u8, v: Value) ![]const u8 {
+    var buf: [320]u8 = undefined;
+    var w = std.Io.Writer.fixed(&buf);
+    switch (v) {
+        .integer => |n| if (std.mem.eql(u8, key, "color"))
+            w.print("#{x:0>6}", .{@as(u64, @bitCast(n)) & 0xFF_FFFF}) catch {}
+        else
+            w.print("{d}", .{n}) catch {},
+        .bool => |b| w.writeAll(if (b) "true" else "false") catch {},
+        .string => |str| {
+            const cut = servidor.ateCaracteres(str, 200);
+            w.writeAll(cut) catch {};
+            if (cut.len < str.len) w.writeAll("…") catch {};
+        },
+        else => valor(&w, v) catch {},
+    }
+    const out = w.buffered();
+    return if (out.len == 0) "" else gpa.dupe(u8, out);
+}
+
+/// As mudanças de uma entrada, uma a uma (core/auditoria.zig): cada cargo dado ou tirado e
+/// cada campo com o antes e o depois. O que é segredo, o `id` e o `guild_id` ficam de fora.
+pub fn mudancas(gpa: std.mem.Allocator, changes: []const Value) ![]auditoria_mod.Mudanca {
+    var out: std.ArrayList(auditoria_mod.Mudanca) = .empty;
+    errdefer {
+        for (out.items) |m| auditoria_mod.freeUma(gpa, m);
+        out.deinit(gpa);
+    }
+    for (changes) |ch| {
+        if (out.items.len >= auditoria_mod.max_mudancas) break;
+        const key = j.str(j.get(ch, "key")) orelse continue;
+        if (sensivel(key) or std.mem.eql(u8, key, "id") or std.mem.eql(u8, key, "guild_id")) continue;
+        if (std.mem.eql(u8, key, "$add") or std.mem.eql(u8, key, "$remove")) {
+            const add = key[1] == 'a';
+            for (j.array(j.get(ch, "new_value"))) |x| {
+                if (out.items.len >= auditoria_mod.max_mudancas) break;
+                const name = servidor.ateCaracteres(j.str(j.get(x, "name")) orelse "?", 60);
+                const nome = try gpa.dupe(u8, name);
+                errdefer gpa.free(nome);
+                try out.append(gpa, .{ .tipo = if (add) .cargo_mais else .cargo_menos, .novo = nome, .tem_novo = true, .cargo = j.id(j.get(x, "id")) orelse 0 });
+            }
+            continue;
+        }
+        var m: auditoria_mod.Mudanca = .{ .chave = try gpa.dupe(u8, key) };
+        errdefer auditoria_mod.freeUma(gpa, m);
+        if (j.get(ch, "old_value")) |old| if (old != .null) {
+            m.velho = try textoDoValor(gpa, key, old);
+            m.tem_velho = true;
+        };
+        if (j.get(ch, "new_value")) |nv| if (nv != .null) {
+            m.novo = try textoDoValor(gpa, key, nv);
+            m.tem_novo = true;
+        };
+        try out.append(gpa, m);
+    }
+    return out.toOwnedSlice(gpa);
+}
+
 /// O nome do alvo que as mudanças trazem: `name` (o novo, ou o velho de algo
 /// apagado), o `code` de um convite, ou o `role_name` de uma exceção de canal.
 fn nomeDoAlvo(entry: Value) []const u8 {
@@ -209,13 +270,16 @@ pub fn auditoria(gpa: std.mem.Allocator, v: Value) ![]servidor.Registro {
             .autor = j.id(j.get(e, "user_id")) orelse 0,
             .alvo = alvo,
             .tipo = tipo,
-            .quantos = if (opts) |o| u32Of(j.get(o, "count")) else 0,
+            // Mensagens apagadas e gente movida ou desconectada (`count`); quem saiu na
+            // remoção de inativos (`members_removed`).
+            .quantos = if (opts) |o| @max(u32Of(j.get(o, "count")), u32Of(j.get(o, "members_removed"))) else 0,
             .canal = if (opts) |o| j.id(j.get(o, "channel_id")) orelse 0 else 0,
         };
         errdefer r.deinit(gpa);
         if (why.len > 0) r.motivo = try gpa.dupe(u8, servidor.ateCaracteres(why, 512));
         if (nome.len > 0) r.alvo_nome = try gpa.dupe(u8, servidor.ateCaracteres(nome, 100));
         if (res.len > 0) r.resumo = try gpa.dupe(u8, res);
+        r.mudancas = try mudancas(gpa, j.array(j.get(e, "changes")));
         try out.append(gpa, r);
     }
     return out.toOwnedSlice(gpa);
@@ -429,6 +493,38 @@ test "servidor json: registro de auditoria" {
     // A linha sem tipo some; o token nunca vai para o resumo.
     try t.expectEqualStrings("xyz", list[7].alvo_nome);
     try t.expect(std.mem.indexOf(u8, list[7].resumo, "nao-aparece") == null);
+}
+
+test "servidor json: as mudanças de cada entrada do registro" {
+    var arena = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena.deinit();
+    const v = try parse(arena.allocator(),
+        \\[{"key":"$add","new_value":[{"id":"5","name":"Mod"},{"id":"7","name":"VIP"}]},
+        \\ {"key":"$remove","new_value":[{"id":"6","name":"Membro"}]},
+        \\ {"key":"color","old_value":0,"new_value":3447003},
+        \\ {"key":"hoist","old_value":false,"new_value":true},
+        \\ {"key":"status","new_value":"jogando 2\u20e3 🇧🇷"},
+        \\ {"key":"topic","old_value":"velho","new_value":null},
+        \\ {"key":"id","new_value":"1"},
+        \\ {"key":"token","new_value":"segredo"}]
+    );
+    const list = try mudancas(t.allocator, j.array(v));
+    defer auditoria_mod.free(t.allocator, list);
+    try t.expectEqual(@as(usize, 7), list.len);
+    try t.expect(list[0].tipo == .cargo_mais and list[0].cargo == 5);
+    try t.expectEqualStrings("VIP", list[1].novo);
+    try t.expect(list[2].tipo == .cargo_menos);
+    try t.expectEqualStrings("Membro", list[2].novo);
+    try t.expectEqualStrings("#000000", list[3].velho);
+    try t.expectEqualStrings("#3498db", list[3].novo);
+    try t.expectEqualStrings("false", list[4].velho);
+    try t.expectEqualStrings("true", list[4].novo);
+    // O status do canal de voz: o texto que ficou, sem o de antes.
+    try t.expectEqualStrings("status", list[5].chave);
+    try t.expect(!list[5].tem_velho and list[5].tem_novo);
+    try t.expectEqualStrings("jogando 2\u{20E3} 🇧🇷", list[5].novo);
+    // Tirado: o antes fica, o depois não.
+    try t.expect(list[6].tem_velho and !list[6].tem_novo);
 }
 
 test "servidor json: resumo corta inteiro" {

@@ -763,8 +763,12 @@ pub fn historyIn(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect, ch_id: Id, region: 
         if (!ctx.hot) {
             // Link no caminho: já pediu a mãozinha, e ela vale mais que o cursor de texto.
             if (probe.out != null and c.ImGui_GetMouseCursor() != c.ImGuiMouseCursor_Hand) c.ImGui_SetMouseCursor(c.ImGuiMouseCursor_TextInput);
+            // Alt+clique, como no Discord: a conversa volta a ser não lida a partir desta
+            // mensagem (o mesmo "Marcar como não lida" do menu dela), sem começar seleção.
+            const alt_click = c.ImGui_IsMouseClicked(0) and ctx.io.*.KeyAlt and !pip and m.msg.id != 0;
+            if (alt_click) ctx.act(.{ .mark_unread = m.msg.id });
             // A barra de rolagem fica por cima da lista: quem a arrasta não está selecionando.
-            if (c.ImGui_IsMouseClicked(0) and ctx.mouse.x < r.right() - scrollbar_zone) {
+            if (!alt_click and c.ImGui_IsMouseClicked(0) and ctx.mouse.x < r.right() - scrollbar_zone) {
                 st.selection = .{ .channel = ch_id, .a_id = m.msg.id, .a_off = off, .b_id = m.msg.id, .b_off = off, .dragging = true };
                 if (c.ImGui_IsMouseDoubleClicked(0)) selectWord(st, m, off);
             }

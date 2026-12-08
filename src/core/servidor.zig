@@ -765,11 +765,14 @@ pub const Registro = struct {
     /// options.count (mensagens apagadas, gente movida) e options.channel_id.
     quantos: u32 = 0,
     canal: Id = 0,
+    /// As mudanças, campo por campo, para os cartões do registro (core/auditoria.zig).
+    mudancas: []const @import("auditoria.zig").Mudanca = &.{},
 
     pub fn deinit(r: Registro, gpa: std.mem.Allocator) void {
         if (r.motivo.len > 0) gpa.free(r.motivo);
         if (r.alvo_nome.len > 0) gpa.free(r.alvo_nome);
         if (r.resumo.len > 0) gpa.free(r.resumo);
+        @import("auditoria.zig").free(gpa, r.mudancas);
     }
 };
 

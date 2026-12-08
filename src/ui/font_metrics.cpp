@@ -144,3 +144,125 @@ extern "C" bool larper_input_origin(float* x, float* y) {
     *y = st.TextDrawPos.y - st.TextDrawScroll.y;
     return true;
 }
+
+// --- Emoji de sequência (ui/emoji_lig.zig) ------------------------------------------------
+// O ImGui desenha letra por letra e não junta as ligaduras da fonte de emoji: a tecla 2️⃣ (o
+// dígito, FE0F, 20E3) e a bandeira 🇧🇷 (duas letras regionais) só existem na fonte como um
+// desenho que a tabela GSUB troca pela sequência. Aqui uma face do FreeType só para isso (a
+// mesma fonte do atlas, na memória que já está aberta): o número da letra, a tabela GSUB
+// (a busca da ligadura é em ui/emoji_seq.zig) e o desenho colorido de uma letra.
+#include <string.h>
+#include <stddef.h>
+#include <ft2build.h>
+#include FT_FREETYPE_H
+#include FT_TRUETYPE_TABLES_H
+#include FT_TRUETYPE_TAGS_H
+
+static FT_Library larper_emoji_lib = NULL;
+
+extern "C" void* larper_emoji_face_open(const void* data, long size, int index) {
+    if (larper_emoji_lib == NULL && FT_Init_FreeType(&larper_emoji_lib) != 0) {
+        larper_emoji_lib = NULL;
+        return NULL;
+    }
+    FT_Face face = NULL;
+    if (FT_New_Memory_Face(larper_emoji_lib, (const FT_Byte*)data, (FT_Long)size, index, &face) != 0) return NULL;
+    return face;
+}
+
+extern "C" void larper_emoji_face_close(void* face) {
+    if (face != NULL) FT_Done_Face((FT_Face)face);
+}
+
+extern "C" unsigned larper_emoji_glyph_index(void* face, unsigned cp) {
+    return FT_Get_Char_Index((FT_Face)face, cp);
+}
+
+// O tamanho da tabela GSUB com `buf` NULL; senão copia até `cap` bytes. 0 = sem tabela.
+extern "C" long larper_emoji_gsub(void* face, unsigned char* buf, long cap) {
+    FT_ULong len = 0;
+    if (FT_Load_Sfnt_Table((FT_Face)face, TTAG_GSUB, 0, NULL, &len) != 0) return 0;
+    if (buf == NULL) return (long)len;
+    if ((long)len > cap) return 0;
+    if (FT_Load_Sfnt_Table((FT_Face)face, TTAG_GSUB, 0, buf, &len) != 0) return 0;
+    return (long)len;
+}
+
+// Desenha a letra `gid` perto de `px` pixels e põe em `out` (RGBA, sem alfa pré-multiplicado,
+// `out_w`×`out_h`, linha a linha) o desenho reduzido para caber, centrado. `colored` diz se
+// veio em cores (CBDT, COLR); sem cor, o branco com a cobertura no alfa (quem desenha pinta
+// com a cor do texto). Devolve false se não deu.
+extern "C" bool larper_emoji_render(void* face_p, unsigned gid, int px, unsigned char* out, int out_w, int out_h, int* drawn_w, int* drawn_h, bool* colored) {
+    FT_Face face = (FT_Face)face_p;
+    if (face == NULL || gid == 0) return false;
+    if (FT_IS_SCALABLE(face)) {
+        if (FT_Set_Pixel_Sizes(face, 0, (FT_UInt)px) != 0) return false;
+    } else if (face->num_fixed_sizes > 0) {
+        // Fonte só de imagens (o CBDT do Noto): o menor tamanho dela que tem `px`, ou o maior.
+        int best = -1;
+        for (int i = 0; i < face->num_fixed_sizes; i++) {
+            const int h = face->available_sizes[i].height;
+            if (h >= px && (best < 0 || h < face->available_sizes[best].height)) best = i;
+        }
+        if (best < 0) {
+            best = 0;
+            for (int i = 1; i < face->num_fixed_sizes; i++)
+                if (face->available_sizes[i].height > face->available_sizes[best].height) best = i;
+        }
+        if (FT_Select_Size(face, best) != 0) return false;
+    } else return false;
+    if (FT_Load_Glyph(face, gid, FT_LOAD_COLOR | FT_LOAD_DEFAULT) != 0) return false;
+    FT_GlyphSlot slot = face->glyph;
+    if (slot->format != FT_GLYPH_FORMAT_BITMAP && FT_Render_Glyph(slot, FT_RENDER_MODE_NORMAL) != 0) return false;
+    const FT_Bitmap& bm = slot->bitmap;
+    const int bw = (int)bm.width, bh = (int)bm.rows;
+    if (bw <= 0 || bh <= 0) return false;
+    const bool bgra = bm.pixel_mode == FT_PIXEL_MODE_BGRA;
+    if (!bgra && bm.pixel_mode != FT_PIXEL_MODE_GRAY) return false;
+    *colored = bgra;
+    // Cabe em out_w×out_h sem deformar.
+    float k = (float)out_w / (float)bw;
+    if ((float)out_h / (float)bh < k) k = (float)out_h / (float)bh;
+    if (k > 1.0f) k = 1.0f;
+    const int dw = (int)((float)bw * k + 0.5f), dh = (int)((float)bh * k + 0.5f);
+    if (dw <= 0 || dh <= 0) return false;
+    const int ox = (out_w - dw) / 2, oy = (out_h - dh) / 2;
+    memset(out, 0, (size_t)out_w * (size_t)out_h * 4);
+    // Média da área de cada pixel de saída (reduz sem serrilhar).
+    for (int y = 0; y < dh; y++) {
+        const int sy0 = (int)((float)y / k), sy1 = ImMax(sy0 + 1, (int)((float)(y + 1) / k));
+        for (int x = 0; x < dw; x++) {
+            const int sx0 = (int)((float)x / k), sx1 = ImMax(sx0 + 1, (int)((float)(x + 1) / k));
+            float r = 0, g = 0, b = 0, a = 0;
+            int n = 0;
+            for (int sy = sy0; sy < sy1 && sy < bh; sy++) {
+                const unsigned char* row = bm.buffer + (ptrdiff_t)sy * bm.pitch;
+                for (int sx = sx0; sx < sx1 && sx < bw; sx++) {
+                    if (bgra) {
+                        const unsigned char* p = row + sx * 4;
+                        b += p[0]; g += p[1]; r += p[2]; a += p[3];
+                    } else {
+                        r += 255; g += 255; b += 255; a += row[sx];
+                    }
+                    n++;
+                }
+            }
+            if (n == 0) continue;
+            unsigned char* o = out + ((size_t)(oy + y) * (size_t)out_w + (size_t)(ox + x)) * 4;
+            const float fa = a / (float)n;
+            if (bgra) {
+                // O BGRA do FreeType vem pré-multiplicado.
+                const float inv = fa > 0.5f ? 255.0f / fa : 0.0f;
+                o[0] = (unsigned char)ImMin(255.0f, r / (float)n * inv);
+                o[1] = (unsigned char)ImMin(255.0f, g / (float)n * inv);
+                o[2] = (unsigned char)ImMin(255.0f, b / (float)n * inv);
+            } else {
+                o[0] = o[1] = o[2] = 255;
+            }
+            o[3] = (unsigned char)fa;
+        }
+    }
+    *drawn_w = dw;
+    *drawn_h = dh;
+    return true;
+}

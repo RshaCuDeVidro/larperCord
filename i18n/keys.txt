@@ -286,6 +286,7 @@ after a date
 After a while without using your computer, your status shows as Idle (except in Do Not Disturb and Invisible) and notifications go to your phone, like the Discord desktop app; it comes back as soon as you use it. While the window is hidden in the tray, they always go to your phone.
 After a while without using your computer, your status turns Idle.
 After this, signing in and sensitive actions ask for the app's 6-digit code (Aegis, 2FAS, Google Authenticator, Authy…).
+Age-restricted
 Age-Restricted Channel
 Alert words
 alerts
@@ -309,11 +310,13 @@ Allow anyone to @mention this role
 Allow Direct Messages
 Allow direct messages from server members
 Allow multiple answers
+Allowed
 Allowed words (comma-separated)
 Already on the soundboard
 Also records with the Inspector closed (click to record only while open)
 Also works while another window is focused, and that app still gets the key.
 Alt text
+Alt+Click
 Always on
 Always show spoilers
 An @ on the bar that shows when you hover someone else's message: their mention goes in the box, at the cursor.
@@ -537,6 +540,7 @@ Card sheen
 Careful — you have unsaved changes!
 Cat eyes
 Catches sudden waves of mention spam.
+Category
 CATEGORY NAME
 Category name
 Category Overview
@@ -1046,6 +1050,7 @@ Default channels and questions
 Default channels only
 Default color
 Default Notification Settings
+Default notifications
 Default notifications to only @mentions (recommended)
 Delete
 Delete account
@@ -1084,6 +1089,7 @@ demo file
 demo image
 Demo mode
 demo video (no FFmpeg)
+Denied
 Describes the file for people using screen readers.
 Description
 Description (optional)
@@ -1217,6 +1223,7 @@ Display name
 Display Name Style
 Display on profile
 Display role members separately from online members
+Display separately
 Dizzy
 DNS lookup
 Do a Trick
@@ -1349,6 +1356,7 @@ Enable SMS codes
 Enable SMS…
 Enable the authenticator app
 Enable Welcome Screen
+Enabled
 Enabled: codes can also arrive by SMS at {s}.
 Enabled: signing in and sensitive actions ask for your authenticator app's code.
 Enabling…
@@ -1400,9 +1408,11 @@ expected font-script "ja"
 expected language "Name" code="xx"
 expected plurals "ru"
 EXPIRES AFTER
+Expires after
 expires {s}
 Explain permissions
 Explain Permissions…
+Explicit content filter
 Explicit Media Content Filter
 Explore the demo
 Export cancelled
@@ -1421,6 +1431,7 @@ Eye size
 Eye spacing
 Eyes
 Face
+Fade
 failed
 Failed. Try again
 Fair connection to the voice server
@@ -1630,6 +1641,7 @@ here I look after larperCord's **themes** 🎨
 Here the proxy is used for everything, including signing in to Discord. You can change it later in Settings → Network.
 hi! I'm **{s}** 👋\ninto zig, ricing and coffee.
 Hide
+Hide after inactivity
 Hide for 1 Hour
 Hide help
 Hide Member List
@@ -1732,7 +1744,9 @@ In {s}, they can't send messages, react or speak in voice until it ends.
 In {s}{s}
 In-app notices and desktop notifications
 Inactive Channel
+Inactive channel
 Inactive Timeout
+Inactive timeout
 Inbox
 Inbox  {s}
 Inbox (mentions and unreads)
@@ -2042,6 +2056,7 @@ Mark everything as read
 Mark Folder as Read
 Mark server as read
 Mark Unread
+Mark unread from a message
 Markdown preview
 Marks misspelled words in the message box, with suggestions on right-click. Uses the system dictionary.
 Mascot
@@ -2051,6 +2066,7 @@ Masthead
 math symbols
 Matrix
 MAX USES
+Max uses
 me
 Measuring…
 Media
@@ -2074,6 +2090,7 @@ Mention @everyone, @here, and All Roles
 Mention button
 Mention raid protection
 Mention Spam
+Mentionable
 MENTIONING
 Mentions
 mentions
@@ -2246,6 +2263,7 @@ Next week
 Nickname
 Nitro
 Nitro emoji and stickers as images
+No
 no
 No "{s}" dictionary installed. Arch: {s} · Debian and Ubuntu: {s} · Fedora: {s}. Or put the .aff and .dic files in {s}.
 No active invites.
@@ -2582,6 +2600,7 @@ Overlap
 Overlap sounds
 Overview
 Overwrites per role or member: each permission inherits the server's (/), or is allowed (✓) or denied (✗) just here.
+Owner
 owner
 Owner: you
 Owner: {s}
@@ -2692,6 +2711,7 @@ Popups and menus
 Port
 Portal
 Portugal
+Position
 Possible spam
 Post
 Post guidelines
@@ -2818,6 +2838,7 @@ Reduce motion
 Reduces steady noise: fans, hiss, air conditioning. Delays your mic by 20 ms.
 Refresh
 Refreshing…
+Region
 Regular expressions (one per line)
 Related emoji or word
 releases push to talk
@@ -3080,6 +3101,7 @@ Select an element on screen ({s})
 Select an element to inspect
 Select one answer
 Select one or more answers
+SELECTION
 self-destruct canceled
 Self-destructing messages
 Send
@@ -3241,6 +3263,7 @@ Skip back or forward 5 s in the fullscreen video
 Sky
 Sleep
 Sleepy
+Slide
 Sliding panels, buttons, the call and the chat in motion, with speed, style and each group on its own.
 Slowmode
 Slowmode: wait {s} to send
@@ -3395,6 +3418,7 @@ System
 System default
 System libraries
 System Messages Channel
+System messages channel
 Tab set in use: click to switch or leave
 tab set renamed to “{s}”
 tab set “{s}” deleted
@@ -3411,6 +3435,7 @@ talking
 Television
 Tell us what you think of larperCord.
 Template name
+Temporary
 Temporary: they leave on disconnect unless given a role
 Terminal
 terms
@@ -3611,6 +3636,7 @@ The saved proxy is invalid and is being ignored.
 The saved renderer, "{s}", doesn't exist on this computer: the automatic one is in use.
 The search retries on its own in a moment.
 The secure (TLS) connection to Discord failed: something along the way is interfering.
+The selected row in channels, conversations and the Settings menu: one highlight that slides to the new one, or one fades out as the other fades in. With navigation animations off, it jumps straight there.
 The server already has a template.
 The server already has the most rules of this kind (6 keyword rules, 1 of the others).
 The server already has the most rules of this kind.
@@ -3770,6 +3796,7 @@ Time Out
 Time out member
 Time out {s}
 timed out
+Timed out until
 Timed out · {s}
 Timed out: only view the channel and read history
 Timeout
@@ -3827,6 +3854,7 @@ Top / bottom of the conversation
 Top bar
 Top hat
 Top telemetry
+Topic
 Topographic map
 Total
 Total (private memory)
@@ -4010,11 +4038,14 @@ username changed
 Username, like ana.exe
 Usernames have at most {d} characters.
 Users will need to confirm they are of legal age to view the content in this channel.
+Uses
 Using the file {s}
 uwu
 Vampire
+Vanity URL
 Verbose
 Verification Level
+Verification level
 Verification level at least "Low" (verified email)
 Verification requests
 Verified bot
@@ -4222,6 +4253,7 @@ Writes in the box
 wrong arguments (see larpercord ctl help)
 wrong or missing key
 wrote too much
+Yes
 yes
 yesterday
 Yesterday at {s}
@@ -4332,7 +4364,6 @@ Zoom
 {d} hours
 {d} hours ago
 {d} images read, {d} with text: search finds them now
-{d} items
 {d} members
 {d} members in total
 {d} members pruned
@@ -4396,6 +4427,7 @@ Zoom
 {s} already plays "{s}"
 {s} banned {s}
 {s} bulk deleted messages in {s}
+{s} bulk deleted {d} messages in {s}
 {s} cancelled the event {s}
 {s} changed and this version can't read its pages anymore. Update larperCord.
 {s} changed command permissions
@@ -4426,10 +4458,12 @@ Zoom
 {s} deleted the sticker {s}
 {s} deleted the thread {s}
 {s} deleted the webhook {s}
+{s} deleted {d} messages by {s} in {s}
 {s} dictionary, from the Windows spell checker.
 {s} dictionary, through Hunspell.
 {s} did action {d}
 {s} disconnected members from voice
+{s} disconnected {d} members from voice
 {s} doesn't have FFmpeg's libraries.
 {s} edited a stage
 {s} edited an exception for a recurring event
@@ -4469,11 +4503,13 @@ Zoom
 {s} moved Manage Messages to the new Pin Messages permission
 {s} moved Manage Messages, Manage Channels and Manage Threads and Posts to the new Bypass Slowmode permission
 {s} moved members between voice channels
+{s} moved {d} members to {s}
 {s} online · {s} members
 {s} only has ffmpeg.exe: it's a static build, a single program without the libraries (DLLs) the app loads.
 {s} only has ffmpeg: it's a static build, without the libraries (libavcodec and the others) the app loads.
 {s} pinned a message by {s}
 {s} pruned inactive members
+{s} pruned {d} inactive members
 {s} removed a message from the server home
 {s} removed an integration
 {s} removed permissions from {s}
