@@ -544,7 +544,7 @@ fn voiceTargets(ctx: *d.Ctx, uid: Id, buf: []Id) []Id {
     var n: usize = 0;
     for (ctx.store.channelsOf(cs.info.guild)) |ch| {
         const other = ctx.store.channel(ch) orelse continue;
-        if (other.info.kind != .voice or ch == cs.info.id or n == buf.len) continue;
+        if (other.info.kind != .voice or other.info.hidden or ch == cs.info.id or n == buf.len) continue;
         buf[n] = ch;
         n += 1;
     }

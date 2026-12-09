@@ -240,6 +240,8 @@ fn listaDe(store: *const Store, gid: Id, buf: []ordem.Canal) []ordem.Canal {
     for (store.channelsOf(gid)) |id| {
         if (n == buf.len) break;
         const cs = store.channel(id) orelse continue;
+        // O escondido (core/canal_oculto.zig) não é nosso para mover.
+        if (cs.info.hidden) continue;
         buf[n] = .{ .id = id, .parent = cs.info.parent orelse 0, .kind = cs.info.kind, .pos = cs.info.position };
         n += 1;
     }
@@ -307,7 +309,7 @@ pub fn abrirMenu(ctx: *d.Ctx, ch: Id) void {
 pub fn podeMover(ctx: *d.Ctx, ch: *const types.Channel) bool {
     if (ch.kind == .category or ch.thread != null or ch.guild == 0 or !pode(ctx, ch.guild)) return false;
     if (ch.parent != null) return true;
-    for (ctx.store.channelsOf(ch.guild)) |id| if (ctx.store.channel(id)) |cs| if (cs.info.kind == .category) return true;
+    for (ctx.store.channelsOf(ch.guild)) |id| if (ctx.store.channel(id)) |cs| if (cs.info.kind == .category and !cs.info.hidden) return true;
     return false;
 }
 
@@ -317,7 +319,7 @@ pub fn dialogo(ctx: *d.Ctx, id: Id) void {
     if (!pode(ctx, ch.guild)) return popup.close(ctx);
     var cats: [128]Id = undefined;
     var n: usize = 0;
-    for (ctx.store.channelsOf(ch.guild)) |cid| if (ctx.store.channel(cid)) |ccs| if (ccs.info.kind == .category and n < cats.len) {
+    for (ctx.store.channelsOf(ch.guild)) |cid| if (ctx.store.channel(cid)) |ccs| if (ccs.info.kind == .category and !ccs.info.hidden and n < cats.len) {
         cats[n] = cid;
         n += 1;
     };

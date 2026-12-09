@@ -88,6 +88,10 @@ VOZ, BOT, BOT2 = 1190000000000000014, 1180000000000000004, 1180000000000000005
 # A category and a channel Discord hides from us (since November 2026: name swapped for
 # __HIDDEN__/__hidden__, flag 1 << 17, no overwrites). The app must not show either.
 OCULTA_CAT, OCULTO = 1190000000000000015, 1190000000000000016
+# Two hidden voice channels in that category: CAIO is in OCULTO_VOZ (a voice state at READY),
+# OCULTO_VAZIO is empty. With "Show hidden channels" on, the app keeps both (marked hidden,
+# named "Hidden channel") but only lists the one with someone inside; never the text one.
+OCULTO_VOZ, OCULTO_VAZIO = 1190000000000000017, 1190000000000000018
 
 lock = threading.RLock()
 T0 = time.monotonic()
@@ -170,8 +174,8 @@ def user(uid):
     return u
 
 
-def voice_state(uid):
-    return {"user_id": str(uid), "channel_id": str(VOZ), "session_id": "falso", "deaf": False, "mute": False,
+def voice_state(uid, channel=None):
+    return {"user_id": str(uid), "channel_id": str(channel or VOZ), "session_id": "falso", "deaf": False, "mute": False,
             "self_deaf": False, "self_mute": False, "self_video": False, "suppress": False,
             "request_to_speak_timestamp": None}
 
@@ -228,10 +232,14 @@ def guild():
                      {"id": str(OCULTA_CAT), "type": 4, "name": "__HIDDEN__", "position": 1, "flags": 1 << 17,
                       "permission_overwrites": []},
                      {"id": str(OCULTO), "type": 0, "name": "__hidden__", "position": 0, "flags": 1 << 17,
+                      "parent_id": str(OCULTA_CAT), "permission_overwrites": []},
+                     {"id": str(OCULTO_VOZ), "type": 2, "name": "__hidden__", "position": 1, "flags": 1 << 17,
+                      "parent_id": str(OCULTA_CAT), "permission_overwrites": []},
+                     {"id": str(OCULTO_VAZIO), "type": 2, "name": "__hidden__", "position": 2, "flags": 1 << 17,
                       "parent_id": str(OCULTA_CAT), "permission_overwrites": []}],
         "roles": [{"id": str(GUILD), "name": "@everyone", "permissions": "2248473465835073", "position": 0,
                    "color": 0, "managed": False, "mentionable": False, "hoist": False}],
-        "emojis": [], "stickers": [], "threads": [], "voice_states": [voice_state(BOT)], "member_count": 4,
+        "emojis": [], "stickers": [], "threads": [], "voice_states": [voice_state(BOT), voice_state(CAIO, OCULTO_VOZ)], "member_count": 4,
         "joined_at": joined, "lazy": True, "large": False, "data_mode": "full", "version": 1,
         "premium_subscription_count": 0,
     }

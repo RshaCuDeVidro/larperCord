@@ -4662,6 +4662,8 @@ pub const App = struct {
             @import("ui/attachments.zig").hide_embeds = !set.show_embeds;
             app.store.keep_log = set.message_log;
             app.store.keep_edits = set.edit_diff;
+            // A rede guarda os canais de voz escondidos só com a opção (core/canal_oculto.zig).
+            @import("core/canal_oculto.zig").mostrar.store(set.show_hidden_channels, .monotonic);
             msg_cache.enabled = set.message_cache;
             widgets.hour12 = !set.clock_24h;
             app.images.data_saver = set.data_saver;
@@ -5104,6 +5106,7 @@ pub const App = struct {
         @import("ui/attachments.zig").hide_embeds = !set.show_embeds;
         app.store.keep_log = set.message_log;
         app.store.keep_edits = set.edit_diff;
+        @import("core/canal_oculto.zig").mostrar.store(set.show_hidden_channels, .monotonic);
         widgets.hour12 = !set.clock_24h;
         app.images.data_saver = set.data_saver;
         if (app.st.filtros.focus_until != 0 and !app.st.filtros.focusOn(now_ms)) app.st.filtros.endFocus(&app.store);

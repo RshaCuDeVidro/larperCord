@@ -1700,6 +1700,8 @@ Helps people find the sticker
 here I look after larperCord's **themes** 🎨
 Here the proxy is used for everything, including signing in to Discord. You can change it later in Settings → Network.
 hi! I'm **{s}** 👋\ninto zig, ricing and coffee.
+Hidden category
+Hidden channel
 Hide
 Hide after inactivity
 Hide for 1 Hour
@@ -3325,6 +3327,7 @@ Show All Channels
 Show avatars
 Show Boost Progress Bar
 Show cursor
+Show hidden channels
 Show images from links
 Show Member List
 Show more
@@ -4238,6 +4241,7 @@ Voice Channel Status
 Voice channel without Connect: only View Channel stays
 Voice Channels
 Voice channels
+Voice channels you can't see, with people inside: a lock, "Hidden channel" and who's there. Turning it on applies after restarting.
 Voice Connected
 Voice message
 Voice Settings

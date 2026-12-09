@@ -64,6 +64,7 @@
 - Poll answers can have an emoji: the button to the left of each answer in "Create Poll" opens a grid of emoji (and "No emoji").
 - Clicking a custom emoji in a message shows where it's from, like in Discord: the server (with "Go to Server" if you're in it, or "Join Server" if it's public) or the app, or that it's from a private server.
 - Message requests: "Clear All" declines every request (or every one in spam) at once, with a second click to confirm.
+- "Show hidden channels" (Settings → Features, off by default): voice channels Discord hides from you that have people in them show at their place in the channel list, locked, as "Hidden channel" (never `__hidden__`), with who's inside; hidden text channels and empty voice channels stay out, and you can't open or join them. Turning it on applies after restarting the app; turning it off is immediate.
 
 ## 0.8.0
 

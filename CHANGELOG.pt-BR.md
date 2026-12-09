@@ -64,6 +64,7 @@
 - As respostas de uma enquete podem ter emoji: o botão à esquerda de cada resposta em "Criar enquete" abre uma grade de emojis (e "Sem emoji").
 - Clicar num emoji personalizado de uma mensagem mostra de onde ele é, como no Discord: o servidor (com "Ir para o servidor" se você está nele, ou "Entrar no servidor" se ele é público) ou o app, ou que é de um servidor privado.
 - Pedidos de mensagem: "Limpar tudo" recusa todos os pedidos (ou todos do spam) de uma vez, com um segundo clique para confirmar.
+- "Mostrar canais ocultos" (Configurações → Recursos, desligado de começo): os canais de voz que o Discord esconde de você e que têm gente dentro aparecem no lugar deles na lista de canais, com o cadeado, como "Canal oculto" (nunca `__hidden__`), com quem está lá; os de texto escondidos e os de voz vazios ficam de fora, e não dá para abrir nem entrar. Ligar vale depois de reabrir o app; desligar vale na hora.
 
 ## 0.8.0
 

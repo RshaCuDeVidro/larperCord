@@ -43,7 +43,7 @@ pub fn disponivel(ctx: *const d.Ctx, gid: Id, uid: Id) bool {
 
 /// Um canal que dá para explicar (não thread: ela segue o pai; não categoria).
 fn explicavel(ch: *const types.Channel) bool {
-    return ch.guild != 0 and ch.thread == null and ch.kind != .category and !ch.group;
+    return ch.guild != 0 and ch.thread == null and ch.kind != .category and !ch.group and !ch.hidden;
 }
 
 /// Pelo menu do membro: o canal aberto, se é do servidor; senão, o primeiro dele.

@@ -2642,6 +2642,8 @@ pub const Store = struct {
 
     /// Dá para abrir o canal? (ver; e, num de voz, também entrar)
     pub fn canAccess(s: *const Store, ch: *const types.Channel) bool {
+        // Escondido pelo Discord (core/canal_oculto.zig): à vista, mas nunca dá para entrar.
+        if (ch.hidden) return false;
         const p = s.channelPermissions(ch);
         if (p & types.perm.view_channel == 0) return false;
         if (ch.kind == .voice and p & types.perm.connect == 0) return false;

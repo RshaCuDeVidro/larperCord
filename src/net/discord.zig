@@ -1792,8 +1792,9 @@ pub const Gateway = struct {
             return;
         }
         if (std.mem.eql(u8, t, "CHANNEL_CREATE") or std.mem.eql(u8, t, "CHANNEL_UPDATE")) {
-            // Escondido pelo Discord (perdeu o acesso): sai da lista, como num CHANNEL_DELETE.
-            if (canal_oculto.escondido(j.int(j.get(d, "flags")))) {
+            // Escondido pelo Discord (perdeu o acesso): sai da lista, como num CHANNEL_DELETE
+            // (com "Mostrar canais ocultos", o de voz fica, marcado: core/canal_oculto.zig).
+            if (canal_oculto.destino(j.int(j.get(d, "flags")), j.int(j.get(d, "type")) orelse 0, canal_oculto.mostrar.load(.monotonic)) == .fora) {
                 if (j.id(j.get(d, "id"))) |id| g.emit(.{ .channel_delete = id });
                 return;
             }
@@ -2303,9 +2304,12 @@ pub const Gateway = struct {
 
     fn channelValue(g: *Gateway, cv: Value, guild_hint: Id) !?types.Channel {
         const cid = j.id(j.get(cv, "id")) orelse return null;
-        // Canal que o Discord esconde de você (core/canal_oculto.zig): não entra.
-        if (canal_oculto.escondido(j.int(j.get(cv, "flags")))) return null;
+        // Canal que o Discord esconde de você (core/canal_oculto.zig): não entra, a não ser
+        // o de voz (e a categoria) com "Mostrar canais ocultos", marcado.
         const kind_i = j.int(j.get(cv, "type")) orelse 0;
+        const destino = canal_oculto.destino(j.int(j.get(cv, "flags")), kind_i, canal_oculto.mostrar.load(.monotonic));
+        if (destino == .fora) return null;
+        if (destino == .oculto) return ocultoValue(cv, guild_hint, kind_i);
         const kind: types.ChannelKind = switch (kind_i) {
             0, 5 => .text,
             1, 3 => .text,
@@ -2373,6 +2377,23 @@ pub const Gateway = struct {
             .rate_limit_per_user = limits_json.slowmodeOf(cv),
             .request = if (kind_i == 1 or kind_i == 3) social.requestOf(cv) else .none,
             .owner = social.ownerOf(cv, kind_i),
+        };
+    }
+
+    /// Um canal escondido que fica (core/canal_oculto.zig): só o que vale (id, tipo,
+    /// posição, pai), com o nome traduzido no lugar do `__hidden__` e sem exceções.
+    fn ocultoValue(cv: Value, guild_hint: Id, kind_i: i64) ?types.Channel {
+        const cid = j.id(j.get(cv, "id")) orelse return null;
+        const parent = j.id(j.get(cv, "parent_id")) orelse 0;
+        return .{
+            .id = cid,
+            .guild = j.id(j.get(cv, "guild_id")) orelse guild_hint,
+            .parent = if (parent == 0) null else parent,
+            .kind = if (kind_i == 4) .category else .voice,
+            .name = dupe(if (kind_i == 4) i18n.tr("Categoria oculta", "Hidden category") else i18n.tr("Canal oculto", "Hidden channel")),
+            .position = @intCast(std.math.clamp(j.int(j.get(cv, "position")) orelse 0, 0, 65535)),
+            .stage = kind_i == 13,
+            .hidden = true,
         };
     }
 
@@ -3620,7 +3641,7 @@ pub const Gateway = struct {
     /// Canais de um servidor na ordem do Discord: soltos primeiro, depois
     /// cada categoria com os seus (texto antes de voz).
     fn appendChannels(out: *std.ArrayList(types.Channel), gid: Id, list: []const Value) !void {
-        const Ch = struct { id: Id, parent: Id, kind: types.ChannelKind, pos: i64, name: []const u8, topic: []const u8, source: Value };
+        const Ch = struct { id: Id, parent: Id, kind: types.ChannelKind, pos: i64, name: []const u8, topic: []const u8, source: Value, hidden: bool = false };
         var tmp: std.ArrayList(Ch) = .empty;
         defer tmp.deinit(alloc);
         for (list) |cv| {
@@ -3631,7 +3652,8 @@ pub const Gateway = struct {
                 15, 16 => .forum,
                 else => continue,
             };
-            if (canal_oculto.escondido(j.int(j.get(cv, "flags")))) continue;
+            const destino = canal_oculto.destino(j.int(j.get(cv, "flags")), j.int(j.get(cv, "type")) orelse 0, canal_oculto.mostrar.load(.monotonic));
+            if (destino == .fora) continue;
             try tmp.append(alloc, .{
                 .id = j.id(j.get(cv, "id")) orelse continue,
                 .parent = j.id(j.get(cv, "parent_id")) orelse 0,
@@ -3640,6 +3662,7 @@ pub const Gateway = struct {
                 .name = j.str(j.get(cv, "name")) orelse "?",
                 .topic = j.str(j.get(cv, "topic")) orelse "",
                 .source = cv,
+                .hidden = destino == .oculto,
             });
         }
         const lt = struct {
@@ -3655,6 +3678,8 @@ pub const Gateway = struct {
         // muda de lugar (CHANNEL_UPDATE, arrastar; core/canais_ordem.zig).
         const push = struct {
             fn f(o: *std.ArrayList(types.Channel), g: Id, ch: Ch) !void {
+                // Escondido (core/canal_oculto.zig): só o lugar, com o nome traduzido.
+                if (ch.hidden) return o.append(alloc, .{ .id = ch.id, .guild = g, .parent = if (ch.parent == 0) null else ch.parent, .kind = ch.kind, .name = dupe(if (ch.kind == .category) i18n.tr("Categoria oculta", "Hidden category") else i18n.tr("Canal oculto", "Hidden channel")), .position = @intCast(std.math.clamp(ch.pos, 0, 65535)), .stage = (j.int(j.get(ch.source, "type")) orelse 0) == 13, .hidden = true });
                 try o.append(alloc, .{ .id = ch.id, .guild = g, .parent = if (ch.parent == 0) null else ch.parent, .kind = ch.kind, .name = dupe(ch.name), .topic = dupe(ch.topic), .position = @intCast(std.math.clamp(ch.pos, 0, 65535)), .overwrites = overwritesOf(ch.source), .last_message = j.id(j.get(ch.source, "last_message_id")) orelse 0, .tags = thread_json.forumTags(ch.source), .media = (j.int(j.get(ch.source, "type")) orelse 0) == 16, .news = (j.int(j.get(ch.source, "type")) orelse 0) == 5, .stage = (j.int(j.get(ch.source, "type")) orelse 0) == 13, .require_tag = thread_json.requiresTag(ch.source), .rate_limit_per_user = limits_json.slowmodeOf(ch.source) });
             }
         }.f;

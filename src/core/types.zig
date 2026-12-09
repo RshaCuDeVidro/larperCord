@@ -441,6 +441,10 @@ pub const Channel = struct {
     request: DmRequest = .none,
     /// Grupo: quem é o dono (só ele tira gente do grupo).
     owner: Id = 0,
+    /// Canal (de voz) ou categoria que o Discord esconde de nós, guardado só com "Mostrar
+    /// canais ocultos" (core/canal_oculto.zig): o nome é "Canal oculto", não dá para ver
+    /// nem entrar, e a lista só mostra com gente dentro.
+    hidden: bool = false,
 
     /// Tem conversa: canal de texto, DM, grupo, thread e o chat de um canal de voz ou de
     /// palco (que tem o mesmo ID do canal e abre sem entrar na call).

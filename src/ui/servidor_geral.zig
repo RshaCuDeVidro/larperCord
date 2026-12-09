@@ -196,7 +196,7 @@ pub fn seletorCanal(p: *ui.Pg, key: *const u8, hit: usize, mark: []const u8, atu
         ids[n] = geral.criar_canal;
         n += 1;
     }
-    for (ctx.store.channelsOf(ui.guild)) |id| if (ctx.store.channel(id)) |cs| if (serve(cs.info.kind, tipos) and n < ids.len) {
+    for (ctx.store.channelsOf(ui.guild)) |id| if (ctx.store.channel(id)) |cs| if (!cs.info.hidden and serve(cs.info.kind, tipos) and n < ids.len) {
         ids[n] = id;
         n += 1;
     };

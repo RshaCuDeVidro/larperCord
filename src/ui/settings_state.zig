@@ -185,6 +185,8 @@ pub const Settings = struct {
     /// Os contadores embaixo do botão das mensagens diretas: amigos online e servidores
     /// (ui/contadores.zig).
     rail_counters: bool = true,
+    /// Os canais de voz que o Discord esconde, com gente dentro (core/canal_oculto.zig).
+    show_hidden_channels: bool = false,
     /// Os ícones de onde cada pessoa está conectada (ui/plataformas.zig).
     platform_icons: bool = true,
     /// Os pontinhos de "digitando" nas listas de canais e de DMs.

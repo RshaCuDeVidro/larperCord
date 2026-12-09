@@ -183,6 +183,7 @@ const toggle_names = [_]struct { field: []const u8, pt: []const u8, en: []const 
     .{ .field = "show_member_list", .pt = "Lista de membros", .en = "Member list" },
     .{ .field = "show_status_bar", .pt = "Barra de status", .en = "Status bar" },
     .{ .field = "rail_counters", .pt = "Contadores na barra de servidores", .en = "Counters in the server bar" },
+    .{ .field = "show_hidden_channels", .pt = "Mostrar canais ocultos", .en = "Show hidden channels" },
     .{ .field = "platform_icons", .pt = "Ícones de plataforma", .en = "Platform icons" },
     .{ .field = "channel_typing", .pt = "Digitando na lista de canais", .en = "Typing in the channel list" },
     .{ .field = "profile_last_message", .pt = "Última mensagem no perfil", .en = "Last message in profiles" },
@@ -257,7 +258,7 @@ fn rebuild(ctx: *d.Ctx) void {
     for (ctx.store.guilds.items) |g| {
         for (ctx.store.channelsOf(g.id)) |id| {
             const cs = ctx.store.channel(id) orelse continue;
-            if (cs.info.kind == .category) continue;
+            if (cs.info.kind == .category or cs.info.hidden) continue;
             const prefix = if (cs.info.kind == .voice) "🔊 " else "# ";
             const label = std.fmt.allocPrint(a, "{s}{s}", .{ prefix, cs.info.name }) catch continue;
             // Cópia: a paleta fica aberta e o nome do servidor pode mudar (READY).

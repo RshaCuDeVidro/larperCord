@@ -90,7 +90,7 @@ pub fn dialogo(ctx: *d.Ctx, gid: Id) void {
     for (ctx.store.channelsOf(gid), 0..) |id, i| {
         const cs = ctx.store.channel(id) orelse continue;
         const ch = &cs.info;
-        if (ch.thread != null) continue;
+        if (ch.thread != null or ch.hidden) continue;
         if (ch.kind == .category) {
             cat = ch;
             cat_mostrada = false;
