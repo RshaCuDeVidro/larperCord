@@ -20,6 +20,8 @@ Entradas:
   site/translate.html       o editor de traduções (o código fica em docs/assets/site/translate.js; os textos
                             do app, com o contexto de cada um, saem de tools/i18n_strings.py em i18n-data.js)
   i18n/*.kdl                as traduções: a página "Estado das traduções" e uma cópia em docs/i18n/ para o editor
+  src/core/novidades.kdl    o cartão "O que há de novo": os clipes ficam em docs/novidades/<versão>/ (gravados
+                            por tools/gravar_novidades.sh, nunca apagados aqui); avisa o clipe que faltar
 
 Só usa a biblioteca padrão. Rode: python3 tools/gen_site.py
 Só conferir os temas da comunidade (o mesmo que o CI faz):
@@ -2634,6 +2636,33 @@ def report_community(problems):
     print(f"{len(problems)} problem(s) in the community themes. See the themes guide, \"Sharing your theme\".", file=sys.stderr)
 
 
+NOVIDADES = ROOT / "src" / "core" / "novidades.kdl"
+
+
+def check_novidades():
+    """Os clipes do cartão de novidades (src/core/novidades.kdl) que o app baixa do site, em
+    docs/novidades/<versão>/<clipe>-<en|pt>.webp. Esta pasta não é gerada aqui: o que está
+    nela fica como está; só avisa o que o arquivo pede e não existe."""
+    if not NOVIDADES.exists():
+        return
+    versao, faltam, total = None, [], 0
+    for line in NOVIDADES.read_text(encoding="utf-8").splitlines():
+        m = re.match(r'\s*version\s+"([^"]+)"', line)
+        if m:
+            versao = m.group(1)
+            continue
+        m = re.match(r'\s*page\s+"[^"]+".*\bclip="([^"]+)"', line)
+        if m and versao:
+            for lang in ("en", "pt"):
+                total += 1
+                f = OUT / "novidades" / versao / f"{m.group(1)}-{lang}.webp"
+                if not f.exists():
+                    faltam.append(str(f.relative_to(ROOT)))
+    for f in faltam:
+        print(f"aviso: falta o clipe {f} (tools/gravar_novidades.sh)", file=sys.stderr)
+    print(f"novidades: {total - len(faltam)} de {total} clipes em docs/novidades/")
+
+
 def main():
     global TRY_SIZE
     if len(sys.argv) > 1 and sys.argv[1] == "--check-community":
@@ -2691,6 +2720,7 @@ def main():
     write("robots.txt", f"User-agent: *\nAllow: /\nSitemap: {BASE_URL}sitemap.xml\n")
     write(".nojekyll", "")
     write("assets/icon-live.svg", live_icon())
+    check_novidades()
     # O 404 é servido em qualquer profundidade: os caminhos são absolutos a partir do projeto.
     body = (f'<main id="main" class="lost"><img src="/larperCord/assets/logo.svg" alt="" width="320">'
             f'<h1>404</h1><p class="aside">nothing here. <span lang="pt-BR">nada aqui.</span></p>'

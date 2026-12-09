@@ -38,7 +38,7 @@ On Windows, these folders are inside your user profile, which other users can't 
 
 ## What goes over the network
 
-The only request that isn't to Discord or its CDNs is the update check: when the app opens (if "Check when opening" is on) or when you press the button, it asks `api.github.com` for the latest version, and sends no account data. Downloads come from GitHub and are checked against a signed list.
+The only request that isn't to Discord or its CDNs is the update check: when the app opens (if "Check when opening" is on) or when you press the button, it asks `api.github.com` for the latest version, and sends no account data. Downloads come from GitHub and are checked against a signed list. The What's new card that shows after an update (and from Settings → What's new) also downloads the short clips of its pages from the project site, `rshacudevidro.github.io`, only while it's open and with no account data; they stay in the cache folder, and **Clear cache** removes them.
 
 The soundboard's **Find sounds** tab talks to `www.myinstants.com` or `soundbuttonsworld.com`, only while you have it open, through the proxy in your settings, with no cookies and no account data.
 

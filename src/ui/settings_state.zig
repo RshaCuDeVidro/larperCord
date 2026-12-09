@@ -275,6 +275,9 @@ pub const Settings = struct {
     /// Achou versão nova: baixa e instala sozinho (ela abre na próxima vez). Desligado
     /// de começo: tem quem prefira escolher a hora.
     auto_update: bool = false,
+    /// A versão mais nova cujo cartão "O que há de novo" já apareceu (core/novidades.zig):
+    /// vale para qualquer jeito de atualizar (o app, o pacman, o AUR, o instalador).
+    whats_new_seen: Text = .{},
 
     // Privacidade (o proxy fica na página Rede)
     send_typing: bool = true,

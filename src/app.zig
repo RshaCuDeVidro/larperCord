@@ -270,6 +270,11 @@ pub const App = struct {
     ready_ms: i64 = 0,
     /// O sorteio da abertura desta vez (com "sortear a cada vez" nas Configurações).
     opening_seed: u64 = 0,
+    /// O app abriu sem settings.kdl ou sem nenhuma conta guardada (ninguém entrou ainda
+    /// neste computador): o cartão de novidades vira o passeio pelo app (app_novidades.zig).
+    config_nova: bool = false,
+    /// O cartão de novidades já foi decidido nesta sessão.
+    novidades_decididas: bool = false,
     /// Quando tentar pôr o ícone de novo (SDL_GetTicks) e quantas vezes já tentou.
     tray_retry_ms: u64 = 0,
     tray_tries: u8 = 0,
@@ -428,6 +433,9 @@ pub const App = struct {
         defer settings_arena.deinit();
         if (opts.shot == null and !opts.qa) {
             saved_theme = app.loadSettings(settings_arena.allocator());
+            // Nenhuma conta guardada: ninguém entrou ainda neste computador (o cartão de
+            // novidades da instalação nova é o passeio pelo app, app_novidades.zig).
+            if (accounts_store.list.len == 0) app.config_nova = true;
             var dbuf: [512]u8 = undefined;
             if (draftsPath(&dbuf)) |p| app.st.drafts.load(gpa, p);
         }
@@ -523,6 +531,9 @@ pub const App = struct {
         setupLsp(opts.qa);
         updater.setup(&lspWake);
         updater.offline = opts.qa;
+        // Os clipes do cartão de novidades: nada de rede no QA nem nos prints.
+        @import("net/novidades_net.zig").setup(&lspWake);
+        @import("net/novidades_net.zig").offline = opts.qa or opts.shot != null;
         updater.cleanLeftovers();
         if (opts.qa) tray.fake = false;
         // O QA e os prints não mexem no início automático nem nos links de quem roda.
@@ -1306,7 +1317,8 @@ pub const App = struct {
             },
             // A entrada pelo celular (net/remote_auth.zig): nunca no navegador nem no QA
             // (a tela nem mostra o QR lá).
-            .qr_start => if (comptime sys.web) {} else if (!app.opts.qa) remote_auth.start(app.win.wake_type),
+            // Os prints e os clipes da documentação mostram um código de demonstração.
+            .qr_start => if (comptime sys.web) {} else if (app.opts.shot != null) remote_auth.demonstracao(@import("app_cena.zig").qr_demo) else if (!app.opts.qa) remote_auth.start(app.win.wake_type),
             .qr_cancel => {
                 remote_auth.cancel();
                 if (comptime !sys.web) app_verificacao.cancelarSe(.qr);
@@ -1620,7 +1632,11 @@ pub const App = struct {
         var buf: [512]u8 = undefined;
         const path = settingsPath(&buf) orelse return null;
         var size: usize = 0;
-        const data = c.SDL_LoadFile(path.ptr, &size) orelse return null;
+        const data = c.SDL_LoadFile(path.ptr, &size) orelse {
+            // Nenhum arquivo ainda: a primeira vez que o app abre aqui.
+            app.config_nova = !sys.exists(path.ptr);
+            return null;
+        };
         defer c.SDL_free(data);
         const src = arena.dupe(u8, @as([*]const u8, @ptrCast(data))[0..size]) catch return null;
         const nodes = kdl.parse(arena, src, null) catch {
@@ -3187,6 +3203,8 @@ pub const App = struct {
                 // O texto das imagens estava no índice: some junto, e o que estava na fila também.
                 @import("app_ocr.zig").reset();
                 gif_clips.clearAll(&app.images);
+                // Os clipes do cartão de novidades baixados do site.
+                if (@import("ui/novidades.zig").manifesto()) |m| @import("net/novidades_net.zig").apagar(m);
                 st.showToast(now(), false, "cache apagado", "cache cleared", .{});
             },
         }
@@ -3775,6 +3793,8 @@ pub const App = struct {
         const which = std.mem.span(c.SDL_getenv("LARPER_SCENE") orelse return);
         // "popup:<passos>": o caminho até um popup, com cliques nas marcas (app_cena.zig).
         if (std.mem.startsWith(u8, which, "popup:")) return @import("app_cena.zig").rodar(app, which[6..], settled);
+        // "roteiro:<passos>": o mesmo, para os clipes gravados (LARPER_RECORD).
+        if (std.mem.startsWith(u8, which, "roteiro:")) return @import("app_cena.zig").rodar(app, which[8..], settled);
         // "membros_meio": a lista de membros parada no meio da entrada (ui/root.zig).
         if (std.mem.eql(u8, which, "membros_meio")) {
             @import("ui/root.zig").pin_members_k = 0.45;
@@ -4061,8 +4081,11 @@ pub const App = struct {
         var typing_check_ms: i64 = 0;
         var was_active = false;
         // LARPER_RECORD=pasta: salva cada quadro da tela de login (a 30 qps fixos)
-        // para montar o vídeo/GIF da documentação.
+        // para montar o vídeo/GIF da documentação. Com uma cena (LARPER_SCENE), quem liga
+        // e desliga a gravação são os passos `grava` e `para` dela (app_cena.zig), em
+        // qualquer tela, no ritmo do relógio.
         const record_dir: ?[*:0]const u8 = c.SDL_getenv("LARPER_RECORD");
+        const record_login = record_dir != null and c.SDL_getenv("LARPER_SCENE") == null;
         var record_n: u32 = 0;
 
         while (running) {
@@ -4628,6 +4651,8 @@ pub const App = struct {
             if (usable) app.syncDraft();
             // O que mudou nas abas vai para o conjunto em uso (app_conjuntos.zig).
             if (usable) app_conjuntos.sync(app);
+            // O cartão "O que há de novo", uma vez por versão (app_novidades.zig).
+            if (app.store.ready) @import("app_novidades.zig").quadro(app);
             const key = set.layoutKey();
             if (key != app.layout_key) {
                 app.layout_key = key;
@@ -4696,7 +4721,7 @@ pub const App = struct {
                     .io = app.io,
                     .light = app.themes.mode == .light,
                     .reduce = set.reduce_motion,
-                    .dt = if (record_dir != null) 1.0 / 30.0 else anim.dt,
+                    .dt = if (record_login) 1.0 / 30.0 else anim.dt,
                     .accounts = app_accounts.others(&login_accounts),
                     .proxy = .{ .ctx = app, .draw = loginProxyForm },
                     .proxy_on = set.proxy.len > 0,
@@ -4709,6 +4734,8 @@ pub const App = struct {
             // A janela da verificação fechada com a janelinha aberta (Esc, clique fora) a
             // cancela; e o resultado que chegou sem acordar o laço.
             if (comptime !sys.web) app_verificacao.quadro(app);
+            // O cursor dos clipes gravados por uma cena (fora da tela não há cursor).
+            if (record_dir != null) @import("app_cena.zig").cursor(app);
             // Vídeo que não foi desenhado neste quadro pausa.
             @import("ui/video.zig").endFrame(now());
             // Áudio cuja conversa saiu da tela também.
@@ -4843,7 +4870,16 @@ pub const App = struct {
                     }
                 }
             }
-            if (record_dir) |dir| if (app.login.visible()) {
+            if (record_dir != null and !record_login) {
+                const cena = @import("app_cena.zig");
+                cena.gravarQuadro(app, app.io.*.DisplayFramebufferScale.x);
+                // A gravação acabou: o print (se pedido) e fim.
+                if (cena.gravacaoAcabou() and !cena.ocupada) {
+                    if (app.opts.shot) |path| _ = app.win.screenshot(path);
+                    running = false;
+                }
+            }
+            if (record_dir) |dir| if (record_login and app.login.visible()) {
                 var pbuf: [512]u8 = undefined;
                 const p = std.fmt.bufPrintSentinel(&pbuf, "{s}/{d:0>4}.png", .{ std.mem.span(dir), record_n }, 0) catch unreachable;
                 _ = app.win.screenshot(p.ptr);
@@ -4851,7 +4887,14 @@ pub const App = struct {
                 const max: u32 = if (c.SDL_getenv("LARPER_RECORD_FRAMES")) |n| std.fmt.parseInt(u32, std.mem.span(n), 10) catch 150 else 150;
                 if (record_n >= max) running = false;
             };
-            if (app.opts.shot) |path| if (app.login.visible() and !app.store.ready and c.SDL_getenv("LARPER_SHOT_REAL") == null) {
+            // Gravando por uma cena: quem decide o fim é ela (acima), com um teto de 4 minutos.
+            if (record_dir != null and !record_login) {
+                // (Os passos `srv` e `canal` esperam a conversa assentar; a animação da call
+                // nunca para, então ela não conta aqui.)
+                const pronto = app.store.ready and !app.images.busy() and if (app.st.activeChannel()) |ch| (app.store.channel(ch).?.history == .loaded) else true;
+                settled_frames = if (pronto) settled_frames + 1 else 0;
+                if (c.SDL_GetTicksNS() - app.started_ns > 240 * std.time.ns_per_s) running = false;
+            } else if (app.opts.shot) |path| if (app.login.visible() and !app.store.ready and c.SDL_getenv("LARPER_SHOT_REAL") == null) {
                 // Print da tela de login: espera a animação de entrada.
                 if (app.login.t > 2.6) {
                     if (!app.win.screenshot(path)) std.log.err("não consegui salvar {s}", .{path});
@@ -4870,7 +4913,7 @@ pub const App = struct {
                 // A nossa câmera (ou a nossa tela): umas imagens que voltaram pelo caminho inteiro.
                 const video_ok = !cena_video or (if (cena_envio) vq.info(.{ .origem = .camera, .user = app.store.me }).imagens >= 8 else if (cena_tela) vq.info(.{ .origem = .nossa_tela, .user = app.store.me }).imagens >= 8 else vq.totalImagens() >= 3);
                 // O roteiro de uma cena de popup (app_cena.zig) ainda andando: espera.
-                const cena_popup = std.mem.startsWith(u8, nome_cena, "popup:");
+                const cena_popup = std.mem.startsWith(u8, nome_cena, "popup:") or std.mem.startsWith(u8, nome_cena, "roteiro:");
                 settled_frames = if (ready and video_ok and !@import("app_cena.zig").ocupada) settled_frames + 1 else 0;
                 // Conta real: a rede pode demorar mais que a demonstração.
                 const limit: u64 = if (cena_video or cena_popup) 25 else if (app.store.demo) 6 else 20;

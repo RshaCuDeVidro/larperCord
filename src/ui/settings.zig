@@ -816,7 +816,8 @@ pub fn draw(ctx: *d.Ctx, previews: []const Preview) void {
     const ew = d.width(fam.get(.bold), 12, "ESC");
     d.text(dl, fam.get(.bold), 12, cx - ew / 2, cr.bottom() + 8, ctx.col(.muted), "ESC");
     // Trocando um atalho, o Esc só cancela a troca (ver Page.keyRowEditable).
-    if (hb.clicked or (c.ImGui_IsKeyPressed(c.ImGuiKey_Escape) and !dropdown.ownsEsc() and !teclas.busy())) ctx.act(.close_settings);
+    // (O Esc com o cartão de novidades aberto por cima é dele.)
+    if (hb.clicked or (c.ImGui_IsKeyPressed(c.ImGuiKey_Escape) and !dropdown.ownsEsc() and !teclas.busy() and !@import("novidades.zig").isOpen())) ctx.act(.close_settings);
     if (k < 1) {
         const center = d.v(win.x + win.w / 2, win.y + win.h / 2);
         d.transformVerts(dl, 0, center, z, 0, k);

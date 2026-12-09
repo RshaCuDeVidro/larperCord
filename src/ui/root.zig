@@ -279,6 +279,11 @@ pub fn frame(ctx: *d.Ctx, placed: *std.ArrayList(layout.Placed), previews: []con
     sc = insp.scope("search", ctx.win, null, 0, false);
     search.draw(ctx);
     insp.endScope(sc, 0);
+    // O cartão "O que há de novo" (ui/novidades.zig): por cima das Configurações, de onde
+    // ele também abre.
+    sc = insp.scope("whats-new", ctx.win, null, 0, false);
+    @import("novidades.zig").draw(ctx);
+    insp.endScope(sc, 0);
     sc = insp.scope("toast", ctx.win, null, 0, false);
     toast(ctx);
     insp.endScope(sc, 0);

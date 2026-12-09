@@ -38,7 +38,7 @@ No Windows, essas pastas ficam dentro do seu perfil de usuário, que os outros u
 
 ## O que passa pela rede
 
-A única requisição que não vai para o Discord nem para os CDNs dele é a verificação de atualização: ao abrir o app (com "Verificar ao abrir" ligado) ou quando você aperta o botão, ele pergunta a última versão a `api.github.com`, sem nenhum dado da conta. Os downloads vêm do GitHub e são conferidos com uma lista assinada.
+A única requisição que não vai para o Discord nem para os CDNs dele é a verificação de atualização: ao abrir o app (com "Verificar ao abrir" ligado) ou quando você aperta o botão, ele pergunta a última versão a `api.github.com`, sem nenhum dado da conta. Os downloads vêm do GitHub e são conferidos com uma lista assinada. O cartão "O que há de novo" que aparece depois de uma atualização (e por Configurações → Novidades) também baixa os clipes curtos das páginas dele do site do projeto, `rshacudevidro.github.io`, só com ele aberto e sem nenhum dado da conta; eles ficam na pasta de cache, e **Apagar cache** leva.
 
 A aba **Buscar sons** da mesa de som fala com `www.myinstants.com` ou `soundbuttonsworld.com`, só enquanto está aberta, pelo proxy das configurações, sem cookies e sem dado nenhum da conta.
 

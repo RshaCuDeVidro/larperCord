@@ -1,0 +1,111 @@
+// O cartão "O que há de novo" de cada versão (core/novidades.zig, ui/novidades.zig).
+//
+// Uma entrada `version` por versão que tem cartão, com as páginas do carrossel na ordem.
+// Cada página: o id, a seção (uma das `section` daqui), o clipe (o nome do arquivo sem o
+// idioma: docs/novidades/<versão>/<clipe>-en.webp e -pt.webp, gravados por
+// tools/gravar_novidades.sh) e o título e a legenda em cada idioma (en e pt sempre; os
+// outros idiomas usam o inglês quando não estão aqui). `kind="changelog"`: a página com o
+// que mudou na versão, tirada do CHANGELOG (sem clipe). `tour=#true`: o passeio pelo app
+// que quem instala agora vê depois de entrar.
+//
+// What's new card of each version. Each page: id, section, clip file name (without the
+// language: docs/novidades/<version>/<clip>-en.webp and -pt.webp, recorded by
+// tools/gravar_novidades.sh) and the title and caption per language (en and pt always;
+// other languages fall back to English when missing here).
+
+site "https://rshacudevidro.github.io/larperCord/novidades/"
+
+section "calls" en="Calls" pt="Calls" ja="通話"
+section "chat" en="Chat" pt="Conversa" ja="チャット"
+section "servers" en="Servers" pt="Servidores" ja="サーバー"
+section "you" en="You" pt="Você" ja="あなた"
+section "customize" en="Make it yours" pt="Do seu jeito" ja="カスタマイズ"
+section "power" en="Power tools" pt="Ferramentas avançadas" ja="上級者向け"
+section "version" en="This version" pt="Esta versão" ja="このバージョン"
+
+version "0.8.1" tour=#true {
+    page "video" section="calls" clip="video" {
+        title en="Video and screen share" pt="Vídeo e compartilhar a tela" ja="ビデオと画面共有"
+        caption en="Turn on your camera, watch other people's cameras and Go Live streams, and share your screen or a window." pt="Ligue a câmera, veja a câmera dos outros e as transmissões, e compartilhe a tela ou uma janela." ja="カメラをオンにしたり、他の人のカメラやGo Liveの配信を見たり、画面やウィンドウを共有したりできます。"
+    }
+    page "soundboard" section="calls" clip="soundboard" {
+        title en="Your own soundboard" pt="A sua mesa de som" ja="自分のサウンドボード"
+        caption en="Play sounds into your mic with a shortcut: your own files, or ones you find on MyInstants without leaving the app." pt="Toque sons no microfone com um atalho: arquivos seus, ou achados no MyInstants sem sair do app." ja="ショートカットでマイクに音を流せます。自分のファイルも、アプリ内でMyInstantsから探した音も使えます。"
+    }
+    page "discord-sounds" section="calls" clip="discord-sounds" {
+        title en="Discord's soundboard" pt="A mesa de som do Discord" ja="Discordのサウンドボード"
+        caption en="The server soundboard works in calls too: search it, play its sounds and hear everyone else's." pt="A mesa de som do servidor também funciona nas calls: busque, toque os sons e ouça os dos outros." ja="サーバーのサウンドボードも通話で使えます。検索して鳴らしたり、他の人の音を聞いたりできます。"
+    }
+    page "voice-clean" section="calls" clip="voice-clean" {
+        title en="Echo cancellation and noise" pt="Cancelamento de eco e ruído" ja="エコーキャンセルとノイズ抑制"
+        caption en="Echo cancellation, noise suppression and a noise gate keep your voice clean, with a mic test to hear yourself." pt="Cancelamento de eco, supressão de ruído e porta de ruído deixam a sua voz limpa, com um teste para se ouvir." ja="エコーキャンセル、ノイズ抑制、ノイズゲートで声をクリアに。マイクテストで自分の声も確認できます。"
+    }
+    page "talk-time" section="calls" clip="talk-time" {
+        title en="Talk time" pt="Tempo de fala" ja="発言時間"
+        caption en="See how long each person talked, during the call and when it ends. The call also fits in a floating window." pt="Veja quanto cada um falou, durante a call e quando ela acaba. A call também cabe numa janela flutuante." ja="通話中と終了時に、それぞれが話した時間を確認できます。通話はフローティングウィンドウにもできます。"
+    }
+    page "polls" section="chat" clip="polls" {
+        title en="Polls" pt="Enquetes" ja="投票"
+        caption en="Create a poll from the + in the message box, vote, and watch the results change live." pt="Crie uma enquete pelo + da caixa de mensagem, vote e veja o resultado mudar ao vivo." ja="メッセージ欄の＋から投票を作成し、投票して、結果がリアルタイムで変わるのを見られます。"
+    }
+    page "voice-messages" section="chat" clip="voice-messages" {
+        title en="Voice messages" pt="Mensagens de voz" ja="ボイスメッセージ"
+        caption en="Record real Discord voice messages, with the waveform everyone sees on any client." pt="Grave mensagens de voz de verdade do Discord, com a forma de onda que todo mundo vê em qualquer app." ja="本物のDiscordボイスメッセージを録音できます。波形はどのクライアントでも表示されます。"
+    }
+    page "gifs" section="chat" clip="gifs" {
+        title en="GIF picker" pt="Seletor de GIFs" ja="GIFピッカー"
+        caption en="Search GIFs, star your favorites so they open instantly, and send one with a click." pt="Busque GIFs, marque os favoritos para abrirem na hora e mande com um clique." ja="GIFを検索し、お気に入りに追加すればすぐに開けて、クリックひとつで送信できます。"
+    }
+    page "self-destruct" section="chat" clip="self-destruct" {
+        title en="Self-destructing messages" pt="Mensagens que se apagam" ja="自動削除メッセージ"
+        caption en="Pick a time and the message deletes itself, with a countdown next to it until then." pt="Escolha um tempo e a mensagem se apaga sozinha, com a contagem ao lado até lá." ja="時間を選ぶとメッセージが自動で削除されます。それまではカウントダウンが表示されます。"
+    }
+    page "edits" section="chat" clip="edits" {
+        title en="Edits and deleted messages" pt="Edições e mensagens apagadas" ja="編集と削除されたメッセージ"
+        caption en="See what changed in an edit, word by word, and keep messages others delete in a local message log." pt="Veja o que mudou numa edição, palavra por palavra, e guarde num registro local o que os outros apagam." ja="編集で何が変わったかを単語ごとに表示し、他の人が削除したメッセージをローカルのログに残せます。"
+    }
+    page "search" section="chat" clip="search" {
+        title en="Search, even inside images" pt="Busca, até dentro das imagens" ja="画像の中まで検索"
+        caption en="Results show up as you type, from what's on your computer, and with Tesseract installed, text inside images is found too." pt="Os resultados aparecem enquanto você digita, do que já está no computador, e com o Tesseract, até o texto das imagens." ja="入力しながらパソコン内のメッセージから結果が表示され、Tesseractがあれば画像内の文字も検索できます。"
+    }
+    page "server-settings" section="servers" clip="server-settings" {
+        title en="Server settings" pt="Configurações do servidor" ja="サーバー設定"
+        caption en="Roles, AutoMod, the audit log as cards, invites, emoji, webhooks and more, like in the official app." pt="Cargos, AutoMod, o registro de auditoria em cartões, convites, emoji, webhooks e mais, como no app oficial." ja="ロール、AutoMod、カード形式の監査ログ、招待、絵文字、Webhookなど、公式アプリと同じように管理できます。"
+    }
+    page "permissions" section="servers" clip="permissions" {
+        title en="Why can't they see that channel?" pt="Por que a pessoa não vê o canal?" ja="なぜチャンネルが見えないの？"
+        caption en="The permission explainer shows, step by step, which role or override allows or denies each permission." pt="O explicador de permissões mostra, passo a passo, que cargo ou exceção libera ou bloqueia cada permissão." ja="権限の説明で、どのロールや上書き設定が各権限を許可・拒否しているかを順番に確認できます。"
+    }
+    page "login" section="you" clip="login" {
+        title en="Sign in with a QR code" pt="Entre com um QR code" ja="QRコードでログイン"
+        caption en="Scan the code with the Discord app on your phone, or use your email and password. No token needed." pt="Escaneie o código com o app do Discord no celular, ou use e-mail e senha. Sem precisar de token." ja="スマートフォンのDiscordアプリでコードを読み取るか、メールとパスワードでログインできます。トークンは不要です。"
+    }
+    page "profile" section="you" clip="profile" {
+        title en="Profiles like in Discord" pt="Perfis como no Discord" ja="Discordと同じプロフィール"
+        caption en="Profile colors, decorations, effects and nameplates show up, and you can edit yours in Settings → My Account." pt="Cores de perfil, decorações, efeitos e plaquinhas aparecem, e você edita os seus em Configurações → Minha conta." ja="プロフィールの色、デコレーション、エフェクト、ネームプレートが表示され、設定→アカウントで自分のものを編集できます。"
+    }
+    page "themes" section="customize" clip="themes" {
+        title en="Themes that change the layout" pt="Temas que mudam o layout" ja="レイアウトが変わるテーマ"
+        caption en="Each theme moves things around, not just the colors: from the classic look to a terminal to chat bubbles." pt="Cada tema muda o lugar das coisas, não só as cores: do visual clássico a um terminal e a balões de conversa." ja="テーマは色だけでなく配置も変えます。クラシックからターミナル、吹き出しまで。"
+    }
+    page "animations" section="customize" clip="animations" {
+        title en="Animations" pt="Animações" ja="アニメーション"
+        caption en="Motion everywhere, and Settings → Animations to change the speed and the style or turn it all off." pt="Movimento em todo lugar, e Configurações → Animações para mudar a velocidade e o estilo ou desligar tudo." ja="あらゆる場所に動きがあり、設定→アニメーションで速さやスタイルを変えたり、すべてオフにしたりできます。"
+    }
+    page "mascot" section="customize" clip="mascot" {
+        title en="The mascot" pt="O mascote" ja="マスコット"
+        caption en="A little companion that lives in the app, reacts to what you do, and can be dressed up piece by piece." pt="Um companheiro que mora no app, reage ao que você faz e pode ser montado peça por peça." ja="アプリに住む小さな相棒。あなたの操作に反応し、パーツごとに着せ替えできます。"
+    }
+    page "plugins" section="power" clip="plugins" {
+        title en="Plugins" pt="Plugins" ja="プラグイン"
+        caption en="Lua plugins add commands, panels and notes on messages, like the one that warns about scam links." pt="Plugins em Lua adicionam comandos, painéis e notas nas mensagens, como o que avisa de links de golpe." ja="Luaプラグインでコマンドやパネル、メッセージへの注記を追加できます。詐欺リンクを警告するものもあります。"
+    }
+    page "inspector" section="power" clip="inspector" {
+        title en="The Inspector and larpercord ctl" pt="O Inspetor e o larpercord ctl" ja="インスペクターとlarpercord ctl"
+        caption en="F12 opens the Inspector with every element, event and request; larpercord ctl drives the app from scripts." pt="O F12 abre o Inspetor com cada elemento, evento e requisição; o larpercord ctl controla o app por scripts." ja="F12でインスペクターを開くと、すべての要素・イベント・リクエストが見られます。larpercord ctlでスクリプトから操作できます。"
+    }
+    page "changes" section="version" kind="changelog" {
+        title en="Everything that changed" pt="Tudo o que mudou" ja="変更点のすべて"
+        caption en="The full list for 0.8.1, also in Settings → What's new." pt="A lista completa da 0.8.1, também em Configurações → Novidades." ja="0.8.1の変更点の一覧です。「設定 → 新着情報」でも見られます。"
+    }
+}

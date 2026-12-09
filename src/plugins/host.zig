@@ -80,7 +80,8 @@ pub fn init(app: *App) void {
 }
 
 fn dirPath(app: *const App, buf: []u8) ?[:0]const u8 {
-    if (app.opts.qa) return std.fmt.bufPrintSentinel(buf, "qa-out/plugins", .{}, 0) catch null;
+    // (Nos prints, só o passo `plugins` de uma cena carrega alguma coisa: app_cena.zig.)
+    if (app.opts.qa or app.opts.shot != null) return std.fmt.bufPrintSentinel(buf, "qa-out/plugins", .{}, 0) catch null;
     return fsutil.configPath(buf, "plugins");
 }
 

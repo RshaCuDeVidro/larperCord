@@ -142,6 +142,19 @@ pub fn start(wake: u32) void {
     }
 }
 
+/// Os prints e os clipes da documentação (app_cena.zig): a tela do QR com `link`, um
+/// endereço de demonstração, sem abrir conexão nenhuma com o Discord.
+pub fn demonstracao(link: []const u8) void {
+    if (lock == null) lock = c.SDL_CreateMutex();
+    _ = session.fetchAdd(1, .acq_rel);
+    enter();
+    shared = .{ .stage = .code };
+    const n: u8 = @intCast(@min(link.len, shared.link_buf.len));
+    @memcpy(shared.link_buf[0..n], link[0..n]);
+    shared.link_len = n;
+    leave();
+}
+
 /// Larga a tentativa (saiu da tela do QR, entrou de outro jeito, fechou o app).
 pub fn cancel() void {
     _ = session.fetchAdd(1, .acq_rel);

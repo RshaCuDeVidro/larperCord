@@ -29,7 +29,7 @@ Abra as configurações com `Ctrl+,`. As mudanças valem na hora e são salvas n
 | **Erros no código** | Um servidor de linguagem que confere o bloco de código que você está digitando, desligado por padrão. Veja [Erros no código](page:lsp) |
 | **Plugins** | Um cartão para cada plugin (o que ele é e o que pede), ligar e desligar, erros, aprovação de hosts, o painel dele, Recarregar e Instalar os incluídos |
 | **Atualizações** | A versão atual, **Verificar atualizações**, **Verificar ao abrir**, **Baixar e instalar** quando há versão nova, e **Reiniciar o larperCord** |
-| **Novidades** | O que mudou em cada versão |
+| **Novidades** | O que mudou em cada versão, **Fazer o passeio pelo app** e, quando a versão tem um próprio, o cartão "O que há de novo" de novo |
 | **Sobre** | Versão e com o que foi feito. Clique no mascote e ele reage |
 
 **Animações** começa com uma faixa que repete três amostras (uma mensagem chegando, um interruptor, um painel abrindo) com o que está escolhido agora; ela só anda com a página na tela. **Seguir o sistema** para as animações quando o GNOME está com "Animações" desligado (lido pelo portal de configurações), o KDE com a velocidade das animações no mínimo (`AnimationDurationFactor=0` no `kdeglobals`) ou o Windows com "Mostrar animações no Windows" desligado; confere de novo quando a janela volta ao foco. **Velocidade** (0,5× a 2×) multiplica o `motion-speed` do tema, e **Estilo** (Seguir o tema, Suave, Mola, Nenhum) passa por cima do `motion-style` do tema quando não é Seguir o tema. Os grupos são Conversa, Navegação e painéis, Popups e menus, Voz e calls, Detalhes do mouse, Enfeites e Fundo; desligar um faz só aquilo aparecer e sumir na hora. O mesmo interruptor é um cartão em Configurações → Recursos.
