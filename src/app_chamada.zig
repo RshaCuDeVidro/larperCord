@@ -1,7 +1,7 @@
 //! Calls em DM e grupo, do lado do app: começar, atender, recusar, e o que
 //! fazer quando o Discord avisa que está tocando para nós (o toque, a
 //! notificação do sistema, a janela piscando; no Não perturbe e na conversa
-//! silenciada, o aviso sem o toque). Roda ao tratar os eventos da
+//! silenciada, o aviso sem o toque; de quem está em "Não tocar chamadas de", nada). Roda ao tratar os eventos da
 //! rede, então funciona com a janela minimizada ou escondida na bandeja.
 const std = @import("std");
 const c = @import("c");
@@ -12,6 +12,7 @@ const types = @import("core/types.zig");
 const chamada = @import("ui/chamada.zig");
 const voz_audio = @import("net/voz_audio.zig");
 const i18n = @import("ui/i18n.zig");
+const gatilhos = @import("core/gatilhos.zig");
 const now = @import("net/fake_gateway.zig").nowMs;
 const Id = types.Id;
 
@@ -110,6 +111,15 @@ fn onCall(app: *App, cl: ev.Call) void {
     // Já tocando (um CALL_UPDATE a mais). Passado o tempo do aviso, o Discord
     // ainda chamando é chamada de novo.
     if (chamada.ring_channel == cl.channel and now() - chamada.ring_since_ms < chamada.ring_max_ms) return;
+    // "Não tocar chamadas de…" (Configurações → Notificações): nem toca, nem aparece por
+    // cima de tudo, nem vira notificação. A call continua na conversa.
+    if (app.store.channel(cl.channel)) |cs| {
+        const dm_com: Id = if (cs.info.group) 0 else cs.info.recipient;
+        if (!gatilhos.tocaChamada(&app.st.gatilhos, dm_com, cs.voice_members.items, app.store.me)) {
+            chamada.silenciadas +%= 1;
+            return;
+        }
+    }
     chamada.ring_channel = cl.channel;
     chamada.ring_since_ms = now();
     // Não perturbe, ou a DM/grupo silenciado na conta: o aviso aparece, sem som.

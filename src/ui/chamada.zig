@@ -20,6 +20,8 @@ pub var out_channel: Id = 0;
 pub var out_ringing: u8 = 0;
 /// Avisos de chamada (do sistema) já dados; o QA confere.
 pub var notified: u32 = 0;
+/// Chamadas que não tocaram por "Não tocar chamadas de…" (o QA confere).
+pub var silenciadas: u32 = 0;
 
 /// Depois disso o aviso some da tela mesmo sem notícia do Discord (o toque
 /// para sozinho antes, em net/voz_audio.zig).

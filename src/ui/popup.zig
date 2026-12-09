@@ -497,6 +497,11 @@ const id_dm_unread: u8 = 169;
 /// "Editar perfil do servidor…" (ui/perfil_servidor.zig): longe dos 96 e 97 das pastas,
 /// dos 100+ das listas e dos 160+ da moderação.
 const id_server_profile: u8 = 178;
+/// As notificações de uma pessoa e o gatilho com ela ou com um canal (ui/settings_gatilhos.zig).
+/// Fora dos 177 (a foto da conta) e 178; os três números servem para qualquer menu.
+const id_sempre_notificar: u8 = 175;
+const id_sem_toque: u8 = 176;
+const id_criar_gatilho: u8 = 179;
 const volume_row_h: f32 = 54;
 
 /// A pessoa está na call em que estamos (e não somos nós): como no Discord, o menu
@@ -687,6 +692,13 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
             const conta_at = n;
             n += conta_menu.userItems(ctx, id, items[n..]);
             if (voice_items and n > conta_at) items[conta_at].sep = true;
+            // As notificações dela: sempre notificar (passa do Não perturbe), não tocar as
+            // chamadas (só com uma DM), e um gatilho já com ela (ui/settings_gatilhos.zig).
+            if (id != ctx.store.me and !hook) {
+                add(&items, &n, .{ .label = "Sempre notificar", .en = "Always Notify", .id = id_sempre_notificar, .on = ctx.st.gatilhos.sempreNotifica(id), .sep = true });
+                if (dmWith(ctx, id) != null) add(&items, &n, .{ .label = "Não tocar chamadas", .en = "Don't Ring for Calls", .id = id_sem_toque, .on = ctx.st.gatilhos.semToque(id) });
+                add(&items, &n, .{ .label = "Criar gatilho…", .en = "Create Trigger…", .id = id_criar_gatilho });
+            }
             // Na lista de DMs o botão direito abre este menu: exportar a conversa com a pessoa.
             if (dmWith(ctx, id) != null and exportar_ui.available()) add(&items, &n, .{ .label = "Exportar conversa…", .en = "Export Conversation…", .id = id_export, .sep = true });
             // Tudo o que a pessoa mandou nos servidores em comum (ui/historicos.zig).
@@ -723,6 +735,8 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
             if (mosaic.canOpenBeside(ctx, id)) add(&items, &n, .{ .label = "Abrir ao lado", .en = "Open to the Side", .id = 45 });
             if (floats(ctx, id)) add(&items, &n, .{ .label = "Abrir em janela flutuante", .en = "Open in Floating Window", .id = id_pip });
             n += conta_menu.channelItems(ctx, id, items[n..]);
+            // Um gatilho com este canal: muita gente nele (voz) ou uma mensagem nele.
+            if (ctx.store.channel(id)) |gcs| if (gcs.info.thread == null and (gcs.info.kind == .voice or gcs.info.hasChat())) add(&items, &n, .{ .label = "Criar gatilho…", .en = "Create Trigger…", .id = id_criar_gatilho });
             // Thread: entrar, sair e as arquivadas do mesmo canal pai. Num canal
             // de texto: as threads dele (a lista de canais só mostra algumas).
             if (ctx.store.channel(id)) |tcs| if (tcs.info.thread) |t| {
@@ -1153,6 +1167,17 @@ fn choose(ctx: *d.Ctx, kind: state.MenuKind, id: Id, item: u8, r: d.Rect) void {
         @import("eventos.zig").id_menu => if (kind == .guild) @import("eventos.zig").abrirCriar(ctx, id),
         id_palco_convidar, id_palco_plateia => if (palcoOutro(ctx, id)) |po| ctx.act(.{ .voz_eventos = .{ .palco_outro = .{ .req = @import("../core/voz_eventos.zig").novoReq(), .guild = po.guild, .channel = po.channel, .user = id, .suppress = item == id_palco_plateia } } }),
         @import("historicos.zig").id_menu_calls => @import("historicos.zig").abrirCalls(ctx, id),
+        id_sempre_notificar => {
+            const on = !st.gatilhos.sempreNotifica(id);
+            st.gatilhos.marcarSempre(st.gpa, id, on);
+            if (on) st.showToast(ctx.now_ms, false, "as DMs e menções de {s} notificam sempre", "DMs and mentions from {s} always notify", .{nomeUsuario(ctx, id)}) else st.showToast(ctx.now_ms, false, "{s} notifica como os outros", "{s} notifies like everyone else", .{nomeUsuario(ctx, id)});
+        },
+        id_sem_toque => {
+            const on = !st.gatilhos.semToque(id);
+            st.gatilhos.marcarSemToque(st.gpa, id, on);
+            if (on) st.showToast(ctx.now_ms, false, "chamadas de {s} não tocam", "calls from {s} won't ring", .{nomeUsuario(ctx, id)}) else st.showToast(ctx.now_ms, false, "chamadas de {s} tocam de novo", "calls from {s} ring again", .{nomeUsuario(ctx, id)});
+        },
+        id_criar_gatilho => if (kind == .user) @import("settings_gatilhos.zig").criarDe(ctx, id, 0) else @import("settings_gatilhos.zig").criarDe(ctx, 0, id),
         @import("historicos.zig").id_menu_mensagens => @import("historicos.zig").abrirMensagens(ctx, id),
         170...174 => @import("servidor.zig").escolheu(ctx, id, item),
         54 => if (ctx.store.channel(id)) |cs| if (cs.info.icon) |h| {
@@ -1235,6 +1260,10 @@ fn choose(ctx: *d.Ctx, kind: state.MenuKind, id: Id, item: u8, r: d.Rect) void {
         },
         else => {},
     }
+}
+
+fn nomeUsuario(ctx: *d.Ctx, id: Id) []const u8 {
+    return if (ctx.store.user(id)) |u| u.name else "?";
 }
 
 /// Coloca texto na caixa de mensagem (no fim), como uma menção ou um emoji.

@@ -1288,6 +1288,9 @@ fn page(p: *Page, previews: []const Preview) void {
             p.divider();
             // Os pacotes de sons, o som do gatilho e o pacote num arquivo (ui/sons_pacote.zig).
             @import("sons_pacote.zig").secao(p, s);
+            p.divider();
+            // As regras que só avisam, e as listas de pessoas (ui/settings_gatilhos.zig).
+            @import("settings_gatilhos.zig").secao(p);
         },
         .privacidade => {
             p.title(i18n.tr("Privacidade", "Privacy"));

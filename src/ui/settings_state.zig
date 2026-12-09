@@ -355,6 +355,12 @@ pub const Settings = struct {
     /// O som de mensagem nova (core/aviso.zig decide quando; o som em si é o
     /// `sound_message` abaixo, com os da call).
     message_sound: bool = true,
+    /// Os gatilhos (core/gatilhos.zig, a lista no settings.kdl): desligado, nenhuma
+    /// regra é olhada.
+    triggers: bool = true,
+    /// O "Comando" dos gatilhos roda um programa deste computador. Desligado de começo:
+    /// é coisa de quem sabe o que está rodando.
+    trigger_commands: bool = false,
 
     // Voz (net/voz_audio.zig, core/voz.zig)
     /// Nome do microfone e da saída; vazio = padrão do sistema. Se o dispositivo
@@ -1059,7 +1065,7 @@ test "sons de antes dos pacotes: o Clássico de começo vira o Suave, o resto fi
     apply(&n, &novo[0]);
     try std.testing.expectEqual(@as(u8, 1), n.sound_join);
     // E os interruptores novos das notificações nascem como devem.
-    try std.testing.expect(n.notif_content and n.notif_avatar and !n.notif_inapp);
+    try std.testing.expect(n.notif_content and n.notif_avatar and !n.notif_inapp and n.triggers and !n.trigger_commands);
 }
 
 test "volume dos vídeos e fechar para a bandeja vão e voltam" {

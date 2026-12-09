@@ -94,6 +94,7 @@ const app_notificacao = @import("app_notificacao.zig");
 const voz_audio = @import("net/voz_audio.zig");
 const aviso = @import("core/aviso.zig");
 const sons = @import("core/sons.zig");
+const gatilhos_mod = @import("core/gatilhos.zig");
 /// SUPPRESS_NOTIFICATIONS: a mensagem mandada com @silent.
 const silent_flag: u32 = 1 << 12;
 const lsp_net = @import("net/lsp.zig");
@@ -832,6 +833,7 @@ pub const App = struct {
         if (keep) app.saveDrafts();
         app.st.drafts.deinit(app.gpa);
         app.st.filtros.deinit(app.gpa);
+        app.st.gatilhos.deinit(app.gpa);
         app.st.volumes.deinit(app.gpa);
         app.st.locais.deinit(app.gpa);
         app.st.conta.deinit();
@@ -1660,6 +1662,8 @@ pub const App = struct {
                 // `voice-volume "1234" 0.8` e `voice-mute "1234"` (core/volumes.zig).
             } else if (app.st.filtros.applyNode(app.gpa, n, now())) {
                 // Palavras de alerta, filtro, ignorados e foco (core/filtros.zig).
+            } else if (app.st.gatilhos.applyNode(app.gpa, n)) {
+                // Os gatilhos, quem sempre notifica e quem não toca (core/gatilhos.zig).
             } else if (app.st.jogos.applyNode(n)) {
                 // `game "Dota 2" exe="dota2" …`: o "Jogando …" pelo processo (core/jogos.zig).
             } else if (app.st.locais.applyNode(app.gpa, n)) {
@@ -1739,6 +1743,8 @@ pub const App = struct {
         app.st.teclas.write(&out, app.gpa) catch return;
         app.st.filtros.save = false;
         app.st.filtros.write(&out, app.gpa) catch return;
+        app.st.gatilhos.save = false;
+        app.st.gatilhos.write(&out, app.gpa) catch return;
         app.st.jogos.save = false;
         app.st.jogos.write(&out, app.gpa) catch return;
         var it = app.themes.choices.iterator();
@@ -3128,6 +3134,7 @@ pub const App = struct {
                 app.saveSettings();
             },
             .save_settings => app.saveSettings(),
+            .gatilho_teste => |i| @import("app_gatilhos.zig").testar(app, i),
             .pacote_sons => |k| @import("ui/sons_pacote.zig").dialogo(app.win.window, k, app.opts.qa),
             .pick_files => app.pickFiles(),
             // No QA nada abre: ui/exportar.zig responde com o caminho que o teste pôs.
@@ -3319,6 +3326,8 @@ pub const App = struct {
             @import("app_voz_eventos.zig").antes(app, e);
             // O histórico das calls (antes do Store, que solta a lista de quem está em call).
             app_historicos.antes(app, e);
+            // Os gatilhos: quem está em cada call e o status de cada um ainda são os de antes.
+            @import("app_gatilhos.zig").antes(app, e);
             // A busca local antes do Store: depois dele, o texto do evento já é dele (ou saiu).
             busca_local.beforeEvent(&app.store, e);
             app.store.apply(e, now()) catch {};
@@ -3529,13 +3538,19 @@ pub const App = struct {
         // como no Discord.
         const silenciosa = m.flags & silent_flag != 0;
         if (silenciosa) alert = false;
+        // "Pessoas que sempre notificam": a DM e a menção delas passam por cima do
+        // silenciado e do Não perturbe (core/gatilhos.zig `furaSilencio`).
+        const vip = gatilhos_mod.furaSilencio(&app.st.gatilhos, m.author, verdict == .important, silenciosa, verdict == .hidden);
+        if (vip) alert = true;
         if (alert) {
             f.notified +%= 1;
             @import("ui/mascote_pet.zig").onPing(now());
             if (cs.info.guild == 0 and app.st.activeChannel() != m.channel) @import("ui/mascote_pet.zig").onDm();
             app.notify(m, cs);
         }
-        app.messageSound(m.channel, alert);
+        app.messageSound(m.channel, alert, vip);
+        // Os gatilhos olham a mensagem (a ignorada ou filtrada, não).
+        @import("app_gatilhos.zig").mensagem(app, m, cs.info.guild, verdict == .hidden);
         if (verdict != .important and f.focusOn(now()) and !cs.info.unread and app.st.activeChannel() != m.channel) return m.channel;
         return null;
     }
@@ -3627,13 +3642,14 @@ pub const App = struct {
     /// (net/voz_audio.zig). Vale com a janela fora de foco e na bandeja: a fila
     /// de eventos anda sem quadro nenhum. Na demonstração e no QA também (o QA
     /// conta pelo `msg_sound.played`, no driver mudo).
-    fn messageSound(app: *App, ch: types.Id, alert: bool) void {
+    fn messageSound(app: *App, ch: types.Id, alert: bool, vip: bool) void {
         const set = &app.st.settings;
         const on = set.message_sound and settings_state.soundVariantC(set, .message) != @backingInt(sons.Variant.off);
         if (!app.msg_sound.want(.{
             .on = on,
             .alert = alert,
-            .dnd = @import("app_conta.zig").dndNow(app),
+            // Quem "sempre notifica" toca também no Não perturbe.
+            .dnd = @import("app_conta.zig").dndNow(app) and !vip,
             .focused = app.windowFocused(),
             .active = app.st.activeChannel() == ch,
             .now_ms = @intCast(c.SDL_GetTicks()),
@@ -4429,6 +4445,7 @@ pub const App = struct {
                 }
             }
             if (app.notifiers.items.len > 0) app.reapNotifiers();
+            if (@import("app_gatilhos.zig").rodando()) @import("app_gatilhos.zig").recolher();
             app.flushSubscribe();
             app_pastas.pump(app);
             app_dividir.pump(app);
@@ -4666,7 +4683,7 @@ pub const App = struct {
             app.images.data_saver = set.data_saver;
             // Modo foco venceu: o que chegou nos outros canais volta como não lido.
             if (app.st.filtros.focus_until != 0 and !app.st.filtros.focusOn(now_ms)) app.st.filtros.endFocus(&app.store);
-            if (app.st.filtros.save or app.st.jogos.save) {
+            if (app.st.filtros.save or app.st.jogos.save or app.st.gatilhos.save) {
                 app.st.filtros.save = false;
                 app.st.jogos.save = false;
                 app.saveSettings();
@@ -5086,7 +5103,7 @@ pub const App = struct {
         widgets.hour12 = !set.clock_24h;
         app.images.data_saver = set.data_saver;
         if (app.st.filtros.focus_until != 0 and !app.st.filtros.focusOn(now_ms)) app.st.filtros.endFocus(&app.store);
-        if (app.st.filtros.save or app.st.jogos.save) {
+        if (app.st.filtros.save or app.st.jogos.save or app.st.gatilhos.save) {
             app.st.filtros.save = false;
             app.st.jogos.save = false;
             app.saveSettings();

@@ -350,6 +350,8 @@ pub const State = struct {
     filtros: @import("../core/filtros.zig").Filtros = .{},
     /// Os jogos do "Jogando …" pelo processo aberto (core/jogos.zig).
     jogos: @import("../core/jogos.zig").Lista = .{},
+    /// Os gatilhos e as listas "sempre notificar" e "não tocar" (core/gatilhos.zig).
+    gatilhos: @import("../core/gatilhos.zig").Lista = .{},
     /// Notificações, status personalizado e o resto da conta no Discord.
     conta: @import("../core/conta.zig").State = .{},
     /// Segurança e privacidade da conta no Discord (core/seguranca.zig).

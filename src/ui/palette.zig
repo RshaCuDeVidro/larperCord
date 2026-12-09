@@ -224,6 +224,7 @@ const toggle_names = [_]struct { field: []const u8, pt: []const u8, en: []const 
     .{ .field = "notif_content", .pt = "Mostrar o texto da mensagem", .en = "Show the message text" },
     .{ .field = "notif_avatar", .pt = "Foto de quem mandou", .en = "Sender's photo" },
     .{ .field = "notif_inapp", .pt = "Avisos dentro do app", .en = "In-app notices" },
+    .{ .field = "triggers", .pt = "Ligar os gatilhos", .en = "Enable triggers" },
     .{ .field = "vim_keys", .pt = "Navegação estilo vim", .en = "Vim-style navigation" },
     .{ .field = "developer_mode", .pt = "Modo desenvolvedor", .en = "Developer Mode" },
     .{ .field = "hot_reload", .pt = "Recarregar temas ao salvar", .en = "Reload themes on save" },
