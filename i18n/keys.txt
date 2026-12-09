@@ -387,6 +387,7 @@ Applies to servers you join from now on. Each server has its own "Allow Direct M
 Applies to the next message only.
 Apply
 Approve this host
+Approved hosts may answer from an address on this computer or your network, like a home server
 Approved, with credentials: the plugin sends its key here
 Approved: the plugin can talk to the subdomains of this domain
 Approved: the plugin can talk to this address
@@ -563,6 +564,7 @@ Came from cache
 Came online
 CAMERA
 Camera isn't supported on this system.
+Can talk to your local network (this computer, your router and the devices at home) through the approved hosts. Without this, a host that points to one of those addresses is refused.
 Can't reach Discord — try a proxy?
 Can: {s}
 Cancel
@@ -2157,6 +2159,7 @@ loading what your account owns…
 Loading…
 loading…
 Loading… (click to stop)
+Local network
 Lock Thread
 Locked
 Log Out
@@ -3924,6 +3927,7 @@ the settings came in a format the app doesn't understand: nothing was changed
 the settings came in a format the app doesn't understand: the status only applies to this session
 the settings changed on another device: try again
 The sign-in was declined on the phone.
+The signed version isn't the update's (or isn't newer than this one): nothing was installed.
 the site didn't send the sound
 the site didn't send the sound; try again in a bit
 the sound file is damaged or empty
