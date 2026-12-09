@@ -440,7 +440,8 @@ pub fn delivered(st: *State, store: *Store, e: sv.Event, now_ms: i64) ?Id {
             if (!widget_ui.deliver(e)) sv.freeEvent(ca, e);
         },
         .tela, .triagem, .onboarding => {
-            if (!comunidade_ui.deliver(e)) sv.freeEvent(ca, e);
+            // A tela de boas-vindas de quem entra pede pelo mesmo caminho (ui/boas_vindas.zig).
+            if (!comunidade_ui.deliver(e) and !@import("boas_vindas.zig").deliver(e)) sv.freeEvent(ca, e);
         },
         .sons => {
             if (!sons_ui.deliver(e)) sv.freeEvent(ca, e);

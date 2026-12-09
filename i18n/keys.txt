@@ -635,6 +635,7 @@ Channels
 Channels & Roles
 Channels & Roles…
 Channels (up to 5)
+Channels to get started
 Character counter
 Chat
 Chats open instantly and search ({s}) works offline. Only your user can read it.
@@ -4452,6 +4453,7 @@ Welcome Screen
 Welcome Screen & Rules
 Welcome to larperCord
 Welcome to {s}
+Welcome to {s}!
 Went to the screen
 What a plugin never does
 What animates

@@ -3491,6 +3491,8 @@ pub const App = struct {
                 }
                 // O servidor costuma chegar pelo gateway, às vezes depois desta resposta.
                 if (r.guild != 0 and app.store.guild(r.guild) != null) app.handle(.{ .select_guild = r.guild }) else invites.pending_guild = r.guild;
+                // A tela de boas-vindas dele, se tem (agora ou quando ele chegar).
+                @import("ui/boas_vindas.zig").entrou(st, &app.store, r.guild);
             },
             .read_states => |rs| {
                 leitura.applyMuted(&app.store, &st.muted_channels, app.gpa, rs.muted);
@@ -3510,6 +3512,7 @@ pub const App = struct {
                     invites.pending_guild = 0;
                     app.handle(.{ .select_guild = gc.guild.id });
                 }
+                @import("ui/boas_vindas.zig").chegou(st, &app.store, gc.guild.id);
             },
             .read => |r| {
                 const cs = app.store.channel(r.channel) orelse return;

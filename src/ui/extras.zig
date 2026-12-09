@@ -270,7 +270,11 @@ pub fn drawOrigem(ctx: *d.Ctx, emoji: Id, x: f32, y: f32) void {
         qa.mark(br, "emoji-source-go", .{});
         if (forum.primary(ctx, dl, fam, 0x7320, br, b.lbl, true)) {
             popup.close(ctx);
-            if (b.entrar) ctx.act(.{ .extras = .{ .entrar_servidor = b.guild } }) else ctx.act(.{ .select_guild = b.guild });
+            if (b.entrar) {
+                ctx.act(.{ .extras = .{ .entrar_servidor = b.guild } });
+                // O servidor chega pelo gateway: a tela de boas-vindas abre com ele, se tem.
+                @import("boas_vindas.zig").esperar(b.guild);
+            } else ctx.act(.{ .select_guild = b.guild });
         }
     }
 }

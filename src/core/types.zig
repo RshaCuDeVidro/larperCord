@@ -390,6 +390,8 @@ pub const Guild = struct {
     description: []const u8 = "",
     /// O servidor tem perguntas de boas-vindas (recurso GUILD_ONBOARDING).
     onboarding: bool = false,
+    /// O servidor mostra a tela de boas-vindas a quem entra (recurso WELCOME_SCREEN_ENABLED).
+    boas_vindas: bool = false,
     /// Nível de impulso (`premium_tier`, 0 a 3) e quantos impulsos tem.
     boost_tier: u8 = 0,
     boosts: u16 = 0,

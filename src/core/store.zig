@@ -986,6 +986,7 @@ pub const Store = struct {
             old.banner = g.banner;
             old.can_banner = g.can_banner;
             old.onboarding = g.onboarding;
+            old.boas_vindas = g.boas_vindas;
             old.description = g.description;
             if (g.owner != 0) old.owner = g.owner;
             if (g.joined_id != 0) old.joined_id = g.joined_id;

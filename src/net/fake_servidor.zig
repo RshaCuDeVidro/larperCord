@@ -592,7 +592,10 @@ fn leCorpo(g: anytype, cmd: servidor.Cmd) void {
     defer arena.deinit();
     switch (cmd) {
         .tela => |x| {
-            const v = std.json.parseFromSliceLeaky(std.json.Value, arena.allocator(), corpos.get(x.guild * 4 + 0) orelse "{}", .{}) catch return emit(g, .{ .tela = .{ .req = x.req, .guild = x.guild, .ok = false } });
+            // Sem nada salvo, o servidor de demonstração com a tela de boas-vindas devolve a dele.
+            var db: [1536]u8 = undefined;
+            const demo = if (x.guild == gw.guildId(gw.boas_vindas_guild)) gw.telaBoasVindas(&db) else "{}";
+            const v = std.json.parseFromSliceLeaky(std.json.Value, arena.allocator(), corpos.get(x.guild * 4 + 0) orelse demo, .{}) catch return emit(g, .{ .tela = .{ .req = x.req, .guild = x.guild, .ok = false } });
             const tl = alloc.create(com.Tela) catch return emit(g, .{ .tela = .{ .req = x.req, .guild = x.guild, .ok = false } });
             tl.* = aj.tela(v);
             emit(g, .{ .tela = .{ .req = x.req, .guild = x.guild, .ok = true, .tela = tl } });

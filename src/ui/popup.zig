@@ -239,6 +239,7 @@ fn popupKey(p: state.Popup) u64 {
         .moderacao => |t| 22 +% t.guild *% 31 +% t.user *% 17,
         .server_rules => |t| 23 +% t.guild *% 31,
         .onboarding => |t| 24 +% t.guild *% 31,
+        .boas_vindas => |t| 199 +% t.guild *% 31,
         .devices => |dv| 25 +% @as(u64, @intFromEnum(dv.which)),
         .tab_set_name => |t| 26 +% (if (t.rename) |i| @as(u64, i) + 1 else 0) *% 31,
         .lembrete => |t| 27 +% t.message *% 31 +% @as(u64, t.edit) *% 17,
@@ -332,8 +333,8 @@ pub fn draw(ctx: *d.Ctx) void {
     c.ImGui_SetCursorScreenPos(d.v(ctx.win.x, ctx.win.y));
     _ = c.ImGui_InvisibleButton("##bd", d.v(ctx.win.w, ctx.win.h), c.ImGuiButtonFlags_MouseButtonLeft | c.ImGuiButtonFlags_MouseButtonRight);
     const outside = c.ImGui_IsItemClickedEx(0) or c.ImGui_IsItemClickedEx(1);
-    // O perfil grande escurece o resto da tela (entrando junto com ele).
-    if (ctx.st.popup == .profile_full) d.rect(c.ImGui_GetWindowDrawList(), ctx.win, d.Rgba.black.alpha(0.5 * openK(ctx, 220)), 0);
+    // O perfil grande e a tela de boas-vindas escurecem o resto da tela (entrando junto).
+    if (ctx.st.popup == .profile_full or ctx.st.popup == .boas_vindas) d.rect(c.ImGui_GetWindowDrawList(), ctx.win, d.Rgba.black.alpha(0.5 * openK(ctx, 220)), 0);
     // A vista grande do seletor de GIFs também.
     if (ctx.st.popup == .gif and @import("gif_picker.zig").isExpanded()) d.rect(c.ImGui_GetWindowDrawList(), ctx.win, d.Rgba.black.alpha(0.45), 0);
     c.ImGui_End();
@@ -380,6 +381,7 @@ pub fn draw(ctx: *d.Ctx) void {
         .moderacao => |t| @import("moderacao.zig").draw(ctx, t.guild, t.user),
         .server_rules => |t| @import("entrada.zig").drawRules(ctx, t.guild),
         .onboarding => |t| @import("entrada.zig").drawOnboarding(ctx, t.guild),
+        .boas_vindas => |t| @import("boas_vindas.zig").draw(ctx, t.guild),
         .devices => |dv| @import("device_menu.zig").draw(ctx, dv.which, dv.x, dv.y),
         .tab_set_name => |t| @import("conjuntos.zig").drawName(ctx, t.rename),
         .exportar => |t| exportar_ui.drawDialog(ctx, t.channel),

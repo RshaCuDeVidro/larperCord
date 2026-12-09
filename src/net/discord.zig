@@ -1776,6 +1776,7 @@ pub const Gateway = struct {
                     .can_banner = canBanner(d),
                     .description = guildDescription(d),
                     .onboarding = hasFeature(d, "GUILD_ONBOARDING"),
+                    .boas_vindas = hasFeature(d, "WELCOME_SCREEN_ENABLED"),
                     .boost_tier = boostTier(d),
                     .boosts = boostCount(d),
                     .role_icons = hasFeature(d, "ROLE_ICONS"),
@@ -2587,6 +2588,7 @@ pub const Gateway = struct {
                 .can_banner = canBanner(d),
                 .description = guildDescription(d),
                 .onboarding = hasFeature(d, "GUILD_ONBOARDING"),
+                .boas_vindas = hasFeature(d, "WELCOME_SCREEN_ENABLED"),
                 .owner = ownerOf(d),
                 .joined_id = read_json.joinedId(d),
                 .boost_tier = boostTier(d),
@@ -3521,7 +3523,7 @@ pub const Gateway = struct {
             const gid = j.id(j.get(gv, "id")) orelse continue;
             const props = j.get(gv, "properties");
             const name = j.str(j.get(gv, "name")) orelse (if (props) |p| j.str(j.get(p, "name")) else null) orelse i18n.tr("servidor", "server");
-            try guilds.append(alloc, .{ .id = gid, .name = dupe(name), .acronym = try j.acronym(alloc, name), .color = @intCast((gid >> 22) % 8), .icon = guildIcon(gv), .banner = guildBanner(gv), .can_banner = canBanner(gv), .description = guildDescription(gv), .onboarding = hasFeature(gv, "GUILD_ONBOARDING"), .owner = ownerOf(gv), .joined_id = read_json.joinedId(gv), .boost_tier = boostTier(gv), .boosts = boostCount(gv), .member_count = memberCount(gv), .role_icons = hasFeature(gv, "ROLE_ICONS") });
+            try guilds.append(alloc, .{ .id = gid, .name = dupe(name), .acronym = try j.acronym(alloc, name), .color = @intCast((gid >> 22) % 8), .icon = guildIcon(gv), .banner = guildBanner(gv), .can_banner = canBanner(gv), .description = guildDescription(gv), .onboarding = hasFeature(gv, "GUILD_ONBOARDING"), .boas_vindas = hasFeature(gv, "WELCOME_SCREEN_ENABLED"), .owner = ownerOf(gv), .joined_id = read_json.joinedId(gv), .boost_tier = boostTier(gv), .boosts = boostCount(gv), .member_count = memberCount(gv), .role_icons = hasFeature(gv, "ROLE_ICONS") });
             g.ingestRoles(gid, j.array(j.get(gv, "roles")));
             g.ingestEmojis(gid, j.array(j.get(gv, "emojis")));
             g.ingestStickers(gid, j.array(j.get(gv, "stickers")));

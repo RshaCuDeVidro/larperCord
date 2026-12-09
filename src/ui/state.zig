@@ -104,6 +104,8 @@ pub const Popup = union(enum) {
     /// Regras de um servidor que pede antes de deixar falar, e as boas-vindas (ui/entrada.zig).
     server_rules: struct { guild: Id },
     onboarding: struct { guild: Id },
+    /// A tela de boas-vindas de um servidor em que a pessoa acabou de entrar (ui/boas_vindas.zig).
+    boas_vindas: struct { guild: Id },
     /// Menu rápido do microfone e da saída; `x, y` = canto de cima de quem abriu.
     devices: struct { which: DeviceMenu, x: f32, y: f32 },
     /// O nome de um conjunto de abas novo, ou do conjunto `rename` (ui/conjuntos.zig).
