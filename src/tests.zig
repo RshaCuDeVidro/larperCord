@@ -182,6 +182,7 @@ test {
     _ = @import("ui/realce.zig");
     _ = @import("ui/emoji_seq.zig");
     _ = @import("platform/movimento_sistema.zig");
+    _ = @import("platform/prioridade.zig");
     _ = @import("ui/mascote_contas.zig");
     _ = @import("ui/mascote_visual.zig");
     _ = @import("ui/mascote_reacoes.zig");
