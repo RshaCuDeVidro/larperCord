@@ -427,6 +427,8 @@ pub const Cache = struct {
     }
 
     fn lookup(cache: *Cache, url: []const u8, max_w: f32, max_h: f32, play: bool, stream: bool) Lookup {
+        // A busca das Configurações lendo as páginas fora da tela (ui/coleta.zig) não baixa nada.
+        if (@import("coleta.zig").ativa) return .loading;
         // (A que toca aos poucos é outra entrada.)
         return cache.lookupKey(keyOf(url, max_w, max_h, stream), url, max_w, max_h, play, stream);
     }

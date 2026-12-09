@@ -3,6 +3,9 @@
 //! (`since`). `active` indica se algo ainda está se movendo, para o loop continuar
 //! desenhando; quando tudo para, o app volta a dormir esperando eventos.
 const std = @import("std");
+/// A busca das Configurações lendo as páginas fora da tela (ui/coleta.zig): o que ela
+/// pergunta sai do valor de agora, sem andar nem guardar nada.
+const coleta = @import("coleta.zig");
 
 var values: std.AutoHashMapUnmanaged(u32, f32) = .empty;
 
@@ -235,6 +238,7 @@ pub fn trim() void {
 
 /// Aproxima o valor `key` de `target`. `speed` maior = mais rápido.
 pub fn to(key: u32, target: f32, speed: f32) f32 {
+    if (coleta.ativa) return values.get(key) orelse target;
     trim();
     const gop = values.getOrPut(std.heap.c_allocator, key) catch return target;
     if (!gop.found_existing) {
@@ -263,6 +267,7 @@ pub fn step(value: f32, target: f32, speed: f32) f32 {
 /// o mouse acabou de achar cresce já no primeiro quadro. Parado em `start` nem fica no
 /// mapa: uma grade inteira de emoji sem o mouse em cima não guarda nada.
 pub fn from(key: u32, start: f32, target: f32, speed: f32) f32 {
+    if (coleta.ativa) return values.get(key) orelse start;
     if (target == start and !values.contains(key)) return target;
     trim();
     const gop = values.getOrPut(std.heap.c_allocator, key) catch return target;
@@ -317,6 +322,7 @@ pub fn springStep(s: *Spring, target: f32, omega: f32, h: f32) bool {
 /// régua do `to` (maior = mais rápido).
 pub fn glide(key: u32, target: f32, speed: f32) f32 {
     if (style != .spring or instant) return to(key, target, speed);
+    if (coleta.ativa) return if (springs.get(key)) |sp| sp.x else target;
     trim();
     const gop = springs.getOrPut(std.heap.c_allocator, key) catch return target;
     if (!gop.found_existing) {
@@ -460,6 +466,7 @@ var marks: std.AutoHashMapUnmanaged(u32, Mark) = .empty;
 /// O valor `key` mudou há menos de `ms`? A primeira vez que ele aparece não conta: o que
 /// já estava lá quando a mensagem ou o servidor apareceu na tela não anima.
 pub fn changed(key: u32, value: i64, ms: f32) Change {
+    if (coleta.ativa) return .{ .prev = value, .t = 1 };
     const gop = marks.getOrPut(std.heap.c_allocator, key) catch return .{ .prev = value, .t = 1 };
     if (!gop.found_existing) {
         gop.value_ptr.* = .{ .value = value, .prev = value };

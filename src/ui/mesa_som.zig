@@ -635,7 +635,7 @@ fn soundRow(p: anytype, i: usize) bool {
         c.ImGui_PushFontFloat(p.font(.medium), fs * d.text_scale);
         c.ImGui_SetCursorScreenPos(d.v(name_r.x, name_r.y + 2));
         c.ImGui_SetNextItemWidth(name_r.w);
-        if (rename_focus) {
+        if (rename_focus and !@import("coleta.zig").ativa) {
             c.ImGui_SetKeyboardFocusHere();
             rename_focus = false;
         }

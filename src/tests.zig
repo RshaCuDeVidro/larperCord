@@ -197,6 +197,7 @@ test {
     _ = @import("ui/mascote_reacoes.zig");
     _ = @import("ui/carimbo.zig");
     _ = @import("ui/fuzzy.zig");
+    _ = @import("core/busca_opcoes.zig");
     _ = @import("ui/i18n.zig");
     _ = @import("ui/horario.zig");
     _ = @import("core/i18n_cabecalho.zig");
