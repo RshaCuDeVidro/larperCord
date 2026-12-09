@@ -1,5 +1,5 @@
 //! Histórico de perfis: os nomes e as fotos antigas de quem o app já viu ("kaio já foi:
-//! kaiozin, kaio1️⃣3️⃣⭐…"). Só o que o Discord já manda para este cliente: os objetos de
+//! kaiozin, kaio🎧…"). Só o que o Discord já manda para este cliente: os objetos de
 //! pessoa (READY, autores de mensagem, listas de membros, GUILD_MEMBER_UPDATE…) passam
 //! por aqui (net/historico_obs.zig), e cada um é comparado com o último visto.
 //!
@@ -427,7 +427,7 @@ test "histórico de perfis: carregar do arquivo e perceber a mudança de quando 
     defer u.deinit(gpa);
     carregar(&u, f.items);
     try tt.expect(!decidir(&u, &conta(5, 50, "kaiozin", "kaio", "h1")));
-    try tt.expect(decidir(&u, &conta(5, 60, "kaio1️⃣3️⃣⭐", "kaio", "h1")));
+    try tt.expect(decidir(&u, &conta(5, 60, "kaio🎧", "kaio", "h1")));
 }
 
 test "histórico de perfis: os nomes antigos da pessoa, do mais novo ao mais antigo" {
@@ -437,20 +437,20 @@ test "histórico de perfis: os nomes antigos da pessoa, do mais novo ao mais ant
         conta(6, 110, "outra", "outra", ""),
         conta(5, 200, "kaiozin", "kaio_", "h1"),
         membro(5, 77, 210, "Kaká", ""),
-        conta(5, 300, "kaio1️⃣3️⃣⭐", "kaio", "h2"),
-        conta(5, 300, "kaio1️⃣3️⃣⭐", "kaio", "h2"), // repetido (saiu da memória)
+        conta(5, 300, "kaio🎧", "kaio", "h2"),
+        conta(5, 300, "kaio🎧", "kaio", "h2"), // repetido (saiu da memória)
         membro(5, 77, 400, "Kaká do Zig", ""),
         conta(5, 500, "kaiozin", "kaio", "h2"), // voltou a um nome de antes
     });
     defer f.deinit(gpa);
     const l = try montar(gpa, f.items, 5);
     defer gpa.free(l);
-    // nome: kaio (100→200), kaiozin (200→300), kaio1️⃣3️⃣⭐ (300→500); @: kaio_; foto: h1;
+    // nome: kaio (100→200), kaiozin (200→300), kaio🎧 (300→500); @: kaio_; foto: h1;
     // apelido: Kaká. "kaiozin" é o de agora de novo, mas também foi antigo (a tela tira o
     // que é igual ao de agora).
     try tt.expectEqual(@as(usize, 6), l.len);
     try tt.expectEqual(Campo.nome, l[0].campo);
-    try tt.expectEqualStrings("kaio1️⃣3️⃣⭐", l[0].valor);
+    try tt.expectEqualStrings("kaio🎧", l[0].valor);
     try tt.expectEqual(@as(i64, 500), l[0].ate_s);
     try tt.expectEqual(Campo.apelido, l[1].campo);
     try tt.expectEqualStrings("Kaká", l[1].valor);

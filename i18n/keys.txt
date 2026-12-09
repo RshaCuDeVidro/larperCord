@@ -3334,7 +3334,6 @@ Search more posts
 Search MyInstants
 Search on this computer: {d} messages, {s} on disk, {s} in memory.
 Search PATH again
-Search Settings
 Search Settings (while they're open)
 Search SoundButtonsWorld
 Search sounds

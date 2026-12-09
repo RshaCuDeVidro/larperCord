@@ -526,14 +526,16 @@ pub fn campo(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect) void {
     const frame = c.ImGui_GetFrameCount();
     const tinha = ativa();
     qa.mark(r, "settings-search", .{});
+    // Como a caixa de busca do topo da conversa: mais escura que a barra, sem borda (só com
+    // o foco), e a lupa na direita, que vira o "×" com algo escrito.
     const rad = ctx.th.radius;
-    d.rect(dl, r, ctx.col(.rail).mix(ctx.col(.elevated), 0.3), rad);
-    d.border(dl, r, if (campo_ativo) ctx.col(.accent).alpha(0.8) else ctx.col(.border), rad, 1);
-    icons.search(dl, r.x + 16, r.y + r.h / 2, ctx.col(.faint).u());
-    // O "×" que limpa, com algo escrito.
-    const xw: f32 = if (ativa()) 26 else 0;
+    const sobre = c.ImGui_IsMouseHoveringRect(d.v(r.x, r.y), d.v(r.right(), r.bottom()), false);
+    const k = anim.to(anim.id("settings-search", 0), if (sobre or campo_ativo) 1 else 0, 20);
+    d.rect(dl, r, ctx.col(.rail).mix(ctx.col(.sidebar), 0.3 + 0.3 * k), rad);
+    if (campo_ativo) d.border(dl, r, ctx.col(.accent).alpha(0.7), rad, 1);
+    const xw: f32 = 26;
     if (ativa()) {
-        const xr: d.Rect = .{ .x = r.right() - 28, .y = r.y + (r.h - 22) / 2, .w = 22, .h = 22 };
+        const xr: d.Rect = .{ .x = r.right() - 26, .y = r.y + (r.h - 22) / 2, .w = 22, .h = 22 };
         const hb = d.hit(ctx, id_base, xr);
         qa.mark(xr, "settings-search-clear", .{});
         const col = if (hb.hovered) ctx.col(.text) else ctx.col(.faint);
@@ -546,17 +548,19 @@ pub fn campo(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect) void {
             limpar();
             focar_pedido = true;
         }
-    }
+    } else icons.search(dl, r.right() - 15, r.y + r.h / 2, ctx.col(.faint).mix(ctx.col(.muted), k).u());
     const fs: f32 = 14;
     c.ImGui_PushFontFloat(ctx.ui.get(.regular), fs * d.text_scale);
     c.ImGui_PushStyleColorImVec4(c.ImGuiCol_FrameBg, .{ .x = 0, .y = 0, .z = 0, .w = 0 });
-    c.ImGui_SetCursorScreenPos(d.v(r.x + 30, r.y + (r.h - fs * 1.2) / 2 - 3));
-    c.ImGui_SetNextItemWidth(r.w - 34 - xw);
+    // O texto começa onde começam os nomes das páginas do menu (10 pontos para dentro).
+    const pad = c.ImGui_GetStyle().*.FramePadding.x;
+    c.ImGui_SetCursorScreenPos(d.v(r.x + 10 - pad, r.y + (r.h - fs * 1.2) / 2 - 3));
+    c.ImGui_SetNextItemWidth(r.w - 10 + pad - xw);
     if (focar_pedido) {
         focar_pedido = false;
         c.ImGui_SetKeyboardFocusHere();
     }
-    _ = c.ImGui_InputTextWithHint("##settings-q", i18n.trZ("Buscar nas Configurações", "Search Settings").ptr, &q, q.len, c.ImGuiInputTextFlags_EscapeClearsAll);
+    _ = c.ImGui_InputTextWithHint("##settings-q", i18n.trZ("Buscar", "Search").ptr, &q, q.len, c.ImGuiInputTextFlags_EscapeClearsAll);
     const ativo = c.ImGui_IsItemActive();
     const saiu = c.ImGui_IsItemDeactivated();
     c.ImGui_PopStyleColor();

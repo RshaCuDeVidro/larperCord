@@ -151,7 +151,7 @@ fn semear(app: *App, now_ms: i64) void {
         const contas = [_]hp.Registro{
             .{ .tipo = .conta, .quando_s = agora - 62 * dia, .user = 1003, .a = "kaio", .b = "kaio.dev", .avatar = "demo:av:3313" },
             .{ .tipo = .conta, .quando_s = agora - 31 * dia, .user = 1003, .a = "kaiozin", .b = "kaio.dev", .avatar = "demo:av:3313" },
-            .{ .tipo = .conta, .quando_s = agora - 9 * dia, .user = 1003, .a = "kaio1️⃣3️⃣⭐", .b = "kaique", .avatar = "demo:av:3314" },
+            .{ .tipo = .conta, .quando_s = agora - 9 * dia, .user = 1003, .a = "kaio🎧", .b = "kaique", .avatar = "demo:av:3314" },
             .{ .tipo = .conta, .quando_s = agora - 2 * dia, .user = 1003, .a = "kaique", .b = "kaique", .avatar = "" },
             .{ .tipo = .conta, .quando_s = agora - 40 * dia, .user = 1001, .a = "ana", .b = "ana_", .avatar = "demo:av:1101" },
             .{ .tipo = .conta, .quando_s = agora - 6 * dia, .user = 1001, .a = "ana.exe", .b = "ana.exe", .avatar = "demo:av:1001" },

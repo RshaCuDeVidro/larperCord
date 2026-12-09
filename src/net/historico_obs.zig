@@ -201,10 +201,10 @@ test "histórico de perfis: o que vale de um objeto de pessoa do Discord" {
     var arena = std.heap.ArenaAllocator.init(tt.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const full = try parse(a, "{\"id\":\"42\",\"username\":\"kaio\",\"global_name\":\"kaio1️⃣3️⃣⭐\",\"avatar\":\"a_hash\",\"discriminator\":\"0\"}");
+    const full = try parse(a, "{\"id\":\"42\",\"username\":\"kaio\",\"global_name\":\"kaio🎧\",\"avatar\":\"a_hash\",\"discriminator\":\"0\"}");
     const r = lerUsuario(full, 100).?;
     try tt.expectEqual(@as(Id, 42), r.user);
-    try tt.expectEqualStrings("kaio1️⃣3️⃣⭐", r.a);
+    try tt.expectEqualStrings("kaio🎧", r.a);
     try tt.expectEqualStrings("kaio", r.b);
     try tt.expectEqualStrings("a_hash", r.avatar);
     // Nulos valem (sem nome de exibição, sem foto).
@@ -234,7 +234,7 @@ test "histórico de perfis: antes de carregar espera, depois compara com o que v
     const antigo: hp.Registro = .{ .tipo = .conta, .quando_s = 1, .user = 42, .a = "kaiozin", .b = "kaio", .avatar = "" };
     _ = disco.ver(antigo.chave(), antigo.valor());
     // O READY chega antes de o disco terminar de ler.
-    ver(&.{ .tipo = .conta, .quando_s = 2, .user = 42, .a = "kaio1️⃣3️⃣⭐", .b = "kaio", .avatar = "" });
+    ver(&.{ .tipo = .conta, .quando_s = 2, .user = 42, .a = "kaio🎧", .b = "kaio", .avatar = "" });
     ver(&.{ .tipo = .conta, .quando_s = 2, .user = 43, .a = "ana", .b = "ana", .avatar = "" });
     try tt.expectEqual(@as(usize, 0), esperando());
     // Um carregar de antes (outra conta) não vale.
@@ -251,7 +251,7 @@ test "histórico de perfis: antes de carregar espera, depois compara com o que v
     var n: usize = 0;
     while (l.proximo()) |cont| : (n += 1) {
         const r = hp.Registro.ler(cont).?;
-        if (r.user == 42) try tt.expectEqualStrings("kaio1️⃣3️⃣⭐", r.a);
+        if (r.user == 42) try tt.expectEqualStrings("kaio🎧", r.a);
     }
     try tt.expectEqual(@as(usize, 2), n);
     // O mesmo de novo: nada.

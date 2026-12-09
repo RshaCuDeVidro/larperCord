@@ -776,6 +776,17 @@ const Page = struct {
 
 /// O fundo da página escolhida no menu, que desliza (ui/realce.zig).
 var realce_menu: @import("realce.zig").Realce = .{};
+/// Quanto o menu rolou (só numa janela baixa, em que ele não cabe).
+var menu_rolagem: f32 = 0;
+
+/// Um item do menu que rola: só a parte dele que aparece pega o mouse (a de cima passaria
+/// por baixo do campo da busca e tomaria o clique dele).
+fn hitMenu(ctx: *d.Ctx, id: usize, r: d.Rect, topo: f32, fundo: f32) d.Hit {
+    const y0 = @max(r.y, topo);
+    const y1 = @min(r.bottom(), fundo);
+    if (y1 - y0 < 2) return .{ .hovered = false, .clicked = false, .held = false, .middle = false, .right = false, .ctrl = false };
+    return d.hit(ctx, id, .{ .x = r.x, .y = y0, .w = r.w, .h = y1 - y0 });
+}
 
 pub fn draw(ctx: *d.Ctx, previews: []const Preview) void {
     const s = &ctx.st.settings;
@@ -822,10 +833,10 @@ pub fn draw(ctx: *d.Ctx, previews: []const Preview) void {
     d.rect(dl, side, d.Rgba{ .r = sb.r, .g = sb.g, .b = sb.b, .a = @max(sb.a, 0.97) }, 0);
 
     // Menu. Numa janela baixa os itens chegam mais perto (e, se precisar, o topo
-    // sobe) para o "Sair" do fim continuar à vista. Em cima de tudo, o campo da busca.
+    // sobe); se nem assim couber, ele rola. Em cima de tudo, o campo da busca.
     const fixed: f32 = @as(f32, @floatFromInt(sections.len)) * (24 + 22);
     const n_items: f32 = @floatFromInt(menu_items);
-    const busca_h: f32 = 34;
+    const busca_h: f32 = 30;
     var busca_y: f32 = 22;
     var top: f32 = busca_y + busca_h + 18;
     var step: f32 = std.math.clamp(@floor((win.h - top - fixed - 16) / n_items), 28, 34);
@@ -840,22 +851,32 @@ pub fn draw(ctx: *d.Ctx, previews: []const Preview) void {
     const content: d.Rect = .{ .x = side.right(), .y = win.y, .w = win.w - side_w, .h = win.h };
     const cw = @min(740, content.w - 120);
 
-    // A busca (ui/settings_busca.zig): o campo na coluna do menu, um pouco mais largo para
-    // a esquerda quando há espaço; com algo escrito, os resultados ficam no lugar do menu, e
-    // as páginas são lidas (`coletar`) quando o índice falta ou ficou velho.
-    const bx = @min(mx, @max(side.x + 16, mx - 96));
-    const campo_r: d.Rect = .{ .x = bx, .y = win.y + busca_y, .w = mx + 192 - bx, .h = busca_h };
+    // A busca (ui/settings_busca.zig): o campo na coluna do menu, da largura dos itens; com
+    // algo escrito, os resultados ficam no lugar do menu, e as páginas são lidas (`coletar`)
+    // quando o índice falta ou ficou velho.
+    const campo_r: d.Rect = .{ .x = mx, .y = win.y + busca_y, .w = 192, .h = busca_h };
     sbusca.campo(ctx, dl, campo_r);
     const buscando = sbusca.ativa();
     if (buscando) {
         if (sbusca.precisaIndice(ctx, cw)) |resumo| coletar(ctx, previews, content.x + 40, cw, resumo);
-        sbusca.lista(ctx, .{ .x = bx, .y = campo_r.bottom() + 12, .w = campo_r.w, .h = win.bottom() - campo_r.bottom() - 24 });
+        sbusca.lista(ctx, .{ .x = mx, .y = campo_r.bottom() + 12, .w = campo_r.w, .h = win.bottom() - campo_r.bottom() - 24 });
     }
 
     // A página escolhida: um fundo só, que desliza até a nova (ui/realce.zig), ou cada linha
     // com o dele ("Seleção: Esmaece" em Configurações → Animações).
     const slide = s.anim_selecao == 0 and !buscando;
     const sel_bg = ctx.col(.selected).mix(ctx.col(.text), 0.04);
+    // Numa janela baixa demais até com os itens mais juntos, o menu rola (a roda em cima
+    // dele); o campo da busca fica parado no alto e o que passa por baixo dele some.
+    const menu_topo = campo_r.bottom() + 6;
+    var altura: f32 = step + 16;
+    for (sections) |sec| altura += 24 + step * @as(f32, @floatFromInt(sec.items.len)) + 8 + 14;
+    const max_rolagem = if (buscando) 0 else @max(0, altura - (win.bottom() - y));
+    const area_menu: d.Rect = .{ .x = side.x, .y = menu_topo, .w = side.w, .h = win.bottom() - menu_topo };
+    if (max_rolagem > 0 and ctx.hovering(area_menu) and ctx.io.*.MouseWheel != 0) menu_rolagem -= ctx.io.*.MouseWheel * 48;
+    menu_rolagem = std.math.clamp(menu_rolagem, 0, max_rolagem);
+    y -= menu_rolagem;
+    c.ImDrawList_PushClipRect(dl, d.v(side.x, menu_topo), d.v(side.right(), win.bottom()), true);
     if (slide) {
         c.ImDrawList_ChannelsSplit(dl, 2);
         c.ImDrawList_ChannelsSetCurrent(dl, 1);
@@ -871,15 +892,16 @@ pub fn draw(ctx: *d.Ctx, previews: []const Preview) void {
         y += 24;
         for (sec.items, 0..) |it, ii| {
             const r: d.Rect = .{ .x = mx, .y = y, .w = 192, .h = step - 2 };
-            const hb = d.hit(ctx, 100 + si * 20 + ii, r);
+            const hb = hitMenu(ctx, 100 + si * 20 + ii, r, menu_topo, win.bottom());
             const label = i18n.tr(it.label, it.label_en);
-            qa.mark(r, "settings:{s}", .{label});
+            if (r.y >= menu_topo and r.bottom() <= win.bottom()) qa.mark(r, "settings:{s}", .{label});
             if (hb.clicked and s.page != it.page) {
                 s.page = it.page;
                 page_top = true;
             }
             const sel = pagina == it.page;
-            if (sel and slide) realce_menu.marca(.{ .x = r.x, .y = r.y, .w = r.w, .h = r.h });
+            // (Na posição sem a rolagem: rolar não faz o fundo deslizar.)
+            if (sel and slide) realce_menu.marca(.{ .x = r.x, .y = r.y + menu_rolagem, .w = r.w, .h = r.h });
             if (sel and !slide) d.rect(dl, r, sel_bg, ctx.th.radius) else if (hb.hovered and !sel) d.rect(dl, r, ctx.col(.hover), ctx.th.radius);
             d.text(dl, fam.get(if (sel) .semibold else .medium), 15, r.x + 10, d.centerY(r, 15), if (sel) ctx.col(.text) else ctx.col(.muted), label);
             y += step;
@@ -890,17 +912,26 @@ pub fn draw(ctx: *d.Ctx, previews: []const Preview) void {
     }
     if (slide) {
         c.ImDrawList_ChannelsSetCurrent(dl, 0);
-        if (realce_menu.passo(anim.on(.navegacao))) |sr| d.rect(dl, .{ .x = sr.x, .y = sr.y, .w = sr.w, .h = sr.h }, sel_bg, ctx.th.radius);
+        if (realce_menu.passo(anim.on(.navegacao))) |sr| d.rect(dl, .{ .x = sr.x, .y = sr.y - menu_rolagem, .w = sr.w, .h = sr.h }, sel_bg, ctx.th.radius);
         c.ImDrawList_ChannelsMerge(dl);
     }
     if (!buscando) {
         const r: d.Rect = .{ .x = mx, .y = y, .w = 192, .h = step - 2 };
-        const hb = d.hit(ctx, 99, r);
+        const hb = hitMenu(ctx, 99, r, menu_topo, win.bottom());
         const label = i18n.tr("Sair", "Log Out");
-        qa.mark(r, "settings:{s}", .{label});
+        if (r.y >= menu_topo and r.bottom() <= win.bottom()) qa.mark(r, "settings:{s}", .{label});
         if (hb.hovered) d.rect(dl, r, ctx.col(.hover), ctx.th.radius);
         d.text(dl, fam.get(.medium), 15, r.x + 10, d.centerY(r, 15), ctx.col(.danger), label);
         if (hb.clicked) ctx.act(.logout);
+    }
+    c.ImDrawList_PopClipRect(dl);
+    // A barra de rolagem do menu, fina, só quando ele rola.
+    if (max_rolagem > 0) {
+        const trilho = win.bottom() - menu_topo - 12;
+        const vis = win.bottom() - menu_topo;
+        const alca = @max(28, trilho * vis / (vis + max_rolagem));
+        const ay = menu_topo + 6 + (trilho - alca) * (menu_rolagem / max_rolagem);
+        d.rect(dl, .{ .x = side.right() - 8, .y = ay, .w = 4, .h = alca }, ctx.col(.faint).alpha(if (ctx.hovering(area_menu)) 0.55 else 0.3), 2);
     }
 
     // Conteúdo com rolagem.

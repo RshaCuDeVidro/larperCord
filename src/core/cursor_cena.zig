@@ -71,8 +71,11 @@ pub fn onda(ms: f32) ?Onda {
     return .{ .raio = 5 + 19 * abre, .alfa = 0.55 * (1 - t) * (1 - t) };
 }
 
-/// A seta (a ponta em 0,0, 20 pontos de altura), no sentido dos ponteiros.
-pub const seta = [_]P{ .{ 0, 0 }, .{ 0, 16.2 }, .{ 3.9, 12.7 }, .{ 6.6, 18.9 }, .{ 9.4, 17.7 }, .{ 6.8, 11.7 }, .{ 11.8, 11.5 } };
+/// A seta (a ponta em 0,0, 20 pontos de altura), no sentido dos ponteiros na tela (com o y
+/// para baixo, como o ImGui quer o polígono cheio): na outra ordem, a borda macia do
+/// preenchimento ia para dentro e o branco saía para fora do contorno, em pontas nas
+/// quinas finas da cauda (uma mancha branca embaixo da seta).
+pub const seta = [_]P{ .{ 0, 0 }, .{ 11.8, 11.5 }, .{ 6.8, 11.7 }, .{ 9.4, 17.7 }, .{ 6.6, 18.9 }, .{ 3.9, 12.7 }, .{ 0, 16.2 } };
 
 const tt = std.testing;
 
@@ -104,6 +107,17 @@ test "cursor da cena: o caminho sai e chega parado, pelas pontas, e curva para o
     try tt.expect(controle(de, ate, -1)[1] < 100);
     // Curto: reto.
     try tt.expectEqual(P{ 105, 100 }, controle(.{ 100, 100 }, .{ 110, 100 }, 1));
+}
+
+test "cursor da cena: a seta no sentido dos ponteiros da tela (a borda macia sai para fora)" {
+    // A área com sinal (y para baixo): positiva no sentido do ImGui, o de um retângulo
+    // de cima à esquerda para a direita.
+    var area: f32 = 0;
+    for (seta, 0..) |a, i| {
+        const b = seta[(i + 1) % seta.len];
+        area += a[0] * b[1] - b[0] * a[1];
+    }
+    try tt.expect(area > 0);
 }
 
 test "cursor da cena: aperto e onda do clique" {
