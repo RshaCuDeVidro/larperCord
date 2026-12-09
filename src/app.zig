@@ -4797,6 +4797,10 @@ pub const App = struct {
                 });
                 _ = th;
                 if (result) |r| login_result = r;
+                // A abertura saiu da tela neste quadro: mais um já sem ela. O que espera a
+                // tela do app sem a abertura (o cartão "O que há de novo") decide agora, e não
+                // no próximo evento qualquer (na demonstração parada, uns 15 s depois).
+                if (!app.login.visible()) pending = @max(pending, 2);
             }
             // A janela da verificação fechada com a janelinha aberta (Esc, clique fora) a
             // cancela; e o resultado que chegou sem acordar o laço.

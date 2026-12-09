@@ -16,6 +16,11 @@ set -uo pipefail
 bin="${1:?uso: tools/qa_parado.sh <executável>}"
 cd "$(dirname "$0")/.."
 fail=0
+# O cartão "O que há de novo" já visto nesta versão, como para quem já atualizou: a medida
+# é a tela do app parada. Sem isso ele abre logo depois da abertura (uma configuração sem
+# a versão vista é de quem acabou de atualizar) e, numa versão com clipes, baixaria os
+# clipes do site e tocaria um em loop.
+ver=$("$bin" --version 2>/dev/null | awk '{print $NF}')
 # Tema de teste com os fundos novos lado a lado e um caminho; o movimento é a opção do
 # tema, ligada ou não de começo ($1 = true ou false).
 fundos_theme() {
@@ -53,7 +58,7 @@ measure() {
         printf '\x00\x00\xff\xff\x00\x00\x00\x00\x00\x00\xff\xff\x00\x00\x00\x00' >> "$h/papel.bmp"
         opts="$opts wallpaper=\"$h/papel.bmp\""
     fi
-    printf 'settings theme="%s" close_to_tray=#false voice_timer=#false autoplay_gifs=#false %s\n' "$theme" "$opts" > "$h/config/larpercord/settings.kdl"
+    printf 'settings theme="%s" close_to_tray=#false voice_timer=#false autoplay_gifs=#false whats_new_seen="%s" %s\n' "$theme" "$ver" "$opts" > "$h/config/larpercord/settings.kdl"
     env -u LARPER_TOKEN -u DBUS_SESSION_BUS_ADDRESS -u WAYLAND_DISPLAY -u DISPLAY SDL_VIDEO_DRIVER=offscreen \
         HOME="$h" XDG_CONFIG_HOME="$h/config" XDG_DATA_HOME="$h/data" XDG_CACHE_HOME="$h/cache" XDG_STATE_HOME="$h/state" XDG_RUNTIME_DIR="$h/run" \
         LARPER_NO_PICS=1 "$bin" --demo --no-live --stats --theme "$theme" > "$h/log" 2>&1 &
