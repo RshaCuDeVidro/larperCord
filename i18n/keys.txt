@@ -790,7 +790,7 @@ Conversation exported: {s} · {d} files in the folder next to it, {d} stayed as 
 Conversation exported: {s} · {d} files stayed as links
 Copied
 copied ✓
-Copies as text the version, system, renderer and graphics card, RAM by part, frame time, CPU per thread, FFmpeg and the caches, to paste in an issue. No token, names or messages. The same comes as JSON from `larpercord ctl stats`.
+Copies as text the version, system, renderer and graphics card, RAM by part, frame time, CPU per thread, FFmpeg and the caches, to paste in an issue. No token, names or messages. The same comes as JSON from the larpercord ctl stats command.
 Copy
 Copy all
 Copy as curl
