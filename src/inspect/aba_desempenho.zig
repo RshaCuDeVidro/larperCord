@@ -68,8 +68,9 @@ pub fn sample(app: *App, frame_us: u32, shown: bool, now_ms: i64) void {
     @atomicStore(bool, &app.stats.ram_seen, true, .monotonic);
 }
 
-/// Tempo de CPU do processo inteiro (todas as threads), em µs.
-fn processCpuUs() u64 {
+/// Tempo de CPU do processo inteiro (todas as threads), em µs (também o relatório de
+/// desempenho, app_relatorio.zig).
+pub fn processCpuUs() u64 {
     if (builtin.os.tag == .windows) {
         var cr: c.FILETIME = undefined;
         var ex: c.FILETIME = undefined;

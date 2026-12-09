@@ -16,6 +16,7 @@ tools/membench.sh 50                # RAM and idle CPU per theme, with a budget 
 | `tools/qa_http_tls.sh` | After `tools/qa.sh`: the plugins' HTTP with real TLS, against a local server with its own certificate. Needs `python3` and `openssl` |
 | `tools/snapshots.sh` | Regenerates the README's screenshots in `docs/` without opening a window |
 | `tools/membench.sh N` | Measures every theme and fails over N MB |
+| `tools/membench.sh --ci` | Without a window, as CI runs it: each theme's anonymous RAM against the last release's baseline in `tools/membench-base.txt` (the file says how to update it) |
 | `tools/site_shots.sh` | Regenerates the website's images |
 | `python3 tools/gen_site.py` | Regenerates the website in `docs/` |
 

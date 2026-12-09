@@ -33,9 +33,11 @@ tools/membench.sh 60
 
 For each theme, it opens the app in demo mode with clean settings and GIF autoplay off, waits, measures idle CPU over 5 seconds, reads PSS from `/proc/<pid>/smaps_rollup`, and fails if any theme goes over the budget in MB. Because of that variation, `terminal` sometimes fails at 60.
 
+`tools/membench.sh --ci` opens no window (SDL offscreen with the software renderer, isolated settings) and is what CI runs on every push: it fails when a theme's anonymous memory goes more than 15% over the last release's, stored in `tools/membench-base.txt`. Anonymous memory is the part that doesn't change with how many programs share the libraries, so CI's machine compares with the one that measured the baseline.
+
 `tools/membench.sh` is a Linux script, since it reads `/proc`. On Windows, use Settings → Performance: there the RAM figure is the process's private memory (Task Manager's "Commit size"), not PSS, so it doesn't compare directly with the numbers above.
 
-The Performance page in settings shows live numbers, including where the memory goes on your account, and `--stats` prints the opening timeline and the cost of each frame. If a render backend misbehaves with your graphics driver, the same page picks another one under **Renderer**.
+The Performance page in settings shows live numbers, including where the memory goes on your account, and its **Copy report** button copies them as plain text for an issue (version, system, renderer and graphics card, RAM by part, frame time, CPU per thread, FFmpeg and the caches; no token, names or messages). `larpercord ctl stats` gives the same as JSON ([ctl](https://github.com/RshaCuDeVidro/larperCord/blob/main/docs/ctl.md)). `--stats` prints the opening timeline and the cost of each frame. If a render backend misbehaves with your graphics driver, the same page picks another one under **Renderer**.
 
 ## Ten decisions
 

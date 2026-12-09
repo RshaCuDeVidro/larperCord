@@ -253,6 +253,7 @@ test {
     _ = @import("core/rtcp_retorno.zig");
     _ = @import("core/miniatura.zig");
     _ = @import("core/jpeg_escrita.zig");
+    _ = @import("core/relatorio.zig");
     _ = @import("core/video_amostras.zig");
     _ = @import("core/transmissao.zig");
     _ = @import("net/video_json.zig");

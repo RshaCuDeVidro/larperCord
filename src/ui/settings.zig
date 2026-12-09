@@ -1852,6 +1852,11 @@ fn performance(p: *Page) void {
         .{ .label = i18n.tr("Mensagens por canal", "Messages per channel"), .value = i18n.fmt(buf[64..96], "até {d} na memória", "up to {d} in memory", .{ctx.store.max_messages}) },
     };
     for (stats) |st| statRow(p, 56, st.label, st.value);
+    // Para relatar um problema de desempenho (app_relatorio.zig): só números e nomes técnicos.
+    if (p.buttonSoft(i18n.tr("Copiar relatório", "Copy report"))) {
+        if (@import("../app_relatorio.zig").texto(ctx.st.gpa, ctx.store, ctx.images, ctx.stats, &ctx.st.settings)) |t| ctx.act(.{ .copy = t }) else |_| {}
+    }
+    p.note(i18n.tr("Copia em texto a versão, o sistema, o renderizador e a placa de vídeo, a RAM por partes, o tempo do quadro, a CPU de cada thread, o FFmpeg e os caches, para colar numa issue. Sem token, nomes nem mensagens. O mesmo sai em JSON no `larpercord ctl stats`.", "Copies as text the version, system, renderer and graphics card, RAM by part, frame time, CPU per thread, FFmpeg and the caches, to paste in an issue. No token, names or messages. The same comes as JSON from `larpercord ctl stats`."));
     memoryRows(p);
     rendererSection(p);
     p.divider();

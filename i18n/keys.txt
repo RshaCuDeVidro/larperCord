@@ -790,6 +790,7 @@ Conversation exported: {s} · {d} files in the folder next to it, {d} stayed as 
 Conversation exported: {s} · {d} files stayed as links
 Copied
 copied ✓
+Copies as text the version, system, renderer and graphics card, RAM by part, frame time, CPU per thread, FFmpeg and the caches, to paste in an issue. No token, names or messages. The same comes as JSON from `larpercord ctl stats`.
 Copy
 Copy all
 Copy as curl
@@ -804,6 +805,7 @@ Copy Link
 Copy link
 Copy Message ID
 Copy Message Link
+Copy report
 Copy Selection
 Copy Server ID
 Copy Text
@@ -3882,6 +3884,7 @@ The open tab goes into the set. While it's in use, whatever you open or close is
 The orbit diagram in the background.
 the pack is from a newer version of the app
 the pack is over {d} MB
+the performance report (RAM by part, frame time, CPU per thread, FFmpeg, caches), as JSON
 The person who gave the gift can't redeem it.
 The person's photo instead of the app icon, once the chat has shown their photo.
 the pinned rule is this one: https://discord.com/channels/{d}/{d}/{d}

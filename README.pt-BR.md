@@ -427,6 +427,7 @@ Georgia e Segoe UI Emoji de `C:\Windows\Fonts`.
 | `zig build test` | testes (KDL, cores, layout, markdown, Store, temas embutidos, configurações) |
 | `tools/snapshots.sh` | gera os prints de `docs/` sem abrir janela |
 | `tools/membench.sh 60` | mede RAM e CPU de cada tema e falha se passar de 60 MB |
+| `tools/membench.sh --ci` | sem janela (o que o CI roda): a RAM anônima de cada tema contra a da última release, em `tools/membench-base.txt` |
 | `tools/ram_conta_grande.sh BIN` | RAM e CPU em uns minutos de uso de uma conta de mentira com 52 servidores e 2.450 canais, parte por parte (build do QA com `-Dqa=true -Dqa-rede=true`; sem conta e sem rede) |
 | `tools/tls_check.sh` | compara a impressão TLS e HTTP/2 do app com a do Chrome, sem token |
 | `tools/qa_quadros.py BIN [--slow]` | confere o pulo de quadros e a memória com a janela escondida, com janela de verdade num Xvfb |

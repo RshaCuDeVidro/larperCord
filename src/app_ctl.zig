@@ -106,6 +106,7 @@ pub const commands = [_]Command{
     .{ .name = "presence", .run = presence, .redraw = true, .usage = "<online|idle|dnd|invisible>", .pt = "troca o seu status", .en = "changes your status" },
     .{ .name = "volume", .run = volume, .redraw = true, .usage = "<id> <0-200>", .pt = "o volume de alguém na call, em porcentagem (como o mixer)", .en = "someone's volume in the call, in percent (like the mixer)" },
     .{ .name = "sounds", .run = sounds, .pt = "os sons da mesa de som, em JSON", .en = "the soundboard's sounds, as JSON" },
+    .{ .name = "stats", .run = perfStats, .pt = "o relatório de desempenho (RAM por partes, quadro, CPU por thread, FFmpeg, caches), em JSON", .en = "the performance report (RAM by part, frame time, CPU per thread, FFmpeg, caches), as JSON" },
     .{ .name = "sound-play", .run = soundPlay, .redraw = true, .usage = "<name>", .pt = "toca um som da mesa pelo nome (numa call, para dentro do microfone)", .en = "plays a soundboard sound by name (in a call, into your microphone)" },
     .{ .name = "sound-stop", .run = soundStop, .redraw = true, .pt = "para os sons da mesa", .en = "stops the soundboard's sounds" },
     .{ .name = "inspect", .run = inspect, .redraw = true, .usage = "<comando>", .pt = "o Inspetor: achar e clicar elementos, a árvore, a rede, o log… (inspect help)", .en = "the Inspector: find and click elements, the tree, the network, the log… (inspect help)" },
@@ -689,6 +690,12 @@ fn volume(app: *App, args: *const proto.Args, out: *Out) Error!void {
 
 const mesa_ui = @import("ui/mesa_som.zig");
 const mesa_audio = @import("net/mesa_audio.zig");
+
+/// O relatório de Configurações → Desempenho em JSON (app_relatorio.zig): a RAM medida na
+/// hora, só números e nomes técnicos.
+fn perfStats(app: *App, _: *const proto.Args, out: *Out) Error!void {
+    try @import("app_relatorio.zig").json(out.list(), alloc, &app.store, &app.images, &app.stats, &app.st.settings);
+}
 
 /// `[{"name":"Buzina","volume":100,"shortcut":"Ctrl+1","playing":false}, …]`, na ordem da
 /// lista (a mesma do painel).
