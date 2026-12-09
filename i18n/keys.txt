@@ -1615,11 +1615,11 @@ FROM
 From
 from
 From a message in {s}{s}
-From a voice channel's menu: who joined and left, when and for how long, by day and by call. Only what the app saw while open; 90 days, on this computer.
+From a voice channel's menu: who joined and left, when and for how long. Only what the app saw while open; 90 days, on this computer.
 From everyone
 From non-friends
 from someone
-From someone's menu: everything they sent in your mutual servers and your DM, in one list. Uses Discord's search, one place at a time, only when you open it.
+From someone's menu: everything they sent in your mutual servers and your DM, in one list. Uses Discord's search when you open it.
 From the file
 From the Shop
 Full fit
@@ -2302,6 +2302,7 @@ name style saved
 Nameplate
 nameplate saved
 Names, nicknames and bios of members who join or update their profile.
+Names, usernames, nicknames and pictures each person has used, with dates, in their profile. Only what the app saw, on this computer.
 Native Discord client: Zig + SDL3 + Dear ImGui + FreeType.
 Natural
 Navigation and panels
@@ -3111,7 +3112,7 @@ Rules Discord enforces on its own: they block messages, alert moderators in a ch
 Rules or Guidelines Channel
 Rules Screening
 Rules that only alert you, here on this computer, when something happens: someone said a word, two people joined a call together, a full channel has a free slot, a friend started a Go Live. The first enabled rule that matches is the one that alerts.
-Rules that only alert you: a word in a message, two people together in a call, a free slot in a full channel, a friend online or streaming. They never do anything on your account.
+Rules that only alert you: a word in a message, two people together in a call, a free slot, a friend online. Nothing on your account.
 Runic
 Running {s}. Stops after 1 minute without typing.
 Runs after a delay, only while it's on
@@ -3695,7 +3696,6 @@ The description is up to 140 characters.
 The description is up to 300 characters.
 The devices signed in to your account right now. Log out the ones you don't recognize and, if one looks odd, change your password too.
 The display names, usernames, nicknames and pictures each person has used, with dates, in their profile ("Previous names"), and the "Who used to be called…" search in the full profile. The first time someone shows up is the starting point; after that, only changes. Off: nothing is recorded or read.
-The display names, usernames, nicknames and pictures each person has used, with dates, in their profile; and who used to go by a name. Only what the app saw, kept on this computer.
 the DM
 The double margin line, like a school notebook.
 The downloaded file doesn't match what was expected, so nothing was installed.
