@@ -282,8 +282,12 @@ pub fn frame(ctx: *d.Ctx, placed: *std.ArrayList(layout.Placed), previews: []con
     sc = insp.scope("toast", ctx.win, null, 0, false);
     toast(ctx);
     insp.endScope(sc, 0);
-    // A resposta do seletor do pacote de sons.
+    // Os avisos dentro do app (gatilhos, e DMs e menções com a opção ligada), por cima das
+    // Configurações também; e a resposta do seletor do pacote de sons.
+    sc = insp.scope("in-app-notices", ctx.win, null, 0, false);
+    @import("avisos_app.zig").draw(ctx);
     @import("sons_pacote.zig").cuidar(ctx);
+    insp.endScope(sc, 0);
     // Exportar conversa e salvar mídia: a resposta do seletor, o andamento e o resultado.
     sc = insp.scope("export", ctx.win, null, 0, false);
     @import("exportar.zig").frame(ctx);

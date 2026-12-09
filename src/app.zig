@@ -94,6 +94,8 @@ const app_notificacao = @import("app_notificacao.zig");
 const voz_audio = @import("net/voz_audio.zig");
 const aviso = @import("core/aviso.zig");
 const sons = @import("core/sons.zig");
+/// SUPPRESS_NOTIFICATIONS: a mensagem mandada com @silent.
+const silent_flag: u32 = 1 << 12;
 const lsp_net = @import("net/lsp.zig");
 const updater = @import("net/updater.zig");
 const aviso_versao = @import("core/aviso_versao.zig");
@@ -1163,6 +1165,7 @@ pub const App = struct {
         // também (os botões delas apontam para canais desta conta).
         app_flutuante.fechar(app, true);
         app_notificacao.fecharTodas();
+        @import("ui/avisos_app.zig").limpar();
         // O que estava na tela vai para o cache antes de sumir, e os conjuntos de
         // abas da conta para o arquivo dela.
         msg_cache.flushDirty(&app.store);
@@ -3520,7 +3523,12 @@ pub const App = struct {
         if (verdict == .important) f.bump(app.gpa, &app.store, m.channel);
         // Silêncio e nível de notificação vêm da conta (app_conta.zig); a regra,
         // a mesma da notificação e do som, de core/aviso.zig.
-        const alert = aviso.notifies(@import("app_conta.zig").arrival(app, m, cs, verdict));
+        const chegada = @import("app_conta.zig").arrival(app, m, cs, verdict);
+        var alert = aviso.notifies(chegada);
+        // @silent (SUPPRESS_NOTIFICATIONS): conta como não lida, sem notificação nem som,
+        // como no Discord.
+        const silenciosa = m.flags & silent_flag != 0;
+        if (silenciosa) alert = false;
         if (alert) {
             f.notified +%= 1;
             @import("ui/mascote_pet.zig").onPing(now());
@@ -3536,13 +3544,16 @@ pub const App = struct {
     /// de tarefas e sai uma notificação do sistema, com os botões de ler e
     /// responder (app_notificacao.zig).
     fn notify(app: *App, m: types.Message, cs: *const @import("core/store.zig").ChannelState) void {
-        // O QA liga para conferir o caminho inteiro na demonstração (qa_notificacao.zig).
-        if ((app.opts.qa or app.store.demo) and !app_notificacao.qa_ligado) return;
         const set = &app.st.settings;
         const flags = app.win.flags();
         const hidden = flags & c.SDL_WINDOW_HIDDEN != 0;
         const focused = app.windowFocused();
         if (aviso.seen(focused, app.st.activeChannel() == m.channel)) return;
+        // O aviso dentro do app (opção em Notificações): com a janela à vista e outra
+        // conversa aberta, um cartão no canto; o clique abre a mensagem.
+        if (set.notif_inapp and !hidden and focused) app.inAppNotice(m, cs);
+        // O QA liga para conferir o caminho inteiro na demonstração (qa_notificacao.zig).
+        if ((app.opts.qa or app.store.demo) and !app_notificacao.qa_ligado) return;
         if (set.taskbar_flash and !focused and !hidden) _ = c.SDL_FlashWindow(app.win.window, c.SDL_FLASH_UNTIL_FOCUSED);
         if (!set.desktop_notifs or focused or app.notifiers.items.len >= 8) return;
 
@@ -3552,14 +3563,30 @@ pub const App = struct {
             std.fmt.bufPrintSentinel(&tb, "{s}", .{who}, 0) catch return
         else
             std.fmt.bufPrintSentinel(&tb, "{s} ({s}{s})", .{ who, if (cs.info.guild == 0) "" else "#", cs.info.name }, 0) catch return;
-        // Texto curto, cortado sem quebrar um caractere no meio.
+        // Texto curto, cortado sem quebrar um caractere no meio. Sem o texto (a opção em
+        // Notificações, ou o modo streamer), só quem mandou e onde.
         var body_src: []const u8 = m.content;
         if (body_src.len == 0 and m.attachments.len > 0) body_src = i18n.tr("[anexo]", "[attachment]");
+        if (!app_notificacao.mostraTexto(app)) body_src = i18n.tr("Mensagem nova", "New message");
         var cut = @min(body_src.len, 200);
         while (cut > 0 and cut < body_src.len and (body_src[cut] & 0xC0) == 0x80) cut -= 1;
         var bb: [208]u8 = undefined;
         const body = std.fmt.bufPrintSentinel(&bb, "{s}{s}", .{ body_src[0..cut], if (cut < body_src.len) "…" else "" }, 0) catch return;
         app_notificacao.mensagem(app, m, cs, title, body);
+    }
+
+    /// O cartão do aviso dentro do app para uma DM ou menção (ui/avisos_app.zig).
+    fn inAppNotice(app: *App, m: types.Message, cs: *const @import("core/store.zig").ChannelState) void {
+        const who = app.store.nameIn(cs.info.guild, m.author) orelse "?";
+        var tb: [160]u8 = undefined;
+        const title = if (cs.info.guild == 0 and !cs.info.group)
+            who
+        else
+            std.fmt.bufPrint(&tb, "{s} ({s}{s})", .{ who, if (cs.info.guild == 0) "" else "#", cs.info.name }) catch who;
+        var body: []const u8 = m.content;
+        if (body.len == 0 and m.attachments.len > 0) body = i18n.tr("[anexo]", "[attachment]");
+        if (!app_notificacao.mostraTexto(app)) body = i18n.tr("Mensagem nova", "New message");
+        @import("ui/avisos_app.zig").mostrar(.{ .titulo = title, .corpo = body, .canal = m.channel, .msg = m.id, .pessoa = m.author, .servidor = cs.info.guild }, now());
     }
 
     /// Achou versão nova. A faixa no topo aparece sozinha (ui/aviso_atualizacao.zig); com
@@ -3587,7 +3614,7 @@ pub const App = struct {
 
     /// A janela está à frente, com o foco? Escondida na bandeja não conta. O QA
     /// e os prints rodam fora da tela, sem foco de verdade: lá vale `qa_blur`.
-    fn windowFocused(app: *App) bool {
+    pub fn windowFocused(app: *App) bool {
         const flags = app.win.flags();
         if (flags & c.SDL_WINDOW_HIDDEN != 0) return false;
         if (app.opts.qa or app.opts.shot != null) return !app.qa_blur;

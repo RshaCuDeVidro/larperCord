@@ -343,6 +343,14 @@ pub const Settings = struct {
     desktop_notifs: bool = true,
     /// "Marcar como lida" e "Responder" nas notificações de mensagens (app_notificacao.zig).
     notif_reply: bool = true,
+    /// O texto da mensagem na notificação, no aviso dentro do app e no dos gatilhos.
+    /// Desligado (ou no modo streamer), só quem mandou e onde, com "Mensagem nova".
+    notif_content: bool = true,
+    /// A foto de quem mandou na notificação do sistema, no lugar do ícone do app.
+    notif_avatar: bool = true,
+    /// O aviso dentro do app (ui/avisos_app.zig) para DMs e menções que chegam com a
+    /// janela à vista e outra conversa aberta. Desligado de começo.
+    notif_inapp: bool = false,
     taskbar_flash: bool = true,
     /// O som de mensagem nova (core/aviso.zig decide quando; o som em si é o
     /// `sound_message` abaixo, com os da call).
@@ -1050,6 +1058,8 @@ test "sons de antes dos pacotes: o Clássico de começo vira o Suave, o resto fi
     var n: Settings = .{};
     apply(&n, &novo[0]);
     try std.testing.expectEqual(@as(u8, 1), n.sound_join);
+    // E os interruptores novos das notificações nascem como devem.
+    try std.testing.expect(n.notif_content and n.notif_avatar and !n.notif_inapp);
 }
 
 test "volume dos vídeos e fechar para a bandeja vão e voltam" {

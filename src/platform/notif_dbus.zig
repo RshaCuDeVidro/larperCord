@@ -459,7 +459,7 @@ fn montar(a: n.Aviso) ?*dbus.Msg {
     // caixa e, de cada botão, a chave e o rótulo.
     var txt: std.ArrayList(u8) = .empty;
     defer txt.deinit(gpa);
-    var ini: [3 + 2 * botoes_buf.len]usize = undefined;
+    var ini: [4 + 2 * botoes_buf.len]usize = undefined;
     var k: usize = 0;
     campo(&txt, &ini, &k, a.titulo, .texto) catch return null;
     campo(&txt, &ini, &k, a.corpo, if (cp.markup) .markup else .texto) catch return null;
@@ -467,6 +467,14 @@ fn montar(a: n.Aviso) ?*dbus.Msg {
     for (botoes) |b| {
         campo(&txt, &ini, &k, b.chave, .texto) catch return null;
         campo(&txt, &ini, &k, b.rotulo, .texto) catch return null;
+    }
+    // A foto de quem mandou (`image-path`, um file://): ASCII já escapado, sem limpar.
+    const k_img = k;
+    if (a.imagem.len > 0) {
+        ini[k] = txt.items.len;
+        k += 1;
+        n.uriArquivo(gpa, &txt, a.imagem) catch return null;
+        txt.append(gpa, 0) catch return null;
     }
     const z = struct {
         fn at(buf: []const u8, i: usize) [*:0]const u8 {
@@ -509,6 +517,26 @@ fn montar(a: n.Aviso) ?*dbus.Msg {
         dict.entry(&e, "x-kde-reply-placeholder-text");
         e.variantStr(z.at(base, ini[2]));
         dict.close(&e);
+    }
+    if (a.imagem.len > 0) {
+        dict.entry(&e, "image-path");
+        e.variantStr(z.at(base, ini[k_img]));
+        dict.close(&e);
+    }
+    // O app já tocou o som dele: o servidor não toca outro por cima. Sem saída de som no
+    // app, o do tema de sons do sistema.
+    switch (a.som) {
+        .padrao => {},
+        .proprio => {
+            dict.entry(&e, "suppress-sound");
+            e.variantBool(true);
+            dict.close(&e);
+        },
+        .sistema => {
+            dict.entry(&e, "sound-name");
+            e.variantStr(n.som_sistema);
+            dict.close(&e);
+        },
     }
     out.close(&dict);
     out.int(-1);
