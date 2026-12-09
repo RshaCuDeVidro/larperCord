@@ -28,8 +28,9 @@
 #   FPS          quadros por segundo (padrão: 30; `@fps=N` na coluna dos argumentos muda
 #                só aquele clipe)
 #   MAX_S        o teto de segundos de um clipe (padrão: 12)
-#   RASCUNHO     1: comprime rápido (uns 5% maior, oito vezes mais rápido), para acertar os
-#                roteiros; sem ele, o esforço máximo do libwebp (o que vai para o site)
+#   RASCUNHO     1: comprime rápido (uns 5% maior), para acertar os roteiros
+#   MAXIMO       1: o esforço máximo do libwebp (uns 4% menor que o padrão, mas quatro a
+#                oito vezes mais demorado: numa máquina ocupada, uns 10 minutos por clipe)
 #   QAENV        o ambiente isolado que roda o app (padrão: ../qaenv-wt.sh, se existir)
 #   REGISTROS    uma pasta para guardar o registro de cada gravação (cena: quando cada passo
 #                começou e as marcas que não apareceram)
@@ -58,7 +59,13 @@ altura="${ALTURA:-540}"
 janela="${JANELA:-1280,720}"
 fps_padrao="${FPS:-30}"
 max_s="${MAX_S:-12}"
-if [ "${RASCUNHO:-0}" = 1 ]; then esforco="-compression_level 4 -quality 75"; else esforco="-compression_level 6 -quality 100"; fi
+if [ "${RASCUNHO:-0}" = 1 ]; then
+    esforco="-compression_level 4 -quality 75"
+elif [ "${MAXIMO:-0}" = 1 ]; then
+    esforco="-compression_level 6 -quality 100"
+else
+    esforco="-compression_level 5 -quality 100"
+fi
 qaenv="${QAENV:-}"
 [ -z "$qaenv" ] && [ -x "$root/../qaenv-wt.sh" ] && qaenv="$root/../qaenv-wt.sh"
 # Sem o ambiente isolado, o app usaria as pastas de verdade (e poderia abrir janela).
