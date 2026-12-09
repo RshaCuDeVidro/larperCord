@@ -116,10 +116,17 @@ fn temSemEspacos(w: []const u8) bool {
     return false;
 }
 
-/// Numa descrição (um parágrafo inteiro), uma palavra curta da busca só vale inteira: "som"
-/// acharia todo "someone" e "sometimes" do texto em inglês.
-fn naDescricao(q: Qualidade, w: []const u8) u8 {
-    if (q != .inteira and !temSemEspacos(w) and contaLetras(w) < 4) return 0;
+/// Uma palavra curta da busca (menos de 4 letras, fora das escritas sem espaço).
+fn curta(w: []const u8) bool {
+    return !temSemEspacos(w) and contaLetras(w) < 4;
+}
+
+/// Numa descrição (um parágrafo inteiro) e no texto em inglês de uma interface em outro
+/// idioma, uma palavra curta da busca só vale inteira: "som" acharia todo "someone" e
+/// "sometimes" do inglês. (O começo de palavra vale no nome no idioma da interface, onde
+/// se digita aos poucos.)
+fn soInteiraSeCurta(q: Qualidade, w: []const u8) u8 {
+    if (q != .inteira and curta(w)) return 0;
     return @intFromEnum(q);
 }
 
@@ -256,9 +263,9 @@ pub fn pontuar(c: *const Consulta, f: Campos) ?Nota {
     var linha: Linha = .nenhuma;
     for (c.palavras[0..c.n]) |w| {
         const r = @intFromEnum(achar(f.rotulo, w).q);
-        const re = @intFromEnum(achar(f.rotulo_en, w).q);
-        const de = naDescricao(achar(f.desc, w).q, w);
-        const dee = naDescricao(achar(f.desc_en, w).q, w);
+        const re = soInteiraSeCurta(achar(f.rotulo_en, w).q, w);
+        const de = soInteiraSeCurta(achar(f.desc, w).q, w);
+        const dee = soInteiraSeCurta(achar(f.desc_en, w).q, w);
         const x = @max(@intFromEnum(achar(f.contexto, w).q), @intFromEnum(achar(f.contexto_en, w).q));
         const melhor = @max(@max(10 * @as(i32, r), 9 * @as(i32, re)), @max(3 * @as(i32, x), 2 * @as(i32, @max(de, dee))));
         if (melhor == 0) return null;
@@ -284,6 +291,12 @@ pub fn pontuar(c: *const Consulta, f: Campos) ?Nota {
 /// ordem e sem sobrepor. Devolve quantos couberam em `out`. Uma palavra que só bate pelo
 /// começo acende a palavra inteira do texto.
 pub fn realces(texto: []const u8, c: *const Consulta, out: []Faixa) usize {
+    return realcesEm(texto, c, out, false);
+}
+
+/// Como `realces`, num texto onde a busca é mais estrita (`estrito`: uma descrição, o inglês
+/// de outra interface): ali uma palavra curta só acende inteira, como em `pontuar`.
+pub fn realcesEm(texto: []const u8, c: *const Consulta, out: []Faixa, estrito: bool) usize {
     if (c.n == 0 or out.len == 0) return 0;
     var fb: [1024]u8 = undefined;
     var mapa: [1025]u32 = undefined;
@@ -294,9 +307,11 @@ pub fn realces(texto: []const u8, c: *const Consulta, out: []Faixa) usize {
         const meio = valeNoMeio(w);
         var at: usize = 0;
         var achou = false;
+        const so_inteira = estrito and curta(w);
         while (std.mem.indexOfPos(u8, t, at, w)) |i| {
-            // No meio de uma palavra, só onde a busca também vale assim (ver `achar`).
-            if (!meio and !comecoDePalavra(t, i)) {
+            // No meio de uma palavra, só onde a busca também vale assim (ver `achar`); e só a
+            // palavra inteira onde ela é estrita.
+            if ((!meio and !comecoDePalavra(t, i)) or (so_inteira and (!comecoDePalavra(t, i) or fimDaPalavra(t, i + w.len) != i + w.len))) {
                 at = i + 1;
                 continue;
             }
@@ -307,7 +322,7 @@ pub fn realces(texto: []const u8, c: *const Consulta, out: []Faixa) usize {
             }
             at = i + w.len;
         }
-        if (!achou) {
+        if (!achou and !so_inteira) {
             if (quase(t, w)) |a| {
                 if (n < todas.len) {
                     todas[n] = .{ .ini = mapa[a.ini], .fim = mapa[a.fim] };
@@ -434,6 +449,10 @@ test "busca nas configurações: sem acento, no singular e cada palavra em algum
     const c6 = consulta("som");
     try tt.expect(pontuar(&c6, .{ .rotulo = dobra(&b1, "Explicar permissões"), .desc_en = dobra(&b2, "Why someone can see a channel") }) == null);
     try tt.expect(pontuar(&c6, .{ .rotulo = dobra(&b1, "Avisos dentro do app"), .desc = dobra(&b2, "Toca um som curto") }) != null);
+    // No nome em inglês de outra interface, também só inteira; no nome daqui, pelo começo.
+    try tt.expect(pontuar(&c6, .{ .rotulo = dobra(&b1, "Explicar permissões"), .rotulo_en = dobra(&b2, "Someone's profile") }) == null);
+    try tt.expect(pontuar(&c6, .{ .rotulo = dobra(&b1, "Sombra") }) != null);
+    try tt.expect(pontuar(&c6, .{ .rotulo = dobra(&b1, "Avisos"), .rotulo_en = dobra(&b2, "Message som") }) != null);
     // Uma que não aparece em lugar nenhum derruba.
     const c3 = consulta("som xyz");
     try tt.expect(pontuar(&c3, .{ .rotulo = dobra(&b1, "Som de mensagem nova"), .desc = desc }) == null);
@@ -499,6 +518,13 @@ test "busca nas configurações: os trechos acesos caem no texto com acento" {
     try tt.expectEqualStrings("通知", t4[f[0].ini..f[0].fim]);
     // Nada achado: nenhum trecho.
     try tt.expectEqual(@as(usize, 0), realces("Modo compacto", &c4, &f));
+    // Num texto estrito (descrição, inglês), a palavra curta só acende inteira.
+    const c7 = consulta("som");
+    const t7 = "From someone's menu, a som";
+    try tt.expectEqual(@as(usize, 1), realcesEm(t7, &c7, &f, true));
+    try tt.expectEqualStrings("som", t7[f[0].ini..f[0].fim]);
+    try tt.expectEqual(@as(u32, t7.len - 3), f[0].ini);
+    try tt.expectEqual(@as(usize, 2), realcesEm(t7, &c7, &f, false));
     // O pedaço no meio de uma palavra não acende ("tema" em "sistema"), o começo sim.
     const c5 = consulta("tema");
     const t5 = "Seguir o sistema do tema";

@@ -424,10 +424,12 @@ fn prepara(a: *Achado) void {
     a.rot = if (paragrafo and a.linha == .desc_en and it.rotulo_en.len > 0) it.rotulo_en else it.rotulo;
     // Um texto longo (uma nota) começa perto do primeiro trecho achado.
     var f: [max_faixas]bo.Faixa = undefined;
-    var n = bo.realces(a.rot, &consulta, &f);
+    // Uma nota é um parágrafo: estrita como uma descrição (ver core/busca_opcoes.zig).
+    const rot_estrito = paragrafo;
+    var n = bo.realcesEm(a.rot, &consulta, &f, rot_estrito);
     if (n > 0 and f[0].ini > 48) {
         a.rot_ini = @intCast(bo.inicioTrecho(a.rot, f[0].ini, 28));
-        n = bo.realces(a.rot[a.rot_ini..], &consulta, &f);
+        n = bo.realcesEm(a.rot[a.rot_ini..], &consulta, &f, rot_estrito);
     }
     a.r_rot = f;
     a.n_rot = @intCast(n);
@@ -443,12 +445,14 @@ fn prepara(a: *Achado) void {
     a.sub = sub;
     a.sub_corte = false;
     var g: [max_faixas]bo.Faixa = undefined;
-    var m = if (a.linha == .nenhuma) 0 else bo.realces(sub, &consulta, &g);
+    // A descrição e o inglês são estritos; a seção, como um nome.
+    const sub_estrito = a.linha != .contexto;
+    var m = if (a.linha == .nenhuma) 0 else bo.realcesEm(sub, &consulta, &g, sub_estrito);
     if (m > 0 and g[0].ini > 48) {
         const ini = bo.inicioTrecho(sub, g[0].ini, 28);
         a.sub = sub[ini..];
         a.sub_corte = ini > 0;
-        m = bo.realces(a.sub, &consulta, &g);
+        m = bo.realcesEm(a.sub, &consulta, &g, sub_estrito);
     }
     a.r_sub = g;
     a.n_sub = @intCast(m);
