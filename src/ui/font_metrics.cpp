@@ -68,6 +68,87 @@ extern "C" void larper_font_source_exclude(ImFont* font, const void* data, int f
     }
 }
 
+// O lugar de uma fonte mesclada em `font` (os dados, a face no arquivo e o nome que fonts.zig põe
+// nela), ou -1. A primeira é a fonte principal da face, que nunca sai.
+static int larper_source_index(ImFont* font, const void* data, int font_no, const char* tag) {
+    for (int i = 1; i < font->Sources.Size; i++) {
+        const ImFontConfig* src = font->Sources[i];
+        if (src->FontData == data && (int)src->FontNo == font_no && strcmp(src->Name, tag) == 0) return i;
+    }
+    return -1;
+}
+
+// O lugar (SourceIdx) de uma fonte mesclada em `font`, ou -1 se ela não está lá.
+extern "C" int larper_font_source_slot(ImFont* font, const void* data, int font_no, const char* tag) {
+    return larper_source_index(font, data, font_no, tag);
+}
+
+// As fontes de `font` (um bit por lugar) com alguma letra desenhada em algum tamanho vivo desde a
+// última vez (o ImGui marca ao desenhar: ImFont::RenderText e RenderChar). `clear` zera as marcas.
+extern "C" unsigned int larper_font_drawn_mask(ImFont* font, bool clear) {
+    ImFontAtlasBuilder* builder = font->OwnerAtlas->Builder;
+    if (builder == NULL) return 0;
+    unsigned int mask = 0;
+    for (int i = 0; i < builder->BakedPool.Size; i++) {
+        ImFontBaked& baked = builder->BakedPool[i];
+        if (baked.OwnerFont != font || baked.WantDestroy) continue;
+        mask |= baked.LarperSourcesDrawn;
+        if (clear) baked.LarperSourcesDrawn = 0;
+    }
+    return mask;
+}
+
+// Tira uma fonte mesclada de `font`: os tamanhos de letra dela saem (as letras voltam a ser
+// geradas conforme aparecem, como depois de mesclar uma fonte) e a face do FreeType fecha. Os dados
+// do arquivo continuam de quem mapeou (fonts.zig). Fora do intervalo NewFrame/Render.
+extern "C" bool larper_font_source_remove(ImFont* font, const void* data, int font_no, const char* tag) {
+    ImFontAtlas* atlas = font->OwnerAtlas;
+    const int idx = larper_source_index(font, data, font_no, tag);
+    if (idx < 0 || atlas->Locked) return false;
+    ImFontConfig* src = font->Sources[idx];
+    // Os dados de cada tamanho seguem a ordem das fontes: saem antes.
+    ImFontAtlasFontDiscardBakes(atlas, font, 0);
+    const ImFontLoader* loader = src->FontLoader ? src->FontLoader : atlas->FontLoader;
+    if (loader && loader->FontSrcDestroy != NULL)
+        loader->FontSrcDestroy(atlas, src);
+    ImFontAtlasFontDestroySourceData(atlas, src);
+    for (int i = 0; i < atlas->Sources.Size; i++)
+        if (&atlas->Sources[i] == src) {
+            atlas->Sources.erase(&atlas->Sources[i]);
+            break;
+        }
+    ImFontAtlasBuildUpdatePointers(atlas);
+    return true;
+}
+
+// Os tamanhos de letra no atlas (no máximo `cap`): o quadro do último uso de cada um em
+// `last_used` (-1: já saindo; INT_MAX: travado, não sai) e o quadro de agora em `*frame`. Quem
+// escolhe quais saem é ui/font_blocks.zig (`tamanhosQueSaem`). Devolve quantos lugares há.
+extern "C" int larper_font_bakes(ImFontAtlas* atlas, int* last_used, int cap, int* frame) {
+    ImFontAtlasBuilder* builder = atlas->Builder;
+    *frame = builder ? builder->FrameCount : 0;
+    if (builder == NULL) return 0;
+    const int n = builder->BakedPool.Size < cap ? builder->BakedPool.Size : cap;
+    for (int i = 0; i < n; i++) {
+        const ImFontBaked& baked = builder->BakedPool[i];
+        if (baked.WantDestroy) last_used[i] = -1;
+        else if (baked.OwnerFont->Flags & ImFontFlags_LockBakedSizes) last_used[i] = 0x7fffffff;
+        else last_used[i] = baked.LastUsedFrame;
+    }
+    return n;
+}
+
+// Um tamanho de letra sai: as letras dele e um tamanho do FreeType para cada fonte mesclada; o
+// lugar no atlas volta a ser usado. O lugar dele no BakedPool só se fecha no próximo quadro,
+// então os índices de `larper_font_bakes` continuam valendo. Fora do intervalo NewFrame/Render.
+extern "C" void larper_font_bake_discard(ImFontAtlas* atlas, int i) {
+    ImFontAtlasBuilder* builder = atlas->Builder;
+    if (builder == NULL || atlas->Locked || i < 0 || i >= builder->BakedPool.Size) return;
+    ImFontBaked* baked = &builder->BakedPool[i];
+    if (baked->WantDestroy) return;
+    ImFontAtlasBakedDiscard(atlas, baked->OwnerFont, baked);
+}
+
 // Alguma fonte de `font` desenha esta letra (sem cair no "?")? Respeita as faixas excluídas
 // de cada fonte, ao contrário do IsGlyphInFont. Para o QA.
 extern "C" bool larper_font_draws(ImFont* font, float size, unsigned int c) {

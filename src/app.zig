@@ -4666,6 +4666,8 @@ pub const App = struct {
                 app.gate.redraw();
                 pending = 3;
             }
+            // As reservas sem uso saem das faces e o cache de letras tem teto (ui/fonts.zig).
+            if (app.fonts.maintain(now_ms)) app.trim_wanted.store(true, .release);
 
             c.cImGui_ImplSDLRenderer3_NewFrame();
             c.cImGui_ImplSDL3_NewFrame();
@@ -5149,6 +5151,7 @@ pub const App = struct {
             app.gate.redraw();
             wl.pending = 3;
         }
+        _ = app.fonts.maintain(now_ms);
 
         c.cImGui_ImplSDLRenderer3_NewFrame();
         c.cImGui_ImplSDL3_NewFrame();

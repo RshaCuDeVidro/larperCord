@@ -305,6 +305,80 @@ pub fn windowsFiles(cp: u32) []const []const u8 {
     return windows_default;
 }
 
+// --- A memória das fontes ----------------------------------------------------------------------
+
+/// Um tamanho de letra que não pode sair (o ImGui travou os tamanhos daquela fonte).
+pub const travado: i32 = std.math.maxInt(i32);
+
+/// O teto do cache de letras: dos tamanhos de letra (o quadro do último uso de cada um; -1 é um
+/// que já saiu, `travado` um que não sai), os que saem agora: os sem uso há `parado` quadros e,
+/// passando de `teto` vivos, os usados há mais tempo, nunca um dos 2 últimos quadros. Devolve os
+/// índices em `out` (do mesmo tamanho de `ultimo`).
+pub fn tamanhosQueSaem(ultimo: []const i32, quadro: i32, parado: i32, teto: usize, out: []u16) []u16 {
+    std.debug.assert(out.len >= ultimo.len);
+    var n: usize = 0;
+    var vivos: usize = 0;
+    for (ultimo, 0..) |u, i| {
+        if (u < 0) continue;
+        vivos += 1;
+        if (u != travado and u +| parado <= quadro) {
+            out[n] = @intCast(i);
+            n += 1;
+        }
+    }
+    vivos -= n;
+    while (vivos > teto) {
+        var velho: ?usize = null;
+        for (ultimo, 0..) |u, i| {
+            if (u < 0 or u == travado or u +| 2 > quadro) continue;
+            if (std.mem.indexOfScalar(u16, out[0..n], @intCast(i)) != null) continue;
+            if (velho == null or u < ultimo[velho.?]) velho = i;
+        }
+        const v = velho orelse break;
+        out[n] = @intCast(v);
+        n += 1;
+        vivos -= 1;
+    }
+    return out[0..n];
+}
+
+/// Uma volta da limpeza de uma fonte reserva: `faces` (as faces em que ela está, um bit cada),
+/// `sem_letra` (as que não têm nenhuma letra dela nos tamanhos vivos agora) e `parado` (as que já
+/// estavam assim na volta anterior, atualizado aqui). Devolve as faces de onde ela sai: sem letra
+/// em duas voltas seguidas.
+pub fn reservaQueSai(faces: u64, sem_letra: u64, parado: *u64) u64 {
+    const sai = faces & sem_letra & parado.*;
+    parado.* = faces & sem_letra & ~sai;
+    return sai;
+}
+
+test "o teto do cache de letras: os parados, os mais velhos, nunca os de agora" {
+    var out: [8]u16 = undefined;
+    // Quadro 5000, parado = 3600: o do quadro 1000 sai; os travados e os que já saíram não contam.
+    const usos1 = [_]i32{ 1000, 4990, travado, -1, 4999 };
+    try std.testing.expectEqualSlices(u16, &.{0}, tamanhosQueSaem(&usos1, 5000, 3600, 10, &out));
+    // Teto 2: dos vivos que sobram (4990, travado, 4999), sai o mais velho que não é de agora.
+    try std.testing.expectEqualSlices(u16, &.{ 0, 1 }, tamanhosQueSaem(&usos1, 5000, 3600, 2, &out));
+    // Teto 0: os dos 2 últimos quadros e o travado ficam mesmo assim.
+    const usos2 = [_]i32{ 4999, 5000, travado, 4000 };
+    try std.testing.expectEqualSlices(u16, &.{3}, tamanhosQueSaem(&usos2, 5000, 3600, 0, &out));
+    // Nada a fazer.
+    try std.testing.expectEqual(@as(usize, 0), tamanhosQueSaem(&usos2, 5000, 3600, 10, &out).len);
+}
+
+test "a reserva sai da face sem letra dela por duas voltas seguidas" {
+    var parado: u64 = 0;
+    // Faces 0, 1 e 2 têm a reserva; 1 e 2 estão sem letra: só marca.
+    try std.testing.expectEqual(@as(u64, 0), reservaQueSai(0b111, 0b110, &parado));
+    try std.testing.expectEqual(@as(u64, 0b110), parado);
+    // A face 1 voltou a ter letra; a 2 continua sem: sai a 2.
+    try std.testing.expectEqual(@as(u64, 0b100), reservaQueSai(0b111, 0b100, &parado));
+    try std.testing.expectEqual(@as(u64, 0), parado);
+    // Uma face em que ela não está não sai nem fica marcada.
+    try std.testing.expectEqual(@as(u64, 0), reservaQueSai(0b001, 0b010, &parado));
+    try std.testing.expectEqual(@as(u64, 0), parado);
+}
+
 test "a tabela está em ordem, sem blocos sobrepostos" {
     var prev: u32 = 0;
     for (table, 0..) |b, i| {

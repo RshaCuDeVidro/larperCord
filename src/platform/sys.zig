@@ -677,6 +677,19 @@ pub fn mapFile(path: [*:0]const u8) ?[]u8 {
     return @as([*]u8, @ptrCast(p))[0..@intCast(size)];
 }
 
+/// As páginas de um arquivo de `mapFile` saem da memória do processo (o mapa continua: o que
+/// for lido de novo volta do disco). Só leitura, então nada se perde.
+pub fn dropPages(data: []u8) void {
+    if (data.len == 0) return;
+    if (windows) {
+        // Destravar o que não está travado tira as páginas do conjunto de trabalho do processo.
+        _ = c.VirtualUnlock(data.ptr, data.len);
+        return;
+    }
+    if (web) return;
+    _ = c.madvise(data.ptr, data.len, c.MADV_DONTNEED);
+}
+
 // --- Chaveiro do Windows (Gerenciador de Credenciais) ---------------------------
 
 pub fn credRead(target: [*:0]const u8, buf: []u8) ?[]u8 {

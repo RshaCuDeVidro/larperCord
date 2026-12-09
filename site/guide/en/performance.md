@@ -41,7 +41,7 @@ The Performance page in settings shows live numbers, including where the memory 
 
 1. **It sleeps when nothing happens.** The loop waits in `SDL_WaitEvent`. Network, file changes (inotify on Linux, folder notifications on Windows) and the clock wake the app through events. No animation, no redraw. A frame that comes out the same as the last one never reaches the GPU, and a mouse just moving asks for fewer frames.
 2. **No browser.** Everything is drawn with Dear ImGui's `ImDrawList` on SDL_Renderer.
-3. **Fonts are mapped, not copied.** Each font file is one memory map (`mmap` on Linux, `MapViewOfFile` on Windows) used by every weight and family, so only the pages read stay in RAM. Loading 4 weights of Inter plus emoji the naive way cost about 90 MB.
+3. **Fonts are mapped, not copied.** Each font file is one memory map (`mmap` on Linux, `MapViewOfFile` on Windows) used by every weight and family, so only the pages read stay in RAM. Loading 4 weights of Inter plus emoji the naive way cost about 90 MB. A fallback font for another script (Thai, Devanagari, Tamil…) joins only the weights that drew a letter from it, not all of them, and leaves a weight that hasn't drawn with it for about a minute of use; the glyph cache keeps at most 96 sizes, and a size unused for a while goes.
 4. **Only the video driver it needs.** On Linux machines with only an NVIDIA GPU, glvnd also loaded Mesa and LLVM (about 23 MB) for nothing. The app detects that and avoids it.
 5. **Markdown is parsed once**, when the message arrives. The UI only lays out spans, with a height cache per width.
 6. **A virtualized list.** Binary search for the first visible item, then draw only the screen.

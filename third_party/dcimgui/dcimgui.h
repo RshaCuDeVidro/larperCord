@@ -3994,6 +3994,7 @@ struct ImFontBaked_t
     ImGuiID              BakedId;                   // 4     //     // Unique ID for this baked storage
     ImFont*              OwnerFont;                 // 4-8   // in  // Parent font
     void*                FontLoaderDatas;           // 4-8   //     // Font loader opaque storage (per baked font * sources): single contiguous buffer allocated by imgui, passed to loader.
+    unsigned int         LarperSourcesDrawn;        // 4     //     // [larperCord] One bit per source (SourceIdx) with a glyph drawn at this size since fonts.zig last looked.
 };
 CIMGUI_API void         ImFontBaked_ClearOutputData(ImFontBaked* self);
 CIMGUI_API ImFontGlyph* ImFontBaked_FindGlyph(ImFontBaked* self, ImWchar c);            // Return U+FFFD glyph if requested glyph doesn't exists.
