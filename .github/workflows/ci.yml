@@ -139,6 +139,8 @@ jobs:
         with:
           version: 0.17.0
       - run: zig build
+      # O LARPER_TOKEN tirado do ambiente não chega a nenhum processo filho (popen e SDL3).
+      - run: zig build token-env
       # Os temas embutidos e os da comunidade com o carregador e o esquema do app, sem
       # janela: com --strict, um aviso (propriedade que o app não conhece) também falha.
       - name: Temas conferidos com o esquema

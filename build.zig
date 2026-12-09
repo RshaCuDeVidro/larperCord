@@ -623,6 +623,23 @@ pub fn build(b: *std.Build) void {
     const tests = b.addTest(.{ .root_module = test_mod, .filters = test_filters });
     b.step("test", "Roda os testes").dependOn(&b.addRunArtifact(tests).step);
 
+    // O LARPER_TOKEN não chega a processo filho nenhum (src/platform/token_env_teste.zig):
+    // nasce com um valor de mentira na variável e abre filhos pelo popen e pela SDL3 de
+    // verdade, por isso fica fora do `test` (que roda sem a SDL). O CI roda no job do Arch.
+    if (target.result.os.tag == .linux) {
+        const env_mod = b.createModule(.{
+            .root_source_file = b.path("src/platform/token_env_teste.zig"),
+            .target = target,
+            .optimize = optimize,
+            .link_libc = true,
+        });
+        env_mod.addImport("c", translate.createModule());
+        env_mod.linkSystemLibrary("sdl3", .{});
+        const env_run = b.addRunArtifact(b.addTest(.{ .root_module = env_mod }));
+        env_run.setEnvironmentVariable("LARPER_TOKEN", "valor-de-teste-que-nao-e-token-nenhum");
+        b.step("token-env", "Confere que o LARPER_TOKEN não chega aos processos filhos (precisa da SDL3)").dependOn(&env_run.step);
+    }
+
     // O esquema dos temas em JSON (src/theme/schema.zig → docs/assets/site/theme-schema.json).
     const schema_exe = b.addExecutable(.{ .name = "theme-schema", .root_module = b.createModule(.{
         .root_source_file = b.path("src/theme_schema_main.zig"),
