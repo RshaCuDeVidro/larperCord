@@ -2034,6 +2034,7 @@ Loading servers and direct messages
 Loading sounds…
 Loading sticker packs…
 Loading the check…
+Loading the clip…
 Loading the image…
 loading the profile…
 loading the questions…
@@ -3144,6 +3145,7 @@ Security check · larperCord
 Security key
 Security key: not supported here. Pick another method above.
 See contents
+See everything
 See releases on GitHub
 See who voted
 See why
@@ -3483,6 +3485,7 @@ Tab set: {s}
 tab set: {s}
 Tabs
 Tags ({d}/{d})
+Take the app tour
 Talk time
 Talk time in calls
 Talk time per person · on this computer only
@@ -3587,6 +3590,7 @@ The channel where Discord posts server notices.
 The check didn't load. Close this window and try again.
 The chosen folder
 The chosen renderer didn't open on this computer, so the automatic one is in use.
+The clip shows up when you're online.
 The code can also arrive by SMS at {s}, besides the authenticator app.
 The code expired before anyone scanned it.
 The code went to your current email (check spam too).
@@ -3637,6 +3641,7 @@ the floating window isn't available in the browser
 The folder change applies the next time the app starts: the FFmpeg already loaded stays until then.
 the folder has FFmpeg, but it didn't load: the reason is under Videos
 The form's other questions (application ones) stay as they are.
+The full list is in Settings → What's new.
 the gateway sent a frame too large to decompress
 The graphics card (NVENC, VA-API or Media Foundation), and the CPU if it doesn't open.
 The group already has {d} people, the limit.
@@ -4213,6 +4218,7 @@ Wednesday
 Weekly ({s})
 Welcome Screen
 Welcome Screen & Rules
+Welcome to larperCord
 Welcome to {s}
 Went to the screen
 What a plugin never does
@@ -4235,6 +4241,7 @@ What you pick changes the channels and roles you get here.
 What's going on here?
 What's it about?
 What's new
+What's new in {s}
 What's on your mind?
 What's playing in Spotify on this computer shows as "Listening to Spotify", with the track and the artist, next to a game or Rich Presence (on Linux through MPRIS, on Windows from the Spotify window). Off: nothing is detected.
 What's playing in Spotify on your computer shows as "Listening to Spotify".
@@ -4456,6 +4463,7 @@ Zoom
 {d} more…
 {d} Mutual Friends
 {d} Mutual Servers
+{d} of {d}
 {d} of {d} slots
 {d} on Discord · {d} on this computer
 {d} on this computer

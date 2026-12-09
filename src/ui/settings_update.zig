@@ -60,6 +60,8 @@ pub fn draw(p: anytype) void {
         if (if (s.phase == .available) p.buttonSoft(i18n.tr("Verificar atualizações", "Check for updates")) else p.button(i18n.tr("Verificar atualizações", "Check for updates"), false)) updater.check();
     }
     p.y += 8;
+    botoesCartao(p);
+    p.y += 8;
     p.toggle(i18n.tr("Verificar ao abrir", "Check when opening"), i18n.tr("Pergunta ao GitHub qual é a última versão ao abrir o app. Nenhum dado da conta vai junto.", "Asks GitHub for the latest version when the app opens. No account data is sent."), &ctx.st.settings.check_updates);
     if (!updater.managedBySystem()) p.toggle(i18n.tr("Atualizar sozinho", "Update automatically"), i18n.tr("Achou versão nova, baixa e instala em segundo plano; ela abre na próxima vez que o app abrir. Só entra versão com a assinatura certa.", "When a new version is found, it downloads and installs in the background; it opens the next time the app starts. Only versions with the right signature go in."), &ctx.st.settings.auto_update);
     p.y += 10;
@@ -130,8 +132,13 @@ fn body(ctx: *d.Ctx, dl: ?*c.ImDrawList, v: Version, x: f32, y0: f32, wd: f32) f
     var y = y0;
     const o = textOpts(ctx);
     var item_n: usize = 0;
-    for (v.sections, 0..) |sec, si| {
-        if (si > 0) y += 18;
+    var shown: usize = 0;
+    for (v.sections) |sec| {
+        // No cartão de novidades, uma seção ainda sem nenhum item fica de fora (a página
+        // mostra todas, com o título: o QA confere cada uma).
+        if (pular_vazias and sec.title.len > 0 and sec.items.len == 0) continue;
+        if (shown > 0) y += 18;
+        shown += 1;
         if (sec.title.len > 0) {
             var ub: [64]u8 = undefined;
             const up = d.upper(&ub, sec.title);
@@ -174,9 +181,38 @@ fn summary(buf: []u8, v: Version) []const u8 {
     return d.utf8Prefix(wr.buffered(), buf.len);
 }
 
+/// O miolo da versão `nome` (a última página do cartão de novidades, ui/novidades.zig):
+/// desenha com `dl`, só mede sem. Retorna a altura; null se o CHANGELOG não tem a versão.
+pub fn corpoVersao(ctx: *d.Ctx, dl: ?*c.ImDrawList, nome: []const u8, x: f32, y: f32, wd: f32) ?f32 {
+    const list = versions() orelse return null;
+    pular_vazias = true;
+    defer pular_vazias = false;
+    for (list) |v| if (std.mem.eql(u8, v.name, nome)) return body(ctx, dl, v, x, y, wd);
+    return null;
+}
+
+var pular_vazias = false;
+
+/// Os botões que abrem o cartão de novidades de novo: o passeio pelo app e, quando esta
+/// versão tem um cartão só dela, o dela.
+fn botoesCartao(p: anytype) void {
+    const novidades = @import("novidades.zig");
+    const m = novidades.manifesto() orelse return;
+    const tour = m.tourVersao();
+    const propria = m.versao(updater.current) != null and !(tour != null and std.mem.eql(u8, tour.?.nome, updater.current));
+    var lb: [96]u8 = undefined;
+    if (propria) {
+        if (p.buttonSoft(i18n.fmt(&lb, "O que há de novo na {s}", "What's new in {s}", .{updater.current}))) novidades.abrir(.versao, updater.current);
+        p.sameLine();
+    }
+    if (tour != null and p.buttonSoft(i18n.tr("Fazer o passeio pelo app", "Take the app tour"))) novidades.abrir(.tour, updater.current);
+}
+
 pub fn changelog(p: anytype) void {
     const ctx = p.ctx;
     p.title(i18n.tr("Novidades", "What's new"));
+    botoesCartao(p);
+    p.y += 8;
     const list = versions() orelse return;
     const top = p.y;
     const rail_x = p.x + 7;

@@ -21,6 +21,11 @@ fn parse(tag_in: []const u8) ?Triple {
     return .{ .major = a, .minor = b, .patch = c };
 }
 
+/// Dá para ler como versão ("0.8.1", "v0.8")?
+pub fn valid(tag: []const u8) bool {
+    return parse(tag) != null;
+}
+
 /// `tag` é mais nova que `current`? Versão que não dá para ler nunca é.
 pub fn newer(tag: []const u8, current: []const u8) bool {
     const t = parse(tag) orelse return false;

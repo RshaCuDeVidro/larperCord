@@ -29,7 +29,7 @@ Open settings with `Ctrl+,`. Changes apply right away and are saved in `settings
 | **Code diagnostics** | A language server that checks the code block you're typing, off by default. See [Code diagnostics](page:lsp) |
 | **Plugins** | A card for each plugin (what it is and what it asks for), on/off, errors, host approvals, its panel, Reload and Install bundled plugins |
 | **Updates** | The current version, **Check for updates**, **Check when opening**, **Download and install** when there's a new version, and **Restart larperCord** |
-| **What's new** | The changes in each version |
+| **What's new** | The changes in each version, **Take the app tour** and, when this version has its own, the What's new card again |
 | **About** | Version and what it's built with. Click the mascot and it reacts |
 
 **Animations** starts with a strip that loops three samples (a message arriving, a switch, a panel opening) with what's picked right now; it only moves while the page is on screen. **Follow the system** stops animations when GNOME has "Animations" off (read through the settings portal), KDE has the animation speed at its minimum (`AnimationDurationFactor=0` in `kdeglobals`) or Windows has "Show animations in Windows" off; it checks again when the window gets focus back. **Speed** (0.5× to 2×) multiplies the theme's `motion-speed`, and **Style** (Follow theme, Smooth, Spring, None) overrides the theme's `motion-style` when it isn't Follow theme. The groups are Conversation, Navigation and panels, Popups and menus, Voice and calls, Hover details, Decorations and Background; turning one off makes just those appear and disappear at once. The same switch is a card in Settings → Features.
