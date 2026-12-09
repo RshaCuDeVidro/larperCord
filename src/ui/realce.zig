@@ -1,8 +1,8 @@
-//! O realce que desliza: numa lista (os canais, as DMs, o menu das Configurações) a linha
-//! escolhida tem um fundo só, que anda da linha de antes até a nova quando a escolha muda,
-//! em vez de uma linha apagar e a outra acender. Configurações → Animações → "Seleção"
-//! escolhe entre isso e o esmaecer de antes; sem as animações de navegação (ou com
-//! "Reduzir movimento") ele pula direto.
+//! O realce que desliza: numa lista (os canais, as DMs, o menu das Configurações e o das
+//! Configurações do servidor e do canal) a linha escolhida tem um fundo só, que anda da
+//! linha de antes até a nova quando a escolha muda, em vez de uma linha apagar e a outra
+//! acender. Configurações → Animações → "Seleção" escolhe entre isso e o esmaecer de
+//! antes; sem as animações de navegação (ou com "Reduzir movimento") ele pula direto.
 //!
 //! Cada lista guarda um `Realce`. A cada quadro: `quadro` (quem está escolhido e de qual
 //! lista), `marca` na linha escolhida quando ela é desenhada, e `passo` no fim, que diz

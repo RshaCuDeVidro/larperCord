@@ -55,6 +55,8 @@ pub var aberto = false;
 pub var guild: Id = 0;
 pub var canal: Id = 0;
 pub var aba: Aba = .visao;
+/// O fundo da aba escolhida no menu, que desliza como o das Configurações (ui/realce.zig).
+var realce_menu: @import("realce.zig").Realce = .{};
 /// Havia um popup aberto no quadro anterior: o Esc deste quadro foi dele.
 var popup_antes = false;
 
@@ -768,6 +770,20 @@ pub fn draw(ctx: *d.Ctx) void {
     const menu_r: d.Rect = .{ .x = side.x, .y = y, .w = side.w, .h = win.bottom() - y };
     const mdl = d.beginRegion(ctx, "##sv-menu", menu_r, 0);
     y = c.ImGui_GetCursorScreenPos().y;
+    // A aba escolhida: um fundo só, que desliza até a nova, ou cada linha com o dele
+    // ("Seleção: Esmaece" em Configurações → Animações). O realce guarda o y da lista
+    // (menos o começo dela), então rolar o menu não o faz andar.
+    const y0 = y;
+    const slide = ctx.st.settings.anim_selecao == 0;
+    const sel_bg = ctx.col(.selected).mix(ctx.col(.text), 0.04);
+    if (slide) {
+        c.ImDrawList_ChannelsSplit(mdl, 2);
+        c.ImDrawList_ChannelsSetCurrent(mdl, 1);
+        realce_menu.quadro(if (canal != 0) canal else guild, @as(u64, @intFromEnum(aba)) + 1, @intCast(@max(c.ImGui_GetFrameCount(), 0)));
+    }
+    // A escolhida deste quadro é a de antes do clique (o clique troca a aba no meio da
+    // lista; marcar a nova já agora levava o fundo direto até ela, sem deslizar).
+    const aba_quadro = aba;
     const lista: []const Aba = if (canal != 0) &abas_canal else &abas_servidor;
     var grupo_antes: ?u8 = null;
     for (lista, 0..) |a, i| {
@@ -785,12 +801,18 @@ pub fn draw(ctx: *d.Ctx) void {
         const label = if (a == .canal_apagar and ctx.store.channel(canal).?.info.kind == .category) i18n.tr("Excluir categoria", "Delete Category") else i18n.tr(t.pt, t.en);
         qa.mark(r, "sv-aba:{s}", .{t.pt});
         if (hb.clicked) irPara(ctx, a);
-        const sel = aba == a;
-        if (sel) d.rect(mdl, r, ctx.col(.selected).mix(ctx.col(.text), 0.04), ctx.th.radius) else if (hb.hovered) d.rect(mdl, r, ctx.col(.hover), ctx.th.radius);
+        const sel = aba_quadro == a;
+        if (sel and slide) realce_menu.marca(.{ .x = r.x, .y = r.y - y0, .w = r.w, .h = r.h });
+        if (sel and !slide) d.rect(mdl, r, sel_bg, ctx.th.radius) else if (hb.hovered and !sel) d.rect(mdl, r, ctx.col(.hover), ctx.th.radius);
         const col = if (a == .canal_apagar) ctx.col(.danger) else if (sel) ctx.col(.text) else ctx.col(.muted);
         const fs = settings.fitSize(fam.get(.medium), 15, 11, label, r.w - 20);
         d.text(mdl, fam.get(if (sel) .semibold else .medium), fs, r.x + 10, d.centerY(r, fs), col, label);
         y += 34;
+    }
+    if (slide) {
+        c.ImDrawList_ChannelsSetCurrent(mdl, 0);
+        if (realce_menu.passo(anim.on(.navegacao))) |sr| d.rect(mdl, .{ .x = sr.x, .y = sr.y + y0, .w = sr.w, .h = sr.h }, sel_bg, ctx.th.radius);
+        c.ImDrawList_ChannelsMerge(mdl);
     }
     d.endRegion(ctx, y + 20, menu_r.x);
 

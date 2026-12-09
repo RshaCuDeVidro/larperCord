@@ -742,6 +742,10 @@ pub fn draw(ctx: *d.Ctx, previews: []const Preview) void {
         c.ImDrawList_ChannelsSetCurrent(dl, 1);
         realce_menu.quadro(0, @as(u64, @intFromEnum(s.page)) + 1, @intCast(@max(c.ImGui_GetFrameCount(), 0)));
     }
+    // A escolhida deste quadro é a de antes do clique: o clique troca a página no meio da
+    // lista, e marcar a linha nova já agora levava o fundo direto até ela (no quadro
+    // seguinte não sobrava nada para deslizar).
+    const pagina = s.page;
     for (sections, 0..) |sec, si| {
         d.text(dl, fam.get(.bold), 11.5, mx + 10, y, ctx.col(.faint), i18n.tr(sec.title, sec.title_en));
         y += 24;
@@ -754,7 +758,7 @@ pub fn draw(ctx: *d.Ctx, previews: []const Preview) void {
                 s.page = it.page;
                 page_top = true;
             }
-            const sel = s.page == it.page;
+            const sel = pagina == it.page;
             if (sel and slide) realce_menu.marca(.{ .x = r.x, .y = r.y, .w = r.w, .h = r.h });
             if (sel and !slide) d.rect(dl, r, sel_bg, ctx.th.radius) else if (hb.hovered and !sel) d.rect(dl, r, ctx.col(.hover), ctx.th.radius);
             d.text(dl, fam.get(if (sel) .semibold else .medium), 15, r.x + 10, d.centerY(r, 15), if (sel) ctx.col(.text) else ctx.col(.muted), label);
