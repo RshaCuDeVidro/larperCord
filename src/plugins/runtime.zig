@@ -3162,6 +3162,7 @@ fn httpCall(L: ?*lua.State, fixed: ?wire.Method) c_int {
     req.headers = httpHeaders(L, p, opts, wants_creds);
     req.allow = approvedCopy(p, false);
     req.creds = approvedCopy(p, true);
+    req.local = p.m.has(.localnet);
     if (p.w.host.http_start(req)) {
         p.http_flying += 1;
     } else {

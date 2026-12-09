@@ -36,6 +36,7 @@ const labels = [_]Label{
     .{ .cap = .completions, .pt = "Sugere ao digitar", .en = "Suggests as you type", .tip_pt = "Uma lista na caixa de mensagem; o que você escolhe vai para a caixa, nunca é enviado sozinho", .tip_en = "A list in the message box; what you pick goes in the box and is never sent on its own" },
     .{ .cap = .settings, .pt = "Opções", .en = "Options", .tip_pt = "As opções dele aparecem neste cartão", .tip_en = "Its options show up on this card" },
     .{ .cap = .secrets, .pt = "Guarda segredos", .en = "Keeps secrets", .tip_pt = "Senhas e chaves de API no chaveiro do sistema, separadas por plugin", .tip_en = "Passwords and API keys in the system keyring, kept apart per plugin", .strong = true },
+    .{ .cap = .localnet, .pt = "Rede local", .en = "Local network", .tip_pt = "Os hosts aprovados podem responder de um endereço deste computador ou da sua rede, como um servidor de casa", .tip_en = "Approved hosts may answer from an address on this computer or your network, like a home server", .strong = true },
     .{ .cap = .actions, .pt = "Age nas mensagens", .en = "Acts on messages", .tip_pt = "Reage, edita as suas, fixa e cria threads quando você pede; apagar pergunta antes, a não ser que você ligue Apagar sem perguntar abaixo", .tip_en = "Reacts, edits yours, pins and starts threads when you ask; deleting asks you first unless you turn on Delete without asking below", .strong = true },
 };
 
@@ -178,6 +179,7 @@ fn card(p: anytype, e: *engine.Engine, pl: *Plugin) void {
     y = chips(p, pl, x, y, w);
     y = alertLine(p, pl, x, y, w);
     y = credentialsLine(p, pl, x, y, w);
+    y = localnetLine(p, pl, x, y, w);
     y = noAskAlert(p, e, pl, x, y, w);
 
     // Comandos e atalhos, se está rodando.
@@ -339,6 +341,16 @@ fn credentialsLine(p: anytype, pl: *const Plugin, x: f32, y: f32, w: f32) f32 {
     const ctx = p.ctx;
     const h = inbox.wrapText(p.dl, p.font(.medium), 12.5, x, y, w, text, 3, ctx.col(.danger));
     qa.mark(.{ .x = x, .y = y, .w = w, .h = h }, "plugin-creds:{s}", .{pl.name});
+    return y + h + 8;
+}
+
+/// Pede a rede local (`localnet`): uma linha em vermelho, antes de a pessoa ligar.
+fn localnetLine(p: anytype, pl: *const Plugin, x: f32, y: f32, w: f32) f32 {
+    if (pl.man.legacy or !pl.man.has(.localnet) or !pl.man.has(.http)) return y;
+    const text = i18n.tr("Pode falar com a sua rede local (este computador, o roteador e os aparelhos da casa) pelos hosts aprovados. Sem isso, um host que aponte para um endereço desses é recusado.", "Can talk to your local network (this computer, your router and the devices at home) through the approved hosts. Without this, a host that points to one of those addresses is refused.");
+    const ctx = p.ctx;
+    const h = inbox.wrapText(p.dl, p.font(.medium), 12.5, x, y, w, text, 3, ctx.col(.danger));
+    qa.mark(.{ .x = x, .y = y, .w = w, .h = h }, "plugin-localnet:{s}", .{pl.name});
     return y + h + 8;
 }
 

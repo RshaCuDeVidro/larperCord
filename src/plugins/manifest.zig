@@ -13,6 +13,10 @@
 //!     -- @hosts api.exemplo.com, *.cdn.exemplo.com
 //!     -- @credentials api.exemplo.com
 //!
+//! `localnet` (com `http`) deixa um host aprovado responder de um endereço desta máquina ou
+//! da rede local (um servidor de casa com nome público): sem ela, o pedido que cair num
+//! endereço desses para (http_policy.localAddress).
+//!
 //! `@name:<código>` e `@description:<código>` valem para qualquer idioma (pt, ja,
 //! pt-BR…); o sem código é o de reserva (ver loc.zig). `@credentials` diz para quais
 //! dos hosts o plugin pode mandar Authorization ou X-API-Key: o cartão avisa antes de
@@ -43,6 +47,7 @@ pub const Cap = enum(u5) {
     links,
     secrets,
     actions,
+    localnet,
 };
 
 pub const max_hosts = 8;
@@ -75,6 +80,8 @@ pub const Problem = union(enum) {
     hosts_without_http,
     /// Um host de `@credentials` que não está em `@hosts`.
     credentials_undeclared: []const u8,
+    /// `localnet` sem `http`.
+    localnet_without_http,
 };
 
 /// Um `@name:<código>` ou `@description:<código>` (aponta para o fonte).
@@ -169,6 +176,7 @@ pub const Manifest = struct {
             .too_many_hosts => if (en) "manifest: at most 8 hosts" else "cabeçalho: no máximo 8 hosts",
             .http_without_hosts => if (en) "manifest: the http capability needs @hosts" else "cabeçalho: a capacidade http pede @hosts",
             .hosts_without_http => if (en) "manifest: @hosts needs the http capability" else "cabeçalho: @hosts pede a capacidade http",
+            .localnet_without_http => if (en) "manifest: the localnet capability needs http" else "cabeçalho: a capacidade localnet pede http",
         };
     }
 };
@@ -209,6 +217,7 @@ pub fn parse(src: []const u8) Manifest {
     if (m.legacy) return m;
     if (m.has(.http) and m.n_hosts == 0) firstProblem(&m, .http_without_hosts);
     if (!m.has(.http) and m.n_hosts > 0) firstProblem(&m, .hosts_without_http);
+    if (m.has(.localnet) and !m.has(.http)) firstProblem(&m, .localnet_without_http);
     for (m.credList()) |cr| {
         if (!m.declaresPattern(cr)) firstProblem(&m, .{ .credentials_undeclared = cr });
     }
@@ -494,4 +503,14 @@ test "cabeçalho: curingas, hospedagem compartilhada e credenciais" {
     try std.testing.expectEqual(Problem.none, parse("-- @capabilities http\n-- @hosts *.a.com\n-- @credentials *.a.com\n").problem);
     var buf: [200]u8 = undefined;
     try std.testing.expect(std.mem.indexOf(u8, parse("-- @capabilities http\n-- @hosts *.vercel.app\n").problemText(&buf, true).?, "shared") != null);
+}
+
+test "localnet: só junto com http" {
+    const ok = parse("-- @capabilities http, localnet\n-- @hosts casa.exemplo.com\n");
+    try std.testing.expectEqual(Problem.none, ok.problem);
+    try std.testing.expect(ok.has(.localnet));
+    try std.testing.expect(!parse("-- @capabilities http\n-- @hosts a.com\n").has(.localnet));
+    try std.testing.expect(parse("-- @capabilities localnet, notify\n").problem == .localnet_without_http);
+    // Um arquivo sem cabeçalho nunca tem.
+    try std.testing.expect(!parse("larper.notify('oi')\n").has(.localnet));
 }

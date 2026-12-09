@@ -151,6 +151,7 @@ sem a linha `:ja` ou `:ru` mostra o inglês, nunca o português.
 | `links` | `larper.open` (o cartão diz "Abre links") |
 | `secrets` | `larper.secrets` (o cartão diz "Guarda segredos") |
 | `actions` | `larper.react`, `larper.edit`, `larper.delete`, `larper.pin`, `larper.unpin`, `larper.thread` (o cartão diz "Age nas mensagens") |
+| `localnet` | Com `http`: um host aprovado pode responder de um endereço deste computador ou da rede local (o cartão diz "Rede local") |
 
 `send` também cobre `larper.reply`, `composer` também cobre `larper.attach`, e `http` cobre todos os
 métodos (`get`, `post`, `put`, `patch`, `delete`, `head`, `request`). Comandos, atalhos,
@@ -562,7 +563,8 @@ end)
 `larper.http.delete(url, [opções], função)`, `larper.http.head(url, [opções], função)` (só o status e
 os cabeçalhos) e `larper.http.request(url, { method = "PUT", … }, função)`. Opções: `body` (até 64 KB;
 nem em `GET` nem em `HEAD`) e `headers`. A função recebe `{ ok, status, body, headers, error }`. `ok` é
-um status 2xx. `error` é `"not_approved"`, `"rate_limited"`, `"too_big"`, `"redirect"` ou `"network"`.
+um status 2xx. `error` é `"not_approved"`, `"rate_limited"`, `"too_big"`, `"redirect"`, `"local_network"`
+ou `"network"`.
 
 - **Só HTTPS**, e só para um host que está em `@hosts` e que **você aprovou no cartão do plugin**,
   separado por plugin e por host. Até lá nada sai, e o plugin recebe `not_approved`.
@@ -575,6 +577,12 @@ um status 2xx. `error` é `"not_approved"`, `"rate_limited"`, `"too_big"`, `"red
   `*.cloudfront.net`, `*.s3.amazonaws.com`…), impede o plugin de ligar. `*.fulano.github.io` vale.
 - Uma URL com usuário, porta ou caracteres sem codificar dá erro. Um host fora de `@hosts` também. Os
   domínios do próprio Discord nem podem ser declarados, nem por curinga nem por redirecionamento.
+- **Fora da rede local.** Se um nome aprovado aponta para um endereço deste computador ou da sua rede
+  (127.0.0.1, 10.x, 172.16–31.x, 192.168.x, 169.254.x, 100.64–127.x, `::1`, `fe80::`,
+  `fc00::`/`fd00::`, ou um IPv6 que leva um desses), a conexão não é feita e o plugin recebe
+  `local_network`. Um plugin de um servidor de casa com nome público declara `localnet` junto com
+  `http`, e o cartão avisa antes de você ligar. Com proxy (Configurações → Rede) quem resolve o nome é
+  ele, então essa conferência fica com ele.
 - **Redirecionamento** só é seguido para um host que este plugin tem aprovado, por HTTPS, até 5
   seguidos. Qualquer outro para ali, com `error = "redirect"`. Um 303 (e um 301 ou 302 depois de um
   `POST`) vira `GET` sem o corpo, como nos navegadores.
