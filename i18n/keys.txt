@@ -4086,6 +4086,7 @@ Thread stacks
 Threads in {s}{s}
 Throw the recording away  (Esc)
 Thu
+Thumbnail of your streams
 Thursday
 Tiara
 Tibetan
@@ -4515,6 +4516,7 @@ When someone joins the call, each person's volume shows up here.
 When someone mentions you, it shows up here.
 When they last wrote in the server, with a click that jumps to it; asks Discord's search when the profile opens.
 When you leave it alone, it does things on its own now and then: drinks coffee, reads, fishes an emoji out of the chat, chases a fly, stacks blocks. Only while the window is focused and only for a few seconds; after a few idle minutes it falls asleep and stops using anything.
+When you stream your screen, a picture of it goes to Discord every 5 minutes, and whoever hovers your LIVE badge sees it. Off, no picture is sent, here and in the official app.
 WHERE
 Where Discord sends notices and policy updates to moderators.
 Where do I find my token?

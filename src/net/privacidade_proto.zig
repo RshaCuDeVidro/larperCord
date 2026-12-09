@@ -1,7 +1,8 @@
 //! A privacidade que mora nas configurações da conta (o protobuf `PreloadedUserSettings`,
 //! tipo 1, discord-protos), lida e escrita sem mexer no resto:
 //!
-//!   PreloadedUserSettings { ... TextAndImagesSettings text_and_images = 6; ...
+//!   PreloadedUserSettings { ... VoiceAndVideoSettings voice_and_video = 5;
+//!                           TextAndImagesSettings text_and_images = 6; ...
 //!                           PrivacySettings privacy = 8; ... StatusSettings status = 11; }
 //!   TextAndImagesSettings { ... DmSpamFilterV2 dm_spam_filter_v2 = 27;
 //!                           ExplicitContentSettings explicit_content_settings = 29; }
@@ -12,6 +13,7 @@
 //!                     BoolValue default_message_request_restricted = 17;
 //!                     BoolValue default_guilds_restricted_v2 = 27; }
 //!   StatusSettings  { ... BoolValue show_current_game = 3; }
+//!   VoiceAndVideoSettings { ... BoolValue disable_stream_previews = 10; }
 //!
 //! Editar troca só o campo de dentro que mudou: o resto do campo de cima (inclusive o
 //! que o app não conhece) sai byte a byte como entrou, e o PATCH leva só aquele campo de
@@ -26,6 +28,7 @@ const Id = @import("../core/types.zig").Id;
 
 pub const Error = error{ Truncated, Malformed, InvalidBase64, OutOfMemory };
 
+pub const campo_voz_video = 5;
 pub const campo_texto = 6;
 pub const campo_privacidade = 8;
 pub const campo_status = 11;
@@ -38,6 +41,7 @@ const sub_dms_padrao_v2 = 27;
 const sub_amizade = 11;
 const sub_pedidos = 17;
 const sub_atividade = 3;
+const sub_sem_previas = 10;
 
 const Reader = struct {
     buf: []const u8,
@@ -204,7 +208,24 @@ pub fn ler(gpa: std.mem.Allocator, bytes: []const u8) Error!seguranca.Privacidad
     const st = try topo(ar, bytes, campo_status);
     try conferir(st);
     if (try embrulhado(ar, st, sub_atividade)) |v| p.atividade = v != 0;
+
+    const vv = try topo(ar, bytes, campo_voz_video);
+    try conferir(vv);
+    if (try embrulhado(ar, vv, sub_sem_previas)) |v| p.previas_tela = v == 0;
     return p;
+}
+
+/// A conta pediu para não mandar a miniatura das transmissões? (Configurações inteiras
+/// que não dá para ler contam como não: o padrão do Discord é mandar.)
+pub fn previasDesligadas(bytes: []const u8) bool {
+    var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+    defer arena.deinit();
+    const ar = arena.allocator();
+    conferir(bytes) catch return false;
+    const vv = topo(ar, bytes, campo_voz_video) catch return false;
+    conferir(vv) catch return false;
+    const v = (embrulhado(ar, vv, sub_sem_previas) catch return false) orelse return false;
+    return v != 0;
 }
 
 const Writer = struct {
@@ -294,6 +315,11 @@ pub fn editar(ar: std.mem.Allocator, bytes: []const u8, m: seguranca.Mudanca) Er
                 },
             };
             return .{ .campo = campo_texto, .conteudo = novo };
+        },
+        .previas_tela => |on| {
+            const vv = try topo(ar, bytes, campo_voz_video);
+            try conferir(vv);
+            return .{ .campo = campo_voz_video, .conteudo = try trocar(ar, vv, sub_sem_previas, try novoEmbrulhado(ar, sub_sem_previas, @intFromBool(!on))) };
         },
         .atividade => |on| {
             const st = try topo(ar, bytes, campo_status);
@@ -415,6 +441,12 @@ fn exemplo(ar: std.mem.Allocator) ![]const u8 {
     try sw.bytes(1, &.{ 0x0a, 4, 'i', 'd', 'l', 'e' });
     try sw.bytes(3, "");
     try w.bytes(11, st.items);
+    // voice_and_video: afk_timeout { 1: 300 } (outra coisa) e disable_stream_previews { 1: 1 }.
+    var vv: std.ArrayList(u8) = .empty;
+    const vw: Writer = .{ .out = &vv, .gpa = ar };
+    try vw.bytes(6, &.{ 0x08, 0xac, 0x02 });
+    try vw.bytes(10, &.{ 0x08, 1 });
+    try w.bytes(5, vv.items);
     return out.toOwnedSlice(ar);
 }
 
@@ -432,12 +464,16 @@ test "privacidade: lê o que veio da conta" {
     try tst.expectEqual(@as(u32, 6), p.amizade);
     try tst.expectEqual(seguranca.Spam.de_desconhecidos, p.spam);
     try tst.expect(!p.atividade);
+    try tst.expect(!p.previas_tela);
+    try tst.expect(previasDesligadas(bytes));
     // O que não veio fica no padrão do Discord.
     try tst.expect(p.pedidos);
     try tst.expectEqual(seguranca.Explicito.padrao, p.explicito_amigos);
     // Configurações vazias: tudo no padrão.
     const v = try ler(tst.allocator, "");
-    try tst.expect(v.dms_servidores and v.atividade and v.amizade == seguranca.amizade_todos and v.restritos.len == 0);
+    try tst.expect(v.dms_servidores and v.atividade and v.previas_tela and v.amizade == seguranca.amizade_todos and v.restritos.len == 0);
+    try tst.expect(!previasDesligadas(""));
+    try tst.expect(!previasDesligadas(&.{ 0x2a, 0x05, 0x52 }));
 }
 
 test "privacidade: cada mudança vai e volta, e o resto sai como entrou" {
@@ -457,6 +493,8 @@ test "privacidade: cada mudança vai e volta, e o resto sai como entrou" {
         .{ .pedidos = false },
         .{ .amizade = seguranca.amizade_todos },
         .{ .atividade = true },
+        .{ .previas_tela = true },
+        .{ .previas_tela = false },
     };
     for (cases) |m| {
         const e = try editar(ar, bytes, m);
@@ -473,6 +511,12 @@ test "privacidade: cada mudança vai e volta, e o resto sai como entrou" {
             .pedidos => |on| try tst.expectEqual(on, p.pedidos),
             .amizade => |f| try tst.expectEqual(f, p.amizade),
             .atividade => |on| try tst.expectEqual(on, p.atividade),
+            .previas_tela => |on| {
+                try tst.expectEqual(on, p.previas_tela);
+                try tst.expectEqual(!on, previasDesligadas(depois));
+                // O afk_timeout, ao lado, continua lá.
+                try tst.expect(std.mem.indexOf(u8, e.conteudo, &.{ 0x32, 3, 0x08, 0xac, 0x02 }) != null);
+            },
         }
         // Os outros campos de cima, iguais byte a byte (a versão e o desconhecido 99).
         try tst.expect(std.mem.startsWith(u8, depois, bytes[0..9]));

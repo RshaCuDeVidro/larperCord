@@ -86,6 +86,7 @@ fn aplicar(s: *seg.State, m: seg.Mudanca) void {
         .pedidos => |v| p.pedidos = v,
         .amizade => |v| p.amizade = v,
         .atividade => |v| p.atividade = v,
+        .previas_tela => |v| p.previas_tela = v,
         .servidor_dms => |sd| {
             var l: std.ArrayList(@import("core/types.zig").Id) = .empty;
             for (p.restritos) |g| if (g != sd.guild) l.append(ca, g) catch return;

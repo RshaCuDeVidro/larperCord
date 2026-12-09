@@ -2,7 +2,8 @@
 //! (vale em todos os aparelhos), separada da página Privacidade, que é a do app. O filtro
 //! de DMs que podem ser spam, a mídia sensível, as DMs de membros de servidores (o padrão
 //! e cada servidor, também pela marca no menu do servidor), os pedidos de mensagem, quem
-//! pode mandar pedido de amizade e mostrar a atividade como status. Tudo vai pelas
+//! pode mandar pedido de amizade, mostrar a atividade como status e a miniatura das nossas
+//! transmissões. Tudo vai pelas
 //! configurações da conta (net/privacidade_proto.zig): a tela muda na hora, e a resposta
 //! do Discord traz o que vale.
 const std = @import("std");
@@ -105,6 +106,9 @@ pub fn page(p: anytype) void {
     var at = pv.atividade;
     p.toggle(i18n.tr("Mostrar a atividade atual como status", "Display current activity as a status message"), i18n.tr("Os outros veem o jogo ou o app que você está usando.", "Others see the game or app you're using."), &at);
     if (at != pv.atividade) mudar(ctx, .{ .atividade = at });
+    var pr = pv.previas_tela;
+    p.toggle(i18n.tr("Miniatura das suas transmissões", "Thumbnail of your streams"), i18n.tr("Quando você transmite a tela, uma foto dela vai para o Discord a cada 5 minutos, e quem passa o mouse no seu AO VIVO vê. Desligado, nenhuma foto sai, aqui e no app oficial.", "When you stream your screen, a picture of it goes to Discord every 5 minutes, and whoever hovers your LIVE badge sees it. Off, no picture is sent, here and in the official app."), &pr);
+    if (pr != pv.previas_tela) mudar(ctx, .{ .previas_tela = pr });
 
     p.heading(i18n.tr("Servidores com as mensagens diretas fechadas", "Servers with direct messages off"));
     var n: usize = 0;
