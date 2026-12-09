@@ -334,5 +334,12 @@ fn demo(app: *App, cmd: servidor.Cmd) !void {
         .membros, .contar_poda, .podar => {},
         .tela, .triagem, .onboarding, .salvar_tela, .salvar_triagem, .salvar_onboarding => {},
         .sons, .criar_som, .editar_som, .apagar_som => {},
+        // O GUILD_DELETE e o GUILD_UPDATE (com o dono novo) que o Discord mandaria.
+        .apagar_servidor => |x| apply(app, .{ .guild_delete = x.guild }),
+        .transferir => |x| if (s.guild(x.guild)) |g| {
+            g.owner = x.user;
+            s.rev +%= 1;
+        },
+        .codigo_dono => {},
     }
 }

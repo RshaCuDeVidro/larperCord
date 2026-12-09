@@ -382,6 +382,14 @@ pub fn secaoVisao(p: *ui.Pg) void {
 
     // A barra do impulso.
     _ = p.interruptor(i18n.tr("Mostrar a barra de progresso do impulso", "Show Boost Progress Bar"), i18n.tr("Uma barra no topo da lista de canais com quanto falta para o próximo nível.", "A bar at the top of the channel list showing how close the server is to the next level."), &edit.barra_impulso, salvar_req == 0);
+
+    // Só o dono: excluir o servidor (pede o nome digitado, ui/servidor_dialogos.zig).
+    if (ui.euEm(p.ctx.store, ui.guild).dono) {
+        p.divisoria();
+        p.cabecalho(i18n.tr("Excluir servidor", "Delete Server"));
+        p.nota(i18n.tr("Apaga o servidor para todo mundo, com os canais e as mensagens. Para continuar com ele sem ser o dono, passe a posse para alguém pelo menu da pessoa.", "Deletes the server for everyone, with its channels and messages. To keep it going without being the owner, transfer ownership to someone from their menu."));
+        if (p.botao(i18n.tr("Excluir servidor…", "Delete Server…"), .perigo, true)) @import("servidor_dialogos.zig").abrir(p.ctx, .apagar_servidor, ui.guild);
+    }
 }
 
 // --- Segurança ---------------------------------------------------------------------------------

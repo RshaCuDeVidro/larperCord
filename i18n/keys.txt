@@ -104,6 +104,7 @@
 4th
 5 min
 5th
+6 digits
 6 hours
 6-digit code
 60 sec
@@ -1088,6 +1089,8 @@ DELETE MESSAGE HISTORY
 Delete name history ({s})
 Delete Role
 Delete Rule
+Delete Server
+Delete Server…
 Delete Tab Set
 Delete Template
 Delete the category {s}? Its channels stay, without a category. This can't be undone.
@@ -1098,10 +1101,12 @@ Delete Thread…
 Delete without asking
 Delete {s}? Its messages go with it, and this can't be undone.
 Delete “{s}” for good
+Delete “{s}”? Its channels, messages and roles go with it, for everyone, and this can't be undone.
 Deleted messages stay visible (marked) and edits keep the original. Local only.
 Deleted messages stay visible, marked, and edits keep the original. Only on this computer.
 deletes in {s}
 Deletes messages without asking. Only leave this on if you trust who made it.
+Deletes the server for everyone, with its channels and messages. To keep it going without being the owner, transfer ownership to someone from their menu.
 Deleting…
 Delivered ✓✓
 Delivery receipt
@@ -1359,6 +1364,7 @@ Effect
 Elements
 EMAIL
 email changed: confirm it from the link Discord sent to the new address
+EMAIL CODE
 Email code
 Embed Links
 EMOJI
@@ -1398,6 +1404,7 @@ End Stage
 Ended
 Ends
 Ends (optional)
+ENTER SERVER NAME
 Entries on the right-click menu of messages and people
 equipped
 error
@@ -1710,6 +1717,7 @@ HTTP, HTTPS, SOCKS5 or SOCKS5h proxy, with a login and password if it asks for o
 HTTPS only, only to the hosts below, and after you approve
 Hunspell isn't installed: install your distribution's hunspell package.
 I didn't understand this filter: {s}. Dates look like 2026-11-06 or 06/11/2026.
+I understand the server will officially belong to {s}.
 I'm Interested
 I've read and agree to the rules
 Icon
@@ -3186,10 +3194,12 @@ Send
 Send  (Enter)
 Send a message when someone boosts this server.
 Send a random welcome message when someone joins this server.
+Send Again
 Send again
 Send an alert
 Send as an .ogg file  (Enter)
 Send as {d} messages
+Send Code
 Send Friend Request
 Send helpful tips for server setup.
 Send Messages and Create Posts
@@ -3617,6 +3627,7 @@ The chosen renderer didn't open on this computer, so the automatic one is in use
 The clip shows up when you're online.
 The code can also arrive by SMS at {s}, besides the authenticator app.
 The code expired before anyone scanned it.
+The code went to your account's email.
 The code went to your current email (check spam too).
 The connection dropped before Discord answered.
 the connection keeps dropping right after connecting; retrying more slowly
@@ -3958,6 +3969,10 @@ Total minutes
 total minutes
 Total seconds
 total seconds
+Transfer Ownership
+Transfer Ownership…
+Transfer Server Ownership
+Transferring…
 Translation editor
 translation reloaded: {s}
 Translations
@@ -4681,6 +4696,7 @@ Zoom
 “{s}”
 “{s}” added to your dictionary
 “{s}” is the only tab set
+“{s}” will belong to {s}. You stay in the server, but no longer as the owner, and only they can give it back.
 “{s}”: one channel is no longer available and was left out
 “{s}”: {d} channels are no longer available and were left out
 ‹  Previous

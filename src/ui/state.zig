@@ -27,6 +27,10 @@ pub const ServidorDialogo = enum(u8) {
     criar_servidor,
     mover_canal,
     explorar_canais,
+    /// Só o dono: excluir o servidor (`id` = o servidor) e passar para outra pessoa
+    /// (`id` = a pessoa; o servidor é o aberto).
+    apagar_servidor,
+    transferir,
 };
 
 /// O que o menu rápido de dispositivos mostra (ui/device_menu.zig).

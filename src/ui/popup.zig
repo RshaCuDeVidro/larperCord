@@ -497,6 +497,21 @@ const id_dm_unread: u8 = 169;
 /// "Editar perfil do servidor…" (ui/perfil_servidor.zig): longe dos 96 e 97 das pastas,
 /// dos 100+ das listas e dos 160+ da moderação.
 const id_server_profile: u8 = 178;
+/// "Transferir posse…" no menu de alguém do servidor aberto (só o dono): dos 194…199
+/// (194 e 197 são do menu da mensagem, 195 e 196 do ui/locais_menu.zig, 198 do apelido).
+const id_transferir: u8 = 199;
+
+/// Dá para passar o servidor aberto para essa pessoa: somos o dono, ela é outra pessoa
+/// de verdade (nem bot nem webhook) e é membro de lá.
+fn podeTransferir(ctx: *d.Ctx, uid: Id) bool {
+    const gid = ctx.st.guild;
+    if (gid == 0 or uid == ctx.store.me) return false;
+    const g = ctx.store.guild(gid) orelse return false;
+    if (g.owner == 0 or g.owner != ctx.store.me) return false;
+    const u = ctx.store.user(uid) orelse return false;
+    if (u.bot or u.webhook) return false;
+    return ctx.store.memberInfo(gid, uid) != null;
+}
 const volume_row_h: f32 = 54;
 
 /// A pessoa está na call em que estamos (e não somos nós): como no Discord, o menu
@@ -685,6 +700,8 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
             }
             // AO VIVO na call com a gente: assistir à transmissão, ou parar (ui/video_chamada.zig).
             if (@import("video_chamada.zig").itemMenu(ctx, id)) |it| add(&items, &n, it);
+            // O dono do servidor aberto passa a posse para alguém dele (ui/servidor_dialogos.zig).
+            if (podeTransferir(ctx, id)) add(&items, &n, .{ .label = "Transferir posse…", .en = "Transfer Ownership…", .id = id_transferir, .danger = true, .sep = true });
             // Amizade, ignorar e bloquear vão para a conta (ui/conta_menu.zig).
             const conta_at = n;
             n += conta_menu.userItems(ctx, id, items[n..]);
@@ -1152,6 +1169,7 @@ fn choose(ctx: *d.Ctx, kind: state.MenuKind, id: Id, item: u8, r: d.Rect) void {
         59 => ctx.act(.{ .social = .{ .leave_group = id } }),
         64 => @import("edit_place.zig").open(ctx, id, false),
         id_server_profile => @import("perfil_servidor.zig").open(ctx, id),
+        id_transferir => if (kind == .user and podeTransferir(ctx, id)) @import("servidor_dialogos.zig").abrirTransferir(ctx, ctx.st.guild, id),
         56 => @import("invites.zig").openCreate(ctx, id),
         69 => if (@import("invites.zig").channelFor(ctx, id)) |ch| @import("invites.zig").openCreate(ctx, ch),
         // 77 e 78 são do ui/conta_menu.zig (notificações).

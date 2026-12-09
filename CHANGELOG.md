@@ -56,6 +56,7 @@
 **Chat and servers**
 - Remove a message's embeds ("Remove Embeds" in the message menu: yours, or anyone's with Manage Messages), and remove one file from your own message (right-click the file → "Remove Attachment", with a confirmation); the message updates for everyone, like in Discord. When the last file is removed from a message, the chat no longer keeps showing it.
 - Gift links (discord.gift/… and discord.com/gifts/…) become a card, like in Discord: what the gift is (the plan and for how long), who gave it, when it expires, and whether it was already redeemed or has expired, with a Redeem button. The gift is only looked up when the card shows, and redeeming only happens when you click; when Discord refuses, the card says why (already redeemed, you already have it, it needs a payment method, it doesn't fit your current subscription, invalid).
+- Server owners can delete the server (Server Settings → Overview → "Delete Server…", typing the server's name to confirm, like Discord) and transfer ownership ("Transfer Ownership…" in a member's menu, with the "I understand" box and, for accounts without two-factor authentication, the code Discord emails). With two-factor authentication on, both ask for it in the usual "Confirm it's you" window.
 
 ## 0.8.0
 
