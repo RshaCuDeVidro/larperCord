@@ -159,17 +159,12 @@ fn chaveiro() void {
     }
     // Uma entrada por conta, a de antes das várias contas (net/accounts_store.zig) e
     // os segredos dos plugins (plugins/host.zig).
-    const cmds = [_][:0]const u8{
-        "secret-tool clear service larpercord-account 2>/dev/null",
-        "secret-tool clear service larpercord 2>/dev/null",
-        "secret-tool clear service larpercord-plugin 2>/dev/null",
-    };
-    for (cmds) |cmd| {
+    for ([_][:0]const u8{ "larpercord-account", "larpercord", "larpercord-plugin" }) |service| {
         if (qa_mode) {
-            std.log.info("apagar: no QA o chaveiro fica ({s})", .{cmd});
+            std.log.info("apagar: no QA o chaveiro fica (secret-tool clear service {s})", .{service});
             continue;
         }
-        if (c.popen(cmd.ptr, "r")) |f| _ = c.pclose(f);
+        @import("secret_tool.zig").clear(&.{ "service", service });
     }
 }
 

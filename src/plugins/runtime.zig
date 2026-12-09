@@ -83,7 +83,7 @@ const http_credential_value = 2048;
 /// larper.secrets: tamanho da chave e do valor (o Gerenciador de Credenciais do
 /// Windows guarda até 2560 bytes).
 const secret_key_max = 64;
-const secret_value_max = 2048;
+pub const secret_value_max = 2048;
 /// Ações na conta (larper.react e afins): quantas por gesto e por minuto, de cada
 /// uma. Apagar e criar thread, uma por gesto: cada uma ainda pede confirmação ou é
 /// algo que ninguém faz em série.

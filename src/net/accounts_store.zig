@@ -20,6 +20,7 @@ const c = @import("c");
 const accounts = @import("../core/accounts.zig");
 const discord = @import("discord.zig");
 const fsutil = @import("../platform/fsutil.zig");
+const secret_tool = @import("../platform/secret_tool.zig");
 const Id = @import("../core/types.zig").Id;
 
 const alloc = std.heap.c_allocator;
@@ -76,13 +77,18 @@ pub fn tokenFor(acc: *const accounts.Account) ?[:0]u8 {
         defer std.crypto.secureZero(u8, &buf);
         if (sys.credRead(target.ptr, &buf)) |s| if (trimmed(s)) |t| return t;
     } else {
-        const cmd = std.fmt.bufPrintSentinel(&cbuf, "secret-tool lookup service larpercord-account account {d} 2>/dev/null", .{acc.id}, 0) catch return null;
-        if (c.popen(cmd.ptr, "r")) |f| {
-            var buf: [256]u8 = undefined;
-            const n = c.fread(&buf, 1, buf.len, f);
-            _ = c.pclose(f);
-            defer std.crypto.secureZero(u8, &buf);
-            if (trimmed(buf[0..n])) |t| return t;
+        const id = std.fmt.bufPrintSentinel(&cbuf, "{d}", .{acc.id}, 0) catch return null;
+        switch (secret_tool.lookup(&.{ "service", "larpercord-account", "account", id }, secret_tool.max_token)) {
+            .ok => |v| {
+                defer {
+                    std.crypto.secureZero(u8, v);
+                    alloc.free(v);
+                }
+                if (trimmed(v)) |t| return t;
+            },
+            // Maior que um token: nem o arquivo vale (o chaveiro é o lugar dele).
+            .grande => return null,
+            .nada => {},
         }
     }
     var pbuf: [512]u8 = undefined;
@@ -117,14 +123,13 @@ pub fn storeToken(id: Id, token: []const u8) Saved {
             return .keyring;
         }
     } else {
-        const cmd = std.fmt.bufPrintSentinel(&cbuf, "secret-tool store --label='larperCord (conta {d})' service larpercord-account account {d} 2>/dev/null", .{ id, id }, 0) catch return .failed;
-        if (c.popen(cmd.ptr, "w")) |f| {
-            const wrote = c.fwrite(token.ptr, 1, token.len, f);
-            if (c.pclose(f) == 0 and wrote == token.len) {
-                // Não deixa cópia velha em arquivo.
-                if (path) |p| _ = c.unlink(p.ptr);
-                return .keyring;
-            }
+        const ids = std.fmt.bufPrintSentinel(&cbuf, "{d}", .{id}, 0) catch return .failed;
+        var lb: [64]u8 = undefined;
+        const label = std.fmt.bufPrint(&lb, "larperCord (conta {d})", .{id}) catch return .failed;
+        if (secret_tool.store(label, &.{ "service", "larpercord-account", "account", ids }, token)) {
+            // Não deixa cópia velha em arquivo.
+            if (path) |p| _ = c.unlink(p.ptr);
+            return .keyring;
         }
     }
     const p = path orelse return .failed;
@@ -138,8 +143,8 @@ pub fn forgetToken(acc: *const accounts.Account) void {
     var cbuf: [160]u8 = undefined;
     if (sys.windows) {
         if (credTarget(&cbuf, acc.id)) |target| sys.credDelete(target.ptr);
-    } else if (std.fmt.bufPrintSentinel(&cbuf, "secret-tool clear service larpercord-account account {d} 2>/dev/null", .{acc.id}, 0)) |cmd| {
-        if (c.popen(cmd.ptr, "r")) |f| _ = c.pclose(f);
+    } else if (std.fmt.bufPrintSentinel(&cbuf, "{d}", .{acc.id}, 0)) |id| {
+        secret_tool.clear(&.{ "service", "larpercord-account", "account", id });
     } else |_| {}
     var pbuf: [512]u8 = undefined;
     if (tokenPath(&pbuf, acc.id)) |p| _ = c.unlink(p.ptr);

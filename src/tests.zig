@@ -45,6 +45,7 @@ test {
     _ = @import("core/imagem_cache.zig");
     _ = @import("core/entrada.zig");
     _ = @import("platform/debug_log.zig");
+    _ = @import("platform/secret_tool.zig");
     _ = @import("platform/spotify.zig");
     _ = @import("platform/ffmpeg_busca.zig");
     _ = @import("platform/ffmpeg_uso.zig");
