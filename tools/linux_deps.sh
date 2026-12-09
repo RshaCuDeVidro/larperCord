@@ -19,6 +19,14 @@ dl=$out/dl
 mkdir -p "$dl"
 export PKG_CONFIG_PATH=$out/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}
 secoes="-ffunction-sections -fdata-sections -fno-asynchronous-unwind-tables -fno-unwind-tables"
+# Endurecido como os pacotes das distros: stack protector forte, sondagem da pilha, CET onde
+# o processador tem e _FORTIFY_SOURCE=2 (pelo -Wp: o configure do curl recusa -D em CFLAGS, e
+# o -U tira o que o gcc do Ubuntu já define). Tudo com -fPIC/-fPIE: o binário é PIE
+# (build.zig). Os caminhos do build saem das strings (o __FILE__) com `sem_caminhos`, menos no
+# OpenSSL: ele não grava nomes de arquivo (no-filenames) e grava as próprias opções de
+# compilação no binário (OpenSSL_version), onde o -ffile-prefix-map poria o caminho.
+endurecer="-fstack-protector-strong -fstack-clash-protection -fcf-protection=full -Wp,-U_FORTIFY_SOURCE,-D_FORTIFY_SOURCE=2"
+sem_caminhos="-ffile-prefix-map=${TMPDIR:-/tmp}/= -ffile-prefix-map=$PWD=."
 get() { # url sha256
     local f="$dl/$(basename "$1")"
     [ -f "$f" ] || curl -fsSL --retry 3 -o "$f" "$1"
@@ -35,12 +43,12 @@ f=$(get https://github.com/google/brotli/archive/refs/tags/v1.2.1.tar.gz 98d35d1
 t=$(mktemp -d)
 tar -xf "$f" -C "$t"
 cmake -S "$t"/brotli-* -B "$t/build" -G Ninja \
-    -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS_RELEASE="-Os -DNDEBUG" -DCMAKE_C_FLAGS="$secoes -fvisibility=hidden" \
+    -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS_RELEASE="-Os -DNDEBUG" -DCMAKE_C_FLAGS="$secoes $endurecer $sem_caminhos -fvisibility=hidden" \
     -DCMAKE_INSTALL_PREFIX="$out" -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
     -DBUILD_SHARED_LIBS=OFF -DBROTLI_BUILD_TOOLS=OFF -DBROTLI_BUNDLED_MODE=OFF
 cmake --build "$t/build"
 cmake --install "$t/build"
-cc -Os $secoes -fPIC -fvisibility=hidden -I"$out/include" -c tools/brotlienc_stub.c -o "$t/brotlienc_stub.o"
+cc -Os $secoes $endurecer $sem_caminhos -fPIC -fvisibility=hidden -I"$out/include" -c tools/brotlienc_stub.c -o "$t/brotlienc_stub.o"
 rm -f "$out/lib/libbrotlienc.a"
 ar rcs "$out/lib/libbrotlienc.a" "$t/brotlienc_stub.o"
 rm -rf "$t"
@@ -52,7 +60,7 @@ t=$(mktemp -d)
 tar -xf "$f" -C "$t"
 zstd_opts="ZSTD_LIB_COMPRESSION=0 ZSTD_LIB_DICTBUILDER=0 ZSTD_LIB_DEPRECATED=0 ZSTD_LEGACY_SUPPORT=0"
 make -C "$t"/zstd-*/lib -j"$(nproc)" libzstd.a-release $zstd_opts \
-    CFLAGS="-Os $secoes -fPIC -fvisibility=hidden -DHUF_FORCE_DECOMPRESS_X1 -DZSTD_FORCE_DECOMPRESS_SEQUENCES_SHORT -DZSTD_NO_INLINE"
+    CFLAGS="-Os $secoes $endurecer $sem_caminhos -fPIC -fvisibility=hidden -DHUF_FORCE_DECOMPRESS_X1 -DZSTD_FORCE_DECOMPRESS_SEQUENCES_SHORT -DZSTD_NO_INLINE"
 make -C "$t"/zstd-*/lib install-static install-includes install-pc $zstd_opts PREFIX="$out" LIBDIR="$out/lib"
 rm -rf "$t"
 
@@ -63,7 +71,7 @@ t=$(mktemp -d)
 tar -xf "$f" -C "$t"
 (
     cd "$t"/nghttp2-*
-    CFLAGS="-Os $secoes -fvisibility=hidden" ./configure --prefix="$out" --libdir="$out/lib" \
+    CFLAGS="-Os $secoes $endurecer $sem_caminhos -fvisibility=hidden" ./configure --prefix="$out" --libdir="$out/lib" \
         --enable-lib-only --disable-shared --enable-static --with-pic
     make -j"$(nproc)"
     make install
@@ -105,7 +113,7 @@ tar -xf "$f" -C "$t"
         no-cms no-ts no-cmp no-rfc3779 no-zlib no-zstd no-async no-ui-console \
         enable-brotli --with-brotli-include="$out/include" --with-brotli-lib="$out/lib" \
         no-thread-pool no-default-thread-pool \
-        -O2 $secoes -fvisibility=hidden
+        -O2 $secoes $endurecer -fvisibility=hidden
     make -j"$(nproc)" build_libs
     make install_dev
 )
@@ -123,7 +131,7 @@ t=$(mktemp -d)
 tar -xf "$f" -C "$t"
 cmake -S "$t"/SDL3-* -B "$t/build" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
-    -DCMAKE_C_FLAGS="$secoes $sdl_partes" \
+    -DCMAKE_C_FLAGS="$secoes $endurecer $sem_caminhos $sdl_partes" \
     -DCMAKE_INSTALL_PREFIX="$out" \
     -DCMAKE_INSTALL_LIBDIR=lib \
     -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
@@ -157,7 +165,7 @@ patch -d "$t"/curl-* -p1 < tools/curl-chrome-h2.patch
 (
     cd "$t"/curl-*
     # O libcrypto estático cita o brotli: os testes de ligação do configure precisam dele.
-    CFLAGS="-Os $secoes" LIBS="-lbrotlienc -lbrotlidec -lbrotlicommon" ./configure --prefix="$out" --libdir="$out/lib" \
+    CFLAGS="-Os $secoes $endurecer $sem_caminhos" LIBS="-lbrotlienc -lbrotlidec -lbrotlicommon" ./configure --prefix="$out" --libdir="$out/lib" \
         --disable-shared --enable-static --with-pic \
         --with-openssl="$out" --enable-websockets \
         --without-ca-bundle --without-ca-path --with-ca-fallback \

@@ -171,6 +171,27 @@ const freetype_sources = [_][]const u8{
     "autofit/autofit.c", "gzip/ftgzip.c",  "lzw/ftlzw.c",
 };
 
+/// Linux: o C e o C++ do executável endurecidos como nos pacotes das distros. O stack
+/// protector forte em todo arquivo (o Zig só liga sozinho em parte dos modos); com
+/// otimização (o _FORTIFY_SOURCE precisa do -O), as funções da libc com tamanho conferido
+/// (__memcpy_chk e companhia); e o caminho da pasta do build fora das strings
+/// (-ffile-prefix-map). O -fcf-protection não entra aqui: o código em Zig não sai marcado
+/// para o CET, então o ligador nunca liga a marca no binário e o C só ficaria maior.
+/// As bibliotecas de tools/linux_deps.sh levam as mesmas opções (e o -fcf-protection).
+fn hardenC(b: *std.Build, m: *std.Build.Module, optimized: bool) void {
+    const build_zig = b.root.joinString(b.allocator, "build.zig") catch @panic("OOM");
+    const map = b.fmt("-ffile-prefix-map={s}=.", .{std.fs.path.dirname(build_zig) orelse "."});
+    const extra: []const []const u8 = if (optimized)
+        &.{ "-fstack-protector-strong", "-U_FORTIFY_SOURCE", "-D_FORTIFY_SOURCE=2", map }
+    else
+        &.{ "-fstack-protector-strong", map };
+    for (m.link_objects.items) |lo| switch (lo) {
+        .c_source_file => |f| f.flags = std.mem.concat(b.allocator, []const u8, &.{ f.flags, extra }) catch @panic("OOM"),
+        .c_source_files => |f| f.flags = std.mem.concat(b.allocator, []const u8, &.{ f.flags, extra }) catch @panic("OOM"),
+        else => {},
+    };
+}
+
 const theme_names = [_][]const u8{ "classico", "vidro", "terminal", "subsolo", "orbital", "editorial", "bolhas", "zen", "papel", "escritorio", "cupertino" };
 
 /// Os textos grandes que vão dentro do executável (o changelog, a tabela de emoji e as
@@ -532,6 +553,14 @@ pub fn build(b: *std.Build) void {
     exe.link_function_sections = release;
     exe.link_data_sections = release;
     exe.link_gc_sections = release;
+    if (target.result.os.tag == .linux) {
+        // PIE: o executável cai num endereço diferente a cada vez (o ASLR inteiro, como os
+        // pacotes das distros). RELRO e o BIND_NOW o Zig já põe; sem RUNPATH apontando para as
+        // pastas do build (as bibliotecas vêm de onde o sistema diz). tools/checksec.sh confere.
+        exe.pie = true;
+        exe.each_lib_rpath = false;
+        hardenC(b, mod, release);
+    }
     if (windows) {
         exe.win32_manifest = b.path("assets/larpercord.manifest");
         mod.addWin32ResourceFile(.{ .file = b.path("assets/larpercord.rc") });
