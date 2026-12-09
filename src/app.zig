@@ -1251,6 +1251,7 @@ pub const App = struct {
         st.send_opts = .{};
         st.editing = 0;
         st.pending_dm = 0;
+        st.pending_dm_jump = 0;
         st.selection = .{};
         @memset(&st.input, 0);
         st.input_sync = true;
@@ -2938,6 +2939,14 @@ pub const App = struct {
                 st.pending_dm = user;
                 app.cmd(.{ .create_dm = user });
             },
+            .open_dm_message => |om| {
+                for (app.store.channelsOf(0)) |id| if (app.store.channel(id)) |cs| if (!cs.info.group and cs.info.recipient == om.user) {
+                    return app.handle(.{ .open_message = .{ .channel = id, .id = om.id } });
+                };
+                app.handle(.{ .open_dm = om.user });
+                // Pediu a DM ao Discord: vai até a mensagem quando ela chegar.
+                if (st.pending_dm == om.user) st.pending_dm_jump = om.id;
+            },
             .send_dm => |dm| {
                 defer app.gpa.free(dm.text);
                 app.handle(.{ .open_dm = dm.user });
@@ -3459,7 +3468,10 @@ pub const App = struct {
         if (app.st.pending_dm != 0) {
             for (app.store.channelsOf(0)) |id| if (app.store.channel(id)) |cs| if (!cs.info.group and cs.info.recipient == app.st.pending_dm) {
                 app.st.pending_dm = 0;
-                app.openChannel(id, false);
+                const jump = app.st.pending_dm_jump;
+                app.st.pending_dm_jump = 0;
+                // Veio de um resultado da busca: abre já na mensagem.
+                if (jump != 0) app.handle(.{ .open_message = .{ .channel = id, .id = jump } }) else app.openChannel(id, false);
                 break;
             };
         }

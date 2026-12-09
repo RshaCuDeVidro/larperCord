@@ -316,6 +316,7 @@ All
 All actions
 All caught up!
 All channels
+All DMs
 All files
 ALL FRIENDS — {d}
 All members
@@ -4011,6 +4012,7 @@ this channel doesn't allow embedded links: the emoji can't go as an image
 this channel doesn't allow emoji from other servers
 this computer
 This computer is logged out right after, and the token saved here is deleted.
+This conversation
 This deletes from this computer your settings, your themes, mascots, sounds and plugins, drafts and saved messages, the conversation cache, the downloaded FFmpeg, the debug logs and the saved accounts, along with the tokens kept in the keyring. It can't be undone. Your Discord account doesn't change, and the program stays installed.
 This device
 This device · {s}

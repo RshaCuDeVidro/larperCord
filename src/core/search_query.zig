@@ -332,6 +332,38 @@ pub fn apiParams(buf: []u8, q: *const Query, ids: ApiIds, sort: Sort, offset: u3
     return if (o.overflow) null else buf[0..o.n];
 }
 
+/// A busca em todas as DMs e grupos (POST /users/@me/messages/search/tabs): os mesmos
+/// filtros de `apiParams`, num JSON com uma aba só, a de mensagens (as listas vão como
+/// listas). O canal não entra: o Discord só aceita esse filtro dentro de um servidor.
+pub fn tabsBody(b: *std.ArrayList(u8), a: std.mem.Allocator, q: *const Query, ids: ApiIds, sort: Sort, offset: u32) !void {
+    try b.print(a, "{{\"tabs\":{{\"messages\":{{\"sort_by\":\"{s}\",\"sort_order\":\"{s}\",\"offset\":{d},\"limit\":25", .{
+        if (sort == .relevance) "relevance" else "timestamp",
+        if (sort == .oldest) "asc" else "desc",
+        @min(offset, 9975),
+    });
+    if (q.content_len > 0) {
+        try b.appendSlice(a, ",\"content\":");
+        try @import("../net/jsonx.zig").writeString(b, a, q.content());
+    }
+    if (ids.author != 0) try b.print(a, ",\"author_id\":[\"{d}\"]", .{ids.author});
+    if (ids.mentions != 0) try b.print(a, ",\"mentions\":[\"{d}\"]", .{ids.mentions});
+    const has = [_]struct { bool, []const u8 }{
+        .{ q.has_link, "link" },   .{ q.has_image, "image" }, .{ q.has_file, "file" },       .{ q.has_video, "video" },
+        .{ q.has_sound, "sound" }, .{ q.has_embed, "embed" }, .{ q.has_sticker, "sticker" },
+    };
+    var n_has: usize = 0;
+    for (has) |h| if (h[0]) {
+        try b.appendSlice(a, if (n_has == 0) ",\"has\":[" else ",");
+        try b.print(a, "\"{s}\"", .{h[1]});
+        n_has += 1;
+    };
+    if (n_has > 0) try b.append(a, ']');
+    if (q.pinned) |pin| try b.print(a, ",\"pinned\":{s}", .{if (pin) "true" else "false"});
+    if (q.min_id != 0) try b.print(a, ",\"min_id\":\"{d}\"", .{q.min_id});
+    if (q.max_id != 0) try b.print(a, ",\"max_id\":\"{d}\"", .{q.max_id});
+    try b.appendSlice(a, "}},\"track_exact_total_hits\":false}");
+}
+
 /// A última palavra ainda está sendo digitada (a busca local acha pelo começo dela): sem
 /// espaço nem aspas depois, e não é um filtro.
 pub fn typingLast(raw: []const u8) bool {
@@ -490,6 +522,30 @@ test "parâmetros da busca do Discord" {
     try std.testing.expectEqualStrings("content=oi&sort_by=timestamp&sort_order=asc&offset=0", o);
     var small: [8]u8 = undefined;
     try std.testing.expect(apiParams(&small, &q, .{}, .newest, 0) == null);
+}
+
+test "parâmetros da busca em todas as DMs" {
+    const gpa = std.testing.allocator;
+    var b: std.ArrayList(u8) = .empty;
+    defer b.deinit(gpa);
+    const q = Query.parseAt("olá mundo has:image has:link pinned:true", 0);
+    try tabsBody(&b, gpa, &q, .{ .author = 11, .mentions = 22, .channel = 33 }, .newest, 25);
+    try std.testing.expectEqualStrings("{\"tabs\":{\"messages\":{\"sort_by\":\"timestamp\",\"sort_order\":\"desc\",\"offset\":25,\"limit\":25,\"content\":\"olá mundo\",\"author_id\":[\"11\"],\"mentions\":[\"22\"],\"has\":[\"link\",\"image\"],\"pinned\":true}},\"track_exact_total_hits\":false}", b.items);
+    const parsed = try std.json.parseFromSlice(std.json.Value, gpa, b.items, .{});
+    parsed.deinit();
+    // Só o texto, por relevância; o deslocamento para no máximo do Discord.
+    b.clearRetainingCapacity();
+    try tabsBody(&b, gpa, &Query.parseAt("oi", 0), .{}, .relevance, 20_000);
+    try std.testing.expectEqualStrings("{\"tabs\":{\"messages\":{\"sort_by\":\"relevance\",\"sort_order\":\"desc\",\"offset\":9975,\"limit\":25,\"content\":\"oi\"}},\"track_exact_total_hits\":false}", b.items);
+    // Datas viram a faixa de IDs, como texto.
+    b.clearRetainingCapacity();
+    const d = Query.parseAt("after:2026-11-06 oi", 0);
+    try tabsBody(&b, gpa, &d, .{}, .oldest, 0);
+    const pd = try std.json.parseFromSlice(std.json.Value, gpa, b.items, .{});
+    defer pd.deinit();
+    const tab = pd.value.object.get("tabs").?.object.get("messages").?;
+    try std.testing.expectEqualStrings("asc", tab.object.get("sort_order").?.string);
+    try std.testing.expect(tab.object.get("min_id") != null);
 }
 
 test "o que está sendo digitado" {

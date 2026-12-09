@@ -280,6 +280,9 @@ pub const State = struct {
     friends_tab: u8 = 0,
     /// DM pedida ao Discord: abre quando o canal chegar.
     pending_dm: Id = 0,
+    /// Com `pending_dm`: a mensagem para ir quando a DM abrir (um resultado da busca em
+    /// todas as DMs numa DM fechada).
+    pending_dm_jump: Id = 0,
     voice: ?Id = null,
     voice_guild: Id = 0,
     voice_status: @import("../core/event.zig").VoiceStatus = .disconnected,

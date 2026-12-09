@@ -82,6 +82,8 @@ pub const Result = struct {
     snippet: []const u8,
     /// Está neste computador (no índice da busca local).
     local: bool = false,
+    /// Na busca em todas as DMs: a outra pessoa da DM (a fechada abre por ela no clique).
+    dm_with: Id = 0,
     /// Linhas do trecho nessa largura (ver search_view.zig).
     lines: u8 = 1,
     wrap_w: f32 = 0,
@@ -99,6 +101,36 @@ var shown_gen: u32 = 0;
 var local_hits: std.ArrayList(bi.Hit) = .empty;
 /// O Enter não foi ao Discord porque o app está sem conexão.
 pub var offline = false;
+/// Numa DM ou num grupo: "Todas as DMs" escolhido em vez de só esta conversa.
+pub var dm_todas = false;
+
+/// Do lado das mensagens diretas (uma DM, um grupo ou a tela dos amigos).
+pub fn dmLado(ctx: *const d.Ctx) bool {
+    if (ctx.st.friends) return true;
+    const ch = ctx.st.activeChannel() orelse return ctx.st.guild == 0;
+    const cs = ctx.store.channel(ch) orelse return ctx.st.guild == 0;
+    return cs.info.guild == 0;
+}
+
+/// Sem conversa aberta do lado das DMs (a tela dos amigos): só dá para buscar em todas.
+pub fn semConversa(ctx: *const d.Ctx) bool {
+    return ctx.st.friends or ctx.st.activeChannel() == null;
+}
+
+/// O Enter busca em todas as DMs e grupos (POST /users/@me/messages/search/tabs), como o
+/// app oficial na tela das mensagens diretas.
+pub fn dmTodas(ctx: *const d.Ctx) bool {
+    return dmLado(ctx) and (semConversa(ctx) or dm_todas);
+}
+
+/// "Esta conversa" ou "Todas as DMs": com a lista do Discord na tela, busca de novo já.
+pub fn setDmTodas(ctx: *d.Ctx, v: bool) void {
+    // A caixa de texto continua com o foco (o clique na escolha tirou).
+    refocus();
+    if (dm_todas == v) return;
+    dm_todas = v;
+    if (source == .server and server != .idle) askServer(ctx);
+}
 
 /// Ctrl+F: abre; com o painel aberto, volta para a caixa de texto; com ela ativa, fecha.
 pub fn toggle() void {
@@ -135,6 +167,7 @@ pub fn start() void {
     was_active = false;
     arrow_moved = false;
     view_query = .{};
+    dm_todas = false;
     view.scroll_y = 0;
     sugg.count = 0;
     sugg.selected = null;
@@ -516,6 +549,8 @@ pub fn keys(ctx: *d.Ctx) void {
 
 pub fn choose(ctx: *d.Ctx, r: Result) void {
     arrow_moved = false;
+    // Uma DM fechada (não está na lista): abre pela pessoa e vai até a mensagem.
+    if (ctx.store.channel(r.channel) == null and r.dm_with != 0) return ctx.act(.{ .open_dm_message = .{ .user = r.dm_with, .id = r.id } });
     ctx.act(.{ .open_message = .{ .channel = r.channel, .id = r.id } });
 }
 
@@ -592,6 +627,8 @@ fn sendRequest(ctx: *d.Ctx) void {
         return;
     }
     offline = false;
+    // Do lado das DMs, sem conversa aberta ou com "Todas as DMs": em todas as DMs e grupos.
+    if (dmTodas(ctx)) return sendAllDms(ctx, src, q);
     const ch = ctx.st.activeChannel() orelse return setProblem("Abra um servidor ou uma conversa para buscar no Discord.", "Open a server or a conversation to search Discord.", .{});
     const cs = ctx.store.channel(ch) orelse return setProblem("Abra um servidor ou uma conversa para buscar no Discord.", "Open a server or a conversation to search Discord.", .{});
     const guild = cs.info.guild;
@@ -605,8 +642,28 @@ fn sendRequest(ctx: *d.Ctx) void {
     var buf: [1024]u8 = undefined;
     const params = sq.apiParams(&buf, &q, ids, sort, offset) orelse return setProblem("Essa busca ficou longa demais.", "This search got too long.", .{});
     const owned = alloc.dupe(u8, params) catch return;
+    sent(ctx, src, q, .{ .req = 0, .guild = guild, .channel = ch, .params = owned });
+}
+
+/// Em todas as DMs e grupos: os mesmos filtros (menos o de canal), num corpo JSON.
+fn sendAllDms(ctx: *d.Ctx, src: []const u8, q: sq.Query) void {
+    var ids: sq.ApiIds = .{};
+    if (q.from_len > 0) ids.author = findUser(ctx, 0, q.from()) orelse return setProblem("Não achei \"{s}\" entre as pessoas que o app já carregou.", "Couldn't find \"{s}\" among the people the app has loaded.", .{q.from()});
+    if (q.mentions_len > 0) ids.mentions = findUser(ctx, 0, q.mentions()) orelse return setProblem("Não achei \"{s}\" entre as pessoas que o app já carregou.", "Couldn't find \"{s}\" among the people the app has loaded.", .{q.mentions()});
+    if (q.in_len > 0) return setProblem("O filtro de canal só vale dentro de um servidor.", "The channel filter only works inside a server.", .{});
+    var b: std.ArrayList(u8) = .empty;
+    defer b.deinit(alloc);
+    sq.tabsBody(&b, alloc, &q, ids, sort, offset) catch return;
+    const owned = alloc.dupe(u8, b.items) catch return;
+    sent(ctx, src, q, .{ .req = 0, .guild = 0, .channel = 0, .params = owned });
+}
+
+/// O pedido sai (o `req` é o daqui) e a tela passa a esperar o Discord.
+fn sent(ctx: *d.Ctx, src: []const u8, q: sq.Query, r: ev.SearchRequest) void {
     req_id +%= 1;
-    ctx.act(.{ .search_messages = .{ .req = req_id, .guild = guild, .channel = ch, .params = owned } });
+    var rq = r;
+    rq.req = req_id;
+    ctx.act(.{ .search_messages = rq });
     // Tentando de novo porque o Discord ainda indexava: a tela continua explicando isso.
     if (server == .indexing) {
         retry_at_ms = ctx.now_ms + 60_000;
@@ -734,7 +791,13 @@ fn loadHits(ctx: *d.Ctx, server_hits: []const ev.SearchHit) void {
 
 fn serverResult(ctx: *d.Ctx, ra: std.mem.Allocator, h: ev.SearchHit, term: []const u8) ?Result {
     const name = if (ctx.store.user(h.author)) |u| u.name else h.author_name;
-    const where = if (ctx.store.channel(h.channel)) |cs| whereLabel(ctx, ra, cs) catch return null else i18n.tr("canal que não está na lista", "channel not in the list");
+    // Uma DM fechada (fora da lista): "@pessoa", que o clique abre de novo.
+    const where = if (ctx.store.channel(h.channel)) |cs|
+        whereLabel(ctx, ra, cs) catch return null
+    else if (h.dm_with != 0)
+        std.fmt.allocPrint(ra, "@{s}", .{if (ctx.store.user(h.dm_with)) |u| u.name else "?"}) catch return null
+    else
+        i18n.tr("canal que não está na lista", "channel not in the list");
     var r: Result = .{
         .channel = h.channel,
         .id = h.id,
@@ -743,6 +806,7 @@ fn serverResult(ctx: *d.Ctx, ra: std.mem.Allocator, h: ev.SearchHit, term: []con
         .author = ra.dupe(u8, name) catch return null,
         .where = where,
         .snippet = "",
+        .dm_with = h.dm_with,
     };
     snippet(ctx, ra, &r, h.content, h.files, term);
     return r;

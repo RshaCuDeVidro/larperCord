@@ -5174,13 +5174,17 @@ pub const Gateway = struct {
             .search_messages => |s| {
                 const failed: ev.Event = .{ .search_results = .{ .req = s.req, .status = .failed } };
                 var search_path: [1200]u8 = undefined;
-                const path = (if (s.guild != 0)
+                // Em todas as DMs e grupos: as abas, com a consulta no corpo.
+                const all_dms = s.guild == 0 and s.channel == 0;
+                const path = (if (all_dms)
+                    std.fmt.bufPrint(&search_path, "/v9/users/@me/messages/search/tabs", .{})
+                else if (s.guild != 0)
                     std.fmt.bufPrint(&search_path, "/v9/guilds/{d}/messages/search?{s}", .{ s.guild, s.params })
                 else
                     std.fmt.bufPrint(&search_path, "/v9/channels/{d}/messages/search?{s}", .{ s.channel, s.params })) catch return g.emit(failed);
                 // Quem cuida do próprio ritmo (core/busca_pessoa.zig) recebe o 429 de volta.
                 g.no_retry = s.paced;
-                var resp = g.request("GET", path, null) orelse {
+                var resp = (if (all_dms) g.request("POST", path, s.params) else g.request("GET", path, null)) orelse {
                     g.no_retry = false;
                     return g.emit(failed);
                 };
@@ -6071,12 +6075,18 @@ pub const Gateway = struct {
             const indexed = std.math.clamp(j.int(j.get(root, "documents_indexed")) orelse 0, 0, std.math.maxInt(u32));
             return g.emit(.{ .search_results = .{ .req = req, .status = .indexing, .retry_ms = retry_ms, .indexed = @intCast(indexed) } });
         }
+        // A busca em todas as DMs responde por abas: a de mensagens.
+        const res = if (j.get(root, "tabs")) |t| j.get(t, "messages") orelse root else root;
         // Resultado dentro de uma thread que ainda não conhecemos: pular até ele precisa dela.
-        for (j.array(j.get(root, "threads"))) |tv| {
+        for (j.array(j.get(res, "threads"))) |tv| {
             if (g.channelValue(tv, guild) catch null) |ch| g.emit(.{ .channel_upsert = ch });
         }
+        // As DMs dos resultados: quem está do outro lado (a fechada abre pela pessoa no
+        // clique, sem voltar para a lista antes disso).
+        const dms = j.array(j.get(res, "channels"));
+        for (dms) |cv| for (j.array(j.get(cv, "recipients"))) |u| g.upsert(u);
         var hits: std.ArrayList(ev.SearchHit) = .empty;
-        for (j.array(j.get(root, "messages"))) |group| {
+        for (j.array(j.get(res, "messages"))) |group| {
             const items = j.array(group);
             if (items.len == 0) continue;
             var m = items[0];
@@ -6105,9 +6115,10 @@ pub const Gateway = struct {
                 .author_name = dupe(if (j.get(m, "author")) |a| userName(a) else ""),
                 .content = dupe(content),
                 .files = try files.toOwnedSlice(alloc),
+                .dm_with = user_json.dmWith(dms, channel),
             });
         }
-        const total = std.math.clamp(j.int(j.get(root, "total_results")) orelse 0, 0, std.math.maxInt(u32));
+        const total = std.math.clamp(j.int(j.get(res, "total_results")) orelse 0, 0, std.math.maxInt(u32));
         g.emit(.{ .search_results = .{ .req = req, .status = .ok, .hits = try hits.toOwnedSlice(alloc), .total = @intCast(total) } });
     }
 

@@ -67,6 +67,7 @@ pub fn draw(ctx: *d.Ctx) void {
     blocked = showing and ctx.hovering(popover);
 
     var y = inputRow(ctx, dl, anchor);
+    if (search.dmLado(ctx)) y = scopeRow(ctx, dl, b, y);
     y = chips(ctx, dl, b, y);
     y = statusRow(ctx, dl, b, y);
     const foot = footerHeight();
@@ -103,6 +104,40 @@ fn inputRow(ctx: *d.Ctx, dl: *c.ImDrawList, ir: d.Rect) f32 {
 fn cross(dl: *c.ImDrawList, cx: f32, cy: f32, r: f32, col: d.Rgba) void {
     d.line(dl, cx - r, cy - r, cx + r, cy + r, col, 1.6);
     d.line(dl, cx - r, cy + r, cx + r, cy - r, col, 1.6);
+}
+
+// --- Onde buscar (do lado das DMs) -------------------------------------------------------
+
+/// "Esta conversa" ou "Todas as DMs" (e os grupos), como o app oficial na tela das
+/// mensagens diretas. Sem conversa aberta (a tela dos amigos), só a segunda vale.
+fn scopeRow(ctx: *d.Ctx, dl: *c.ImDrawList, b: d.Rect, y0: f32) f32 {
+    const Opt = struct { todas: bool, tag: []const u8, label: []const u8 };
+    const opts = [_]Opt{
+        .{ .todas = false, .tag = "conversa", .label = i18n.tr("Esta conversa", "This conversation") },
+        .{ .todas = true, .tag = "todas", .label = i18n.tr("Todas as DMs", "All DMs") },
+    };
+    const sem_conversa = search.semConversa(ctx);
+    const todas = search.dmTodas(ctx);
+    const font = ctx.ui.get(.medium);
+    const h: f32 = 26;
+    const radius = @max(ctx.th.radius, 4);
+    var x = b.x + pad;
+    for (opts, 0..) |o, i| {
+        // Sem conversa aberta não há "esta conversa".
+        if (!o.todas and sem_conversa) continue;
+        const ow = d.width(font, 12.5, o.label) + 20;
+        const pill: d.Rect = .{ .x = x, .y = y0, .w = @min(ow, b.right() - pad - x), .h = h };
+        if (pill.w <= 0) break;
+        const hb = hit(ctx, 0x5d70 + i, pill);
+        qa.mark(pill, "search-scope:{s}", .{o.tag});
+        const on = todas == o.todas;
+        d.rect(dl, pill, if (on) ctx.col(.accent).alpha(0.22) else if (hb.hovered) ctx.col(.hover) else ctx.col(.rail).mix(ctx.col(.surface), 0.25), radius);
+        if (on) d.border(dl, pill, ctx.col(.accent).alpha(0.7), radius, 1);
+        _ = d.textClipped(dl, font, 12.5, pill.x + 10, d.centerY(pill, 12.5), if (on or hb.hovered) ctx.col(.text) else ctx.col(.muted), o.label, pill.w - 14);
+        if (hb.clicked and !on) search.setDmTodas(ctx, o.todas);
+        x = pill.right() + 6;
+    }
+    return y0 + h + 8;
 }
 
 // --- Filtros como etiquetas -------------------------------------------------------------

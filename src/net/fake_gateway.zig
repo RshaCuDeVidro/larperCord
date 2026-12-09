@@ -1558,6 +1558,7 @@ pub const Gateway = struct {
         @memcpy(sent.search_params[0..n], s.params[0..n]);
         sent.search_len.store(n, .release);
         _ = sent.searches.fetchAdd(1, .monotonic);
+        if (s.guild == 0 and s.channel == 0) return g.searchDms(s);
         var term_buf: [120]u8 = undefined;
         const term = searchParam(s.params, "content", &term_buf);
         if (std.mem.eql(u8, term, "falha")) return g.emit(.{ .search_results = .{ .req = s.req, .status = .failed } });
@@ -1597,6 +1598,43 @@ pub const Gateway = struct {
                 .author_name = try alloc.dupe(u8, if (by != 0) "" else if (at % 2 == 0) "ana.exe" else "bruno"),
                 .content = try std.fmt.allocPrint(alloc, "resultado {d}: alguém falou de {s} nesta mensagem antiga, e a conversa continuou por um bom tempo depois disso, com mais gente dando opinião", .{ at + 1, if (term.len > 0) term else "isso" }),
                 .files = try alloc.dupe(u8, ""),
+            };
+        }
+        g.emit(.{ .search_results = .{ .req = s.req, .status = .ok, .hits = hits, .total = total } });
+    }
+
+    /// A busca em todas as DMs e grupos (o corpo JSON das abas, como o de verdade manda):
+    /// resultados espalhados pelas DMs da demonstração e pelo grupo, de quem está do outro
+    /// lado ou nossos. "nada" não acha nada e "falha" falha, como na busca de um canal.
+    fn searchDms(g: *Gateway, s: ev.SearchRequest) !void {
+        var arena = std.heap.ArenaAllocator.init(alloc);
+        defer arena.deinit();
+        const root = std.json.parseFromSliceLeaky(std.json.Value, arena.allocator(), s.params, .{}) catch return g.emit(.{ .search_results = .{ .req = s.req, .status = .failed } });
+        const tab = if (jsonx.get(root, "tabs")) |t| jsonx.get(t, "messages") orelse root else root;
+        const term = jsonx.str(jsonx.get(tab, "content")) orelse "";
+        if (std.mem.eql(u8, term, "falha")) return g.emit(.{ .search_results = .{ .req = s.req, .status = .failed } });
+        const offset: u32 = @intCast(std.math.clamp(jsonx.int(jsonx.get(tab, "offset")) orelse 0, 0, 9975));
+        const total: u32 = if (std.mem.eql(u8, term, "nada")) 0 else 30;
+        const base_id: Id = @as(Id, @intCast(nowMs() - 20 * 86_400_000 - 1420070400000)) << 22;
+        const dms = [_]Id{ 900_000, 900_001, 900_002, group_id, 900_003, 900_004 };
+        const count = @min(25, total -| offset);
+        const hits = try alloc.alloc(ev.SearchHit, count);
+        for (hits, 0..) |*h, i| {
+            const at = offset + i;
+            const ch = dms[at % dms.len];
+            const other = dmRecipient(ch) orelse group_members[at % group_members.len];
+            const mine = at % 3 == 2;
+            h.* = .{
+                .channel = ch,
+                .id = base_id - (@as(Id, @intCast(at)) + 1) * (@as(Id, 5_400_000) << 22),
+                .author = if (mine) me_id else other,
+                .author_name = try alloc.dupe(u8, ""),
+                .content = try (if (i18n.en())
+                    std.fmt.allocPrint(alloc, "dm {d}: we talked about {s} here, a while back", .{ at + 1, if (term.len > 0) term else "this" })
+                else
+                    std.fmt.allocPrint(alloc, "dm {d}: a gente falou de {s} aqui, faz um tempo", .{ at + 1, if (term.len > 0) term else "isso" })),
+                .files = try alloc.dupe(u8, ""),
+                .dm_with = dmRecipient(ch) orelse 0,
             };
         }
         g.emit(.{ .search_results = .{ .req = s.req, .status = .ok, .hits = hits, .total = total } });

@@ -188,7 +188,8 @@ The official client is a whole browser dressed up as an app. On the same PC:
   on every keystroke from a local index of the messages already on your computer, without internet
   ("hypr" already finds "hyprland"), with `from:name`, `in:channel`, `mentions:name`, `has:link`,
   `has:image`, `has:file`, `has:video`, `has:sound`, `before:` and `after:`; Enter adds what Discord
-  finds. Clicking a result jumps to the message. You can turn it off and erase it in Settings → Privacy.
+  finds (on the DM side, in that conversation or in all your DMs and group DMs at once). Clicking a
+  result jumps to the message. You can turn it off and erase it in Settings → Privacy.
 - **Text inside images.** With [Tesseract](https://github.com/tesseract-ocr/tesseract) installed (it's
   loaded at runtime, nothing is bundled or downloaded), Settings → Privacy → "Find text inside images"
   reads the images the chat already downloaded, one at a time while the app is idle and outside calls,

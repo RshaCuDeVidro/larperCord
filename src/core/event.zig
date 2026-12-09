@@ -42,12 +42,16 @@ pub const Ready = struct {
 };
 
 /// A busca do Discord (`GET .../messages/search`). `params` já é a consulta em URL, alocada
-/// com o c_allocator. Com `guild` 0, busca só na conversa `channel`. `paced`: quem pediu
-/// cuida do próprio ritmo (core/busca_pessoa.zig): o 429 volta como `rate_limited` em vez
-/// de esperar e repetir sozinho.
+/// com o c_allocator. Com `guild` 0, busca só na conversa `channel`; com os dois 0, em todas
+/// as DMs e grupos (POST /users/@me/messages/search/tabs), e `params` é o corpo JSON
+/// (core/search_query.zig `tabsBody`). `paced`: quem pediu cuida do próprio ritmo
+/// (core/busca_pessoa.zig): o 429 volta como `rate_limited` em vez de esperar e repetir
+/// sozinho.
 pub const SearchRequest = struct { req: u32, guild: Id, channel: Id, params: []const u8, paced: bool = false };
 /// Um resultado. Os textos são alocados com o c_allocator e passam para quem recebe.
-pub const SearchHit = struct { channel: Id, id: Id, author: Id, author_name: []const u8, content: []const u8, files: []const u8 };
+/// `dm_with`: na busca em todas as DMs, a outra pessoa da DM do resultado (uma DM fechada
+/// abre por ela no clique); 0 = grupo, servidor ou não veio.
+pub const SearchHit = struct { channel: Id, id: Id, author: Id, author_name: []const u8, content: []const u8, files: []const u8, dm_with: Id = 0 };
 pub const SearchStatus = enum { ok, indexing, forbidden, failed, rate_limited };
 pub const SearchResults = struct {
     req: u32,
@@ -854,6 +858,9 @@ pub const Action = union(enum) {
     discard_message: struct { channel: Id, nonce: u64 },
     /// "Cancelar" na mensagem cujos arquivos estão subindo (core/subida.zig).
     cancel_upload: struct { channel: Id, nonce: u64 },
+    /// Um resultado da busca numa DM que não está na lista (fechada): abre a DM com `user`
+    /// e vai até a mensagem `id` quando ela chegar.
+    open_dm_message: struct { user: Id, id: Id },
     /// O cartão de perfil abriu: busca o perfil completo (uma vez por pessoa).
     /// O perfil de alguém, como aparece no servidor `guild` (0 = o global).
     want_profile: struct { user: Id, guild: Id },
