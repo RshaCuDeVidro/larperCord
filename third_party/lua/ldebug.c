@@ -849,7 +849,12 @@ l_noret luaG_runerror (lua_State *L, const char *fmt, ...) {
   CallInfo *ci = L->ci;
   const char *msg;
   va_list argp;
-  luaC_checkGC(L);  /* error message uses memory */
+  /* larperCord: correção de lua.org para a 5.4.9 ("Formatting an error message can
+  ** deallocate a type name before it is included in the message", lua.org/bugs.html,
+  ** commit 7e5df65 do github.com/lua/lua). Um finalizador rodado por esta coleta podia
+  ** apagar o __name da metatabela, e a coleta de emergência dentro do
+  ** luaO_pushvfstring liberava o nome antes de ele entrar na mensagem. A coleta agora
+  ** vem só com a mensagem inteira pronta. */
   va_start(argp, fmt);
   msg = luaO_pushvfstring(L, fmt, argp);  /* format message */
   va_end(argp);
@@ -858,6 +863,7 @@ l_noret luaG_runerror (lua_State *L, const char *fmt, ...) {
     setobjs2s(L, L->top.p - 2, L->top.p - 1);  /* remove 'msg' */
     L->top.p--;
   }
+  luaC_checkGC(L);  /* check GC only after creating whole message */
   luaG_errormsg(L);
 }
 
