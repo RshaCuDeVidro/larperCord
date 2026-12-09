@@ -507,6 +507,9 @@ pub fn build(b: *std.Build) void {
         if (single_exe) mod.addLibraryPath(b.path(".deps/windows-static/lib"));
         mod.addLibraryPath(win_deps.path(b, "lib"));
         if (single_exe) {
+            // As DLLs que o .exe importa direto saem só da System32, já antes do `main`
+            // (DependentLoadFlags na tabela de carga: src/platform/win/load_config.c).
+            mod.addCSourceFile(.{ .file = b.path("src/platform/win/load_config.c"), .flags = &.{"-std=gnu11"} });
             // O curl de lá é estático: sem o dllimport nos headers.
             mod.addCMacro("CURL_STATICLIB", "1");
             translate.defineCMacro("CURL_STATICLIB", "1");
