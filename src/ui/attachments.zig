@@ -199,15 +199,7 @@ fn image(ctx: *d.Ctx, dl: *c.ImDrawList, a: *const Attachment, r: d.Rect, scale:
             pictureIcon(dl, r.x + r.w / 2, r.y + r.h / 2, ctx.col(.faint).alpha(alpha));
             anim.every(50);
         },
-        .failed => {
-            d.rect(dl, r, ctx.col(.elevated).alpha(alpha), radius);
-            d.border(dl, r, ctx.col(.border), radius, 1);
-            const f = ctx.ui.get(.medium);
-            const msg = i18n.tr("imagem indisponível", "image unavailable");
-            const tw = d.width(f, 13, msg);
-            pictureIcon(dl, r.x + r.w / 2, r.y + r.h / 2 - 12, ctx.col(.faint));
-            if (r.h > 60) d.text(dl, f, 13, r.x + (r.w - tw) / 2, r.y + r.h / 2 + 8, ctx.col(.faint), msg);
-        },
+        .failed => unavailable(ctx, dl, r, radius, alpha),
     }
     if (a.video) playIcon(dl, r.x + r.w / 2, r.y + r.h / 2, alpha);
     if (a.animated and !playing) {
@@ -265,6 +257,19 @@ pub fn mediaMenu(ctx: *d.Ctx, msg_id: types.Id, a: *const Attachment) void {
     @import("extras.zig").anotarArquivo(msg_id, a, ctx.mouse.x, ctx.mouse.y);
     var pb: salvar.PickBuf = .{};
     exportar_ui.mediaMenu(ctx, msg_id, pickOf(&pb, a));
+}
+
+/// O lugar de uma imagem que não veio (link quebrado, o servidor recusou, o link vencido
+/// que nem a renovação salvou): a moldura, o ícone e "imagem indisponível", se couber.
+/// Também nos cartões (ui/embeds.zig), onde antes ficava só um retângulo quase invisível.
+pub fn unavailable(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, radius: f32, alpha: f32) void {
+    d.rect(dl, r, ctx.col(.elevated).alpha(alpha), radius);
+    d.border(dl, r, ctx.col(.border), radius, 1);
+    const f = ctx.ui.get(.medium);
+    const msg = i18n.tr("imagem indisponível", "image unavailable");
+    const tw = d.width(f, 13, msg);
+    pictureIcon(dl, r.x + r.w / 2, r.y + r.h / 2 - (if (r.h > 60) @as(f32, 12) else 0), ctx.col(.faint));
+    if (r.h > 60 and tw < r.w - 8) d.text(dl, f, 13, r.x + (r.w - tw) / 2, r.y + r.h / 2 + 8, ctx.col(.faint), msg);
 }
 
 /// Lugar reservado de uma imagem que o modo economia ainda não baixou.

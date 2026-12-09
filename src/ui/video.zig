@@ -50,6 +50,13 @@ const audio_ahead_ms: f64 = 1000;
 pub const demo_mp4 = @embedFile("demo_video.mp4");
 pub const demo_link = "demo:video";
 
+/// O vídeo da demonstração, também com a assinatura de mentira de um link renovado
+/// ("demo:video?ex=…": core/media_refresh.zig e o refresh_urls de net/fake_gateway.zig).
+pub fn isDemo(link: []const u8) bool {
+    if (!std.mem.startsWith(u8, link, demo_link)) return false;
+    return link.len == demo_link.len or link[demo_link.len] == '?';
+}
+
 const Status = enum(u8) { opening, ready, failed };
 const Fail = enum(u8) { none, download, too_big, format };
 
@@ -238,7 +245,7 @@ pub fn canPlay(link: []const u8, size: u64, local: bool) bool {
 }
 
 fn playable(link: []const u8, local: bool) bool {
-    if (std.mem.eql(u8, link, demo_link)) return true;
+    if (isDemo(link)) return true;
     if (std.mem.startsWith(u8, link, "file://")) return local;
     return media_url.allowedHost(link);
 }
@@ -313,7 +320,7 @@ fn start(ctx: *d.Ctx, key: u64, link: []const u8, page: []const u8, r: d.Rect) b
     }
     var source = link;
     // LARPER_DEMO_VIDEO=/caminho.mp4 troca o vídeo da demonstração (testes).
-    if (std.mem.eql(u8, link, demo_link)) if (c.SDL_getenv("LARPER_DEMO_VIDEO")) |p| {
+    if (isDemo(link)) if (c.SDL_getenv("LARPER_DEMO_VIDEO")) |p| {
         var fb: [1024]u8 = undefined;
         if (std.fmt.bufPrint(&fb, "file://{s}", .{std.mem.span(p)})) |f| {
             if (alloc.dupe(u8, f)) |owned| {
@@ -323,7 +330,7 @@ fn start(ctx: *d.Ctx, key: u64, link: []const u8, page: []const u8, r: d.Rect) b
             } else |_| {}
         } else |_| {}
     };
-    if (std.mem.eql(u8, source, demo_link)) {
+    if (isDemo(source)) {
         sh.data.appendSlice(alloc, demo_mp4) catch {};
         sh.dl_done = true;
     } else if (!spawn(sh, downloadMain, "video-dl")) {
