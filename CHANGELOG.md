@@ -54,6 +54,11 @@
 - Call history: "Call history" in a voice channel's menu lists who joined and left, when and for how long, grouped by day and by call, with whoever is in the call now on top. The window says it plainly: only what the app saw while it was open; people already in the call when the app saw them, people who left while it was disconnected and people still there when it closed are marked. One file per month in the settings folder, months older than 90 days are removed and the whole history stays under 8 MB. Settings → Privacy turns it off and deletes it.
 - "Messages in All Servers" in someone's menu: everything they sent in your mutual servers and your DM, in one list, newest first, and a click jumps to the message. It uses Discord's search one place at a time, with a pause between requests, waits when Discord is still indexing a server or asks to slow down, and loads more as you scroll; nothing is requested until you open it.
 
+**Bots and apps**
+- A bot's reply to a command shows who used it, like in Discord: "Ana used /ticket open" above the message, in the place of a reply preview, with their picture and their name in their role color (clicking opens their profile, right-click their menu). Context menu commands read "Ana used Quote Message". It comes from the message's interaction metadata (and the older interaction field, which keeps the subcommands), on message types 20 and 23.
+- Command mentions (`</ping:id>`, `</ticket open:id>`) show as a "/ping" pill; clicking it opens that command's options form in the open conversation, already on the mentioned subcommand (with the command list still loading, it opens when it arrives). Server links like `<id:browse>` and `<id:customize>` show as "Browse Channels" and "Channels & Roles" pills that open them; "Server Guide" and "Linked Roles" show their name and say they only open in the official app.
+- "Apps…" in the menu of a message and of a person lists the bots' message and user commands that work in that conversation (with the app's name when there's more than one) and runs them on that message or person. The bot's answer comes the usual way: a reply only you can see, "thinking…", a form, or "the interaction failed". The list is requested the first time a menu opens in a place, and shows up in the open menu when it arrives.
+
 ## 0.8.0
 
 **Highlights**

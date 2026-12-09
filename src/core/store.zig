@@ -813,6 +813,8 @@ pub const Store = struct {
     fn freeMessage(s: *Store, m: *StoredMessage) void {
         ev_alloc.free(m.msg.content);
         ev_alloc.free(m.msg.raw);
+        types.freeUso(ev_alloc, m.msg.uso);
+        m.msg.uso = null;
         if (m.msg.mention_roles.len > 0) ev_alloc.free(m.msg.mention_roles);
         types.freeAttachments(ev_alloc, m.msg.attachments);
         types.freeEmbeds(ev_alloc, m.msg.embeds);
@@ -865,6 +867,7 @@ pub const Store = struct {
     fn freeRaw(m: types.Message) void {
         ev_alloc.free(m.content);
         ev_alloc.free(m.raw);
+        types.freeUso(ev_alloc, m.uso);
         if (m.mention_roles.len > 0) ev_alloc.free(m.mention_roles);
         types.freeAttachments(ev_alloc, m.attachments);
         types.freeEmbeds(ev_alloc, m.embeds);

@@ -68,7 +68,8 @@ const index_json =
     \\              {"type":10,"name":"nota","description":"Nota de 0 a 10","min_value":0,"max_value":10},
     \\              {"type":11,"name":"print","description":"Um print"}]},
     \\  {"id":"776","application_id":"1013","version":"1","type":1,"name":"banir","description":"Só para quem pode banir","default_member_permissions":"4"},
-    \\  {"id":"777","application_id":"1013","version":"1","type":2,"name":"Perfil do radinho","description":""}
+    \\  {"id":"777","application_id":"1013","version":"1","type":2,"name":"Perfil do radinho","description":""},
+    \\  {"id":"778","application_id":"1013","version":"1","type":3,"name":"Citar no radinho","description":""}
     \\ ]}
 ;
 
@@ -115,6 +116,14 @@ fn message(s: ix.Send, now_ms: i64, seq: u64, text: []const u8, ephemeral: bool)
         .flags = if (ephemeral) ix.ephemeral_flag else 0,
         .app = s.app,
     };
+}
+
+/// A linha "fulano usou /comando" da resposta (nós usamos, como numa conta de verdade).
+fn usedBy(m: *types.Message, kind: u8, name: []const u8) !void {
+    const u = try alloc.create(types.Interacao);
+    u.* = .{ .user = fg.me_id, .kind = kind };
+    ix.setUsoNome(u, name);
+    m.uso = u;
 }
 
 /// Valor de uma opção (procura também dentro de subcomandos).
@@ -237,8 +246,21 @@ fn reply(a: std.mem.Allocator, s: ix.Send, now_ms: i64, seq: u64, out: *Out) !vo
         .command => {
             const name = j.str(j.get(data, "name")) orelse "";
             const opts = j.array(j.get(data, "options"));
+            const kind: u8 = @intCast(std.math.clamp(j.int(j.get(data, "type")) orelse 1, 1, 3));
             ok(out, s.nonce, id);
             var vb: [64]u8 = undefined;
+            // Os comandos de menu (Apps): o alvo vem em target_id.
+            if (kind != 1) {
+                const target = j.str(j.get(data, "target_id")) orelse "0";
+                const text = if (kind == 2)
+                    try i18n.allocPrint(a, "👤 <@{s}> está no servidor, e o radinho gosta dessa pessoa.", "👤 <@{s}> is in the server, and radinho likes them.", .{target})
+                else
+                    try i18n.allocPrint(a, "💬 Citei a mensagem {s} no radinho.", "💬 Quoted message {s} on radinho.", .{target});
+                var m = try message(s, now_ms, seq, text, kind == 2);
+                try usedBy(&m, kind, name);
+                out.reply = m;
+                return;
+            }
             const text: []const u8 = if (std.mem.eql(u8, name, "ping"))
                 "Pong! 🏓"
             else if (std.mem.eql(u8, name, "eco")) blk: {
@@ -259,9 +281,30 @@ fn reply(a: std.mem.Allocator, s: ix.Send, now_ms: i64, seq: u64, out: *Out) !vo
                 try i18n.allocPrint(a, "📣 <@{s}> foi avisado(a).", "📣 <@{s}> was notified.", .{valueText(&tb, optionValue(opts, "quem"))})
             else
                 "🤖";
-            out.reply = try message(s, now_ms, seq, text, std.mem.eql(u8, name, "ticket"));
+            var m = try message(s, now_ms, seq, text, std.mem.eql(u8, name, "ticket"));
+            const sub = subName(opts);
+            var nb: [80]u8 = undefined;
+            try usedBy(&m, 1, if (sub.len > 0) std.fmt.bufPrint(&nb, "{s} {s}", .{ name, sub }) catch name else name);
+            out.reply = m;
         },
     }
+}
+
+/// Uma resposta do bot a um /ping que alguém usou antes (a linha "fulano usou /ping"), com
+/// menções clicáveis a dois comandos.
+pub fn demoUsed(m: *types.Message) !void {
+    const who = if (m.author != fg.plain_bot_user and m.author != 0) m.author else fg.me_id;
+    alloc.free(m.content);
+    m.content = try alloc.dupe(u8, i18n.tr("Pong! 🏓 Tente também </eco:772> ou </ticket abrir:774>.", "Pong! 🏓 Also try </eco:772> or </ticket abrir:774>."));
+    if (m.raw.len > 0) alloc.free(m.raw);
+    m.raw = "";
+    m.author = fg.plain_bot_user;
+    m.reply_to = 0;
+    m.app = 1013;
+    const u = try alloc.create(types.Interacao);
+    u.* = .{ .user = who, .kind = 1 };
+    ix.setUsoNome(u, "ping");
+    m.uso = u;
 }
 
 /// O cartão do bot no #bugs: botões de todos os estilos (um desligado, um

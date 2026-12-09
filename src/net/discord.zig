@@ -2119,6 +2119,11 @@ pub const Gateway = struct {
             }
         }
         for (j.array(j.get(m, "mentions"))) |u| g.upsert(u);
+        // Quem usou o comando que a mensagem responde (a linha "fulano usou /comando").
+        for ([_][]const u8{ "interaction_metadata", "interaction" }) |k| if (j.get(m, k)) |iv| if (j.get(iv, "user")) |u| {
+            g.upsert(u);
+            break;
+        };
     }
 
     fn presenceStatus(p: Value) types.Status {
@@ -2638,7 +2643,17 @@ pub const Gateway = struct {
             .flags = @truncate(@as(u64, @bitCast(j.int(j.get(m, "flags")) orelse 0))),
             .app = j.id(j.get(m, "application_id")) orelse 0,
             .tts = if (j.get(m, "tts")) |t| t == .bool and t.bool else false,
+            .uso = usoBlock(m),
         };
+    }
+
+    /// O bloco da linha "fulano usou /comando" (core/interaction.zig `usoOf`), só nas
+    /// respostas a comandos. Sem memória, a mensagem fica sem a linha.
+    fn usoBlock(m: Value) ?*const types.Interacao {
+        const u = interaction.usoOf(m) orelse return null;
+        const p = alloc.create(types.Interacao) catch return null;
+        p.* = u;
+        return p;
     }
 
     /// A mensagem respondida, do jeito que a prévia da resposta mostra (core/store.zig

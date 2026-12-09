@@ -480,7 +480,8 @@ pub fn historyIn(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect, ch_id: Id, region: 
     var prev_hidden = false;
     for (msgs, 0..) |*m, i| {
         var flags: u8 = 0;
-        if (m.msg.reply_to != 0) flags |= flag_reply | flag_group;
+        // A resposta de um bot a um comando: a linha "fulano usou /comando" no mesmo lugar.
+        if (m.msg.reply_to != 0 or m.msg.uso != null) flags |= flag_reply | flag_group;
         if (i == 0) {
             flags |= flag_group | flag_day;
         } else {
@@ -1206,8 +1207,88 @@ fn ttyReplyLabel(buf: []u8, lb: reply_preview.Label) []const u8 {
     };
 }
 
+/// O texto depois do nome na linha de quem usou o comando: "usou /eco", "usou Ver perfil"
+/// (o comando de um menu vai sem a barra). `cmd`: onde o comando fica no texto, para ele
+/// aparecer destacado.
+fn usoText(buf: []u8, u: *const types.Interacao) struct { text: []const u8, cmd_at: usize, cmd_len: usize } {
+    if (u.len == 0) {
+        const t = if (u.kind == 1) i18n.tr("usou um comando", "used a command") else i18n.tr("usou um app", "used an app");
+        return .{ .text = t, .cmd_at = 0, .cmd_len = 0 };
+    }
+    var cb: [types.Interacao.max_nome + 1]u8 = undefined;
+    const cmd = if (u.kind == 1) std.fmt.bufPrint(&cb, "/{s}", .{u.nome()}) catch u.nome() else u.nome();
+    // O lugar do comando na frase é do idioma ("used {s}", "{s} を使用"…).
+    const tpl = i18n.tr("usou {s}", "used {s}");
+    const at = std.mem.indexOf(u8, tpl, "{s}") orelse {
+        const t = std.fmt.bufPrint(buf, "{s} {s}", .{ tpl, cmd }) catch tpl;
+        return .{ .text = t, .cmd_at = @min(tpl.len + 1, t.len), .cmd_len = t.len -| (tpl.len + 1) };
+    };
+    const t = std.fmt.bufPrint(buf, "{s}{s}{s}", .{ tpl[0..at], cmd, tpl[at + 3 ..] }) catch return .{ .text = tpl, .cmd_at = 0, .cmd_len = 0 };
+    return .{ .text = t, .cmd_at = at, .cmd_len = cmd.len };
+}
+
+/// Linha "fulano usou /comando" em cima da resposta de um bot (no lugar da prévia da
+/// resposta, como no Discord): o avatar e o nome de quem usou, na cor do cargo e clicável
+/// (o perfil; o botão direito, o menu da pessoa), e o comando.
+fn usoLine(ctx: *d.Ctx, dl: *c.ImDrawList, g: Geo, m: *const StoredMessage, u: *const types.Interacao, x: f32, y: f32, max_w: f32, spine_x: ?f32, on_accent: bool, pst: parts.States) void {
+    const fam = g.fam;
+    const rr: d.Rect = .{ .x = x, .y = y, .w = max_w, .h = reply_h };
+    qa.mark(rr, "uso-line:{d}:{d}", .{ m.msg.id, u.user });
+    parts.mark(rr, .message_reply, pst);
+    if (spine_x) |sx| {
+        c.ImDrawList_PathClear(dl);
+        c.ImDrawList_PathLineTo(dl, d.v(sx, y + reply_h));
+        c.ImDrawList_PathLineTo(dl, d.v(sx, y + 14));
+        c.ImDrawList_PathArcTo(dl, d.v(sx + 6, y + 14), 6, std.math.pi, std.math.pi * 1.5, 0);
+        c.ImDrawList_PathLineTo(dl, d.v(x - 4, y + 8));
+        c.ImDrawList_PathStroke(dl, ctx.col(.faint).alpha(0.6).u(), 2, 0);
+    }
+    const muted = parts.colorOr(ctx, parts.look(ctx, .message_reply, pst).color, if (on_accent) ctx.col(.bubble_self_text).alpha(0.75) else ctx.col(.muted));
+    const gid = guildOf(ctx, m.msg.channel);
+    var xx = x;
+    if (g.avatar > 0) {
+        w.avatarIn(ctx, dl, gid, xx + 8, y + 9, 16, u.user, .circle, null, 1);
+        xx += 20;
+    }
+    const name = ctx.store.nameIn(gid, u.user) orelse "?";
+    const nc = if (on_accent) ctx.col(.bubble_self_text) else w.nameColor(ctx, gid, u.user);
+    const nf = fam.get(.semibold);
+    const nw = d.textClipped(dl, nf, 13, xx, y + 1, nc, name, @max(max_w * 0.5 - (xx - x), 24));
+    const nr: d.Rect = .{ .x = xx, .y = y, .w = nw, .h = 18 };
+    w.markName(nr, "uso", u.user, name);
+    nameHit(ctx, gid, u.user, m.msg.id, nr, 7);
+    if (ctx.hovering(nr)) d.line(dl, xx, nr.bottom() - 2, xx + nw, nr.bottom() - 2, nc, 1);
+    xx += nw;
+    if (!on_accent) xx += w.botTag(ctx, dl, xx, y + 9, ctx.store.user(u.user), false, 1);
+    xx += 5;
+    // Botão direito no resto da linha: o menu da mensagem, como em qualquer parte dela.
+    const rest: d.Rect = .{ .x = xx, .y = y, .w = @max(x + max_w - xx, 0), .h = reply_h };
+    const hb = d.hitUnder(ctx, @truncate(m.msg.id ^ 0x0505), rest);
+    if (hb.right and !ctx.pip) ctx.popup(.{ .menu = .{ .kind = .message, .id = m.msg.id, .x = ctx.mouse.x, .y = ctx.mouse.y } });
+    var tb: [200]u8 = undefined;
+    const ut = usoText(&tb, u);
+    const rf = fam.get(.regular);
+    const room = x + max_w - xx;
+    if (ut.cmd_len == 0) {
+        _ = d.textClipped(dl, rf, 13, xx, y + 1, muted, ut.text, room);
+        return;
+    }
+    // A frase em cinza, com o comando no meio na cor do texto.
+    const before = ut.text[0..ut.cmd_at];
+    const cmd = ut.text[ut.cmd_at .. ut.cmd_at + ut.cmd_len];
+    const after = ut.text[ut.cmd_at + ut.cmd_len ..];
+    var cx = xx;
+    cx += d.textClipped(dl, rf, 13, cx, y + 1, muted, before, room);
+    const cf = fam.get(.medium);
+    const cw = d.textClipped(dl, cf, 13, cx, y + 1, if (on_accent) ctx.col(.bubble_self_text) else ctx.col(.text), cmd, x + max_w - cx);
+    qa.mark(.{ .x = cx, .y = y, .w = cw, .h = reply_h }, "uso-cmd:{d}:{s}", .{ m.msg.id, d.utf8Prefix(u.nome(), 32) });
+    cx += cw;
+    if (after.len > 0 and cx < x + max_w) _ = d.textClipped(dl, rf, 13, cx, y + 1, muted, after, x + max_w - cx);
+}
+
 /// Linha "↱ @fulano  texto da mensagem original" (clicável).
 fn replyLine(ctx: *d.Ctx, dl: *c.ImDrawList, g: Geo, m: *const StoredMessage, x: f32, y: f32, max_w: f32, spine_x: ?f32, on_accent: bool, pst: parts.States) void {
+    if (m.msg.uso) |u| if (m.msg.reply_to == 0) return usoLine(ctx, dl, g, m, u, x, y, max_w, spine_x, on_accent, pst);
     var buf: [160]u8 = undefined;
     const fam = g.fam;
     const found = ctx.store.findNear(m.msg.channel, m.msg.reply_to);
@@ -1818,7 +1899,24 @@ fn drawMessage(ctx: *d.Ctx, dl: *c.ImDrawList, g: Geo, m: *StoredMessage, flags:
             const fade = parts.Fade.begin(dl, ml);
             rowBack(ctx, dl, g.variant, row, m, lit, if (under) ctx.col(.hover) else null, pst);
             if (flash > 0) d.rect(dl, row, ctx.col(.accent).alpha(0.25 * flash), 0);
-            if (reply) {
+            if (reply and m.msg.reply_to == 0) if (m.msg.uso) |uso| {
+                // "↳ fulano usou /comando" (a resposta de um bot a um comando).
+                var tb: [200]u8 = undefined;
+                var lb: [260]u8 = undefined;
+                const who = ctx.store.nameIn(gid, uso.user) orelse "?";
+                const full = std.fmt.bufPrint(&lb, "↳ {s} {s}", .{ who, usoText(&tb, uso).text }) catch "";
+                const lr: d.Rect = .{ .x = r.x + g.content_x, .y = y, .w = g.wrap, .h = g.line_h };
+                qa.mark(lr, "uso-line:{d}:{d}", .{ m.msg.id, uso.user });
+                parts.mark(lr, .message_reply, pst);
+                const rf = fam.get(.regular);
+                _ = d.textClipped(dl, rf, g.size - 1, lr.x, d.centerY(lr, g.size - 1), parts.colorOr(ctx, parts.look(ctx, .message_reply, pst).color, ctx.col(.faint)), full, lr.w);
+                const pre = d.width(rf, g.size - 1, "↳ ");
+                const nr: d.Rect = .{ .x = lr.x + pre, .y = y, .w = d.width(rf, g.size - 1, who), .h = g.line_h };
+                w.markName(nr, "uso", uso.user, who);
+                nameHit(ctx, gid, uso.user, m.msg.id, nr, 7);
+                y += g.line_h;
+            };
+            if (reply and !(m.msg.reply_to == 0 and m.msg.uso != null)) {
                 const found = ctx.store.findNear(m.msg.channel, m.msg.reply_to);
                 // Não carregada: a que veio junto da resposta (`Store.replyRef`).
                 const ref = if (found == null) ctx.store.replyRef(m.msg.reply_to) else null;

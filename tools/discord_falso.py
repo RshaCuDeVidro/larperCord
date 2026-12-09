@@ -41,6 +41,10 @@ Control channel (same port, used by src/qa_rede.zig; all GET, answers JSON):
   /ctl/indexando?guild=ID&n=N&retry_after=S   the next N searches in that guild (or DM channel) answer
                                         202 "index not ready", like Discord before the index is built
   /ctl/rate429?path=P&count=N&retry_after=S   like the one above, for any GET path (the searches too)
+  /ctl/comando?channel=ID&name=N&text=T  MESSAGE_CREATE of a bot reply to a slash command (type 20, with
+                                        interaction_metadata and the old interaction): "Bia used /N"
+  /ctl/acao?valor=V                     USER_REQUIRED_ACTION_UPDATE with required_action V (empty = null)
+  /ctl/verificar?count=N                the next N sent messages answer 403 code 40002 ("verify your account")
   /ctl/check/<name>?...                 {"ok": bool, "why": "..."} (see CHECKS)
   /ctl/summary                          checks whose last answer was not ok, unknown paths
   /ctl/state                            connections, heartbeats and requests (debugging)
@@ -120,6 +124,8 @@ state = {
     "split": 0,
     "fragment": 0,
     "rate429": {},
+    # Sent messages that answer 403 code 40002: how many more.
+    "verificar": 0,
     # Searches still "indexing" (202), per guild or DM channel: how many more.
     "indexando": {},
     "trigger": None,
@@ -981,6 +987,21 @@ def ctl(name, q):
     if name == "echo":
         state["echo_ms"] = int(q1(q, "ms", "0"))
         return True
+    if name == "comando":
+        cmd = q1(q, "name", "ping")
+        m = message(cid, BOT, q1(q, "text", "Pong! </eco:1200000000000000001> </ticket abrir:1200000000000000002>"))
+        iid = str(next_id())
+        m.update({"type": 20, "application_id": str(BOT),
+                  "interaction_metadata": {"id": iid, "type": 2, "user": user(BIA), "name": cmd.split(" ")[0],
+                                           "command_type": 1, "authorizing_integration_owners": {"0": str(GUILD)}},
+                  "interaction": {"id": iid, "type": 2, "name": cmd, "user": user(BIA)}})
+        return dispatch("MESSAGE_CREATE", as_event(remember(m)))
+    if name == "acao":
+        return dispatch("USER_REQUIRED_ACTION_UPDATE", {"required_action": q1(q, "valor", "") or None})
+    if name == "verificar":
+        with lock:
+            state["verificar"] = int(q1(q, "count", "1"))
+        return True
     if name == "trafego":
         with lock:
             state["trafego"] = q1(q, "on", "1") == "1"
@@ -1184,6 +1205,11 @@ class Handler(BaseHTTPRequestHandler):
                     return 200, [], {}, None
                 return 200, list(reversed(messages[cid][-50:])), {}, None
             if method == "POST":
+                with lock:
+                    if state["verificar"] > 0:
+                        state["verificar"] -= 1
+                        return 403, {"message": "You need to verify your account in order to perform this action.",
+                                     "code": 40002}, {}, None
                 try:
                     b = json.loads(body)
                 except ValueError:

@@ -222,6 +222,18 @@ pub fn label(store: *const Store, guild: u64, sp: *const md.Span, buf: []u8) []c
         .channel => |id| std.fmt.bufPrint(buf, "#{s}", .{if (store.channel(id)) |ch| ch.info.name else i18n.tr("canal", "unknown")}) catch sp.text,
         .role => |id| std.fmt.bufPrint(buf, "@{s}", .{if (store.roles.get(id)) |r| r.name else i18n.tr("cargo", "unknown-role")}) catch sp.text,
         .stamp => |v| stampText(buf, v),
+        .command => std.fmt.bufPrint(buf, "/{s}", .{md.commandName(sp)}) catch sp.text,
+        .nav => |v| navLabel(v),
+    };
+}
+
+/// O nome do lugar do servidor de um `<id:…>`, como o Discord mostra.
+pub fn navLabel(v: md.Nav) []const u8 {
+    return switch (v) {
+        .customize => i18n.tr("Canais e cargos", "Channels & Roles"),
+        .browse => i18n.tr("Explorar canais", "Browse Channels"),
+        .guide => i18n.tr("Guia do servidor", "Server Guide"),
+        .linked_roles => i18n.tr("Cargos vinculados", "Linked Roles"),
     };
 }
 
@@ -760,9 +772,16 @@ fn mentionClick(ctx: *d.Ctx, sp: *const md.Span, r: d.Rect, mouse: c.ImVec2, gui
     switch (sp.mention) {
         .user => |id| qa.mark(r, "mention:{d}", .{id}),
         .channel => |id| qa.mark(r, "mention-channel:{d}", .{id}),
+        .command => |id| qa.mark(r, "mention-command:{d}", .{id}),
+        .nav => |v| qa.mark(r, "mention-nav:{t}", .{v}),
         else => return,
     }
     if (!r.contains(mouse.x, mouse.y) or !c.ImGui_IsWindowHovered(c.ImGuiHoveredFlags_RootAndChildWindows) or ctx.st.popup != .none) return;
+    // Lugar do servidor que o app não abre (o guia, os cargos vinculados): só a dica.
+    if (sp.mention == .nav and !navOpens(ctx, sp.mention.nav, guild)) {
+        d.tip(ctx, r, i18n.tr("Isto só abre no app oficial", "This only opens in the official app"), true);
+        return;
+    }
     // A lista de mensagens não começa uma seleção neste clique.
     ctx.hot = true;
     c.ImGui_SetMouseCursor(c.ImGuiMouseCursor_Hand);
@@ -780,8 +799,27 @@ fn mentionClick(ctx: *d.Ctx, sp: *const md.Span, r: d.Rect, mouse: c.ImVec2, gui
                 ctx.act(.{ .select_channel = id });
             } else ctx.popup(.{ .menu = .{ .kind = .channel, .id = id, .x = mouse.x, .y = mouse.y } });
         },
+        // O comando de um bot: abre o formulário dele na conversa aberta, como o Discord põe
+        // o comando na caixa (ui/interact.zig).
+        .command => |id| if (left) @import("interact.zig").openMention(ctx, ctx.st.activeChannel() orelse 0, id, md.commandName(sp)),
+        .nav => |v| if (left) switch (v) {
+            .customize => ctx.popup(.{ .onboarding = .{ .guild = guild } }),
+            .browse => @import("explorar_canais.zig").abrir(ctx, guild),
+            .guide, .linked_roles => {},
+        },
         else => {},
     }
+}
+
+/// O app abre este lugar do servidor? As boas-vindas só num servidor que tem; explorar
+/// canais, onde dá.
+fn navOpens(ctx: *d.Ctx, v: md.Nav, guild: u64) bool {
+    if (guild == 0) return false;
+    return switch (v) {
+        .customize => if (ctx.store.guild(guild)) |g| g.onboarding else false,
+        .browse => @import("explorar_canais.zig").disponivel(ctx, guild),
+        .guide, .linked_roles => false,
+    };
 }
 
 /// Emoji personalizado: a imagem num quadrado fixo (mede e desenha igual, com

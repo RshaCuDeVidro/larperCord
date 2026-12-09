@@ -54,6 +54,11 @@
 - Histórico das calls: "Histórico da call" no menu de um canal de voz lista quem entrou e saiu, quando e por quanto tempo, por dia e por call, com quem está na call agora em cima. A janela diz com todas as letras: só o que o app viu enquanto estava aberto; quem já estava na call quando o app viu, quem saiu com ele desconectado e quem ainda estava lá quando ele fechou ficam marcados. Um arquivo por mês na pasta das configurações, os meses de mais de 90 dias saem e o histórico inteiro fica abaixo de 8 MB. Configurações → Privacidade desliga e apaga.
 - "Mensagens em todos os servidores" no menu de alguém: tudo o que a pessoa mandou nos servidores em comum e na DM, numa lista só, da mais nova para a mais antiga, e o clique leva até a mensagem. Usa a busca do Discord um lugar de cada vez, com uma pausa entre os pedidos, espera quando o Discord ainda está indexando um servidor ou pede calma, e carrega mais conforme você rola; nada é pedido antes de você abrir.
 
+**Bots e apps**
+- A resposta de um bot a um comando mostra quem usou, como no Discord: "Ana usou /ticket abrir" em cima da mensagem, no lugar da prévia de uma resposta, com a foto e o nome na cor do cargo (o clique abre o perfil; o botão direito, o menu da pessoa). Os comandos de menu ficam "Ana usou Citar mensagem". Vem dos dados da interação da mensagem (e do campo antigo, que traz os subcomandos), nos tipos de mensagem 20 e 23.
+- Menções a comandos (`</ping:id>`, `</ticket abrir:id>`) aparecem como uma pílula "/ping"; o clique abre o formulário das opções daquele comando na conversa aberta, já no subcomando mencionado (com a lista de comandos ainda vindo, abre quando ela chegar). Os links do servidor como `<id:browse>` e `<id:customize>` aparecem como as pílulas "Explorar canais" e "Canais e cargos", que abrem os dois; "Guia do servidor" e "Cargos vinculados" mostram o nome e dizem que só abrem no app oficial.
+- "Apps…" no menu de uma mensagem e no de uma pessoa lista os comandos de mensagem e de pessoa dos bots que valem naquela conversa (com o nome do app quando há mais de um) e roda o escolhido naquela mensagem ou pessoa. A resposta do bot vem pelo caminho de sempre: uma resposta que só você vê, "pensando…", um formulário, ou "a interação falhou". A lista é pedida na primeira vez que um menu abre num lugar e aparece no menu aberto quando chega.
+
 ## 0.8.0
 
 **Destaques**

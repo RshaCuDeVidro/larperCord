@@ -697,12 +697,37 @@ pub const Message = struct {
     app: Id = 0,
     /// Mandada com `tts: true` (o /tts): quem permite ouve em voz alta (core/fala.zig).
     tts: bool = false,
+    /// Resposta de um bot a um comando (tipos 20 e 23): quem usou e qual comando, para a
+    /// linha "fulano usou /comando" em cima dela. Num bloco próprio (c_allocator), só nas
+    /// mensagens que têm: a maioria não tem. Quem solta a mensagem solta o bloco.
+    uso: ?*const Interacao = null,
 
     /// O texto que vai para a caixa ao editar (e volta ao Discord).
     pub fn editable(m: *const Message) []const u8 {
         return if (m.raw.len > 0) m.raw else m.content;
     }
 };
+
+/// Quem usou o comando que a mensagem responde (`interaction_metadata`, ou o `interaction`
+/// antigo, de uma mensagem do tipo 20 ou 23). O nome vem com os subcomandos ("ticket
+/// abrir"); num comando de menu é o nome dele ("Ver perfil").
+pub const Interacao = struct {
+    user: Id,
+    /// O tipo do comando: 1 de barra, 2 do menu de uma pessoa, 3 do menu de uma mensagem.
+    kind: u8 = 1,
+    len: u8 = 0,
+    buf: [max_nome]u8 = undefined,
+
+    pub const max_nome = 100;
+
+    pub fn nome(i: *const Interacao) []const u8 {
+        return i.buf[0..i.len];
+    }
+};
+
+pub fn freeUso(gpa: std.mem.Allocator, u: ?*const Interacao) void {
+    if (u) |p| gpa.destroy(p);
+}
 
 /// Flags de mensagem: já publicada nos servidores que seguem o canal de anúncios, e a
 /// cópia que chegou num canal que segue outro.

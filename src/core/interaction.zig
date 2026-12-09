@@ -934,6 +934,107 @@ pub fn makeNonce(now_ms: i64, seq: u64) u64 {
     return types.makeSnowflake(now_ms, seq);
 }
 
+// --- Comandos dos menus (Apps) ----------------------------------------------------------
+
+/// `data` de um comando do menu de uma pessoa (tipo 2) ou de uma mensagem (tipo 3): o
+/// alvo vai em `target_id` e não há opções para preencher.
+pub fn contextData(gpa: Allocator, c: *const Command, target: Id) ![]u8 {
+    var b: std.ArrayList(u8) = .empty;
+    errdefer b.deinit(gpa);
+    try b.print(gpa, "{{\"version\":\"{s}\",\"id\":\"{d}\",\"name\":", .{ c.version, c.id });
+    try j.writeString(&b, gpa, c.name);
+    try b.print(gpa, ",\"type\":{d},\"target_id\":\"{d}\",\"options\":[]}}", .{ c.kind, target });
+    return b.toOwnedSlice(gpa);
+}
+
+/// Junta em `out[n..]` os comandos do tipo `kind` (2 pessoa, 3 mensagem) de `cmds` que valem
+/// aqui e ainda não estão lá, na ordem do índice. Devolve o novo total. Um índice por vez
+/// (o do servidor ou da DM, com as permissões do canal; o dos apps da conta, com todas).
+pub fn addMenuCommands(cmds: []const Command, kind: u8, place: Place, perms: u64, out: []*const Command, n_in: usize) usize {
+    var n = n_in;
+    for (cmds) |*cmd| {
+        if (n >= out.len) break;
+        if (cmd.kind != kind or !usable(cmd, place, perms, false)) continue;
+        const dup = for (out[0..n]) |o| {
+            if (o.id == cmd.id) break true;
+        } else false;
+        if (!dup) {
+            out[n] = cmd;
+            n += 1;
+        }
+    }
+    return n;
+}
+
+/// O subcomando escolhido numa menção (`</ticket abrir:id>`): `words` é o que vem depois do
+/// nome do comando ("abrir", "grupo sub" ou vazio).
+pub const SubPath = struct {
+    path: [2]*const CmdOption = undefined,
+    len: u8 = 0,
+    leaf: []const CmdOption = &.{},
+};
+
+/// null: o comando não tem esse subcomando (ou a menção não diz qual, e ele tem).
+pub fn subPath(c: *const Command, words: []const u8) ?SubPath {
+    var it = std.mem.tokenizeScalar(u8, words, ' ');
+    var out: SubPath = .{ .leaf = c.options };
+    var level: []const CmdOption = c.options;
+    while (it.next()) |w| {
+        if (out.len == 2) return null;
+        const o = for (level) |*x| {
+            if (x.isGroup() and std.mem.eql(u8, x.name, w)) break x;
+        } else return null;
+        out.path[out.len] = o;
+        out.len += 1;
+        level = o.options;
+        out.leaf = o.options;
+    }
+    // Parou num grupo (ou no comando que tem subcomandos): falta escolher.
+    if (level.len > 0 and level[0].isGroup()) return null;
+    return out;
+}
+
+// --- A linha "fulano usou /comando" ------------------------------------------------------
+
+fn getOpt(v: ?Value, key: []const u8) ?Value {
+    const x = v orelse return null;
+    return if (x == .object) j.get(x, key) else null;
+}
+
+/// Quem usou o comando que a mensagem responde. Só nos tipos 20 (comando de barra) e 23
+/// (comando de menu), e só quando foi um comando (a resposta a um botão não tem a linha).
+/// O `interaction_metadata` diz quem e de que tipo; o nome sai do `interaction` antigo,
+/// que traz os subcomandos, ou do novo.
+pub fn usoOf(m: Value) ?types.Interacao {
+    const mtype = j.int(j.get(m, "type")) orelse return null;
+    if (mtype != 20 and mtype != 23) return null;
+    const meta = getOpt(m, "interaction_metadata");
+    const legacy = getOpt(m, "interaction");
+    const itype = j.int(getOpt(meta, "type")) orelse j.int(getOpt(legacy, "type")) orelse 2;
+    if (itype != @backingInt(Kind.command)) return null;
+    const who = getOpt(meta, "user") orelse getOpt(legacy, "user") orelse return null;
+    const uid = j.id(j.get(who, "id")) orelse return null;
+    var u: types.Interacao = .{ .user = uid };
+    const ct = j.int(getOpt(meta, "command_type")) orelse 0;
+    u.kind = if (ct >= 1 and ct <= 3)
+        @intCast(ct)
+    else if (getOpt(meta, "target_user") != null)
+        2
+    else if (getOpt(meta, "target_message_id") != null)
+        3
+    else if (mtype == 20) 1 else 3;
+    const name = j.str(getOpt(legacy, "name")) orelse j.str(getOpt(meta, "name")) orelse "";
+    setUsoNome(&u, name);
+    return u;
+}
+
+/// O nome sem quebras nem caracteres de controle, cortado sem partir um caractere.
+pub fn setUsoNome(u: *types.Interacao, name: []const u8) void {
+    const t = cut(std.mem.trim(u8, name, " \t\r\n"), types.Interacao.max_nome);
+    for (t, 0..) |ch, i| u.buf[i] = if (ch < 0x20 or ch == 0x7f) ' ' else ch;
+    u.len = @intCast(t.len);
+}
+
 // --- Testes ----------------------------------------------------------------------------
 
 const testing = std.testing;
@@ -1169,4 +1270,131 @@ test "sugestões do autocompletar" {
     try testing.expectEqual(@as(usize, 2), cl.choices.len);
     try testing.expectEqualStrings("3", cl.choices[1].value);
     try testing.expect(cl.choices[1].numeric);
+}
+
+test "comandos dos menus: alvo em target_id, sem opções" {
+    const gpa = testing.allocator;
+    const c: Command = .{ .id = 777, .app = 1013, .kind = 2, .name = "Perfil \"do\" radinho", .version = "3" };
+    const data = try contextData(gpa, &c, 1000);
+    defer gpa.free(data);
+    try testing.expectEqualStrings("{\"version\":\"3\",\"id\":\"777\",\"name\":\"Perfil \\\"do\\\" radinho\",\"type\":2,\"target_id\":\"1000\",\"options\":[]}", data);
+    const body = try payload(gpa, .{ .kind = .command, .app = 1013, .guild = 5, .channel = 6, .nonce = 9, .data = data, .sent_ms = 0 }, "s");
+    defer gpa.free(body);
+    var arena = std.heap.ArenaAllocator.init(gpa);
+    defer arena.deinit();
+    const v = try parseJson(arena.allocator(), body);
+    try testing.expectEqual(@as(i64, 2), j.int(j.get(v, "type")).?);
+    // Comando de menu não leva message_id (só componente leva).
+    try testing.expect(j.get(v, "message_id") == null);
+    const dv = j.get(v, "data").?;
+    try testing.expectEqualStrings("1000", j.str(j.get(dv, "target_id")).?);
+    try testing.expectEqual(@as(i64, 2), j.int(j.get(dv, "type")).?);
+}
+
+const menu_index =
+    \\{"applications":[{"id":"1013","name":"radinho"},{"id":"2000","name":"conta"}],
+    \\ "application_commands":[
+    \\  {"id":"10","application_id":"1013","version":"1","type":1,"name":"ping","description":"x"},
+    \\  {"id":"11","application_id":"1013","version":"1","type":2,"name":"Perfil","description":""},
+    \\  {"id":"12","application_id":"1013","version":"1","type":3,"name":"Citar","description":""},
+    \\  {"id":"13","application_id":"1013","version":"1","type":3,"name":"Apagar","description":"","default_member_permissions":"8192"},
+    \\  {"id":"14","application_id":"1013","version":"1","type":2,"name":"Só em DM","description":"","contexts":[1,2]},
+    \\  {"id":"15","application_id":"1013","version":"1","type":3,"name":"NSFW","description":"","nsfw":true}
+    \\ ]}
+;
+
+test "menu Apps: só o tipo pedido, que vale aqui, sem repetir" {
+    const gpa = testing.allocator;
+    var arena = std.heap.ArenaAllocator.init(gpa);
+    defer arena.deinit();
+    const ix = try parseIndex(gpa, try parseJson(arena.allocator(), menu_index));
+    defer freeIndex(ix);
+    var out: [8]*const Command = undefined;
+    // Mensagem, no servidor, sem "Gerenciar mensagens": Citar só (Apagar pede, NSFW fora).
+    var n = addMenuCommands(ix.commands, 3, .guild, 0x400, &out, 0);
+    try testing.expectEqual(@as(usize, 1), n);
+    try testing.expectEqualStrings("Citar", out[0].name);
+    // O mesmo índice de novo (o da conta repetindo um comando): não duplica.
+    n = addMenuCommands(ix.commands, 3, .guild, 0x2000, &out, n);
+    try testing.expectEqual(@as(usize, 2), n);
+    try testing.expectEqualStrings("Apagar", out[1].name);
+    // Pessoa: no servidor só o Perfil; numa DM, os dois.
+    try testing.expectEqual(@as(usize, 1), addMenuCommands(ix.commands, 2, .guild, 0, &out, 0));
+    try testing.expectEqual(@as(usize, 2), addMenuCommands(ix.commands, 2, .private, 0, &out, 0));
+    // Lista cheia: para no limite.
+    var one: [1]*const Command = undefined;
+    try testing.expectEqual(@as(usize, 1), addMenuCommands(ix.commands, 2, .private, 0, &one, 0));
+}
+
+test "menção de subcomando acha o caminho" {
+    const gpa = testing.allocator;
+    var arena = std.heap.ArenaAllocator.init(gpa);
+    defer arena.deinit();
+    const ix = try parseIndex(gpa, try parseJson(arena.allocator(), demo_index));
+    defer freeIndex(ix);
+    const echo = &ix.commands[0];
+    const ticket = &ix.commands[1];
+    const p0 = subPath(echo, "").?;
+    try testing.expectEqual(@as(u8, 0), p0.len);
+    try testing.expectEqual(@as(usize, 2), p0.leaf.len);
+    const p1 = subPath(ticket, "abrir").?;
+    try testing.expectEqual(@as(u8, 1), p1.len);
+    try testing.expectEqualStrings("abrir", p1.path[0].name);
+    try testing.expectEqualStrings("motivo", p1.leaf[0].name);
+    try testing.expectEqual(@as(usize, 0), subPath(ticket, "fechar").?.leaf.len);
+    // Sem dizer o subcomando, ou um que não existe: a pessoa escolhe.
+    try testing.expect(subPath(ticket, "") == null);
+    try testing.expect(subPath(ticket, "reabrir") == null);
+    try testing.expect(subPath(echo, "abrir") == null);
+    try testing.expect(subPath(ticket, "abrir mais") == null);
+}
+
+test "linha de quem usou o comando: metadata, o antigo e o que não tem" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    // O de agora com o antigo junto: o nome do antigo traz o subcomando.
+    const m1 = try parseJson(a,
+        \\{"type":20,"interaction_metadata":{"id":"1","type":2,"user":{"id":"55","username":"ana"},"name":"ticket","command_type":1},
+        \\ "interaction":{"id":"1","type":2,"name":"ticket abrir","user":{"id":"55"}}}
+    );
+    const ua = usoOf(m1).?;
+    try testing.expectEqual(@as(Id, 55), ua.user);
+    try testing.expectEqual(@as(u8, 1), ua.kind);
+    try testing.expectEqualStrings("ticket abrir", ua.nome());
+    // Só o de agora, num comando de menu de mensagem.
+    const m2 = try parseJson(a,
+        \\{"type":23,"interaction_metadata":{"id":"2","type":2,"user":{"id":"7"},"name":"Citar","target_message_id":"99"}}
+    );
+    const ub = usoOf(m2).?;
+    try testing.expectEqual(@as(u8, 3), ub.kind);
+    try testing.expectEqualStrings("Citar", ub.nome());
+    // Menu de pessoa sem command_type: o alvo diz.
+    const m3 = try parseJson(a,
+        \\{"type":23,"interaction_metadata":{"id":"3","type":2,"user":{"id":"7"},"name":"Perfil","target_user":{"id":"8"}}}
+    );
+    try testing.expectEqual(@as(u8, 2), usoOf(m3).?.kind);
+    // Só o antigo (mensagens velhas).
+    const m4 = try parseJson(a, "{\"type\":20,\"interaction\":{\"id\":\"4\",\"type\":2,\"name\":\"ping\",\"user\":{\"id\":\"9\"}}}");
+    const ud = usoOf(m4).?;
+    try testing.expectEqual(@as(Id, 9), ud.user);
+    try testing.expectEqualStrings("ping", ud.nome());
+    // Resposta a um botão (tipo 3), mensagem comum, sem quem usou: nada.
+    try testing.expect(usoOf(try parseJson(a, "{\"type\":20,\"interaction_metadata\":{\"type\":3,\"user\":{\"id\":\"9\"}}}")) == null);
+    try testing.expect(usoOf(try parseJson(a, "{\"type\":0,\"interaction_metadata\":{\"type\":2,\"user\":{\"id\":\"9\"},\"name\":\"x\"}}")) == null);
+    try testing.expect(usoOf(try parseJson(a, "{\"type\":20,\"interaction_metadata\":{\"type\":2,\"name\":\"x\"}}")) == null);
+    try testing.expect(usoOf(try parseJson(a, "{\"type\":20,\"interaction_metadata\":null}")) == null);
+    // Nome com quebra e longo demais: sem controle, cortado sem partir o "é".
+    var long: [140]u8 = @splat('a');
+    long[0] = '\n';
+    long[100] = 0xC3;
+    long[101] = 0xA9;
+    var ue: types.Interacao = .{ .user = 1 };
+    setUsoNome(&ue, &long);
+    // A quebra do começo sai; o "é" que passaria dos 100 bytes fica de fora inteiro.
+    try testing.expectEqual(@as(usize, 99), ue.nome().len);
+    try testing.expectEqual(@as(u8, 'a'), ue.nome()[0]);
+    var uf: types.Interacao = .{ .user = 1 };
+    setUsoNome(&uf, "ticket\tabrir");
+    try testing.expectEqualStrings("ticket abrir", uf.nome());
 }

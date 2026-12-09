@@ -3107,6 +3107,7 @@ fn demoInvite(code: []const u8) !types.Invite {
 
 fn freeOne(m: types.Message) void {
     alloc.free(m.content);
+    types.freeUso(alloc, m.uso);
     if (m.mention_roles.len > 0) alloc.free(m.mention_roles);
     types.freeAttachments(alloc, m.attachments);
     types.freeEmbeds(alloc, m.embeds);
@@ -3472,7 +3473,10 @@ fn buildHistory(channel: Id, now_ms: i64) ![]types.Message {
     if (channel == media_channel) try demoMediaMessages(msgs);
     if (channel == reply_preview_channel) try demoReplyPreviews(msgs);
     // #bugs: o bot com botões, menus, modal e comandos de barra.
-    if (channel == fake_interactions.channel()) try fake_interactions.demoMessage(&msgs[n - 1]);
+    if (channel == fake_interactions.channel()) {
+        try fake_interactions.demoMessage(&msgs[n - 1]);
+        try fake_interactions.demoUsed(&msgs[n - 2]);
+    }
     // #interface: links do Discord, convites e menções clicáveis.
     if (channel == channelId(0, 10)) {
         const set = struct {
