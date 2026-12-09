@@ -305,7 +305,11 @@ pub const Recepcao = struct {
         var it = r.fontes.iterator();
         while (it.next()) |kv| {
             const f = kv.value_ptr.*;
-            if (!f.visivel) continue;
+            // Na tela sem ter chegado pacote nenhum ainda: pede o quadro-chave do mesmo
+            // jeito (no começo e a cada 2 s parado), como o app oficial. Sem isso, o
+            // servidor sem mandar vídeo nenhum deixava a transmissão em "Esperando a
+            // imagem…" sem um pedido sequer.
+            if (!f.visivel and !quadros.quer(r.chave(f.user))) continue;
             var sink: Sink(@TypeOf(io)) = .{ .r = r, .f = f, .media = kv.key_ptr.*, .now = now, .io = io };
             f.montador.tick(now, &sink);
             if (quadros.pedeChave(r.chave(f.user))) f.precisa_chave = true;

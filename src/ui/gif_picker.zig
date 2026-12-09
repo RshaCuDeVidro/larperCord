@@ -29,6 +29,7 @@ const popup = @import("popup.zig");
 const gif_fav = @import("gif_fav.zig");
 const gif_clips = @import("gif_clips.zig");
 const media_url = @import("../net/media_url.zig");
+const media_refresh = @import("../core/media_refresh.zig");
 const types = @import("../core/types.zig");
 const store_mod = @import("../core/store.zig");
 const mosaico = @import("../core/gif_mosaico.zig");
@@ -222,19 +223,25 @@ fn drawCell(ctx: *d.Ctx, dl: *c.ImDrawList, g: types.Gif, i: usize, r: d.Rect, f
     d.rect(dl, r, ctx.col(.elevated), 6);
     const scale = ctx.io.*.DisplayFramebufferScale.x;
     const allowed = ctx.st.settings.gif_hosts;
+    // Favorito antigo que é um anexo do Discord: o link venceu, ou é de antes de os links
+    // terem assinatura, e o CDN não entrega mais. Falhando, entra no pedido de links novos
+    // (core/media_refresh.zig) e daí em diante vale o renovado.
+    const res = &media_refresh.global;
+    const src = res.resolve(g.src);
     // Vídeo guardado nos favoritos (um anexo): as imagens não abrem vídeo, então o parado
     // é um quadro dele pelo proxy e só o clipe anima.
-    const video = media_url.isVideo(g.src);
+    const video = media_url.isVideo(src);
     var sb: [2100]u8 = undefined;
-    const still = if (g.preview.len > 0) g.preview else if (video) (media_url.videoStill(&sb, g.src) orelse g.src) else g.src;
+    const still = if (g.preview.len > 0) res.resolve(g.preview) else if (video) (media_url.videoStill(&sb, src) orelse src) else src;
     var drawn = false;
+    var falhou = false;
     // Anima com o app em foco; com "Reduzir movimento", só o que está sob o mouse.
     const focused = ctx.st.window_focused;
     const play = focused and (hovered or !ctx.st.settings.reduce_motion);
     // Favorito com clipe: toca dele, do disco, sem o mouse em cima e sem baixar nada. Sendo
     // feito: espera (o GIF da rede seria baixado duas vezes).
     var cb: [700]u8 = undefined;
-    const clip: gif_clips.Tile = if (favorites) gif_clips.tile(&cb, ctx.images, g.url, g.src, ctx.now_ms) else .none;
+    const clip: gif_clips.Tile = if (favorites) gif_clips.tile(&cb, ctx.images, g.url, src, ctx.now_ms) else .none;
     switch (clip) {
         .clip => |file| switch (ctx.images.getClipEx(file, r.w * scale, r.h * scale, play)) {
             .ready => |t| {
@@ -248,21 +255,29 @@ fn drawCell(ctx: *d.Ctx, dl: *c.ImDrawList, g: types.Gif, i: usize, r: d.Rect, f
         .making => {},
         .none => {
             // Parado economiza memória: só anima o que está sob o mouse.
-            if (hovered and focused and !video and (allowed or !external(g.src))) switch (ctx.images.get(g.src, r.w * scale, r.h * scale)) {
+            if (hovered and focused and !video and (allowed or !external(src))) switch (ctx.images.get(src, r.w * scale, r.h * scale)) {
                 .ready => |t| {
                     @import("embeds.zig").imageCover(dl, t, r, 1, 6, 0);
                     drawn = true;
                 },
-                else => {},
+                .failed => falhou = true,
+                .loading => {},
             };
             if (!drawn and !media_url.isVideo(still) and (allowed or !external(still))) switch (ctx.images.getEx(still, r.w * scale, r.h * scale, g.preview.len > 0 and play)) {
                 .ready => |t| {
                     @import("embeds.zig").imageCover(dl, t, r, 1, 6, 0);
                     drawn = true;
                 },
-                else => {},
+                .failed => falhou = true,
+                .loading => {},
             };
         },
+    }
+    if (!drawn and falhou) {
+        const agora = @divTrunc(ctx.now_ms, 1000);
+        const a = res.note(g.src, agora);
+        const b = g.preview.len > 0 and res.note(g.preview, agora);
+        if (a or b) ctx.act(.refresh_media);
     }
     if (!drawn) {
         const f = ctx.ui.get(.medium);
