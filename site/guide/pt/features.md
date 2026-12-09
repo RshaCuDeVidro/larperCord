@@ -156,7 +156,22 @@ A busca ignora maiúsculas e acentos, então `nao` encontra `não`, e enquanto v
 - **Filtro de palavras** recolhe as mensagens que combinam atrás de um clique, e elas nunca notificam.
 - **Ignorar** esconde as mensagens de alguém sem bloquear, gravado na sua conta do Discord. Quem foi ignorado antes da 0.6.2 continua ignorado só neste computador.
 - **Modo foco**: por 15 minutos, 30 minutos, 1 hora ou até você desligar, só DMs e menções notificam e marcam como não lido.
-- **Notificações na área de trabalho**, só com a janela fora de foco ou escondida na bandeja, mais a barra de tarefas piscando. No Linux elas passam pelo `notify-send` (da libnotify), e no Windows são notificações do Windows, pela área da bandeja. Canais silenciados nunca notificam. Silenciar e o nível das notificações (todas, menções, nada, suprimir @everyone ou menções de cargo) sincronizam com a sua conta.
+- **Notificações na área de trabalho**, só com a janela fora de foco ou escondida na bandeja, mais a barra de tarefas piscando. No Linux elas passam pelo `notify-send` (da libnotify), e no Windows são notificações do Windows, pela área da bandeja. Canais silenciados nunca notificam, nem mensagens mandadas com @silent. Silenciar e o nível das notificações (todas, menções, nada, suprimir @everyone ou menções de cargo) sincronizam com a sua conta. A notificação mostra a foto de quem mandou quando a conversa já mostrou essa foto, e **Mostrar o texto da mensagem** (desligado, e sempre no modo streamer) deixa só quem mandou e onde.
+- **Avisos dentro do app** (Configurações → Notificações, desligado de começo): com a janela à vista e outra conversa aberta, uma DM ou menção aparece num cartão no canto de cima; o clique abre a mensagem.
+- **Pessoas que sempre notificam**: as DMs e menções delas notificam e tocam mesmo no Não perturbe e com a conversa ou o servidor silenciados (as mensagens @silent continuam quietas). **Não tocar chamadas de…**: uma chamada dessas pessoas não toca, não aparece por cima e não notifica. As duas ficam em Configurações → Notificações e no menu da pessoa.
+
+## Gatilhos
+
+Configurações → Notificações → **Gatilhos** tem regras que só avisam você, aqui no computador, quando acontece algo que o app já recebe:
+
+- uma mensagem bate: palavras inteiras separadas por vírgula, ou uma expressão regular (sem diferenciar maiúsculas, conferida em tempo linear, então um padrão ruim não trava o app), de certas pessoas, num canal, DM ou servidor, com um tipo de menção (a mim, @everyone, cargo meu, qualquer uma);
+- certas pessoas ficam juntas na mesma call (uma pessoa só: ela entrou numa call);
+- N ou mais pessoas estão num canal de voz, ou abre vaga num canal de voz cheio (um com limite de pessoas);
+- alguém começa uma transmissão, um amigo fica online, N amigos estão jogando o mesmo jogo, ou alguém reage à sua mensagem.
+
+Cada regra escolhe o que fazer: uma notificação do sistema, um aviso dentro do app (que aparece mesmo com a janela em foco), o som de gatilho, o mascote reagindo, abrir o canal, piscar a janela ou rodar um programa deste computador. Comandos só rodam com **Comandos nos gatilhos** ligado; eles levam o programa e os argumentos, sem shell, e `{titulo}` e `{texto}` viram o texto do aviso, sempre como um argumento só. A lista tem ordem: a primeira regra ligada que bate com um acontecimento é a que avisa. Cada regra tem o seu interruptor, uma espera depois de avisar (nenhuma, de 1 minuto a 1 hora) e **Só quando eu não estiver nesse canal** (olhando a conversa, ou dentro da call). **Testar** faz o que a regra pede com um texto de exemplo. **Criar gatilho…** no menu de uma pessoa ou de um canal começa uma regra com ela.
+
+Um gatilho nunca faz nada na sua conta do Discord: não entra em call, não manda mensagem, não reage. Isso é o que os self-bots fazem, e o Discord bane contas por isso. Sem regras, nada é olhado; logo depois de conectar, "ficou online" e "jogando" esperam 20 segundos, para quem já estava online não contar.
 
 ## Canais que você não pode abrir
 

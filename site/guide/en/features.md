@@ -156,7 +156,22 @@ Search ignores case and accents, so `nao` finds `não`, and while you type the l
 - **Word filter** collapses matching messages behind a click, and they never notify.
 - **Ignore** hides someone's messages without blocking them, saved to your Discord account. People ignored before 0.6.2 stay ignored on this computer only.
 - **Focus mode**: for 15 minutes, 30 minutes, 1 hour or until you turn it off, only DMs and mentions notify and mark unread.
-- **Desktop notifications**, only while the window is unfocused or hidden in the tray, plus taskbar flashing. On Linux they go through `notify-send` (from libnotify), and on Windows they're Windows notifications from the tray area. Muted channels never notify. Mute and notification levels (all, mentions, nothing, suppress @everyone or role mentions) sync with your account.
+- **Desktop notifications**, only while the window is unfocused or hidden in the tray, plus taskbar flashing. On Linux they go through `notify-send` (from libnotify), and on Windows they're Windows notifications from the tray area. Muted channels never notify, and neither do messages sent with @silent. Mute and notification levels (all, mentions, nothing, suppress @everyone or role mentions) sync with your account. A notification shows the sender's photo once the chat has shown it, and **Show the message text** (off, and always in Streamer Mode) leaves only who sent it and where.
+- **In-app notices** (Settings → Notifications, off by default): with the window in view and another conversation open, a DM or mention shows up in a card in the top corner; clicking it opens the message.
+- **People who always notify**: their DMs and mentions notify and play a sound even in Do Not Disturb and with the conversation or server muted (@silent messages stay quiet). **Don't ring for calls from…**: a call from those people doesn't ring, pop up or notify. Both are in Settings → Notifications and in the person's menu.
+
+## Triggers
+
+Settings → Notifications → **Triggers** holds rules that only alert you, on this computer, when something the app already receives happens:
+
+- a message matches: whole words separated by commas, or a regular expression (case-insensitive, checked in linear time so a bad pattern can't freeze the app), from certain people, in a channel, DM or server, with a kind of mention (me, @everyone, my role, any);
+- certain people end up together in the same call (one person: they joined a call);
+- N or more people are in a voice channel, or a slot opens in a full voice channel (one with a user limit);
+- someone starts a Go Live, a friend comes online, N friends are playing the same game, or someone reacts to your message.
+
+Each rule picks what to do: a desktop notification, an in-app notice (shown even with the window focused), the trigger sound, the mascot reacting, opening the channel, flashing the window, or running a program on this computer. Commands only run with **Commands in triggers** turned on; they take the program and its arguments with no shell, and `{title}` and `{text}` become the notice's text, always as a single argument. The list is ordered: the first enabled rule that matches an event is the one that alerts. Each rule has its own switch, a wait after it alerts (none, 1 minute to 1 hour) and **Only when I'm not in that channel** (looking at the conversation, or inside the call). **Test** runs the rule's actions with a sample text. **Create Trigger…** in a person's or a channel's menu starts a rule with them.
+
+A trigger never does anything on your Discord account: no joining calls, no messages, no reactions. That's what self-bots do, and Discord bans accounts for it. With no rules, nothing is checked; right after connecting, "came online" and "playing" wait 20 seconds so everyone who was already online doesn't count.
 
 ## Channels you can't open
 
