@@ -11,7 +11,7 @@
 
 # --- Do seu jeito ---
 themes | | semcursor+canal:500005+pausa:500+grava:0,0,1280,720+pausa:1200+tecla:f2+pausa:1100+tecla:f2+pausa:1100+tecla:f2+pausa:1100+tecla:f2+pausa:1100+tecla:f2+pausa:1100+tecla:f2+pausa:1100+pausa:200+para
-mascot | | srv:500000+canal:500005+mascote+teclas:cima+pausa:600+grava:350,411.429,548.571,308.571+pausa:500+clique:composer+texto:{kkkkkkkkkk|hahahahaha}+tecla:enter+pausa:1600+clique:composer+texto:{SOCORRO|HELP}+pausa:1300+tecla:ctrl-a+tecla:backspace+pausa:300+clique:pet+clique:pet+clique:pet+clique:pet+clique:pet+pausa:1600+para
+mascot | | srv:500000+canal:500005+mascote+teclas:cima+pausa:600+grava:318,402.353,564.706,317.647+pausa:500+clique:composer+texto:{kkkkkkkkkk|hahahahaha}+tecla:enter+pausa:1600+clique:composer+texto:{SOCORRO|HELP}+pausa:1300+tecla:ctrl-a+tecla:backspace+pausa:300+clique:pet+clique:pet+clique:pet+clique:pet+clique:pet+pausa:1600+para
 
 # --- Conversa ---
 edits | | canal:500005+liga:message_log+teclas:cima+pausa:600+clique:composer+texto:{vou de tema vidro|going with glass}+tecla:enter+pausa:500+grava:316.444,320,711.111,400+pausa:500+tecla:up+tecla:ctrl-a+texto:{vou de tema zen|going with zen}+tecla:enter+pausa:400+paira:edited-diff:@1+pausa:1800+chega:1002:{alguém viu meu carregador?|has anyone seen my charger?}+pausa:1000+apaga:@1+pausa:1800+para
