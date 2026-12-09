@@ -86,7 +86,7 @@ rm -rf "$t"
 # híbrida do TLS 1.3 e do MLS. O openssl.cnf é procurado em /usr/lib/ssl,
 # como no OpenSSL do Ubuntu que ia antes, e -O2, como ele: a cifra é assembly, mas o
 # C em volta dela (EVP, GCM) com -Os deixava cada quadro do DAVE uns 50% mais lento.
-f=$(get https://github.com/openssl/openssl/releases/download/openssl-3.5.9/openssl-3.5.9.tar.gz 603f5602e2eef00d77fbd429d34dcd5822bb301757a1bc9cdb24c670f1eb859a)
+f=$(get https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz 809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03)
 t=$(mktemp -d)
 tar -xf "$f" -C "$t"
 (
