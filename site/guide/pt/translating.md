@@ -107,6 +107,10 @@ python3 tools/i18n_strings.py --check --file de.kdl
 
 Coloque o arquivo no repositório como `i18n/<código>.kdl` num pull request. Nada mais muda: o build junta cada arquivo daquela pasta no app, comprimido, e o idioma aparece em Configurações → Idioma e na [página de estado](page:translation-status). O CI roda a checagem em cada pull request: arquivo quebrado ou marcador errado falham, tradução que falta não.
 
+## Linhas ainda sem revisão
+
+Um arquivo pode terminar com o cabeçalho `// ---- Not reviewed yet …`. As linhas embaixo dele foram traduzidas a partir do texto em português e esperam alguém que fala a língua. O app usa como qualquer outra linha (para ele, o cabeçalho é só um comentário), e a [página de estado](page:translation-status) conta como traduzidas, mas sem revisão. Para revisar uma, corrija se precisar e suba ela para cima do cabeçalho. O `--update` mantém essa parte no fim do arquivo. No editor, uma linha dessa parte aparece com "ainda sem revisão", e o arquivo baixado devolve ela para baixo do cabeçalho se você não mudou nada.
+
 ## O que ainda não está no arquivo
 
 - Datas: português, inglês, japonês e russo escrevem do jeito deles ("9 de novembro de 2026", "2026年11月9日"); os outros idiomas escrevem como o inglês. O tempo relativo ("há 3 dias") e todo o resto estão no arquivo.

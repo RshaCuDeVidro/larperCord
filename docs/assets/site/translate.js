@@ -31,7 +31,7 @@
 
   // --- O estado --------------------------------------------------------------------------
 
-  var S = { code: "", name: "", english: "", rtl: false, plurals: "", values: {}, stale: [], from: "" };
+  var S = { code: "", name: "", english: "", rtl: false, plurals: "", values: {}, stale: [], from: "", unreviewed: {} };
 
   function rule() { return ruleOf(S.plurals || S.code); }
   function texts(k) {
@@ -71,14 +71,18 @@
   }
 
   function load(file, from) {
-    var vals = {}, stale = [];
+    var vals = {}, stale = [], late = {};
     file.entries.forEach(function (e) {
       if (!BY_KEY[e.key]) { stale.push(e); return; }
       if (e.dropped && vals[e.key]) return;
       vals[e.key] = { value: e.value, forms: e.forms };
+      // Da parte sem revisão: volta para ela no arquivo baixado enquanto ninguém mexer.
+      if (e.unreviewed && !e.dropped) late[e.key] = C.sig(vals[e.key]);
+      else delete late[e.key];
     });
     S.values = vals;
     S.stale = stale;
+    S.unreviewed = late;
     S.code = file.header.code || "";
     S.name = file.header.language || "";
     S.english = file.header.english || "";
@@ -188,6 +192,12 @@
       sp.className = "trx-hint";
       sp.textContent = T(" · keep the spaces at the edges", " · mantenha os espaços das pontas");
       ctx.appendChild(sp);
+    }
+    if (S.unreviewed[k.key] !== undefined && S.unreviewed[k.key] === C.sig(S.values[k.key] || { value: "", forms: {} })) {
+      var nr = document.createElement("span");
+      nr.className = "trx-hint";
+      nr.textContent = T(" · not reviewed yet (changing it counts as reviewed)", " · ainda sem revisão (mudar conta como revisada)");
+      ctx.appendChild(nr);
     }
     src.appendChild(ctx);
     li.appendChild(src);
@@ -304,7 +314,7 @@
           var v = S.values[key];
           if (v.value || Object.keys(v.forms).length) vals[key] = v;
         }
-        localStorage.setItem(DRAFT, JSON.stringify({ code: S.code, name: S.name, english: S.english, rtl: S.rtl, plurals: S.plurals, values: vals, stale: S.stale, from: S.from, at: Date.now() }));
+        localStorage.setItem(DRAFT, JSON.stringify({ code: S.code, name: S.name, english: S.english, rtl: S.rtl, plurals: S.plurals, values: vals, stale: S.stale, from: S.from, unreviewed: S.unreviewed, at: Date.now() }));
       } catch (e) { /* sem armazenamento: só não guarda */ }
     }, 500);
   }
@@ -313,7 +323,7 @@
       var d = JSON.parse(localStorage.getItem(DRAFT) || "null");
       if (!d || !d.values) return false;
       S.code = d.code || ""; S.name = d.name || ""; S.english = d.english || ""; S.rtl = !!d.rtl; S.plurals = d.plurals || "";
-      S.values = d.values; S.stale = d.stale || []; S.from = d.from || "";
+      S.values = d.values; S.stale = d.stale || []; S.from = d.from || ""; S.unreviewed = d.unreviewed || {};
       syncMeta();
       render();
       var when = new Date(d.at);
@@ -343,7 +353,8 @@
   D.languages.forEach(function (l) {
     var o = document.createElement("option");
     o.value = l.code;
-    o.textContent = l.name + (l.english ? " (" + l.english + ")" : "") + " — " + Math.floor(100 * l.translated / l.total) + "%";
+    o.textContent = l.name + (l.english ? " (" + l.english + ")" : "") + " — " + Math.floor(100 * l.translated / l.total) + "%" +
+      (l.unreviewed ? T(", " + l.unreviewed + " not reviewed yet", ", " + l.unreviewed + " ainda sem revisão") : "");
     startSel.appendChild(o);
   });
 

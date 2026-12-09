@@ -2077,18 +2077,23 @@ def i18n_status_md(lang):
     out = [t(lang, "# Translation status", "# Estado das traduções"), "",
            t(lang, f"Generated from `i18n/*.kdl` and the {total} English texts the app has today (`tools/i18n_strings.py`). Portuguese and English live in the code, so they are always complete. A text that's missing shows in English.",
              f"Gerado a partir de `i18n/*.kdl` e dos {total} textos em inglês que o app tem hoje (`tools/i18n_strings.py`). Português e inglês ficam no código, então estão sempre completos. O texto que falta aparece em inglês."), "",
-           t(lang, "| Language | Code | Translated | Missing | Same as English | |", "| Idioma | Código | Traduzido | Faltando | Igual ao inglês | |"),
-           "|---|---|---|---|---|---|"]
-    for la in sorted(data["languages"], key=lambda x: -x["translated"]):
+           t(lang, "| Language | Code | Translated | Not reviewed yet | Missing | Same as English | |", "| Idioma | Código | Traduzido | Ainda sem revisão | Faltando | Igual ao inglês | |"),
+           "|---|---|---|---|---|---|---|"]
+    # Primeiro quem tem mais revisado; o que ainda não foi revisado conta depois.
+    for la in sorted(data["languages"], key=lambda x: (-(x["translated"] - x["unreviewed"]), -x["translated"])):
         pct = 100 * la["translated"] // max(la["total"], 1)
         name = la["name"] + (f" ({la['english']})" if la["english"] else "")
         of = t(lang, "of", "de")
         edit = t(lang, "Continue in the editor", "Continuar no editor")
         src = t(lang, "File", "Arquivo")
-        out.append(f"| {name} | `{la['code']}` | **{pct}%** · {la['translated']} {of} {la['total']} | {la['missing']} | {la['placeholders']} | "
+        late = la["unreviewed"]
+        late_s = f"{late} ({100 * late // max(la['translated'], 1)}%)" if late else "0"
+        out.append(f"| {name} | `{la['code']}` | **{pct}%** · {la['translated']} {of} {la['total']} | {late_s} | {la['missing']} | {la['placeholders']} | "
                    f"[{edit}](translate:{la['code']}) · [{src}]({REPO}/blob/main/i18n/{la['file']}) |")
     out += ["", t(lang, "*Same as English* counts entries whose translation is still the English text: a placeholder waiting for someone (names and acronyms stay like that on purpose). Plural texts count as translated when any form is.",
                   "*Igual ao inglês* conta as entradas cuja tradução ainda é o texto em inglês: um espaço reservado esperando alguém (nomes e siglas ficam assim de propósito). Um texto com plural conta como traduzido quando alguma forma está."), "",
+            t(lang, "*Not reviewed yet* counts translated lines (part of *Translated*) that sit under the `// ---- Not reviewed yet` header at the end of the file: they were translated from the Portuguese text and wait for someone who speaks the language. The app uses them like any other line. Reviewing one is fixing it if needed and moving it above that header.",
+              "*Ainda sem revisão* conta as linhas traduzidas (que entram em *Traduzido*) que estão embaixo do cabeçalho `// ---- Not reviewed yet` no fim do arquivo: foram traduzidas a partir do texto em português e esperam alguém que fala a língua. O app usa como qualquer outra linha. Revisar uma é corrigir se precisar e subir ela para cima desse cabeçalho."), "",
             t(lang, "## Add a language", "## Adicionar um idioma"), "",
             t(lang, "[Start a new language in the editor](translate:new), or make the template on your computer and fill it in any text editor:",
               "[Comece um idioma novo no editor](translate:new), ou gere o modelo no seu computador e preencha em qualquer editor de texto:"), "",
