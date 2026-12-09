@@ -415,7 +415,13 @@ pub fn firstGlyph(s: []const u8) []const u8 {
     return s[0..@min(len, s.len)];
 }
 
-/// Dica que aparece ao passar o mouse num botão de ícone.
+/// Linhas de uma dica comprida demais para a largura da janela.
+const tip_max_lines = 6;
+
+/// Dica que aparece ao passar o mouse num botão de ícone. Mais larga que a janela (a
+/// descrição comprida de um tema, em russo e com a interface em 125%), quebra em linhas
+/// por palavra: numa linha só, o limite da esquerda passava o da direita e o clamp do
+/// lugar derrubava o app.
 pub fn tip(ctx: *Ctx, r: Rect, label: []const u8, hovered: bool) void {
     const key = @as(usize, @intFromFloat(@abs(r.x) * 7 + @abs(r.y) * 13));
     const k = anim.to(anim.id("tip-btn", key), if (hovered) 1 else 0, 18);
@@ -423,13 +429,22 @@ pub fn tip(ctx: *Ctx, r: Rect, label: []const u8, hovered: bool) void {
     const font = ctx.ui.get(.semibold);
     const fs: f32 = 13;
     const tw = width(font, fs, label);
-    var tr: Rect = .{ .x = r.x + r.w / 2 - tw / 2 - 10, .y = r.y - 34 + (1 - k) * 4, .w = tw + 20, .h = 26 };
+    // O texto cabe entre as margens de 4 da janela e os 10 de cada lado da caixa.
+    const max_tw = @max(ctx.win.w - 28, 40);
+    const wrap = @import("inbox.zig");
+    const one_line = tw <= max_tw;
+    const text_w = @min(tw, max_tw);
+    const h: f32 = if (one_line) 26 else wrap.wrapText(null, font, fs, 0, 0, max_tw, label, tip_max_lines, Rgba.white) + 10;
+    var tr: Rect = .{ .x = r.x + r.w / 2 - text_w / 2 - 10, .y = r.y - h - 8 + (1 - k) * 4, .w = text_w + 20, .h = h };
     if (tr.y < ctx.win.y + 4) tr.y = r.bottom() + 8;
-    tr.x = std.math.clamp(tr.x, ctx.win.x + 4, ctx.win.right() - tr.w - 4);
+    tr.x = std.math.clamp(tr.x, ctx.win.x + 4, @max(ctx.win.x + 4, ctx.win.right() - tr.w - 4));
+    @import("qa.zig").mark(tr, "tip", .{});
     shadow(ctx.fg, tr, 6, 6, ctx.col(.shadow).alpha(k));
     rect(ctx.fg, tr, ctx.col(.overlay).alpha(k), 6);
     border(ctx.fg, tr, ctx.col(.border).alpha(k), 6, 1);
-    text(ctx.fg, font, fs, tr.x + 10, centerY(tr, fs), ctx.col(.text).alpha(k), label);
+    if (one_line) {
+        text(ctx.fg, font, fs, tr.x + 10, centerY(tr, fs), ctx.col(.text).alpha(k), label);
+    } else _ = wrap.wrapText(ctx.fg, font, fs, tr.x + 10, tr.y + 5, max_tw, label, tip_max_lines, ctx.col(.text).alpha(k));
 }
 
 // --- Interação --------------------------------------------------------------

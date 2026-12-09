@@ -657,6 +657,27 @@ fn rowsTranslated(_: *App) bool {
     return qa.find(sl) != null;
 }
 
+/// A dica na tela (d.tip), dentro da janela; `quebrada`: em mais de uma linha (ou numa
+/// só, de 26 de altura).
+fn tipInside(comptime quebrada: bool) fn (*App) bool {
+    return struct {
+        fn f(_: *App) bool {
+            const r = qa.find("tip") orelse return false;
+            const vp = c.ImGui_GetMainViewport();
+            const dentro = r.x >= vp.*.Pos.x and r.right() <= vp.*.Pos.x + vp.*.Size.x;
+            if (!dentro) std.log.warn("dica fora da janela: x {d:.0} a {d:.0}, janela {d:.0}", .{ r.x, r.right(), vp.*.Size.x });
+            return dentro and (r.h > 30) == quebrada;
+        }
+    }.f;
+}
+
+fn text150(app: *App) void {
+    app.st.settings.font_scale = 1.5;
+}
+fn text100(app: *App) void {
+    app.st.settings.font_scale = 1;
+}
+
 fn missingRefused(app: *App) bool {
     // Não abriu: avisa, não guarda e não deixa uma imagem quebrada nas configurações.
     return app.st.settings.wallpaper.len == 0 and !wallpaper.ready() and app.st.toast.is_error;
@@ -832,6 +853,19 @@ pub const ops = [_]Op{
     .{ .shot = "vetores-papel-ru-125" },
     expect("russo: nada maior que a área", noOverflow),
     expect("russo: nenhum texto cortado", noCuts),
+    // A descrição do cupertino em russo não cabe no cartão: a dica com ela inteira cabe numa
+    // linha na janela e, com o texto em 150%, quebra em linhas dentro dela (era um clamp do
+    // lugar com o mínimo maior que o máximo, e o app caía com o mouse em cima).
+    .{ .hover = .{ .at = .{ .key = "theme-card:cupertino", .fx = 0.5, .fy = 0.85 } } },
+    .{ .wait = 400 },
+    expect("russo: a dica comprida de um tema numa linha, dentro da janela", tipInside(false)),
+    .{ .run = text150 },
+    .{ .wait = 300 },
+    .{ .hover = .{ .at = .{ .key = "theme-card:cupertino", .fx = 0.5, .fy = 0.85 } } },
+    .{ .wait = 400 },
+    expect("russo, texto em 150%: a dica quebra em linhas, dentro da janela", tipInside(true)),
+    .{ .shot = "vetores-dica-ru-150" },
+    .{ .run = text100 },
     .{ .run = langDone },
     .{ .run = removeWallpaper },
     expect("de volta: sem imagem", wallpaperGone),
