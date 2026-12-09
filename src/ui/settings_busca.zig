@@ -529,8 +529,7 @@ pub fn campo(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect) void {
     // Como a caixa de busca do topo da conversa: mais escura que a barra, sem borda (só com
     // o foco), e a lupa na direita, que vira o "×" com algo escrito.
     const rad = ctx.th.radius;
-    const sobre = c.ImGui_IsMouseHoveringRect(d.v(r.x, r.y), d.v(r.right(), r.bottom()), false);
-    const k = anim.to(anim.id("settings-search", 0), if (sobre or campo_ativo) 1 else 0, 20);
+    const k = anim.to(anim.id("settings-search", 0), if (ctx.hovering(r) or campo_ativo) 1 else 0, 20);
     d.rect(dl, r, ctx.col(.rail).mix(ctx.col(.sidebar), 0.3 + 0.3 * k), rad);
     if (campo_ativo) d.border(dl, r, ctx.col(.accent).alpha(0.7), rad, 1);
     const xw: f32 = 26;
