@@ -17,6 +17,7 @@ pub const geral = @import("servidor_geral.zig");
 pub const membros = @import("membros_admin.zig");
 pub const comunidade = @import("comunidade.zig");
 pub const sons = @import("sons_servidor.zig");
+pub const cores_cargo = @import("cores_cargo.zig");
 const Id = types.Id;
 
 // --- Permissões ----------------------------------------------------------------------
@@ -452,13 +453,16 @@ pub fn emojiValido(s_in: []const u8) bool {
 pub const CargoEdicao = struct {
     nome: ?[]const u8 = null,
     cor: ?u32 = null,
+    /// As cores com degradê (só nos servidores com ENHANCED_ROLE_COLORS): vão no `colors`
+    /// no lugar do `cor`.
+    cores: ?cores_cargo.Cores = null,
     separado: ?bool = null,
     mencionavel: ?bool = null,
     permissoes: ?u64 = null,
     icone: ?Icone = null,
 
     pub fn vazia(e: CargoEdicao) bool {
-        return e.nome == null and e.cor == null and e.separado == null and e.mencionavel == null and e.permissoes == null and e.icone == null;
+        return e.nome == null and e.cor == null and e.cores == null and e.separado == null and e.mencionavel == null and e.permissoes == null and e.icone == null;
     }
 
     pub fn deinit(e: CargoEdicao, gpa: std.mem.Allocator) void {
@@ -489,7 +493,11 @@ pub fn corpoCargoCom(gpa: std.mem.Allocator, e: CargoEdicao, imagem: ?[]const u8
         try conta.writeString(&out, gpa, ateCaracteres(std.mem.trim(u8, v, " \t\r\n"), max_nome_cargo));
         first = false;
     }
-    if (e.cor) |v| {
+    if (e.cores) |v| {
+        if (!first) try out.append(gpa, ',');
+        try cores_cargo.escrever(&out, gpa, v);
+        first = false;
+    } else if (e.cor) |v| {
         try out.print(gpa, "{s}\"color\":{d}", .{ if (first) "" else ",", v & 0xffffff });
         first = false;
     }
@@ -1573,6 +1581,10 @@ test "servidor: corpos de cargo e de ordem" {
     const c2 = try corpoCargo(a, .{ .permissoes = 0 });
     defer a.free(c2);
     try testing.expectEqualStrings("{\"permissions\":\"0\"}", c2);
+    // Degradê: só o `colors` (com os dois, o Discord fica com ele).
+    const c3 = try corpoCargo(a, .{ .cor = 0x111111, .cores = .{ .primaria = 0xff0000, .secundaria = 0x0000ff }, .separado = false });
+    defer a.free(c3);
+    try testing.expectEqualStrings("{\"colors\":{\"primary_color\":16711680,\"secondary_color\":255,\"tertiary_color\":null},\"hoist\":false}", c3);
     const p = try corpoPosicoes(a, &.{ .{ .id = 1, .pos = 3 }, .{ .id = 2, .pos = 2 } });
     defer a.free(p);
     try testing.expectEqualStrings("[{\"id\":\"1\",\"position\":3},{\"id\":\"2\",\"position\":2}]", p);

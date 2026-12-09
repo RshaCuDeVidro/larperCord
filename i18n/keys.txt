@@ -1726,6 +1726,7 @@ Good connection to the voice server
 GPU
 GPU and memory
 Gradient
+Gradient second color
 Grape
 Graphite
 Graticule
@@ -1786,6 +1787,7 @@ Hit area
 Hm, didn't work. Double check that the username is correct.
 Hold {s} to talk
 Holiday hats
+Holographic
 hours
 hours of the day (0 to 23)
 Hours only

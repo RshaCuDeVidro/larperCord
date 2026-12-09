@@ -503,7 +503,7 @@ pub fn notice(ctx: *d.Ctx) void {
     _ = d.textClipped(dl, fam.get(.regular), 12, x, y, ctx.col(.muted).alpha(k), source(&sb, r), inner);
     y += 20;
     w.avatar(ctx, dl, x + 11, y + 11, 22, r.author, .circle, null, k);
-    _ = d.textClipped(dl, fam.get(.semibold), 13.5, x + 30, y + 2, w.nameColor(ctx, r.guild, r.author).alpha(k), r.author_name, text_w);
+    _ = w.nameText(ctx, dl, fam.get(.semibold), 13.5, x + 30, y + 2, w.nameColor(ctx, r.guild, r.author).alpha(k), r.guild, r.author, r.author_name, text_w);
     y += 22;
     y += inbox.wrapText(dl, fam.get(.regular), 13.5, x + 30, y, text_w, previewOf(r), 2, ctx.col(.text).mix(ctx.col(.muted), 0.15).alpha(k));
     y += 8;
@@ -618,7 +618,7 @@ fn card(ctx: *d.Ctx, dl: *c.ImDrawList, body: d.Rect, y0: f32, r: *const core.Re
 
     // Autor e texto.
     w.avatar(ctx, dl, inner + 12, y + 12, 24, r.author, .circle, null, 1);
-    _ = d.textClipped(dl, fam.get(.semibold), 14, inner + 32, y + 2, w.nameColor(ctx, r.guild, r.author), r.author_name, iw - 32);
+    _ = w.nameText(ctx, dl, fam.get(.semibold), 14, inner + 32, y + 2, w.nameColor(ctx, r.guild, r.author), r.guild, r.author, r.author_name, iw - 32);
     y += 24;
     const text_col = if (kind == .done) ctx.col(.muted) else ctx.col(.text).mix(ctx.col(.muted), 0.15);
     y += inbox.wrapText(dl, fam.get(.regular), 14, inner + 32, y, iw - 32, previewOf(r), 3, text_col);

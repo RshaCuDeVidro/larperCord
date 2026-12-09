@@ -76,15 +76,18 @@ fn lista(store: *const Store) []const Id {
     return ids.items;
 }
 
-fn corDe(ctx: *d.Ctx, r: types.Role) d.Rgba {
-    return if (r.color != 0) d.Rgba.hex(r.color) else ctx.col(.muted);
-}
-
 // --- O formulário de um cargo ---------------------------------------------------------------
+
+/// O estilo da cor (com o recurso ENHANCED_ROLE_COLORS): uma cor, degradê de duas ou o
+/// holográfico (o trio fixo do Discord).
+const Estilo = enum { solida, degrade, holografica };
 
 const Form = struct {
     nome: [101]u8 = @splat(0),
     cor: u32 = 0,
+    estilo: Estilo = .solida,
+    /// A segunda cor do degradê (vale com `estilo` = degradê).
+    cor2: u32 = 0xe91e63,
     separado: bool = false,
     mencionavel: bool = false,
     perms: u64 = 0,
@@ -94,6 +97,7 @@ var base: Form = .{};
 var edit: Form = .{};
 var form_de: Id = 0;
 var cor_buf: [10]u8 = @splat(0);
+var cor2_buf: [10]u8 = @splat(0);
 var save_req: u32 = 0;
 var criar_req: u32 = 0;
 var mover_req: u32 = 0;
@@ -103,6 +107,10 @@ var novo: Id = 0;
 
 fn formDe(r: types.Role) Form {
     var f: Form = .{ .cor = r.color, .separado = r.hoist, .mencionavel = r.mentionable, .perms = r.permissions };
+    if (r.color3 != null) f.estilo = .holografica else if (r.color2) |c2| {
+        f.estilo = .degrade;
+        f.cor2 = c2;
+    }
     const head = d.utf8Prefix(r.name, f.nome.len - 1);
     @memcpy(f.nome[0..head.len], head);
     return f;
@@ -113,7 +121,25 @@ fn nomeTxt(f: *const Form) []const u8 {
 }
 
 fn sujo() bool {
-    return !std.mem.eql(u8, nomeTxt(&edit), nomeTxt(&base)) or edit.cor != base.cor or edit.separado != base.separado or edit.mencionavel != base.mencionavel or edit.perms != base.perms;
+    return !std.mem.eql(u8, nomeTxt(&edit), nomeTxt(&base)) or coresMudaram() or edit.separado != base.separado or edit.mencionavel != base.mencionavel or edit.perms != base.perms;
+}
+
+fn coresMudaram() bool {
+    return edit.cor != base.cor or edit.estilo != base.estilo or (edit.estilo == .degrade and edit.cor2 != base.cor2);
+}
+
+/// As cores que o formulário manda no `colors`.
+fn coresDe(f: *const Form) sv.cores_cargo.Cores {
+    return switch (f.estilo) {
+        .solida => .{ .primaria = f.cor },
+        .degrade => .{ .primaria = f.cor, .secundaria = f.cor2 },
+        .holografica => sv.cores_cargo.holografico,
+    };
+}
+
+/// O servidor pode pôr degradê nos cargos (ENHANCED_ROLE_COLORS).
+fn temDegrade(store: *const Store) bool {
+    return if (store.guild(ui.guild)) |g| g.cores_cargo else false;
 }
 
 fn carregar(r: types.Role) void {
@@ -127,6 +153,8 @@ fn carregar(r: types.Role) void {
 fn corTexto() void {
     @memset(&cor_buf, 0);
     if (edit.cor != 0) _ = std.fmt.bufPrint(&cor_buf, "#{x:0>6}", .{edit.cor}) catch {};
+    @memset(&cor2_buf, 0);
+    _ = std.fmt.bufPrint(&cor2_buf, "#{x:0>6}", .{edit.cor2}) catch {};
 }
 
 /// Resposta de um pedido daqui (true = era nosso).
@@ -230,7 +258,7 @@ pub fn pagina(ctx: *d.Ctx, dl: *c.ImDrawList, area: d.Rect) void {
             dropdown.close();
         }
         if (rid == sel) d.rect(ldl, row, ctx.col(.selected), ctx.th.radius) else if (hb.hovered) d.rect(ldl, row, ctx.col(.hover), ctx.th.radius);
-        d.circle(ldl, row.x + 14, row.y + row.h / 2, 5, corDe(ctx, r));
+        w.roleDot(ctx, ldl, row.x + 14, row.y + row.h / 2, 5, r, ctx.col(.muted));
         const editavel = sv.podeEditarCargo(eu, r.position, r.id);
         const nw = row.w - 36 - (if (editavel) @as(f32, 0) else 18);
         _ = d.textClipped(ldl, fam.get(.medium), 14, row.x + 28, d.centerY(row, 14), if (rid == sel) ctx.col(.text) else ctx.col(.muted), r.name, nw);
@@ -277,7 +305,9 @@ pub fn pagina(ctx: *d.Ctx, dl: *c.ImDrawList, area: d.Rect) void {
 fn salvar(ctx: *d.Ctx, r: types.Role) void {
     var e: sv.CargoEdicao = .{};
     if (!std.mem.eql(u8, nomeTxt(&edit), nomeTxt(&base)) and r.id != r.guild) e.nome = ca.dupe(u8, nomeTxt(&edit)) catch null;
-    if (edit.cor != base.cor) e.cor = edit.cor;
+    // Com o degradê no servidor, a cor vai no `colors` (voltar para uma cor só também tira o
+    // degradê); sem ele, no `color` de sempre.
+    if (temDegrade(ctx.store) and coresMudaram()) e.cores = coresDe(&edit) else if (edit.cor != base.cor) e.cor = edit.cor;
     if (edit.separado != base.separado) e.separado = edit.separado;
     if (edit.mencionavel != base.mencionavel) e.mencionavel = edit.mencionavel;
     if (edit.perms != base.perms) e.permissoes = edit.perms;
@@ -330,7 +360,13 @@ fn editor(p: *ui.Pg, eu: sv.Eu, r: types.Role, editavel: bool) void {
     if (!everyone) {
         _ = p.campo(i18n.tr("Nome do cargo", "Role name"), "##sv-cargo-nome", i18n.trZ("Nome", "Name").ptr, &edit.nome, editavel);
         p.cabecalho(i18n.tr("Cor do cargo", "Role color"));
-        cores(p, editavel);
+        const dg = temDegrade(ctx.store);
+        if (dg) estiloCor(p, r, editavel);
+        if (!dg or edit.estilo != .holografica) cores(p, editavel);
+        if (dg and edit.estilo == .degrade) {
+            p.cabecalho(i18n.tr("Segunda cor do degradê", "Gradient second color"));
+            paleta(p, editavel, &edit.cor2, &cor2_buf, 0x5f40, true);
+        }
         iconeCargo(p, r, editavel);
         _ = p.interruptor(i18n.tr("Mostrar separado na lista de membros", "Display role members separately from online members"), "", &edit.separado, editavel);
         _ = p.interruptor(i18n.tr("Qualquer um pode @mencionar este cargo", "Allow anyone to @mention this role"), i18n.tr("Quem não pode \"Mencionar @everyone, @here e todos os cargos\" também vai poder chamar este cargo.", "Members without \"Mention @everyone, @here, and All Roles\" will still be able to ping this role."), &edit.mencionavel, editavel);
@@ -472,18 +508,26 @@ pub fn takePicked(st: *State, now_ms: i64, path: [:0]const u8) bool {
 
 /// As cores prontas, "sem cor" e o código (#RRGGBB).
 fn cores(p: *ui.Pg, on: bool) void {
+    paleta(p, on, &edit.cor, &cor_buf, 0x5e00, false);
+}
+
+/// Uma paleta: as cores prontas (e "sem cor", menos na segunda do degradê) e o código.
+fn paleta(p: *ui.Pg, on: bool, alvo: *u32, buf: *[10]u8, id_base: usize, segunda: bool) void {
     const ctx = p.ctx;
     const s: f32 = 28;
     const por_linha: usize = @max(1, @as(usize, @intFromFloat(@floor((p.w + 6) / (s + 6)))));
-    for (0..sv.cores.len + 1) |i| {
-        const col = i % por_linha;
-        if (i > 0 and col == 0) p.y += s + 6;
+    const primeira: usize = @intFromBool(segunda);
+    const pre = if (segunda) "sv-cor2" else "sv-cor";
+    for (primeira..sv.cores.len + 1) |i| {
+        const k = i - primeira;
+        const col = k % por_linha;
+        if (k > 0 and col == 0) p.y += s + 6;
         const r: d.Rect = .{ .x = p.x + @as(f32, @floatFromInt(col)) * (s + 6), .y = p.y, .w = s, .h = s };
         const v: u32 = if (i == 0) 0 else sv.cores[i - 1];
-        const hb = d.hit(ctx, 0x5e00 + i, r);
-        qa.mark(r, "sv-cor:{d}", .{i});
+        const hb = d.hit(ctx, id_base + i, r);
+        qa.mark(r, "{s}:{d}", .{ pre, i });
         if (hb.clicked and on) {
-            edit.cor = v;
+            alvo.* = v;
             corTexto();
         }
         const fade: f32 = if (on) 1 else 0.45;
@@ -492,17 +536,51 @@ fn cores(p: *ui.Pg, on: bool) void {
             d.line(p.dl, r.x + 7, r.bottom() - 7, r.right() - 7, r.y + 7, ctx.col(.danger).alpha(fade), 2);
             d.tip(ctx, r, i18n.tr("Sem cor", "No color"), hb.hovered);
         } else d.rect(p.dl, r, d.Rgba.hex(v).alpha(fade), 6);
-        if (edit.cor == v) d.border(p.dl, r.inset(-3, -3), ctx.col(.text), 8, 2);
+        if (alvo.* == v) d.border(p.dl, r.inset(-3, -3), ctx.col(.text), 8, 2);
     }
     p.y += s + 12;
     const ir: d.Rect = .{ .x = p.x, .y = p.y, .w = 140, .h = 34 };
-    qa.mark(ir, "sv-cor-hex", .{});
+    qa.mark(ir, "{s}-hex", .{pre});
     if (!on) c.ImGui_BeginDisabled(true);
-    _ = forum.textInput(ctx, p.dl, ir, "##sv-cor-hex", "#RRGGBB", &cor_buf, 0);
+    _ = forum.textInput(ctx, p.dl, ir, if (segunda) "##sv-cor2-hex" else "##sv-cor-hex", "#RRGGBB", buf, 0);
     if (!on) c.ImGui_EndDisabled();
-    if (sv.corDeTexto(std.mem.sliceTo(&cor_buf, 0))) |v| edit.cor = v;
-    d.rect(p.dl, .{ .x = ir.right() + 12, .y = ir.y + 3, .w = 28, .h = 28 }, if (edit.cor != 0) d.Rgba.hex(edit.cor) else ctx.col(.muted), 6);
+    if (sv.corDeTexto(std.mem.sliceTo(buf, 0))) |v| alvo.* = v;
+    d.rect(p.dl, .{ .x = ir.right() + 12, .y = ir.y + 3, .w = 28, .h = 28 }, if (alvo.* != 0) d.Rgba.hex(alvo.*) else ctx.col(.muted), 6);
     p.y += 50;
+}
+
+/// O estilo da cor (uma cor, degradê ou holográfico) e a prévia do nome nele.
+fn estiloCor(p: *ui.Pg, r: types.Role, on: bool) void {
+    const ctx = p.ctx;
+    const opcoes = [_]struct { e: Estilo, pt: []const u8, en: []const u8 }{
+        .{ .e = .solida, .pt = "Uma cor", .en = "Solid" },
+        .{ .e = .degrade, .pt = "Degradê", .en = "Gradient" },
+        .{ .e = .holografica, .pt = "Holográfica", .en = "Holographic" },
+    };
+    for (opcoes, 0..) |o, i| {
+        if (i > 0) p.lado();
+        if (p.botao(i18n.tr(o.pt, o.en), if (edit.estilo == o.e) .primario else .suave, on) and on) {
+            edit.estilo = o.e;
+            // O degradê pede uma cor de começo.
+            if (o.e == .degrade and edit.cor == 0) {
+                edit.cor = sv.cores[2];
+                corTexto();
+            }
+        }
+    }
+    // A prévia: o nome do cargo como vai aparecer nas mensagens e na lista de membros.
+    const cs = coresDe(&edit);
+    const font = p.font(.semibold);
+    const nome = if (nomeTxt(&edit).len > 0) nomeTxt(&edit) else r.name;
+    const tinta = if (cs.primaria != 0) d.Rgba.hex(cs.primaria).mix(ctx.col(.text), 0.12) else ctx.col(.text);
+    const start = p.dl.*.VtxBuffer.Size;
+    const nw = d.textClipped(p.dl, font, 16, p.x, p.y + 2, tinta, nome, p.w);
+    if (cs.degrade()) {
+        const over = ctx.mouse.x >= p.x and ctx.mouse.x < p.x + nw and ctx.mouse.y >= p.y and ctx.mouse.y < p.y + 24;
+        w.shadeName(ctx, p.dl, start, p.x, nw, tinta, cs, over);
+    }
+    qa.mark(.{ .x = p.x, .y = p.y, .w = nw, .h = 22 }, "sv-cor-previa", .{});
+    p.y += 32;
 }
 
 // --- Permissões de um canal ---------------------------------------------------------------------
@@ -756,7 +834,7 @@ pub fn paginaCanal(ctx: *d.Ctx, dl: *c.ImDrawList, area: d.Rect) void {
             const r = store.roles.get(rid) orelse continue;
             const row = dd.row(30, false);
             qa.mark(row.rect, "sv-add-cargo:{d}", .{rid});
-            d.circle(dd.dl, row.rect.x + 14, row.rect.y + 15, 5, corDe(ctx, r));
+            w.roleDot(ctx, dd.dl, row.rect.x + 14, row.rect.y + 15, 5, r, ctx.col(.muted));
             _ = d.textClipped(dd.dl, fam.get(.medium), 14, row.rect.x + 28, d.centerY(row.rect, 14), ctx.col(.text), r.name, row.rect.w - 34);
             if (row.hit.clicked) {
                 dropdown.close();
@@ -790,7 +868,7 @@ pub fn paginaCanal(ctx: *d.Ctx, dl: *c.ImDrawList, area: d.Rect) void {
                 ow_membro = a.member;
             }
             if (a.id == ow_sel) d.rect(ldl, row, ctx.col(.selected), ctx.th.radius) else if (hb.hovered) d.rect(ldl, row, ctx.col(.hover), ctx.th.radius);
-            if (a.member) w.avatar(ctx, ldl, row.x + 14, row.y + row.h / 2, 20, a.id, .circle, null, 1) else d.circle(ldl, row.x + 14, row.y + row.h / 2, 5, if (store.roles.get(a.id)) |r| corDe(ctx, r) else ctx.col(.muted));
+            if (a.member) w.avatar(ctx, ldl, row.x + 14, row.y + row.h / 2, 20, a.id, .circle, null, 1) else if (store.roles.get(a.id)) |r| w.roleDot(ctx, ldl, row.x + 14, row.y + row.h / 2, 5, r, ctx.col(.muted)) else d.circle(ldl, row.x + 14, row.y + row.h / 2, 5, ctx.col(.muted));
             var nb: [24]u8 = undefined;
             _ = d.textClipped(ldl, fam.get(.medium), 14, row.x + 30, d.centerY(row, 14), if (a.id == ow_sel) ctx.col(.text) else ctx.col(.muted), nomeAlvo(ctx, a, &nb), row.w - 36);
         }

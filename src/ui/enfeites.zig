@@ -14,6 +14,8 @@ const i18n = @import("i18n.zig");
 const parts = @import("parts.zig");
 const types = @import("../core/types.zig");
 const pt = @import("../core/perfil_tema.zig");
+const cores_cargo = @import("../core/cores_cargo.zig");
+const widgets = @import("widgets.zig");
 const Id = types.Id;
 
 // --- Plaquinha ---------------------------------------------------------------------------
@@ -113,14 +115,27 @@ pub const Opts = struct {
     max_w: f32 = std.math.floatMax(f32),
     /// Os estados da parte `name.style` (o `hover`).
     pst: parts.States = .{},
+    /// O degradê do cargo (widgets.nameGradient): o nome sai nele quando o estilo do nome
+    /// não está à vista.
+    cargo: ?cores_cargo.Cores = null,
 };
+
+/// O nome sem o estilo: na `cor` de sempre, ou no degradê do cargo.
+fn semEstilo(ctx: *d.Ctx, dl: *c.ImDrawList, font: *c.ImFont, size: f32, x: f32, y: f32, cor: d.Rgba, name: []const u8, o: Opts) f32 {
+    const cs = o.cargo orelse return d.textClipped(dl, font, size, x, y, cor, name, o.max_w);
+    const start = dl.*.VtxBuffer.Size;
+    const nw = d.textClipped(dl, font, size, x, y, cor, name, o.max_w);
+    const over = ctx.mouse.x >= x and ctx.mouse.x < x + nw and ctx.mouse.y >= y and ctx.mouse.y < y + size * 1.4;
+    widgets.shadeName(ctx, dl, start, x, nw, cor, cs, over);
+    return nw;
+}
 
 /// Desenha o nome em (x, y) e devolve a largura usada (cortado com "…" em `max_w`).
 pub fn nome(ctx: *d.Ctx, dl: *c.ImDrawList, x: f32, y: f32, size: f32, name: []const u8, u: ?*const types.User, normal: *c.ImFont, cor: d.Rgba, o: Opts) f32 {
     const font = fonte(ctx, u, normal);
-    const e = estilo(u) orelse return d.textClipped(dl, font, size, x, y, cor.alpha(o.alpha), name, o.max_w);
+    const e = estilo(u) orelse return semEstilo(ctx, dl, font, size, x, y, cor.alpha(o.alpha), name, o);
     const k = parts.look(ctx, .name_style, o.pst).opacity;
-    if (!o.vivo or k <= 0.01) return d.textClipped(dl, font, size, x, y, cor.alpha(o.alpha), name, o.max_w);
+    if (!o.vivo or k <= 0.01) return semEstilo(ctx, dl, font, size, x, y, cor.alpha(o.alpha), name, o);
     // As cores, legíveis no fundo de onde o nome vai, e já misturadas com a de sempre
     // pelo quanto o tema deixa (`opacity`).
     var cores: [4]u32 = undefined;

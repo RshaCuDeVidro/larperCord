@@ -1256,7 +1256,7 @@ fn usoLine(ctx: *d.Ctx, dl: *c.ImDrawList, g: Geo, m: *const StoredMessage, u: *
     const name = ctx.store.nameIn(gid, u.user) orelse "?";
     const nc = if (on_accent) ctx.col(.bubble_self_text) else w.nameColor(ctx, gid, u.user);
     const nf = fam.get(.semibold);
-    const nw = d.textClipped(dl, nf, 13, xx, y + 1, nc, name, @max(max_w * 0.5 - (xx - x), 24));
+    const nw = w.nameText(ctx, dl, nf, 13, xx, y + 1, nc, if (on_accent) 0 else gid, u.user, name, @max(max_w * 0.5 - (xx - x), 24));
     const nr: d.Rect = .{ .x = xx, .y = y, .w = nw, .h = 18 };
     w.markName(nr, "uso", u.user, name);
     nameHit(ctx, gid, u.user, m.msg.id, nr, 7);
@@ -1324,7 +1324,7 @@ fn replyLine(ctx: *d.Ctx, dl: *c.ImDrawList, g: Geo, m: *const StoredMessage, x:
         const name = ctx.store.nameIn(gid, f.m.msg.author) orelse "?";
         const nc = if (on_accent) ctx.col(.bubble_self_text) else w.nameColor(ctx, gid, f.m.msg.author);
         const nm = std.fmt.bufPrint(buf[0..40], "@{s}", .{name}) catch name;
-        d.text(dl, fam.get(.semibold), 13, xx, y + 1, nc, nm);
+        _ = w.nameText(ctx, dl, fam.get(.semibold), 13, xx, y + 1, nc, if (on_accent) 0 else gid, f.m.msg.author, nm, std.math.floatMax(f32));
         w.markName(.{ .x = xx, .y = y, .w = d.width(fam.get(.semibold), 13, nm), .h = 18 }, "reply", f.m.msg.author, name);
         xx += d.width(fam.get(.semibold), 13, nm);
         if (!on_accent) xx += w.botTag(ctx, dl, xx, y + 9, u, false, 1);
@@ -1351,7 +1351,7 @@ fn replyLine(ctx: *d.Ctx, dl: *c.ImDrawList, g: Geo, m: *const StoredMessage, x:
         const name = ctx.store.nameIn(gid, ref.author) orelse "?";
         const nc = if (on_accent) ctx.col(.bubble_self_text) else w.nameColor(ctx, gid, ref.author);
         const nm = std.fmt.bufPrint(buf[0..40], "@{s}", .{name}) catch name;
-        d.text(dl, fam.get(.semibold), 13, xx, y + 1, nc, nm);
+        _ = w.nameText(ctx, dl, fam.get(.semibold), 13, xx, y + 1, nc, if (on_accent) 0 else gid, ref.author, nm, std.math.floatMax(f32));
         w.markName(.{ .x = xx, .y = y, .w = d.width(fam.get(.semibold), 13, nm), .h = 18 }, "reply", ref.author, name);
         xx += d.width(fam.get(.semibold), 13, nm);
         if (!on_accent) xx += w.botTag(ctx, dl, xx, y + 9, ctx.store.user(ref.author), false, 1);
@@ -1760,6 +1760,8 @@ fn drawMessage(ctx: *d.Ctx, dl: *c.ImDrawList, g: Geo, m: *StoredMessage, flags:
     const u = ctx.store.user(m.msg.author);
     const name = ctx.store.nameIn(gid, m.msg.author) orelse "?";
     const role_col = w.nameColor(ctx, gid, m.msg.author);
+    // O cargo em degradê (o tema que pinta o nome da cor dele fica com a dele).
+    const role_grad = w.nameGradient(ctx, gid, m.msg.author);
     // Pendente → enviada: o apagado volta ao normal aos poucos quando o servidor confirma.
     const alpha: f32 = if (m.msg.nonce != 0 and m.msg.author == ctx.store.me)
         anim.g(.conversa).to(anim.id("sent", m.msg.nonce), if (m.pending) 0.5 else 1, 14)
@@ -1831,7 +1833,7 @@ fn drawMessage(ctx: *d.Ctx, dl: *c.ImDrawList, g: Geo, m: *StoredMessage, flags:
                 const nw = enfeites.largura(ctx, u, nf, g.size, name);
                 const nr: d.Rect = .{ .x = tx, .y = y, .w = nw, .h = g.line_h };
                 nameHit(ctx, gid, m.msg.author, m.msg.id, nr, 2);
-                _ = enfeites.nome(ctx, dl, tx, y + (g.line_h - g.size * 1.2) / 2, g.size, name, u, nf, ncol, .{ .vivo = under, .fundo = ctx.col(.surface), .alpha = alpha, .pst = .{ .hover = under } });
+                _ = enfeites.nome(ctx, dl, tx, y + (g.line_h - g.size * 1.2) / 2, g.size, name, u, nf, ncol, .{ .vivo = under, .fundo = ctx.col(.surface), .alpha = alpha, .pst = .{ .hover = under }, .cargo = if (al.color == null) role_grad else null });
                 if (enfeites.estilo(u) != null) qa.mark(nr, "name-style:{d}", .{m.msg.author});
                 w.markName(nr, "msg", m.msg.author, name);
                 parts.mark(nr, .message_author, pst);
@@ -1964,7 +1966,7 @@ fn drawMessage(ctx: *d.Ctx, dl: *c.ImDrawList, g: Geo, m: *StoredMessage, flags:
             const ncol = parts.colorOr(ctx, al.color, role_col);
             const nick_col = if (group) ncol else ncol.alpha(0.35);
             nameHit(ctx, gid, m.msg.author, m.msg.id, .{ .x = x + col_w - nw, .y = y, .w = nw, .h = g.line_h }, 3);
-            _ = d.textClipped(dl, nf, g.size, x + col_w - nw, ty, nick_col.alpha(alpha), name, name_col_w);
+            _ = w.nameText(ctx, dl, nf, g.size, x + col_w - nw, ty, nick_col.alpha(alpha), if (al.color == null) gid else 0, m.msg.author, name, name_col_w);
             w.markName(.{ .x = x + col_w - nw, .y = y, .w = nw, .h = g.line_h }, "msg", m.msg.author, name);
             parts.mark(.{ .x = x + col_w - nw, .y = y, .w = nw, .h = g.line_h }, .message_author, pst);
             w.botMark(ctx, dl, nf, g.size, x + col_w - nw - mark_w, y, g.line_h, u, (if (group) @as(f32, 1) else 0.35) * alpha);
@@ -2013,7 +2015,7 @@ fn drawMessage(ctx: *d.Ctx, dl: *c.ImDrawList, g: Geo, m: *StoredMessage, flags:
                     const nf = fam.get(parts.weightOr(al, .semibold));
                     const nw = enfeites.largura(ctx, u, nf, 13, name);
                     nameHit(ctx, gid, m.msg.author, m.msg.id, .{ .x = r.x + left_pad + 6, .y = y, .w = nw, .h = 16 }, 4);
-                    _ = enfeites.nome(ctx, dl, r.x + left_pad + 6, y, 13, name, u, nf, parts.colorOr(ctx, al.color, role_col), .{ .vivo = under, .fundo = ctx.col(.surface), .pst = .{ .hover = under } });
+                    _ = enfeites.nome(ctx, dl, r.x + left_pad + 6, y, 13, name, u, nf, parts.colorOr(ctx, al.color, role_col), .{ .vivo = under, .fundo = ctx.col(.surface), .pst = .{ .hover = under }, .cargo = if (al.color == null) role_grad else null });
                     w.markName(.{ .x = r.x + left_pad + 6, .y = y, .w = nw, .h = 16 }, "msg", m.msg.author, name);
                     parts.mark(.{ .x = r.x + left_pad + 6, .y = y, .w = nw, .h = 16 }, .message_author, pst);
                     const ic_w = cargo_icone.deMembroDesenhar(ctx, dl, gid, m.msg.author, r.x + left_pad + 6 + nw, y + 8, 14, 1);

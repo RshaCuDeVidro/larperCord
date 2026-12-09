@@ -177,7 +177,7 @@ fn messageRow(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, hit_id: usize, m: *cons
     const author = ctx.store.user(m.msg.author);
     const name = ctx.store.nameIn(guild, m.msg.author) orelse "?";
     const nx = r.x + 44;
-    const nw = d.textClipped(dl, fam.get(.semibold), 14, nx, r.y + 5, w.nameColor(ctx, guild, m.msg.author), name, r.w * 0.5);
+    const nw = w.nameText(ctx, dl, fam.get(.semibold), 14, nx, r.y + 5, w.nameColor(ctx, guild, m.msg.author), guild, m.msg.author, name, r.w * 0.5);
     const tag_w = w.botTag(ctx, dl, nx + nw, r.y + 13, author, false, 1);
     var tb: [48]u8 = undefined;
     d.text(dl, fam.get(.regular), 11.5, nx + nw + tag_w + 8, r.y + 7.5, ctx.col(.faint), w.stamp(&tb, m.msg.timestamp, @divTrunc(ctx.now_ms, 1000)));

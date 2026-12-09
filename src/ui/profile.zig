@@ -707,7 +707,7 @@ fn roles(col: *Col, uid: Id, gid: Id) void {
                 d.line(dl, cr.x + 7, cr.y + 8, cr.x + 13, cr.y + 14, dot, 1.6);
                 d.line(dl, cr.x + 13, cr.y + 8, cr.x + 7, cr.y + 14, dot, 1.6);
                 d.tip(ctx, cr, i18n.tr("Tirar cargo", "Remove role"), true);
-            } else d.circle(dl, cr.x + 10, cr.y + 11, 4, dot);
+            } else w.roleDot(ctx, dl, cr.x + 10, cr.y + 11, 4, rl, cor(ctx, .faint));
             if (ic_w > 0) _ = cargo_icone.desenhar(ctx, dl, rl, cr.x + 13, cr.y + 11, 14, 1);
             _ = d.textClipped(dl, fam.get(.medium), 12, cr.x + 18 + ic_w, d.centerY(cr, 12), cor(ctx, .text), rl.name, cw - 24 - ic_w);
         }
@@ -737,7 +737,7 @@ fn roles(col: *Col, uid: Id, gid: Id) void {
                 const rl = ctx.store.roles.get(rid).?;
                 const ro = dd.row(26, false);
                 qa.mark(ro.rect, "role-pick:{d}", .{rid});
-                d.circle(dd.dl, ro.rect.x + 12, ro.rect.y + 13, 4, if (rl.color != 0) d.Rgba.hex(rl.color) else ctx.col(.faint));
+                w.roleDot(ctx, dd.dl, ro.rect.x + 12, ro.rect.y + 13, 4, rl, ctx.col(.faint));
                 _ = d.textClipped(dd.dl, fam.get(.medium), 13, ro.rect.x + 24, d.centerY(ro.rect, 13), ctx.col(.text), rl.name, ro.rect.w - 30);
                 if (ro.hit.clicked) {
                     ctx.act(.{ .member_role = .{ .guild = gid, .user = uid, .role = rid, .add = true } });

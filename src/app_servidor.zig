@@ -206,6 +206,12 @@ fn demo(app: *App, cmd: servidor.Cmd) !void {
                 }
             }
             if (x.e.cor) |v| n.color = v;
+            // O degradê: o GUILD_ROLE_UPDATE traria o `colors` assim.
+            if (x.e.cores) |v| {
+                n.color = v.primaria;
+                n.color2 = if (v.degrade()) v.secundaria else null;
+                n.color3 = if (v.holografico()) v.terciaria else null;
+            }
             if (x.e.separado) |v| n.hoist = v;
             if (x.e.mencionavel) |v| n.mentionable = v;
             if (x.e.permissoes) |v| n.permissions = v;

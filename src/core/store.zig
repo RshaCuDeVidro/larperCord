@@ -385,6 +385,8 @@ pub const Store = struct {
     /// Alguém já apareceu de castigo nesta sessão: sem isso, a lista de membros
     /// nem procura o reloginho.
     algum_castigo: bool = false,
+    /// Algum cargo chegou com cor em degradê: sem isso, os nomes nem procuram.
+    algum_degrade: bool = false,
     relationships: std.AutoHashMapUnmanaged(Id, types.Relationship) = .empty,
     /// Pastas e ordem dos servidores como a barra mostra (vazio = a ordem em que
     /// vieram): as da conta com as mudanças feitas aqui que ainda não voltaram gravadas.
@@ -987,6 +989,7 @@ pub const Store = struct {
             old.can_banner = g.can_banner;
             old.onboarding = g.onboarding;
             old.boas_vindas = g.boas_vindas;
+            old.cores_cargo = g.cores_cargo;
             old.description = g.description;
             if (g.owner != 0) old.owner = g.owner;
             if (g.joined_id != 0) old.joined_id = g.joined_id;
@@ -2027,6 +2030,8 @@ pub const Store = struct {
             .roles => |rs| {
                 defer ev_alloc.free(rs.roles);
                 for (rs.roles) |r| {
+                    // Um cargo em degradê: os nomes passam a procurar o degradê (ui/widgets.zig).
+                    if (r.color2 != null) s.algum_degrade = true;
                     const gop = try s.roles.getOrPut(s.gpa, r.id);
                     if (gop.found_existing) freeRole(gop.value_ptr.*);
                     gop.value_ptr.* = r;

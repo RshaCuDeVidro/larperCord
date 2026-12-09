@@ -41,6 +41,7 @@ const links = @import("../core/links.zig");
 const rpc_proto = @import("rpc_proto.zig");
 const conta_net = @import("conta_net.zig");
 const entrada = @import("../core/entrada.zig");
+const cores_cargo = @import("../core/cores_cargo.zig");
 
 /// O que a demonstração "mandou para o Discord" (o QA confere; não há servidor
 /// para perguntar). Lido da thread da interface.
@@ -638,6 +639,7 @@ pub const Gateway = struct {
                 .can_banner = i < 2,
                 .onboarding = i == entrada_guild,
                 .boas_vindas = i == boas_vindas_guild,
+                .cores_cargo = i == 0,
                 .description = if (e.description) |t| try alloc.dupe(u8, t) else "",
                 .owner = if (i == 0) me_id else 1001,
             },
@@ -1712,7 +1714,10 @@ pub const Gateway = struct {
         if (g.roles_sent & (@as(u64, 1) << @intCast(gi)) == 0) {
             g.roles_sent |= @as(u64, 1) << @intCast(gi);
             const rs = try alloc.alloc(types.Role, demo_roles.len);
-            for (demo_roles, 0..) |r, i| rs[i] = .{ .id = role_ids[i], .guild = gid, .name = try alloc.dupe(u8, pick(r.name, r.name_en)), .color = r.color, .position = @intCast(3 - i), .mentionable = i != 0, .permissions = if (gi == mod_guild and i == 1) mod_perms else 0, .emoji = if (i == 0 and demoRoleIcons(gi)) try alloc.dupe(u8, "👑") else null };
+            for (demo_roles, 0..) |r, i| {
+                const cs = demoRoleColors(gi, i);
+                rs[i] = .{ .id = role_ids[i], .guild = gid, .name = try alloc.dupe(u8, pick(r.name, r.name_en)), .color = cs.primaria, .color2 = cs.secundaria, .color3 = cs.terciaria, .position = @intCast(3 - i), .mentionable = i != 0, .permissions = if (gi == mod_guild and i == 1) mod_perms else 0, .emoji = if (i == 0 and demoRoleIcons(gi)) try alloc.dupe(u8, "👑") else null };
+            }
             g.emit(.{ .roles = .{ .guild = gid, .roles = rs } });
         }
         // Quem está neste servidor e em qual cargo (0 = fundação, 1 = moderação, 2 = membro).
@@ -1892,6 +1897,7 @@ pub const Gateway = struct {
 
     fn infoFor(g: *Gateway, gid: Id, uid: Id, role_ids: [3]Id, rank: u8) types.MemberInfo {
         var info = demoInfo(role_ids, rank);
+        info.color = demoRoleColors(@intCast((gid -| guildId(0)) / 1000), rank).primaria;
         info.timeout_s = g.timeouts.get(.{ gid, uid }) orelse 0;
         return info;
     }
@@ -2581,6 +2587,14 @@ fn demoRoleIcons(i: usize) bool {
     return i == 0 or i % 4 >= 2;
 }
 
+/// As cores dos cargos da demonstração: no primeiro servidor (que tem ENHANCED_ROLE_COLORS),
+/// a fundação em degradê e a moderação holográfica; nos outros, uma cor só.
+fn demoRoleColors(gi: usize, i: usize) cores_cargo.Cores {
+    if (gi == 0 and i == 0) return .{ .primaria = demo_roles[0].color, .secundaria = 0xE8467C };
+    if (gi == 0 and i == 1) return cores_cargo.holografico;
+    return .{ .primaria = demo_roles[i].color };
+}
+
 const demo_roles = [_]struct { name: []const u8, name_en: []const u8, color: u32 }{
     .{ .name = "Fundação", .name_en = "Founders", .color = 0xF0B232 },
     .{ .name = "Moderação", .name_en = "Moderators", .color = 0x3BA55C },
@@ -3009,6 +3023,7 @@ fn buildReady() !ev.Ready {
         .can_banner = i < 2,
         .onboarding = i == entrada_guild,
         .boas_vindas = i == boas_vindas_guild,
+        .cores_cargo = i == 0,
         // O primeiro servidor é nosso (dá para mexer em cargos e mensagens).
         .owner = if (i == 0) me_id else 1001,
         // O cartão do servidor na barra: impulsos e membros (a lista de membros aberta

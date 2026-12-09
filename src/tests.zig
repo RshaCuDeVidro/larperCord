@@ -75,6 +75,7 @@ test {
     _ = @import("core/servidor_geral.zig");
     _ = @import("core/membros_admin.zig");
     _ = @import("core/comunidade.zig");
+    _ = @import("core/cores_cargo.zig");
     _ = @import("core/sons_servidor.zig");
     _ = @import("core/canais_lista.zig");
     _ = @import("core/filtros.zig");

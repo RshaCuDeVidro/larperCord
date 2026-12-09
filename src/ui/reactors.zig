@@ -291,7 +291,7 @@ fn list(ctx: *d.Ctx, dl_outer: *c.ImDrawList, body: d.Rect, guild: Id, quitar: ?
             w.avatarIn(ctx, bdl, guild, rr.x + 18, rr.y + rr.h / 2, 26, uid, .circle, null, 1);
             const u = ctx.store.user(uid);
             const name = ctx.store.nameIn(guild, uid) orelse "?";
-            const nw = d.textClipped(bdl, fam.get(.semibold), 14, rr.x + 40, d.centerY(rr, 14), w.nameColor(ctx, guild, uid), name, rr.w - 60);
+            const nw = w.nameText(ctx, bdl, fam.get(.semibold), 14, rr.x + 40, d.centerY(rr, 14), w.nameColor(ctx, guild, uid), guild, uid, name, rr.w - 60);
             w.markName(rr, "people", uid, name);
             _ = w.botTag(ctx, bdl, rr.x + 40 + nw, rr.y + rr.h / 2, u, false, 1);
             // Clicar abre o cartão da pessoa (no lugar desta lista).

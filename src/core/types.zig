@@ -282,6 +282,10 @@ pub const Role = struct {
     guild: Id,
     name: []const u8,
     color: u32 = 0,
+    /// O degradê (recurso ENHANCED_ROLE_COLORS, core/cores_cargo.zig): a segunda cor e, no
+    /// estilo holográfico, a terceira. null = cor única.
+    color2: ?u32 = null,
+    color3: ?u32 = null,
     position: i32 = 0,
     permissions: u64 = 0,
     /// Cargo de bot/integração: ninguém dá ou tira à mão.
@@ -392,6 +396,8 @@ pub const Guild = struct {
     onboarding: bool = false,
     /// O servidor mostra a tela de boas-vindas a quem entra (recurso WELCOME_SCREEN_ENABLED).
     boas_vindas: bool = false,
+    /// Os cargos podem ter cor em degradê (recurso ENHANCED_ROLE_COLORS).
+    cores_cargo: bool = false,
     /// Nível de impulso (`premium_tier`, 0 a 3) e quantos impulsos tem.
     boost_tier: u8 = 0,
     boosts: u16 = 0,
