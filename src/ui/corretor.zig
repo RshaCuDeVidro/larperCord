@@ -450,8 +450,12 @@ fn addWord(ctx: *d.Ctx) void {
 pub fn settingsNote(p: anytype) void {
     const s = &p.ctx.st.settings;
     if (!s.spellcheck) return;
-    ensureStarted();
-    loadPessoal();
+    // A busca das Configurações lendo a página fora da tela (ui/coleta.zig), também em
+    // inglês: não pede dicionário nenhum.
+    if (!@import("coleta.zig").ativa) {
+        ensureStarted();
+        loadPessoal();
+    }
     const inf = corretor.info();
     const windows = @import("builtin").os.tag == .windows;
     var b: [600]u8 = undefined;

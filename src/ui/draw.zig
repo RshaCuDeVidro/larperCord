@@ -423,6 +423,8 @@ const tip_max_lines = 6;
 /// por palavra: numa linha só, o limite da esquerda passava o da direita e o clamp do
 /// lugar derrubava o app.
 pub fn tip(ctx: *Ctx, r: Rect, label: []const u8, hovered: bool) void {
+    // A busca das Configurações lendo as páginas fora da tela (ui/coleta.zig).
+    if (@import("coleta.zig").ativa) return;
     const key = @as(usize, @intFromFloat(@abs(r.x) * 7 + @abs(r.y) * 13));
     const k = anim.to(anim.id("tip-btn", key), if (hovered) 1 else 0, 18);
     if (k < 0.05) return;

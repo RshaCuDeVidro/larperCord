@@ -2,6 +2,10 @@
 
 Open settings with `Ctrl+,`. Changes apply right away and are saved in `settings.kdl`, in the larperCord folder: `~/.config/larpercord/` on Linux and `%APPDATA%\larpercord\` on Windows. There are 25 pages, in three groups: your user, the app, and larperCord itself.
 
+## Searching settings
+
+The field at the top of the menu searches every page at once: option names and their descriptions, section titles, the choices of a selector, the Features cards, themes, languages and plugins. Accents and capitals don't matter ("notificacao" finds "Notificações"), the English names work in any interface language, and every word you type has to match somewhere. Results are grouped by page, best first, with the matching part highlighted. Click one, or move with `↑` and `↓` and press `Enter`, and the page opens scrolled to the option, which pulses for a moment (with Reduce motion it just stays lit). `Ctrl+F` focuses the field while settings are open (it follows the key of **Search messages**, so changing that one changes both) and `Esc` clears it.
+
 ## The pages
 
 | Page | What's there |

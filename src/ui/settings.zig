@@ -25,6 +25,10 @@ const mascote = @import("mascote.zig");
 const i18n_pasta = @import("i18n_pasta.zig");
 const attachments = @import("attachments.zig");
 const types = @import("../core/types.zig");
+const sbusca = @import("settings_busca.zig");
+const coleta = @import("coleta.zig");
+const Action = @import("../core/event.zig").Action;
+const insp = @import("../inspect/captura.zig");
 
 // O `label` (português) é também a marca do QA (settings:…); os outros idiomas
 // saem de `label_en` pelo i18n/<idioma>.kdl.
@@ -94,6 +98,8 @@ const count_overflows = @import("builtin").mode == .debug;
 
 pub fn noteOverflow(text: []const u8) void {
     if (comptime !count_overflows) return;
+    // A busca lendo as páginas fora da tela (ui/coleta.zig) mede o mesmo texto de novo.
+    if (coleta.ativa) return;
     _ = overflows.fetchAdd(1, .monotonic);
     const n = d.utf8Prefix(text, last_overflow.len).len;
     @memcpy(last_overflow[0..n], text[0..n]);
@@ -141,8 +147,14 @@ fn languageRows(p: *Page, s: *S.Settings) void {
             break :blk i18n.fmt(&db, "Agora: {s}", "Now: {s}", .{langs[now].name});
         };
         const r: d.Rect = .{ .x = p.x, .y = p.y, .w = p.w, .h = if (desc.len > 0) @as(f32, 60) else 44 };
+        if (coleta.ativa) {
+            sbusca.registra(.item, label, desc);
+            p.y += r.h + 8;
+            continue;
+        }
         const hb = d.hit(ctx, p.id(), r);
         qa.mark(r, "lang:{s}", .{if (l) |x| x.code else "system"});
+        sbusca.aqui(ctx, p.dl, .item, label, r);
         if (hb.clicked) {
             const code: []const u8 = if (l) |x| x.code else "";
             s.language_code.set(code);
@@ -270,6 +282,11 @@ const Page = struct {
     }
 
     pub fn title(p: *Page, t: []const u8) void {
+        // O nome da página já entra na busca pelo menu.
+        if (coleta.ativa) {
+            p.y += 44;
+            return;
+        }
         d.text(p.dl, p.font(.bold), 22, p.x, p.y, p.ctx.col(.text), t);
         p.markText(.{ .x = p.x, .y = p.y, .w = d.width(p.font(.bold), 22, t), .h = 28 });
         p.y += 44;
@@ -277,29 +294,51 @@ const Page = struct {
 
     /// Uma linha de texto solta, que ocupa `advance` de altura.
     pub fn line(p: *Page, wt: d.Weight, size: f32, col: d.Rgba, t: []const u8, advance: f32) void {
+        if (coleta.ativa) {
+            sbusca.registra(.nota, t, "");
+            p.y += advance;
+            return;
+        }
         if (d.width(p.font(wt), size, t) > p.w) noteOverflow(t);
         const tw = d.textClipped(p.dl, p.font(wt), size, p.x, p.y, col, t, p.w);
         p.markText(.{ .x = p.x, .y = p.y, .w = tw, .h = advance - 4 });
+        sbusca.aqui(p.ctx, p.dl, .nota, t, .{ .x = p.x, .y = p.y, .w = p.w, .h = advance - 4 });
         p.y += advance;
     }
 
     pub fn heading(p: *Page, t: []const u8) void {
         p.y += 8;
+        if (coleta.ativa) {
+            sbusca.registra(.titulo, t, "");
+            p.y += 26;
+            return;
+        }
         var buf: [96]u8 = undefined;
         const up = d.upper(&buf, t);
         d.text(p.dl, p.font(.bold), 12, p.x, p.y, p.ctx.col(.muted), up);
         p.markText(.{ .x = p.x, .y = p.y, .w = d.width(p.font(.bold), 12, up), .h = 16 });
+        sbusca.aqui(p.ctx, p.dl, .titulo, t, .{ .x = p.x, .y = p.y, .w = p.w, .h = 16 });
         p.y += 26;
     }
 
     /// Texto de apoio: quebra a linha em vez de passar da página.
     pub fn note(p: *Page, t: []const u8) void {
+        if (coleta.ativa) {
+            sbusca.registra(.nota, t, "");
+            p.y += @round(inbox.wrapText(null, p.font(.regular), 13.5, p.x, p.y, p.w, t, 8, p.ctx.col(.faint)) + 7.4);
+            return;
+        }
         const h = inbox.wrapText(p.dl, p.font(.regular), 13.5, p.x, p.y, p.w, t, 8, p.ctx.col(.faint));
         p.markText(.{ .x = p.x, .y = p.y, .w = @min(d.width(p.font(.regular), 13.5, t), p.w), .h = h });
+        sbusca.aqui(p.ctx, p.dl, .nota, t, .{ .x = p.x, .y = p.y, .w = p.w, .h = h });
         p.y += @round(h + 7.4);
     }
 
     pub fn divider(p: *Page) void {
+        if (coleta.ativa) {
+            p.y += 30;
+            return;
+        }
         p.y += 10;
         d.line(p.dl, p.x, p.y, p.x + p.w, p.y, p.ctx.col(.border).mix(p.ctx.col(.text), 0.03), 1);
         p.y += 20;
@@ -320,6 +359,12 @@ const Page = struct {
         const desc_h = if (desc.len > 0) inbox.wrapText(null, p.font(.regular), 13.5, 0, 0, desc_w, desc, 6, ctx.col(.muted)) else 0;
         const row_h: f32 = if (desc.len > 0) 58 + @round(@max(desc_h - 19, 0)) else 40;
         const r: d.Rect = .{ .x = p.x, .y = p.y, .w = p.w, .h = row_h };
+        if (coleta.ativa) {
+            sbusca.registra(.opcao, label, desc);
+            p.y += row_h + 6;
+            return;
+        }
+        sbusca.aqui(ctx, p.dl, .opcao, label, .{ .x = r.x, .y = r.y, .w = r.w, .h = row_h - 10 });
         const k_id = p.id();
         const hb = d.hit(ctx, k_id, r);
         // Apagada não é um botão: a varredura do QA ("clicar em tudo") não a cobra.
@@ -353,6 +398,12 @@ const Page = struct {
     /// Controle deslizante com valor em texto.
     pub fn slider(p: *Page, label: []const u8, value: *f32, min: f32, max: f32, comptime fmt: []const u8, scale: f32) void {
         const ctx = p.ctx;
+        if (coleta.ativa) {
+            sbusca.registra(.deslizante, label, "");
+            p.y += 70;
+            return;
+        }
+        sbusca.aqui(ctx, p.dl, .deslizante, label, .{ .x = p.x, .y = p.y, .w = p.w, .h = 62 });
         d.text(p.dl, p.font(.medium), 16, p.x, p.y, ctx.col(.text), label);
         p.y += 30;
         const tr: d.Rect = .{ .x = p.x + 6, .y = p.y + 6, .w = p.w - 80, .h = 8 };
@@ -378,6 +429,13 @@ const Page = struct {
     /// Escolha entre opções (clique alterna, como um menu compacto).
     fn select(p: *Page, label: []const u8, options: []const []const u8, value: *u8) void {
         const ctx = p.ctx;
+        if (coleta.ativa) {
+            sbusca.registra(.item, label, "");
+            for (options) |o| sbusca.registra(.escolha, o, label);
+            p.y += 76;
+            return;
+        }
+        sbusca.aqui(ctx, p.dl, .item, label, .{ .x = p.x, .y = p.y, .w = p.w, .h = 64 });
         d.text(p.dl, p.font(.bold), 12, p.x, p.y, ctx.col(.muted), label);
         p.y += 22;
         const r: d.Rect = .{ .x = p.x, .y = p.y, .w = p.w, .h = 42 };
@@ -395,6 +453,12 @@ const Page = struct {
         const ctx = p.ctx;
         for (options, 0..) |o, i| {
             const r: d.Rect = .{ .x = p.x, .y = p.y, .w = p.w, .h = if (descs.len > i) @as(f32, 60) else 44 };
+            if (coleta.ativa) {
+                sbusca.registra(.escolha, o, if (descs.len > i) descs[i] else "");
+                p.y += r.h + 8;
+                continue;
+            }
+            sbusca.aqui(ctx, p.dl, .escolha, o, r);
             const hb = d.hit(ctx, p.id(), r);
             qa.mark(r, "radio:{s}", .{o});
             if (hb.clicked) value.* = @intCast(i);
@@ -420,6 +484,10 @@ const Page = struct {
     fn swatches(p: *Page, colors: []const u32, value: *u8) void {
         const ctx = p.ctx;
         const s: f32 = 40;
+        if (coleta.ativa) {
+            p.y += s + 24;
+            return;
+        }
         for (0..colors.len + 1) |i| {
             const r: d.Rect = .{ .x = p.x + @as(f32, @floatFromInt(i)) * (s + 12), .y = p.y, .w = s, .h = s };
             const hb = d.hit(ctx, p.id(), r);
@@ -440,6 +508,11 @@ const Page = struct {
 
     pub fn segmented(p: *Page, options: []const []const u8, value: *u8) void {
         const ctx = p.ctx;
+        if (coleta.ativa) {
+            for (options) |o| sbusca.registra(.escolha, o, "");
+            p.y += 60;
+            return;
+        }
         highlightRow(p, value, .{ .x = p.x, .y = p.y, .w = p.w, .h = 44 });
         const gap: f32 = 8;
         const bw = (p.w - gap * @as(f32, @floatFromInt(options.len - 1))) / @as(f32, @floatFromInt(options.len));
@@ -448,6 +521,7 @@ const Page = struct {
             const hid = p.id();
             const hb = d.hit(ctx, hid, r);
             qa.mark(r, "seg:{s}", .{o});
+            sbusca.aqui(ctx, p.dl, .escolha, o, r);
             if (hb.clicked) value.* = @intCast(i);
             const sel = value.* == i;
             // A chave mistura o endereço do valor com o id do botão: o endereço sozinho não
@@ -473,6 +547,11 @@ const Page = struct {
     pub fn button(p: *Page, label: []const u8, danger: bool) bool {
         const ctx = p.ctx;
         const r = p.buttonRect(label);
+        if (coleta.ativa) {
+            sbusca.registra(.botao, label, "");
+            return false;
+        }
+        sbusca.aqui(ctx, p.dl, .botao, label, r);
         const hb = d.hit(ctx, p.id(), r);
         qa.mark(r, "button:{s}", .{label});
         const base = if (danger) ctx.col(.danger) else ctx.col(.accent);
@@ -485,6 +564,11 @@ const Page = struct {
     pub fn buttonSoft(p: *Page, label: []const u8) bool {
         const ctx = p.ctx;
         const r = p.buttonRect(label);
+        if (coleta.ativa) {
+            sbusca.registra(.botao, label, "");
+            return false;
+        }
+        sbusca.aqui(ctx, p.dl, .botao, label, r);
         const hb = d.hit(ctx, p.id(), r);
         qa.mark(r, "button:{s}", .{label});
         d.rect(p.dl, r, ctx.col(.elevated).mix(ctx.col(.text), if (hb.hovered) @as(f32, 0.08) else 0), ctx.th.radius);
@@ -511,6 +595,12 @@ const Page = struct {
 
     fn keyRow(p: *Page, action: []const u8, keys: []const u8) void {
         const ctx = p.ctx;
+        if (coleta.ativa) {
+            sbusca.registra(.atalho, action, keys);
+            p.y += 44;
+            return;
+        }
+        sbusca.aqui(ctx, p.dl, .atalho, action, .{ .x = p.x, .y = p.y, .w = p.w, .h = 36 });
         p.markText(.{ .x = p.x, .y = p.y, .w = p.w, .h = 36 });
         d.text(p.dl, p.font(.medium), 15, p.x, p.y + 8, ctx.col(.text), action);
         // Da direita para a esquerda: alternativas separadas por " / " e, em cada uma,
@@ -543,6 +633,15 @@ const Page = struct {
     fn keyRowEditable(p: *Page, action: []const u8, acao: teclas.Acao) void {
         const ctx = p.ctx;
         const kb = &ctx.st.teclas;
+        if (coleta.ativa) {
+            // Só o nome e as teclas de agora: a troca (o Esc, a combinação) é da página.
+            var kl: [64]u8 = undefined;
+            sbusca.registra(.atalho, action, teclas.label(kb, acao, &kl));
+            p.y += 44;
+            if (key_problem_for == acao) p.y += 18;
+            return;
+        }
+        sbusca.aqui(ctx, p.dl, .atalho, action, .{ .x = p.x, .y = p.y, .w = p.w, .h = 36 });
         const capturing = teclas.capturing == acao;
         if (capturing) {
             if (c.ImGui_IsKeyPressedEx(c.ImGuiKey_Escape, false)) {
@@ -684,10 +783,12 @@ pub fn draw(ctx: *d.Ctx, previews: []const Preview) void {
     const k = anim.g(.navegacao).to(anim.id("settings", 0), if (s.open) 1 else 0, 18);
     if (k < 0.01) {
         last_dl = null;
+        if (!s.open) sbusca.fechou();
         return;
     }
     const z = 1 - (1 - k) * 0.03;
     if (!s.open) {
+        sbusca.fechou();
         // Fechando: o último desenho delas (o ImGui ainda guarda as listas da janela que
         // não abriu neste quadro) sai encolhendo e apagando, sem nada clicável.
         const center = d.v(ctx.win.x + ctx.win.w / 2, ctx.win.y + ctx.win.h / 2);
@@ -721,21 +822,39 @@ pub fn draw(ctx: *d.Ctx, previews: []const Preview) void {
     d.rect(dl, side, d.Rgba{ .r = sb.r, .g = sb.g, .b = sb.b, .a = @max(sb.a, 0.97) }, 0);
 
     // Menu. Numa janela baixa os itens chegam mais perto (e, se precisar, o topo
-    // sobe) para o "Sair" do fim continuar à vista.
+    // sobe) para o "Sair" do fim continuar à vista. Em cima de tudo, o campo da busca.
     const fixed: f32 = @as(f32, @floatFromInt(sections.len)) * (24 + 22);
     const n_items: f32 = @floatFromInt(menu_items);
-    var top: f32 = 60;
+    const busca_h: f32 = 34;
+    var busca_y: f32 = 22;
+    var top: f32 = busca_y + busca_h + 18;
     var step: f32 = std.math.clamp(@floor((win.h - top - fixed - 16) / n_items), 28, 34);
     if (top + fixed + 16 + step * n_items > win.h) {
-        top = 24;
+        busca_y = 10;
+        top = busca_y + busca_h + 10;
         step = std.math.clamp(@floor((win.h - top - fixed - 16) / n_items), 24, 34);
     }
     var y = win.y + top;
     const mx = side.right() - 210;
     const fam = ctx.ui;
+    const content: d.Rect = .{ .x = side.right(), .y = win.y, .w = win.w - side_w, .h = win.h };
+    const cw = @min(740, content.w - 120);
+
+    // A busca (ui/settings_busca.zig): o campo na coluna do menu, um pouco mais largo para
+    // a esquerda quando há espaço; com algo escrito, os resultados ficam no lugar do menu, e
+    // as páginas são lidas (`coletar`) quando o índice falta ou ficou velho.
+    const bx = @min(mx, @max(side.x + 16, mx - 96));
+    const campo_r: d.Rect = .{ .x = bx, .y = win.y + busca_y, .w = mx + 192 - bx, .h = busca_h };
+    sbusca.campo(ctx, dl, campo_r);
+    const buscando = sbusca.ativa();
+    if (buscando) {
+        if (sbusca.precisaIndice(ctx, cw)) |resumo| coletar(ctx, previews, content.x + 40, cw, resumo);
+        sbusca.lista(ctx, .{ .x = bx, .y = campo_r.bottom() + 12, .w = campo_r.w, .h = win.bottom() - campo_r.bottom() - 24 });
+    }
+
     // A página escolhida: um fundo só, que desliza até a nova (ui/realce.zig), ou cada linha
     // com o dele ("Seleção: Esmaece" em Configurações → Animações).
-    const slide = s.anim_selecao == 0;
+    const slide = s.anim_selecao == 0 and !buscando;
     const sel_bg = ctx.col(.selected).mix(ctx.col(.text), 0.04);
     if (slide) {
         c.ImDrawList_ChannelsSplit(dl, 2);
@@ -746,7 +865,8 @@ pub fn draw(ctx: *d.Ctx, previews: []const Preview) void {
     // lista, e marcar a linha nova já agora levava o fundo direto até ela (no quadro
     // seguinte não sobrava nada para deslizar).
     const pagina = s.page;
-    for (sections, 0..) |sec, si| {
+    const secoes: []const Section = if (buscando) &.{} else &sections;
+    for (secoes, 0..) |sec, si| {
         d.text(dl, fam.get(.bold), 11.5, mx + 10, y, ctx.col(.faint), i18n.tr(sec.title, sec.title_en));
         y += 24;
         for (sec.items, 0..) |it, ii| {
@@ -773,7 +893,7 @@ pub fn draw(ctx: *d.Ctx, previews: []const Preview) void {
         if (realce_menu.passo(anim.on(.navegacao))) |sr| d.rect(dl, .{ .x = sr.x, .y = sr.y, .w = sr.w, .h = sr.h }, sel_bg, ctx.th.radius);
         c.ImDrawList_ChannelsMerge(dl);
     }
-    {
+    if (!buscando) {
         const r: d.Rect = .{ .x = mx, .y = y, .w = 192, .h = step - 2 };
         const hb = d.hit(ctx, 99, r);
         const label = i18n.tr("Sair", "Log Out");
@@ -784,8 +904,6 @@ pub fn draw(ctx: *d.Ctx, previews: []const Preview) void {
     }
 
     // Conteúdo com rolagem.
-    const content: d.Rect = .{ .x = side.right(), .y = win.y, .w = win.w - side_w, .h = win.h };
-    const cw = @min(740, content.w - 120);
     c.ImGui_SetCursorScreenPos(d.v(content.x, content.y));
     _ = c.ImGui_BeginChild("##settings-page", d.v(content.w, content.h), 0, c.ImGuiWindowFlags_NoBackground);
     // Outra página escolhida no menu começa do topo (a rolagem é de uma janela só, e
@@ -799,6 +917,7 @@ pub fn draw(ctx: *d.Ctx, previews: []const Preview) void {
     ctx.dl = cdl;
     var p: Page = .{ .ctx = ctx, .dl = cdl, .x = content.x + 40, .y = o.y + 60, .w = cw };
     const page_start = cdl.*.VtxBuffer.Size;
+    sbusca.inicioPagina(ctx);
     page(&p, previews);
     pageEnter(ctx, cdl, page_start, content);
     c.ImGui_SetCursorScreenPos(d.v(content.x, p.y + 60));
@@ -821,7 +940,9 @@ pub fn draw(ctx: *d.Ctx, previews: []const Preview) void {
     d.text(dl, fam.get(.bold), 12, cx - ew / 2, cr.bottom() + 8, ctx.col(.muted), "ESC");
     // Trocando um atalho, o Esc só cancela a troca (ver Page.keyRowEditable).
     // (O Esc com o cartão de novidades aberto por cima é dele.)
-    if (hb.clicked or (c.ImGui_IsKeyPressed(c.ImGuiKey_Escape) and !dropdown.ownsEsc() and !teclas.busy() and !@import("novidades.zig").isOpen())) ctx.act(.close_settings);
+    // Com algo na busca (ou o foco no campo dela), o Esc é dela (ui/settings_busca.zig).
+    const esc = c.ImGui_IsKeyPressed(c.ImGuiKey_Escape) and !dropdown.ownsEsc() and !teclas.busy() and !@import("novidades.zig").isOpen();
+    if (hb.clicked or (esc and !sbusca.tomaEsc())) ctx.act(.close_settings);
     if (k < 1) {
         const center = d.v(win.x + win.w / 2, win.y + win.h / 2);
         d.transformVerts(dl, 0, center, z, 0, k);
@@ -829,6 +950,74 @@ pub fn draw(ctx: *d.Ctx, previews: []const Preview) void {
     }
     last_dl = dl;
     last_cdl = cdl;
+}
+
+/// A busca (ui/settings_busca.zig) abre uma página: outra que não a de agora começa do topo
+/// (a busca rola até a opção depois).
+pub fn abrirPagina(ctx: *d.Ctx, pg: S.Page) void {
+    if (ctx.st.settings.page == pg) return;
+    ctx.st.settings.page = pg;
+    page_top = true;
+}
+
+/// O índice da busca (ui/settings_busca.zig) sai das próprias páginas: cada página do menu
+/// roda aqui como se fosse desenhar, numa janela do ImGui fora da tela e sem entrada, com
+/// `coleta.ativa`. Os ajudantes de `Page` registram o que mostrariam e voltam sem desenhar
+/// nem agir, e o que sobra (marcas, dicas, listas abertas, animações, imagens) fica parado
+/// (ui/coleta.zig); as ações vão para uma lista jogada fora. Uma segunda passada lê as
+/// mesmas páginas com os textos em inglês. Novidades fica de fora: é o histórico das
+/// versões, não opções.
+fn coletar(ctx: *d.Ctx, previews: []const Preview, x: f32, cw: f32, resumo: u64) void {
+    const s = &ctx.st.settings;
+    c.ImGui_SetNextWindowPos(d.v(-40000, -40000), 0);
+    c.ImGui_SetNextWindowSize(d.v(32, 32), 0);
+    _ = c.ImGui_Begin("##settings-coleta", null, c.ImGuiWindowFlags_NoDecoration | c.ImGuiWindowFlags_NoBackground |
+        c.ImGuiWindowFlags_NoSavedSettings | c.ImGuiWindowFlags_NoMove | c.ImGuiWindowFlags_NoInputs |
+        c.ImGuiWindowFlags_NoFocusOnAppearing | c.ImGuiWindowFlags_NoBringToFrontOnFocus | c.ImGuiWindowFlags_NoNav);
+    defer c.ImGui_End();
+    const fora = c.ImGui_GetWindowDrawList();
+    const saved_dl = ctx.dl;
+    const saved_fg = ctx.fg;
+    const saved_actions = ctx.actions;
+    const saved_hot = ctx.hot;
+    const saved_page = s.page;
+    var descartadas: std.ArrayList(Action) = .empty;
+    ctx.dl = fora;
+    ctx.fg = fora;
+    ctx.actions = &descartadas;
+    insp.pause();
+    coleta.ativa = true;
+    defer {
+        coleta.ativa = false;
+        i18n.textoEmIngles(false);
+        insp.unpause();
+        ctx.dl = saved_dl;
+        ctx.fg = saved_fg;
+        ctx.actions = saved_actions;
+        ctx.hot = saved_hot;
+        s.page = saved_page;
+        descartadas.deinit(ctx.st.gpa);
+    }
+    const t0 = c.SDL_GetTicksNS();
+    sbusca.comecarColeta();
+    const passadas: usize = if (i18n.is("en")) 1 else 2;
+    for (0..passadas) |passada| {
+        if (passada == 1) {
+            i18n.textoEmIngles(true);
+            sbusca.passadaIngles();
+        }
+        for (sections) |sec| for (sec.items) |it| {
+            sbusca.comecarPagina(it.page, i18n.tr(it.label, it.label_en), it.label_en);
+            if (it.page != .novidades) {
+                s.page = it.page;
+                var p: Page = .{ .ctx = ctx, .dl = fora, .x = x, .y = 0, .w = cw };
+                page(&p, previews);
+            }
+            sbusca.terminarPagina();
+        };
+    }
+    sbusca.terminarColeta(ctx.now_ms, resumo);
+    std.log.info("busca das Configurações: {d} linhas de {d} páginas, {d} idioma(s), em {d} ms", .{ sbusca.total(), menu_items - 1, passadas, (c.SDL_GetTicksNS() - t0) / 1_000_000 });
 }
 
 /// As listas de desenho das Configurações no último quadro aberto (a da janela e a da
@@ -912,6 +1101,12 @@ fn restartPreview(now: i64) void {
 /// fim (sem ficar acordando o app); o outro fica parado.
 fn mascotPicker(p: *Page, value: *u8) void {
     const ctx = p.ctx;
+    if (coleta.ativa) {
+        sbusca.registra(.item, i18n.tr("Terminal", "Terminal"), "");
+        sbusca.registra(.item, i18n.tr("Clássico", "Classic"), "");
+        p.y += 176 + 14;
+        return;
+    }
     const now = ctx.now_ms;
     if (now - preview_seen_ms > 600) restartPreview(now);
     preview_seen_ms = now;
@@ -923,6 +1118,7 @@ fn mascotPicker(p: *Page, value: *u8) void {
     const names = [2][]const u8{ i18n.tr("Terminal", "Terminal"), i18n.tr("Clássico", "Classic") };
     for (names, 0..) |name, i| {
         const r: d.Rect = .{ .x = p.x + @as(f32, @floatFromInt(i)) * (cw + gap), .y = p.y, .w = cw, .h = ch };
+        sbusca.aqui(ctx, p.dl, .item, name, r);
         const hb = d.hit(ctx, p.id(), r);
         qa.mark(r, "mascot:{d}", .{i});
         if (hb.clicked and value.* != i) {
@@ -1020,6 +1216,12 @@ fn fontPicker(p: *Page, mono: bool) void {
 
     const box_w = @min(@as(f32, 230), p.w * 0.42);
     const box_r: d.Rect = .{ .x = p.x + p.w - box_w, .y = p.y, .w = box_w, .h = 36 };
+    if (coleta.ativa) {
+        sbusca.registra(.item, label, if (cur.len == 0) i18n.tr("Do tema", "Theme") else cur.slice());
+        p.y += 44;
+        return;
+    }
+    sbusca.aqui(ctx, p.dl, .item, label, .{ .x = p.x, .y = p.y, .w = p.w, .h = 36 });
     const lw = d.textClipped(p.dl, p.font(.medium), 15, p.x, p.y + 9, ctx.col(.text), label, box_r.x - p.x - 12);
     p.markText(.{ .x = p.x, .y = p.y + 9, .w = lw, .h = 18 });
     const hb = d.hit(ctx, key, box_r);
@@ -1379,6 +1581,11 @@ fn page(p: *Page, previews: []const Preview) void {
                 }
                 if (a.acao) |acao| {
                     p.keyRowEditable(i18n.tr(a.pt, a.en), acao);
+                } else if (a.segue) |outra| {
+                    // As teclas de agora da ação que ela segue (a busca das Configurações vai
+                    // na tecla da busca de mensagens, trocada ou não).
+                    var kl: [64]u8 = undefined;
+                    p.keyRow(i18n.tr(a.pt, a.en), teclas.label(&ctx.st.teclas, outra, &kl));
                 } else p.keyRow(i18n.tr(a.pt, a.en), if (a.teclas_pt) |k| i18n.tr(k, a.teclas) else a.teclas);
             }
         },
@@ -1498,6 +1705,11 @@ fn themeGrid(p: *Page, previews: []const Preview) void {
         const col = i % cols;
         const row = i / cols;
         const r: d.Rect = .{ .x = p.x + @as(f32, @floatFromInt(col)) * (cw + gap), .y = p.y + @as(f32, @floatFromInt(row)) * (ch + gap), .w = cw, .h = ch };
+        if (coleta.ativa) {
+            sbusca.registra(.item, pv.name, themeText(pv.description, pv.description_en));
+            continue;
+        }
+        sbusca.aqui(ctx, p.dl, .item, pv.name, r);
         const hb = d.hit(ctx, 500 + i, r);
         qa.mark(r, "theme-card:{s}", .{pv.name});
         if (hb.clicked) ctx.act(.{ .set_theme = i });
@@ -1745,6 +1957,12 @@ fn account(p: *Page) void {
 fn statRow(p: *Page, h: f32, label: []const u8, value: []const u8) void {
     const ctx = p.ctx;
     const r: d.Rect = .{ .x = p.x, .y = p.y, .w = p.w, .h = h };
+    if (coleta.ativa) {
+        sbusca.registra(.item, label, "");
+        p.y += h + 8;
+        return;
+    }
+    sbusca.aqui(ctx, p.dl, .item, label, r);
     d.rect(p.dl, r, ctx.col(.rail).alpha(0.6), ctx.th.radius + 2);
     d.text(p.dl, p.font(.medium), 15, r.x + 16, d.centerY(r, 15), ctx.col(.muted), label);
     p.markText(.{ .x = r.x + 16, .y = d.centerY(r, 15), .w = d.width(p.font(.medium), 15, label), .h = 15 });
@@ -1809,7 +2027,7 @@ fn parteRow(p: *Page, h: f32, label: []const u8, value: []const u8, recuo: bool)
 fn memoryRows(p: *Page) void {
     const ctx = p.ctx;
     const row_h = 40;
-    if (ctx.now_ms - mem_use_ms >= 2000 or ctx.now_ms < mem_use_ms) {
+    if (!coleta.ativa and (ctx.now_ms - mem_use_ms >= 2000 or ctx.now_ms < mem_use_ms)) {
         mem_use_ms = ctx.now_ms;
         mem_use = mem_use_mod.of(ctx.store);
     }
@@ -1844,7 +2062,8 @@ fn performance(p: *Page) void {
     p.title(i18n.tr("Desempenho", "Performance"));
     p.note(i18n.tr("Números ao vivo deste processo.", "Live numbers from this process."));
     var buf: [128]u8 = undefined;
-    @atomicStore(bool, &ctx.stats.ram_seen, true, .monotonic);
+    // (A busca lendo a página fora da tela não é alguém olhando os números.)
+    if (!coleta.ativa) @atomicStore(bool, &ctx.stats.ram_seen, true, .monotonic);
     const built = ctx.stats.frames_built;
     const skipped = ctx.stats.frames_skipped;
     const stats = [_]struct { label: []const u8, value: []const u8 }{
@@ -2097,18 +2316,21 @@ fn about(p: *Page) void {
     p.title(i18n.tr("Sobre", "About"));
     // O mascote ao lado do nome: clicar nele faz ele reagir (cada clique, uma reação).
     const ms: f32 = 96;
-    const mr: d.Rect = .{ .x = p.x, .y = p.y - 8, .w = ms, .h = ms * 0.92 };
-    const hb = d.hit(ctx, p.id(), mr);
-    qa.mark(mr, "about-mascot", .{});
-    if (hb.clicked) {
-        about_react_ms = ctx.now_ms;
-        about_variant +%= 1;
+    // (A busca lendo a página fora da tela não acorda o mascote.)
+    if (!coleta.ativa) {
+        const mr: d.Rect = .{ .x = p.x, .y = p.y - 8, .w = ms, .h = ms * 0.92 };
+        const hb = d.hit(ctx, p.id(), mr);
+        qa.mark(mr, "about-mascot", .{});
+        if (hb.clicked) {
+            about_react_ms = ctx.now_ms;
+            about_variant +%= 1;
+        }
+        const react_t: f32 = if (about_react_ms >= 0) @as(f32, @floatFromInt(ctx.now_ms - about_react_ms)) / 1000.0 else -1;
+        if (react_t >= 0 and react_t < mascote.reaction_seconds) anim.active = true;
+        const idle_t = mascote.pace(ctx.now_ms, mascote.age(.about, ctx.now_ms), 6, ctx.st.window_focused);
+        mascote.idle(.of(ctx.st.settings.mascot), p.dl, mr.x + ms / 2, mr.y + ms * 0.5, ms, idle_t, ctx.col(.bg).luma() > 0.5, react_t, about_variant);
+        d.text(p.dl, p.font(.bold), 28, p.x + ms + 14, p.y + 22, ctx.col(.accent), "larperCord");
     }
-    const react_t: f32 = if (about_react_ms >= 0) @as(f32, @floatFromInt(ctx.now_ms - about_react_ms)) / 1000.0 else -1;
-    if (react_t >= 0 and react_t < mascote.reaction_seconds) anim.active = true;
-    const idle_t = mascote.pace(ctx.now_ms, mascote.age(.about, ctx.now_ms), 6, ctx.st.window_focused);
-    mascote.idle(.of(ctx.st.settings.mascot), p.dl, mr.x + ms / 2, mr.y + ms * 0.5, ms, idle_t, ctx.col(.bg).luma() > 0.5, react_t, about_variant);
-    d.text(p.dl, p.font(.bold), 28, p.x + ms + 14, p.y + 22, ctx.col(.accent), "larperCord");
     p.y += ms;
     p.note(i18n.tr("Cliente de Discord nativo: Zig + SDL3 + Dear ImGui + FreeType.", "Native Discord client: Zig + SDL3 + Dear ImGui + FreeType."));
     p.note(i18n.tr("Temas em KDL que reorganizam a interface inteira, recarregados ao salvar.", "KDL themes that rearrange the whole interface, reloaded on save."));

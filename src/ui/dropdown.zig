@@ -20,6 +20,7 @@ const d = @import("draw.zig");
 const qa = @import("qa.zig");
 const anim = @import("anim.zig");
 const janela = @import("../core/janela.zig");
+const coleta = @import("coleta.zig");
 
 var open_key: usize = 0;
 /// Acabou de abrir: ainda não passou por `begin`.
@@ -112,6 +113,9 @@ pub fn begin(ctx: *d.Ctx, key: usize, anchor: d.Rect, w: f32, content_h: f32) ?P
 
 /// `scroll_to`: altura dentro do conteúdo a mostrar ao abrir (o item escolhido).
 pub fn beginAt(ctx: *d.Ctx, key: usize, anchor: d.Rect, w: f32, content_h: f32, scroll_to: f32) ?Panel {
+    // A busca das Configurações lendo a página fora da tela (ui/coleta.zig): a lista aberta
+    // é da página de verdade, que a desenha depois.
+    if (coleta.ativa) return null;
     if (!isOpen(key)) return null;
     const frame = c.ImGui_GetFrameCount();
     const appearing = fresh;
