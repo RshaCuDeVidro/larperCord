@@ -20,6 +20,12 @@ var sel: u8 = 0;
 var burst: bool = false;
 /// O pedido da lista que está na tela (o "Mostrar mais" repete com a página seguinte).
 var query: ev.PeopleQuery = .{ .channel = 0, .id = 0 };
+/// Moderação: o botão de tirar tudo esperando o segundo clique (0 = nenhum) e até quando.
+var confirma: u8 = 0;
+var confirma_ate: i64 = 0;
+
+/// Quem modera (Gerenciar mensagens no canal; numa DM, ninguém) tira a reação dos outros.
+const Quitar = struct { channel: Id, id: Id, emoji: types.Reaction };
 
 const pop_w: f32 = 320;
 const pop_h: f32 = 384;
@@ -158,17 +164,50 @@ pub fn drawReactions(ctx: *d.Ctx, msg: Id, x: f32, y: f32) void {
         top += 32;
     }
     d.line(dl, r.x, top, r.right(), top, ctx.col(.border), 1);
+    const mod = f.cs.info.guild != 0 and ctx.store.channelPermissions(&f.cs.info) & types.perm.manage_messages != 0;
     // No pé: pôr (ou tirar) a nossa super reação com este emoji. A contagem muda quando o
     // Discord confirma; sem Nitro (ou sem super reações sobrando), ele recusa e diz por quê.
-    const foot_h: f32 = 38;
+    // Quem modera ganha uma linha a mais: tirar este emoji e tirar todas (com um segundo
+    // clique para confirmar, que não tem volta).
+    const foot_h: f32 = if (mod) 72 else 38;
     const foot_y = r.bottom() - foot_h;
     d.line(dl, r.x, foot_y, r.right(), foot_y, ctx.col(.border), 1);
+    if (mod) {
+        if (confirma != 0 and ctx.now_ms > confirma_ate) confirma = 0;
+        var mx = r.x + 10;
+        const acoes = [2]struct { id: u8, pt: []const u8, en: []const u8, mark: []const u8 }{
+            .{ .id = 1, .pt = "Tirar este emoji", .en = "Remove This Emoji", .mark = "reactors-clear-emoji" },
+            .{ .id = 2, .pt = "Tirar todas", .en = "Remove All", .mark = "reactors-clear-all" },
+        };
+        for (acoes) |ac| {
+            const lbl = if (confirma == ac.id) i18n.tr("Clique de novo para confirmar", "Click again to confirm") else i18n.tr(ac.pt, ac.en);
+            const bw = @min(d.width(fam.get(.semibold), 12, lbl) + 18, r.right() - 10 - mx);
+            if (bw < 30) break;
+            const br: d.Rect = .{ .x = mx, .y = foot_y + 8, .w = bw, .h = 24 };
+            const hb = d.hit(ctx, 0x5e60 + @as(usize, ac.id), br);
+            qa.mark(br, "{s}", .{ac.mark});
+            const ink = if (confirma == ac.id) ctx.col(.accent_text) else ctx.col(.danger);
+            d.rect(dl, br, if (confirma == ac.id) ctx.col(.danger) else if (hb.hovered) ctx.col(.danger).alpha(0.15) else ctx.col(.elevated), 12);
+            _ = d.textClipped(dl, fam.get(.semibold), 12, br.x + 9, d.centerY(br, 12), ink, lbl, br.w - 18);
+            if (hb.clicked) {
+                if (confirma == ac.id) {
+                    confirma = 0;
+                    ctx.act(.{ .extras = .{ .tirar_reacao = .{ .channel = f.cs.info.id, .id = msg, .emoji = cur.*, .todas = ac.id == 2 } } });
+                    return popup.close(ctx);
+                }
+                confirma = ac.id;
+                confirma_ate = ctx.now_ms + 4000;
+                anim.at(confirma_ate + 50);
+            }
+            mx = br.right() + 6;
+        }
+    }
     {
         const lbl = if (cur.me_burst) i18n.tr("Tirar super reação", "Remove Super Reaction") else i18n.tr("Super reação", "Super React");
         const glyph = "✦";
         const gw = d.width(fam.get(.regular), 12.5, glyph);
         const bw = @min(gw + 5 + d.width(fam.get(.semibold), 12.5, lbl) + 18, r.w - 20);
-        const br: d.Rect = .{ .x = r.right() - 10 - bw, .y = foot_y + 7, .w = bw, .h = 24 };
+        const br: d.Rect = .{ .x = r.right() - 10 - bw, .y = r.bottom() - 31, .w = bw, .h = 24 };
         const hb = d.hit(ctx, 0x5e50, br);
         qa.mark(br, "reactors-super", .{});
         const tint = if (cur.burst_rgb != 0) d.Rgba.hex(cur.burst_rgb) else @import("emoji_picker.zig").burstTint(ctx);
@@ -179,7 +218,20 @@ pub fn drawReactions(ctx: *d.Ctx, msg: Id, x: f32, y: f32) void {
         _ = d.textClipped(dl, fam.get(.semibold), 12.5, br.x + 9 + gw + 5, d.centerY(br, 12.5), ink, lbl, br.w - gw - 23);
         if (hb.clicked) ctx.act(.{ .super_react = .{ .id = msg, .emoji = cur.* } });
     }
-    list(ctx, dl, .{ .x = r.x + 1, .y = top + 1, .w = r.w - 2, .h = foot_y - top - 2 }, f.cs.info.guild);
+    list(ctx, dl, .{ .x = r.x + 1, .y = top + 1, .w = r.w - 2, .h = foot_y - top - 2 }, f.cs.info.guild, if (mod) .{ .channel = f.cs.info.id, .id = msg, .emoji = if (burst) burstOf(cur.*) else plainOf(cur.*) } else null);
+}
+
+/// A reação de uma pessoa como o pedido de tirar quer: a super (tipo 1) ou a normal.
+fn burstOf(r: types.Reaction) types.Reaction {
+    var x = r;
+    x.burst = 1;
+    return x;
+}
+
+fn plainOf(r: types.Reaction) types.Reaction {
+    var x = r;
+    x.burst = 0;
+    return x;
 }
 
 pub fn drawVoters(ctx: *d.Ctx, msg: Id, answer: u32, x: f32, y: f32) void {
@@ -201,11 +253,11 @@ pub fn drawVoters(ctx: *d.Ctx, msg: Id, answer: u32, x: f32, y: f32) void {
     d.text(dl, fam.get(.regular), 12.5, r.x + 14, r.y + 36, ctx.col(.muted), votes);
     const top = r.y + 58;
     d.line(dl, r.x, top, r.right(), top, ctx.col(.border), 1);
-    list(ctx, dl, .{ .x = r.x + 1, .y = top + 1, .w = r.w - 2, .h = r.bottom() - top - 6 }, f.cs.info.guild);
+    list(ctx, dl, .{ .x = r.x + 1, .y = top + 1, .w = r.w - 2, .h = r.bottom() - top - 6 }, f.cs.info.guild, null);
 }
 
 /// A lista de pessoas (a que está no Store), com "Mostrar mais" no fim.
-fn list(ctx: *d.Ctx, dl_outer: *c.ImDrawList, body: d.Rect, guild: Id) void {
+fn list(ctx: *d.Ctx, dl_outer: *c.ImDrawList, body: d.Rect, guild: Id, quitar: ?Quitar) void {
     const fam = ctx.ui;
     const pl = &ctx.store.people;
     const bdl = d.beginRegion(ctx, "##people-body", body, 0);
@@ -213,9 +265,26 @@ fn list(ctx: *d.Ctx, dl_outer: *c.ImDrawList, body: d.Rect, guild: Id) void {
     ctx.dl = bdl;
     defer ctx.dl = dl_outer;
     var y = c.ImGui_GetCursorScreenPos().y + 6;
-    for (pl.users.items) |uid| {
+    var tirado: ?usize = null;
+    for (pl.users.items, 0..) |uid, ui| {
         const rr: d.Rect = .{ .x = body.x + 6, .y = y, .w = body.w - 12, .h = row_h - 4 };
         if (rr.bottom() >= body.y - row_h and rr.y <= body.bottom() + row_h) {
+            // Quem modera: o ✕ no fim da linha tira a reação desta pessoa (antes do clique
+            // na linha, que abre o cartão).
+            if (quitar) |q| if (rr.contains(ctx.mouse.x, ctx.mouse.y)) {
+                const xr: d.Rect = .{ .x = rr.right() - 28, .y = rr.y + (rr.h - 24) / 2, .w = 24, .h = 24 };
+                const xh = d.hit(ctx, @as(usize, @truncate(uid)) ^ 0x5e70_0000, xr);
+                qa.mark(xr, "people-remove:{d}", .{uid});
+                const ink = if (xh.hovered) ctx.col(.danger) else ctx.col(.faint);
+                if (xh.hovered) d.rect(bdl, xr, ctx.col(.hover), 6);
+                d.line(bdl, xr.x + 7, xr.y + 7, xr.x + 17, xr.y + 17, ink, 1.6);
+                d.line(bdl, xr.x + 17, xr.y + 7, xr.x + 7, xr.y + 17, ink, 1.6);
+                d.tip(ctx, xr, i18n.tr("Tirar a reação desta pessoa", "Remove this person's reaction"), xh.hovered);
+                if (xh.clicked) {
+                    ctx.act(.{ .extras = .{ .tirar_reacao = .{ .channel = q.channel, .id = q.id, .emoji = q.emoji, .user = uid } } });
+                    tirado = ui;
+                }
+            };
             const hb = d.hit(ctx, @truncate(uid), rr);
             qa.mark(rr, "people-row:{d}", .{uid});
             if (hb.hovered) d.rect(bdl, rr, ctx.col(.hover), @max(ctx.th.radius - 2, 3));
@@ -226,10 +295,12 @@ fn list(ctx: *d.Ctx, dl_outer: *c.ImDrawList, body: d.Rect, guild: Id) void {
             w.markName(rr, "people", uid, name);
             _ = w.botTag(ctx, bdl, rr.x + 40 + nw, rr.y + rr.h / 2, u, false, 1);
             // Clicar abre o cartão da pessoa (no lugar desta lista).
-            if (hb.clicked) ctx.popup(.{ .profile = .{ .user = uid, .x = rr.right() + 8, .y = rr.y, .guild = guild } });
+            if (hb.clicked and tirado == null) ctx.popup(.{ .profile = .{ .user = uid, .x = rr.right() + 8, .y = rr.y, .guild = guild } });
         }
         y += row_h;
     }
+    // Quem foi tirado sai da lista na hora (a contagem muda com o evento do Discord).
+    if (tirado) |k| _ = pl.users.orderedRemove(k);
     switch (pl.state) {
         .none, .loading => {
             // Os pontinhos já pedem o próximo quadro no ritmo deles; a página que chega redesenha.

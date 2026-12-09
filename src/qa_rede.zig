@@ -31,9 +31,13 @@ const geral: Id = 1190000000000000012;
 const limite: Id = 1190000000000000013;
 const dm: Id = 1190000000000000020;
 const voz: Id = 1190000000000000014;
-/// Categoria e canal que o Discord esconde (core/canal_oculto.zig): nunca entram.
+/// Categoria e canal que o Discord esconde (core/canal_oculto.zig): nunca entram. Os dois
+/// de voz escondidos (o Caio está no primeiro) só entram com "Mostrar canais ocultos".
 const oculta_cat: Id = 1190000000000000015;
 const oculto: Id = 1190000000000000016;
+const oculto_voz: Id = 1190000000000000017;
+const oculto_vazio: Id = 1190000000000000018;
+const caio: Id = 1180000000000000003;
 const bot: Id = 1180000000000000004;
 const bot2: Id = 1180000000000000005;
 
@@ -209,7 +213,43 @@ fn pronto(app: *App) bool {
 }
 
 fn semOcultos(app: *App) bool {
-    return pronto(app) and app.store.channel(oculto) == null and app.store.channel(oculta_cat) == null;
+    return pronto(app) and app.store.channel(oculto) == null and app.store.channel(oculta_cat) == null and
+        app.store.channel(oculto_voz) == null and app.store.channel(oculto_vazio) == null;
+}
+
+/// "Mostrar canais ocultos" ligado: vale no próximo READY (o op 9 abre uma sessão nova).
+fn ligaOcultos(app: *App) void {
+    app.st.settings.show_hidden_channels = true;
+    @import("core/canal_oculto.zig").mostrar.store(true, .monotonic);
+}
+
+/// Com a opção: o de voz escondido com gente aparece na lista (cadeado, "Canal oculto" e o
+/// Caio embaixo) dentro da categoria escondida; o vazio fica no Store mas fora da lista, e
+/// o de texto nunca entra. Nenhum "__hidden__" no nome.
+fn ocultosComGente(app: *App) bool {
+    if (!pronto(app) or app.store.channel(oculto) != null) return false;
+    const cs = app.store.channel(oculto_voz) orelse return false;
+    const vazio = app.store.channel(oculto_vazio) orelse return false;
+    const cat = app.store.channel(oculta_cat) orelse return false;
+    if (!cs.info.hidden or !vazio.info.hidden or !cat.info.hidden) return false;
+    const i18n = @import("ui/i18n.zig");
+    if (!std.mem.eql(u8, cs.info.name, i18n.tr("Canal oculto", "Hidden channel"))) return false;
+    if (std.mem.indexOf(u8, cat.info.name, "__") != null) return false;
+    if (app.store.canAccess(&cs.info)) return false;
+    if (std.mem.indexOfScalar(Id, cs.voice_members.items, caio) == null) return false;
+    return qa.find(ctl("channel:{d}", .{oculto_voz})) != null and qa.find(ctl("locked:{d}", .{oculto_voz})) != null and
+        qa.find(ctl("voice-member:{d}:{d}", .{ oculto_voz, caio })) != null and qa.find(ctl("category:{d}", .{oculta_cat})) != null and
+        qa.find(ctl("channel:{d}", .{oculto_vazio})) == null;
+}
+
+/// Desligada de novo: some da lista na hora.
+fn desligaOcultos(app: *App) void {
+    app.st.settings.show_hidden_channels = false;
+    @import("core/canal_oculto.zig").mostrar.store(false, .monotonic);
+}
+
+fn ocultosForaDaLista(_: *App) bool {
+    return qa.find(ctl("channel:{d}", .{oculto_voz})) == null and qa.find(ctl("category:{d}", .{oculta_cat})) == null;
 }
 
 fn conectado(app: *App) bool {
@@ -325,9 +365,14 @@ pub const ops = [_]Op{
     expect("o app volta para conectado", conectado),
 
     s("rede: op 9"),
+    // "Mostrar canais ocultos" vale no próximo READY: o da sessão nova do op 9.
+    .{ .run = ligaOcultos },
     manda("o servidor manda op 9 sem retomada", "/ctl/op9?resumable=0"),
     expectT("op 9: espera e abre uma sessão nova com IDENTIFY no gateway", pergunta("/ctl/check/fresh?min_ms=100"), 8000),
     expectT("READY de novo e o app conectado", conectado, 5000),
+    expectT("com \"Mostrar canais ocultos\": o canal de voz escondido com gente aparece (cadeado, \"Canal oculto\", quem está nele, na categoria escondida); o vazio e o de texto, não", ocultosComGente, 4000),
+    .{ .run = desligaOcultos },
+    expectT("desligada, o canal escondido e a categoria dele saem da lista na hora", ocultosForaDaLista, 3000),
 
     s("rede: heartbeat sem ACK"),
     manda("o servidor para de responder o heartbeat", "/ctl/noack"),

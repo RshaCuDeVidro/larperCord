@@ -257,6 +257,10 @@ pub const ThreadInfo = struct {
     auto_archive: u16 = 0,
     /// Tags aplicadas (alocadas com o c_allocator).
     tags: []const Id = &.{},
+    /// O nosso membro dela: os bits de notificação (core/extras.zig `nivelDe`) e se
+    /// silenciamos. Só valem com `joined_known` (o THREAD_UPDATE não traz).
+    member_flags: u32 = 0,
+    muted: bool = false,
 };
 
 /// Tag que um fórum oferece. Textos alocados com o c_allocator.
@@ -439,6 +443,10 @@ pub const Channel = struct {
     request: DmRequest = .none,
     /// Grupo: quem é o dono (só ele tira gente do grupo).
     owner: Id = 0,
+    /// Canal (de voz) ou categoria que o Discord esconde de nós, guardado só com "Mostrar
+    /// canais ocultos" (core/canal_oculto.zig): o nome é "Canal oculto", não dá para ver
+    /// nem entrar, e a lista só mostra com gente dentro.
+    hidden: bool = false,
 
     /// Tem conversa: canal de texto, DM, grupo, thread e o chat de um canal de voz ou de
     /// palco (que tem o mesmo ID do canal e abre sem entrar na call).
@@ -489,6 +497,9 @@ pub const Overwrite = struct {
 pub const Attachment = struct {
     url: []const u8,
     filename: []const u8,
+    /// O ID do arquivo no Discord (só os anexados de verdade; 0 = figurinha, imagem de
+    /// link, a cópia esperando o envio). É o que fica na lista ao tirar um arquivo.
+    id: Id = 0,
     /// Tamanho da imagem (0 = não é imagem). Vem junto com a mensagem, então
     /// dá pra reservar o espaço antes de a imagem chegar.
     width: u16 = 0,

@@ -32,8 +32,26 @@ var passo: u8 = 0;
 var icone: ?[:0]u8 = null;
 var picking = false;
 
+/// Passar o servidor: o código do e-mail (sem 2FA na conta), o pedido dele e o "eu
+/// entendo" marcado.
+var codigo_buf: [16]u8 = @splat(0);
+var codigo_req: u32 = 0;
+var codigo_enviado = false;
+var entendo = false;
+var transferir_guild: Id = 0;
+
+/// "Transferir posse" no menu de alguém: o servidor aberto vai para essa pessoa.
+pub fn abrirTransferir(ctx: *d.Ctx, gid: Id, user: Id) void {
+    abrir(ctx, .transferir, user);
+    transferir_guild = gid;
+}
+
 pub fn abrir(ctx: *d.Ctx, kind: Tipo, id: Id) void {
     @memset(&nome_buf, 0);
+    @memset(&codigo_buf, 0);
+    codigo_req = 0;
+    codigo_enviado = false;
+    entendo = false;
     tipo_canal = .texto;
     req = 0;
     falha = null;
@@ -73,6 +91,13 @@ pub fn takePicked(st: *state.State, now_ms: i64, path: [:0]const u8) bool {
 /// A resposta do pedido do diálogo: fecha (deu certo) ou mostra o porquê. Devolve o
 /// servidor novo, para abrir.
 pub fn feito(st: *state.State, f: sv.Feito) ?Id {
+    // O código para passar o servidor foi (ou não) para o e-mail: o diálogo continua aberto.
+    if (f.req != 0 and f.req == codigo_req) {
+        codigo_req = 0;
+        codigo_enviado = f.ok;
+        falha = if (f.ok) null else ui.Falha.de(f);
+        return null;
+    }
     if (f.req == 0 or f.req != req) return null;
     req = 0;
     if (!f.ok) {
@@ -80,6 +105,8 @@ pub fn feito(st: *state.State, f: sv.Feito) ?Id {
         return null;
     }
     if (st.popup == .servidor) st.popup = .none;
+    // O servidor que não existe mais: as configurações dele fecham junto.
+    if (req_tipo == .apagar_servidor) ui.fechar();
     return if (req_tipo == .criar_servidor and f.id != 0) f.id else null;
 }
 
@@ -110,6 +137,121 @@ pub fn draw(ctx: *d.Ctx, kind: Tipo, id: Id) void {
         .criar_servidor => criarServidor(ctx),
         .mover_canal => @import("canais_mover.zig").dialogo(ctx, id),
         .explorar_canais => @import("explorar_canais.zig").dialogo(ctx, id),
+        .apagar_servidor => apagarServidor(ctx, id),
+        .transferir => transferir(ctx, id),
+    }
+}
+
+// --- Excluir o servidor e passar para outra pessoa (só o dono) ----------------------------------
+
+fn apagarServidor(ctx: *d.Ctx, gid: Id) void {
+    const g = ctx.store.guild(gid) orelse return popup.close(ctx);
+    if (!ui.euEm(ctx.store, gid).dono) return popup.close(ctx);
+    const r = forum.dialogRect(ctx, 480, 300);
+    const dl = popup.beginWindow("##sv-dialogo", r);
+    defer c.ImGui_End();
+    ctx.dl = dl;
+    inbox.panelFrame(ctx, dl, r);
+    qa.mark(r, "sv-dlg-apagar-servidor", .{});
+    var tb: [400]u8 = undefined;
+    const nome = d.utf8Prefix(g.name, 100);
+    const texto = i18n.fmt(&tb, "Excluir «{s}»? Os canais, as mensagens e os cargos vão junto, para todo mundo, e não tem volta.", "Delete “{s}”? Its channels, messages and roles go with it, for everyone, and this can't be undone.", .{nome});
+    var y = titulo(ctx, dl, r, i18n.tr("Excluir servidor", "Delete Server"), texto);
+    const x = r.x + 20;
+    const iw = r.w - 40;
+    d.text(dl, ctx.ui.get(.semibold), 11.5, x, y, ctx.col(.faint), i18n.tr("DIGITE O NOME DO SERVIDOR", "ENTER SERVER NAME"));
+    y += 20;
+    const ir: d.Rect = .{ .x = x, .y = y, .w = iw, .h = 38 };
+    qa.mark(ir, "sv-dlg-nome", .{});
+    if (popup.appearing) c.ImGui_SetKeyboardFocusHere();
+    var hb: [104]u8 = undefined;
+    const hint = std.fmt.bufPrintSentinel(&hb, "{s}", .{nome}, 0) catch "";
+    _ = forum.textInput(ctx, dl, ir, "##sv-dlg-apagar-servidor", hint.ptr, &nome_buf, 0);
+    y = ir.bottom() + 8;
+    if (falha) |f| _ = ui.falhaLinha(ctx, dl, x, y, iw, f);
+    const confere = sv.nomeConfere(std.mem.sliceTo(&nome_buf, 0), g.name);
+    const ok_lbl = if (req != 0) i18n.tr("Excluindo…", "Deleting…") else i18n.tr("Excluir servidor", "Delete Server");
+    switch (rodape(ctx, dl, r, ok_lbl, .perigo, confere and req == 0, i18n.tr("Cancelar", "Cancel"))) {
+        1 => if (confere and req == 0) {
+            falha = null;
+            req = ui.novoReq();
+            req_tipo = .apagar_servidor;
+            ctx.act(.{ .servidor = .{ .apagar_servidor = .{ .req = req, .guild = gid } } });
+        },
+        2 => popup.close(ctx),
+        else => {},
+    }
+}
+
+fn transferir(ctx: *d.Ctx, user: Id) void {
+    const gid = transferir_guild;
+    const g = ctx.store.guild(gid) orelse return popup.close(ctx);
+    if (!ui.euEm(ctx.store, gid).dono or user == ctx.store.me) return popup.close(ctx);
+    // Sem a autenticação em dois fatores, o Discord pede o código que manda por e-mail.
+    const seg = &ctx.st.seguranca;
+    const pede_codigo = seg.lida and !seg.mfa and ctx.store.me_email != null;
+    const r = forum.dialogRect(ctx, 500, if (pede_codigo) 370 else 280);
+    const dl = popup.beginWindow("##sv-dialogo", r);
+    defer c.ImGui_End();
+    ctx.dl = dl;
+    inbox.panelFrame(ctx, dl, r);
+    qa.mark(r, "sv-dlg-transferir", .{});
+    var tb: [400]u8 = undefined;
+    const quem = ctx.store.nameIn(gid, user) orelse "?";
+    const texto = i18n.fmt(&tb, "«{s}» passa a ser de {s}. Você continua no servidor, mas sem ser o dono, e só a nova pessoa pode devolver.", "“{s}” will belong to {s}. You stay in the server, but no longer as the owner, and only they can give it back.", .{ d.utf8Prefix(g.name, 60), d.utf8Prefix(quem, 40) });
+    var y = titulo(ctx, dl, r, i18n.tr("Transferir posse do servidor", "Transfer Server Ownership"), texto);
+    const x = r.x + 20;
+    const iw = r.w - 40;
+    // "Eu entendo": uma caixa de marcar, como no Discord.
+    const er: d.Rect = .{ .x = x, .y = y, .w = iw, .h = 24 };
+    const eh = d.hit(ctx, 0x5a30, er);
+    qa.mark(er, "sv-transferir-entendo", .{});
+    if (eh.clicked and req == 0) entendo = !entendo;
+    const box: d.Rect = .{ .x = x, .y = y + 3, .w = 18, .h = 18 };
+    d.rect(dl, box, if (entendo) ctx.col(.accent) else ctx.col(.rail), 4);
+    d.border(dl, box, if (entendo) ctx.col(.accent) else ctx.col(.border), 4, 1.5);
+    if (entendo) {
+        d.line(dl, box.x + 4, box.y + 9, box.x + 8, box.y + 13, ctx.col(.accent_text), 2);
+        d.line(dl, box.x + 8, box.y + 13, box.x + 14, box.y + 5, ctx.col(.accent_text), 2);
+    }
+    var lb: [200]u8 = undefined;
+    _ = d.textClipped(dl, ctx.ui.get(.medium), 13.5, box.right() + 10, y + 4, ctx.col(.text), i18n.fmt(&lb, "Eu entendo que o servidor passa a ser de {s}.", "I understand the server will officially belong to {s}.", .{d.utf8Prefix(quem, 40)}), iw - 30);
+    y += 36;
+    if (pede_codigo) {
+        d.text(dl, ctx.ui.get(.semibold), 11.5, x, y, ctx.col(.faint), i18n.tr("CÓDIGO DO E-MAIL", "EMAIL CODE"));
+        y += 20;
+        const cw = inbox.buttonWidth(ctx, i18n.tr("Mandar o código", "Send Code"));
+        const ir: d.Rect = .{ .x = x, .y = y, .w = iw - cw - 10, .h = 38 };
+        qa.mark(ir, "sv-transferir-codigo", .{});
+        _ = forum.textInput(ctx, dl, ir, "##sv-transferir-codigo", i18n.trZ("6 números", "6 digits").ptr, &codigo_buf, c.ImGuiInputTextFlags_CharsDecimal);
+        const br: d.Rect = .{ .x = ir.right() + 10, .y = y + 5, .w = cw, .h = 28 };
+        qa.mark(br, "sv-transferir-mandar", .{});
+        const lbl = if (codigo_req != 0) i18n.tr("Mandando…", "Sending…") else if (codigo_enviado) i18n.tr("Mandar de novo", "Send Again") else i18n.tr("Mandar o código", "Send Code");
+        if (inbox.button(ctx, dl, 0x5a31, br, lbl, false) and codigo_req == 0) {
+            falha = null;
+            codigo_req = ui.novoReq();
+            ctx.act(.{ .servidor = .{ .codigo_dono = .{ .req = codigo_req, .guild = gid } } });
+        }
+        y = ir.bottom() + 8;
+        if (codigo_enviado) {
+            _ = d.textClipped(dl, ctx.ui.get(.regular), 12.5, x, y, ctx.col(.muted), i18n.tr("O código foi para o e-mail da conta.", "The code went to your account's email."), iw);
+            y += 20;
+        }
+    }
+    if (falha) |f| _ = ui.falhaLinha(ctx, dl, x, y, iw, f);
+    const code = std.mem.trim(u8, std.mem.sliceTo(&codigo_buf, 0), " ");
+    const pronto = entendo and req == 0 and (!pede_codigo or sv.codigoDonoValido(code));
+    const ok_lbl = if (req != 0) i18n.tr("Transferindo…", "Transferring…") else i18n.tr("Transferir posse", "Transfer Ownership");
+    switch (rodape(ctx, dl, r, ok_lbl, .perigo, pronto, i18n.tr("Cancelar", "Cancel"))) {
+        1 => if (pronto) {
+            falha = null;
+            req = ui.novoReq();
+            req_tipo = .transferir;
+            const links = @import("../core/links.zig");
+            ctx.act(.{ .servidor = .{ .transferir = .{ .req = req, .guild = gid, .user = user, .code = if (pede_codigo) links.InviteCode.init(code) else .{} } } });
+        },
+        2 => popup.close(ctx),
+        else => {},
     }
 }
 

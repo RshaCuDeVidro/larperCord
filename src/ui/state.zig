@@ -12,7 +12,8 @@ pub const Settings = @import("settings_state.zig").Settings;
 /// pastas de "Adicionar à pasta…" (id = o servidor; ui/pastas.zig).
 /// `home`: o botão das mensagens diretas, no começo da barra de servidores.
 /// `attach`: o "+" da caixa de texto (arquivo ou enquete; `id` é a conversa).
-pub const MenuKind = enum { message, user, channel, guild, status, voice_move, thread_delete, guild_leave, plugin_choices, notif, block_confirm, group_leave, pet, tabs, folder, folder_pick, home, attach, category, autodestruir, apps };
+/// `attach_remove`: a confirmação de tirar um arquivo da nossa mensagem (ui/extras.zig).
+pub const MenuKind = enum { message, user, channel, guild, status, voice_move, thread_delete, guild_leave, plugin_choices, notif, block_confirm, group_leave, pet, tabs, folder, folder_pick, home, attach, category, autodestruir, apps, attach_remove };
 
 /// As janelas da segurança da conta (ui/seguranca_dialogos.zig).
 pub const SegurancaDialogo = enum(u8) { mfa, nome, email, senha, totp_ativar, totp_desativar, codigos, sms_ligar, sms_desligar, desativar, excluir, dados };
@@ -26,6 +27,10 @@ pub const ServidorDialogo = enum(u8) {
     criar_servidor,
     mover_canal,
     explorar_canais,
+    /// Só o dono: excluir o servidor (`id` = o servidor) e passar para outra pessoa
+    /// (`id` = a pessoa; o servidor é o aberto).
+    apagar_servidor,
+    transferir,
 };
 
 /// O que o menu rápido de dispositivos mostra (ui/device_menu.zig).
@@ -144,6 +149,13 @@ pub const Popup = union(enum) {
     /// "Saindo do larperCord": um link mascarado ou de um cartão, antes do navegador (o
     /// endereço fica em ui/link_confirm.zig).
     link_confirm,
+    /// O apelido que damos a um amigo (ui/extras.zig).
+    apelido_amigo: struct { user: Id },
+    /// De onde é um emoji personalizado clicado numa mensagem (ui/extras.zig).
+    emoji_origem: struct { emoji: Id, x: f32, y: f32 },
+    /// "Outro tempo…" do apagar sozinha: para uma mensagem, ou (`message` 0) para a
+    /// próxima da caixa no canal `channel` (ui/autodestruir.zig).
+    autodestruir_outro: struct { message: Id, channel: Id },
 };
 
 /// Seleção de texto entre mensagens: âncora e cabeça (mensagem + byte).

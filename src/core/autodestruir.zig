@@ -1,7 +1,9 @@
 //! Mensagens que se apagam sozinhas: "Apagar depois de…" no menu da nossa mensagem e a
-//! opção da caixa para a próxima (5 min, 1 h, 8 h, 24 h ou 7 dias). A lista fica só
-//! neste computador, num JSON por conta (quem lê e grava o arquivo é ui/autodestruir.zig);
-//! o Discord não sabe de nada até a hora: aí sai o DELETE de sempre.
+//! opção da caixa para a próxima (os prazos de Configurações → Recursos, de começo 5 min,
+//! 1 h, 8 h, 24 h ou 7 dias, ou um tempo escolhido: número e minutos, horas ou dias), e o
+//! "sempre neste canal" da caixa, que vale para todas as mensagens de lá até desligar. A
+//! lista fica só neste computador, num JSON por conta (quem lê e grava o arquivo é
+//! ui/autodestruir.zig); o Discord não sabe de nada até a hora: aí sai o DELETE de sempre.
 //!
 //! Aqui fica a parte pura: os prazos, marcar, cancelar, o que venceu (só com a conexão
 //! pronta: o que venceu com o app fechado sai assim que ele conectar de novo), de quantas
@@ -35,6 +37,94 @@ pub fn presetMs(i: u8) ?i64 {
     return presets[i - 1].ms;
 }
 
+// --- Prazos escolhidos ---------------------------------------------------------------
+
+/// Quantos prazos a lista de Configurações → Recursos guarda.
+pub const max_presets = 6;
+/// Um prazo vai de 1 minuto a 365 dias.
+pub const min_ms: i64 = 60_000;
+pub const max_ms: i64 = 365 * 86_400_000;
+
+pub const Unidade = enum { min, h, d };
+
+/// Número e unidade (o tempo escolhido na janela) em ms; null = fora de 1 min…365 dias.
+pub fn duracao(n: u32, u: Unidade) ?i64 {
+    const passo: i64 = switch (u) {
+        .min => 60_000,
+        .h => 3_600_000,
+        .d => 86_400_000,
+    };
+    const ms = @as(i64, n) * passo;
+    if (ms < min_ms or ms > max_ms) return null;
+    return ms;
+}
+
+/// "5m", "5 min", "90min", "1h", "8 h", "7d", "7 dias", "2 days" (um número sem unidade
+/// são minutos). null = não é um prazo, ou fora de 1 min…365 dias.
+pub fn lerDuracao(texto: []const u8) ?i64 {
+    const t = std.mem.trim(u8, texto, " \t\r\n");
+    var i: usize = 0;
+    while (i < t.len and std.ascii.isDigit(t[i])) i += 1;
+    if (i == 0 or i > 6) return null;
+    const n = std.fmt.parseInt(u32, t[0..i], 10) catch return null;
+    const resto = std.mem.trim(u8, t[i..], " ");
+    const u: Unidade = if (resto.len == 0) .min else blk: {
+        const nomes = [_]struct { s: []const u8, u: Unidade }{
+            .{ .s = "m", .u = .min }, .{ .s = "min", .u = .min }, .{ .s = "mins", .u = .min }, .{ .s = "minuto", .u = .min }, .{ .s = "minutos", .u = .min }, .{ .s = "minute", .u = .min }, .{ .s = "minutes", .u = .min },
+            .{ .s = "h", .u = .h }, .{ .s = "hr", .u = .h }, .{ .s = "hora", .u = .h }, .{ .s = "horas", .u = .h }, .{ .s = "hour", .u = .h }, .{ .s = "hours", .u = .h },
+            .{ .s = "d", .u = .d }, .{ .s = "dia", .u = .d }, .{ .s = "dias", .u = .d }, .{ .s = "day", .u = .d }, .{ .s = "days", .u = .d },
+        };
+        for (nomes) |x| if (std.ascii.eqlIgnoreCase(resto, x.s)) break :blk x.u;
+        return null;
+    };
+    return duracao(n, u);
+}
+
+/// O prazo como a lista das configurações guarda: "5m", "1h", "7d" (a maior unidade exata).
+pub fn textoDuracao(buf: []u8, ms: i64) []const u8 {
+    if (@mod(ms, 86_400_000) == 0) return std.fmt.bufPrint(buf, "{d}d", .{@divExact(ms, 86_400_000)}) catch "";
+    if (@mod(ms, 3_600_000) == 0) return std.fmt.bufPrint(buf, "{d}h", .{@divExact(ms, 3_600_000)}) catch "";
+    return std.fmt.bufPrint(buf, "{d}m", .{@divFloor(ms, 60_000)}) catch "";
+}
+
+/// O prazo como o menu mostra: o número e a unidade, a maior exata (90 min fica "90 min").
+pub fn partes(ms: i64) Restante {
+    if (@mod(ms, 86_400_000) == 0) return .{ .n = @divExact(ms, 86_400_000), .unidade = .d };
+    if (@mod(ms, 3_600_000) == 0) return .{ .n = @divExact(ms, 3_600_000), .unidade = .h };
+    return .{ .n = @max(@divFloor(ms, 60_000), 1), .unidade = .min };
+}
+
+/// A lista de Configurações → Recursos ("5m 1h 8h 24h 7d", separados por espaço ou
+/// vírgula) em `out`: os que valem, sem repetir, em ordem, até `max_presets`. Vazia (ou
+/// sem nenhum que valha): os prazos de sempre. Quantos.
+pub fn lerPresets(texto: []const u8, out: *[max_presets]i64) usize {
+    var n: usize = 0;
+    var it = std.mem.tokenizeAny(u8, texto, " ,;\t");
+    while (it.next()) |tok| {
+        // "8 h" escrito com espaço: o número sozinho junta com a unidade seguinte.
+        var jb: [32]u8 = undefined;
+        var junto = tok;
+        const so_numero = for (tok) |ch| {
+            if (!std.ascii.isDigit(ch)) break false;
+        } else true;
+        if (so_numero) if (it.peek()) |prox| if (prox.len > 0 and std.ascii.isAlphabetic(prox[0])) {
+            junto = std.fmt.bufPrint(&jb, "{s}{s}", .{ tok, prox }) catch tok;
+            _ = it.next();
+        };
+        const ms = lerDuracao(junto) orelse continue;
+        if (std.mem.indexOfScalar(i64, out[0..n], ms) != null) continue;
+        if (n == max_presets) break;
+        out[n] = ms;
+        n += 1;
+    }
+    if (n == 0) {
+        for (presets, 0..) |p, i| out[i] = p.ms;
+        return presets.len;
+    }
+    std.sort.insertion(i64, out[0..n], {}, std.sort.asc(i64));
+    return n;
+}
+
 pub const Item = struct {
     message: Id,
     channel: Id,
@@ -44,10 +134,17 @@ pub const Item = struct {
 
 /// O que a interface pede (app_autodestruir.zig faz).
 pub const Action = union(enum) {
-    /// "Apagar depois de…" numa mensagem nossa: `preset` é o índice (1…).
-    marcar: struct { message: Id, preset: u8 },
+    /// "Apagar depois de…" numa mensagem nossa, daqui a `ms`.
+    marcar: struct { message: Id, ms: i64 },
     cancelar: Id,
+    /// "Sempre neste canal" da caixa: todas as mensagens nossas de lá se apagam depois de
+    /// `ms` (0 desliga).
+    padrao: struct { channel: Id, ms: i64 },
 };
+
+/// O "sempre neste canal": o prazo das mensagens nossas de um canal.
+pub const Padrao = struct { channel: Id, ms: i64 };
+pub const max_padroes = 200;
 
 /// Um envio da caixa com o tempo marcado, esperando o Discord dar o ID da mensagem.
 const Aguardo = struct { channel: Id, nonce: u64, ms: i64 };
@@ -61,15 +158,37 @@ pub const Lista = struct {
     lote_ate: i64 = 0,
     aguardando: [16]Aguardo = undefined,
     n_aguardando: usize = 0,
+    /// Os canais com "sempre neste canal" ligado.
+    padroes: std.ArrayList(Padrao) = .empty,
 
     pub fn deinit(l: *Lista, gpa: std.mem.Allocator) void {
         l.items.deinit(gpa);
+        l.padroes.deinit(gpa);
     }
 
     pub fn clear(l: *Lista) void {
         l.items.clearRetainingCapacity();
+        l.padroes.clearRetainingCapacity();
         l.lote_ate = 0;
         l.n_aguardando = 0;
+    }
+
+    /// O prazo de sempre do canal (null = desligado).
+    pub fn padrao(l: *const Lista, channel: Id) ?i64 {
+        for (l.padroes.items) |p| if (p.channel == channel) return p.ms;
+        return null;
+    }
+
+    /// Liga (com o prazo) ou desliga (`ms` 0) o "sempre neste canal". false: cheia.
+    pub fn setPadrao(l: *Lista, gpa: std.mem.Allocator, channel: Id, ms: i64) !bool {
+        for (l.padroes.items, 0..) |*p, i| if (p.channel == channel) {
+            if (ms == 0) _ = l.padroes.orderedRemove(i) else p.ms = ms;
+            return true;
+        };
+        if (ms == 0 or channel == 0) return true;
+        if (l.padroes.items.len >= max_padroes) return false;
+        try l.padroes.append(gpa, .{ .channel = channel, .ms = ms });
+        return true;
     }
 
     pub fn find(l: *const Lista, message: Id) ?*Item {
@@ -159,12 +278,18 @@ pub const Lista = struct {
         return if (a.due_ms != b.due_ms) a.due_ms < b.due_ms else a.message < b.message;
     }
 
-    /// `{"version":1,"items":[{"message":"…","channel":"…","due_ms":…}]}`.
+    /// `{"version":1,"items":[{"message":"…","channel":"…","due_ms":…}],
+    /// "canais":[{"channel":"…","ms":…}]}` (os canais com "sempre neste canal").
     pub fn write(l: *const Lista, gpa: std.mem.Allocator, out: *std.ArrayList(u8)) !void {
         try out.appendSlice(gpa, "{\"version\":1,\"items\":[");
         for (l.items.items, 0..) |it, i| {
             if (i > 0) try out.append(gpa, ',');
             try out.print(gpa, "\n{{\"message\":\"{d}\",\"channel\":\"{d}\",\"due_ms\":{d}}}", .{ it.message, it.channel, it.due_ms });
+        }
+        try out.appendSlice(gpa, "\n],\"canais\":[");
+        for (l.padroes.items, 0..) |p, i| {
+            if (i > 0) try out.append(gpa, ',');
+            try out.print(gpa, "\n{{\"channel\":\"{d}\",\"ms\":{d}}}", .{ p.channel, p.ms });
         }
         try out.appendSlice(gpa, "\n]}\n");
     }
@@ -177,6 +302,7 @@ pub const Lista = struct {
         const root = try std.json.parseFromSliceLeaky(std.json.Value, arena.allocator(), text, .{});
         if (root != .object) return error.InvalidFormat;
         l.items.clearRetainingCapacity();
+        l.padroes.clearRetainingCapacity();
         l.lote_ate = 0;
         for (j.array(j.get(root, "items"))) |v| {
             if (l.items.items.len >= max_items) break;
@@ -185,12 +311,17 @@ pub const Lista = struct {
             const due = j.int(j.get(v, "due_ms")) orelse continue;
             _ = try l.marcar(gpa, msg, ch, due);
         }
+        for (j.array(j.get(root, "canais"))) |v| {
+            const ch = j.id(j.get(v, "channel")) orelse continue;
+            const ms = j.int(j.get(v, "ms")) orelse continue;
+            if (ms < min_ms or ms > max_ms) continue;
+            _ = try l.setPadrao(gpa, ch, ms);
+        }
     }
 };
 
 // --- O tempo que falta, como a mensagem mostra ------------------------------------------
 
-pub const Unidade = enum { min, h, d };
 pub const Restante = struct { n: i64, unidade: Unidade };
 
 /// "7 d", "24 h", "12 min": de 48 h para cima em dias, de 1 h em horas, abaixo disso em
@@ -314,6 +445,69 @@ test "autodestruir: gravar e ler de volta" {
     // Entradas sem o essencial são puladas.
     try back.read(tt.allocator, "{\"items\":[{\"message\":\"1\"},{\"message\":\"2\",\"channel\":\"3\",\"due_ms\":4}]}");
     try tt.expectEqual(@as(usize, 1), back.items.items.len);
+}
+
+test "autodestruir: prazos escritos, a lista das configurações e o tempo escolhido" {
+    try tt.expectEqual(@as(?i64, 5 * 60_000), lerDuracao("5m"));
+    try tt.expectEqual(@as(?i64, 5 * 60_000), lerDuracao(" 5 min "));
+    try tt.expectEqual(@as(?i64, 90 * 60_000), lerDuracao("90"));
+    try tt.expectEqual(@as(?i64, 8 * 3_600_000), lerDuracao("8H"));
+    try tt.expectEqual(@as(?i64, 7 * 86_400_000), lerDuracao("7 dias"));
+    try tt.expectEqual(@as(?i64, 2 * 86_400_000), lerDuracao("2days"));
+    // Fora de 1 min…365 dias, sem número ou com unidade que não existe: não.
+    try tt.expect(lerDuracao("0m") == null);
+    try tt.expect(lerDuracao("366d") == null);
+    try tt.expect(lerDuracao("h") == null);
+    try tt.expect(lerDuracao("5 semanas") == null);
+    try tt.expect(lerDuracao("") == null);
+    var out: [max_presets]i64 = undefined;
+    // Em ordem, sem repetir, os ruins de fora.
+    var n = lerPresets("1h, 5m 1h xx 2d 30", &out);
+    try tt.expectEqualSlices(i64, &.{ 5 * 60_000, 30 * 60_000, 3_600_000, 2 * 86_400_000 }, out[0..n]);
+    // Com espaço entre o número e a unidade.
+    n = lerPresets("8 h, 10 min 3 dias", &out);
+    try tt.expectEqualSlices(i64, &.{ 10 * 60_000, 8 * 3_600_000, 3 * 86_400_000 }, out[0..n]);
+    // Vazia ou só com ruins: os de sempre.
+    n = lerPresets("", &out);
+    try tt.expectEqual(presets.len, n);
+    try tt.expectEqual(presets[4].ms, out[4]);
+    n = lerPresets("abc", &out);
+    try tt.expectEqual(presets.len, n);
+    // No máximo seis.
+    n = lerPresets("1m 2m 3m 4m 5m 6m 7m 8m", &out);
+    try tt.expectEqual(@as(usize, max_presets), n);
+    var b: [16]u8 = undefined;
+    try tt.expectEqualStrings("7d", textoDuracao(&b, 7 * 86_400_000));
+    try tt.expectEqualStrings("36h", textoDuracao(&b, 36 * 3_600_000));
+    try tt.expectEqualStrings("90m", textoDuracao(&b, 90 * 60_000));
+    try tt.expectEqual(Restante{ .n = 90, .unidade = .min }, partes(90 * 60_000));
+    try tt.expectEqual(Restante{ .n = 2, .unidade = .d }, partes(2 * 86_400_000));
+    try tt.expectEqual(@as(?i64, 3 * 3_600_000), duracao(3, .h));
+    try tt.expect(duracao(0, .min) == null);
+    try tt.expect(duracao(400, .d) == null);
+}
+
+test "autodestruir: o sempre neste canal liga, troca, desliga e vai no arquivo" {
+    var l: Lista = .{};
+    defer l.deinit(tt.allocator);
+    try tt.expect(l.padrao(9) == null);
+    try tt.expect(try l.setPadrao(tt.allocator, 9, 3_600_000));
+    try tt.expect(try l.setPadrao(tt.allocator, 9, 600_000));
+    try tt.expectEqual(@as(?i64, 600_000), l.padrao(9));
+    try tt.expect(try l.setPadrao(tt.allocator, 4, 86_400_000));
+    var out: std.ArrayList(u8) = .empty;
+    defer out.deinit(tt.allocator);
+    try l.write(tt.allocator, &out);
+    var back: Lista = .{};
+    defer back.deinit(tt.allocator);
+    try back.read(tt.allocator, out.items);
+    try tt.expectEqual(@as(?i64, 600_000), back.padrao(9));
+    try tt.expectEqual(@as(?i64, 86_400_000), back.padrao(4));
+    try tt.expect(try back.setPadrao(tt.allocator, 9, 0));
+    try tt.expect(back.padrao(9) == null);
+    // O arquivo antigo, sem "canais", ainda lê.
+    try back.read(tt.allocator, "{\"version\":1,\"items\":[]}");
+    try tt.expect(back.padrao(4) == null);
 }
 
 test "autodestruir: o envio da caixa espera a confirmação pelo nonce" {

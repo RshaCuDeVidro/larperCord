@@ -131,7 +131,9 @@ pub const Event = union(enum) {
     /// `pinned`: mudou o estado de fixada (null = não mudou).
     /// `mentions`: quem a mensagem chama, quando a atualização traz a mensagem
     /// inteira (uma edição); os cargos alocados com o c_allocator.
-    message_update: struct { channel: Id, id: Id, content: ?[]const u8, raw: ?[]const u8 = null, embeds: ?[]types.Embed = null, attachments: ?[]types.Attachment = null, local: bool = false, pinned: ?bool = null, flags: ?u32 = null, mentions: ?struct { me: bool = false, everyone: bool = false, roles: []const Id = &.{} } = null },
+    /// `atts_full`: `attachments` é a lista inteira (o Discord mandou o campo, mesmo vazio);
+    /// sem ela, uma lista só com imagens de links junta com os arquivos que já havia.
+    message_update: struct { channel: Id, id: Id, content: ?[]const u8, raw: ?[]const u8 = null, embeds: ?[]types.Embed = null, attachments: ?[]types.Attachment = null, atts_full: bool = false, local: bool = false, pinned: ?bool = null, flags: ?u32 = null, mentions: ?struct { me: bool = false, everyone: bool = false, roles: []const Id = &.{} } = null },
     /// O Discord não aceitou (ou não recebeu) uma mensagem nossa.
     send_failed: struct { channel: Id, nonce: u64 },
     /// `local`: apagada por nós (some de vez, mesmo com o registro ligado).
@@ -262,7 +264,8 @@ pub const Event = union(enum) {
     /// Perfil completo de alguém (o Store assume os textos).
     profile: struct { user: Id, profile: types.Profile },
     /// Amizade/pedido/bloqueio (`none` = deixou de existir).
-    relationship: struct { user: Id, kind: types.Relationship, since_ms: i64 = 0 },
+    /// `nickname`: o apelido que demos ao amigo (só amizade; alocado, o Store assume; null = sem).
+    relationship: struct { user: Id, kind: types.Relationship, since_ms: i64 = 0, nickname: ?[]const u8 = null },
     /// Nota que só a gente vê sobre alguém (texto alocado; vazio = sem).
     note: struct { user: Id, text: []const u8 },
     /// Ícone de uma aplicação (jogo), para a atividade sem imagem.
@@ -320,6 +323,8 @@ pub const Event = union(enum) {
     voz_eventos: voz_eventos.Event,
     /// A transmissão que estamos vendo (core/transmissao.zig).
     transmissao: transmissao.Event,
+    /// As respostas dos pedidos pequenos: presentes e o resgate (core/extras.zig).
+    extras: @import("extras.zig").Event,
 };
 
 /// `rejected`: o Discord recusou o token (4004). Vem logo antes de `failed`.
@@ -633,6 +638,8 @@ pub const Command = union(enum) {
     voz_eventos: voz_eventos.Cmd,
     /// Assistir ou parar de assistir a transmissão de alguém da call (core/transmissao.zig).
     transmissao: transmissao.Cmd,
+    /// Pedidos pequenos de um clique: cartões e arquivos de uma mensagem (core/extras.zig).
+    extras: @import("extras.zig").Cmd,
     shutdown,
 };
 
@@ -918,4 +925,6 @@ pub const Action = union(enum) {
     voz_eventos: voz_eventos.Cmd,
     /// Assistir à transmissão de alguém da call, ou parar (core/transmissao.zig).
     transmissao: transmissao.Cmd,
+    /// Pedidos pequenos de um clique (app_extras.zig; listas no c_allocator).
+    extras: @import("extras.zig").Cmd,
 };

@@ -320,6 +320,8 @@ pub const Gateway = struct {
     mention_log: []types.Message = &.{},
     /// Threads e posts da demonstração: o que cada uma tem de conversa.
     threads: std.AutoHashMapUnmanaged(Id, DemoThread) = .empty,
+    /// As notificações de cada thread, como o Discord guardaria (net/fake_extras.zig).
+    thread_notifs: std.AutoHashMapUnmanaged(Id, ThreadNotif) = .empty,
     /// Enquetes da demonstração: as mensagens e em que opções votamos (bits).
     poll_ids: [poll_backs.len]Id = @splat(0),
     poll_mine: [poll_backs.len]u16 = @splat(0),
@@ -1331,6 +1333,7 @@ pub const Gateway = struct {
                 .seguranca => |sc| sc.deinit(alloc),
                 .servidor => |sc| @import("fake_servidor.zig").execute(g, sc),
                 .voz_eventos => |vc| @import("fake_voz_eventos.zig").execute(g, vc),
+                .extras => |x| try @import("fake_extras.zig").execute(g, x),
                 .folders => |f| {
                     const demo = try demoFolders();
                     defer @import("../core/pastas.zig").freeFolders(alloc, demo);
@@ -1393,32 +1396,48 @@ pub const Gateway = struct {
                 .send_sticker => |sk| {
                     _ = sent.stickers_sent.fetchAdd(1, .monotonic);
                     sent.sticker_last.store(sk.sticker, .monotonic);
-                    // A figurinha volta como a de verdade: imagem (ou o nome, se for Lottie).
-                    const info = demoStickerInfo(sk.sticker);
-                    var m: types.Message = .{
-                        .id = types.makeSnowflake(nowMs(), g.rng.random().int(u22)),
-                        .channel = sk.channel,
-                        .author = me_id,
-                        .timestamp = @divTrunc(nowMs(), 1000),
-                        .content = undefined,
-                        .nonce = sk.nonce,
-                    };
-                    if (info.format == stickers.format_lottie) {
-                        m.content = try i18n.allocPrint(alloc, "[figurinha: {s}]", "[sticker: {s}]", .{info.name});
-                    } else {
-                        m.content = try alloc.dupe(u8, "");
-                        const list = try alloc.alloc(types.Attachment, 1);
-                        const animated = info.format == stickers.format_apng or info.format == stickers.format_gif;
-                        list[0] = .{ .url = try std.fmt.allocPrint(alloc, "demo:sticker:{d}:{d}", .{ sk.sticker, @intFromBool(animated) }), .filename = try alloc.dupe(u8, info.name), .width = 160, .height = 160 };
-                        m.attachments = list;
-                    }
-                    try g.nonce_replies.append(alloc, .{ .at_ms = nowMs() + 90, .msg = m });
+                    try g.demoSticker(sk.channel, sk.sticker, sk.nonce, 0);
                 },
             };
             cmds.clearRetainingCapacity();
             try g.tick(nowMs());
             if (sys.web) return;
         }
+    }
+
+    /// Uma figurinha nossa que volta como a de verdade: imagem (ou o nome, se for Lottie).
+    /// `reply_to`: o aceno respondendo a uma mensagem de entrada.
+    pub fn demoSticker(g: *Gateway, channel: Id, sticker: Id, nonce: u64, reply_to: Id) !void {
+        const info = demoStickerInfo(sticker);
+        var m: types.Message = .{
+            .id = types.makeSnowflake(nowMs(), g.rng.random().int(u22)),
+            .channel = channel,
+            .author = me_id,
+            .timestamp = @divTrunc(nowMs(), 1000),
+            .content = undefined,
+            .nonce = nonce,
+            .reply_to = reply_to,
+        };
+        if (info.format == stickers.format_lottie) {
+            m.content = try i18n.allocPrint(alloc, "[figurinha: {s}]", "[sticker: {s}]", .{info.name});
+        } else {
+            m.content = try alloc.dupe(u8, "");
+            const list = try alloc.alloc(types.Attachment, 1);
+            const animated = info.format == stickers.format_apng or info.format == stickers.format_gif;
+            list[0] = .{ .url = try std.fmt.allocPrint(alloc, "demo:sticker:{d}:{d}", .{ sticker, @intFromBool(animated) }), .filename = try alloc.dupe(u8, info.name), .width = 160, .height = 160 };
+            m.attachments = list;
+        }
+        try g.nonce_replies.append(alloc, .{ .at_ms = nowMs() + 90, .msg = m });
+    }
+
+    pub const ThreadNotif = struct { flags: u32 = 0, mudo: bool = false };
+
+    pub fn threadNotif(g: *Gateway, thread: Id) ThreadNotif {
+        return g.thread_notifs.get(thread) orelse .{};
+    }
+
+    pub fn setThreadNotif(g: *Gateway, thread: Id, flags: u32, mudo: bool) void {
+        g.thread_notifs.put(alloc, thread, .{ .flags = flags, .mudo = mudo }) catch {};
     }
 
     /// Quanto falta (ms) se ainda não dá para mandar no canal; senão anota o envio.

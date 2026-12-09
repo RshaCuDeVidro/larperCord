@@ -6,6 +6,7 @@
 //! user-panel:
 //!   variant = discord | tty
 const std = @import("std");
+const canal_oculto = @import("../core/canal_oculto.zig");
 const video_chamada = @import("video_chamada.zig");
 const c = @import("c");
 const kdl = @import("../theme/kdl.zig");
@@ -255,6 +256,8 @@ pub fn channelList(ctx: *d.Ctx, n: *const kdl.Node, r_in: d.Rect) void {
         if (ch.kind == .category) {
             cat_id = id;
             collapsed_cat = ctx.st.collapsed.contains(id);
+            // A categoria escondida pelo Discord só com um canal oculto à vista dentro.
+            if (ch.hidden and !categoriaOcultaAparece(ctx, ids, idx, ch)) continue;
             if (hide_on and hiddenCategory(ctx, ids, idx, ch, active, open_parent)) continue;
             if (escolha and categoriaFora(ctx, gs_escolha, ids, idx, ch, active, open_parent)) continue;
             const cat_h: f32 = if (variant == .tree) 30 else 40;
@@ -269,6 +272,8 @@ pub fn channelList(ctx: *d.Ctx, n: *const kdl.Node, r_in: d.Rect) void {
         const in_voice = ctx.st.voice == id;
         // Thread aberta dentro de uma categoria recolhida: o pai fica à vista.
         if (collapsed_cat and !selected and !in_voice and open_parent != id) continue;
+        // Canal de voz escondido pelo Discord: só com a opção ligada e gente dentro.
+        if (!canal_oculto.aparece(ch.hidden, ctx.st.settings.show_hidden_channels, cs.voice_members.items.len)) continue;
         if (hide_on and hiddenChannel(ctx, ch, active, open_parent)) continue;
         if (escolha and canalFora(ctx, gs_escolha, ch, active, open_parent)) continue;
         const row_h = rowHeight(ctx, variant, cs);
@@ -367,6 +372,17 @@ fn hiddenChannel(ctx: *const d.Ctx, ch: *const types.Channel, active: ?Id, open_
     const keep = active == ch.id or ctx.st.voice == ch.id or open_parent == ch.id;
     if (keep) return false;
     return locais.hidesChannel(true, mutedForHiding(ctx, ch), ctx.st.filtros.count(ch.id), keep);
+}
+
+/// Uma categoria escondida pelo Discord aparece só com um canal oculto dela à vista.
+fn categoriaOcultaAparece(ctx: *const d.Ctx, ids: []const Id, idx: usize, cat: *const types.Channel) bool {
+    for (ids[idx + 1 ..]) |cid| {
+        const cs = ctx.store.channel(cid) orelse continue;
+        if (cs.info.kind == .category) break;
+        if (cs.info.parent != cat.id) continue;
+        if (canal_oculto.aparece(cs.info.hidden, ctx.st.settings.show_hidden_channels, cs.voice_members.items.len)) return true;
+    }
+    return false;
 }
 
 /// A categoria some quando está silenciada e nenhum canal dela ficou à vista.
@@ -1406,7 +1422,7 @@ fn dmList(ctx: *d.Ctx, n: *const kdl.Node, fam: *d.Family, variant: Variant, r_i
         const dm_muted = ctx.st.muted_channels.contains(id);
         const dm_lit = cs.info.unread and !dm_muted;
         const name_col = nameInk(ctx, selected, dm_lit, dm_muted, hb.hovered);
-        const name = if (group) cs.info.name else u.?.name;
+        const name = if (group) cs.info.name else ctx.store.friendNick(u.?.id) orelse u.?.name;
         // Alguém digitando na conversa: os pontinhos no fim da linha.
         const typing_w = typingWidth(ctx, cs);
         if (tree) {

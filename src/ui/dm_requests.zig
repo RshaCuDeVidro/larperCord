@@ -17,6 +17,8 @@ const cc = @import("comp_channels.zig");
 pub const View = enum { none, requests, spam };
 /// O que a lista de DMs mostra: as conversas ou uma das abas de pedidos.
 pub var view: View = .none;
+/// "Limpar tudo" esperando o segundo clique (até quando; 0 = não).
+var limpar_ate: i64 = 0;
 
 pub const Counts = struct {
     pending: u16 = 0,
@@ -97,6 +99,34 @@ pub fn list(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, tree: bool, pills: b
         y += tr.h + 8;
     }
     const want: types.DmRequest = if (view == .spam) .spam else .pending;
+    // "Limpar tudo": recusa todos os da aba de uma vez, com um segundo clique para confirmar.
+    if ((if (want == .spam) n.spam else n.pending) > 1) {
+        if (limpar_ate != 0 and ctx.now_ms > limpar_ate) limpar_ate = 0;
+        const lbl = if (limpar_ate != 0) i18n.tr("Clique de novo para recusar todos", "Click again to decline all") else i18n.tr("Limpar tudo", "Clear All");
+        const font = fam.get(.semibold);
+        const tsz: f32 = if (tree) fs - 1 else 12;
+        const bw = @min(d.width(font, tsz, lbl) + 16, r.w - 16);
+        const br: d.Rect = .{ .x = r.right() - 8 - bw, .y = y, .w = bw, .h = if (tree) 20 else 24 };
+        const hb = d.hit(ctx, 295, br);
+        qa.mark(br, "dm-requests-clear", .{});
+        const armed = limpar_ate != 0;
+        if (armed or hb.hovered) d.rect(dl, br, if (armed) ctx.col(.danger) else ctx.col(.hover), if (tree) 0 else br.h / 2);
+        _ = d.textClipped(dl, font, tsz, br.x + 8, d.centerY(br, tsz), if (armed) ctx.col(.accent_text) else ctx.col(.danger), lbl, br.w - 16);
+        if (hb.clicked) {
+            if (armed) {
+                limpar_ate = 0;
+                var ids: std.ArrayList(Id) = .empty;
+                for (dms) |id| if (ctx.store.channel(id)) |cs| if (cs.info.request == want) ids.append(std.heap.c_allocator, id) catch {};
+                if (ids.items.len > 0) {
+                    if (ids.toOwnedSlice(std.heap.c_allocator)) |lista| ctx.act(.{ .extras = .{ .recusar_pedidos = lista } }) else |_| ids.deinit(std.heap.c_allocator);
+                } else ids.deinit(std.heap.c_allocator);
+            } else {
+                limpar_ate = ctx.now_ms + 4000;
+                anim.at(limpar_ate + 50);
+            }
+        }
+        y += br.h + 6;
+    }
     if (want == .spam and n.spam > 0) {
         y += inbox.wrapFlow(dl, fam.get(.regular), 12, r.x + 16, y, r.w - 32, i18n.tr("O Discord separou estas conversas como spam.", "Discord filtered these conversations as spam."), ctx.col(.faint), 22);
     }
