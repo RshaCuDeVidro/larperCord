@@ -53,7 +53,7 @@ fn collect(ctx: *const d.Ctx, t: Tab, out: *std.ArrayList(Id)) []const Id {
     while (it.next()) |e| {
         const u = ctx.store.user(e.key_ptr.*) orelse continue;
         if (!wanted(t, e.value_ptr.*, u.status)) continue;
-        sort_rows.append(gpa, .{ .id = u.id, .incoming = e.value_ptr.* == .incoming, .name = u.name }) catch break;
+        sort_rows.append(gpa, .{ .id = u.id, .incoming = e.value_ptr.* == .incoming, .name = ctx.store.friendNick(u.id) orelse u.name }) catch break;
     }
     @import("../core/sort.zig").stable(SortRow, sort_rows.items, {}, struct {
         fn lt(_: void, a: SortRow, b: SortRow) bool {
@@ -204,8 +204,10 @@ pub fn page(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect) void {
         const k = anim.to(anim.id("friend", uid), if (hb.hovered) 1 else 0, 24);
         if (k > 0.01) d.rect(dl, rr.inset(0, 1), ctx.col(.hover).alpha(k), ctx.th.radius + 2);
         w.avatar(ctx, dl, rr.x + 30, rr.y + 31, 36, uid, .circle, if (k > 0.5) ctx.col(.hover).mix(ctx.col(.surface), 0.5) else ctx.col(.surface), 1);
-        d.text(dl, fam.get(.semibold), 15, rr.x + 58, rr.y + 12, ctx.col(.text), u.name);
-        _ = w.botTag(ctx, dl, rr.x + 58 + d.width(fam.get(.semibold), 15, u.name), rr.y + 21, u, false, 1);
+        // O apelido que demos ao amigo, no lugar do nome (como no Discord).
+        const shown_name = ctx.store.friendNick(u.id) orelse u.name;
+        d.text(dl, fam.get(.semibold), 15, rr.x + 58, rr.y + 12, ctx.col(.text), shown_name);
+        _ = w.botTag(ctx, dl, rr.x + 58 + d.width(fam.get(.semibold), 15, shown_name), rr.y + 21, u, false, 1);
         var sb: [64]u8 = undefined;
         const sub: []const u8 = switch (kind) {
             .incoming => i18n.tr("Pedido de amizade recebido", "Incoming Friend Request"),
@@ -372,7 +374,7 @@ pub fn activeNow(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect) void {
         d.rect(dl, card, ctx.col(.rail).mix(ctx.col(.elevated), if (hb.hovered) 0.5 else 0.2), ctx.th.radius + 2);
         d.border(dl, card, ctx.col(.border), ctx.th.radius + 2, 1);
         w.avatar(ctx, dl, card.x + 26, card.y + 32, 32, uid, .circle, ctx.col(.rail), 1);
-        _ = d.textClipped(dl, fam.get(.semibold), 14, card.x + 50, card.y + 13, ctx.col(.text), u.name, card.w - 60);
+        _ = d.textClipped(dl, fam.get(.semibold), 14, card.x + 50, card.y + 13, ctx.col(.text), ctx.store.friendNick(u.id) orelse u.name, card.w - 60);
         _ = d.textClipped(dl, fam.get(.regular), 12, card.x + 50, card.y + 34, ctx.col(.muted), act, card.w - 60);
         y += 72;
         shown += 1;

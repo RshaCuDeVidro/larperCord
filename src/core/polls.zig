@@ -119,6 +119,8 @@ pub const default_duration: usize = 3;
 pub const Draft = struct {
     question: []const u8,
     answers: [max_answers][]const u8 = @splat(""),
+    /// O emoji de cada resposta (`len` 0 = sem), na mesma ordem.
+    emojis: [max_answers]types.Reaction = @splat(.{}),
     n: u8 = 0,
     hours: u16,
     multi: bool = false,
@@ -159,6 +161,12 @@ pub fn chars(t: []const u8) usize {
 /// as opções não vazias, na ordem, sem os espaços das pontas. `hours` vira o prazo
 /// válido mais perto (1 h a 32 dias).
 pub fn dupeDraft(a: std.mem.Allocator, question: []const u8, answers: []const []const u8, hours: u16, multi: bool) !*Draft {
+    return dupeDraftEmojis(a, question, answers, &.{}, hours, multi);
+}
+
+/// O mesmo, com o emoji de cada campo (`emojis[i]` é o do campo `i`; o da resposta vazia
+/// sai junto com ela).
+pub fn dupeDraftEmojis(a: std.mem.Allocator, question: []const u8, answers: []const []const u8, emojis: []const types.Reaction, hours: u16, multi: bool) !*Draft {
     const q = std.mem.trim(u8, question, " \t\r\n");
     var len = q.len;
     for (answers) |t| len += std.mem.trim(u8, t, " \t\r\n").len;
@@ -169,11 +177,12 @@ pub fn dupeDraft(a: std.mem.Allocator, question: []const u8, answers: []const []
     @memcpy(buf[0..q.len], q);
     dr.question = buf[0..q.len];
     var at = q.len;
-    for (answers) |raw| {
+    for (answers, 0..) |raw, i| {
         const t = std.mem.trim(u8, raw, " \t\r\n");
         if (t.len == 0 or dr.n == max_answers) continue;
         @memcpy(buf[at..][0..t.len], t);
         dr.answers[dr.n] = buf[at..][0..t.len];
+        if (i < emojis.len) dr.emojis[dr.n] = emojis[i];
         dr.n += 1;
         at += t.len;
     }
@@ -190,7 +199,7 @@ pub fn freeDraft(a: std.mem.Allocator, dr: *Draft) void {
 pub fn fromDraft(dr: *const Draft, now_s: i64) !*Poll {
     const p = try create();
     errdefer destroy(p);
-    for (dr.slice(), 0..) |_, i| p.answers[i] = .{ .id = @intCast(i + 1) };
+    for (dr.slice(), 0..) |_, i| p.answers[i] = .{ .id = @intCast(i + 1), .emoji = dr.emojis[i] };
     p.n = dr.n;
     p.multi = dr.multi;
     p.known = true;
@@ -373,6 +382,13 @@ test "criar enquete: o formulário conferido e copiado" {
     try std.testing.expectEqualStrings("calabresa", dr.slice()[0]);
     try std.testing.expectEqualStrings("marguerita", dr.slice()[1]);
     try std.testing.expect(dr.multi and dr.hours == 24);
+    // O emoji vai com a sua resposta (o do campo vazio some com ele).
+    const fogo = types.Reaction.init("🔥");
+    const comem = try dupeDraftEmojis(gpa, "q", &.{ "a", "", "b" }, &.{ .{}, types.Reaction.init("🍕"), fogo }, 24, false);
+    defer freeDraft(gpa, comem);
+    try std.testing.expectEqual(@as(u8, 2), comem.n);
+    try std.testing.expectEqual(@as(u8, 0), comem.emojis[0].len);
+    try std.testing.expectEqualStrings("🔥", comem.emojis[1].text());
     // Prazo fora do que o Discord aceita vira o mais perto.
     const longo = try dupeDraft(gpa, "q", &.{"a"}, 9999, false);
     defer freeDraft(gpa, longo);

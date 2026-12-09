@@ -66,7 +66,7 @@ fn calcPodeCriar(ctx: *const d.Ctx, guild: Id) bool {
     if (eventos.podeCriar(.externo, ctx.store.permissions(guild))) return true;
     for (ctx.store.channelsOf(guild)) |id| {
         const cs = ctx.store.channel(id) orelse continue;
-        if (cs.info.kind != .voice) continue;
+        if (cs.info.kind != .voice or cs.info.hidden) continue;
         if (eventos.podeCriar(if (cs.info.stage) .palco else .voz, ctx.store.channelPermissions(&cs.info))) return true;
     }
     return false;
@@ -543,7 +543,7 @@ fn tiposPermitidos(ctx: *const d.Ctx, guild: Id) [3]bool {
     var out = [3]bool{ false, false, eventos.podeCriar(.externo, ctx.store.permissions(guild)) };
     for (ctx.store.channelsOf(guild)) |id| {
         const cs = ctx.store.channel(id) orelse continue;
-        if (cs.info.kind != .voice) continue;
+        if (cs.info.kind != .voice or cs.info.hidden) continue;
         const p = ctx.store.channelPermissions(&cs.info);
         if (cs.info.stage) {
             if (eventos.podeCriar(.palco, p)) out[0] = true;
@@ -640,7 +640,7 @@ fn form(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, g: *const types.Guild) void {
         var k_canal: usize = 0;
         for (ctx.store.channelsOf(g.id)) |id| {
             const cs = ctx.store.channel(id) orelse continue;
-            if (cs.info.kind != .voice or cs.info.stage != (f_tipo == .palco)) continue;
+            if (cs.info.kind != .voice or cs.info.hidden or cs.info.stage != (f_tipo == .palco)) continue;
             if (!eventos.podeCriar(f_tipo, ctx.store.channelPermissions(&cs.info)) and f_canal != id) continue;
             any = true;
             const lbl = d.utf8Prefix(cs.info.name, 40);

@@ -22,6 +22,12 @@ var answers: [polls.max_answers][polls.max_answer * 4 + 1]u8 = @splat(@splat(0))
 var rows: usize = 2;
 var duration: usize = polls.default_duration;
 var multi = false;
+/// O emoji de cada resposta (`len` 0 = sem) e a resposta com a grade de emojis aberta.
+var emojis: [polls.max_answers]types.Reaction = @splat(.{});
+var grade: ?usize = null;
+
+/// A grade de emojis de uma resposta: os mais usados para enquete, e "sem emoji".
+const comuns = [_][]const u8{ "👍", "👎", "❤️", "😂", "😮", "😢", "🔥", "🎉", "✅", "❌", "⭐", "🍕", "☕", "🎮", "🎵", "📚", "💻", "🐱", "🐶", "🌙", "☀️", "🌧️", "🏆", "💡", "🤔", "😴", "🍔", "🍣", "⚽", "🎬", "✈️", "🏖️" };
 
 /// As escolhas de prazo, na ordem de `polls.durations`.
 const Prazo = struct { pt: []const u8, en: []const u8 };
@@ -42,6 +48,8 @@ pub fn open(ctx: *d.Ctx, channel: Id) void {
     rows = 2;
     duration = polls.default_duration;
     multi = false;
+    emojis = @splat(.{});
+    grade = null;
     ctx.st.popup = .{ .poll_create = .{ .channel = channel } };
 }
 
@@ -75,9 +83,14 @@ fn label(ctx: *d.Ctx, dl: *c.ImDrawList, x: f32, y: f32, t: []const u8) void {
 /// Tira o campo `i` e sobe os de baixo.
 fn removeRow(i: usize) void {
     var k = i;
-    while (k + 1 < rows) : (k += 1) answers[k] = answers[k + 1];
+    while (k + 1 < rows) : (k += 1) {
+        answers[k] = answers[k + 1];
+        emojis[k] = emojis[k + 1];
+    }
     @memset(&answers[rows - 1], 0);
+    emojis[rows - 1] = .{};
     rows -= 1;
+    grade = null;
 }
 
 pub fn draw(ctx: *d.Ctx, channel: Id) void {
@@ -119,7 +132,18 @@ pub fn draw(ctx: *d.Ctx, channel: Id) void {
     var remove: ?usize = null;
     for (0..rows) |i| {
         const xw: f32 = if (rows > 1) 34 else 0;
-        const ar: d.Rect = .{ .x = x, .y = y, .w = wd - xw - 44, .h = 34 };
+        // O emoji da resposta: um botão à esquerda que abre a grade embaixo.
+        const er: d.Rect = .{ .x = x, .y = y, .w = 34, .h = 34 };
+        const eh = d.hit(ctx, 90 + i, er);
+        qa.mark(er, "poll-emoji:{d}", .{i});
+        d.rect(bdl, er, if (grade == i) ctx.col(.selected) else if (eh.hovered) ctx.col(.hover) else ctx.col(.rail).mix(ctx.col(.surface), 0.35), @max(ctx.th.radius, 2));
+        if (emojis[i].len > 0)
+            _ = @import("reactors.zig").drawEmoji(ctx, bdl, &emojis[i], er.x + 7, er.y + er.h / 2, 20, eh.hovered)
+        else
+            icons.smile(bdl, er.x + er.w / 2, er.y + er.h / 2, (if (eh.hovered) ctx.col(.text) else ctx.col(.faint)).u());
+        d.tip(ctx, er, i18n.tr("Emoji da resposta", "Answer emoji"), eh.hovered);
+        if (eh.clicked) grade = if (grade == i) null else i;
+        const ar: d.Rect = .{ .x = x + 40, .y = y, .w = wd - xw - 44 - 40, .h = 34 };
         qa.mark(ar, "poll-answer:{d}", .{i});
         var idb: [16]u8 = undefined;
         const id = std.fmt.bufPrintSentinel(&idb, "##poll-a{d}", .{i}, 0) catch "##poll-a";
@@ -139,6 +163,7 @@ pub fn draw(ctx: *d.Ctx, channel: Id) void {
             if (h.clicked) remove = i;
         }
         y += 34 + 8;
+        if (grade == i) y = gradeEmojis(ctx, bdl, x, y, wd, i);
     }
     if (remove) |i| removeRow(i);
     if (rows < polls.max_answers) {
@@ -210,9 +235,44 @@ pub fn draw(ctx: *d.Ctx, channel: Id) void {
     if (problem != .ok) _ = d.textClipped(dl, fam.get(.regular), 12.5, r.x + 18, d.centerY(br, 12.5), ctx.col(.faint), problemText(problem), cr.x - r.x - 28);
     if (inbox.button(ctx, dl, 81, cr, cancel, false)) return popup.close(ctx);
     if (post and problem == .ok) {
-        const dr = polls.dupeDraft(std.heap.c_allocator, text(&question), texts[0..rows], polls.durations[duration], multi) catch
+        const dr = polls.dupeDraftEmojis(std.heap.c_allocator, text(&question), texts[0..rows], emojis[0..rows], polls.durations[duration], multi) catch
             return ctx.st.showToast(ctx.now_ms, true, "sem memória para a enquete", "out of memory for the poll", .{});
         ctx.act(.{ .send_poll = .{ .channel = channel, .draft = dr } });
         popup.close(ctx);
     }
+}
+
+/// A grade de emojis embaixo da resposta `i`: um clique escolhe (e fecha); "Sem emoji"
+/// tira. Devolve onde o formulário continua.
+fn gradeEmojis(ctx: *d.Ctx, dl: *c.ImDrawList, x: f32, y0: f32, wd: f32, i: usize) f32 {
+    const cell: f32 = 34;
+    const cols: usize = @max(@as(usize, @intFromFloat(@floor(wd / cell))), 1);
+    const linhas = (comuns.len + cols - 1) / cols;
+    const area: d.Rect = .{ .x = x, .y = y0, .w = wd, .h = @as(f32, @floatFromInt(linhas)) * cell + 40 };
+    d.rect(dl, area, ctx.col(.elevated), @max(ctx.th.radius, 4));
+    d.border(dl, area, ctx.col(.border), @max(ctx.th.radius, 4), 1);
+    qa.mark(area, "poll-emoji-grid:{d}", .{i});
+    for (comuns, 0..) |e, k| {
+        const cx = x + 4 + @as(f32, @floatFromInt(k % cols)) * cell;
+        const cy = y0 + 4 + @as(f32, @floatFromInt(k / cols)) * cell;
+        const r: d.Rect = .{ .x = cx, .y = cy, .w = cell - 2, .h = cell - 2 };
+        const h = d.hit(ctx, 0x6400 + k, r);
+        qa.mark(r, "poll-emoji-pick:{d}", .{k});
+        const sel = std.mem.eql(u8, emojis[i].text(), e);
+        if (sel or h.hovered) d.rect(dl, r, if (sel) ctx.col(.selected) else ctx.col(.hover), 6);
+        const re = types.Reaction.init(e);
+        _ = @import("reactors.zig").drawEmoji(ctx, dl, &re, r.x + 5, r.y + r.h / 2, 22, h.hovered);
+        if (h.clicked) {
+            emojis[i] = re;
+            grade = null;
+        }
+    }
+    const sem = i18n.tr("Sem emoji", "No emoji");
+    const br: d.Rect = .{ .x = x + 4, .y = area.bottom() - 34, .w = inbox.buttonWidth(ctx, sem), .h = 28 };
+    qa.mark(br, "poll-emoji-none:{d}", .{i});
+    if (inbox.button(ctx, dl, 0x6480, br, sem, false)) {
+        emojis[i] = .{};
+        grade = null;
+    }
+    return area.bottom() + 8;
 }

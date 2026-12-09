@@ -276,6 +276,7 @@ fn measure(ctx: *d.Ctx, g: Geo, m: *StoredMessage, flags: u8) f32 {
     m.natural_w = @max(@max(t.w, if (m.msg.edited or m.deleted) t.last_x + markW(g, m) else 0), att.blockWidth(m.msg.attachments, g.wrap, m.msg.id));
     if (m.msg.embeds.len > 0) m.natural_w = @max(m.natural_w, @min(g.wrap, 520));
     if (emb.hasInvite(m)) m.natural_w = @max(m.natural_w, @min(g.wrap, emb.invite_w));
+    if (@import("presente.zig").hasGift(m)) m.natural_w = @max(m.natural_w, @min(g.wrap, @import("presente.zig").card_w));
     if (m.msg.thread != 0) m.natural_w = @max(m.natural_w, @min(g.wrap, threads.card_w));
     if (reply and g.variant == .bubbles) m.natural_w = @max(m.natural_w, 180);
     if (m.failed) m.natural_w = @max(m.natural_w, failedW(g));
@@ -1063,7 +1064,9 @@ fn topOfChannel(ctx: *d.Ctx, dl: *c.ImDrawList, g: Geo, cs: anytype, r: d.Rect, 
                 i18n.fmt(&buf, "Este é o começo do chat de ♪{s}.", "This is the start of the chat of ♪{s}.", .{cs.info.name})
             else
                 i18n.fmt(&buf, "Este é o começo de #{s}.", "This is the start of #{s}.", .{cs.info.name});
-            _ = d.textClipped(dl, fam.get(.semibold), 15, x, y + h / 2 - 10, ctx.col(.muted), t, r.w - g.content_x - 16);
+            const tw = d.textClipped(dl, fam.get(.semibold), 15, x, y + h / 2 - 10, ctx.col(.muted), t, r.w - g.content_x - 16);
+            // A DM nova, vazia: "Acenar para…" com uma figurinha, como no Discord (ui/extras.zig).
+            if (cs.info.guild == 0 and x + tw + 220 < r.right()) @import("extras.zig").botaoAcenoDm(ctx, dl, cs, x + tw + 14, y + h / 2);
         },
     }
     qa.mark(.{ .x = r.x, .y = y, .w = r.w, .h = h }, "channel-top", .{});
@@ -2620,11 +2623,18 @@ pub fn composer(ctx: *d.Ctx, n: *const kdl.Node, r_in: d.Rect) void {
         c.ImGui_SetKeyboardFocusHere();
         st.focus_input = false;
     }
-    var hint_buf: [96]u8 = undefined;
+    var hint_buf: [192]u8 = undefined;
+    // Se apagando sozinha (a próxima, ou sempre neste canal): o prazo vai na dica.
+    var apaga_buf: [24]u8 = undefined;
+    const apaga: ?[]const u8 = if (autodestruir_ui.ativo(ctx, cs.info.id)) |ms| autodestruir_ui.duracaoText(&apaga_buf, ms) else null;
     const hint = if (prompt) "" else if (limit.reason.cooling())
         send_limits.cooldownHint(&hint_buf, limit, ctx.now_ms)
     else if (limit.reason == .connecting)
         i18n.fmtZ(&hint_buf, "Conectando… dá para enviar quando conectar", "Connecting… you can send once connected", .{})
+    else if (apaga != null and cs.info.guild == 0)
+        i18n.fmtZ(&hint_buf, "Conversar com @{s} · se apaga em {s}", "Message @{s} · self-destructs in {s}", .{ cs.info.name, apaga.? })
+    else if (apaga != null)
+        i18n.fmtZ(&hint_buf, "Conversar em {s}{s} · se apaga em {s}", "Message {s}{s} · self-destructs in {s}", .{ sigil(&cs.info), cs.info.name, apaga.? })
     else if (cs.info.guild == 0)
         i18n.fmtZ(&hint_buf, "Conversar com @{s}", "Message @{s}", .{cs.info.name})
     else

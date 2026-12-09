@@ -12,6 +12,7 @@ const anim = @import("anim.zig");
 const popup = @import("popup.zig");
 const autodestruir_ui = @import("autodestruir.zig");
 const autodestruir = @import("../core/autodestruir.zig");
+const Id = @import("../core/types.zig").Id;
 
 /// Na barra "Respondendo a…", encostado à esquerda de `right`. Devolve a
 /// largura que ocupou (0 = sem botão: responder a si mesmo não avisa ninguém).
@@ -42,12 +43,15 @@ pub fn button(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, r: d.Rect, prompt:
     const n = o.count();
     const hb = d.hit(ctx, 0x0E42, r);
     qa.mark(r, "compose-options", .{});
-    const ink = if (n > 0) ctx.col(.accent) else if (hb.hovered) ctx.col(.text) else ctx.col(.muted);
+    // Se apagando (a próxima, ou sempre neste canal): a ampulheta no lugar do ícone.
+    const apaga = autodestruir_ui.ativo(ctx, ctx.st.activeChannel() orelse 0) != null;
+    if (apaga) qa.mark(r, "compose-autodestruir", .{});
+    const ink = if (apaga) ctx.col(.idle) else if (n > 0) ctx.col(.accent) else if (hb.hovered) ctx.col(.text) else ctx.col(.muted);
     if (prompt) {
         const fs = ctx.th.font_size;
-        d.text(dl, fam.get(.bold), fs, r.x + 4, d.centerY(r, fs), ink, if (n > 0) "[!]" else "[~]");
+        d.text(dl, fam.get(.bold), fs, r.x + 4, d.centerY(r, fs), ink, if (apaga) "[⧗]" else if (n > 0) "[!]" else "[~]");
     } else {
-        sliders(dl, r.x + r.w / 2, r.y + r.h / 2, ink);
+        if (apaga) autodestruir_ui.hourglass(dl, r.x + r.w / 2, r.y + r.h / 2, ink) else sliders(dl, r.x + r.w / 2, r.y + r.h / 2, ink);
         if (n > 0) {
             // Quantas estão ligadas, num pontinho no canto.
             const bx = r.right() - 3;
@@ -77,9 +81,10 @@ fn activeText(buf: []u8, o: @import("../core/envio.zig").SendOpts) []const u8 {
         wr.print("{s}{s}", .{ if (first) "" else " · ", p.t }) catch break;
         first = false;
     };
-    if (o.autodestruir != 0) {
+    if (o.autodestruir_ms != 0) {
         var lb: [48]u8 = undefined;
-        wr.print("{s}{s}", .{ if (first) "" else " · ", i18n.fmt(&lb, "apaga em {s}", "deletes in {s}", .{autodestruir_ui.presetLabel(o.autodestruir)}) }) catch {};
+        var db: [24]u8 = undefined;
+        wr.print("{s}{s}", .{ if (first) "" else " · ", i18n.fmt(&lb, "apaga em {s}", "deletes in {s}", .{autodestruir_ui.duracaoText(&db, o.autodestruir_ms)}) }) catch {};
     }
     return wr.buffered();
 }
@@ -107,10 +112,11 @@ pub fn drawMenu(ctx: *d.Ctx, x: f32, y: f32) void {
     const fam = ctx.ui;
     const wd = @min(340, ctx.win.w - 24);
     const row_h: f32 = 54;
-    // "Apagar depois de" (Configurações → Chat → Mensagens que se apagam): os prazos.
+    // "Apagar depois de" (Configurações → Recursos → Mensagens que se apagam): os prazos e
+    // o "sempre neste canal".
     const timer = st.settings.self_destruct;
-    if (!timer) st.send_opts.autodestruir = 0;
-    const timer_h: f32 = if (timer) 64 else 0;
+    if (!timer) st.send_opts.autodestruir_ms = 0;
+    const timer_h: f32 = if (timer) timerHeight(ctx, wd - 12) else 0;
     const h: f32 = 40 + row_h * rows.len + timer_h + 34;
     const r = popup.fit(ctx, x - wd, y - h - 8, wd, h);
     const dl = popup.beginWindow("##compose-options", r);
@@ -145,30 +151,86 @@ pub fn drawMenu(ctx: *d.Ctx, x: f32, y: f32) void {
         yy += timer_h;
     }
     d.line(dl, r.x + 10, yy + 2, r.right() - 10, yy + 2, ctx.col(.border), 1);
-    _ = d.textClipped(dl, fam.get(.regular), 12, r.x + 16, yy + 10, ctx.col(.faint), i18n.tr("Vale só para a próxima mensagem.", "Applies to the next message only."), r.w - 32);
+    const sempre = timer and st.autodestruir.padrao(st.activeChannel() orelse 0) != null;
+    _ = d.textClipped(dl, fam.get(.regular), 12, r.x + 16, yy + 10, ctx.col(.faint), if (sempre) i18n.tr("O apagar fica ligado neste canal até você desligar.", "Self-destruct stays on in this channel until you turn it off.") else i18n.tr("Vale só para a próxima mensagem.", "Applies to the next message only."), r.w - 32);
 }
 
-/// "Apagar depois de": desligado ou um dos prazos, para a próxima mensagem (ela entra na
-/// lista de ui/autodestruir.zig quando o Discord confirmar).
+/// As fichas do "Apagar depois de": Não, os prazos de Configurações → Recursos e
+/// "Outro…", quebrando a linha quando não cabem. `draw` false: só mede (a altura).
+fn fichas(ctx: *d.Ctx, dl: ?*c.ImDrawList, x0: f32, y0: f32, wd: f32, atual: i64, channel: Id) f32 {
+    const st = ctx.st;
+    const fam = ctx.ui;
+    const font = fam.get(.medium);
+    var pb: [autodestruir.max_presets]i64 = undefined;
+    const ps = autodestruir_ui.presets(ctx, &pb);
+    var x = x0;
+    var y = y0;
+    const gap: f32 = 4;
+    const n = ps.len + 2;
+    for (0..n) |k| {
+        var lb: [24]u8 = undefined;
+        const label = if (k == 0) i18n.tr("Não", "Off") else if (k == n - 1) i18n.tr("Outro…", "Custom…") else autodestruir_ui.duracaoText(&lb, ps[k - 1]);
+        const cw = d.width(font, 12, label) + 18;
+        if (x > x0 and x + cw > x0 + wd) {
+            x = x0;
+            y += 32;
+        }
+        const cr: d.Rect = .{ .x = x, .y = y, .w = cw, .h = 28 };
+        x += cw + gap;
+        const l = dl orelse continue;
+        const hb = d.hit(ctx, 0x0E58 + k, cr);
+        qa.mark(cr, "compose-timer:{d}", .{k});
+        const valor: i64 = if (k == 0) 0 else if (k == n - 1) -1 else ps[k - 1];
+        const custom = atual > 0 and std.mem.indexOfScalar(i64, ps, atual) == null;
+        const on = if (k == n - 1) custom else valor == atual;
+        d.rect(l, cr, if (on) ctx.col(.accent) else if (hb.hovered) ctx.col(.hover) else ctx.col(.rail).alpha(0.6), @max(ctx.th.radius - 2, 4));
+        _ = d.textClipped(l, font, 12, cr.x + 9, d.centerY(cr, 12), if (on) ctx.col(.accent_text) else ctx.col(.text), label, cr.w - 12);
+        if (hb.clicked) {
+            if (valor < 0) {
+                autodestruir_ui.abrirOutro(ctx, 0, channel);
+            } else if (st.autodestruir.padrao(channel) != null) {
+                // Com o "sempre neste canal", a ficha muda o de sempre (Não desliga).
+                ctx.act(.{ .autodestruir = .{ .padrao = .{ .channel = channel, .ms = valor } } });
+            } else st.send_opts.autodestruir_ms = valor;
+        }
+    }
+    return y + 28 - y0;
+}
+
+fn timerHeight(ctx: *d.Ctx, wd: f32) f32 {
+    return 26 + fichas(ctx, null, 0, 0, wd - 20, 0, 0) + 8 + 46 + 4;
+}
+
+/// "Apagar depois de": desligado, um dos prazos ou um tempo escolhido, para a próxima
+/// mensagem (ela entra na lista de ui/autodestruir.zig quando o Discord confirmar), e o
+/// "sempre neste canal", que vale para todas as mensagens de lá até desligar.
 fn timerRow(ctx: *d.Ctx, dl: *c.ImDrawList, rr: d.Rect) void {
     const st = ctx.st;
     const fam = ctx.ui;
+    const channel = st.activeChannel() orelse 0;
+    const sempre = st.autodestruir.padrao(channel);
+    const atual = sempre orelse st.send_opts.autodestruir_ms;
     _ = d.textClipped(dl, fam.get(.medium), 14, rr.x + 10, rr.y + 4, ctx.col(.text), i18n.tr("Apagar depois de", "Delete after"), rr.w - 20);
-    const n = autodestruir.presets.len + 1;
-    const gap: f32 = 4;
-    const cw = (rr.w - 20 - gap * @as(f32, @floatFromInt(n - 1))) / @as(f32, @floatFromInt(n));
-    const cy = rr.y + 26;
-    for (0..n) |k| {
-        const cr: d.Rect = .{ .x = rr.x + 10 + @as(f32, @floatFromInt(k)) * (cw + gap), .y = cy, .w = cw, .h = 28 };
-        const hb = d.hit(ctx, 0x0E58 + k, cr);
-        const label = if (k == 0) i18n.tr("Não", "Off") else autodestruir_ui.presetLabel(@intCast(k));
-        qa.mark(cr, "compose-timer:{d}", .{k});
-        const on = st.send_opts.autodestruir == k;
-        d.rect(dl, cr, if (on) ctx.col(.accent) else if (hb.hovered) ctx.col(.hover) else ctx.col(.rail).alpha(0.6), @max(ctx.th.radius - 2, 4));
-        const font = fam.get(.medium);
-        const tw = @min(d.width(font, 12, label), cr.w - 6);
-        _ = d.textClipped(dl, font, 12, cr.x + (cr.w - tw) / 2, d.centerY(cr, 12), if (on) ctx.col(.accent_text) else ctx.col(.text), label, cr.w - 6);
-        if (hb.clicked) st.send_opts.autodestruir = @intCast(k);
+    const fh = fichas(ctx, dl, rr.x + 10, rr.y + 26, rr.w - 20, atual, channel);
+    // "Sempre neste canal": o interruptor, com o prazo de agora (ou o primeiro).
+    const tr: d.Rect = .{ .x = rr.x, .y = rr.y + 26 + fh + 8, .w = rr.w, .h = 46 };
+    const hb = d.hit(ctx, 0x0E6F, tr);
+    qa.mark(tr, "compose-timer-sempre", .{});
+    if (hb.hovered) d.rect(dl, tr, ctx.col(.hover), @max(ctx.th.radius - 2, 3));
+    _ = d.textClipped(dl, fam.get(.medium), 14, tr.x + 10, tr.y + 5, ctx.col(.text), i18n.tr("Sempre neste canal", "Always in this channel"), tr.w - 70);
+    _ = d.textClipped(dl, fam.get(.regular), 12, tr.x + 10, tr.y + 25, ctx.col(.muted), i18n.tr("Toda mensagem sua aqui se apaga sozinha", "Every message you send here self-destructs"), tr.w - 70);
+    const sw: d.Rect = .{ .x = tr.right() - 50, .y = tr.y + tr.h / 2 - 11, .w = 38, .h = 22 };
+    toggle(ctx, dl, sw, anim.to(anim.id("send-opt-sempre", channel), if (sempre != null) 1 else 0, 22));
+    if (hb.clicked and channel != 0) {
+        if (sempre != null) {
+            ctx.act(.{ .autodestruir = .{ .padrao = .{ .channel = channel, .ms = 0 } } });
+        } else {
+            var pb: [autodestruir.max_presets]i64 = undefined;
+            const ps = autodestruir_ui.presets(ctx, &pb);
+            const ms = if (st.send_opts.autodestruir_ms > 0) st.send_opts.autodestruir_ms else ps[0];
+            st.send_opts.autodestruir_ms = 0;
+            ctx.act(.{ .autodestruir = .{ .padrao = .{ .channel = channel, .ms = ms } } });
+        }
     }
 }
 

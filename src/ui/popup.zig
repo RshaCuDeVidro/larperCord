@@ -264,6 +264,9 @@ fn popupKey(p: state.Popup) u64 {
         .efeitos_voz => 107,
         .tela => 137,
         .link_confirm => 139 +% @as(u64, @import("link_confirm.zig").key()) *% 31,
+        .apelido_amigo => |t| 191 +% t.user *% 31,
+        .emoji_origem => |t| 193 +% t.emoji *% 31,
+        .autodestruir_outro => |t| 197 +% t.message *% 31 +% t.channel *% 17,
         .status_voz => |t| 109 +% t.channel *% 31,
         .eventos => |t| 131 +% t.guild *% 31,
     };
@@ -396,6 +399,9 @@ pub fn draw(ctx: *d.Ctx) void {
         .corretor => |t| @import("corretor.zig").drawPopup(ctx, t.x, t.y),
         .denuncia => |t| @import("denuncia.zig").draw(ctx, t.message),
         .link_confirm => @import("link_confirm.zig").draw(ctx),
+        .apelido_amigo => |t| @import("extras.zig").drawApelido(ctx, t.user),
+        .emoji_origem => |t| @import("extras.zig").drawOrigem(ctx, t.emoji, t.x, t.y),
+        .autodestruir_outro => |t| @import("autodestruir.zig").drawOutro(ctx, t.message, t.channel),
         .none => {},
     }
     defer n_tracked = 0;
@@ -520,6 +526,22 @@ fn appsOf(ctx: *d.Ctx, ch: Id, kind: u8, out: *[max_apps]*const ix.Command) []*c
     if (ch == 0 or ctx.pip) return out[0..0];
     return out[0..interact.menuCommands(ctx, ch, kind, out)];
 }
+
+/// "Transferir posse…" no menu de alguém do servidor aberto (só o dono): dos 194…199
+/// (194 e 197 são do menu da mensagem, 195 e 196 do ui/locais_menu.zig, 198 do apelido).
+const id_transferir: u8 = 199;
+
+/// Dá para passar o servidor aberto para essa pessoa: somos o dono, ela é outra pessoa
+/// de verdade (nem bot nem webhook) e é membro de lá.
+fn podeTransferir(ctx: *d.Ctx, uid: Id) bool {
+    const gid = ctx.st.guild;
+    if (gid == 0 or uid == ctx.store.me) return false;
+    const g = ctx.store.guild(gid) orelse return false;
+    if (g.owner == 0 or g.owner != ctx.store.me) return false;
+    const u = ctx.store.user(uid) orelse return false;
+    if (u.bot or u.webhook) return false;
+    return ctx.store.memberInfo(gid, uid) != null;
+}
 const volume_row_h: f32 = 54;
 
 /// A pessoa está na call em que estamos (e não somos nós): como no Discord, o menu
@@ -548,7 +570,7 @@ fn voiceTargets(ctx: *d.Ctx, uid: Id, buf: []Id) []Id {
     var n: usize = 0;
     for (ctx.store.channelsOf(cs.info.guild)) |ch| {
         const other = ctx.store.channel(ch) orelse continue;
-        if (other.info.kind != .voice or ch == cs.info.id or n == buf.len) continue;
+        if (other.info.kind != .voice or other.info.hidden or ch == cs.info.id or n == buf.len) continue;
         buf[n] = ch;
         n += 1;
     }
@@ -679,6 +701,8 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
             if (dev) add(&items, &n, .{ .label = "Copiar ID da mensagem", .en = "Copy Message ID", .id = 8 });
             // Dos outros também, para quem pode gerenciar mensagens no servidor.
             const mod = found.m.msg.id != 0 and ctx.store.can(found.cs.info.guild, types.perm.manage_messages);
+            // Tirar os cartões dos links, e o arquivo sob o botão direito (ui/extras.zig).
+            n += @import("extras.zig").messageItems(&found.m.msg, own, mod, x, y, items[n..]);
             // Apagar sozinha depois de um tempo (ui/autodestruir.zig).
             n += @import("autodestruir.zig").messageItems(ctx, id, own, items[n..]);
             // Denunciar ao Discord: só a dos outros (o Discord não aceita a nossa).
@@ -700,6 +724,11 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
             add(&items, &n, .{ .label = "Mencionar", .en = "Mention", .id = 21 });
             const hook = if (ctx.store.user(id)) |u| u.webhook else false;
             if (id != ctx.store.me and !hook) add(&items, &n, .{ .label = "Mensagem", .en = "Message", .id = 22 });
+            // O apelido que só a gente vê, num amigo (ui/extras.zig).
+            if (ctx.store.relationship(id) == .friend) add(&items, &n, if (ctx.store.friendNick(id) != null)
+                .{ .label = "Editar apelido do amigo", .en = "Edit Friend Nickname", .id = @import("extras.zig").id_apelido }
+            else
+                .{ .label = "Adicionar apelido do amigo", .en = "Add Friend Nickname", .id = @import("extras.zig").id_apelido });
             // Na lista de DMs: fixar a conversa com a pessoa no topo (só neste computador).
             if (locais_menu.userItem(ctx, dmWith(ctx, id))) |it| add(&items, &n, it);
             // Na call com a gente: o volume dela e o silenciar só para nós. São os do
@@ -711,6 +740,8 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
             }
             // AO VIVO na call com a gente: assistir à transmissão, ou parar (ui/video_chamada.zig).
             if (@import("video_chamada.zig").itemMenu(ctx, id)) |it| add(&items, &n, it);
+            // O dono do servidor aberto passa a posse para alguém dele (ui/servidor_dialogos.zig).
+            if (podeTransferir(ctx, id)) add(&items, &n, .{ .label = "Transferir posse…", .en = "Transfer Ownership…", .id = id_transferir, .danger = true, .sep = true });
             // Amizade, ignorar e bloquear vão para a conta (ui/conta_menu.zig).
             const conta_at = n;
             n += conta_menu.userItems(ctx, id, items[n..]);
@@ -858,7 +889,11 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
         .pet => for (@import("mascote_pet.zig").menu_items, 1..) |it, i| add(&items, &n, .{ .label = it.pt, .en = it.en, .id = @intCast(i) }),
         // "Apagar depois de…": os prazos.
         .autodestruir => {
-            n += @import("autodestruir.zig").subItems(items[n..]);
+            n += @import("autodestruir.zig").subItems(ctx, items[n..]);
+            if (n == 0) return close(ctx);
+        },
+        .attach_remove => {
+            n += @import("extras.zig").confirmItems(items[n..]);
             if (n == 0) return close(ctx);
         },
         .folder => {
@@ -1130,6 +1165,12 @@ fn choose(ctx: *d.Ctx, kind: state.MenuKind, id: Id, item: u8, r: d.Rect) void {
     }
     // 232 e 233, depois dos 200…231 dos plugins: a mensagem que se apaga sozinha.
     if (kind == .message and @import("autodestruir.zig").choose(ctx, id, item, false, r)) return;
+    // 194 e 197: tirar os cartões ou um arquivo da mensagem (ui/extras.zig).
+    if (kind == .attach_remove) {
+        _ = @import("extras.zig").choose(ctx, id, item, true, r);
+        return;
+    }
+    if (kind == .message and @import("extras.zig").choose(ctx, id, item, false, r)) return;
     // 234: por que alguém vê (ou não) um canal.
     if (kind == .user and item == @import("permissoes_ver.zig").id_menu) return @import("permissoes_ver.zig").abrirMembro(ctx, ctx.st.guild, id);
     if (kind == .plugin_choices) {
@@ -1201,6 +1242,8 @@ fn choose(ctx: *d.Ctx, kind: state.MenuKind, id: Id, item: u8, r: d.Rect) void {
         59 => ctx.act(.{ .social = .{ .leave_group = id } }),
         64 => @import("edit_place.zig").open(ctx, id, false),
         id_server_profile => @import("perfil_servidor.zig").open(ctx, id),
+        id_transferir => if (kind == .user and podeTransferir(ctx, id)) @import("servidor_dialogos.zig").abrirTransferir(ctx, ctx.st.guild, id),
+        @import("extras.zig").id_apelido => if (kind == .user) @import("extras.zig").abrirApelido(ctx, id),
         56 => @import("invites.zig").openCreate(ctx, id),
         69 => if (@import("invites.zig").channelFor(ctx, id)) |ch| @import("invites.zig").openCreate(ctx, ch),
         // 77 e 78 são do ui/conta_menu.zig (notificações).

@@ -2283,7 +2283,7 @@ pub const App = struct {
         app.cmd(.{ .send_message = .{ .channel = ch, .content = copy, .nonce = app.st.nonce, .reply_to = reply_to, .files = files, .opts = opts, .file_opts = file_opts, .strip_metadata = app.st.settings.strip_metadata } });
         send_limits.noteSent(&app.store, ch, now());
         // "Apagar depois de" da caixa: espera o Discord dar o ID desta.
-        app_autodestruir.aguardar(app, ch, app.st.nonce, opts.autodestruir);
+        app_autodestruir.aguardar(app, ch, app.st.nonce, opts.autodestruir_ms);
         return true;
     }
 
@@ -2348,7 +2348,7 @@ pub const App = struct {
         app.st.scrollOf(ch).stick_bottom = true;
         app.store.outbox.put(app.gpa, app.st.nonce, opts, &.{}) catch {};
         app.cmd(.{ .send_voice = .{ .channel = ch, .nonce = app.st.nonce, .path = path, .ms = ms, .wave = wave_copy, .reply_to = reply_to, .opts = opts } });
-        app_autodestruir.aguardar(app, ch, app.st.nonce, opts.autodestruir);
+        app_autodestruir.aguardar(app, ch, app.st.nonce, opts.autodestruir_ms);
         send_limits.noteSent(&app.store, ch, now());
         // O caminho da bandeja era só deste envio: o pedido levou uma cópia.
         ca.free(up.path);
@@ -2609,6 +2609,7 @@ pub const App = struct {
             .entrada => |e| if (app.net == .none) @import("core/entrada.zig").freeCmd(std.heap.c_allocator, e) else app.cmd(.{ .entrada = e }),
             .emoji_fav => |e| if (app.net == .none) @import("core/emoji_favoritos.zig").freeCmd(std.heap.c_allocator, e) else app.cmd(.{ .emoji_fav = e }),
             .denuncia => |e| if (app.net == .none) @import("core/denuncia.zig").freeCmd(std.heap.c_allocator, e) else app.cmd(.{ .denuncia = e }),
+            .extras => |x| @import("app_extras.zig").handle(app, x),
             .create_invite => |ci| app.cmd(.{ .create_invite = ci }),
             .open_pins => |id| {
                 st.popup = .{ .pins = .{ .channel = id } };
@@ -3264,6 +3265,11 @@ pub const App = struct {
             // Os emojis favoritos são do seletor (ui/emoji_fav.zig), que libera a lista.
             if (e == .emoji_favs) {
                 @import("ui/emoji_fav.zig").deliver(e.emoji_favs);
+                continue;
+            }
+            // Presentes e o resgate: do cartão (app_extras.zig).
+            if (e == .extras) {
+                @import("app_extras.zig").onEvent(app, e.extras);
                 continue;
             }
             // A denúncia é da janela dela (ui/denuncia.zig), que libera o corpo.
@@ -4702,6 +4708,8 @@ pub const App = struct {
             @import("ui/attachments.zig").hide_embeds = !set.show_embeds;
             app.store.keep_log = set.message_log;
             app.store.keep_edits = set.edit_diff;
+            // A rede guarda os canais de voz escondidos só com a opção (core/canal_oculto.zig).
+            @import("core/canal_oculto.zig").mostrar.store(set.show_hidden_channels, .monotonic);
             msg_cache.enabled = set.message_cache;
             widgets.hour12 = !set.clock_24h;
             app.images.data_saver = set.data_saver;
@@ -5144,6 +5152,7 @@ pub const App = struct {
         @import("ui/attachments.zig").hide_embeds = !set.show_embeds;
         app.store.keep_log = set.message_log;
         app.store.keep_edits = set.edit_diff;
+        @import("core/canal_oculto.zig").mostrar.store(set.show_hidden_channels, .monotonic);
         widgets.hour12 = !set.clock_24h;
         app.images.data_saver = set.data_saver;
         if (app.st.filtros.focus_until != 0 and !app.st.filtros.focusOn(now_ms)) app.st.filtros.endFocus(&app.store);

@@ -649,6 +649,61 @@ pub fn nomeServidorValido(nome: []const u8) bool {
     return n >= 2 and n <= max_nome;
 }
 
+// --- Excluir e passar o servidor ----------------------------------------------------------
+
+/// Excluir o servidor pede o nome digitado, como no Discord: igual ao de agora (sem os
+/// espaços das pontas, com as maiúsculas como estão).
+pub fn nomeConfere(digitado: []const u8, nome: []const u8) bool {
+    const t = std.mem.trim(u8, digitado, " \t\r\n");
+    return t.len > 0 and std.mem.eql(u8, t, std.mem.trim(u8, nome, " \t\r\n"));
+}
+
+/// O código do e-mail para passar o servidor: só números (o Discord manda 6).
+pub fn codigoDonoValido(code: []const u8) bool {
+    const t = std.mem.trim(u8, code, " ");
+    if (t.len < 4 or t.len > 10) return false;
+    for (t) |ch| if (!std.ascii.isDigit(ch)) return false;
+    return true;
+}
+
+/// O corpo do PATCH que passa o servidor: o novo dono e, sem 2FA, o código do e-mail.
+pub fn corpoTransferir(buf: []u8, user: Id, code: []const u8) []const u8 {
+    const t = std.mem.trim(u8, code, " ");
+    if (t.len == 0) return std.fmt.bufPrint(buf, "{{\"owner_id\":\"{d}\"}}", .{user}) catch "";
+    return std.fmt.bufPrint(buf, "{{\"owner_id\":\"{d}\",\"code\":\"{s}\"}}", .{ user, t }) catch "";
+}
+
+test "excluir e passar o servidor: o nome digitado, o código e o corpo" {
+    try std.testing.expect(nomeConfere("Meu Servidor", "Meu Servidor"));
+    try std.testing.expect(nomeConfere("  Meu Servidor ", "Meu Servidor"));
+    // As maiúsculas contam, e vazio nunca confere.
+    try std.testing.expect(!nomeConfere("meu servidor", "Meu Servidor"));
+    try std.testing.expect(!nomeConfere("", ""));
+    try std.testing.expect(!nomeConfere("Meu", "Meu Servidor"));
+    try std.testing.expect(codigoDonoValido("123456"));
+    try std.testing.expect(!codigoDonoValido("12a456"));
+    try std.testing.expect(!codigoDonoValido("12"));
+    var b: [96]u8 = undefined;
+    try std.testing.expectEqualStrings("{\"owner_id\":\"42\"}", corpoTransferir(&b, 42, ""));
+    try std.testing.expectEqualStrings("{\"owner_id\":\"42\",\"code\":\"123456\"}", corpoTransferir(&b, 42, " 123456 "));
+    const gpa = std.testing.allocator;
+    const del = (try pedido(gpa, .{ .apagar_servidor = .{ .req = 1, .guild = 9 } })).?;
+    defer del.deinit(gpa);
+    try std.testing.expectEqualStrings("DELETE", del.metodo);
+    try std.testing.expectEqualStrings("/guilds/9", del.caminho);
+    const pin = (try pedido(gpa, .{ .codigo_dono = .{ .req = 1, .guild = 9 } })).?;
+    defer pin.deinit(gpa);
+    try std.testing.expectEqualStrings("PUT", pin.metodo);
+    try std.testing.expectEqualStrings("/guilds/9/pincode", pin.caminho);
+    const tr = (try pedido(gpa, .{ .transferir = .{ .req = 1, .guild = 9, .user = 42, .code = InviteCode.init("654321") } })).?;
+    defer tr.deinit(gpa);
+    try std.testing.expectEqualStrings("PATCH", tr.metodo);
+    try std.testing.expectEqualStrings("{\"owner_id\":\"42\",\"code\":\"654321\"}", tr.corpo.?);
+    // Sem nada alocado: os três esperam a janela da autenticação, se o Discord pedir.
+    try std.testing.expect(copiavel(.{ .apagar_servidor = .{ .req = 1, .guild = 9 } }));
+    try std.testing.expect(copiavel(.{ .transferir = .{ .req = 1, .guild = 9, .user = 42 } }));
+}
+
 // --- Registro de auditoria ----------------------------------------------------------------
 
 /// O que o alvo de uma ação é (para achar o nome dele).
@@ -1059,6 +1114,13 @@ pub const Cmd = union(enum) {
     criar_som: struct { req: u32, guild: Id, nome: []const u8, volume: f32, emoji: []const u8, arquivo: [:0]const u8 },
     editar_som: struct { req: u32, guild: Id, som: Id, nome: []const u8, volume: f32, emoji: []const u8, emoji_id: Id = 0 },
     apagar_som: struct { req: u32, guild: Id, som: Id },
+    /// Só o dono: excluir o servidor (DELETE /guilds/{id}; a autenticação em dois fatores,
+    /// se a conta tem, pela janela de sempre) e passar o servidor para outra pessoa. Sem
+    /// 2FA, o Discord pede o código que manda por e-mail (`codigo_dono`, PUT .../pincode),
+    /// que vai junto em `transferir`.
+    apagar_servidor: struct { req: u32, guild: Id },
+    codigo_dono: struct { req: u32, guild: Id },
+    transferir: struct { req: u32, guild: Id, user: Id, code: InviteCode = .{} },
 
     pub fn reqDe(c: Cmd) u32 {
         return switch (c) {
@@ -1288,6 +1350,12 @@ pub fn pedido(gpa: std.mem.Allocator, cmd: Cmd) !?Pedido {
         .salvar_onboarding => |x| .{ .metodo = "PUT", .caminho = try P(gpa, "/guilds/{d}/onboarding", .{x.guild}), .corpo = try gpa.dupe(u8, x.corpo) },
         .editar_som => |x| .{ .metodo = "PATCH", .caminho = try P(gpa, "/guilds/{d}/soundboard-sounds/{d}", .{ x.guild, x.som }), .corpo = try sons.corpo(gpa, x.nome, x.volume, .{ .id = if (std.mem.trim(u8, x.emoji, " ").len > 0) 0 else x.emoji_id, .nome = x.emoji }, null) },
         .apagar_som => |x| .{ .metodo = "DELETE", .caminho = try P(gpa, "/guilds/{d}/soundboard-sounds/{d}", .{ x.guild, x.som }) },
+        .apagar_servidor => |x| .{ .metodo = "DELETE", .caminho = try P(gpa, "/guilds/{d}", .{x.guild}) },
+        .codigo_dono => |x| .{ .metodo = "PUT", .caminho = try P(gpa, "/guilds/{d}/pincode", .{x.guild}) },
+        .transferir => |x| blk: {
+            var b: [96]u8 = undefined;
+            break :blk .{ .metodo = "PATCH", .caminho = try P(gpa, "/guilds/{d}", .{x.guild}), .corpo = try gpa.dupe(u8, corpoTransferir(&b, x.user, x.code.slice())) };
+        },
         // Leem uma lista, ou a rede monta à parte (os recursos de agora, o arquivo do som).
         .config, .widget, .vanity, .modelos, .membros, .tela, .triagem, .onboarding, .sons => null,
         .recurso, .comunidade, .criar_som => null,

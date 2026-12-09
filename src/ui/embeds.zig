@@ -23,6 +23,7 @@ const links_ui = @import("links.zig");
 const link_confirm = @import("link_confirm.zig");
 const cover = @import("media_cover.zig");
 const interact = @import("interact.zig");
+const presente_ui = @import("presente.zig");
 
 const max_w: f32 = 520;
 const gap: f32 = 6;
@@ -164,8 +165,10 @@ pub fn appendText(ctx: *d.Ctx, out: *std.ArrayList(u8), m: *const StoredMessage,
 pub fn block(ctx: *d.Ctx, dl: ?*c.ImDrawList, m: *const StoredMessage, x: f32, y_in: f32, avail: f32, alpha: f32, sel_in: Sel) f32 {
     cur_guild = ctx.store.guildOfChannel(m.msg.channel);
     const invites = hasInvite(m);
+    const gifts = presente_ui.hasGift(m);
+    const aceno = @import("extras.zig").temAceno(ctx, &m.msg);
     const foot = interact.footerHeight(m, ctx.now_ms);
-    if (m.msg.embeds.len == 0 and !invites and foot == 0) return 0;
+    if (m.msg.embeds.len == 0 and !invites and !gifts and !aceno and foot == 0) return 0;
     // Botões e menus dos cartões sabem de que mensagem são.
     interact.beginMessage(m);
     var y = y_in;
@@ -210,6 +213,13 @@ pub fn block(ctx: *d.Ctx, dl: ?*c.ImDrawList, m: *const StoredMessage, x: f32, y
             if (dl) |l| inviteCard(ctx, l, sp.target(), x, y, @min(avail, invite_w), alpha, m.msg.id ^ shown);
             y += invite_h;
         }
+    }
+    // Links de presente: o cartão com o Resgatar (ui/presente.zig).
+    if (gifts) y += presente_ui.block(ctx, dl, m, x, y, avail, alpha, gap);
+    // Alguém entrou: "Acenar para dar oi!" com uma figurinha (ui/extras.zig).
+    if (aceno) {
+        if (dl) |l| @import("extras.zig").botaoAceno(ctx, l, &m.msg, x, y, alpha);
+        y += @import("extras.zig").aceno_h;
     }
     // "Pensando…", "falhou" e "só você vê" (respostas de interação).
     if (foot > 0) {

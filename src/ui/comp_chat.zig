@@ -34,10 +34,12 @@ pub fn header(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect) void {
     const dl = ctx.dl;
     // Numa DM o nome do canal é o da pessoa: é ela quem pode ser um bot.
     const dm_user = if (ch.guild == 0 and !ch.group) ctx.store.user(ch.recipient) else null;
+    // A DM com um amigo apelidado mostra o apelido (só nosso), como no Discord.
+    const ch_name = if (dm_user) |du| ctx.store.friendNick(du.id) orelse ch.name else ch.name;
 
     if (std.mem.eql(u8, variant, "tty")) {
         var buf: [160]u8 = undefined;
-        const t = std.fmt.bufPrint(&buf, "─ {s}{s}{s} ─ {s} ", .{ sigil(ch), ch.name, w.botSuffix(dm_user), ch.topic }) catch ch.name;
+        const t = std.fmt.bufPrint(&buf, "─ {s}{s}{s} ─ {s} ", .{ sigil(ch), ch_name, w.botSuffix(dm_user), ch.topic }) catch ch_name;
         if (dm_user != null and dm_user.?.bot) qa.mark(r, "bot-tag:{d}", .{dm_user.?.id});
         const fs = ctx.th.font_size - 1;
         // O alfinete à direita, em texto como o resto da linha.
@@ -72,7 +74,7 @@ pub fn header(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect) void {
     if (std.mem.eql(u8, variant, "minimal")) {
         const g = ctx.store.guild(ch.guild);
         var buf: [128]u8 = undefined;
-        const t = std.fmt.bufPrint(&buf, "{s}", .{ch.name}) catch "";
+        const t = std.fmt.bufPrint(&buf, "{s}", .{ch_name}) catch "";
         d.text(dl, fam.get(.bold), 22, r.x + 4, r.y + r.h / 2 - 22, ctx.col(.text), t);
         thread_settings.headerTitle(ctx, dl, ch, .{ .x = r.x + 4, .y = r.y + r.h / 2 - 24, .w = d.width(fam.get(.bold), 22, t), .h = 28 });
         _ = w.botTag(ctx, dl, r.x + 4 + d.width(fam.get(.bold), 22, t), r.y + r.h / 2 - 9, dm_user, false, 1);
@@ -123,7 +125,7 @@ pub fn header(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect) void {
     const has_panels = plugin_panel.available() and sx - 220 >= r.x + 42 + 60;
     const panels_w: f32 = (if (has_panels) @as(f32, 36) else 0) + chamada.headerSpace(ctx, ch);
     const name_room = if (search_w > 0) @max(80, sx - (r.x + 42) - 14 - 214 - 110 - panels_w) else @max(sx - 192 - panels_w - (r.x + 42), 40);
-    const name_w = d.textClipped(dl, fam.get(.semibold), 16, r.x + 42, d.centerY(r, 16), ctx.col(.text), ch.name, name_room - w.botTagSpace(ctx, dm_user, false));
+    const name_w = d.textClipped(dl, fam.get(.semibold), 16, r.x + 42, d.centerY(r, 16), ctx.col(.text), ch_name, name_room - w.botTagSpace(ctx, dm_user, false));
     thread_settings.headerTitle(ctx, dl, ch, .{ .x = r.x + 42, .y = r.y + r.h / 2 - 12, .w = name_w, .h = 24 });
     const tx = r.x + 42 + name_w + w.botTag(ctx, dl, r.x + 42 + name_w, r.y + r.h / 2, dm_user, false, 1) + 14;
     // Da direita para a esquerda: busca, membros, buscar mensagens, salvas, caixa de entrada, fixadas.

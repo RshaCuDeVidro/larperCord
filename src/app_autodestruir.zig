@@ -68,11 +68,12 @@ fn apagar(app: *App, it: core.Item) void {
     app.cmd(.{ .delete_message = .{ .channel = it.channel, .id = it.message, .quiet = true } });
 }
 
-/// A caixa mandou com "Apagar depois de" (`preset` da caixa; 0 = não): espera a
-/// confirmação para saber o ID.
-pub fn aguardar(app: *App, ch: Id, nonce: u64, preset: u8) void {
+/// A caixa mandou com "Apagar depois de" (`ms` da próxima mensagem; 0 = a de sempre do
+/// canal, se o "sempre neste canal" está ligado): espera a confirmação para saber o ID.
+pub fn aguardar(app: *App, ch: Id, nonce: u64, ms_caixa: i64) void {
     if (!app.st.settings.self_destruct) return;
-    const ms = core.presetMs(preset) orelse return;
+    const ms = if (ms_caixa > 0) ms_caixa else app.st.autodestruir.padrao(ch) orelse return;
+    if (ms < core.min_ms or ms > core.max_ms) return;
     app.st.autodestruir.esperar(ch, nonce, ms);
 }
 
@@ -105,12 +106,19 @@ pub fn handle(app: *App, a: core.Action) void {
     switch (a) {
         .marcar => |x| {
             if (!st.settings.self_destruct) return;
-            const ms = core.presetMs(x.preset) orelse return;
+            if (x.ms < core.min_ms or x.ms > core.max_ms) return;
             const f = app.store.findAny(x.message) orelse
                 return st.showToast(nowMs(), true, "essa mensagem não está mais carregada", "that message isn't loaded anymore", .{});
             if (f.m.msg.author != app.store.me or f.m.msg.id == 0) return;
-            if (!marcarEm(app, x.message, f.cs.info.id, nowMs() + ms)) return;
-            st.showToast(nowMs(), false, "a mensagem se apaga em {s}", "the message will delete itself in {s}", .{ui.presetLabel(x.preset)});
+            if (!marcarEm(app, x.message, f.cs.info.id, nowMs() + x.ms)) return;
+            var lb: [32]u8 = undefined;
+            st.showToast(nowMs(), false, "a mensagem se apaga em {s}", "the message will delete itself in {s}", .{ui.duracaoText(&lb, x.ms)});
+        },
+        .padrao => |x| {
+            if (!st.settings.self_destruct and x.ms != 0) return;
+            const ok = st.autodestruir.setPadrao(app.gpa, x.channel, x.ms) catch false;
+            if (!ok) return st.showToast(nowMs(), true, "limite de {d} canais com o apagar ligado", "limit of {d} channels with self-destruct on", .{core.max_padroes});
+            persist(app);
         },
         .cancelar => |id| if (st.autodestruir.cancelar(id)) {
             persist(app);

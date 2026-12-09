@@ -5,9 +5,61 @@
 //! a rede (net/discord.zig) não guarda o canal escondido, e um CHANNEL_UPDATE escondido
 //! de um canal que já estava aqui (perdeu o acesso) tira ele da lista. Quando o acesso
 //! volta, o Discord manda o canal inteiro de novo num CHANNEL_UPDATE.
+//!
+//! Com "Mostrar canais ocultos" (Configurações → Recursos, desligado de começo), os
+//! canais de VOZ escondidos (e as categorias escondidas, onde eles moram) ficam, marcados
+//! (`hidden`), com o nome "Canal oculto" traduzido no lugar do `__hidden__`: a lista de
+//! canais mostra só os que têm gente dentro (os estados de voz apontam para eles), com o
+//! cadeado e quem está lá. Os de texto escondidos nunca entram.
 const std = @import("std");
 
 pub const flag_escondido: i64 = 1 << 17;
+
+/// A configuração, lida pela rede ao montar os canais (a interface grava a cada quadro).
+pub var mostrar = std.atomic.Value(bool).init(false);
+
+/// O que fazer com um canal que chegou: entra como sempre, entra marcado como oculto, ou
+/// fica de fora.
+pub const Destino = enum { normal, oculto, fora };
+
+/// `kind_i` é o `type` do Discord: 2 (voz), 13 (palco) e 4 (categoria) ficam com a opção
+/// ligada; o resto escondido (texto, fórum, anúncios) nunca.
+pub fn destino(flags: ?i64, kind_i: i64, ligado: bool) Destino {
+    if (!escondido(flags)) return .normal;
+    if (!ligado) return .fora;
+    return switch (kind_i) {
+        2, 13, 4 => .oculto,
+        else => .fora,
+    };
+}
+
+/// Um canal de voz oculto aparece na lista? Só com a opção ligada e alguém dentro.
+pub fn aparece(oculto: bool, ligado: bool, pessoas: usize) bool {
+    if (!oculto) return true;
+    return ligado and pessoas > 0;
+}
+
+test "canais ocultos: só os de voz com a opção ligada, e só com gente" {
+    const t = std.testing;
+    const h: i64 = 1 << 17;
+    try t.expectEqual(Destino.normal, destino(0, 0, false));
+    try t.expectEqual(Destino.normal, destino(null, 2, true));
+    // Desligado: nenhum escondido entra.
+    try t.expectEqual(Destino.fora, destino(h, 2, false));
+    try t.expectEqual(Destino.fora, destino(h, 4, false));
+    // Ligado: voz, palco e a categoria deles; texto, anúncios e fórum, não.
+    try t.expectEqual(Destino.oculto, destino(h, 2, true));
+    try t.expectEqual(Destino.oculto, destino(h, 13, true));
+    try t.expectEqual(Destino.oculto, destino(h | 1, 4, true));
+    try t.expectEqual(Destino.fora, destino(h, 0, true));
+    try t.expectEqual(Destino.fora, destino(h, 5, true));
+    try t.expectEqual(Destino.fora, destino(h, 15, true));
+    // Na lista: o oculto vazio some; com alguém, aparece; o normal sempre.
+    try t.expect(!aparece(true, true, 0));
+    try t.expect(aparece(true, true, 2));
+    try t.expect(!aparece(true, false, 2));
+    try t.expect(aparece(false, false, 0));
+}
 
 /// O `flags` de um canal diz que o Discord escondeu ele de você?
 pub fn escondido(flags: ?i64) bool {
