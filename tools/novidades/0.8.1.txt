@@ -1,39 +1,46 @@
 # Os roteiros dos clipes do cartão de novidades da 0.8.1 (tools/gravar_novidades.sh).
 # Uma linha por clipe:  clipe | argumentos do app | roteiro (passos de src/app_cena.zig)
-# O app roda na demonstração, fora da tela, no tema clássico escuro, numa janela de 1280x800.
-# `grava` e `para` dizem o pedaço que vira clipe (`grava:x,y,w,h` recorta, em pontos);
-# `pausa` é em milissegundos (gravando, o quadro demora mais e o clipe anda no relógio).
+# O app roda na demonstração, fora da tela, no tema clássico escuro, numa janela de 1280x720
+# pontos. `grava:x,y,w,h` diz o pedaço que vira clipe, em pontos, sempre 16:9 (a largura
+# decide a densidade: 1280 → 0,75; 1066,67 → 0,9; 960 → 1; 800 → 1,2; 711,11 → 1,35;
+# 640 → 1,5);
+# `para` termina. `pausa` é em milissegundos, no relógio do clipe (30 quadros por segundo).
+# Na coluna dos argumentos, `@fps=N` muda os quadros por segundo só daquele clipe.
 # {pt|en}: o texto do idioma gravado (as marcas com o rótulo traduzido); `menu:` usa sempre
 # o rótulo em português.
 
+# --- Do seu jeito ---
+themes | | semcursor+canal:500005+pausa:500+grava:0,0,1280,720+pausa:1200+tecla:f2+pausa:1100+tecla:f2+pausa:1100+tecla:f2+pausa:1100+tecla:f2+pausa:1100+tecla:f2+pausa:1100+tecla:f2+pausa:1100+pausa:200+para
+mascot | | srv:500000+canal:500005+mascote+teclas:cima+pausa:600+grava:350,411.429,548.571,308.571+pausa:500+clique:composer+texto:{kkkkkkkkkk|hahahahaha}+tecla:enter+pausa:1600+clique:composer+texto:{SOCORRO|HELP}+pausa:1300+tecla:ctrl-a+tecla:backspace+pausa:300+clique:pet+clique:pet+clique:pet+clique:pet+clique:pet+pausa:1600+para
+
+# --- Conversa ---
+edits | | canal:500005+liga:message_log+teclas:cima+pausa:600+clique:composer+texto:{vou de tema vidro|going with glass}+tecla:enter+pausa:500+grava:316.444,320,711.111,400+pausa:500+tecla:up+tecla:ctrl-a+texto:{vou de tema zen|going with zen}+tecla:enter+pausa:400+paira:edited-diff:@1+pausa:1800+chega:1002:{alguém viu meu carregador?|has anyone seen my charger?}+pausa:1000+apaga:@1+pausa:1800+para
+self-destruct | | canal:500005+pausa:600+clique:composer+texto:{essa some daqui a pouco|this one disappears soon}+tecla:enter+pausa:700+grava:150.588,84.706,1129.412,635.294+pausa:300+direito:msg:@1+pausa:300+clique:menu:Apagar depois de…+pausa:300+clique:menu:Outro tempo…+pausa:400+clique:autodestruir-outro-num+tecla:ctrl-a+texto:10+pausa:300+clique:autodestruir-outro-ok+pausa:1100+para+vence+pausa:300+grava:150.588,84.706,1129.412,635.294+pausa:3500+para
+
+# --- Servidores ---
+permissions | | srv:501000+canal:501003+pausa:700+grava:213.333,55,1066.667,600+pausa:400+direito:member:1003+pausa:400+clique:menu:Explicar permissões…+pausa:1400+clique:perm-explain-channel+pausa:400+clique:perm-explain-pick-channel:501012+pausa:2600+para
+
+# --- Notificações ---
+triggers | | srv:500000+canal:500005+desliga:anim_navegacao+pausa:600+grava:0,0,1280,720+pausa:400+direito:channel:500006+pausa:400+clique:menu:Criar gatilho…+pausa:1000+clique:gatilho-campo:g-texto+texto:deploy+pausa:700+fecha+pausa:800+chegaem:500006:1002:{o deploy saiu agora 🚀|the deploy just went out 🚀}+pausa:1700+clique:aviso-app:#1+pausa:1800+para
+
+# --- Pessoas ---
+name-history | | srv:500000+canal:500005+pausa:600+grava:512,270,768,432+pausa:400+clique:member:1003+pausa:1400+paira:profile-history-names+pausa:900+clique:profile-history-names+pausa:300+para+mouse:330,520+roda:-8+pausa:500+grava:150,250,768,432+pausa:400+paira:profile-history-row:0+pausa:700+paira:profile-history-row:3+pausa:700+paira:profile-history-avatar:4+pausa:1200+para
+all-servers | | srv:500000+canal:500005+pausa:600+grava:150.588,42.353,1129.412,635.294+pausa:400+direito:member:1001+pausa:400+clique:menu:Mensagens em todos os servidores+pausa:4200+paira:person-message:#3+pausa:900+paira:person-message:#6+pausa:1400+para
+
 # --- Calls ---
-video | | voz+clique:voice-view+pausa:1500+grava:312,160,720,640+pausa:500+clique:grid-camera-button+pausa:1600+clique:grid-screen-button+pausa:700+clique:screen-go-live+pausa:2600+para
-soundboard | | voz+mesa+pausa:600+grava:72,250,800,500+pausa:300+clique:voice-soundboard+pausa:700+clique:soundboard-tile:1+pausa:700+clique:soundboard-tab:1+pausa:500+clique:sons-busca-campo+texto:vine boom+tecla:enter+pausa:1000+clique:sons-busca-adicionar:0+pausa:1200+para
-discord-sounds | | voz+clique:voice-view+pausa:1200+grava:272,250,800,500+pausa:300+clique:grid-dc-soundboard+pausa:1000+texto:horn+pausa:900+clique:dc-sound:2+pausa:1500+para
-voice-clean | | config:voz+pausa:800+mouse:760,420+roda:-6+pausa:500+grava:240,0,1040,650+pausa:400+clique:toggle:{Porta de ruído|Noise gate}+pausa:700+clique:voz-ruido:0+pausa:800+clique:voz-ruido:1+pausa:800+clique:toggle:{Cancelamento de eco|Echo cancellation}+pausa:600+clique:toggle:{Cancelamento de eco|Echo cancellation}+pausa:1000+para
-talk-time | | voz+clique:voice-view+pausa:400+fala:1005:1+pausa:2500+fala:1005:0+fala:1001:1+pausa:1200+grava:72,160,960,640+pausa:400+fala:1001:0+clique:grid-talk+pausa:1700+tecla:esc+pausa:300+clique:hangup+pausa:2300+para
+call-history | | srv:500000+canal:500005+pausa:600+grava:72,42.353,1129.412,635.294+pausa:400+direito:channel:500014+pausa:400+clique:menu:Histórico da call+pausa:1400+paira:call-history-row:1003+pausa:1000+paira:call-history-row:1002+pausa:1000+paira:call-history-row:1000+pausa:1400+para
+talk-time | | voz+clique:voice-view+pausa:400+fala:1005:1+pausa:2500+fala:1005:0+fala:1001:1+pausa:1200+grava:60,180,960,540+pausa:400+fala:1001:0+clique:grid-talk+pausa:1900+tecla:esc+pausa:300+clique:hangup+pausa:2500+para
+soundboard | | voz+mesa+pausa:600+clique:voice-soundboard+pausa:700+grava:40,85,960,540+pausa:500+clique:soundboard-tile:1+pausa:900+clique:soundboard-tab:1+pausa:800+paira:sons-busca-adicionar:2+pausa:300+clique:sons-busca-adicionar:2+pausa:1300+clique:soundboard-tab:0+pausa:1600+para
+screen-share | | voz+clique:voice-view+pausa:1200+grava:150,100,1066.667,600+pausa:400+clique:grid-screen-button+pausa:700+clique:screen-res:4+pausa:400+clique:screen-fps:60+pausa:400+clique:screen-encoder:1+pausa:500+clique:screen-go-live+pausa:2800+para
 
-# --- Chat ---
-polls | | srv:503000+canal:503005+pausa:600+clique:jump-bottom+pausa:600+grava:312,90,720,600+pausa:200+clique:composer-attach+pausa:300+clique:menu:Criar enquete+pausa:300+texto:{Tabs ou espaços?|Tabs or spaces?}+clique:poll-answer:0+texto:Tabs+clique:poll-answer:1+texto:{Espaços|Spaces}+clique:poll-post+pausa:600+clique:poll-answer:@1:1+clique:poll-vote:@1+pausa:1300+para
-voice-messages | | srv:500000+canal:500008+pausa:600+grava:312,200,720,580+pausa:300+clique:voice-play:@3+pausa:2000+clique:composer-record+pausa:2000+clique:record-send+pausa:1500+para
-gifs | | canal:500005+pausa:600+grava:312,200,720,580+pausa:300+clique:composer-gif+pausa:900+texto:cat+pausa:900+paira:gif:0+pausa:300+clique:gif-star:0+pausa:600+clique:gif:0+pausa:1500+para
-self-destruct | | canal:500005+pausa:600+clique:composer+texto:{essa mensagem some em segundos|this message will vanish}+tecla:enter+pausa:700+grava:312,200,720,580+pausa:300+direito:msg:@1+pausa:400+clique:menu:Apagar depois de…+pausa:300+clique:menu:5 min+pausa:400+vence+pausa:4300+para
-edits | | canal:500005+liga:message_log+pausa:600+clique:composer+texto:{vou de tema vidro|going with glass}+tecla:enter+pausa:500+grava:312,200,720,580+pausa:300+tecla:up+tecla:ctrl-a+texto:{vou de tema zen|going with zen}+tecla:enter+pausa:300+paira:edited-diff:@1+pausa:1500+chega:1002:{alguém viu meu carregador?|has anyone seen my charger?}+pausa:800+apaga:@1+pausa:1500+para
-search | | canal:500005+pausa:600+grava:312,0,968,605+pausa:300+clique:header-find+pausa:300+texto:hypr+pausa:1500+tecla:enter+pausa:2000+para
+# --- Segurança ---
+masked-links | | canal:500005+pausa:600+grava:316,180,800,450+pausa:500+chega:1002:{olha isso [discord.gift/nitro](https://dlscord-gift.ru/claim)|look at this [discord.gift/nitro](https://dlscord-gift.ru/claim)}+pausa:1100+clique:link:discord.gift/nitro+pausa:2400+clique:link-confirm-cancel+pausa:700+para
 
-# --- Servers ---
-server-settings | | srv:500000+pausa:600+grava:160,0,1120,700+pausa:200+clique:guild-header+pausa:300+clique:menu:Configurações do servidor…+pausa:600+clique:sv-aba:Cargos+pausa:400+clique:sv-cargo:500902+pausa:1000+clique:sv-aba:Registro de auditoria+pausa:700+clique:sv-registro-n:3+pausa:1300+para
-permissions | | srv:501000+canal:501003+pausa:700+grava:160,0,1120,700+pausa:300+direito:member:1003+pausa:400+clique:menu:Explicar permissões…+pausa:1400+clique:perm-explain-channel+pausa:400+clique:perm-explain-pick-channel:501012+pausa:2300+para
+# --- Ferramentas avançadas ---
+plugins | | plugins+canal:500005+pausa:600+grava:316.444,320,711.111,400+pausa:600+chega:1002:{pessoal, nitro grátis por 3 meses https://dlscord-nitro.ru/gift/abc|hey, free nitro for 3 months https://dlscord-nitro.ru/gift/abc}+pausa:1600+paira:link:https://dlscord-nitro.ru/gift/abc+pausa:1800+mouse:560,520+pausa:1400+para
 
-# --- You ---
-login | | pausa:600+grava:72,40,1000,720+pausa:300+clique:me+pausa:500+clique:menu:Adicionar conta+pausa:1300+clique:login:qr+pausa:3000+para
-profile | | srv:500000+canal:500005+pausa:600+grava:312,0,968,605+pausa:300+clique:member:1001+pausa:1800+tecla:esc+pausa:300+clique:member:1002+pausa:1800+tecla:esc+pausa:300+para
-
-# --- Make it yours ---
-themes | | canal:500005+pausa:600+grava+pausa:400+config:aparencia+pausa:400+clique:theme-card:terminal+pausa:600+fecha+pausa:1500+tema:bolhas+pausa:1500+tema:orbital+pausa:1500+para
-animations | | config:animacoes+pausa:800+grava:240,0,1040,650+pausa:1400+clique:seg:{Mola|Spring}+pausa:1400+clique:seg:{Suave|Smooth}+pausa:1400+clique:toggle:{Animações|Animations}+pausa:1200+para
-mascot | | srv:500000+canal:500005+mascote+pausa:600+grava:312,200,720,580+pausa:300+clique:composer+texto:KKKKKKKK+tecla:enter+pausa:1500+clique:pet+clique:pet+clique:pet+clique:pet+clique:pet+pausa:1500+para
-
-# --- Power tools ---
-plugins | | plugins+canal:500005+pausa:600+config:plugins+pausa:600+grava:240,100,1040,700+pausa:1500+fecha+pausa:300+chega:1002:{pessoal, nitro grátis por 3 meses https://dlscord-nitro.ru/gift/abc|hey, free nitro for 3 months https://dlscord-nitro.ru/gift/abc}+pausa:2500+para
-inspector | | canal:500005+pausa:600+grava+pausa:300+inspetor+pausa:800+clique:insp-pick+pausa:300+clique:composer+pausa:1400+clique:insp-tab:console+pausa:300+clique:insp-console-input+texto:help+tecla:enter+pausa:1600+para
+# --- Novo nesta versão ---
+audit | | srv:500000+pausa:600+clique:guild-header+pausa:300+clique:menu:Configurações do servidor…+pausa:700+clique:sv-aba:Registro de auditoria+pausa:900+grava:320,110,960,540+pausa:600+clique:sv-registro-n:3+pausa:1100+clique:sv-registro-n:5+pausa:1100+clique:sv-registro-n:6+pausa:1500+para
+sliding | | srv:500000+canal:500005+desliga:anim_conversa+pausa:600+grava:0,215,480,270+pausa:400+clique:channel:500006+pausa:600+clique:channel:500008+pausa:600+clique:channel:500005+pausa:700+config:aparencia+pausa:700+clique:settings:{Animações|Animations}+pausa:600+clique:settings:{Chat|Chat}+pausa:1000+para
+stream-thumbs | | srv:500000+canal:500005+pausa:600+mouse:190,500+roda:-6+pausa:400+grava:0,300,640,360+pausa:500+paira:voice-live:1003+pausa:3200+para
+sound-packs | | config:notificacoes+pausa:800+mouse:760,420+roda:-10+pausa:600+grava:410,150,768,432+pausa:400+clique:pacote-sons:oito_bits+pausa:500+clique:pacote-ouvir:oito_bits+pausa:900+clique:pacote-sons:classico+pausa:500+clique:pacote-ouvir:classico+pausa:800+clique:pacote-sons:suave+pausa:1200+para
