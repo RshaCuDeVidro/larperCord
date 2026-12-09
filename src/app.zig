@@ -14,6 +14,7 @@ const types = @import("core/types.zig");
 const Gateway = @import("net/fake_gateway.zig").Gateway;
 const discord = @import("net/discord.zig");
 const gw = @import("net/fake_gateway.zig");
+const relogio_gravacao = @import("core/relogio_gravacao.zig");
 const Queue = @import("net/queue.zig").Queue;
 const themes = @import("theme/manager.zig");
 const layout = @import("theme/layout.zig");
@@ -384,7 +385,11 @@ pub const App = struct {
         };
         // Os prints e o QA sempre com a janela à vista.
         platform.start_hidden = opts.hidden and opts.shot == null and !opts.qa;
-        const win = platform.Window.init("larperCord", 1280, 800, wanted);
+        // Os prints e as gravações (tools/gravar_novidades.sh) podem pedir o tamanho da janela
+        // em pixels (LARPER_JANELA=1920x1080): fora da tela, o SDL não refaz o quadro quando
+        // a janela muda de tamanho depois, e o que passasse do tamanho de antes sairia preto.
+        const tam = if (opts.shot != null) janelaPedida() else null;
+        const win = platform.Window.init("larperCord", if (tam) |t| t[0] else 1280, if (tam) |t| t[1] else 800, wanted);
         @import("platform/fc_warm.zig").join(fc_warm);
         app.win = try win;
         wake_type_global = app.win.wake_type;
@@ -1447,6 +1452,16 @@ pub const App = struct {
 
     fn now() i64 {
         return gw.nowMs();
+    }
+
+    /// LARPER_JANELA=<largura>x<altura> (pixels), só para prints e gravações.
+    fn janelaPedida() ?[2]c_int {
+        const v = std.mem.span(c.SDL_getenv("LARPER_JANELA") orelse return null);
+        const x = std.mem.indexOfScalar(u8, v, 'x') orelse return null;
+        const w = std.fmt.parseInt(c_int, v[0..x], 10) catch return null;
+        const h = std.fmt.parseInt(c_int, v[x + 1 ..], 10) catch return null;
+        if (w < 320 or h < 240 or w > 8192 or h > 8192) return null;
+        return .{ w, h };
     }
 
     /// Ajustes do ImGui que dependem do tema.
@@ -4228,6 +4243,12 @@ pub const App = struct {
         const record_dir: ?[*:0]const u8 = c.SDL_getenv("LARPER_RECORD");
         const record_login = record_dir != null and c.SDL_getenv("LARPER_SCENE") == null;
         var record_n: u32 = 0;
+        // Gravando uma cena, o relógio do app é o de mentira: 1/30 s por volta do laço,
+        // por mais que o quadro demore (core/relogio_gravacao.zig).
+        if (record_dir != null and !record_login) {
+            const fps = if (c.SDL_getenv("LARPER_RECORD_FPS")) |f| std.fmt.parseInt(u32, std.mem.span(f), 10) catch 30 else 30;
+            relogio_gravacao.ligar(fps, gw.nowMs(), @intCast(c.SDL_GetTicks()));
+        }
         // A tela de login: o mascote e o fundo se mexem no máximo a 30 quadros por segundo,
         // com a janela em foco e até `login_parado_ms` depois do último toque (mouse, teclado,
         // a própria janela). Depois disso a tela para numa pose de descanso (olhos abertos) e
@@ -4239,6 +4260,11 @@ pub const App = struct {
         var login_mexia = true;
 
         while (running) {
+            // O relógio da gravação anda um quadro (sem passar na frente do de verdade).
+            if (relogio_gravacao.estaLigado()) {
+                const espera = relogio_gravacao.quadro(@intCast(c.SDL_GetTicks()));
+                if (espera > 0) c.SDL_Delay(espera);
+            }
             // Reinício (ou apagar os dados) pedido: sai como qualquer "Sair", sem passar
             // pela bandeja.
             if (app.restart_wanted or (app.wipe_wanted and !app.opts.qa)) {
@@ -4722,7 +4748,7 @@ pub const App = struct {
             app.images.next_frame_ms = std.math.maxInt(i64);
             app.images.drawn_ms = images.clockMs(now_ms);
             const t0 = c.SDL_GetTicksNS();
-            anim.dt = std.math.clamp(@as(f32, @floatFromInt(t0 - last)) / 1e9, 0.001, 1.0 / 30.0);
+            anim.dt = if (relogio_gravacao.estaLigado()) relogio_gravacao.dt() else std.math.clamp(@as(f32, @floatFromInt(t0 - last)) / 1e9, 0.001, 1.0 / 30.0);
             last = t0;
             anim.active = false;
 
@@ -4741,6 +4767,9 @@ pub const App = struct {
 
             c.cImGui_ImplSDLRenderer3_NewFrame();
             c.cImGui_ImplSDL3_NewFrame();
+            // Gravando: o ImGui (o piscar do cursor do texto, a demora das dicas) também
+            // anda no relógio da gravação.
+            if (relogio_gravacao.estaLigado()) app.io.*.DeltaTime = relogio_gravacao.dt();
             // On Windows and X11 the backend reports the window in pixels. The UI is
             // laid out in points, as on macOS and Wayland, and the display scale goes
             // into DisplayFramebufferScale (fonts are rasterized at it).

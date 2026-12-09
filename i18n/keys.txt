@@ -1716,6 +1716,7 @@ Generate Template
 Generating the code…
 Georgian
 Germany
+Get to know larperCord
 Getting the saved messages from your Discord account…
 Getting your channels ready
 GIFs
@@ -4753,7 +4754,6 @@ Zoom
 {d} more…
 {d} Mutual Friends
 {d} Mutual Servers
-{d} of {d}
 {d} of {d} slots
 {d} on Discord · {d} on this computer
 {d} on this computer

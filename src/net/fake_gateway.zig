@@ -7,6 +7,7 @@ const timeline = @import("../platform/timeline.zig");
 const sys = @import("../platform/sys.zig");
 const c = @import("c");
 const types = @import("../core/types.zig");
+const relogio_gravacao = @import("../core/relogio_gravacao.zig");
 const fake_enfeites = @import("fake_enfeites.zig");
 const ev = @import("../core/event.zig");
 const Queue = @import("queue.zig").Queue;
@@ -1619,7 +1620,11 @@ pub const Gateway = struct {
                 .id = base_id - (@as(Id, @intCast(at)) + 1) * (@as(Id, 3_600_000) << 22) - desvio,
                 .author = if (by != 0) by else 1001 + @as(Id, @intCast(at % 2)),
                 .author_name = try alloc.dupe(u8, if (by != 0) "" else if (at % 2 == 0) "ana.exe" else "bruno"),
-                .content = try std.fmt.allocPrint(alloc, "resultado {d}: alguém falou de {s} nesta mensagem antiga, e a conversa continuou por um bom tempo depois disso, com mais gente dando opinião", .{ at + 1, if (term.len > 0) term else "isso" }),
+                // Na busca da pessoa, conversa de verdade (o que ela mandaria em cada canto).
+                .content = if (por_servidor) blk: {
+                    const fala = falas_pessoa[(at + @as(usize, @intCast(s.guild % 7))) % falas_pessoa.len];
+                    break :blk try alloc.dupe(u8, pick(fala[0], fala[1]));
+                } else try std.fmt.allocPrint(alloc, "resultado {d}: alguém falou de {s} nesta mensagem antiga, e a conversa continuou por um bom tempo depois disso, com mais gente dando opinião", .{ at + 1, if (term.len > 0) term else "isso" }),
                 .files = try alloc.dupe(u8, ""),
             };
         }
@@ -2601,10 +2606,13 @@ pub const Gateway = struct {
 
 /// O relógio da fila do op 8 (o mesmo do gateway de verdade).
 pub fn monoMs() i64 {
+    // Gravando um clipe, o relógio é o de mentira (core/relogio_gravacao.zig).
+    if (relogio_gravacao.mono()) |ms| return ms;
     return @intCast(c.SDL_GetTicks());
 }
 
 pub fn nowMs() i64 {
+    if (relogio_gravacao.parede()) |ms| return ms;
     var t: c.SDL_Time = 0;
     _ = c.SDL_GetCurrentTime(&t);
     return @divTrunc(t, 1_000_000);
@@ -2919,6 +2927,24 @@ const demo_posts = [_]struct { title: []const u8, title_en: []const u8, body: []
     .{ .title = "Atalho para responder à última mensagem", .title_en = "Shortcut to reply to the last message", .body = "Existe? Procurei nas configurações e só achei o de editar.", .body_en = "Is there one? I looked in the settings and only found the edit one." },
     .{ .title = "Guia: montando um tema do zero", .title_en = "Guide: building a theme from scratch", .body = "Passo a passo do layout em KDL até as cores, com os erros mais comuns no caminho.", .body_en = "Step by step from the KDL layout to the colors, with the usual mistakes along the way." },
     .{ .title = "Voz cortando no Wayland", .title_en = "Voice cutting out on Wayland", .body = "O microfone corta a cada poucos segundos no Hyprland. No X11 não acontece.", .body_en = "The mic cuts out every few seconds on Hyprland. It doesn't happen on X11." },
+};
+
+/// O que a pessoa da demonstração mandou nos servidores (a busca "Mensagens em todos os
+/// servidores"): português e inglês.
+const falas_pessoa = [_][2][]const u8{
+    .{ "alguém mais usa o tema terminal de noite? fica muito aconchegante", "anyone else using the terminal theme at night? it's so cozy" },
+    .{ "subi o conserto da barra lateral, alguém testa no Wayland?", "pushed the sidebar fix, can someone test it on Wayland?" },
+    .{ "a mesa de som nova é perigosa, já toquei o vine boom umas 40 vezes", "the new soundboard is dangerous, I already played the vine boom like 40 times" },
+    .{ "quem marcou reunião às 8 da manhã de um sábado", "ok who scheduled a meeting at 8am on a saturday" },
+    .{ "o zig 0.17 quebrou meu build de novo kkkk", "zig 0.17 broke my build again lol" },
+    .{ "vou transmitir a luta do chefe hoje lá pelas 21h", "I'll stream the boss fight tonight around 9" },
+    .{ "olhei o seu PR, só dois comentários pequenos", "reviewed your PR, just two small comments" },
+    .{ "a call da madrugada tá aberta se alguém quiser colar", "the late-night call is open if anyone wants to hang out" },
+    .{ "achei um erro de digitação no canal de regras, já arrumo", "found a typo in the rules channel, fixing it" },
+    .{ "meu gato andou no teclado e mandou aquilo ali em cima", "my cat walked over the keyboard and sent that one above" },
+    .{ "alguém tem o link do construtor de temas?", "does anyone have the link to the theme builder?" },
+    .{ "terminei o mascote novo, amanhã eu mostro", "finished the new mascot, I'll show it tomorrow" },
+    .{ "bom dia pessoal, café primeiro e depois eu respondo", "morning everyone, coffee first and then I'll reply" },
 };
 
 const channel_tree = [_]ChannelSeed{

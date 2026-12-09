@@ -2222,12 +2222,11 @@ language "Русский" code="ru" english="Russian"
 "{s} – {s} · {s}" "{s} – {s} · {s}"
 "#{s} · {s}" "#{s} · {s}"
 // A descrição de Recursos encurtou (o cartão aceita até 140 caracteres); fica em inglês até alguém traduzir.
-"Names, usernames, nicknames and pictures each person has used, with dates, in their profile. Only what the app saw, on this computer." "Names, usernames, nicknames and pictures each person has used, with dates, in their profile. Only what the app saw, on this computer."
 // A descrição de Recursos encurtou (o cartão aceita até 140 caracteres); fica em inglês até alguém traduzir.
-"From someone's menu: everything they sent in your mutual servers and your DM, in one list. Uses Discord's search when you open it." "From someone's menu: everything they sent in your mutual servers and your DM, in one list. Uses Discord's search when you open it."
 "Regex" "Regex"
 
 // ---- Not reviewed yet: translated from the Portuguese text, waiting for a native speaker. When you review a line, move it above this header. ----
+"Get to know larperCord" "Познакомьтесь с larperCord"
 "\nPush to talk from a system shortcut: ptt-down on key press and ptt-up on release\n(Settings → Voice → Push to talk). Needs Settings → Advanced → External control on.\nExits with 0 when it worked, 1 when it didn't.\nLARPER_CTL=1 on both sides talks to a demo (--demo) started with it.\nExamples (Hyprland, Sway, KDE, GNOME, waybar, polybar, Windows): docs/ctl.md\n" "\nРежим рации через системное сочетание: ptt-down при нажатии клавиши и ptt-up при отпускании\n(Настройки → Голос → Режим рации). Нужно включить «Настройки → Расширенные → Внешнее управление».\nКод выхода 0, если получилось, 1 — если нет.\nLARPER_CTL=1 с обеих сторон подключается к демо (--demo), запущенному с этой переменной.\nПримеры (Hyprland, Sway, KDE, GNOME, waybar, polybar, Windows): docs/ctl.md\n"
 "  (same, not drawn)" "  (без изменений, не отрисован)"
 "  [camera]" "  [камера]"
@@ -4931,7 +4930,6 @@ language "Русский" code="ru" english="Russian"
 "{d} minutes" one="{d} минуту" few="{d} минуты" many="{d} минут"
 "{d} months" one="{d} месяц" few="{d} месяца" many="{d} месяцев"
 "{d} more waiting" "ещё {d} в очереди"
-"{d} of {d}" "{d} из {d}"
 "{d} of {d} slots" "{d} из {d} слотов"
 "{d} on Discord · {d} on this computer" "{d} в Discord · {d} на этом компьютере"
 "{d} people in {s}" "{d} чел. в «{s}»"

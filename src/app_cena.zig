@@ -5,6 +5,10 @@
 //! passos `grava` e `para` ligam e desligam o gravador de tela (core/gravar_tela.zig): cada
 //! quadro no meio vira um BMP na pasta, com o tempo dele em tempos.txt, e o app sai quando
 //! o roteiro acaba (tools/gravar_novidades.sh faz os clipes do cartão de novidades assim).
+//! Gravando, o relógio do app é o de mentira (core/relogio_gravacao.zig): cada volta do
+//! laço anda 1/30 s, e cada quadro desenhado é um quadro do clipe. O mouse anda como uma
+//! mão (core/cursor_cena.zig) e a seta desenhada por cima mostra o aperto e a onda de
+//! cada clique.
 //!
 //!     LARPER_SCENE="popup:voz+clique:voice-soundboard" larpercord --demo --shot mesa.png
 //!
@@ -22,8 +26,10 @@
 //!                    arquivo é o MP3 da demonstração, em qa-out/mesa) para o painel dela
 //!   texto:<texto>    digita, uma letra a cada 55 ms (no campo com foco)
 //!   tecla:<tecla>    aperta e solta: enter, esc, tab, up, down, left, right, backspace,
-//!                    delete, space, home, end, pgup, pgdn, f12, uma letra ou um número;
-//!                    com `ctrl-`, `shift-` e `alt-` na frente (`tecla:ctrl-a`)
+//!                    delete, space, home, end, pgup, pgdn, f1 a f12, uma letra ou um
+//!                    número; com `ctrl-`, `shift-` e `alt-` na frente (`tecla:ctrl-a`).
+//!                    Gravando, a tecla aparece desenhada embaixo do clipe (menos Enter,
+//!                    Backspace, Tab e espaço, que só acompanham o que é digitado)
 //!   mouse:<x>,<y>    leva o mouse até o ponto (pontos da interface)
 //!   aperta, solta    aperta e solta o botão esquerdo onde o mouse está (com `mouse:`
 //!                    no meio, um arrasto)
@@ -35,6 +41,7 @@
 //!   novidades:<tour|versão>[:<página>]  abre o cartão de novidades
 //!   fala:<pessoa>:<0|1>  alguém da call começa ou para de falar
 //!   chega:<pessoa>:<texto>  alguém manda uma mensagem na conversa aberta
+//!   chegaem:<canal>:<pessoa>:<texto>  o mesmo, em outro canal (o que está aberto fica)
 //!   apaga:@N         alguém apaga a mensagem @N (o registro de mensagens guarda)
 //!   vence            o que vai se apagar sozinho vence em 3 s
 //!   anexa:<arquivo>  põe o arquivo na bandeja da conversa aberta, como soltá-lo na janela
@@ -53,8 +60,11 @@
 //!   grava[:x,y,w,h | :@<marca>]  começa a gravar (a janela inteira, o recorte, ou a marca
 //!                    com uma margem)
 //!   para             para de gravar
+//!   semcursor        o mouse fora da janela, sem a seta no clipe (um clipe só de teclado)
+//!   teclas:<cima|baixo>  onde a tecla apertada aparece desenhada no clipe (padrão: embaixo)
 //! Numa marca, `@N` vira o ID da N-ésima mensagem a partir do fim da conversa aberta
-//! (`direito:msg:@3`, `poll-answer:@3:2`).
+//! (`direito:msg:@3`, `poll-answer:@3:2`), e `prefixo:#N` a N-ésima marca que começa com
+//! `prefixo:` (`clique:person-message:#2`: os IDs dos resultados mudam a cada gravação).
 //! Uma marca que não aparece em uns segundos é pulada (o print sai assim mesmo).
 const std = @import("std");
 const c = @import("c");
@@ -64,15 +74,33 @@ const gw = @import("net/fake_gateway.zig");
 const types = @import("core/types.zig");
 const gravar_tela = @import("core/gravar_tela.zig");
 const settings_state = @import("ui/settings_state.zig");
+const relogio = @import("core/relogio_gravacao.zig");
+const d = @import("ui/draw.zig");
+const cur = @import("core/cursor_cena.zig");
 
 /// O roteiro ainda não acabou: o print espera.
 pub var ocupada = false;
 var passo: usize = 0;
 var fase: u32 = 0;
 var quadros: u32 = 0;
-/// O movimento do mouse em andamento (gravando, ele desliza até o alvo).
+/// O movimento do mouse em andamento (gravando, ele desliza até o alvo numa curva).
 var de: [2]f32 = .{ 0, 0 };
 var ate: [2]f32 = .{ 0, 0 };
+var ctl: [2]f32 = .{ 0, 0 };
+var dur_ms: f32 = 400;
+/// De que lado o próximo movimento curva (alterna, como um braço).
+var lado: f32 = 1;
+/// O último clique gravado (o aperto e a onda da seta), e onde foi.
+var clique_ms: i64 = std.math.minInt(i64);
+var clique_em: [2]f32 = .{ 0, 0 };
+/// A última tecla apertada gravando (a tecla desenhada embaixo do clipe, "Ctrl+A").
+var tecla_ms: i64 = std.math.minInt(i64);
+var tecla_buf: [32]u8 = undefined;
+var tecla_len: usize = 0;
+/// `semcursor`: o clipe é só de teclado, a seta não aparece.
+var sem_cursor = false;
+/// `teclas:cima`: a tecla desenhada vai em cima do recorte (o de baixo tem o que importa).
+var tecla_cima = false;
 /// Quando o passo de agora começou a contar o tempo (`pausa`, `texto`, o mouse deslizando).
 var t0_ms: i64 = 0;
 /// Quando o passo de agora começou, e quando o mouse chegou no alvo ou o clique soltou.
@@ -135,19 +163,23 @@ fn id(s: []const u8) types.Id {
     return std.fmt.parseInt(types.Id, s, 10) catch 0;
 }
 
+/// O relógio monotônico do app: o de mentira gravando, o SDL_GetTicks fora disso.
 fn nowMs() i64 {
-    return @intCast(c.SDL_GetTicks());
+    return relogio.mono() orelse @intCast(c.SDL_GetTicks());
 }
 
 fn gravando() bool {
     return gravador.estado == .gravando;
 }
 
-/// Quanto o mouse leva deslizando até o alvo num clipe.
-const deslize_ms: f32 = 420;
+/// Gravando: quanto o mouse para em cima do alvo antes de clicar, quanto o botão fica
+/// apertado e quanto espera depois de soltar.
+const antes_ms = 260;
+const apertado_ms = 90;
+const depois_ms = 220;
 
-/// Leva o mouse até (x, y): na hora, ou deslizando quando está gravando (o clipe mostra o
-/// caminho, no relógio: o mesmo tempo numa máquina lenta). `sub`: 0 no primeiro quadro do
+/// Leva o mouse até (x, y): na hora, ou como uma mão quando está gravando (o clipe mostra
+/// o caminho, numa curva leve, no relógio do clipe). `sub`: 0 no primeiro quadro do
 /// movimento. true: chegou.
 fn moverAte(app: *App, x: f32, y: f32, sub: u32) bool {
     if (!gravando()) {
@@ -156,14 +188,17 @@ fn moverAte(app: *App, x: f32, y: f32, sub: u32) bool {
     }
     if (sub == 0) {
         const p = app.io.*.MousePos;
-        // O mouse fora da janela (o começo): sai do meio, embaixo.
-        de = if (p.x < -1000 or p.y < -1000) .{ app.io.*.DisplaySize.x / 2, app.io.*.DisplaySize.y - 30 } else .{ p.x, p.y };
+        // O mouse fora da janela (o começo): sai de baixo, à direita do meio.
+        de = if (p.x < -1000 or p.y < -1000) .{ app.io.*.DisplaySize.x * 0.6, app.io.*.DisplaySize.y - 30 } else .{ p.x, p.y };
         ate = .{ x, y };
+        ctl = cur.controle(de, ate, lado);
+        lado = -lado;
+        dur_ms = cur.duracaoMs(de, ate);
         t0_ms = nowMs();
     }
-    const t = @min(@as(f32, @floatFromInt(nowMs() - t0_ms)) / deslize_ms, 1);
-    const k = t * t * (3 - 2 * t);
-    c.ImGuiIO_AddMousePosEvent(app.io, de[0] + (ate[0] - de[0]) * k, de[1] + (ate[1] - de[1]) * k);
+    const t = @min(@as(f32, @floatFromInt(nowMs() - t0_ms)) / dur_ms, 1);
+    const pt = cur.ponto(de, ctl, ate, t);
+    c.ImGuiIO_AddMousePosEvent(app.io, pt[0], pt[1]);
     return t >= 1;
 }
 
@@ -228,6 +263,15 @@ fn executa(app: *App, p: []const u8, settled: bool) bool {
     }
     if (eql(u8, nome, "para")) {
         gravador.parar();
+        return true;
+    }
+    if (eql(u8, nome, "teclas")) {
+        tecla_cima = eql(u8, arg, "cima");
+        return true;
+    }
+    if (eql(u8, nome, "semcursor")) {
+        sem_cursor = true;
+        c.ImGuiIO_AddMousePosEvent(app.io, -std.math.floatMax(f32), -std.math.floatMax(f32));
         return true;
     }
     if (eql(u8, nome, "texto")) {
@@ -308,15 +352,23 @@ fn executa(app: *App, p: []const u8, settled: bool) bool {
         empurra(app, .{ .voice_speaking = .{ .user = uid, .speaking = on } });
         return true;
     }
-    if (eql(u8, nome, "chega")) {
-        const k = std.mem.indexOfScalar(u8, arg, ':') orelse return true;
-        const ch = app.st.activeChannel() orelse return true;
+    if (eql(u8, nome, "chega") or eql(u8, nome, "chegaem")) {
+        var resto = arg;
+        // `chegaem`: o canal vem primeiro.
+        const ch_em: ?types.Id = if (eql(u8, nome, "chegaem")) blk: {
+            const kc = std.mem.indexOfScalar(u8, resto, ':') orelse return true;
+            const v = id(resto[0..kc]);
+            resto = resto[kc + 1 ..];
+            break :blk v;
+        } else null;
+        const k = std.mem.indexOfScalar(u8, resto, ':') orelse return true;
+        const ch = ch_em orelse app.st.activeChannel() orelse return true;
         const cs = app.store.channel(ch) orelse return true;
         const items = cs.messages.items;
         const ts = if (items.len > 0) items[items.len - 1].msg.timestamp + 5 else @divTrunc(gw.nowMs(), 1000);
-        const content = std.heap.c_allocator.dupe(u8, arg[k + 1 ..]) catch return true;
-        empurra(app, .{ .message_create = .{ .id = types.makeSnowflake(gw.nowMs(), 0x7e000 + @as(u64, passo)), .channel = ch, .author = id(arg[0..k]), .timestamp = ts, .content = content } });
-        app.st.scrollOf(ch).stick_bottom = true;
+        const content = std.heap.c_allocator.dupe(u8, resto[k + 1 ..]) catch return true;
+        empurra(app, .{ .message_create = .{ .id = types.makeSnowflake(gw.nowMs(), 0x7e000 + @as(u64, passo)), .channel = ch, .author = id(resto[0..k]), .timestamp = ts, .content = content } });
+        if (ch_em == null) app.st.scrollOf(ch).stick_bottom = true;
         return true;
     }
     if (eql(u8, nome, "apaga")) {
@@ -408,6 +460,14 @@ fn executa(app: *App, p: []const u8, settled: bool) bool {
                 return desiste();
             };
             ate = .{ r.x + r.w / 2, r.y + r.h / 2 };
+            // Gravando, com o mouse já em cima (o segundo clique seguido no mesmo lugar):
+            // sem caminho, e quase sem parar antes de clicar.
+            const mp = app.io.*.MousePos;
+            if (gravando() and @abs(mp.x - ate[0]) < 4 and @abs(mp.y - ate[1]) < 4) {
+                fase = 1;
+                chegou_ms = nowMs() - (antes_ms - 70);
+                return false;
+            }
             fase = if (moverAte(app, ate[0], ate[1], 0)) 1 else 100;
             if (fase == 1) chegou_ms = nowMs();
         },
@@ -417,11 +477,20 @@ fn executa(app: *App, p: []const u8, settled: bool) bool {
             chegou_ms = nowMs();
         },
         1 => {
-            const b = botao orelse return if (gravando()) nowMs() - chegou_ms >= 200 else quadros > 12;
+            const b = botao orelse return if (gravando()) nowMs() - chegou_ms >= antes_ms + 120 else quadros > 12;
+            // Gravando: um instante parado em cima antes de clicar (como quem mira).
+            if (gravando() and nowMs() - chegou_ms < antes_ms) return false;
             c.ImGuiIO_AddMouseButtonEvent(app.io, b, true);
+            if (gravando()) {
+                clique_ms = nowMs();
+                clique_em = .{ app.io.*.MousePos.x, app.io.*.MousePos.y };
+            }
+            chegou_ms = nowMs();
             fase = 2;
         },
         2 => {
+            // Gravando, o botão fica apertado um pouco (o botão da tela mostra o aperto).
+            if (gravando() and nowMs() - chegou_ms < apertado_ms) return false;
             c.ImGuiIO_AddMouseButtonEvent(app.io, botao.?, false);
             chegou_ms = nowMs();
             fase = 3;
@@ -432,7 +501,7 @@ fn executa(app: *App, p: []const u8, settled: bool) bool {
             if (!gravando()) c.ImGuiIO_AddMousePosEvent(app.io, -std.math.floatMax(f32), -std.math.floatMax(f32));
             fase = 4;
         },
-        else => return if (gravando()) nowMs() - chegou_ms >= 150 else quadros > 12,
+        else => return if (gravando()) nowMs() - chegou_ms >= depois_ms else quadros > 12,
     }
     return false;
 }
@@ -464,6 +533,7 @@ fn tecla(app: *App, arg: []const u8) bool {
     const io = app.io;
     switch (fase) {
         0 => {
+            if (gravando() and !mudo(resto)) mostrarTecla(resto, ctrl, shift, alt);
             if (ctrl) c.ImGuiIO_AddKeyEvent(io, c.ImGuiMod_Ctrl, true);
             if (shift) c.ImGuiIO_AddKeyEvent(io, c.ImGuiMod_Shift, true);
             if (alt) c.ImGuiIO_AddKeyEvent(io, c.ImGuiMod_Alt, true);
@@ -482,6 +552,25 @@ fn tecla(app: *App, arg: []const u8) bool {
     return false;
 }
 
+/// As teclas que não aparecem desenhadas no clipe: as de quem está digitando.
+fn mudo(nome: []const u8) bool {
+    for ([_][]const u8{ "enter", "backspace", "tab", "space" }) |m| if (std.mem.eql(u8, m, nome)) return true;
+    return false;
+}
+
+/// Guarda o rótulo da tecla ("Ctrl+Shift+T", "F2", "↑") para o `cursor` desenhar.
+fn mostrarTecla(nome: []const u8, ctrl: bool, shift: bool, alt: bool) void {
+    const setas = [_][2][]const u8{ .{ "up", "↑" }, .{ "down", "↓" }, .{ "left", "←" }, .{ "right", "→" }, .{ "esc", "Esc" }, .{ "delete", "Del" }, .{ "pgup", "PgUp" }, .{ "pgdn", "PgDn" }, .{ "home", "Home" }, .{ "end", "End" } };
+    var rotulo: []const u8 = nome;
+    var mb: [8]u8 = undefined;
+    for (setas) |sx| if (std.mem.eql(u8, sx[0], nome)) {
+        rotulo = sx[1];
+    };
+    if (rotulo.ptr == nome.ptr) rotulo = std.ascii.upperString(mb[0..@min(nome.len, mb.len)], nome[0..@min(nome.len, mb.len)]);
+    tecla_len = (std.fmt.bufPrint(&tecla_buf, "{s}{s}{s}{s}", .{ if (ctrl) "Ctrl+" else "", if (shift) "Shift+" else "", if (alt) "Alt+" else "", rotulo }) catch return).len;
+    tecla_ms = nowMs();
+}
+
 fn teclaDe(s: []const u8) ?c.ImGuiKey {
     const T = struct { n: []const u8, k: c.ImGuiKey };
     const tabela = [_]T{
@@ -492,9 +581,13 @@ fn teclaDe(s: []const u8) ?c.ImGuiKey {
         .{ .n = "delete", .k = c.ImGuiKey_Delete },        .{ .n = "space", .k = c.ImGuiKey_Space },
         .{ .n = "home", .k = c.ImGuiKey_Home },            .{ .n = "end", .k = c.ImGuiKey_End },
         .{ .n = "pgup", .k = c.ImGuiKey_PageUp },          .{ .n = "pgdn", .k = c.ImGuiKey_PageDown },
-        .{ .n = "f12", .k = c.ImGuiKey_F12 },
     };
     for (tabela) |t| if (std.mem.eql(u8, t.n, s)) return t.k;
+    // f1 a f12.
+    if (s.len >= 2 and s.len <= 3 and s[0] == 'f') {
+        const n = std.fmt.parseInt(u8, s[1..], 10) catch return null;
+        if (n >= 1 and n <= 12) return @intCast(@as(c_int, c.ImGuiKey_F1) + (n - 1));
+    }
     if (s.len == 1) switch (s[0]) {
         'a'...'z' => return @intCast(@as(c_int, c.ImGuiKey_A) + (s[0] - 'a')),
         '0'...'9' => return @intCast(@as(c_int, c.ImGuiKey_0) + (s[0] - '0')),
@@ -510,7 +603,8 @@ fn comecarGravacao(app: *App, arg: []const u8) void {
     const dz = std.mem.span(dir);
     pasta_len = @min(dz.len, pasta_buf.len);
     @memcpy(pasta_buf[0..pasta_len], dz[0..pasta_len]);
-    if (c.SDL_getenv("LARPER_RECORD_FPS")) |f| gravador.fps = std.fmt.parseInt(u32, std.mem.span(f), 10) catch 20;
+    // Com o relógio de mentira, todo quadro desenhado é um quadro do clipe.
+    gravador.fps = if (relogio.estaLigado()) relogio.fps() else if (c.SDL_getenv("LARPER_RECORD_FPS")) |f| std.fmt.parseInt(u32, std.mem.span(f), 10) catch 20 else 20;
     if (c.SDL_getenv("LARPER_RECORD_FRAMES")) |f| gravador.max = std.fmt.parseInt(u32, std.mem.span(f), 10) catch 400;
     var recorte = gravar_tela.recorteDe(arg);
     // `@marca`: o retângulo dela agora, com 16 pontos de margem.
@@ -521,6 +615,13 @@ fn comecarGravacao(app: *App, arg: []const u8) void {
         recorte = .{ .x = x, .y = y, .w = @min(r.right() + m, app.io.*.DisplaySize.x) - x, .h = @min(r.bottom() + m, app.io.*.DisplaySize.y) - y };
     };
     gravador.comecar(nowMs(), recorte);
+    // O mouse ainda fora da janela: aparece parado dentro do recorte, embaixo e à direita
+    // do meio (de onde a mão sai para o primeiro clique).
+    const p = app.io.*.MousePos;
+    if (!sem_cursor and (p.x < -1000 or p.y < -1000)) {
+        const r = recorte orelse gravar_tela.Recorte{ .x = 0, .y = 0, .w = app.io.*.DisplaySize.x, .h = app.io.*.DisplaySize.y };
+        c.ImGuiIO_AddMousePosEvent(app.io, r.x + r.w * 0.62, r.y + r.h * 0.74);
+    }
 }
 
 /// Depois de o quadro ser desenhado (antes do present): salva o quadro se o gravador
@@ -562,21 +663,62 @@ fn salvar(app: *App, path: [:0]const u8, rec: ?gravar_tela.Recorte, escala: f32)
     return c.SDL_SaveBMP(sub, path.ptr);
 }
 
-/// O cursor no clipe (fora da tela não há cursor do sistema): uma seta onde o mouse está,
-/// por cima de tudo, só gravando.
+/// O cursor no clipe (fora da tela não há cursor do sistema): uma seta vetorial onde o
+/// mouse está, por cima de tudo, só gravando: branca, com contorno escuro e uma sombra
+/// macia; no clique ela encolhe e volta, e uma onda sai do ponto clicado.
 pub fn cursor(app: *App) void {
     if (!gravando()) return;
+    const dl = c.ImGui_GetForegroundDrawList();
+    const desde: f32 = @floatFromInt(nowMs() -| clique_ms);
+    if (cur.onda(desde)) |o| {
+        const cx = clique_em[0];
+        const cy = clique_em[1];
+        c.ImDrawList_AddCircleFilled(dl, .{ .x = cx, .y = cy }, o.raio, cor(255, 255, 255, o.alfa * 0.35), 40);
+        c.ImDrawList_AddCircleEx(dl, .{ .x = cx, .y = cy }, o.raio, cor(255, 255, 255, o.alfa), 40, 2, 0);
+        c.ImDrawList_AddCircleEx(dl, .{ .x = cx, .y = cy }, o.raio + 1.5, cor(0, 0, 0, o.alfa * 0.35), 40, 1, 0);
+    }
+    teclaDesenhada(app, dl);
     const p = app.io.*.MousePos;
     if (p.x < 0 or p.y < 0 or p.x > app.io.*.DisplaySize.x or p.y > app.io.*.DisplaySize.y) return;
-    const dl = c.ImGui_GetForegroundDrawList();
-    const s: f32 = 1.15;
-    const pts = [_][2]f32{ .{ 0, 0 }, .{ 0, 17 }, .{ 4.5, 13 }, .{ 7.5, 19.5 }, .{ 10, 18.5 }, .{ 7, 12 }, .{ 12.5, 12 } };
-    var v: [pts.len]c.ImVec2 = undefined;
-    for (pts, &v) |q, *o| o.* = .{ .x = p.x + q[0] * s, .y = p.y + q[1] * s };
-    // Apertando: o cursor escurece um pouco.
-    const down = app.io.*.MouseDown[0] or app.io.*.MouseDown[1];
-    c.ImDrawList_AddConcavePolyFilled(dl, &v, v.len, if (down) 0xffc8c8c8 else 0xffffffff);
-    c.ImDrawList_AddPolyline(dl, &v, v.len, 0xff000000, 1.4, c.ImDrawFlags_Closed);
+    const s = 1.1 * cur.aperto(desde);
+    var v: [cur.seta.len]c.ImVec2 = undefined;
+    // A sombra: três cópias deslocadas, cada vez mais fracas (parece desfocada).
+    const sombras = [_][3]f32{ .{ 0.6, 1.3, 0.26 }, .{ 1.3, 2.6, 0.14 }, .{ 2.0, 3.8, 0.07 } };
+    for (sombras) |sh| {
+        for (cur.seta, &v) |q, *o| o.* = .{ .x = p.x + q[0] * s * 1.03 + sh[0], .y = p.y + q[1] * s * 1.03 + sh[1] };
+        c.ImDrawList_AddConcavePolyFilled(dl, &v, v.len, cor(0, 0, 0, sh[2]));
+    }
+    for (cur.seta, &v) |q, *o| o.* = .{ .x = p.x + q[0] * s, .y = p.y + q[1] * s };
+    c.ImDrawList_AddConcavePolyFilled(dl, &v, v.len, cor(255, 255, 255, 1));
+    c.ImDrawList_AddPolyline(dl, &v, v.len, cor(20, 21, 24, 1), 1.35, c.ImDrawFlags_Closed);
+}
+
+/// A última tecla apertada, numa tecla desenhada embaixo e no meio do recorte: aparece
+/// em 90 ms, fica 1 s e some em 250 ms.
+fn teclaDesenhada(app: *App, dl: *c.ImDrawList) void {
+    if (tecla_len == 0) return;
+    const desde: f32 = @floatFromInt(nowMs() -| tecla_ms);
+    if (desde < 0 or desde > 1340) return;
+    const k = if (desde < 90) desde / 90 else if (desde > 1090) 1 - (desde - 1090) / 250 else 1;
+    const r = gravador.recorte orelse gravar_tela.Recorte{ .x = 0, .y = 0, .w = app.io.*.DisplaySize.x, .h = app.io.*.DisplaySize.y };
+    const font = c.ImGui_GetFont();
+    const fs: f32 = 17;
+    const txt = tecla_buf[0..tecla_len];
+    const tw = d.width(font, fs, txt);
+    const w = tw + 28;
+    const h: f32 = 38;
+    const x = r.x + (r.w - w) / 2;
+    const y = if (tecla_cima) r.y + 22 - (1 - k) * 6 else r.y + r.h - h - 22 + (1 - k) * 6;
+    // A tecla: uma sombra, a base mais escura embaixo e o topo.
+    c.ImDrawList_AddRectFilledEx(dl, .{ .x = x + 1, .y = y + 3 }, .{ .x = x + w + 1, .y = y + h + 4 }, cor(0, 0, 0, 0.35 * k), 9, 0);
+    c.ImDrawList_AddRectFilledEx(dl, .{ .x = x, .y = y }, .{ .x = x + w, .y = y + h }, cor(18, 19, 22, 0.92 * k), 9, 0);
+    c.ImDrawList_AddRectFilledEx(dl, .{ .x = x + 1.5, .y = y + 1.5 }, .{ .x = x + w - 1.5, .y = y + h - 5 }, cor(46, 48, 54, 0.95 * k), 8, 0);
+    d.text(dl, font, fs, x + 14, y + (h - 5 - d.fontPx(fs)) / 2, d.Rgba.white.alpha(k), txt);
+}
+
+fn cor(r: u8, g: u8, b: u8, a: f32) u32 {
+    const al: u32 = @intFromFloat(std.math.clamp(a, 0, 1) * 255);
+    return (al << 24) | (@as(u32, b) << 16) | (@as(u32, g) << 8) | r;
 }
 
 /// Os sons do print da mesa de som. Nos prints as configurações nem são lidas, então nada
@@ -611,6 +753,16 @@ fn mesaDeMentira() void {
 /// A marca com o `@N` trocado pelo ID da mensagem; o que vem depois dos números fica
 /// (`poll-answer:@3:2`).
 fn marca(app: *App, buf: []u8, arg: []const u8) []const u8 {
+    // `prefixo:#N`: a N-ésima marca do quadro anterior que começa com `prefixo:`.
+    if (std.mem.lastIndexOf(u8, arg, ":#")) |h| {
+        const n = std.fmt.parseInt(usize, arg[h + 2 ..], 10) catch 0;
+        var nomes: [64][56]u8 = undefined;
+        var lens: [64]u8 = undefined;
+        const total = qa.keysWith(&.{arg[0 .. h + 1]}, &nomes, &lens);
+        if (n == 0 or n > total or lens[n - 1] > buf.len) return arg;
+        @memcpy(buf[0..lens[n - 1]], nomes[n - 1][0..lens[n - 1]]);
+        return buf[0..lens[n - 1]];
+    }
     const at = std.mem.indexOfScalar(u8, arg, '@') orelse return arg;
     var fim = at + 1;
     while (fim < arg.len and std.ascii.isDigit(arg[fim])) fim += 1;
