@@ -145,6 +145,33 @@ pub fn corpoTela(gpa: std.mem.Allocator, tl: *const Tela) ![]u8 {
     return out.toOwnedSlice(gpa);
 }
 
+// --- A tela de boas-vindas de quem entra ------------------------------------------------------
+
+/// Quem acabou de entrar vê a tela de boas-vindas: o servidor tem ela ligada
+/// (WELCOME_SCREEN_ENABLED) e não usa as boas-vindas com perguntas (GUILD_ONBOARDING),
+/// que o Discord mostra no lugar dela.
+pub fn mostraTela(tem_tela: bool, onboarding: bool) bool {
+    return tem_tela and !onboarding;
+}
+
+/// Os canais da tela que aparecem para quem entra, na ordem dela: só os que a conta conhece
+/// (`ve.ve(id)`: o canal chegou pelo gateway, ou seja, ela pode ver), sem repetir. O Discord
+/// manda a tela inteira, também com canais fechados para quem acabou de entrar. Devolve os
+/// índices em `tl.canais`.
+pub fn canaisVisiveis(tl: *const Tela, ve: anytype, out: *[max_canais_tela]u8) []const u8 {
+    var n: usize = 0;
+    for (tl.lista(), 0..) |c, i| {
+        if (c.canal == 0 or !ve.ve(c.canal)) continue;
+        const repetido = for (out[0..n]) |k| {
+            if (tl.canais[k].canal == c.canal) break true;
+        } else false;
+        if (repetido) continue;
+        out[n] = @intCast(i);
+        n += 1;
+    }
+    return out[0..n];
+}
+
 // --- Triagem de regras (verificação de membro) ---------------------------------------------
 
 pub const max_regras = 16;
@@ -427,6 +454,27 @@ test "comunidade: tela de boas-vindas" {
     const b2 = try corpoTela(a, &vazia);
     defer a.free(b2);
     try t.expectEqualStrings("{\"enabled\":false,\"description\":null,\"welcome_channels\":[]}", b2);
+}
+
+test "comunidade: tela de boas-vindas para quem entra" {
+    try t.expect(mostraTela(true, false));
+    // Com as boas-vindas com perguntas, elas aparecem no lugar.
+    try t.expect(!mostraTela(true, true));
+    try t.expect(!mostraTela(false, false));
+    var tela: Tela = .{ .n = 4 };
+    tela.canais[0].canal = 10;
+    tela.canais[1].canal = 20; // fechado para quem entra
+    tela.canais[2].canal = 30;
+    tela.canais[3].canal = 10; // repetido
+    const Conhece = struct {
+        fn ve(_: @This(), id: Id) bool {
+            return id != 20;
+        }
+    };
+    var buf: [max_canais_tela]u8 = undefined;
+    try t.expectEqualSlices(u8, &.{ 0, 2 }, canaisVisiveis(&tela, Conhece{}, &buf));
+    const vazia: Tela = .{};
+    try t.expectEqual(@as(usize, 0), canaisVisiveis(&vazia, Conhece{}, &buf).len);
 }
 
 test "comunidade: triagem de regras" {

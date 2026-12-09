@@ -6120,8 +6120,9 @@ static void ImFontAtlas_FontHookRemapCodepoint(ImFontAtlas* atlas, ImFont* font,
     *out_codepoint = (ImWchar)data;
 }
 
-// [larperCord] Told when no source has a codepoint: fonts.zig loads the fallback scripts on first need.
-extern "C" { void (*larper_glyph_missing)(unsigned int) = nullptr; }
+// [larperCord] Told when no source has a codepoint, with the font that asked: fonts.zig loads the
+// fallback scripts on first need, only into the fonts that need them.
+extern "C" { void (*larper_glyph_missing)(ImFont*, unsigned int) = nullptr; }
 // [larperCord] A letra comum por trás de uma estilizada (𝐫𝐞𝐠𝐫𝐚𝐬), ou 0.
 extern "C" { unsigned int (*larper_glyph_plain)(unsigned int) = nullptr; }
 // [larperCord] Invisível de formatação (seletor de variação, ZWJ, marca de direção...): não
@@ -6223,7 +6224,7 @@ larper_try_plain:
         }
 
     if (larper_glyph_missing != nullptr)
-        larper_glyph_missing((unsigned int)codepoint);
+        larper_glyph_missing(font, (unsigned int)codepoint);
 
     // Lazily load fallback glyph
     if (baked->LoadNoFallback)
@@ -7394,6 +7395,8 @@ void ImFont::RenderChar(ImDrawList* draw_list, float size, const ImVec2& pos, Im
 {
     ImFontBaked* baked = GetFontBaked(size);
     const ImFontGlyph* glyph = baked->FindGlyph(c);
+    if (glyph)
+        baked->LarperSourcesDrawn |= 1u << glyph->SourceIdx; // [larperCord] fonts.zig: which fallback fonts are still drawn
     if (!glyph || !glyph->Visible)
         return;
     if (glyph->Colored)
@@ -7562,6 +7565,7 @@ begin:
         const ImFontGlyph* glyph = baked->FindGlyph((ImWchar)c);
         //if (glyph == NULL)
         //    continue;
+        baked->LarperSourcesDrawn |= 1u << glyph->SourceIdx; // [larperCord] fonts.zig: which fallback fonts are still drawn
 
         float char_width = glyph->AdvanceX * scale;
         if (glyph->Visible)

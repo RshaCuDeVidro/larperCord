@@ -75,6 +75,7 @@ test {
     _ = @import("core/servidor_geral.zig");
     _ = @import("core/membros_admin.zig");
     _ = @import("core/comunidade.zig");
+    _ = @import("core/cores_cargo.zig");
     _ = @import("core/sons_servidor.zig");
     _ = @import("core/canais_lista.zig");
     _ = @import("core/filtros.zig");
@@ -192,6 +193,7 @@ test {
     _ = @import("ui/anim.zig");
     _ = @import("ui/realce.zig");
     _ = @import("ui/emoji_seq.zig");
+    _ = @import("ui/demo_texto.zig");
     _ = @import("platform/movimento_sistema.zig");
     _ = @import("platform/prioridade.zig");
     _ = @import("ui/mascote_contas.zig");

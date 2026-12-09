@@ -426,6 +426,10 @@ test "servidor admin json: tela de boas-vindas e triagem" {
     try t.expectEqualStrings("📜", com.txt(&tl.canais[0].emoji));
     try t.expectEqual(@as(Id, 55), tl.canais[1].emoji_id);
     try t.expectEqualStrings("", com.txt(&tl.canais[1].emoji));
+    // Quem entra recebe sem `enabled` e, sem descrição, com null.
+    const tl2 = tela(try parse(arena.allocator(), "{\"description\":null,\"welcome_channels\":[]}"));
+    try t.expect(!tl2.ligada and tl2.n == 0);
+    try t.expectEqualStrings("", com.txt(&tl2.descricao));
     const fv = try parse(arena.allocator(),
         \\{"version":"2027-01-15T08:00:00+00:00","description":"Leia","form_fields":[
         \\  {"field_type":"TERMS","label":"Regras do servidor","values":["Seja gentil","Sem spam"],"required":true},

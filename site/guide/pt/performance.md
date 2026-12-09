@@ -43,7 +43,7 @@ A página Desempenho nas configurações mostra números ao vivo, inclusive para
 
 1. **Dorme quando nada acontece.** O laço espera em `SDL_WaitEvent`. Rede, mudanças nos arquivos (inotify no Linux, avisos de pasta no Windows) e o relógio acordam o app por eventos. Sem animação, sem redesenho. Quadro que sai igual ao anterior nem chega à GPU, e o mouse só andando pede menos quadros.
 2. **Nada de navegador.** Tudo é desenhado com o `ImDrawList` do Dear ImGui sobre o SDL_Renderer.
-3. **Fontes mapeadas, não copiadas.** Cada arquivo de fonte vira um mapa de memória (`mmap` no Linux, `MapViewOfFile` no Windows) usado por todos os pesos e famílias, então só as páginas lidas ficam na RAM. Carregar 4 pesos do Inter mais emoji do jeito ingênuo custava cerca de 90 MB.
+3. **Fontes mapeadas, não copiadas.** Cada arquivo de fonte vira um mapa de memória (`mmap` no Linux, `MapViewOfFile` no Windows) usado por todos os pesos e famílias, então só as páginas lidas ficam na RAM. Carregar 4 pesos do Inter mais emoji do jeito ingênuo custava cerca de 90 MB. Uma fonte reserva de outra escrita (tailandês, devanágari, tâmil…) entra só nos pesos que desenharam uma letra dela, não em todos, e sai de um peso que ficou cerca de um minuto de uso sem desenhar com ela; o cache de letras guarda no máximo 96 tamanhos, e um tamanho sem uso há um tempo sai.
 4. **Só o driver de vídeo necessário.** Em máquinas Linux só com GPU NVIDIA, o glvnd também carregava o Mesa e o LLVM (cerca de 23 MB) à toa. O app detecta isso e evita.
 5. **Markdown interpretado uma vez**, quando a mensagem chega. A interface só faz o layout dos trechos, com cache de altura por largura.
 6. **Lista virtualizada.** Busca binária pelo primeiro item visível, depois desenha só a tela.

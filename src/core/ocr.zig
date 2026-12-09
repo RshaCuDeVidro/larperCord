@@ -12,6 +12,8 @@
 //!     (é o único que baixa), sem esperar o app parar, mas pausa na call e segue o
 //!     orçamento.
 //!   - `copy`: "Copiar texto da imagem" no visualizador. Na frente da fila e na hora.
+//!     Com `regiao`, só um pedaço da imagem é lido ("Ler um pedaço", o retângulo que a
+//!     pessoa arrastou por cima dela).
 //!
 //! Quem roda: net/ocr_imagens.zig (a thread e o Tesseract) e app_ocr.zig (a interface,
 //! o índice da busca).
@@ -105,6 +107,10 @@ pub const Job = struct {
     url: []u8 = &.{},
     /// A imagem já baixada (`auto`): idem.
     bytes: []u8 = &.{},
+    /// Só este pedaço da imagem (em frações dela), e o número do pedido do visualizador
+    /// que espera a resposta (0 = não é um pedaço).
+    regiao: ?Regiao = null,
+    pedido: u32 = 0,
 
     pub fn name(j: *const Job) []const u8 {
         return j.name_buf[0..j.name_len];
@@ -326,6 +332,69 @@ pub const Stash = struct {
         return n;
     }
 };
+
+// --- Um pedaço da imagem ---------------------------------------------------------------------
+
+/// Um retângulo da imagem em frações dela (0 a 1, de cima para baixo e da esquerda para a
+/// direita), o que não muda com o zoom nem com o tamanho em que ela foi baixada.
+pub const Regiao = struct {
+    x0: f32 = 0,
+    y0: f32 = 0,
+    x1: f32 = 1,
+    y1: f32 = 1,
+
+    pub fn largura(r: Regiao) f32 {
+        return r.x1 - r.x0;
+    }
+
+    pub fn altura(r: Regiao) f32 {
+        return r.y1 - r.y0;
+    }
+};
+
+/// O retângulo arrastado de (ax, ay) a (bx, by), na tela, sobre a imagem desenhada em
+/// (ix, iy) com iw × ih: em frações da imagem, em qualquer direção do arrasto e cortado
+/// na borda dela.
+pub fn regiaoDe(ax: f32, ay: f32, bx: f32, by: f32, ix: f32, iy: f32, iw: f32, ih: f32) Regiao {
+    if (iw <= 0 or ih <= 0) return .{ .x0 = 0, .y0 = 0, .x1 = 0, .y1 = 0 };
+    const fx0 = std.math.clamp((@min(ax, bx) - ix) / iw, 0, 1);
+    const fx1 = std.math.clamp((@max(ax, bx) - ix) / iw, 0, 1);
+    const fy0 = std.math.clamp((@min(ay, by) - iy) / ih, 0, 1);
+    const fy1 = std.math.clamp((@max(ay, by) - iy) / ih, 0, 1);
+    return .{ .x0 = fx0, .y0 = fy0, .x1 = fx1, .y1 = fy1 };
+}
+
+/// Um retângulo em pixels da imagem decodificada.
+pub const Px = struct { x: u32, y: u32, w: u32, h: u32 };
+
+/// Menor pedaço que vale ler (em pixels da imagem): menos que isso não tem uma letra.
+pub const min_lado: u32 = 8;
+
+/// O pedaço em pixels de uma imagem w × h (arredondado para fora, para não cortar a letra
+/// da borda), ou null se ficou pequeno demais.
+pub fn pixelsDe(r: Regiao, w: u32, h: u32) ?Px {
+    if (w == 0 or h == 0) return null;
+    const fw: f32 = @floatFromInt(w);
+    const fh: f32 = @floatFromInt(h);
+    const x0: u32 = @intFromFloat(std.math.clamp(@floor(@min(r.x0, r.x1) * fw), 0, fw));
+    const y0: u32 = @intFromFloat(std.math.clamp(@floor(@min(r.y0, r.y1) * fh), 0, fh));
+    const x1: u32 = @intFromFloat(std.math.clamp(@ceil(@max(r.x0, r.x1) * fw), 0, fw));
+    const y1: u32 = @intFromFloat(std.math.clamp(@ceil(@max(r.y0, r.y1) * fh), 0, fh));
+    if (x1 < x0 + min_lado or y1 < y0 + min_lado) return null;
+    return .{ .x = x0, .y = y0, .w = x1 - x0, .h = y1 - y0 };
+}
+
+/// O pedaço `px` de uma imagem RGBA w × h, numa cópia nova (o gpa solta).
+pub fn recortar(gpa: std.mem.Allocator, rgba: []const u8, w: u32, h: u32, px: Px) ![]u8 {
+    if (px.x + px.w > w or px.y + px.h > h or rgba.len < @as(usize, w) * h * 4) return error.ForaDaImagem;
+    const out = try gpa.alloc(u8, @as(usize, px.w) * px.h * 4);
+    const linha = @as(usize, px.w) * 4;
+    for (0..px.h) |dy| {
+        const src = ((@as(usize, px.y) + dy) * w + px.x) * 4;
+        @memcpy(out[dy * linha ..][0..linha], rgba[src..][0..linha]);
+    }
+    return out;
+}
 
 // --- A imagem para o Tesseract ---------------------------------------------------------------
 
@@ -691,6 +760,41 @@ test "ocr: tons de cinza com fundo branco, dobrada se pequena e reduzida se gran
     defer gm.deinit(gpa);
     try t.expectEqual(@as(u32, 1200), gm.w);
     try t.expectError(error.Empty, toGrey(gpa, &px, 0, 1));
+}
+
+test "ocr: um pedaço da imagem — do arrasto na tela aos pixels dela" {
+    // A imagem desenhada em (100, 50) com 400 × 200 na tela; o arrasto de baixo para cima e
+    // da direita para a esquerda, passando da borda direita.
+    const r = regiaoDe(600, 150, 200, 100, 100, 50, 400, 200);
+    try t.expectApproxEqAbs(@as(f32, 0.25), r.x0, 1e-6);
+    try t.expectApproxEqAbs(@as(f32, 1), r.x1, 1e-6);
+    try t.expectApproxEqAbs(@as(f32, 0.25), r.y0, 1e-6);
+    try t.expectApproxEqAbs(@as(f32, 0.5), r.y1, 1e-6);
+    // Ampliada (ela desenhada com o dobro do tamanho), o mesmo pedaço da imagem dá a mesma fração.
+    const z = regiaoDe(100 + 800 * 0.25, 50 + 400 * 0.25, 100 + 800 * 0.5, 50 + 400 * 0.5, 100, 50, 800, 400);
+    try t.expectApproxEqAbs(@as(f32, 0.25), z.x0, 1e-6);
+    try t.expectApproxEqAbs(@as(f32, 0.5), z.y1, 1e-6);
+    // Nos pixels da imagem baixada (1000 × 500), arredondado para fora.
+    const px = pixelsDe(.{ .x0 = 0.2501, .y0 = 0.1, .x1 = 0.5, .y1 = 0.30001 }, 1000, 500).?;
+    try t.expectEqual(Px{ .x = 250, .y = 50, .w = 250, .h = 101 }, px);
+    // Pequeno demais, ou fora da imagem: não lê.
+    try t.expect(pixelsDe(.{ .x0 = 0.5, .y0 = 0.5, .x1 = 0.501, .y1 = 0.9 }, 1000, 500) == null);
+    try t.expect(pixelsDe(regiaoDe(0, 0, 50, 40, 100, 50, 400, 200), 1000, 500) == null);
+    try t.expect(pixelsDe(.{}, 0, 0) == null);
+}
+
+test "ocr: recorta o pedaço da imagem" {
+    // 4 × 3, cada pixel com o número dele no vermelho.
+    var img: [4 * 3 * 4]u8 = undefined;
+    for (0..12) |i| img[i * 4 ..][0..4].* = .{ @intCast(i), 0, 0, 255 };
+    const out = try recortar(t.allocator, &img, 4, 3, .{ .x = 1, .y = 1, .w = 2, .h = 2 });
+    defer t.allocator.free(out);
+    try t.expectEqual(@as(usize, 16), out.len);
+    try t.expectEqual(@as(u8, 5), out[0]);
+    try t.expectEqual(@as(u8, 6), out[4]);
+    try t.expectEqual(@as(u8, 9), out[8]);
+    try t.expectEqual(@as(u8, 10), out[12]);
+    try t.expectError(error.ForaDaImagem, recortar(t.allocator, &img, 4, 3, .{ .x = 3, .y = 0, .w = 2, .h = 1 }));
 }
 
 test "ocr: limpa o texto — espaços, ruído, linhas vazias e o corte sem partir letra" {

@@ -47,7 +47,7 @@ const FaceStyle = enum(u2) { none, bold, italic };
 
 /// O ImGui avisa quando nenhuma fonte tem uma letra (imgui_draw.cpp), enquanto as fontes reserva
 /// não entraram. Fontes não entram no meio do quadro: aqui só marca, e `loadWanted` carrega.
-extern var larper_glyph_missing: ?*const fn (c_uint) callconv(.c) void;
+extern var larper_glyph_missing: ?*const fn (?*c.ImFont, c_uint) callconv(.c) void;
 /// O lugar de cada letra de uma linha com árabe ou hebraico nos campos de texto (ui/bidi.zig).
 extern var larper_input_bidi: ?*const fn ([*]const u8, c_int, [*]const u8, c_int, [*]u32, [*]c_int, [*]u8, c_int, *bool) callconv(.c) c_int;
 extern fn larper_font_source_to(font: *c.ImFont, data: *const anyopaque, font_no: c_int, pos: c_int) void;
@@ -68,9 +68,47 @@ var misses: font_blocks.Misses = .{};
 var group_cps: [groups][8]u32 = undefined;
 var group_cps_n: [groups]u8 = @splat(0);
 
-fn onGlyphMissing(cp: c_uint) callconv(.c) void {
+// --- Cada face com as reservas de que precisou ----------------------------------------------
+//
+// Uma fonte reserva (a de uma escrita, ou a de um bloco) não entra mais em todas as faces do
+// atlas de uma vez: cada face do FreeType custa memória (e cada tamanho de letra, mais um
+// tamanho do FreeType por fonte mesclada). Ela entra na face que pediu uma letra dela, como o
+// texto em tailandês no corpo das mensagens, e não nas outras dez que nunca vão mostrar
+// tailandês. A face que pedir depois recebe quando pedir (`faltaNaFace`).
+
+/// Uma face pediu uma letra que uma reserva tem (ou vai ter, depois da busca): `font` null é
+/// para todas as faces (`request`). Tamanho fixo; cheia, as reservas achadas entram em todas.
+const Pedido = struct { font: ?*c.ImFont, cp: u32 };
+var pedidos: [64]Pedido = undefined;
+var pedidos_n: usize = 0;
+var pedidos_todos = false;
+/// O Fonts do app, para o aviso do ImGui (que não conhece nada) saber o que cada face já tem.
+/// Atualizado a cada `loadWanted`, que roda antes de todo quadro.
+var ativo: ?*const Fonts = null;
+/// Faces acompanhadas uma a uma (um bit cada); as que passarem disso recebem tudo, como antes.
+const max_faces_lazy = 64;
+
+fn bitDe(i: usize) u64 {
+    return @as(u64, 1) << @intCast(i);
+}
+
+fn pedir(font: ?*c.ImFont, cp: u32) void {
+    for (pedidos[0..pedidos_n]) |p| if (p.font == font and p.cp == cp) return;
+    if (pedidos_n == pedidos.len) {
+        pedidos_todos = true;
+        return;
+    }
+    pedidos[pedidos_n] = .{ .font = font, .cp = cp };
+    pedidos_n += 1;
+}
+
+fn onGlyphMissing(font: ?*c.ImFont, cp: c_uint) callconv(.c) void {
     // Invisível (o U+FEFF cai na faixa do árabe) não pede fonte nenhuma.
     if (plain_letters.invisible(cp)) return;
+    // A reserva existe e só não está nesta face: entra nela antes do próximo quadro.
+    if (font) |fo| if (ativo) |f| if (f.faltaNaFace(fo, cp)) return pedir(fo, cp);
+    // Quando a busca achar a fonte, ela entra nesta face (só nesta).
+    if (font) |fo| pedir(fo, cp);
     if (groupOf(cp)) |g| {
         const gi = @intFromEnum(g);
         if (!tried_once[gi]) {
@@ -130,6 +168,8 @@ fn onGlyphInvisible(cp: c_uint) callconv(.c) bool {
 /// nenhum texto usou ainda (no Windows, o itálico do Segoe UI não tem árabe e o normal tem:
 /// desenhando só no normal, as reservas nunca são procuradas). Escrita já procurada: nada.
 pub fn request(cp: u32) void {
+    // Pedido de fora do desenho: a reserva achada entra em todas as faces.
+    pedir(null, cp);
     if (groupOf(cp)) |g| if (!tried_once[@intFromEnum(g)]) {
         wanted[@intFromEnum(g)] = true;
         return;
@@ -146,7 +186,7 @@ pub fn missingLetters() []const u32 {
 
 /// O quadro que acabou pediu fontes: precisa de outro, mesmo sem evento nenhum.
 pub fn scriptsWanted() bool {
-    return std.mem.indexOfScalar(bool, &wanted, true) != null or misses.anyWanted();
+    return std.mem.indexOfScalar(bool, &wanted, true) != null or misses.anyWanted() or pedidos_n > 0 or pedidos_todos;
 }
 
 /// As famílias de fontes instaladas no dispositivo, em ordem alfabética e sem
@@ -224,15 +264,37 @@ fn inRanges(cp: u32, r: [*]const c.ImWchar) bool {
     return false;
 }
 
-/// Uma fonte reserva mesclada em todas as faces, só com as letras do grupo dela.
-const Reserve = struct { data: []u8, index: c_int, ranges: [*]const c.ImWchar };
+/// Uma fonte reserva do grupo dela, só com as letras do grupo. `faces`: em que faces ela entrou
+/// (um bit por face de `Fonts.faces`); `parado`: as que não tinham letra dela na última volta de
+/// `maintain` (sem letra de novo na próxima, ela sai da face).
+const Reserve = struct {
+    data: []u8,
+    index: c_int,
+    ranges: [*]const c.ImWchar,
+    faces: u64 = 0,
+    parado: u64 = 0,
+};
+/// O nome das reservas no atlas, para achar a certa ao tirar (ver `larper_font_source_remove`).
+const reserve_tag = "larper:reserva";
 
 /// Uma fonte do sistema para as letras de outras escritas, valendo só nos blocos que pediram
 /// fonte a ela (em ordem crescente): o mesmo arquivo atende vários blocos sem abrir outra face.
-const Extra = struct { data: []u8, index: c_int, blocks: [extra_blocks_per_file]font_blocks.Block = undefined, n: usize = 0 };
-/// Tetos das outras escritas. Cada fonte entra em cada face do atlas (uma face do FreeType por
-/// face), e uma conversa com escritas demais não abre fonte sem fim: o que passar disso fica
-/// como letra sem fonte. Até 31 blocos separados cabem nas faixas do ImGui (font_blocks.exclude).
+const Extra = struct {
+    data: []u8,
+    index: c_int,
+    blocks: [extra_blocks_per_file]font_blocks.Block = undefined,
+    n: usize = 0,
+    /// Como em `Reserve`.
+    faces: u64 = 0,
+    parado: u64 = 0,
+
+    fn temBloco(x: *const Extra, b: font_blocks.Block) bool {
+        return std.mem.indexOfScalar(font_blocks.Block, x.blocks[0..x.n], b) != null;
+    }
+};
+/// Tetos das outras escritas. Cada fonte entra em cada face do atlas que pedir uma letra dela (uma
+/// face do FreeType por face), e uma conversa com escritas demais não abre fonte sem fim: o que
+/// passar disso fica como letra sem fonte. Até 31 blocos separados cabem nas faixas do ImGui (font_blocks.exclude).
 const extra_files = 12;
 const extra_blocks = 24;
 const extra_blocks_per_file = 16;
@@ -242,6 +304,11 @@ const blocks_per_load = 8;
 /// mesmo arquivo pode estar lá também como fonte do tema).
 const extra_tag = "larper:escrita";
 extern fn larper_font_source_exclude(font: *c.ImFont, data: *const anyopaque, font_no: c_int, tag: [*:0]const u8, ranges: [*]const c.ImWchar) void;
+extern fn larper_font_source_slot(font: *c.ImFont, data: *const anyopaque, font_no: c_int, tag: [*:0]const u8) c_int;
+extern fn larper_font_drawn_mask(font: *c.ImFont, clear: bool) c_uint;
+extern fn larper_font_source_remove(font: *c.ImFont, data: *const anyopaque, font_no: c_int, tag: [*:0]const u8) bool;
+extern fn larper_font_bakes(atlas: *c.ImFontAtlas, last_used: [*]c_int, cap: c_int, frame: *c_int) c_int;
+extern fn larper_font_bake_discard(atlas: *c.ImFontAtlas, i: c_int) void;
 const ExtraRanges = [font_blocks.excludeLen(extra_blocks_per_file)]c.ImWchar;
 
 /// As faixas fora dos blocos da fonte, no formato do ImGui (ver font_blocks.exclude).
@@ -324,8 +391,9 @@ pub const Fonts = struct {
     /// em tudo o que já está no atlas. Fora do intervalo NewFrame/Render. Verdadeiro se procurou
     /// agora: as medidas feitas com o quadradinho deixam de valer.
     pub fn loadWanted(f: *Fonts) bool {
+        ativo = f;
         if (!scriptsWanted()) return false;
-        const first_new = f.cjk_n;
+        const procurar = std.mem.indexOfScalar(bool, &wanted, true) != null or misses.anyWanted();
         for (&wanted, 0..) |*w, gi| {
             if (!w.*) continue;
             w.* = false;
@@ -354,11 +422,206 @@ pub const Fonts = struct {
             }
             group_cps_n[gi] = 0;
         }
-        f.loadBlocks();
-        // Como na abertura: o cache de fontes do sistema não precisa ficar na memória.
-        if (!sys.windows) c.FcFini();
-        for (f.faces.items) |e| for (f.cjk[first_new..f.cjk_n]) |j| f.mergeOne(e.font, j, e.style);
-        return true;
+        if (procurar) {
+            f.loadBlocks();
+            // Como na abertura: o cache de fontes do sistema não precisa ficar na memória.
+            if (!sys.windows) c.FcFini();
+        }
+        // As reservas entram nas faces que pediram (ver `atender`).
+        return f.atender() or procurar;
+    }
+
+    /// A face `font` em `faces`, ou null (uma fonte que não é de família: não acompanha).
+    fn faceIndex(f: *const Fonts, font: *c.ImFont) ?usize {
+        for (f.faces.items, 0..) |e, i| if (e.font == font) return i;
+        return null;
+    }
+
+    /// A letra `cp` tem uma reserva achada que não está nesta face (só falta mesclar). No meio
+    /// do quadro: só lê o que já se sabe.
+    fn faltaNaFace(f: *const Fonts, font: *c.ImFont, cp: u32) bool {
+        const i = f.faceIndex(font) orelse return false;
+        if (i >= max_faces_lazy) return false;
+        const e = f.faces.items[i];
+        if (groupOf(cp)) |g| if (f.tried[@intFromEnum(g)]) {
+            for (f.cjk[0..f.cjk_n]) |j| if (j.ranges == rangesOf(g) and j.faces & bitDe(i) == 0) return true;
+        };
+        if (blockToSearch(cp)) |b| if (f.blocks_on.isSet(b)) {
+            for (f.extras[0..f.extras_n]) |*x| {
+                if (!x.temBloco(b) or x.faces & bitDe(i) != 0) continue;
+                if (e.data == x.data.ptr and e.index == x.index) continue;
+                return true;
+            }
+        };
+        return false;
+    }
+
+    /// As faces que pediram letras recebem as reservas delas: a do grupo (CJK, árabe, hebraico)
+    /// e a do bloco. O pedido de uma busca que ainda vai acontecer fica para a próxima vez.
+    /// Verdadeiro se alguma fonte entrou (as letras daquele quadro saíram com o quadradinho).
+    fn atender(f: *Fonts) bool {
+        var mudou = false;
+        if (pedidos_todos) {
+            // A lista encheu: tudo o que já foi achado entra em todas as faces.
+            pedidos_todos = false;
+            for (0..groups) |gi| if (f.tried[gi]) {
+                mudou = f.juntarGrupo(null, gi) or mudou;
+            };
+            for (f.extras[0..f.extras_n]) |*x| mudou = f.juntarExtra(null, x) or mudou;
+        }
+        var i: usize = 0;
+        while (i < pedidos_n) {
+            const p = pedidos[i];
+            var espera = false;
+            if (groupOf(p.cp)) |g| {
+                const gi = @intFromEnum(g);
+                if (f.tried[gi]) mudou = f.juntarGrupo(p.font, gi) or mudou else espera = wanted[gi];
+            }
+            if (blockToSearch(p.cp)) |b| {
+                if (f.blocks_on.isSet(b)) {
+                    for (f.extras[0..f.extras_n]) |*x| if (x.temBloco(b)) {
+                        mudou = f.juntarExtra(p.font, x) or mudou;
+                    };
+                }
+                // A busca do bloco (ou da letra sozinha) ainda vai acontecer.
+                if (misses.want[b] != 0 or std.mem.indexOfScalar(u32, misses.retry[0..misses.retry_n], p.cp) != null) espera = true;
+            }
+            if (espera) {
+                i += 1;
+            } else {
+                pedidos[i] = pedidos[pedidos_n - 1];
+                pedidos_n -= 1;
+            }
+        }
+        return mudou;
+    }
+
+    /// As reservas do grupo `gi` em `font` (null: em todas as faces). Verdadeiro se alguma entrou.
+    fn juntarGrupo(f: *Fonts, font: ?*c.ImFont, gi: usize) bool {
+        var mudou = false;
+        const ranges = rangesOf(@enumFromInt(gi));
+        for (f.faces.items, 0..) |e, i| {
+            if (font) |fo| if (e.font != fo) continue;
+            for (f.cjk[0..f.cjk_n]) |*j| {
+                if (j.ranges != ranges) continue;
+                if (i < max_faces_lazy and j.faces & bitDe(i) != 0) continue;
+                if (i >= max_faces_lazy) continue; // essas já receberam tudo ao nascer
+                f.mergeOne(e.font, j.*, e.style);
+                j.faces |= bitDe(i);
+                j.parado &= ~bitDe(i);
+                mudou = true;
+            }
+        }
+        return mudou;
+    }
+
+    /// A fonte de bloco `x` em `font` (null: em todas as faces). Verdadeiro se entrou em alguma.
+    fn juntarExtra(f: *Fonts, font: ?*c.ImFont, x: *Extra) bool {
+        var mudou = false;
+        for (f.faces.items, 0..) |e, i| {
+            if (font) |fo| if (e.font != fo) continue;
+            if (i >= max_faces_lazy or x.faces & bitDe(i) != 0) continue;
+            // A face em que ela é a fonte principal já tem tudo dela.
+            if (e.data == x.data.ptr and e.index == x.index) continue;
+            f.mergeExtra(e.font, x, e.style);
+            x.faces |= bitDe(i);
+            x.parado &= ~bitDe(i);
+            mudou = true;
+        }
+        return mudou;
+    }
+
+    // --- A memória das fontes: o teto do cache de letras e as reservas sem uso -----------------
+
+    /// Tamanhos de letra que ficam vivos no máximo, e há quantos quadros sem uso um sai. Um
+    /// tamanho de letra de uma face é um conjunto de letras desenhadas mais um tamanho do
+    /// FreeType para cada fonte mesclada nela; o ImGui só solta quando o atlas enche.
+    pub const max_tamanhos: c_int = 96;
+    pub const tamanho_parado_quadros: c_int = 3600;
+    /// De quanto em quanto tempo `maintain` olha (ms).
+    pub const volta_ms: i64 = 30_000;
+
+    /// O que `maintain` fez da última vez (o log do --stats e o QA leem).
+    pub var ultima_volta: struct { tamanhos_fora: c_int = 0, reservas_fora: u32 = 0, vivos: c_int = 0 } = .{};
+    var proxima_volta_ms: i64 = 0;
+
+    /// Quadros que precisam ter sido desenhados entre duas voltas para a volta contar: com o app
+    /// parado (sem quadro nenhum), nada foi desenhado, mas o texto continua na tela.
+    pub const quadros_por_volta: c_int = 60;
+    var quadro_da_volta: c_int = 0;
+
+    /// Antes de um quadro (fora do NewFrame/Render), de `volta_ms` em `volta_ms`: os tamanhos de
+    /// letra sem uso saem (o teto do cache), e a reserva que não desenhou nenhuma letra numa face
+    /// por duas voltas seguidas (com o app desenhando) sai dela: a face do FreeType fecha. Uma
+    /// reserva que não ficou em face nenhuma devolve as páginas do arquivo. Se a letra voltar à
+    /// tela, a face pede de novo e ela entra outra vez, sem procurar no sistema.
+    pub fn maintain(f: *Fonts, now_ms: i64) bool {
+        if (now_ms < proxima_volta_ms) return false;
+        proxima_volta_ms = now_ms + volta_ms;
+        var quadro: c_int = 0;
+        const fora = f.tetoDeTamanhos(&quadro);
+        var saiu: u32 = 0;
+        if (quadro -% quadro_da_volta >= quadros_por_volta) {
+            quadro_da_volta = quadro;
+            // O que cada face desenhou desde a última volta (e as marcas começam de novo).
+            var desenhou: [max_faces_lazy]c_uint = @splat(0);
+            for (f.faces.items[0..@min(f.faces.items.len, max_faces_lazy)], 0..) |e, i| desenhou[i] = larper_font_drawn_mask(e.font, true);
+            for (f.cjk[0..f.cjk_n]) |*j| saiu += f.soltarSemUso(j.data, j.index, reserve_tag, &j.faces, &j.parado, &desenhou);
+            for (f.extras[0..f.extras_n]) |*x| saiu += f.soltarSemUso(x.data, x.index, extra_tag, &x.faces, &x.parado, &desenhou);
+        }
+        ultima_volta = .{ .tamanhos_fora = fora, .reservas_fora = saiu, .vivos = vivos_agora };
+        if (saiu > 0 or fora > 0) std.log.info("fontes: {d} reservas saíram de faces que não desenhavam com elas, {d} tamanhos de letra sem uso saíram ({d} vivos)", .{ saiu, fora, ultima_volta.vivos });
+        return fora > 0 or saiu > 0;
+    }
+
+    var vivos_agora: c_int = 0;
+
+    /// Os tamanhos de letra que saem nesta volta (font_blocks.tamanhosQueSaem). Devolve quantos.
+    fn tetoDeTamanhos(f: *Fonts, quadro: *c_int) c_int {
+        var ultimo: [1024]c_int = undefined;
+        const n: usize = @intCast(larper_font_bakes(f.atlas, &ultimo, ultimo.len, quadro));
+        var out: [ultimo.len]u16 = undefined;
+        const sai = font_blocks.tamanhosQueSaem(ultimo[0..n], quadro.*, tamanho_parado_quadros, max_tamanhos, out[0..n]);
+        for (sai) |i| larper_font_bake_discard(f.atlas, i);
+        var vivos: c_int = 0;
+        for (ultimo[0..n]) |u| vivos += @intFromBool(u >= 0);
+        vivos_agora = vivos - @as(c_int, @intCast(sai.len));
+        return @intCast(sai.len);
+    }
+
+    /// Uma reserva (os dados `data`/`index`, com o nome `tag` no atlas) sai das faces em que não
+    /// desenhou letra nenhuma por duas voltas (font_blocks.reservaQueSai). `desenhou`: as fontes de
+    /// cada face com letra desenhada nesta volta. Devolve de quantas faces saiu.
+    fn soltarSemUso(f: *Fonts, data: []u8, index: c_int, tag: [*:0]const u8, faces: *u64, parado: *u64, desenhou: *const [max_faces_lazy]c_uint) u32 {
+        if (faces.* == 0) return 0;
+        var sem_letra: u64 = 0;
+        for (f.faces.items, 0..) |e, i| {
+            if (i >= max_faces_lazy) break;
+            if (faces.* & bitDe(i) == 0) continue;
+            const lugar = larper_font_source_slot(e.font, data.ptr, index, tag);
+            if (lugar < 0 or lugar >= 32 or desenhou[i] & (@as(c_uint, 1) << @intCast(lugar)) == 0) sem_letra |= bitDe(i);
+        }
+        const sai = font_blocks.reservaQueSai(faces.*, sem_letra, parado);
+        var saiu: u32 = 0;
+        for (f.faces.items, 0..) |e, i| {
+            if (i >= max_faces_lazy) break;
+            if (sai & bitDe(i) == 0) continue;
+            _ = larper_font_source_remove(e.font, data.ptr, index, tag);
+            faces.* &= ~bitDe(i);
+            saiu += 1;
+        }
+        // Em face nenhuma: as páginas do arquivo voltam ao sistema (o mapa fica; a próxima
+        // letra lê de novo do disco), se ele não é também a fonte de uma face, o emoji ou os símbolos.
+        if (saiu > 0 and faces.* == 0 and !f.compartilhado(data)) sys.dropPages(data);
+        return saiu;
+    }
+
+    /// O arquivo também é a fonte principal de uma face, o emoji ou os símbolos.
+    fn compartilhado(f: *const Fonts, data: []u8) bool {
+        for (f.faces.items) |e| if (e.data == data.ptr) return true;
+        if (f.emoji) |em| if (em.ptr == data.ptr) return true;
+        if (f.symbols) |sym| if (sym.data.ptr == data.ptr) return true;
+        return false;
     }
 
     /// Alguma reserva do grupo `gi` (ou a fonte dos símbolos, que pode ser a mesma) tem `cp`.
@@ -414,12 +677,16 @@ pub const Fonts = struct {
         if (!font_blocks.addSorted(&x.blocks, &x.n, b)) return false;
         f.blocks_on.set(b);
         f.blocks_n += 1;
-        // A primeira vez, a fonte entra; depois, só alarga as faixas em que vale.
+        // A fonte entra nas faces que pedirem letras do bloco (ver `atender`); nas que já têm ela,
+        // só alarga as faixas em que vale. As faces além das acompanhadas recebem já.
         var buf: ExtraRanges = undefined;
         const ranges = extraRanges(x, &buf);
-        for (f.faces.items) |e| {
+        for (f.faces.items, 0..) |e, i| {
             if (e.data == x.data.ptr and e.index == x.index) continue;
-            if (x.n == 1) f.mergeExtra(e.font, x, f.styleOf(e.font)) else larper_font_source_exclude(e.font, x.data.ptr, x.index, extra_tag, ranges);
+            const tem = if (i < max_faces_lazy) x.faces & bitDe(i) != 0 else x.n > 1;
+            if (tem) {
+                larper_font_source_exclude(e.font, x.data.ptr, x.index, extra_tag, ranges);
+            } else if (i >= max_faces_lazy) f.mergeExtra(e.font, x, e.style);
         }
         return true;
     }
@@ -490,10 +757,20 @@ pub const Fonts = struct {
             if (o.data.ptr == data.ptr and o.index == m.index and o.ranges == rangesOf(.cjk)) break n;
         } else blk: {
             if (f.cjk_n == f.cjk.len) return;
-            // Um arquivo com todas as escritas (Noto Sans CJK): é outra face dele.
+            // Um arquivo com todas as escritas (Noto Sans CJK): é outra face dele. Entra nas faces
+            // que já mostram CJK (as outras recebem quando pedirem).
+            var com_cjk: u64 = 0;
+            for (f.cjk[0..f.cjk_n]) |o| if (o.ranges == rangesOf(.cjk)) {
+                com_cjk |= o.faces;
+            };
             f.cjk[f.cjk_n] = .{ .data = data, .index = m.index, .ranges = &cjk_ranges };
             f.cjk_n += 1;
-            for (f.faces.items) |e| f.mergeOne(e.font, f.cjk[f.cjk_n - 1], e.style);
+            const nova = &f.cjk[f.cjk_n - 1];
+            for (f.faces.items, 0..) |e, fi| {
+                if (fi < max_faces_lazy and com_cjk & bitDe(fi) == 0) continue;
+                f.mergeOne(e.font, nova.*, e.style);
+                if (fi < max_faces_lazy) nova.faces |= bitDe(fi);
+            }
             break :blk f.cjk_n - 1;
         };
         if (at == 0) return;
@@ -660,15 +937,19 @@ pub const Fonts = struct {
         f.mergeScripts(font, data, index, style);
     }
 
-    /// As fontes reserva numa fonte do atlas (a de `data`/`index`). A de outra escrita que for
-    /// o mesmo arquivo dela não entra: a fonte já tem tudo dele.
+    /// As fontes reserva numa fonte nova do atlas (a de `data`/`index`): nenhuma, ela pede quando
+    /// precisar (ver `atender`). Só uma face além das acompanhadas (`max_faces_lazy`) recebe todas
+    /// já, como antes. A de outra escrita que for o mesmo arquivo dela não entra: a fonte já tem
+    /// tudo dele.
     fn mergeScripts(f: *Fonts, font: *c.ImFont, data: [*]u8, index: c_int, style: FaceStyle) void {
+        if (f.faces.items.len < max_faces_lazy) return;
         for (f.cjk[0..f.cjk_n]) |j| f.mergeOne(font, j, style);
         for (f.extras[0..f.extras_n]) |*x| if (x.data.ptr != data or x.index != index) f.mergeExtra(font, x, style);
     }
 
     fn mergeOne(f: *Fonts, font: *c.ImFont, j: Reserve, style: FaceStyle) void {
         var jcfg = f.reserveConfig(font, j.index, style);
+        @memcpy(jcfg.Name[0..reserve_tag.len], reserve_tag);
         jcfg.GlyphRanges = j.ranges;
         _ = c.ImFontAtlas_AddFontFromMemoryTTF(f.atlas, j.data.ptr, @intCast(j.data.len), 16, &jcfg, null);
     }
@@ -702,12 +983,6 @@ pub const Fonts = struct {
         }
         cfg.RasterizerMultiply = f.text_weight;
         return cfg;
-    }
-
-    /// O estilo com que esta fonte do atlas entrou (nenhum, se não é uma face de família).
-    fn styleOf(f: *const Fonts, font: *c.ImFont) FaceStyle {
-        for (f.faces.items) |e| if (e.font == font) return e.style;
-        return .none;
     }
 
     /// Mapeia o arquivo (somente leitura); só as páginas lidas ficam na RAM.

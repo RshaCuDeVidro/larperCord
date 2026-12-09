@@ -340,7 +340,7 @@ fn postRow(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, cs: *const ChannelSta
     const who = ctx.store.user(author);
     const name = if (who) |u| u.name else "?";
     const nx = left + 24;
-    const nw0 = d.textClipped(dl, fam.get(.semibold), 13, nx, y2 + 1, w.nameColor(ctx, ch.guild, author), name, 150);
+    const nw0 = w.nameText(ctx, dl, fam.get(.semibold), 13, nx, y2 + 1, w.nameColor(ctx, ch.guild, author), ch.guild, author, name, 150);
     const nw = nw0 + w.botTag(ctx, dl, nx + nw0, y2 + 9, who, false, 1);
     if (cs.preview.len > 0) {
         var pb: [200]u8 = undefined;

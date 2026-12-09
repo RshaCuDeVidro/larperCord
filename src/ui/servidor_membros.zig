@@ -285,7 +285,7 @@ fn filtroCargo(p: *ui.Pg, fr: d.Rect) void {
             const r = ctx.store.roles.get(rid) orelse continue;
             const row = dd.row(30, rid == cargo_filtro);
             qa.mark(row.rect, "sv-membros-cargo:{d}", .{rid});
-            d.circle(dd.dl, row.rect.x + 14, row.rect.y + 15, 4, if (r.color != 0) d.Rgba.hex(r.color) else ctx.col(.muted));
+            w.roleDot(ctx, dd.dl, row.rect.x + 14, row.rect.y + 15, 4, r, ctx.col(.muted));
             _ = d.textClipped(dd.dl, ctx.ui.get(.medium), 14, row.rect.x + 26, d.centerY(row.rect, 14), ctx.col(.text), r.name, row.rect.w - 32);
             if (row.hit.clicked) {
                 cargo_filtro = rid;
@@ -345,7 +345,7 @@ fn linha(p: *ui.Pg, m: *const ma.Membro, i: usize) void {
         if (x + tw > lim) break;
         const cr: d.Rect = .{ .x = x, .y = row.y + 50, .w = tw, .h = 20 };
         d.rect(p.dl, cr, ctx.col(.elevated), cr.h / 2);
-        d.circle(p.dl, cr.x + 9, cr.y + 10, 3.5, if (r.color != 0) d.Rgba.hex(r.color) else ctx.col(.muted));
+        w.roleDot(ctx, p.dl, cr.x + 9, cr.y + 10, 3.5, r, ctx.col(.muted));
         _ = d.textClipped(p.dl, ctx.ui.get(.medium), 12, cr.x + 16, d.centerY(cr, 12), ctx.col(.text), r.name, tw - 20);
         x += tw + 4;
         mostrou += 1;
@@ -417,7 +417,7 @@ fn menuCargos(p: *ui.Pg, m: *const ma.Membro, anchor: d.Rect, e: sv.Eu) void {
             const tem = m.temCargo(rid);
             const row = dd.row(30, false);
             qa.mark(row.rect, "sv-membro-cargo:{d}", .{rid});
-            d.circle(dd.dl, row.rect.x + 14, row.rect.y + 15, 4, if (r.color != 0) d.Rgba.hex(r.color) else ctx.col(.muted));
+            w.roleDot(ctx, dd.dl, row.rect.x + 14, row.rect.y + 15, 4, r, ctx.col(.muted));
             _ = d.textClipped(dd.dl, ctx.ui.get(.medium), 14, row.rect.x + 26, d.centerY(row.rect, 14), ctx.col(.text), r.name, row.rect.w - 60);
             if (tem) {
                 const cx = row.rect.right() - 20;

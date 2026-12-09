@@ -8,6 +8,7 @@ const i18n = @import("i18n.zig");
 const qa = @import("qa.zig");
 const images_mod = @import("images.zig");
 const imagem_mostrada = @import("../core/imagem_mostrada.zig");
+const cores_cargo = @import("../core/cores_cargo.zig");
 
 pub const Shape = enum { circle, squircle, square };
 
@@ -144,6 +145,77 @@ pub fn nameColor(ctx: *const d.Ctx, guild: types.Id, user_id: types.Id) d.Rgba {
     if (rgb != 0) return d.Rgba.hex(rgb).mix(ctx.col(.text), 0.12);
     if (ctx.store.demo) if (ctx.store.user(user_id)) |u| return ctx.th.role(u.role).mix(ctx.col(.text), 0.2);
     return ctx.col(.text);
+}
+
+// --- Cor de cargo em degradê ----------------------------------------------------------------
+
+/// As cores do cargo que pinta o nome de alguém, quando ele é um degradê (o recurso de cores
+/// de cargo melhoradas): o mais alto com cor, como no `nameColor`. null = cor única. Sem
+/// nenhum cargo em degradê na sessão, nem procura.
+pub fn nameGradient(ctx: *const d.Ctx, guild: types.Id, user_id: types.Id) ?cores_cargo.Cores {
+    if (!ctx.store.algum_degrade or guild == 0 or !ctx.st.settings.role_colors) return null;
+    const m = ctx.store.memberInfo(guild, user_id) orelse return null;
+    if (m.color == 0) return null;
+    return for (m.roleSlice()) |rid| {
+        const r = ctx.store.roles.get(rid) orelse continue;
+        if (r.color != 0) break roleGradient(r);
+    } else null;
+}
+
+pub fn roleGradient(r: types.Role) ?cores_cargo.Cores {
+    const cs: cores_cargo.Cores = .{ .primaria = r.color, .secundaria = r.color2, .terciaria = r.color3 };
+    return if (cs.degrade()) cs else null;
+}
+
+/// O holográfico brilha (o degradê corre) com o mouse em cima, como no Discord, e fica
+/// parado com "Reduzir movimento" ou as animações de enfeites desligadas.
+fn faseHolo(cs: cores_cargo.Cores, sob_mouse: bool) f32 {
+    if (!cs.holografico() or !sob_mouse or !anim.on(.enfeites)) return 0;
+    anim.every(33);
+    return @as(f32, @floatFromInt(@mod(anim.now_ms, 2400))) / 2400;
+}
+
+/// Pinta pelo degradê do cargo o que foi desenhado desde o vértice `start` (um nome em `x`,
+/// com `w` de largura): só os vértices na cor `base` (a do nome), e não um emoji colorido
+/// no meio dele. A cor de cada parada vai com o mesmo tanto da do texto que `nameColor` põe,
+/// e o alfa de cada vértice fica. Uma volta pelos vértices do nome, sem alocar nada.
+pub fn shadeName(ctx: *const d.Ctx, dl: *c.ImDrawList, start: c_int, x: f32, w: f32, base: d.Rgba, cs: cores_cargo.Cores, sob_mouse: bool) void {
+    const vb = &dl.*.VtxBuffer;
+    if (start >= vb.Size or w <= 0) return;
+    const alvo = base.u() & 0x00ff_ffff;
+    const fase = faseHolo(cs, sob_mouse);
+    const texto = ctx.col(.text);
+    for (vb.Data[@intCast(start)..@intCast(vb.Size)]) |*p| {
+        if (p.col & 0x00ff_ffff != alvo) continue;
+        const rgb = cores_cargo.corEm(cs, cores_cargo.correr((p.pos.x - x) / w, fase));
+        const col = d.Rgba.hex(rgb).mix(texto, 0.12);
+        p.col = (col.u() & 0x00ff_ffff) | (p.col & 0xff00_0000);
+    }
+}
+
+/// `d.textClipped` de um nome na cor `col`, no degradê do cargo de `user_id` quando ele tem
+/// um. Quem pinta o nome de outra cor (o balão da própria mensagem) passa `guild` 0.
+pub fn nameText(ctx: *const d.Ctx, dl: *c.ImDrawList, font: *c.ImFont, size: f32, x: f32, y: f32, col: d.Rgba, guild: types.Id, user_id: types.Id, name: []const u8, max_w: f32) f32 {
+    const cs = nameGradient(ctx, guild, user_id) orelse return d.textClipped(dl, font, size, x, y, col, name, max_w);
+    const start = dl.*.VtxBuffer.Size;
+    const nw = d.textClipped(dl, font, size, x, y, col, name, max_w);
+    const over = ctx.mouse.x >= x and ctx.mouse.x < x + nw and ctx.mouse.y >= y and ctx.mouse.y < y + size * 1.4;
+    shadeName(ctx, dl, start, x, nw, col, cs, over);
+    return nw;
+}
+
+/// A bolinha da cor de um cargo (perfil, listas de cargos): em degradê quando ele tem um.
+pub fn roleDot(ctx: *const d.Ctx, dl: *c.ImDrawList, cx: f32, cy: f32, r: f32, role: types.Role, sem_cor: d.Rgba) void {
+    const base = if (role.color != 0) d.Rgba.hex(role.color) else sem_cor;
+    const cs = roleGradient(role) orelse return d.circle(dl, cx, cy, r, base);
+    const start = dl.*.VtxBuffer.Size;
+    d.circle(dl, cx, cy, r, base);
+    const vb = &dl.*.VtxBuffer;
+    _ = ctx;
+    for (vb.Data[@intCast(start)..@intCast(vb.Size)]) |*p| {
+        const rgb = cores_cargo.corEm(cs, (p.pos.x - (cx - r)) / (2 * r));
+        p.col = (d.Rgba.hex(rgb).u() & 0x00ff_ffff) | (p.col & 0xff00_0000);
+    }
 }
 
 /// Para o QA: o nome que apareceu num lugar ("nome:member:1001:Aninha").

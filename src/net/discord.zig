@@ -42,6 +42,7 @@ const pastas_net = @import("pastas_net.zig");
 const status_proto = @import("status_proto.zig");
 const leitura = @import("../core/leitura.zig");
 const read_json = @import("read_state_json.zig");
+const cores_cargo = @import("../core/cores_cargo.zig");
 const plataformas = @import("../core/plataformas.zig");
 const voice_mod = @import("voice.zig");
 const voz_movido = @import("voz_movido.zig");
@@ -1315,7 +1316,9 @@ pub const Gateway = struct {
         var out: std.ArrayList(types.Role) = .empty;
         for (list) |rv| {
             const rid = j.id(j.get(rv, "id")) orelse continue;
-            const color: u32 = @intCast(std.math.clamp(j.int(j.get(rv, "color")) orelse 0, 0, 0xffffff));
+            // `colors` (o degradê) quando veio, senão o `color` antigo.
+            const cores = cores_cargo.ler(rv);
+            const color = cores.primaria;
             const pos = j.int(j.get(rv, "position")) orelse 0;
             g.role_info.put(alloc, rid, .{ .color = color, .pos = pos }) catch {};
             const perms = std.fmt.parseInt(u64, j.str(j.get(rv, "permissions")) orelse "0", 10) catch 0;
@@ -1329,6 +1332,8 @@ pub const Gateway = struct {
                 .guild = gid,
                 .name = dupe(j.str(j.get(rv, "name")) orelse "?"),
                 .color = color,
+                .color2 = if (cores.degrade()) cores.secundaria else null,
+                .color3 = if (cores.holografico()) cores.terciaria else null,
                 .position = @intCast(std.math.clamp(pos, -1000, 100000)),
                 .permissions = perms,
                 .managed = managed,
@@ -1788,6 +1793,8 @@ pub const Gateway = struct {
                     .can_banner = canBanner(d),
                     .description = guildDescription(d),
                     .onboarding = hasFeature(d, "GUILD_ONBOARDING"),
+                    .boas_vindas = hasFeature(d, "WELCOME_SCREEN_ENABLED"),
+                    .cores_cargo = hasFeature(d, "ENHANCED_ROLE_COLORS"),
                     .boost_tier = boostTier(d),
                     .boosts = boostCount(d),
                     .role_icons = hasFeature(d, "ROLE_ICONS"),
@@ -2611,6 +2618,8 @@ pub const Gateway = struct {
                 .can_banner = canBanner(d),
                 .description = guildDescription(d),
                 .onboarding = hasFeature(d, "GUILD_ONBOARDING"),
+                .boas_vindas = hasFeature(d, "WELCOME_SCREEN_ENABLED"),
+                .cores_cargo = hasFeature(d, "ENHANCED_ROLE_COLORS"),
                 .owner = ownerOf(d),
                 .joined_id = read_json.joinedId(d),
                 .boost_tier = boostTier(d),
@@ -3545,7 +3554,7 @@ pub const Gateway = struct {
             const gid = j.id(j.get(gv, "id")) orelse continue;
             const props = j.get(gv, "properties");
             const name = j.str(j.get(gv, "name")) orelse (if (props) |p| j.str(j.get(p, "name")) else null) orelse i18n.tr("servidor", "server");
-            try guilds.append(alloc, .{ .id = gid, .name = dupe(name), .acronym = try j.acronym(alloc, name), .color = @intCast((gid >> 22) % 8), .icon = guildIcon(gv), .banner = guildBanner(gv), .can_banner = canBanner(gv), .description = guildDescription(gv), .onboarding = hasFeature(gv, "GUILD_ONBOARDING"), .owner = ownerOf(gv), .joined_id = read_json.joinedId(gv), .boost_tier = boostTier(gv), .boosts = boostCount(gv), .member_count = memberCount(gv), .role_icons = hasFeature(gv, "ROLE_ICONS") });
+            try guilds.append(alloc, .{ .id = gid, .name = dupe(name), .acronym = try j.acronym(alloc, name), .color = @intCast((gid >> 22) % 8), .icon = guildIcon(gv), .banner = guildBanner(gv), .can_banner = canBanner(gv), .description = guildDescription(gv), .onboarding = hasFeature(gv, "GUILD_ONBOARDING"), .boas_vindas = hasFeature(gv, "WELCOME_SCREEN_ENABLED"), .cores_cargo = hasFeature(gv, "ENHANCED_ROLE_COLORS"), .owner = ownerOf(gv), .joined_id = read_json.joinedId(gv), .boost_tier = boostTier(gv), .boosts = boostCount(gv), .member_count = memberCount(gv), .role_icons = hasFeature(gv, "ROLE_ICONS") });
             g.ingestRoles(gid, j.array(j.get(gv, "roles")));
             g.ingestEmojis(gid, j.array(j.get(gv, "emojis")));
             g.ingestStickers(gid, j.array(j.get(gv, "stickers")));

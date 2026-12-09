@@ -143,7 +143,7 @@ fn card(ctx: *d.Ctx, dl: *c.ImDrawList, body: d.Rect, y0: f32, m: *const StoredM
     w.avatarIn(ctx, dl, guild, inner + 13, y0 + 22, 26, m.msg.author, .circle, null, 1);
     const author = ctx.store.user(m.msg.author);
     const name = ctx.store.nameIn(guild, m.msg.author) orelse "?";
-    const nw = d.textClipped(dl, fam.get(.semibold), 14, tx, y0 + 9, w.nameColor(ctx, guild, m.msg.author), name, tw * 0.6);
+    const nw = w.nameText(ctx, dl, fam.get(.semibold), 14, tx, y0 + 9, w.nameColor(ctx, guild, m.msg.author), guild, m.msg.author, name, tw * 0.6);
     const tag_w = w.botTag(ctx, dl, tx + nw, y0 + 17, author, false, 1);
     var tb: [48]u8 = undefined;
     d.text(dl, fam.get(.regular), 11.5, tx + nw + tag_w + 8, y0 + 11.5, ctx.col(.faint), w.stamp(&tb, m.msg.timestamp, @divTrunc(ctx.now_ms, 1000)));

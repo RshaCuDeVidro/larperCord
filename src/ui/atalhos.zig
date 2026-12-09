@@ -64,6 +64,7 @@ pub const lista = [_]Atalho{
     .{ .grupo = .geral, .pt = "Voltar ou avançar 5 s no vídeo em tela cheia", .en = "Skip back or forward 5 s in the fullscreen video", .teclas = "← / →" },
     .{ .grupo = .geral, .pt = "Volume do vídeo em tela cheia", .en = "Fullscreen video volume", .teclas = "↑ / ↓" },
     .{ .grupo = .geral, .pt = "Tirar ou voltar o som do vídeo em tela cheia", .en = "Mute or unmute the fullscreen video", .teclas = "M" },
+    .{ .grupo = .geral, .pt = "Ler o texto de um pedaço da imagem aberta (arraste sobre ela)", .en = "Read the text in part of the open image (drag over it)", .teclas = "T" },
     .{ .grupo = .janela, .pt = "Próximo tema", .en = "Next theme", .teclas = "F2 / Ctrl+T", .acao = .proximo_tema },
     .{ .grupo = .janela, .pt = "Tema anterior", .en = "Previous theme", .teclas = "Shift+F2 / Ctrl+Shift+T", .acao = .tema_anterior },
     .{ .grupo = .janela, .pt = "Aumentar ou diminuir a interface", .en = "Make the interface bigger or smaller", .teclas = "Ctrl + / Ctrl -" },

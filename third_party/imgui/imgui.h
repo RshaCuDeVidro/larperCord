@@ -3992,6 +3992,7 @@ struct ImFontBaked
     ImGuiID                     BakedId;            // 4     //     // Unique ID for this baked storage
     ImFont*                     OwnerFont;          // 4-8   // in  // Parent font
     void*                       FontLoaderDatas;    // 4-8   //     // Font loader opaque storage (per baked font * sources): single contiguous buffer allocated by imgui, passed to loader.
+    unsigned int                LarperSourcesDrawn; // 4     //     // [larperCord] One bit per source (SourceIdx) with a glyph drawn at this size since fonts.zig last looked.
 
     // Functions
     IMGUI_API ImFontBaked();

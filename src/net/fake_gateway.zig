@@ -46,6 +46,7 @@ const links = @import("../core/links.zig");
 const rpc_proto = @import("rpc_proto.zig");
 const conta_net = @import("conta_net.zig");
 const entrada = @import("../core/entrada.zig");
+const cores_cargo = @import("../core/cores_cargo.zig");
 
 /// O que a demonstração "mandou para o Discord" (o QA confere; não há servidor
 /// para perguntar). Lido da thread da interface.
@@ -670,6 +671,8 @@ pub const Gateway = struct {
                 .banner = try new_image(e.banner, "demo:2"),
                 .can_banner = i < 2,
                 .onboarding = i == entrada_guild,
+                .boas_vindas = i == boas_vindas_guild,
+                .cores_cargo = i == 0,
                 .description = if (e.description) |t| try alloc.dupe(u8, t) else "",
                 .owner = if (i == 0) me_id else 1001,
             },
@@ -1387,6 +1390,11 @@ pub const Gateway = struct {
                         g.emit(.{ .invite_joined = .{ .code = code, .status = .ok, .guild = guildId(entrada_guild) } });
                         continue;
                     }
+                    // Um servidor com a tela de boas-vindas (ui/boas_vindas.zig abre ela).
+                    if (std.mem.eql(u8, c0, "boasvindas")) {
+                        g.emit(.{ .invite_joined = .{ .code = code, .status = .ok, .guild = guildId(boas_vindas_guild) } });
+                        continue;
+                    }
                     // O captcha passa pelo mesmo caminho de uma resposta de verdade da API.
                     if (status == .captcha) _ = @import("challenge.zig").observe(400, "POST", "/v9/invites/qacaptcha", captcha_body);
                     // Sem servidor novo na demonstração: "entra" num que já está na barra.
@@ -1809,7 +1817,10 @@ pub const Gateway = struct {
         if (g.roles_sent & (@as(u64, 1) << @intCast(gi)) == 0) {
             g.roles_sent |= @as(u64, 1) << @intCast(gi);
             const rs = try alloc.alloc(types.Role, demo_roles.len);
-            for (demo_roles, 0..) |r, i| rs[i] = .{ .id = role_ids[i], .guild = gid, .name = try alloc.dupe(u8, pick(r.name, r.name_en)), .color = r.color, .position = @intCast(3 - i), .mentionable = i != 0, .permissions = if (gi == mod_guild and i == 1) mod_perms else 0, .emoji = if (i == 0 and demoRoleIcons(gi)) try alloc.dupe(u8, "👑") else null };
+            for (demo_roles, 0..) |r, i| {
+                const cs = demoRoleColors(gi, i);
+                rs[i] = .{ .id = role_ids[i], .guild = gid, .name = try alloc.dupe(u8, pick(r.name, r.name_en)), .color = cs.primaria, .color2 = cs.secundaria, .color3 = cs.terciaria, .position = @intCast(3 - i), .mentionable = i != 0, .permissions = if (gi == mod_guild and i == 1) mod_perms else 0, .emoji = if (i == 0 and demoRoleIcons(gi)) try alloc.dupe(u8, "👑") else null };
+            }
             g.emit(.{ .roles = .{ .guild = gid, .roles = rs } });
         }
         // Quem está neste servidor e em qual cargo (0 = fundação, 1 = moderação, 2 = membro).
@@ -1989,6 +2000,7 @@ pub const Gateway = struct {
 
     fn infoFor(g: *Gateway, gid: Id, uid: Id, role_ids: [3]Id, rank: u8) types.MemberInfo {
         var info = demoInfo(role_ids, rank);
+        info.color = demoRoleColors(@intCast((gid -| guildId(0)) / 1000), rank).primaria;
         info.timeout_s = g.timeouts.get(.{ gid, uid }) orelse 0;
         return info;
     }
@@ -2752,6 +2764,14 @@ fn demoRoleIcons(i: usize) bool {
     return i == 0 or i % 4 >= 2;
 }
 
+/// As cores dos cargos da demonstração: no primeiro servidor (que tem ENHANCED_ROLE_COLORS),
+/// a fundação em degradê e a moderação holográfica; nos outros, uma cor só.
+fn demoRoleColors(gi: usize, i: usize) cores_cargo.Cores {
+    if (gi == 0 and i == 0) return .{ .primaria = demo_roles[0].color, .secundaria = 0xE8467C };
+    if (gi == 0 and i == 1) return cores_cargo.holografico;
+    return .{ .primaria = demo_roles[i].color };
+}
+
 const demo_roles = [_]struct { name: []const u8, name_en: []const u8, color: u32 }{
     .{ .name = "Fundação", .name_en = "Founders", .color = 0xF0B232 },
     .{ .name = "Moderação", .name_en = "Moderators", .color = 0x3BA55C },
@@ -2994,6 +3014,34 @@ fn searchParam(params: []const u8, name: []const u8, out: []u8) []const u8 {
 /// (`timeout_guild`): lá estamos de castigo, e quem acabou de entrar não está.
 pub const entrada_guild = 8;
 
+/// O servidor com a tela de boas-vindas ("Lo-fi & café"): o convite "boasvindas" entra nele.
+pub const boas_vindas_guild = 7;
+
+/// A tela de boas-vindas dele como o GET /guilds/{id}/welcome-screen devolve a quem entra
+/// (sem `enabled`), com quatro canais do servidor e um que a conta não vê.
+pub fn telaBoasVindas(buf: []u8) []const u8 {
+    const gi = boas_vindas_guild;
+    return std.fmt.bufPrint(buf,
+        \\{{"description":"{s}","welcome_channels":[
+        \\{{"channel_id":"{d}","description":"{s}","emoji_id":null,"emoji_name":"📜"}},
+        \\{{"channel_id":"{d}","description":"{s}","emoji_id":null,"emoji_name":"☕"}},
+        \\{{"channel_id":"{d}","description":"{s}","emoji_id":null,"emoji_name":"🎧"}},
+        \\{{"channel_id":"{d}","description":"{s}","emoji_id":null,"emoji_name":"2️⃣"}},
+        \\{{"channel_id":"999","description":"{s}","emoji_id":null,"emoji_name":"🔒"}}]}}
+    , .{
+        pick("Um canto calmo para estudar, trabalhar e trocar playlists. Puxa uma cadeira!", "A quiet corner to study, work and swap playlists. Pull up a chair!"),
+        channelId(gi, 1),
+        pick("Leia antes de mandar a primeira mensagem", "Read this before your first message"),
+        channelId(gi, 4),
+        pick("Diga oi e conte o que está ouvindo", "Say hi and tell us what you're listening to"),
+        channelId(gi, 7),
+        pick("Playlists, discos e achados da semana", "Playlists, records and this week's finds"),
+        channelId(gi, 6),
+        pick("Mostre a sua mesa de trabalho", "Show off your desk"),
+        pick("Só para a moderação", "Moderators only"),
+    }) catch "{}";
+}
+
 fn keepEntrada(body: []const u8) void {
     const n = @min(body.len, sent.entrada_body.len);
     @memcpy(sent.entrada_body[0..n], body[0..n]);
@@ -3151,6 +3199,8 @@ fn buildReady() !ev.Ready {
         .banner = if (i == 1) try alloc.dupe(u8, "demo:2") else null,
         .can_banner = i < 2,
         .onboarding = i == entrada_guild,
+        .boas_vindas = i == boas_vindas_guild,
+        .cores_cargo = i == 0,
         // O primeiro servidor é nosso (dá para mexer em cargos e mensagens).
         .owner = if (i == 0) me_id else 1001,
         // O cartão do servidor na barra: impulsos e membros (a lista de membros aberta
@@ -3297,6 +3347,8 @@ fn demoReadStates(epoch_ms: i64) ![]types.ReadEntry {
 fn demoInvite(code: []const u8) !types.Invite {
     if (std.mem.startsWith(u8, code, "qa")) return .{ .state = .ok, .guild = 777_100, .name = try alloc.dupe(u8, "Servidor de teste"), .members = 321, .online = 45 };
     if (std.mem.eql(u8, code, "larper")) return .{ .state = .ok, .guild = guildId(0), .name = try alloc.dupe(u8, pick(guilds[0].name, guilds[0].name_en)), .members = 12, .online = 7 };
+    // Um servidor que a conta ainda não tem (a entrada cai no `boas_vindas_guild`).
+    if (std.mem.eql(u8, code, "boasvindas")) return .{ .state = .ok, .guild = 777_200, .name = try alloc.dupe(u8, pick(guilds[boas_vindas_guild].name, guilds[boas_vindas_guild].name_en)), .members = 1111, .online = 87 };
     if (std.mem.eql(u8, code, "zigbr")) return .{ .state = .ok, .guild = 777_000, .name = try alloc.dupe(u8, "Zig Brasil (oficial)"), .icon = try alloc.dupe(u8, "demo:icon:2"), .banner = try alloc.dupe(u8, "demo:2"), .members = 4312, .online = 389 };
     return .{ .state = .invalid };
 }

@@ -1947,6 +1947,8 @@ fn demo(jb: Job, stop: *std.atomic.Value(bool)) Pixels {
         defer c.SDL_SignalSemaphore(decode_slots);
         return decodeVideo(@import("video.zig").demo_mp4, jb.max_w, jb.max_h, stop, .{});
     }
+    // O bilhete com texto (ler um pedaço da imagem, no visualizador).
+    if (std.mem.eql(u8, spec, "texto")) return demoTexto(jb);
     const which = std.fmt.parseInt(u8, spec, 10) catch 1;
     const full: [2]f32 = switch (which) {
         2 => .{ 720, 720 },
@@ -1968,6 +1970,18 @@ fn demo(jb: Job, stop: *std.atomic.Value(bool)) Pixels {
         const o = out[(y * w + x) * 4 ..][0..4];
         for (0..3) |i| o[i] = @intFromFloat(std.math.clamp(col[i], 0, 1) * 255);
         o[3] = 255;
+    };
+    return Pixels.single(out, w, h);
+}
+
+fn demoTexto(jb: Job) Pixels {
+    const dt = @import("demo_texto.zig");
+    const scale = @min(1.0, @min(@as(f32, @floatFromInt(jb.max_w)) / dt.largura, @as(f32, @floatFromInt(jb.max_h)) / dt.altura));
+    const w: usize = @max(1, @as(usize, @intFromFloat(@round(dt.largura * scale))));
+    const h: usize = @max(1, @as(usize, @intFromFloat(@round(dt.altura * scale))));
+    const out = alloc.alloc(u8, w * h * 4) catch return .{};
+    for (0..h) |y| for (0..w) |x| {
+        put(out[(y * w + x) * 4 ..][0..4], dt.cor((@as(f32, @floatFromInt(x)) + 0.5) / scale, (@as(f32, @floatFromInt(y)) + 0.5) / scale));
     };
     return Pixels.single(out, w, h);
 }

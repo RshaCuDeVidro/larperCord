@@ -159,7 +159,7 @@ const Rows = struct {
             const castigo_t = moderacao.castigoAte(ctx, rw.guild, uid);
             const nf_t = fam.get(parts.weightOr(nl, if (online) .bold else .regular));
             const plat_t = plataformas.width(ctx, u);
-            const nw_t = d.textClipped(dl, nf_t, fs - 1, rr.x + 24, d.centerY(rr, fs - 1), parts.colorOr(ctx, nl.color, if (online) name_col else ctx.col(.faint)), name, rr.w - 30 - w.botTagSpace(ctx, u, true) - plat_t - (if (castigo_t != 0) moderacao.relogio_w else 0));
+            const nw_t = w.nameText(ctx, dl, nf_t, fs - 1, rr.x + 24, d.centerY(rr, fs - 1), parts.colorOr(ctx, nl.color, if (online) name_col else ctx.col(.faint)), if (online and nl.color == null) rw.guild else 0, uid, name, rr.w - 30 - w.botTagSpace(ctx, u, true) - plat_t - (if (castigo_t != 0) moderacao.relogio_w else 0));
             w.markName(rr, "member", uid, name);
             parts.mark(.{ .x = rr.x + 24, .y = rr.y, .w = nw_t, .h = rr.h }, .member_name, pst);
             const tag_t = w.botTag(ctx, dl, rr.x + 24 + nw_t, rr.y + rr.h / 2, u, true, if (online) 1 else 0.5);
@@ -203,7 +203,9 @@ const Rows = struct {
         const nf = fam.get(parts.weightOr(nl, .medium));
         // O estilo do nome do Nitro: a fonte sempre, as cores e o efeito com o mouse na
         // linha (como no Discord).
-        const nopts: enfeites.Opts = .{ .vivo = hb.hovered, .fundo = ctx.col(.sidebar), .max_w = name_room, .pst = .{ .hover = hb.hovered } };
+        var nopts: enfeites.Opts = .{ .vivo = hb.hovered, .fundo = ctx.col(.sidebar), .max_w = name_room, .pst = .{ .hover = hb.hovered } };
+        // O cargo em degradê, para quem está online e sem o tema pintando o nome.
+        if (online and nl.color == null) nopts.cargo = w.nameGradient(ctx, rw.guild, uid);
         if (u.activity != null and online) {
             const nw = enfeites.nome(ctx, dl, rr.x + 48, rr.y + 3, 15, name, u, nf, parts.colorOr(ctx, nl.color, name_col), nopts);
             parts.mark(.{ .x = rr.x + 48, .y = rr.y + 2, .w = nw, .h = 20 }, .member_name, pst);

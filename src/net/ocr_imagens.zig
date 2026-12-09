@@ -43,6 +43,8 @@ pub const Result = struct {
     /// O texto limpo (c_allocator; quem pega solta). Vazio: nada achado.
     text: []u8 = &.{},
     status: Status,
+    /// O pedido de um pedaço da imagem (ocr.Job `pedido`), 0 para a imagem inteira.
+    pedido: u32 = 0,
 
     pub fn name(r: *const Result) []const u8 {
         return r.name_buf[0..r.name_len];
@@ -271,7 +273,7 @@ const Worker = struct {
     }
 
     fn finish(j: *const ocr.Job, status: Status, text: []u8) void {
-        var r: Result = .{ .kind = j.kind, .msg = j.msg, .chan = j.chan, .idx = j.idx, .status = status, .text = text };
+        var r: Result = .{ .kind = j.kind, .msg = j.msg, .chan = j.chan, .idx = j.idx, .status = status, .text = text, .pedido = j.pedido };
         const nm = j.name();
         @memcpy(r.name_buf[0..nm.len], nm);
         r.name_len = @intCast(nm.len);
@@ -303,6 +305,12 @@ const Worker = struct {
         // O lado maior pedido ao proxy de mídia do Discord: texto legível sem baixar o
         // original inteiro (o copiar pede maior: é uma imagem só, na hora).
         const side: u16 = if (j.kind == .copy) 3000 else 1800;
+        if (data.len == 0 and std.mem.startsWith(u8, j.url, "demo:")) {
+            // A imagem da demonstração é calculada aqui mesmo, sem rede (o visualizador lê
+            // um pedaço dela também na demonstração).
+            if (!images.demoPng(j.url, side, &downloaded)) return finish(j, .failed, &.{});
+            data = downloaded.items;
+        }
         if (data.len == 0) {
             if (j.url.len == 0) return finish(j, .failed, &.{});
             var allow_video = false;
@@ -320,11 +328,24 @@ const Worker = struct {
         const px = images.decodeFrames(data, @max(side, 4096), &halt, false, &tap);
         defer px.deinit();
         if (px.frames.len == 0 or px.w == 0 or px.h == 0) return finish(j, .failed, &.{});
-        var grey = ocr.toGrey(alloc, px.frames[0].data, px.w, px.h) catch return finish(j, .failed, &.{});
+        // Um pedaço: só ele vai para o Tesseract (a fração vale em qualquer tamanho baixado).
+        var rgba: []const u8 = px.frames[0].data;
+        var rw: u32 = px.w;
+        var rh: u32 = px.h;
+        var recorte: []u8 = &.{};
+        defer if (recorte.len > 0) alloc.free(recorte);
+        if (j.regiao) |reg| {
+            const p = ocr.pixelsDe(reg, px.w, px.h) orelse return finish(j, .no_text, &.{});
+            recorte = ocr.recortar(alloc, rgba, px.w, px.h, p) catch return finish(j, .failed, &.{});
+            rgba = recorte;
+            rw = p.w;
+            rh = p.h;
+        }
+        var grey = ocr.toGrey(alloc, rgba, rw, rh) catch return finish(j, .failed, &.{});
         defer grey.deinit(alloc);
         const reader = w.readerFor() orelse return finish(j, .no_tesseract, &.{});
         // Dobrada: as letras ficam com o dobro de pixels por ponto.
-        const dpi: c_int = if (grey.w > px.w) 192 else 96;
+        const dpi: c_int = if (grey.w > rw) 192 else 96;
         const raw = reader.read(alloc, &grey, dpi) orelse return finish(j, .failed, &.{});
         defer alloc.free(raw);
         var buf: [ocr.max_text]u8 = undefined;
