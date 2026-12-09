@@ -38,12 +38,47 @@ for tool in curl sha256sum; do
     command -v "$tool" >/dev/null || { echo "Missing command: $tool"; exit 1; }
 done
 
+# Each release signs SHA256SUMS with this Ed25519 key (the same one the app's updater checks:
+# release_key_hex in src/core/version.zig; a test keeps the two equal).
+release_key="44f1bace054778757bc3f1eceb750bbfa9491b98f9c049063df080f971c3b229"
+
+# Hex in, bytes out, with POSIX sh and printf only (xxd isn't everywhere).
+hexbin() {
+    h=$1
+    while [ -n "$h" ]; do
+        rest=${h#??}
+        printf "\\$(printf '%03o' "0x${h%"$rest"}")"
+        h=$rest
+    done
+}
+
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 base="https://github.com/$repo/releases/latest/download"
 echo "Downloading the latest version..."
 curl -fsSL --proto '=https' -o "$tmp/larpercord-linux-x86_64" "$base/larpercord-linux-x86_64"
 curl -fsSL --proto '=https' -o "$tmp/SHA256SUMS" "$base/SHA256SUMS"
+curl -fsSL --proto '=https' -o "$tmp/SHA256SUMS.sig" "$base/SHA256SUMS.sig"
+# The signature first: SHA256SUMS is only trusted once it matches the release key.
+sig="$(tr -d ' \r\n' < "$tmp/SHA256SUMS.sig")"
+case "$sig" in
+    *[!0-9a-fA-F]*|"") echo "SHA256SUMS.sig is not a signature. Nothing was installed."; exit 1 ;;
+esac
+[ "${#sig}" -eq 128 ] || { echo "SHA256SUMS.sig is not a signature. Nothing was installed."; exit 1; }
+if command -v openssl >/dev/null && openssl version 2>/dev/null | grep -q '^OpenSSL [3-9]'; then
+    # The raw key wrapped as a DER public key (the fixed Ed25519 prefix, then the 32 bytes).
+    hexbin "302a300506032b6570032100$release_key" > "$tmp/key.der"
+    hexbin "$sig" > "$tmp/sig.bin"
+    if openssl pkeyutl -verify -pubin -inkey "$tmp/key.der" -keyform DER -rawin -in "$tmp/SHA256SUMS" -sigfile "$tmp/sig.bin" >/dev/null 2>&1; then
+        echo "SHA256SUMS signature: OK"
+    else
+        echo "The SHA256SUMS signature does not match the release key. Nothing was installed."
+        exit 1
+    fi
+    signed=1
+else
+    signed=0
+fi
 (cd "$tmp" && grep ' larpercord-linux-x86_64$' SHA256SUMS | sha256sum -c --quiet -) || { echo "The download does not match SHA256SUMS. Nothing was installed."; exit 1; }
 
 mkdir -p "$bin_dir" "$app_dir" "$icon_dir"
@@ -100,4 +135,9 @@ case ":$PATH:" in
     *":$bin_dir:"*) ;;
     *) echo "Add $bin_dir to PATH to run it from a terminal." ;;
 esac
+if [ "$signed" = 0 ]; then
+    echo "OpenSSL 3 isn't installed, so the signature of SHA256SUMS wasn't checked (the file's hash was)."
+    echo "To check that the file was built from this repository, with the GitHub CLI:"
+    echo "  gh attestation verify \"$bin_dir/larpercord\" --repo $repo"
+fi
 echo "Done. Open it from your app menu or with: larpercord"

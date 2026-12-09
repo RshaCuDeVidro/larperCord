@@ -8,6 +8,9 @@ $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 $repo = 'RshaCuDeVidro/larperCord'
+# Each release signs SHA256SUMS with this Ed25519 key (the same one the app's updater checks:
+# release_key_hex in src/core/version.zig; a test keeps the two equal).
+$releaseKey = '44f1bace054778757bc3f1eceb750bbfa9491b98f9c049063df080f971c3b229'
 $dir = Join-Path $env:LOCALAPPDATA 'Programs\larperCord'
 $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'larperCord.lnk'
 
@@ -65,6 +68,36 @@ New-Item -ItemType Directory -Path $tmp | Out-Null
 try {
     Write-Host 'Downloading the latest version...'
     Invoke-WebRequest "$base/SHA256SUMS" -OutFile "$tmp\SHA256SUMS" -UseBasicParsing
+    Invoke-WebRequest "$base/SHA256SUMS.sig" -OutFile "$tmp\SHA256SUMS.sig" -UseBasicParsing
+    # The signature first: SHA256SUMS is only trusted once it matches the release key. Windows
+    # has no Ed25519 of its own, so OpenSSL 3 checks it: the one on PATH or the one that comes
+    # with Git for Windows. Without it, the hash check below still runs and the command to
+    # check where the file came from is printed at the end.
+    $sigHex = (Get-Content "$tmp\SHA256SUMS.sig" -Raw).Trim()
+    if ($sigHex -notmatch '^[0-9a-fA-F]{128}$') { throw 'SHA256SUMS.sig is not a signature. Nothing was installed.' }
+    $openssl = (Get-Command openssl -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+    if (-not $openssl) {
+        foreach ($p in "$env:ProgramFiles\Git\usr\bin\openssl.exe", "$env:ProgramFiles\Git\mingw64\bin\openssl.exe") {
+            if (Test-Path $p) { $openssl = $p; break }
+        }
+    }
+    $signed = $false
+    if ($openssl -and ((& $openssl version 2>$null | Out-String) -match '^OpenSSL [3-9]')) {
+        function HexBytes([string]$h) { [byte[]]@(for ($i = 0; $i -lt $h.Length; $i += 2) { [Convert]::ToByte($h.Substring($i, 2), 16) }) }
+        # The raw key wrapped as a DER public key (the fixed Ed25519 prefix, then the 32 bytes).
+        [IO.File]::WriteAllBytes("$tmp\key.der", (HexBytes ('302a300506032b6570032100' + $releaseKey)))
+        [IO.File]::WriteAllBytes("$tmp\sig.bin", (HexBytes $sigHex))
+        # Windows PowerShell turns a native program's error output into an exception when
+        # errors stop the script: the exit code decides here.
+        $keep = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        & $openssl pkeyutl -verify -pubin -inkey "$tmp\key.der" -keyform DER -rawin -in "$tmp\SHA256SUMS" -sigfile "$tmp\sig.bin" *> $null
+        $verifyCode = $LASTEXITCODE
+        $ErrorActionPreference = $keep
+        if ($verifyCode -ne 0) { throw "The SHA256SUMS signature does not match the release key. Nothing was installed." }
+        Write-Host 'SHA256SUMS signature: OK'
+        $signed = $true
+    }
     # Since 0.6.7 the .exe has SDL3, curl and OpenSSL inside. The DLLs are still in the
     # release for older versions updating themselves, and they're removed below.
     $files = @{
@@ -110,6 +143,11 @@ try {
         Set-ItemProperty "$proto\shell\open\command" -Name '(default)' -Value "`"$exe`" `"%1`""
     }
     Write-Host 'Done. Open larperCord from the Start menu.'
+    if (-not $signed) {
+        Write-Host "OpenSSL 3 wasn't found, so the signature of SHA256SUMS wasn't checked (the file's hash was)."
+        Write-Host 'To check that the file was built from this repository, with the GitHub CLI:'
+        Write-Host "  gh attestation verify `"$exe`" --repo $repo"
+    }
 } finally {
     Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
 }
