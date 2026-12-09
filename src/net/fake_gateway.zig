@@ -3510,6 +3510,7 @@ fn buildHistory(channel: Id, now_ms: i64) ![]types.Message {
         try set(&msgs[n - 4], try i18n.allocPrint(alloc, "a regra fixada é esta: https://discord.com/channels/{d}/{d}/{d}", "the pinned rule is this one: https://discord.com/channels/{d}/{d}/{d}", .{ guildId(0), channel, oldPinId(channel, now_ms) }));
         try set(&msgs[n - 6], try i18n.allocPrint(alloc, "vejam <#{d}> e falem com <@1001>; o outro canal: https://ptb.discord.com/channels/{d}/{d}", "check <#{d}> and talk to <@1001>; the other channel: https://ptb.discord.com/channels/{d}/{d}", .{ channelId(0, 4), guildId(0), channelId(0, 5) }));
     }
+    if (channel == code_channel) try demoCodeMessages(msgs);
     if (channel == rtl_channel) try demoRtlMessages(msgs);
     if (channel == rtl_rules_channel) try demoRtlRules(msgs);
     if (channel == scripts_channel) for (scripts_texts, 1..) |text, back| {
@@ -3604,6 +3605,52 @@ fn demoMentionMessages(msgs: []types.Message) !void {
             .mention_everyone = k == .everyone or k == .here,
             .mention_roles = roles,
         };
+    }
+}
+
+/// #zig do "Zig Brasil": um bloco de código com linhas compridas (numa janela estreita elas
+/// quebram em fileiras, com o realce e a coluna dos números, ui/quebra_linha.zig) e um
+/// comando de uma linha só, depois de um `código` maior que a linha. Fora do #zig do primeiro
+/// servidor, onde o QA geral olha as imagens e o vídeo do fim da conversa.
+pub const code_channel: Id = channelId(mod_guild, 9);
+pub const code_block_msg = "```zig\n" ++
+    "const std = @import(\"std\");\n" ++
+    "\n" ++
+    "pub fn guardar(cache: *Cache, gpa: std.mem.Allocator, chave: []const u8, valor: []const u8) !void {\n" ++
+    "    // antes: o valor velho ficava no mapa e a cópia nova vazava a cada atualização do canal\n" ++
+    "    const entrada = try cache.mapa.getOrPut(gpa, chave);\n" ++
+    "    if (entrada.found_existing) gpa.free(entrada.value_ptr.*);\n" ++
+    "    entrada.value_ptr.* = try gpa.dupe(u8, valor);\n" ++
+    "    std.log.info(\"cache: {d} entradas, {d} bytes guardados depois de atualizar\", .{ cache.mapa.count(), cache.bytes });\n" ++
+    "}\n" ++
+    "```";
+pub const code_block_msg_en = "```zig\n" ++
+    "const std = @import(\"std\");\n" ++
+    "\n" ++
+    "pub fn store(cache: *Cache, gpa: std.mem.Allocator, key: []const u8, value: []const u8) !void {\n" ++
+    "    // before: the old value stayed in the map and the new copy leaked on every channel update\n" ++
+    "    const entry = try cache.map.getOrPut(gpa, key);\n" ++
+    "    if (entry.found_existing) gpa.free(entry.value_ptr.*);\n" ++
+    "    entry.value_ptr.* = try gpa.dupe(u8, value);\n" ++
+    "    std.log.info(\"cache: {d} entries, {d} bytes kept after the update\", .{ cache.map.count(), cache.bytes });\n" ++
+    "}\n" ++
+    "```";
+
+fn demoCodeMessages(msgs: []types.Message) !void {
+    const n = msgs.len;
+    const texts = [_]struct { back: usize, pt: []const u8, en: []const u8 }{
+        .{ .back = 2, .pt = "achei o vazamento, era o cache:\n" ++ code_block_msg, .en = "found the leak, it was the cache:\n" ++ code_block_msg_en },
+        .{ .back = 1, .pt = "pra medir: `valgrind --tool=massif --massif-out-file=massif.out ./zig-out/bin/larpercord --demo --no-live` e depois\n```sh\nzig build -Doptimize=ReleaseFast && ms_print massif.out | head -n 60 > relatorio-de-memoria-do-larpercord.txt\n```", .en = "to measure: `valgrind --tool=massif --massif-out-file=massif.out ./zig-out/bin/larpercord --demo --no-live` and then\n```sh\nzig build -Doptimize=ReleaseFast && ms_print massif.out | head -n 60 > larpercord-memory-report.txt\n```" },
+    };
+    for (texts) |t| {
+        const m = &msgs[n - t.back];
+        // Uma que chamava a gente continua chamando (a contagem de menções não muda).
+        const mention = std.mem.indexOf(u8, m.content, "<@1000>") != null;
+        const text = try std.mem.concat(alloc, u8, &.{ if (mention) "<@1000> " else "", pick(t.pt, t.en) });
+        alloc.free(m.content);
+        m.content = text;
+        m.author = 1003;
+        m.reply_to = 0;
     }
 }
 
