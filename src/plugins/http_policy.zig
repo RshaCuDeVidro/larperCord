@@ -199,6 +199,51 @@ pub fn parseResponseLine(line: []const u8) ?struct { name: []const u8, value: []
     return .{ .name = name, .value = value };
 }
 
+// --- Rede local -----------------------------------------------------------------------
+
+/// O endereço em que o pedido conectou é desta máquina ou da rede local? Um nome público
+/// aprovado pode apontar (no DNS, ou trocando depois de aprovado) para 127.0.0.1, o
+/// roteador ou outro aparelho da casa; sem a capacidade `localnet`, o pedido para ali
+/// (plugins/http_curl.zig). Conta como local: o "este computador" (0.0.0.0/8, ::), o
+/// loopback (127/8, ::1), as redes privadas (10/8, 172.16/12, 192.168/16), o link-local
+/// (169.254/16, fe80::/10, e o fec0::/10 antigo), o CGNAT e as VPNs como a Tailscale
+/// (100.64/10), o ULA (fc00::/7), multicast e broadcast, e os endereços IPv6 que levam um
+/// IPv4 dentro (::ffff:a.b.c.d, ::a.b.c.d, 64:ff9b::a.b.c.d do NAT64, 2002:: do 6to4) com
+/// um IPv4 desses. Texto que não dá para ler (com `%interface`, vazio) também conta: na
+/// dúvida, não sai.
+pub fn localAddress(text: []const u8) bool {
+    const addr = std.Io.net.IpAddress.parse(text, 0) catch return true;
+    return switch (addr) {
+        .ip4 => |a| localIp4(a.bytes),
+        .ip6 => |a| localIp6(a.bytes),
+    };
+}
+
+pub fn localIp4(b: [4]u8) bool {
+    return b[0] == 0 or // "este computador"
+        b[0] == 10 or
+        b[0] == 127 or
+        (b[0] == 100 and b[1] & 0xC0 == 64) or // 100.64/10
+        (b[0] == 169 and b[1] == 254) or
+        (b[0] == 172 and b[1] & 0xF0 == 16) or // 172.16/12
+        (b[0] == 192 and b[1] == 168) or
+        b[0] >= 224; // multicast, reservado e 255.255.255.255
+}
+
+pub fn localIp6(b: [16]u8) bool {
+    const zero10 = std.mem.allEqual(u8, b[0..10], 0);
+    // ::ffff:a.b.c.d (IPv4 mapeado) e ::a.b.c.d (o compatível, antigo; inclui :: e ::1).
+    if (zero10 and ((b[10] == 0xff and b[11] == 0xff) or (b[10] == 0 and b[11] == 0))) return localIp4(b[12..16].*);
+    // 64:ff9b::a.b.c.d: o NAT64 leva ao IPv4 de dentro.
+    if (std.mem.eql(u8, b[0..12], &[_]u8{ 0, 0x64, 0xff, 0x9b, 0, 0, 0, 0, 0, 0, 0, 0 })) return localIp4(b[12..16].*);
+    // 2002:a.b.c.d::/48: o 6to4 também.
+    if (b[0] == 0x20 and b[1] == 0x02) return localIp4(b[2..6].*);
+    return b[0] & 0xFE == 0xFC or // fc00::/7 (ULA)
+        (b[0] == 0xFE and b[1] & 0xC0 == 0x80) or // fe80::/10
+        (b[0] == 0xFE and b[1] & 0xC0 == 0xC0) or // fec0::/10
+        b[0] == 0xFF; // multicast
+}
+
 test "hosts: exato, curinga e o que o curinga não pega" {
     try std.testing.expect(matches("api.a.com", "API.a.com"));
     try std.testing.expect(!matches("api.a.com", "x.api.a.com"));
@@ -278,4 +323,35 @@ test "cabeçalhos: o que o plugin manda e o que ele lê" {
     try std.testing.expectEqualStrings("\"abc\"", l.value);
     try std.testing.expect(parseResponseLine("Set-Cookie: s=1\r\n") == null);
     try std.testing.expect(parseResponseLine("HTTP/1.1 200 OK\r\n") == null);
+}
+
+test "rede local: o que conta como desta máquina ou da casa" {
+    for ([_][]const u8{
+        "127.0.0.1",         "127.255.255.254",    "0.0.0.0",           "0.1.2.3",            "10.0.0.1",
+        "10.255.255.255",    "172.16.0.1",         "172.31.255.255",    "192.168.0.1",        "192.168.255.255",
+        "169.254.169.254",   "169.254.0.1",        "100.64.0.1",        "100.127.255.255",    "224.0.0.251",
+        "239.255.255.250",   "255.255.255.255",    "240.0.0.1",         "::1",                "::",
+        "fe80::1",           "fe80::e0e:76ff:fed4:cf22", "febf::1",     "fc00::1",            "fd12:3456:789a::1",
+        "fec0::1",           "ff02::1",            "::ffff:127.0.0.1",  "::ffff:192.168.1.10", "::ffff:7f00:1",
+        "::ffff:10.0.0.1",   "::ffff:169.254.169.254", "::127.0.0.1",   "::ffff:0.0.0.0",     "64:ff9b::7f00:1",
+        "64:ff9b::192.168.0.1", "2002:c0a8:0101::1", "2002:7f00:0001::",
+        // Ilegível: com interface, vazio, lixo, um nome.
+        "fe80::1%eth0", "", "abc", "localhost", "1.2.3", "1.2.3.4.5", "[::1]",
+    }) |ip| {
+        if (!localAddress(ip)) {
+            std.debug.print("devia ser local: {s}\n", .{ip});
+            return error.TestUnexpectedResult;
+        }
+    }
+    for ([_][]const u8{
+        "1.1.1.1",          "8.8.8.8",            "93.184.216.34",     "172.15.255.255",     "172.32.0.1",
+        "192.169.0.1",      "100.63.255.255",     "100.128.0.1",       "169.253.0.1",        "11.0.0.1",
+        "223.255.255.255",  "126.255.255.255",    "2606:4700:4700::1111", "2001:4860:4860::8888", "2a00:1450:4001::200e",
+        "::ffff:8.8.8.8",   "64:ff9b::808:808",   "2002:0808:0808::1", "fbff::1",
+    }) |ip| {
+        if (localAddress(ip)) {
+            std.debug.print("devia ser público: {s}\n", .{ip});
+            return error.TestUnexpectedResult;
+        }
+    }
 }

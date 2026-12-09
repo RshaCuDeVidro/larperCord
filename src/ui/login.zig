@@ -88,6 +88,12 @@ pub const Login = struct {
         return l.phase != .hidden;
     }
 
+    /// Algo na tela anda sozinho agora e não pode parar no meio: a abertura (a mais longa
+    /// leva 3,4 s), o "conectando", a saída, o tremor do erro e a reação a um clique.
+    pub fn needsMotion(l: *const Login) bool {
+        return l.t < 4 or l.phase == .connecting or l.phase == .leaving or l.t - l.err_at < 1.6 or l.t - l.react_at < mascote.reaction_seconds;
+    }
+
     pub fn begin(l: *Login, phase: Phase) void {
         l.* = .{ .phase = phase, .remember = l.remember };
     }
@@ -138,6 +144,9 @@ pub const Env = struct {
     io: *c.ImGuiIO,
     light: bool,
     reduce: bool,
+    /// Parada (ninguém mexe há um tempo, ou a janela está sem foco: ver app.zig): o relógio
+    /// da tela não anda e o mascote fica na pose de descanso, de olhos abertos.
+    still: bool = false,
     /// Segundos desde o último quadro (fixo ao gravar a animação).
     dt: f32,
     accounts: []const *const accounts_mod.Account = &.{},
@@ -315,7 +324,7 @@ const Frame = struct {
 pub fn draw(l: *Login, env: Env) ?Result {
     if (l.phase == .hidden) return null;
     l.accounts = env.accounts;
-    l.t += if (env.reduce) 10 else env.dt;
+    if (!env.still) l.t += if (env.reduce) 10 else env.dt;
     if (env.reduce and l.phase == .leaving) l.phase_at = l.t - 10;
 
     const vp = c.ImGui_GetMainViewport();
@@ -377,6 +386,8 @@ pub fn draw(l: *Login, env: Env) ?Result {
 
     // --- Logo -------------------------------------------------------------
     var pose = logo.introPose(t);
+    // Parada: sem piscar (a última volta pode ter sido no meio de uma piscada).
+    if (env.still and t > 2) pose.eyes = 1;
     pose.alpha = f.a;
     // Para onde olha: o mouse; o campo do token enquanto digita; de um lado
     // pro outro enquanto conecta; para baixo quando dá erro.
@@ -426,7 +437,8 @@ pub fn draw(l: *Login, env: Env) ?Result {
             .err_age = t - l.err_at,
             .leave = leave_k,
             .light = env.light,
-            .reduce = env.reduce,
+            // Parado, o Terminal fica na figura de descanso (a do "Reduzir movimento").
+            .reduce = env.reduce or env.still,
             .opening = env.opening,
             .react = if (react_t < mascote.reaction_seconds) react_t else -1,
             .react_variant = l.react_n,

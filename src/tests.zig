@@ -45,6 +45,7 @@ test {
     _ = @import("core/imagem_cache.zig");
     _ = @import("core/entrada.zig");
     _ = @import("platform/debug_log.zig");
+    _ = @import("platform/secret_tool.zig");
     _ = @import("platform/spotify.zig");
     _ = @import("platform/ffmpeg_busca.zig");
     _ = @import("platform/ffmpeg_uso.zig");
@@ -498,4 +499,24 @@ test "os dois CHANGELOGs têm as mesmas versões, com o mesmo tanto em cada seç
     for (pt) |v| for (v.sections) |sec| {
         try std.testing.expect("changelog-section:".len + sec.title.len <= 56);
     };
+}
+
+// Os scripts de instalação conferem a assinatura do SHA256SUMS com a mesma chave que o
+// atualizador do app (core/version.zig): trocar a chave num lugar só deixaria quem instala
+// pelo script com uma conferência que sempre falha (ou com a chave velha).
+test "install.sh e install.ps1 conferem a assinatura com a chave do app" {
+    const io = std.testing.io;
+    const gpa = std.testing.allocator;
+    const version = @import("core/version.zig");
+    for ([_][]const u8{ "install.sh", "install.ps1" }) |name| {
+        const path = try std.fs.path.join(gpa, &.{ repo_paths.src, "..", name });
+        defer gpa.free(path);
+        const src = try std.Io.Dir.cwd().readFileAlloc(io, path, gpa, .limited(1 << 20));
+        defer gpa.free(src);
+        try std.testing.expect(std.mem.indexOf(u8, src, version.release_key_hex) != null);
+        try std.testing.expect(std.mem.indexOf(u8, src, "SHA256SUMS.sig") != null);
+        try std.testing.expect(std.mem.indexOf(u8, src, "pkeyutl -verify -pubin") != null);
+        // O prefixo DER de uma chave pública Ed25519 (SubjectPublicKeyInfo).
+        try std.testing.expect(std.mem.indexOf(u8, src, "302a300506032b6570032100") != null);
+    }
 }

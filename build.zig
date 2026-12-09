@@ -171,6 +171,27 @@ const freetype_sources = [_][]const u8{
     "autofit/autofit.c", "gzip/ftgzip.c",  "lzw/ftlzw.c",
 };
 
+/// Linux: o C e o C++ do executável endurecidos como nos pacotes das distros. O stack
+/// protector forte em todo arquivo (o Zig só liga sozinho em parte dos modos); com
+/// otimização (o _FORTIFY_SOURCE precisa do -O), as funções da libc com tamanho conferido
+/// (__memcpy_chk e companhia); e o caminho da pasta do build fora das strings
+/// (-ffile-prefix-map). O -fcf-protection não entra aqui: o código em Zig não sai marcado
+/// para o CET, então o ligador nunca liga a marca no binário e o C só ficaria maior.
+/// As bibliotecas de tools/linux_deps.sh levam as mesmas opções (e o -fcf-protection).
+fn hardenC(b: *std.Build, m: *std.Build.Module, optimized: bool) void {
+    const build_zig = b.root.joinString(b.allocator, "build.zig") catch @panic("OOM");
+    const map = b.fmt("-ffile-prefix-map={s}=.", .{std.fs.path.dirname(build_zig) orelse "."});
+    const extra: []const []const u8 = if (optimized)
+        &.{ "-fstack-protector-strong", "-U_FORTIFY_SOURCE", "-D_FORTIFY_SOURCE=2", map }
+    else
+        &.{ "-fstack-protector-strong", map };
+    for (m.link_objects.items) |lo| switch (lo) {
+        .c_source_file => |f| f.flags = std.mem.concat(b.allocator, []const u8, &.{ f.flags, extra }) catch @panic("OOM"),
+        .c_source_files => |f| f.flags = std.mem.concat(b.allocator, []const u8, &.{ f.flags, extra }) catch @panic("OOM"),
+        else => {},
+    };
+}
+
 const theme_names = [_][]const u8{ "classico", "vidro", "terminal", "subsolo", "orbital", "editorial", "bolhas", "zen", "papel", "escritorio", "cupertino" };
 
 /// Os textos grandes que vão dentro do executável (o changelog, a tabela de emoji e as
@@ -486,6 +507,9 @@ pub fn build(b: *std.Build) void {
         if (single_exe) mod.addLibraryPath(b.path(".deps/windows-static/lib"));
         mod.addLibraryPath(win_deps.path(b, "lib"));
         if (single_exe) {
+            // As DLLs que o .exe importa direto saem só da System32, já antes do `main`
+            // (DependentLoadFlags na tabela de carga: src/platform/win/load_config.c).
+            mod.addCSourceFile(.{ .file = b.path("src/platform/win/load_config.c"), .flags = &.{"-std=gnu11"} });
             // O curl de lá é estático: sem o dllimport nos headers.
             mod.addCMacro("CURL_STATICLIB", "1");
             translate.defineCMacro("CURL_STATICLIB", "1");
@@ -532,6 +556,14 @@ pub fn build(b: *std.Build) void {
     exe.link_function_sections = release;
     exe.link_data_sections = release;
     exe.link_gc_sections = release;
+    if (target.result.os.tag == .linux) {
+        // PIE: o executável cai num endereço diferente a cada vez (o ASLR inteiro, como os
+        // pacotes das distros). RELRO e o BIND_NOW o Zig já põe; sem RUNPATH apontando para as
+        // pastas do build (as bibliotecas vêm de onde o sistema diz). tools/checksec.sh confere.
+        exe.pie = true;
+        exe.each_lib_rpath = false;
+        hardenC(b, mod, release);
+    }
     if (windows) {
         exe.win32_manifest = b.path("assets/larpercord.manifest");
         mod.addWin32ResourceFile(.{ .file = b.path("assets/larpercord.rc") });
@@ -622,6 +654,23 @@ pub fn build(b: *std.Build) void {
     const test_filters = b.option([]const []const u8, "test-filter", "Roda só os testes com esse texto no nome") orelse &.{};
     const tests = b.addTest(.{ .root_module = test_mod, .filters = test_filters });
     b.step("test", "Roda os testes").dependOn(&b.addRunArtifact(tests).step);
+
+    // O LARPER_TOKEN não chega a processo filho nenhum (src/platform/token_env_teste.zig):
+    // nasce com um valor de mentira na variável e abre filhos pelo popen e pela SDL3 de
+    // verdade, por isso fica fora do `test` (que roda sem a SDL). O CI roda no job do Arch.
+    if (target.result.os.tag == .linux) {
+        const env_mod = b.createModule(.{
+            .root_source_file = b.path("src/platform/token_env_teste.zig"),
+            .target = target,
+            .optimize = optimize,
+            .link_libc = true,
+        });
+        env_mod.addImport("c", translate.createModule());
+        env_mod.linkSystemLibrary("sdl3", .{});
+        const env_run = b.addRunArtifact(b.addTest(.{ .root_module = env_mod }));
+        env_run.setEnvironmentVariable("LARPER_TOKEN", "valor-de-teste-que-nao-e-token-nenhum");
+        b.step("token-env", "Confere que o LARPER_TOKEN não chega aos processos filhos (precisa da SDL3)").dependOn(&env_run.step);
+    }
 
     // O esquema dos temas em JSON (src/theme/schema.zig → docs/assets/site/theme-schema.json).
     const schema_exe = b.addExecutable(.{ .name = "theme-schema", .root_module = b.createModule(.{

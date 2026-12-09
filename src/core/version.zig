@@ -1,5 +1,6 @@
 //! A versão do app e o que dá para decidir sem rede sobre uma atualização:
-//! comparar versões, ler o SHA256SUMS e conferir a assinatura dele.
+//! comparar versões, ler o SHA256SUMS e conferir a assinatura dele (e a versão escrita
+//! dentro dele, desde a 0.8.1).
 const std = @import("std");
 
 pub const number = "0.8.0";
@@ -33,6 +34,41 @@ pub fn newer(tag: []const u8, current: []const u8) bool {
     if (t.major != n.major) return t.major > n.major;
     if (t.minor != n.minor) return t.minor > n.minor;
     return t.patch > n.patch;
+}
+
+/// As duas são a mesma versão ("v0.8.1" e "0.8.1", "0.9" e "0.9.0")?
+pub fn same(a: []const u8, b: []const u8) bool {
+    const x = parse(a) orelse return false;
+    const y = parse(b) orelse return false;
+    return x.major == y.major and x.minor == y.minor and x.patch == y.patch;
+}
+
+/// A primeira linha do SHA256SUMS desde a 0.8.1 (tools/release.sh): `# larperCord 0.8.1`.
+/// Fica dentro do que a assinatura cobre, e as versões de antes (0.6.7 a 0.8.0) pulam a
+/// linha ao procurar um hash (`sumFor` só aceita uma linha que começa com 64 dígitos), como
+/// o `sha256sum -c`, que pula linhas que começam com #.
+pub const signed_prefix = "# larperCord ";
+
+/// A versão escrita no SHA256SUMS (null = a linha não está lá).
+pub fn signedVersion(sums: []const u8) ?[]const u8 {
+    var lines = std.mem.tokenizeAny(u8, sums, "\r\n");
+    while (lines.next()) |line| {
+        if (std.mem.startsWith(u8, line, signed_prefix)) return std.mem.trim(u8, line[signed_prefix.len..], " \t");
+    }
+    return null;
+}
+
+pub const Signed = enum { ok, missing, mismatch, not_newer };
+
+/// Antes de baixar qualquer arquivo de uma atualização (com a assinatura já conferida): a
+/// versão assinada tem que ser a da release que o GitHub diz (`tag`) e mais nova que esta.
+/// Uma release velha, assinada de verdade, republicada com outra tag (ou como a última)
+/// não volta o app para trás.
+pub fn checkSigned(sums: []const u8, tag: []const u8, current: []const u8) Signed {
+    const v = signedVersion(sums) orelse return .missing;
+    if (!same(v, tag)) return .mismatch;
+    if (!newer(v, current)) return .not_newer;
+    return .ok;
 }
 
 /// O hash de `name` num arquivo no formato do `sha256sum`.
@@ -81,6 +117,26 @@ test "SHA256SUMS" {
     try t.expectEqual(@as(u8, 0xcd), sumFor(sums, "SDL3.dll").?[31]);
     try t.expect(sumFor(sums, "outro") == null);
     try t.expect(sumFor("curto  a\n", "a") == null);
+}
+
+test "versão assinada no SHA256SUMS: a da tag e mais nova que esta" {
+    const t = std.testing;
+    const h = "abababababababababababababababababababababababababababababababab";
+    const sums = "# larperCord 0.8.2\n" ++ h ++ "  larpercord-linux-x86_64\n";
+    try t.expectEqualStrings("0.8.2", signedVersion(sums).?);
+    try t.expectEqual(Signed.ok, checkSigned(sums, "v0.8.2", "0.8.1"));
+    // Outra tag por cima de um SHA256SUMS assinado de outra versão.
+    try t.expectEqual(Signed.mismatch, checkSigned(sums, "v0.9.0", "0.8.1"));
+    // A mesma versão, ou uma mais velha que a que está rodando.
+    try t.expectEqual(Signed.not_newer, checkSigned(sums, "v0.8.2", "0.8.2"));
+    try t.expectEqual(Signed.not_newer, checkSigned(sums, "v0.8.2", "0.9.0"));
+    // Um SHA256SUMS de antes da 0.8.1 (sem a linha): não instala.
+    try t.expectEqual(Signed.missing, checkSigned(h ++ "  larpercord-linux-x86_64\n", "v0.8.2", "0.8.1"));
+    try t.expect(same("v0.9", "0.9.0") and !same("0.9.1", "0.9.0") and !same("lixo", "lixo"));
+    // A linha nova não atrapalha quem procura um hash (o `sumFor` das versões de antes é este).
+    try t.expectEqual(@as(u8, 0xab), sumFor(sums, "larpercord-linux-x86_64").?[0]);
+    try t.expect(sumFor(sums, "larperCord") == null);
+    try t.expect(sumFor(sums, "0.8.2") == null);
 }
 
 test "assinatura: só a chave certa e o texto certo" {

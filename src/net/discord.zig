@@ -67,6 +67,7 @@ const insp_curl = @import("../inspect/curl_insp.zig");
 const limits_json = @import("limits_json.zig");
 const historico_obs = @import("historico_obs.zig");
 const debug_log = @import("../platform/debug_log.zig");
+const secret_tool = @import("../platform/secret_tool.zig");
 const conta_net = @import("conta_net.zig");
 const conta_json = @import("conta_json.zig");
 const mensagem_json = @import("mensagem_json.zig");
@@ -5900,7 +5901,7 @@ pub const Gateway = struct {
 
 /// Procura o token, nesta ordem:
 ///   1. variável LARPER_TOKEN
-///   2. chaveiro do sistema: `secret-tool lookup service larpercord`
+///   2. chaveiro do sistema: `secret-tool lookup service larpercord` (platform/secret_tool.zig)
 ///   3. ~/.config/larpercord/token (precisa ter permissão 600)
 /// Retorna null se não houver (o app usa o modo demonstração).
 pub fn loadToken() ?[:0]u8 {
@@ -5916,13 +5917,17 @@ pub fn envToken() ?[:0]u8 {
 /// Só o token guardado na entrada antiga (chaveiro, depois o arquivo).
 pub fn loadSavedToken() ?[:0]u8 {
     if (sys.windows) return null; // A entrada antiga só existe no Linux.
-    if (c.popen("secret-tool lookup service larpercord 2>/dev/null", "r")) |f| {
-        var buf: [256]u8 = undefined;
-        const n = c.fread(&buf, 1, buf.len, f);
-        _ = c.pclose(f);
-        defer std.crypto.secureZero(u8, &buf);
-        const s = std.mem.trim(u8, buf[0..n], " \n\r\t");
-        if (s.len > 20) return alloc.dupeSentinel(u8, s, 0) catch null;
+    switch (secret_tool.lookup(&.{ "service", "larpercord" }, secret_tool.max_token)) {
+        .ok => |v| {
+            defer {
+                std.crypto.secureZero(u8, v);
+                alloc.free(v);
+            }
+            const s = std.mem.trim(u8, v, " \n\r\t");
+            if (s.len > 20) return alloc.dupeSentinel(u8, s, 0) catch null;
+        },
+        .grande => return null,
+        .nada => {},
     }
     var pbuf: [512]u8 = undefined;
     const path = tokenFilePath(&pbuf) orelse return null;
@@ -5950,7 +5955,7 @@ fn tokenFilePath(buf: []u8) ?[:0]const u8 {
 /// "Sair": apaga o token do chaveiro e do arquivo.
 pub fn forgetToken() void {
     if (sys.windows) return;
-    if (c.popen("secret-tool clear service larpercord 2>/dev/null", "r")) |f| _ = c.pclose(f);
+    secret_tool.clear(&.{ "service", "larpercord" });
     var pbuf: [512]u8 = undefined;
     if (tokenFilePath(&pbuf)) |p| _ = c.unlink(p.ptr);
 }

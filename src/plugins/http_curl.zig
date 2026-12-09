@@ -9,6 +9,10 @@
 //! para um host que não as leva. O pedido sai sem cookies e só com os cabeçalhos que
 //! vieram na lista permitida: nada da conta do Discord passa por este arquivo. Da
 //! resposta, só os cabeçalhos da lista chegam ao plugin (nunca Set-Cookie).
+//!
+//! A rede local fica de fora: um nome aprovado que aponte para 127.0.0.1, o roteador ou
+//! outro aparelho da casa (no DNS, ou trocando depois da aprovação) não é conectado, a não
+//! ser que o plugin tenha a capacidade `localnet` (`Guard`, abaixo).
 const std = @import("std");
 const insp = @import("../inspect/registros.zig");
 const insp_curl = @import("../inspect/curl_insp.zig");
@@ -74,6 +78,7 @@ fn threadMain(raw: ?*anyopaque) callconv(.c) c_int {
         res_err = switch (e) {
             error.TooBig => .too_big,
             error.Redirect => .redirect,
+            error.LocalNetwork => .local_network,
             else => .network,
         };
         // Com erro, nem o status de um pulo do meio vale.
@@ -149,6 +154,47 @@ const HeaderSink = struct {
         s.heads.appendAssumeCapacity(0);
         s.n += 1;
         return raw.len;
+    }
+};
+
+/// O endereço de cada conexão do pedido, conferido duas vezes (http_policy.localAddress):
+/// antes de abrir o socket, para um endereço local nem receber a conexão (o curl tenta o
+/// próximo endereço do nome, se houver), e já conectado, com o endereço que respondeu de
+/// verdade, antes de o pedido sair. Com `localnet` (ou com proxy, quando quem resolve o
+/// nome e conecta é ele) não confere nada.
+const Guard = struct {
+    blocked: bool = false,
+
+    const bad_socket: c.curl_socket_t = sys.no_socket;
+
+    fn openSocket(ud: ?*anyopaque, purpose: c.curlsocktype, addr: [*c]c.struct_curl_sockaddr) callconv(.c) c.curl_socket_t {
+        _ = purpose;
+        const g: *Guard = @ptrCast(@alignCast(ud.?));
+        if (addr == null) return bad_socket;
+        const a: *const c.struct_curl_sockaddr = @ptrCast(addr);
+        if (sockaddrLocal(a)) {
+            g.blocked = true;
+            return bad_socket;
+        }
+        if (sys.windows) return c.socket(a.family, a.socktype, a.protocol);
+        return c.socket(a.family, a.socktype | c.SOCK_CLOEXEC, a.protocol);
+    }
+
+    fn prereq(ud: ?*anyopaque, primary_ip: [*c]u8, _: [*c]u8, _: c_int, _: c_int) callconv(.c) c_int {
+        const g: *Guard = @ptrCast(@alignCast(ud.?));
+        const ip: []const u8 = if (primary_ip != null) std.mem.span(@as([*:0]const u8, @ptrCast(primary_ip))) else "";
+        if (!http_policy.localAddress(ip)) return c.CURL_PREREQFUNC_OK;
+        g.blocked = true;
+        return c.CURL_PREREQFUNC_ABORT;
+    }
+
+    /// O `sockaddr` que o curl vai conectar: IPv4 (o endereço nos bytes 4..8) ou IPv6 (8..24),
+    /// a mesma disposição no Linux e no Windows. Outra família não é TCP para a internet.
+    fn sockaddrLocal(a: *const c.struct_curl_sockaddr) bool {
+        const raw: [*]const u8 = @ptrCast(&a.addr);
+        if (a.family == c.AF_INET and a.addrlen >= 8) return http_policy.localIp4(raw[4..8].*);
+        if (a.family == c.AF_INET6 and a.addrlen >= 24) return http_policy.localIp6(raw[8..24].*);
+        return true;
     }
 };
 
@@ -247,7 +293,16 @@ fn once(req: *wire.HttpReq, logical: []const u8, method: wire.Method, with_body:
     sys.curlTls(h);
     if (qa_builds and qa_cainfo_len > 0) _ = c.curl_easy_setopt(h, c.CURLOPT_CAINFO, @as([*]const u8, &qa_cainfo));
     var pb: proxy.Buf = undefined;
-    if (proxy.forUrl(&pb, url)) |p| _ = c.curl_easy_setopt(h, c.CURLOPT_PROXY, p.ptr);
+    const via_proxy = proxy.forUrl(&pb, url);
+    if (via_proxy) |p| _ = c.curl_easy_setopt(h, c.CURLOPT_PROXY, p.ptr);
+    // A rede local, conferida a cada conexão (menos no servidor local do QA).
+    var guard: Guard = .{};
+    if (!req.local and via_proxy == null and !(qa_builds and qa_base_len > 0)) {
+        _ = c.curl_easy_setopt(h, c.CURLOPT_OPENSOCKETFUNCTION, Guard.openSocket);
+        _ = c.curl_easy_setopt(h, c.CURLOPT_OPENSOCKETDATA, &guard);
+        _ = c.curl_easy_setopt(h, c.CURLOPT_PREREQFUNCTION, Guard.prereq);
+        _ = c.curl_easy_setopt(h, c.CURLOPT_PREREQDATA, &guard);
+    }
     // A aba Rede do Inspetor (só gravando), com os cabeçalhos que o plugin mandou
     // (as credenciais ficam escondidas: inspect/curl_insp.zig).
     var insp_h: std.ArrayList(u8) = .empty;
@@ -265,12 +320,13 @@ fn once(req: *wire.HttpReq, logical: []const u8, method: wire.Method, with_body:
         insp_curl.endInfo(h, &e);
         if (rc != c.CURLE_OK) {
             e.failed = true;
-            e.note = if (sink.too_big or rc == c.CURLE_FILESIZE_EXCEEDED) "grande demais para um plugin" else std.mem.span(c.curl_easy_strerror(rc));
+            e.note = if (sink.too_big or rc == c.CURLE_FILESIZE_EXCEEDED) "grande demais para um plugin" else if (guard.blocked) "endereço da rede local (sem localnet)" else std.mem.span(c.curl_easy_strerror(rc));
         }
         insp.net.end(insp_id, e);
     }
     hs.insp = null;
     if (sink.too_big or rc == c.CURLE_FILESIZE_EXCEEDED) return error.TooBig;
+    if (guard.blocked and rc != c.CURLE_OK) return error.LocalNetwork;
     if (rc != c.CURLE_OK) return error.Network;
     var code: c_long = 0;
     _ = c.curl_easy_getinfo(h, c.CURLINFO_RESPONSE_CODE, &code);

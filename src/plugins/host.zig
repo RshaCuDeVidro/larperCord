@@ -17,6 +17,7 @@ const i18n = @import("../ui/i18n.zig");
 const nowMs = @import("../net/fake_gateway.zig").nowMs;
 const fsutil = @import("../platform/fsutil.zig");
 const sys = @import("../platform/sys.zig");
+const secret_tool = @import("../platform/secret_tool.zig");
 const platform = @import("../platform/window.zig");
 const plugin_confirm = @import("../ui/plugin_confirm.zig");
 
@@ -367,11 +368,20 @@ fn secretGet(ctx: *anyopaque, gpa: std.mem.Allocator, plugin: []const u8, key: [
         const target = std.fmt.bufPrintSentinel(&cbuf, "larperCord/plugin/{s}/{s}", .{ plugin, key }, 0) catch return null;
         if (sys.credRead(target.ptr, &buf)) |v| if (v.len > 0) return gpa.dupe(u8, v) catch null;
     } else {
-        const cmd = std.fmt.bufPrintSentinel(&cbuf, "secret-tool lookup service " ++ secrets_service ++ " plugin {s} key {s} 2>/dev/null", .{ plugin, key }, 0) catch return null;
-        if (c.popen(cmd.ptr, "r")) |f| {
-            const n = c.fread(&buf, 1, buf.len, f);
-            _ = c.pclose(f);
-            if (n > 0) return gpa.dupe(u8, buf[0..n]) catch null;
+        var pb_: [130]u8 = undefined;
+        var kb_: [70]u8 = undefined;
+        const pz = std.fmt.bufPrintSentinel(&pb_, "{s}", .{plugin}, 0) catch return null;
+        const kz = std.fmt.bufPrintSentinel(&kb_, "{s}", .{key}, 0) catch return null;
+        switch (secret_tool.lookup(&.{ "service", secrets_service, "plugin", pz, "key", kz }, runtime.secret_value_max)) {
+            .ok => |v| {
+                defer {
+                    std.crypto.secureZero(u8, v);
+                    std.heap.c_allocator.free(v);
+                }
+                return gpa.dupe(u8, v) catch null;
+            },
+            .grande => return null,
+            .nada => {},
         }
     }
     // Sem chaveiro: o arquivo só do dono.
@@ -422,14 +432,16 @@ fn secretSet(ctx: *anyopaque, plugin: []const u8, key: []const u8, value: []cons
             return true;
         }
     } else {
-        const cmd = std.fmt.bufPrintSentinel(&cbuf, "secret-tool store --label='larperCord ({s})' service " ++ secrets_service ++ " plugin {s} key {s} 2>/dev/null", .{ plugin, plugin, key }, 0) catch return false;
-        if (c.popen(cmd.ptr, "w")) |f| {
-            const wrote = c.fwrite(value.ptr, 1, value.len, f);
-            if (c.pclose(f) == 0 and wrote == value.len) {
-                // Não deixa cópia velha em arquivo.
-                if (path) |p| _ = c.unlink(p.ptr);
-                return true;
-            }
+        var pb_: [130]u8 = undefined;
+        var kb_: [70]u8 = undefined;
+        var lb: [160]u8 = undefined;
+        const pz = std.fmt.bufPrintSentinel(&pb_, "{s}", .{plugin}, 0) catch return false;
+        const kz = std.fmt.bufPrintSentinel(&kb_, "{s}", .{key}, 0) catch return false;
+        const label = std.fmt.bufPrint(&lb, "larperCord ({s})", .{plugin}) catch return false;
+        if (secret_tool.store(label, &.{ "service", secrets_service, "plugin", pz, "key", kz }, value)) {
+            // Não deixa cópia velha em arquivo.
+            if (path) |p| _ = c.unlink(p.ptr);
+            return true;
         }
     }
     const p = path orelse return false;
@@ -453,9 +465,13 @@ fn secretDelete(ctx: *anyopaque, plugin: []const u8, key: []const u8) void {
     var cbuf: [320]u8 = undefined;
     if (sys.windows) {
         if (std.fmt.bufPrintSentinel(&cbuf, "larperCord/plugin/{s}/{s}", .{ plugin, key }, 0)) |target| sys.credDelete(target.ptr) else |_| {}
-    } else if (std.fmt.bufPrintSentinel(&cbuf, "secret-tool clear service " ++ secrets_service ++ " plugin {s} key {s} 2>/dev/null", .{ plugin, key }, 0)) |cmd| {
-        if (c.popen(cmd.ptr, "r")) |f| _ = c.pclose(f);
-    } else |_| {}
+    } else {
+        var pb_: [130]u8 = undefined;
+        var kb_: [70]u8 = undefined;
+        const pz = std.fmt.bufPrintSentinel(&pb_, "{s}", .{plugin}, 0) catch return;
+        const kz = std.fmt.bufPrintSentinel(&kb_, "{s}", .{key}, 0) catch return;
+        secret_tool.clear(&.{ "service", secrets_service, "plugin", pz, "key", kz });
+    }
     var pbuf: [640]u8 = undefined;
     if (secretPath(&pbuf, plugin, key)) |p| _ = c.unlink(p.ptr);
 }

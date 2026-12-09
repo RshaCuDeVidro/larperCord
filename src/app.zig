@@ -4157,6 +4157,15 @@ pub const App = struct {
         const record_dir: ?[*:0]const u8 = c.SDL_getenv("LARPER_RECORD");
         const record_login = record_dir != null and c.SDL_getenv("LARPER_SCENE") == null;
         var record_n: u32 = 0;
+        // A tela de login: o mascote e o fundo se mexem no máximo a 30 quadros por segundo,
+        // com a janela em foco e até `login_parado_ms` depois do último toque (mouse, teclado,
+        // a própria janela). Depois disso a tela para numa pose de descanso (olhos abertos) e
+        // só redesenha quando algo muda.
+        const login_parado_ms: i64 = 8000;
+        const login_quadro_ms: i64 = 33;
+        var login_toque_ms: i64 = now();
+        var login_parada = false;
+        var login_mexia = true;
 
         while (running) {
             // Reinício (ou apagar os dados) pedido: sai como qualquer "Sair", sem passar
@@ -4178,16 +4187,25 @@ pub const App = struct {
             // tratados; ao voltar, o SDL avisa e o quadro sai certo.
             const hidden_flags = c.SDL_WINDOW_MINIMIZED | c.SDL_WINDOW_HIDDEN | c.SDL_WINDOW_OCCLUDED;
             const unseen = app.win.flags() & hidden_flags != 0 and !app.opts.qa and app.opts.shot == null and !bench and record_dir == null;
-            // A tela de login anima sem parar: no máximo 60 quadros por segundo.
+            // A tela de login (ver `login_parado_ms`): a abertura, o "conectando", a saída, o
+            // tremor do erro e a reação a um clique vão até o fim mesmo sem toque; sem foco,
+            // tudo espera. O QA, os prints, o LARPER_BENCH e a gravação seguem como antes.
             const login_anim = app.login.visible() and !unseen;
-            if (login_anim and !app.opts.qa and app.opts.shot == null and !bench and record_dir == null) {
+            const login_livre = login_anim and !app.opts.qa and app.opts.shot == null and !bench and record_dir == null;
+            const login_mexe = login_anim and !app.st.settings.reduce_motion and (!login_livre or
+                (app.win.flags() & c.SDL_WINDOW_INPUT_FOCUS != 0 and (now() - login_toque_ms < login_parado_ms or app.login.needsMotion())));
+            login_parada = login_livre and !login_mexe;
+            // Acabou de parar: um quadro com a pose de descanso.
+            if (login_mexia and login_parada) pending = @max(pending, 1);
+            login_mexia = login_mexe;
+            if (login_livre and login_mexe) {
                 const since_frame = now() - last_frame_ms;
-                if (since_frame < 16) c.SDL_Delay(@intCast(16 - since_frame));
+                if (since_frame < login_quadro_ms) c.SDL_Delay(@intCast(login_quadro_ms - since_frame));
             }
             // Com o mouse andando, a animação de destaque também espera o limite dele:
             // é o que mais pede quadro, e só volta ao ritmo da tela quando o mouse para.
             const busy = pending > 0 or (anim.active and !mouse.wanted()) or app.opts.shot != null or (app.opts.qa and !app.qa_sleep) or bench or
-                (login_anim and !app.st.settings.reduce_motion) or app_flutuante.ocupada(app);
+                login_mexe or app_flutuante.ocupada(app);
             // Dorme até o próximo quadro de um GIF, de uma animação lenta ou
             // do redesenho adiado da rede (o que vier primeiro).
             var due = @min(@min(app.images.next_frame_ms, anim.next_wake_ms), @min(@min(app.sub_wait.due(), app_pastas.due()), app_dividir.due()));
@@ -4378,6 +4396,8 @@ pub const App = struct {
                     _ = voz_audio.onSdlEvent(&e);
                     if (e.type == c.SDL_EVENT_QUIT) running = false;
                 } else {
+                    // Alguém mexeu (ou a janela mudou): a tela de login volta a se mexer.
+                    login_toque_ms = now();
                     // Sem botão apertado, passar por cima das coisas pode esperar o
                     // próximo quadro (o ImGui guarda onde o mouse está).
                     if (e.type == c.SDL_EVENT_MOUSE_MOTION and e.motion.state == 0) {
@@ -4796,6 +4816,7 @@ pub const App = struct {
                     .io = app.io,
                     .light = app.themes.mode == .light,
                     .reduce = set.reduce_motion,
+                    .still = login_parada,
                     .dt = if (record_login) 1.0 / 30.0 else anim.dt,
                     .accounts = app_accounts.others(&login_accounts),
                     .proxy = .{ .ctx = app, .draw = loginProxyForm },

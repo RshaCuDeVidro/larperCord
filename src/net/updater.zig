@@ -30,7 +30,7 @@ fn selfPath(buf: []u8) ?[]const u8 {
 }
 
 pub const Phase = enum { idle, checking, up_to_date, available, downloading, ready, failed };
-pub const Error = enum { none, network, no_release, bad_signature, bad_hash, read_only, disk };
+pub const Error = enum { none, network, no_release, bad_signature, bad_version, bad_hash, read_only, disk };
 
 pub const Status = struct {
     phase: Phase = .idle,
@@ -129,6 +129,7 @@ fn errorOf(e: anyerror) Error {
     return switch (e) {
         error.NoRelease => .no_release,
         error.BadSignature => .bad_signature,
+        error.BadVersion => .bad_version,
         error.BadHash => .bad_hash,
         error.ReadOnly => .read_only,
         error.Disk => .disk,
@@ -254,6 +255,13 @@ fn runInstall() !void {
     try fetch(try assetUrl(&ub, "SHA256SUMS"), &sums, 64 * 1024, null);
     try fetch(try assetUrl(&ub, "SHA256SUMS.sig"), &sig, 4096, null);
     if (!version.signatureOk(sums.items, sig.items, version.release_key_hex)) return error.BadSignature;
+    // A versão assinada (a primeira linha) tem que ser a da tag e mais nova que esta: uma
+    // release velha republicada não faz o app voltar para trás.
+    const snap = snapshot();
+    switch (version.checkSigned(sums.items, snap.latest(), current)) {
+        .ok => {},
+        .missing, .mismatch, .not_newer => return error.BadVersion,
+    }
 
     var dir_buf: [1024]u8 = undefined;
     const stage = at.stageDir(&dir_buf, exe, sys.windows) orelse return error.Disk;

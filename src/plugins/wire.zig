@@ -284,6 +284,9 @@ pub const HttpError = enum(u8) {
     network,
     /// Redirecionou para um host não aprovado, para fora do HTTPS ou vezes demais.
     redirect,
+    /// O host respondeu de um endereço desta máquina ou da rede local, e o plugin não tem
+    /// a capacidade `localnet` (http_policy.localAddress).
+    local_network,
 };
 
 pub const Method = http_policy.Method;
@@ -303,6 +306,8 @@ pub const HttpReq = struct {
     allow: [][]u8 = &.{},
     /// Os aprovados que podem receber credenciais: indo para outro, elas ficam para trás.
     creds: [][]u8 = &.{},
+    /// O plugin tem `localnet`: um endereço da rede local não para o pedido.
+    local: bool = false,
     /// A linha do registro de rede, já com o método, o host e o caminho.
     log: NetEntry = .{},
     /// Chamar quando acabar, de qualquer thread (assume a resposta).

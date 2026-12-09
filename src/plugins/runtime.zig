@@ -83,7 +83,7 @@ const http_credential_value = 2048;
 /// larper.secrets: tamanho da chave e do valor (o Gerenciador de Credenciais do
 /// Windows guarda até 2560 bytes).
 const secret_key_max = 64;
-const secret_value_max = 2048;
+pub const secret_value_max = 2048;
 /// Ações na conta (larper.react e afins): quantas por gesto e por minuto, de cada
 /// uma. Apagar e criar thread, uma por gesto: cada uma ainda pede confirmação ou é
 /// algo que ninguém faz em série.
@@ -3162,6 +3162,7 @@ fn httpCall(L: ?*lua.State, fixed: ?wire.Method) c_int {
     req.headers = httpHeaders(L, p, opts, wants_creds);
     req.allow = approvedCopy(p, false);
     req.creds = approvedCopy(p, true);
+    req.local = p.m.has(.localnet);
     if (p.w.host.http_start(req)) {
         p.http_flying += 1;
     } else {

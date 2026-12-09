@@ -303,7 +303,7 @@ curl -fsSL https://raw.githubusercontent.com/RshaCuDeVidro/larperCord/main/insta
 irm https://raw.githubusercontent.com/RshaCuDeVidro/larperCord/main/install.ps1 | iex
 ```
 
-Both download the latest [release](https://github.com/RshaCuDeVidro/larperCord/releases) and check it against `SHA256SUMS`. On Linux the script lists any system library that's missing. On a distro older than 2022, [build from source](#building). After that, the app updates itself: Settings → Updates. Running a script again also installs the newest version.
+Both download the latest [release](https://github.com/RshaCuDeVidro/larperCord/releases) and check it against `SHA256SUMS`, after checking the release's signature on `SHA256SUMS` (the same Ed25519 key the app's updater uses) when OpenSSL 3 is installed (on Windows, the one on `PATH` or Git for Windows'); without it they print the `gh attestation verify` command instead. On Linux the script lists any system library that's missing. On a distro older than 2022, [build from source](#building). After that, the app updates itself: Settings → Updates. Running a script again also installs the newest version.
 
 To remove it: `curl -fsSL https://raw.githubusercontent.com/RshaCuDeVidro/larperCord/main/install.sh | sh -s -- --uninstall` on Linux, or in PowerShell `& ([scriptblock]::Create((irm https://raw.githubusercontent.com/RshaCuDeVidro/larperCord/main/install.ps1))) -Uninstall`. That keeps your settings. With `--purge` (Linux) or `-Purge` (Windows) instead, it also deletes the settings, the cache, the downloaded FFmpeg, your sounds and the saved accounts. To delete all of that and keep the app installed, use Settings → Advanced → "Delete all data…".
 

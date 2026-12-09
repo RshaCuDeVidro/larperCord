@@ -151,6 +151,7 @@ interface with no `:ja` or `:ru` line shows English, never Portuguese.
 | `links` | `larper.open` (its card says "Opens links") |
 | `secrets` | `larper.secrets` (its card says "Keeps secrets") |
 | `actions` | `larper.react`, `larper.edit`, `larper.delete`, `larper.pin`, `larper.unpin`, `larper.thread` (its card says "Acts on messages") |
+| `localnet` | With `http`: an approved host may answer from an address on this computer or the local network (its card says "Local network") |
 
 `send` also covers `larper.reply`, `composer` also covers `larper.attach`, and `http` covers every
 method (`get`, `post`, `put`, `patch`, `delete`, `head`, `request`). Commands, keybinds,
@@ -570,7 +571,7 @@ end)
 [options], function)` (status and headers only) and `larper.http.request(url, { method = "PUT", … },
 function)`. Options: `body` (up to 64 KB; not with `GET` or `HEAD`) and `headers`. The function
 receives `{ ok, status, body, headers, error }`. `ok` is a 2xx status. `error` is `"not_approved"`,
-`"rate_limited"`, `"too_big"`, `"redirect"` or `"network"`.
+`"rate_limited"`, `"too_big"`, `"redirect"`, `"local_network"` or `"network"`.
 
 - **HTTPS only**, and only to a host in `@hosts` that **you approved on the plugin's card**, separately
   for each plugin and host. Until then nothing goes out, and the plugin gets `not_approved`.
@@ -584,6 +585,12 @@ receives `{ ok, status, body, headers, error }`. `ok` is a 2xx status. `error` i
 - A URL with a user, a port or characters that aren't encoded raises an error. So does a host that's
   not in `@hosts`. Discord's own domains can't be declared at all, not even through a wildcard or a
   redirect.
+- **Not the local network.** If an approved name points to an address on this computer or your
+  network (127.0.0.1, 10.x, 172.16–31.x, 192.168.x, 169.254.x, 100.64–127.x, `::1`, `fe80::`,
+  `fc00::`/`fd00::`, or IPv6 carrying one of those), the connection isn't made and the plugin gets
+  `local_network`. A plugin for a home server with a public name declares `localnet` next to `http`,
+  and its card says so before you turn it on. Through a proxy (Settings → Network) the proxy resolves
+  the name, so this check is the proxy's.
 - **Redirects** are followed only to a host this plugin has approved, over HTTPS, up to 5 in a row.
   Anything else stops there with `error = "redirect"`. A 303 (and a 301 or 302 after a `POST`) becomes
   a `GET` without the body, as browsers do.
