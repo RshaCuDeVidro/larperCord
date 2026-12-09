@@ -432,6 +432,8 @@ pub const Channel = struct {
     stage: bool = false,
     /// Modo lento (s; 0 = sem): quanto cada pessoa espera entre uma mensagem e outra.
     rate_limit_per_user: u32 = 0,
+    /// Canal de voz: o limite de pessoas (0 = sem). O gatilho "abriu vaga" olha.
+    user_limit: u16 = 0,
     /// DM que ainda não foi aceita: pedido de mensagem ou spam (fica fora da
     /// lista de conversas e não notifica). `.none` nos outros canais.
     request: DmRequest = .none,

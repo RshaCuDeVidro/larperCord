@@ -629,7 +629,8 @@ var state_lock: c.SDL_SpinLock = 0;
 var running = false;
 /// Um som pedido: na call (respeita "Sons da call"), a mensagem nova ou o
 /// Ouvir da página.
-const Req = struct { ev: sons.Event, preview: bool };
+/// `variante`: a do Ouvir de um pacote (no lugar da escolhida para o evento).
+const Req = struct { ev: sons.Event, preview: bool, variante: ?sons.Variant = null };
 var pending: [8]Req = undefined;
 var n_pending: usize = 0;
 var stop_req: Atomic(bool) = .init(false);
@@ -690,18 +691,38 @@ fn enqueue(req: Req) void {
 
 /// Toca o som do evento, se os sons estão ligados e o dele não está
 /// desligado. Não bloqueia: a thread abre o áudio (e lê o arquivo, se é um).
-/// A mensagem nova não é da call: quem chama já olhou a chave dela
-/// (Notificações), e ela sai na mesma saída e com o mesmo volume de saída.
+/// A mensagem nova e o gatilho não são da call: quem chama já olhou a chave
+/// deles (Notificações, a regra), e eles saem na mesma saída e com o mesmo
+/// volume de saída.
 pub fn play(e: sons.Event) void {
     if (variantOf(e) == .off) return;
-    if (e != .message and !sh.sounds.load(.monotonic)) return;
+    if (!e.foraDaCall() and !sh.sounds.load(.monotonic)) return;
     enqueue(.{ .ev = e, .preview = false });
 }
+
+/// O som do evento vai tocar de verdade? (Para a notificação não pedir outro ao sistema.)
+pub fn vaiTocar(e: sons.Event) bool {
+    return variantOf(e) != .off and (e.foraDaCall() or sh.sounds.load(.monotonic));
+}
+
+/// O app não conseguiu abrir a saída de som da última vez: a notificação pede o som do
+/// sistema no lugar (core/notificacao.zig `Som.sistema`).
+pub fn saidaFalhou() bool {
+    return sem_saida.load(.monotonic);
+}
+
+var sem_saida: Atomic(bool) = .init(false);
 
 /// O Ouvir da página Voz: toca mesmo com "Sons da call" desligado, e corta o
 /// que a página estava tocando (clicar de novo recomeça, não empilha).
 pub fn preview(e: sons.Event) void {
     enqueue(.{ .ev = e, .preview = true });
+}
+
+/// O Ouvir de um pacote (Configurações → Notificações): o som do evento numa variante
+/// embutida, sem trocar a escolha.
+pub fn previewVariant(e: sons.Event, v: sons.Variant) void {
+    enqueue(.{ .ev = e, .preview = true, .variante = v });
 }
 
 /// Toque de chamada: liga (repete até desligar) ou desliga. Não bloqueia.
@@ -868,6 +889,7 @@ const Helper = struct {
         c.SDL_UnlockSpinlock(&state_lock);
         for (list[0..n]) |req| {
             if (h.sfx == null) h.sfx = h.newStream(now);
+            sem_saida.store(h.sfx == null, .monotonic);
             const s = h.sfx orelse break;
             if (req.preview) _ = c.SDL_ClearAudioStream(s);
             if (putSound(s, req)) _ = sh.sounds_played.fetchAdd(1, .monotonic);
@@ -898,7 +920,7 @@ const Helper = struct {
             h.ring_variant = variantOf(.ring);
             if (h.ring_variant == .custom) {
                 h.ring_pcm = loadCustom(.ring, sons.Event.ring.maxMs());
-                if (h.ring_pcm == null) h.ring_variant = .classic;
+                if (h.ring_pcm == null) h.ring_variant = sons.padrao;
             }
         }
         if (now - h.ring_since_ms > ring_max_ms) {
@@ -1050,7 +1072,7 @@ fn putPcm(s: *c.SDL_AudioStream, pcm: []const i16) bool {
 /// Põe o som pedido na fila. false = nada para tocar (desligado) ou a fila
 /// recusou. O arquivo que não abre toca o clássico.
 fn putSound(s: *c.SDL_AudioStream, req: Req) bool {
-    var v = variantOf(req.ev);
+    var v = req.variante orelse variantOf(req.ev);
     const vol = sh.volume[@backingInt(req.ev)].load(.monotonic);
     if (v == .off) return false;
     if (v == .custom) {
@@ -1060,7 +1082,7 @@ fn putSound(s: *c.SDL_AudioStream, req: Req) bool {
             sons.applyGain(pcm[0..cut], vol);
             return putPcm(s, pcm[0..cut]);
         }
-        v = .classic;
+        v = sons.padrao;
     }
     if (req.ev == .ring) {
         // O toque embutido, no Ouvir da página: um ciclo.
@@ -1210,6 +1232,14 @@ pub const ImportError = arq.Error || error{ Read, Write };
 pub fn importSound(e: sons.Event, src: [:0]const u8, old: []const u8, out: *S.Text) ImportError!void {
     const bytes = try readSmall(src);
     defer c.SDL_free(@constCast(bytes.ptr));
+    return importBytes(e, bytes, src, old, out);
+}
+
+/// O arquivo de um som já na memória (o de um pacote de sons importado, ui/sons_pacote.zig):
+/// confere, copia para a pasta dos sons com o nome de `src` e põe o nome em `out`, como
+/// `importSound`.
+pub fn importBytes(e: sons.Event, bytes: []const u8, src: []const u8, old: []const u8, out: *S.Text) ImportError!void {
+    if (bytes.len > arq.max_bytes) return error.TooBig;
     const pcm = try decodeFile(alloc, bytes, e.maxMs());
     alloc.free(pcm);
     var nb: [256]u8 = undefined;
@@ -1232,6 +1262,16 @@ pub fn importSound(e: sons.Event, src: [:0]const u8, old: []const u8, out: *S.Te
     out.set(name);
 }
 
+/// Os bytes da cópia `name` na pasta dos sons, como estão (para exportar o pacote de
+/// sons). null: não abriu ou passa do tamanho aceito.
+pub fn bytesDaCopia(gpa: std.mem.Allocator, name: []const u8) ?[]u8 {
+    var pb: [600]u8 = undefined;
+    const path = soundPath(&pb, name) orelse return null;
+    const bytes = readSmall(path) catch return null;
+    defer c.SDL_free(@constCast(bytes.ptr));
+    return gpa.dupe(u8, bytes) catch null;
+}
+
 fn helperMain(_: ?*anyopaque) callconv(.c) c_int {
     // Do "Parar tudo" e da prévia de agora: o que foi parado antes desta thread subir não
     // para o que ela vai tocar.
@@ -1239,7 +1279,10 @@ fn helperMain(_: ?*anyopaque) callconv(.c) c_int {
     while (true) {
         h.audio_ok = acquire();
         const no_audio = !h.audio_ok;
-        if (no_audio) sh.mic_failed.store(true, .monotonic);
+        if (no_audio) {
+            sh.mic_failed.store(true, .monotonic);
+            sem_saida.store(true, .monotonic);
+        }
         while (!stop_req.load(.acquire)) {
             const now = nowMs();
             if (h.audio_ok) {

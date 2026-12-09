@@ -103,16 +103,19 @@ fn eventLabel(e: sons.Event) []const u8 {
         .undeafen => i18n.tr("Desensurdecer", "Undeafen"),
         .ring => i18n.tr("Chamada recebida (toque)", "Incoming call (ringtone)"),
         .message => i18n.tr("Mensagem nova (DM ou menção)", "New message (DM or mention)"),
+        .trigger => i18n.tr("Gatilho disparado", "Trigger fired"),
     };
 }
 
-fn variantLabel(v: sons.Variant) []const u8 {
+pub fn variantLabel(v: sons.Variant) []const u8 {
     return switch (v) {
         .off => i18n.tr("Desligado", "Off"),
+        .pluck => i18n.tr("Suave", "Soft"),
         .classic => i18n.tr("Clássico", "Classic"),
-        .soft => i18n.tr("Suave", "Soft"),
+        .soft => i18n.tr("Marimba", "Marimba"),
         .glass => i18n.tr("Cristal", "Crystal"),
         .retro => i18n.tr("Retrô", "Retro"),
+        .chip => i18n.tr("8 bits", "8-bit"),
         .custom => i18n.tr("Seu arquivo", "Your file"),
     };
 }
@@ -120,11 +123,13 @@ fn variantLabel(v: sons.Variant) []const u8 {
 fn soundList(p: anytype, s: *S.Settings) void {
     p.note(i18n.tr("Cada som pode ser desligado, trocado por outro embutido ou por um arquivo seu: WAV (PCM) ou Ogg Opus, até 2 MB e 5 s (o toque, até 15 s). O arquivo é copiado para a pasta do larperCord.", "Each sound can be turned off, swapped for another built-in one or for a file of yours: WAV (PCM) or Ogg Opus, up to 2 MB and 5 s (the ringtone, up to 15 s). The file is copied into larperCord's folder."));
     p.y += 6;
-    for (std.enums.values(sons.Event)) |e| if (e != .message) soundRow(p, s, e);
-    // Não é da call: a chave dele fica em Notificações (que também mostra esta linha).
-    p.note(i18n.tr("O som de mensagem nova liga e desliga em Notificações, à parte dos sons da call.", "The new message sound is turned on and off in Notifications, apart from the call sounds."));
+    for (std.enums.values(sons.Event)) |e| if (!e.foraDaCall()) soundRow(p, s, e);
+    // Não são da call: a chave da mensagem nova fica em Notificações (que também mostra
+    // estas linhas, com os pacotes), e o do gatilho toca quando a regra pede.
+    p.note(i18n.tr("O som de mensagem nova liga e desliga em Notificações, à parte dos sons da call; o de gatilho toca quando uma regra pede. Os pacotes de sons e Exportar/Importar ficam lá também.", "The new message sound is turned on and off in Notifications, apart from the call sounds; the trigger sound plays when a rule asks for it. Sound packs and Export/Import are there too."));
     p.y += 6;
     soundRow(p, s, .message);
+    soundRow(p, s, .trigger);
 }
 
 /// Uma linha por evento: o nome (e o arquivo, se é um), a escolha, o Ouvir e,
@@ -137,8 +142,8 @@ pub fn soundRow(p: anytype, s: *S.Settings, e: sons.Event) void {
     const file = S.soundFile(s, e);
     const has_file = file.len > 0;
     const chosen = sons.Variant.fromByte(variant.*);
-    // "Arquivo" sem arquivo (configuração editada à mão) toca o clássico.
-    const shown: sons.Variant = if (chosen == .custom and !has_file) .classic else chosen;
+    // "Arquivo" sem arquivo (configuração editada à mão) toca o de começo.
+    const shown: sons.Variant = if (chosen == .custom and !has_file) sons.padrao else chosen;
     const audible = shown != .off;
     const y0 = p.y;
 
@@ -188,20 +193,27 @@ pub fn soundRow(p: anytype, s: *S.Settings, e: sons.Event) void {
     d.line(p.dl, p.x, p.y - 6, p.x + p.w, p.y - 6, ctx.col(.border), 1);
     p.y += 8;
 
-    // A lista: os embutidos, o arquivo já escolhido (se há) e escolher outro.
+    // A lista: os embutidos, o arquivo já escolhido (se há) e escolher outro. A marca do
+    // QA é o número salvo da variante (o arquivo, 5, só existe depois de escolher um).
     const row_h: f32 = 34;
-    const rows: usize = sons.Variant.builtin_count + @intFromBool(has_file) + 1;
-    const at = row_h * @as(f32, @floatFromInt(@min(@backingInt(shown), rows - 1)));
+    const opcoes: usize = sons.Variant.lista.len + @intFromBool(has_file);
+    const rows: usize = opcoes + 1;
+    var pos_sel: usize = 0;
+    for (sons.Variant.lista, 0..) |v, k| if (v == shown) {
+        pos_sel = k;
+    };
+    if (shown == .custom) pos_sel = sons.Variant.lista.len;
+    const at = row_h * @as(f32, @floatFromInt(pos_sel));
     if (dropdown.beginAt(ctx, box_key, box_r, @max(box_w, 220), row_h * @as(f32, @floatFromInt(rows)), at)) |dd_c| {
         var dd = dd_c;
         defer dd.end();
-        for (0..sons.Variant.builtin_count + @intFromBool(has_file)) |k| {
-            const v: sons.Variant = @fromBackingInt(@intCast(k));
+        for (0..opcoes) |k| {
+            const v: sons.Variant = if (k < sons.Variant.lista.len) sons.Variant.lista[k] else .custom;
             const sel = v == shown;
             const ro = dd.row(row_h, sel);
-            qa.mark(ro.rect, "som-opt:{s}:{d}", .{ key, k });
+            qa.mark(ro.rect, "som-opt:{s}:{d}", .{ key, @backingInt(v) });
             if (ro.hit.clicked) {
-                variant.* = @intCast(k);
+                variant.* = @backingInt(v);
                 dropdown.close();
                 // Escolheu um som: ouve na hora, como num celular.
                 if (v != .off) {

@@ -223,9 +223,9 @@ fn variantClassic(app: *App) void {
 fn variantIsClassic(_: *App) bool {
     return sh.variant[@backingInt(sons.Event.message)].load(.monotonic) == @backingInt(sons.Variant.classic);
 }
-/// Ligado de começo, no clássico.
+/// Ligado de começo, no pacote de começo.
 fn defaults(app: *App) bool {
-    return app.st.settings.message_sound and S.soundVariantC(&app.st.settings, .message) == @backingInt(sons.Variant.classic);
+    return app.st.settings.message_sound and S.soundVariantC(&app.st.settings, .message) == @backingInt(sons.Event.message.defaultVariant());
 }
 
 pub const ops = [_]Op{

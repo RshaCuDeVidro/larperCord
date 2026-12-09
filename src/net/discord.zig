@@ -2050,6 +2050,8 @@ pub const Gateway = struct {
                 .emoji = r,
                 .user = user,
                 .add = add,
+                // Só no ADD: de quem é a mensagem (o gatilho "reagiram à minha mensagem").
+                .message_author = j.id(j.get(d, "message_author_id")) orelse 0,
             } });
             return;
         }
@@ -2077,6 +2079,11 @@ pub const Gateway = struct {
             } });
             return;
         }
+    }
+
+    /// O limite de pessoas de um canal de voz (0 = sem; o Discord vai até 99).
+    fn userLimitOf(cv: Value) u16 {
+        return @intCast(std.math.clamp(j.int(j.get(cv, "user_limit")) orelse 0, 0, 99));
     }
 
     fn statusOf(v: Value) types.Status {
@@ -2365,6 +2372,7 @@ pub const Gateway = struct {
             .stage = kind_i == 13,
             .require_tag = thread_json.requiresTag(cv),
             .rate_limit_per_user = limits_json.slowmodeOf(cv),
+            .user_limit = userLimitOf(cv),
             .request = if (kind_i == 1 or kind_i == 3) social.requestOf(cv) else .none,
             .owner = social.ownerOf(cv, kind_i),
         };
@@ -3648,7 +3656,7 @@ pub const Gateway = struct {
         // muda de lugar (CHANNEL_UPDATE, arrastar; core/canais_ordem.zig).
         const push = struct {
             fn f(o: *std.ArrayList(types.Channel), g: Id, ch: Ch) !void {
-                try o.append(alloc, .{ .id = ch.id, .guild = g, .parent = if (ch.parent == 0) null else ch.parent, .kind = ch.kind, .name = dupe(ch.name), .topic = dupe(ch.topic), .position = @intCast(std.math.clamp(ch.pos, 0, 65535)), .overwrites = overwritesOf(ch.source), .last_message = j.id(j.get(ch.source, "last_message_id")) orelse 0, .tags = thread_json.forumTags(ch.source), .media = (j.int(j.get(ch.source, "type")) orelse 0) == 16, .news = (j.int(j.get(ch.source, "type")) orelse 0) == 5, .stage = (j.int(j.get(ch.source, "type")) orelse 0) == 13, .require_tag = thread_json.requiresTag(ch.source), .rate_limit_per_user = limits_json.slowmodeOf(ch.source) });
+                try o.append(alloc, .{ .id = ch.id, .guild = g, .parent = if (ch.parent == 0) null else ch.parent, .kind = ch.kind, .name = dupe(ch.name), .topic = dupe(ch.topic), .position = @intCast(std.math.clamp(ch.pos, 0, 65535)), .overwrites = overwritesOf(ch.source), .last_message = j.id(j.get(ch.source, "last_message_id")) orelse 0, .tags = thread_json.forumTags(ch.source), .media = (j.int(j.get(ch.source, "type")) orelse 0) == 16, .news = (j.int(j.get(ch.source, "type")) orelse 0) == 5, .stage = (j.int(j.get(ch.source, "type")) orelse 0) == 13, .require_tag = thread_json.requiresTag(ch.source), .rate_limit_per_user = limits_json.slowmodeOf(ch.source), .user_limit = userLimitOf(ch.source) });
             }
         }.f;
         for (tmp.items) |ch| if (ch.kind != .category and ch.parent == 0) try push(out, gid, ch);

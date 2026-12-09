@@ -130,6 +130,7 @@ fn demo(app: *App, cmd: servidor.Cmd) !void {
                 cs.info.topic = n;
             }
             if (x.e.modo_lento) |v| cs.info.rate_limit_per_user = v;
+            if (x.e.limite) |v| cs.info.user_limit = @min(v, 99);
             s.rev +%= 1;
         },
         .apagar_canal => |x| apply(app, .{ .channel_delete = x.channel }),

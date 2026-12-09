@@ -549,7 +549,7 @@ fn toastHas(app: *App, part: []const u8) bool {
     return app.st.toast.is_error and std.mem.indexOf(u8, app.st.toast.text(), part) != null;
 }
 fn unmuteUntouched(app: *App) bool {
-    return variantIs(app, .unmute, .classic) and app.st.settings.sound_unmute_file.len == 0;
+    return variantIs(app, .unmute, sons.Event.unmute.defaultVariant()) and app.st.settings.sound_unmute_file.len == 0;
 }
 fn bigRefused(app: *App) bool {
     return toastHas(app, "2 MB") and unmuteUntouched(app);

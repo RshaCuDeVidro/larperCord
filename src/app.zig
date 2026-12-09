@@ -94,6 +94,9 @@ const app_notificacao = @import("app_notificacao.zig");
 const voz_audio = @import("net/voz_audio.zig");
 const aviso = @import("core/aviso.zig");
 const sons = @import("core/sons.zig");
+const gatilhos_mod = @import("core/gatilhos.zig");
+/// SUPPRESS_NOTIFICATIONS: a mensagem mandada com @silent.
+const silent_flag: u32 = 1 << 12;
 const lsp_net = @import("net/lsp.zig");
 const updater = @import("net/updater.zig");
 const aviso_versao = @import("core/aviso_versao.zig");
@@ -841,6 +844,7 @@ pub const App = struct {
         if (keep) app.saveDrafts();
         app.st.drafts.deinit(app.gpa);
         app.st.filtros.deinit(app.gpa);
+        app.st.gatilhos.deinit(app.gpa);
         app.st.volumes.deinit(app.gpa);
         app.st.locais.deinit(app.gpa);
         app.st.conta.deinit();
@@ -1174,6 +1178,7 @@ pub const App = struct {
         // também (os botões delas apontam para canais desta conta).
         app_flutuante.fechar(app, true);
         app_notificacao.fecharTodas();
+        @import("ui/avisos_app.zig").limpar();
         // O que estava na tela vai para o cache antes de sumir, e os conjuntos de
         // abas da conta para o arquivo dela.
         msg_cache.flushDirty(&app.store);
@@ -1673,6 +1678,8 @@ pub const App = struct {
                 // `voice-volume "1234" 0.8` e `voice-mute "1234"` (core/volumes.zig).
             } else if (app.st.filtros.applyNode(app.gpa, n, now())) {
                 // Palavras de alerta, filtro, ignorados e foco (core/filtros.zig).
+            } else if (app.st.gatilhos.applyNode(app.gpa, n)) {
+                // Os gatilhos, quem sempre notifica e quem não toca (core/gatilhos.zig).
             } else if (app.st.jogos.applyNode(n)) {
                 // `game "Dota 2" exe="dota2" …`: o "Jogando …" pelo processo (core/jogos.zig).
             } else if (app.st.locais.applyNode(app.gpa, n)) {
@@ -1752,6 +1759,8 @@ pub const App = struct {
         app.st.teclas.write(&out, app.gpa) catch return;
         app.st.filtros.save = false;
         app.st.filtros.write(&out, app.gpa) catch return;
+        app.st.gatilhos.save = false;
+        app.st.gatilhos.write(&out, app.gpa) catch return;
         app.st.jogos.save = false;
         app.st.jogos.write(&out, app.gpa) catch return;
         var it = app.themes.choices.iterator();
@@ -3141,6 +3150,8 @@ pub const App = struct {
                 app.saveSettings();
             },
             .save_settings => app.saveSettings(),
+            .gatilho_teste => |i| @import("app_gatilhos.zig").testar(app, i),
+            .pacote_sons => |k| @import("ui/sons_pacote.zig").dialogo(app.win.window, k, app.opts.qa),
             .pick_files => app.pickFiles(),
             // No QA nada abre: ui/exportar.zig responde com o caminho que o teste pôs.
             .save_dialog => @import("ui/exportar.zig").showDialog(app.win.window, app.opts.qa),
@@ -3333,6 +3344,8 @@ pub const App = struct {
             @import("app_voz_eventos.zig").antes(app, e);
             // O histórico das calls (antes do Store, que solta a lista de quem está em call).
             app_historicos.antes(app, e);
+            // Os gatilhos: quem está em cada call e o status de cada um ainda são os de antes.
+            @import("app_gatilhos.zig").antes(app, e);
             // A busca local antes do Store: depois dele, o texto do evento já é dele (ou saiu).
             busca_local.beforeEvent(&app.store, e);
             app.store.apply(e, now()) catch {};
@@ -3537,14 +3550,25 @@ pub const App = struct {
         if (verdict == .important) f.bump(app.gpa, &app.store, m.channel);
         // Silêncio e nível de notificação vêm da conta (app_conta.zig); a regra,
         // a mesma da notificação e do som, de core/aviso.zig.
-        const alert = aviso.notifies(@import("app_conta.zig").arrival(app, m, cs, verdict));
+        const chegada = @import("app_conta.zig").arrival(app, m, cs, verdict);
+        var alert = aviso.notifies(chegada);
+        // @silent (SUPPRESS_NOTIFICATIONS): conta como não lida, sem notificação nem som,
+        // como no Discord.
+        const silenciosa = m.flags & silent_flag != 0;
+        if (silenciosa) alert = false;
+        // "Pessoas que sempre notificam": a DM e a menção delas passam por cima do
+        // silenciado e do Não perturbe (core/gatilhos.zig `furaSilencio`).
+        const vip = gatilhos_mod.furaSilencio(&app.st.gatilhos, m.author, verdict == .important, silenciosa, verdict == .hidden);
+        if (vip) alert = true;
         if (alert) {
             f.notified +%= 1;
             @import("ui/mascote_pet.zig").onPing(now());
             if (cs.info.guild == 0 and app.st.activeChannel() != m.channel) @import("ui/mascote_pet.zig").onDm();
             app.notify(m, cs);
         }
-        app.messageSound(m.channel, alert);
+        app.messageSound(m.channel, alert, vip);
+        // Os gatilhos olham a mensagem (a ignorada ou filtrada, não).
+        @import("app_gatilhos.zig").mensagem(app, m, cs.info.guild, verdict == .hidden);
         if (verdict != .important and f.focusOn(now()) and !cs.info.unread and app.st.activeChannel() != m.channel) return m.channel;
         return null;
     }
@@ -3553,13 +3577,16 @@ pub const App = struct {
     /// de tarefas e sai uma notificação do sistema, com os botões de ler e
     /// responder (app_notificacao.zig).
     fn notify(app: *App, m: types.Message, cs: *const @import("core/store.zig").ChannelState) void {
-        // O QA liga para conferir o caminho inteiro na demonstração (qa_notificacao.zig).
-        if ((app.opts.qa or app.store.demo) and !app_notificacao.qa_ligado) return;
         const set = &app.st.settings;
         const flags = app.win.flags();
         const hidden = flags & c.SDL_WINDOW_HIDDEN != 0;
         const focused = app.windowFocused();
         if (aviso.seen(focused, app.st.activeChannel() == m.channel)) return;
+        // O aviso dentro do app (opção em Notificações): com a janela à vista e outra
+        // conversa aberta, um cartão no canto; o clique abre a mensagem.
+        if (set.notif_inapp and !hidden and focused) app.inAppNotice(m, cs);
+        // O QA liga para conferir o caminho inteiro na demonstração (qa_notificacao.zig).
+        if ((app.opts.qa or app.store.demo) and !app_notificacao.qa_ligado) return;
         if (set.taskbar_flash and !focused and !hidden) _ = c.SDL_FlashWindow(app.win.window, c.SDL_FLASH_UNTIL_FOCUSED);
         if (!set.desktop_notifs or focused or app.notifiers.items.len >= 8) return;
 
@@ -3569,14 +3596,30 @@ pub const App = struct {
             std.fmt.bufPrintSentinel(&tb, "{s}", .{who}, 0) catch return
         else
             std.fmt.bufPrintSentinel(&tb, "{s} ({s}{s})", .{ who, if (cs.info.guild == 0) "" else "#", cs.info.name }, 0) catch return;
-        // Texto curto, cortado sem quebrar um caractere no meio.
+        // Texto curto, cortado sem quebrar um caractere no meio. Sem o texto (a opção em
+        // Notificações, ou o modo streamer), só quem mandou e onde.
         var body_src: []const u8 = m.content;
         if (body_src.len == 0 and m.attachments.len > 0) body_src = i18n.tr("[anexo]", "[attachment]");
+        if (!app_notificacao.mostraTexto(app)) body_src = i18n.tr("Mensagem nova", "New message");
         var cut = @min(body_src.len, 200);
         while (cut > 0 and cut < body_src.len and (body_src[cut] & 0xC0) == 0x80) cut -= 1;
         var bb: [208]u8 = undefined;
         const body = std.fmt.bufPrintSentinel(&bb, "{s}{s}", .{ body_src[0..cut], if (cut < body_src.len) "…" else "" }, 0) catch return;
         app_notificacao.mensagem(app, m, cs, title, body);
+    }
+
+    /// O cartão do aviso dentro do app para uma DM ou menção (ui/avisos_app.zig).
+    fn inAppNotice(app: *App, m: types.Message, cs: *const @import("core/store.zig").ChannelState) void {
+        const who = app.store.nameIn(cs.info.guild, m.author) orelse "?";
+        var tb: [160]u8 = undefined;
+        const title = if (cs.info.guild == 0 and !cs.info.group)
+            who
+        else
+            std.fmt.bufPrint(&tb, "{s} ({s}{s})", .{ who, if (cs.info.guild == 0) "" else "#", cs.info.name }) catch who;
+        var body: []const u8 = m.content;
+        if (body.len == 0 and m.attachments.len > 0) body = i18n.tr("[anexo]", "[attachment]");
+        if (!app_notificacao.mostraTexto(app)) body = i18n.tr("Mensagem nova", "New message");
+        @import("ui/avisos_app.zig").mostrar(.{ .titulo = title, .corpo = body, .canal = m.channel, .msg = m.id, .pessoa = m.author, .servidor = cs.info.guild }, now());
     }
 
     /// Achou versão nova. A faixa no topo aparece sozinha (ui/aviso_atualizacao.zig); com
@@ -3604,7 +3647,7 @@ pub const App = struct {
 
     /// A janela está à frente, com o foco? Escondida na bandeja não conta. O QA
     /// e os prints rodam fora da tela, sem foco de verdade: lá vale `qa_blur`.
-    fn windowFocused(app: *App) bool {
+    pub fn windowFocused(app: *App) bool {
         const flags = app.win.flags();
         if (flags & c.SDL_WINDOW_HIDDEN != 0) return false;
         if (app.opts.qa or app.opts.shot != null) return !app.qa_blur;
@@ -3617,13 +3660,14 @@ pub const App = struct {
     /// (net/voz_audio.zig). Vale com a janela fora de foco e na bandeja: a fila
     /// de eventos anda sem quadro nenhum. Na demonstração e no QA também (o QA
     /// conta pelo `msg_sound.played`, no driver mudo).
-    fn messageSound(app: *App, ch: types.Id, alert: bool) void {
+    fn messageSound(app: *App, ch: types.Id, alert: bool, vip: bool) void {
         const set = &app.st.settings;
         const on = set.message_sound and settings_state.soundVariantC(set, .message) != @backingInt(sons.Variant.off);
         if (!app.msg_sound.want(.{
             .on = on,
             .alert = alert,
-            .dnd = @import("app_conta.zig").dndNow(app),
+            // Quem "sempre notifica" toca também no Não perturbe.
+            .dnd = @import("app_conta.zig").dndNow(app) and !vip,
             .focused = app.windowFocused(),
             .active = app.st.activeChannel() == ch,
             .now_ms = @intCast(c.SDL_GetTicks()),
@@ -4424,6 +4468,7 @@ pub const App = struct {
                 }
             }
             if (app.notifiers.items.len > 0) app.reapNotifiers();
+            if (@import("app_gatilhos.zig").rodando()) @import("app_gatilhos.zig").recolher();
             app.flushSubscribe();
             app_pastas.pump(app);
             app_dividir.pump(app);
@@ -4661,7 +4706,7 @@ pub const App = struct {
             app.images.data_saver = set.data_saver;
             // Modo foco venceu: o que chegou nos outros canais volta como não lido.
             if (app.st.filtros.focus_until != 0 and !app.st.filtros.focusOn(now_ms)) app.st.filtros.endFocus(&app.store);
-            if (app.st.filtros.save or app.st.jogos.save) {
+            if (app.st.filtros.save or app.st.jogos.save or app.st.gatilhos.save) {
                 app.st.filtros.save = false;
                 app.st.jogos.save = false;
                 app.saveSettings();
@@ -5101,7 +5146,7 @@ pub const App = struct {
         widgets.hour12 = !set.clock_24h;
         app.images.data_saver = set.data_saver;
         if (app.st.filtros.focus_until != 0 and !app.st.filtros.focusOn(now_ms)) app.st.filtros.endFocus(&app.store);
-        if (app.st.filtros.save or app.st.jogos.save) {
+        if (app.st.filtros.save or app.st.jogos.save or app.st.gatilhos.save) {
             app.st.filtros.save = false;
             app.st.jogos.save = false;
             app.saveSettings();

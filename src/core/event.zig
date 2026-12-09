@@ -133,7 +133,7 @@ pub const Event = union(enum) {
     send_failed: struct { channel: Id, nonce: u64 },
     /// `local`: apagada por nós (some de vez, mesmo com o registro ligado).
     message_delete: struct { channel: Id, id: Id, local: bool = false },
-    reaction: struct { channel: Id, id: Id, emoji: types.Reaction, user: Id, add: bool },
+    reaction: struct { channel: Id, id: Id, emoji: types.Reaction, user: Id, add: bool, message_author: Id = 0 },
     /// Usuário visto pela primeira vez (ex.: autor de uma mensagem).
     user_upsert: types.User,
     /// Nome/avatar de um usuário mudou (GUILD_MEMBER_UPDATE, USER_UPDATE).
@@ -325,6 +325,9 @@ pub const Connection = enum { connecting, ready, reconnecting, rejected, failed,
 pub const VoiceStatus = enum { disconnected, connecting, connected };
 
 pub const CameraAcao = enum { alternar, desligar, previa_abrir, previa_fechar };
+
+/// O seletor do pacote de sons: escolher um .zip para importar, ou onde salvar o exportado.
+pub const PacoteSonsAcao = enum { importar, exportar };
 
 /// A nossa tela (ui/tela_ui.zig): transmitir (a fonte escolhida no painel), pausar, voltar
 /// e encerrar.
@@ -687,6 +690,10 @@ pub const Action = union(enum) {
     tela: TelaAcao,
     /// Grava as configurações (uma mudança que não passa pela tela delas).
     save_settings,
+    /// "Testar" de um gatilho (o índice na lista de app.st.gatilhos; app_gatilhos.zig).
+    gatilho_teste: usize,
+    /// Exportar ou importar o pacote de sons: abre o seletor do sistema (ui/sons_pacote.zig).
+    pacote_sons: PacoteSonsAcao,
     reply: Id,
     edit_message: Id,
     save_edit: []const u8,

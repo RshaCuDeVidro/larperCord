@@ -59,6 +59,13 @@ pub const Rotulos = struct {
     responder: []const u8 = "Reply",
 };
 
+/// O som da notificação: o servidor faz o dele, ou o app já tocou o próprio (o servidor
+/// fica quieto, sem dois sons juntos), ou o app não tem saída de som e pede um do sistema.
+pub const Som = enum { padrao, proprio, sistema };
+
+/// O nome do som do sistema (o tema de sons do freedesktop; no Windows, o evento de IM).
+pub const som_sistema = "message-new-instant";
+
 /// Uma notificação para mostrar. Emprestada, menos numa cópia (`copiar`), que
 /// guarda os textos em `buf`.
 pub const Aviso = struct {
@@ -71,10 +78,14 @@ pub const Aviso = struct {
     rotulos: Rotulos = .{},
     /// O que a caixa de texto da resposta mostra vazia ("Responder a Ana…").
     dica: []const u8 = "",
+    /// A imagem ao lado do texto (a foto de quem mandou): o caminho de um PNG no disco.
+    /// Vazio: só o ícone do app.
+    imagem: []const u8 = "",
+    som: Som = .padrao,
     buf: []u8 = &.{},
 
     pub fn copiar(a: Aviso, gpa: std.mem.Allocator) !Aviso {
-        const partes = [_][]const u8{ a.titulo, a.corpo, a.rotulos.abrir, a.rotulos.lida, a.rotulos.responder, a.dica };
+        const partes = [_][]const u8{ a.titulo, a.corpo, a.rotulos.abrir, a.rotulos.lida, a.rotulos.responder, a.dica, a.imagem };
         var total: usize = 0;
         for (partes) |p| total += p.len;
         const buf = try gpa.alloc(u8, total);
@@ -90,10 +101,26 @@ pub const Aviso = struct {
         out.corpo = fatias[1];
         out.rotulos = .{ .abrir = fatias[2], .lida = fatias[3], .responder = fatias[4] };
         out.dica = fatias[5];
+        out.imagem = fatias[6];
         out.buf = buf;
         return out;
     }
 };
+
+/// O endereço `file://` de um arquivo (a dica `image-path` do D-Bus e o `src` do aviso do
+/// Windows): barras invertidas viram barras, e o que não é letra, número ou `-._~/:` vira
+/// %XX (espaço, acento, `#`, `?`). O caminho do Windows ganha a terceira barra.
+pub fn uriArquivo(gpa: std.mem.Allocator, out: *std.ArrayList(u8), caminho: []const u8) !void {
+    try out.appendSlice(gpa, "file://");
+    if (caminho.len >= 2 and caminho[1] == ':') try out.append(gpa, '/');
+    for (caminho) |ch| {
+        if (ch == '\\') {
+            try out.append(gpa, '/');
+        } else if (std.ascii.isAlphanumeric(ch) or std.mem.indexOfScalar(u8, "-._~/:", ch) != null) {
+            try out.append(gpa, ch);
+        } else try out.print(gpa, "%{X:0>2}", .{ch});
+    }
+}
 
 /// O que volta do lado do sistema para o app (as cópias são do app soltar).
 pub const Volta = union(enum) {
@@ -364,7 +391,22 @@ pub fn toastXml(gpa: std.mem.Allocator, out: *std.ArrayList(u8), a: Aviso) !void
     try limpar(gpa, out, a.titulo, .xml);
     try out.appendSlice(gpa, "</text><text>");
     try limpar(gpa, out, a.corpo, .xml);
-    try out.appendSlice(gpa, "</text></binding></visual>");
+    try out.appendSlice(gpa, "</text>");
+    // A foto de quem mandou, redonda, no lugar do ícone do app.
+    if (a.imagem.len > 0) {
+        var uri: std.ArrayList(u8) = .empty;
+        defer uri.deinit(gpa);
+        try uriArquivo(gpa, &uri, a.imagem);
+        try out.appendSlice(gpa, "<image placement=\"appLogoOverride\" hint-crop=\"circle\" src=\"");
+        try limpar(gpa, out, uri.items, .xml);
+        try out.appendSlice(gpa, "\"/>");
+    }
+    try out.appendSlice(gpa, "</binding></visual>");
+    switch (a.som) {
+        .padrao => {},
+        .proprio => try out.appendSlice(gpa, "<audio silent=\"true\"/>"),
+        .sistema => try out.appendSlice(gpa, "<audio src=\"ms-winsoundevent:Notification.IM\"/>"),
+    }
     if (a.tipo == .mensagem and a.botoes and a.alvo.msg != 0) {
         try out.appendSlice(gpa, "<actions><input id=\"" ++ caixa_id ++ "\" type=\"text\" placeHolderContent=\"");
         try limpar(gpa, out, a.dica, .xml);
@@ -571,7 +613,9 @@ test "cópias: pedido e aviso guardam os textos" {
     try tt.expectEqualStrings("resposta", p.texto);
     try tt.expectEqualStrings("f", p.ficha);
     (Volta{ .pedido = p }).liberar(gpa);
-    const a = try (Aviso{ .titulo = "Ana", .corpo = "oi", .dica = "Responder a Ana…", .rotulos = .{ .lida = "Lida" } }).copiar(gpa);
+    const a = try (Aviso{ .titulo = "Ana", .corpo = "oi", .dica = "Responder a Ana…", .rotulos = .{ .lida = "Lida" }, .imagem = "/tmp/ana.png", .som = .proprio }).copiar(gpa);
+    try tt.expectEqualStrings("/tmp/ana.png", a.imagem);
+    try tt.expectEqual(Som.proprio, a.som);
     try tt.expectEqualStrings("Ana", a.titulo);
     try tt.expectEqualStrings("oi", a.corpo);
     try tt.expectEqualStrings("Lida", a.rotulos.lida);
@@ -616,6 +660,31 @@ test "XML do Windows: botões, caixa e o texto escapado" {
     try toastXml(gpa, &out, falha);
     try tt.expect(std.mem.startsWith(u8, out.items, "<toast launch=\"write:10:20\">"));
     try tt.expect(std.mem.indexOf(u8, out.items, "<actions>") == null);
+}
+
+test "XML do Windows: a foto de quem mandou e o som" {
+    const gpa = tt.allocator;
+    var out: std.ArrayList(u8) = .empty;
+    defer out.deinit(gpa);
+    try toastXml(gpa, &out, .{ .titulo = "Ana", .corpo = "oi", .imagem = "C:\\Users\\Zé\\cache\\a&b.png", .som = .proprio });
+    try tt.expectEqualStrings("<toast launch=\"open:0:0\"><visual><binding template=\"ToastGeneric\"><text>Ana</text><text>oi</text>" ++
+        "<image placement=\"appLogoOverride\" hint-crop=\"circle\" src=\"file:///C:/Users/Z%C3%A9/cache/a%26b.png\"/>" ++
+        "</binding></visual><audio silent=\"true\"/></toast>", out.items);
+    out.clearRetainingCapacity();
+    try toastXml(gpa, &out, .{ .titulo = "x", .corpo = "y", .som = .sistema });
+    try tt.expect(std.mem.endsWith(u8, out.items, "</binding></visual><audio src=\"ms-winsoundevent:Notification.IM\"/></toast>"));
+    try tt.expect(std.mem.indexOf(u8, out.items, "<image") == null);
+}
+
+test "endereço file:// de um caminho" {
+    const gpa = tt.allocator;
+    var out: std.ArrayList(u8) = .empty;
+    defer out.deinit(gpa);
+    try uriArquivo(gpa, &out, "/home/ana/.cache/larpercord/avatares/1-abc def#1.png");
+    try tt.expectEqualStrings("file:///home/ana/.cache/larpercord/avatares/1-abc%20def%231.png", out.items);
+    out.clearRetainingCapacity();
+    try uriArquivo(gpa, &out, "D:\\x\\y.png");
+    try tt.expectEqualStrings("file:///D:/x/y.png", out.items);
 }
 
 test "Activated do Windows: o clique, os botões e a caixa" {

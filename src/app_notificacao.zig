@@ -22,6 +22,9 @@ const notif_dbus = @import("platform/notif_dbus.zig");
 const notif_win = @import("platform/notif_win.zig");
 const i18n = @import("ui/i18n.zig");
 const send_limits = @import("ui/composer_limits.zig");
+const voz_audio = @import("net/voz_audio.zig");
+const fsutil = @import("platform/fsutil.zig");
+const widgets = @import("ui/widgets.zig");
 const ChannelState = @import("core/store.zig").ChannelState;
 const now = @import("net/fake_gateway.zig").nowMs;
 const Id = types.Id;
@@ -59,20 +62,72 @@ fn rotulos() n.Rotulos {
 }
 
 /// DM ou menção chegando sem ninguém olhando (App.notify já conferiu foco, "Não
-/// perturbe" e silenciados), com os botões se as Configurações deixam.
+/// perturbe" e silenciados), com os botões se as Configurações deixam e a foto de quem
+/// mandou. O som: o do app, se ele vai tocar (o servidor de notificações fica quieto).
 pub fn mensagem(app: *App, m: types.Message, cs: *const ChannelState, titulo: []const u8, corpo: []const u8) void {
     const quem = app.store.nameIn(cs.info.guild, m.author) orelse "?";
     var db: [128]u8 = undefined;
+    var fb: [600]u8 = undefined;
+    const set = &app.st.settings;
+    const proprio = set.message_sound and voz_audio.vaiTocar(.message);
     const a: n.Aviso = .{
         .titulo = titulo,
         .corpo = corpo,
         .alvo = .{ .canal = m.channel, .msg = m.id },
         .tipo = .mensagem,
-        .botoes = app.st.settings.notif_reply,
+        .botoes = set.notif_reply,
         .rotulos = rotulos(),
         .dica = i18n.fmt(&db, "Responder a {s}…", "Reply to {s}…", .{clip(quem, 64)}),
+        .imagem = if (set.notif_avatar) avatarArquivo(app, &fb, cs.info.guild, m.author) else "",
+        .som = if (!proprio) .padrao else if (voz_audio.saidaFalhou()) .sistema else .proprio,
     };
     if (mostrar(app, a)) lembrar(m.channel);
+}
+
+/// Mostrar o texto da mensagem? (Configurações → Notificações, e o modo streamer.) Vale
+/// para a notificação, o aviso dentro do app e o dos gatilhos.
+pub fn mostraTexto(app: *const App) bool {
+    return app.st.settings.notif_content and !app.st.settings.streamer_mode;
+}
+
+/// Um gatilho (app_gatilhos.zig): sem botões de mensagem; o clique abre o canal (e a
+/// mensagem, se foi uma). `com_som`: a regra também toca o som dela.
+pub fn gatilho(app: *App, titulo: []const u8, corpo: []const u8, alvo: n.Alvo, pessoa: Id, guild: Id, com_som: bool) void {
+    if ((app.opts.qa or app.store.demo) and !qa_ligado) return;
+    var fb: [600]u8 = undefined;
+    _ = mostrar(app, .{
+        .titulo = titulo,
+        .corpo = corpo,
+        .alvo = alvo,
+        .rotulos = rotulos(),
+        .imagem = if (pessoa != 0 and app.st.settings.notif_avatar) avatarArquivo(app, &fb, guild, pessoa) else "",
+        .som = if (com_som and voz_audio.saidaFalhou()) .sistema else .proprio,
+    });
+}
+
+/// A foto de alguém para a notificação: um PNG no cache (…/larpercord/notif-fotos), escrito
+/// a partir da foto que a conversa já baixou (ui/images.zig guarda as últimas). Quem
+/// ainda não apareceu na tela fica sem foto desta vez. Vazio: sem foto (demonstração,
+/// QA, sem foto no Discord).
+fn avatarArquivo(app: *App, buf: []u8, guild: Id, user: Id) []const u8 {
+    if (app.opts.qa or app.opts.shot != null or user == 0) return "";
+    const face_av = if (app.store.face(guild, user)) |f| f.avatar else null;
+    const hash = face_av orelse (if (app.store.user(user)) |u| u.avatar else null) orelse return "";
+    if (std.mem.startsWith(u8, hash, "demo:")) return "";
+    var ub: [200]u8 = undefined;
+    const url = widgets.cdnUrl(&ub, .avatar, user, hash);
+    if (url.len == 0) return "";
+    var hb: [512]u8 = undefined;
+    const base = sys.cacheHome(&hb) orelse return "";
+    const path = std.fmt.bufPrintSentinel(buf, "{s}/larpercord/notif-fotos/{d}-{x}.png", .{ base, user, std.hash.Wyhash.hash(0, url) }, 0) catch return "";
+    if (sys.exists(path.ptr)) return path;
+    var bytes: std.ArrayList(u8) = .empty;
+    defer bytes.deinit(std.heap.c_allocator);
+    if (!@import("ui/images.zig").cachedSource(url, &bytes)) return "";
+    // Só PNG (o que o CDN manda para `.png`): o servidor de notificações lê pelo nome.
+    if (bytes.items.len < 8 or !std.mem.eql(u8, bytes.items[0..8], "\x89PNG\r\n\x1a\n")) return "";
+    if (!fsutil.writePrivate(path, bytes.items)) return "";
+    return path;
 }
 
 /// Lembrete, chamada, versão nova, plugin: sem botões, e o clique traz a janela.
