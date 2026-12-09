@@ -35,6 +35,7 @@ const image_uri = @import("../core/image_uri.zig");
 const media_url = @import("media_url.zig");
 const proxy = @import("proxy.zig");
 const challenge = @import("challenge.zig");
+const acao_conta = @import("../core/acao_conta.zig");
 const captcha = @import("../core/captcha.zig");
 const settings_proto = @import("settings_proto.zig");
 const pastas_net = @import("pastas_net.zig");
@@ -1818,6 +1819,10 @@ pub const Gateway = struct {
             g.ingestPresences(j.array(j.get(d, "presences")));
             return g.emitThreadMembers(tid, j.array(j.get(d, "members")));
         }
+        if (std.mem.eql(u8, t, "USER_REQUIRED_ACTION_UPDATE")) {
+            g.emit(.{ .acao_conta = acao_conta.deTexto(j.str(j.get(d, "required_action"))) });
+            return;
+        }
         if (std.mem.eql(u8, t, "GUILD_MEMBER_UPDATE") or std.mem.eql(u8, t, "USER_UPDATE")) {
             const u = j.get(d, "user") orelse d;
             const uid = j.id(j.get(u, "id")) orelse return;
@@ -3541,6 +3546,9 @@ pub const Gateway = struct {
         } });
         g.emitReadStates(d);
         g.emit(.{ .account_flags = limits_json.userFlagsOf(me) orelse 0 });
+        // O que o Discord exige da conta (verificar o e-mail, pôr um telefone…): o aviso
+        // de ui/acao_conta.zig. Sem o campo, nada pedido (apaga o de uma sessão antiga).
+        g.emit(.{ .acao_conta = acao_conta.deTexto(j.str(j.get(d, "required_action"))) });
         for (j.array(j.get(d, "guilds"))) |gv| g.emitVoiceFlags(j.array(j.get(gv, "voice_states")));
         for (j.array(j.get(d, "relationships"))) |rv| {
             const uid = j.id(j.get(rv, "user_id")) orelse j.id(j.get(rv, "id")) orelse continue;
@@ -3865,6 +3873,11 @@ pub const Gateway = struct {
 
     /// Mostra o erro que o Discord mandou ("Missing Access", "Unknown Message"...).
     pub fn noticeHttp(g: *Gateway, what: []const u8, resp: *const Response) void {
+        // "Verifique a sua conta" (40002): o mesmo texto do aviso da conta (ui/acao_conta.zig).
+        if (challenge.classify(resp.status, resp.body.items) == .verification) {
+            g.notice("{s}: o Discord pede que você verifique a sua conta antes disso", "{s}: Discord wants you to verify your account first", .{what});
+            return;
+        }
         var arena = std.heap.ArenaAllocator.init(alloc);
         defer arena.deinit();
         var detail: []const u8 = "";
@@ -4067,7 +4080,8 @@ pub const Gateway = struct {
             }
             applyRate(g, rate);
             // Captcha, verificação ou 401: conta e vai para o registro de depuração.
-            challenge.observe(resp.status, method, path, resp.body.items);
+            // A verificação (40002) também vira o aviso da conta (ui/acao_conta.zig).
+            if (challenge.observe(resp.status, method, path, resp.body.items) == .verification) g.emit(.{ .acao_conta = .verificar });
             // Captcha: a interface abre a janelinha (de quem pediu, ou o pedido guardado).
             g.guardarDesafio(captcha_proprio, captcha_hs != null, method, path, body, mime != null, context, &resp);
             if (debug_log.isOn()) std.log.info("api: {s} {s} -> {d}", .{ method, registro.pathOnly(path), resp.status });

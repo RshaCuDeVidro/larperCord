@@ -348,6 +348,8 @@ pub const Store = struct {
     /// Da nossa conta (Configurações → Minha conta).
     me_username: ?[]const u8 = null,
     me_email: ?[]const u8 = null,
+    /// O que o Discord exige da conta agora (ui/acao_conta.zig mostra o aviso).
+    acao_conta: @import("acao_conta.zig").Acao = .nenhuma,
     /// `premium_type` da conta: 0 = sem Nitro (emoji de outro servidor e
     /// animado são recusados pelo Discord).
     premium_type: u8 = 0,
@@ -1443,7 +1445,7 @@ pub const Store = struct {
     pub fn apply(s: *Store, ev: Event, now_ms: i64) !void {
         // O que chega o tempo todo e não aparece na caixa de entrada não conta.
         switch (ev) {
-            .typing_start, .presence_update, .member_face, .voice_state, .voice_member_flags, .voice_speaking, .voice_ping, .voice_audio, .voice_status, .call, .channel_info, .voice_start, .latency, .status, .net_fail, .notice, .member_list, .profile, .relationship, .note, .app_icon, .profile_effect, .colecionaveis, .pins, .pins_changed, .invite, .read, .thread_members, .thread_joined, .thread_open, .threads_page, .conta, .seguranca, .member_search, .servidor, .voz_eventos, .transmissao, .ban_live => {},
+            .typing_start, .presence_update, .member_face, .voice_state, .voice_member_flags, .voice_speaking, .voice_ping, .voice_audio, .voice_status, .call, .channel_info, .voice_start, .latency, .status, .net_fail, .notice, .member_list, .profile, .relationship, .note, .app_icon, .profile_effect, .colecionaveis, .pins, .pins_changed, .invite, .read, .thread_members, .thread_joined, .thread_open, .threads_page, .conta, .seguranca, .member_search, .servidor, .voz_eventos, .transmissao, .ban_live, .acao_conta => {},
             else => s.rev +%= 1,
         }
         if (ev == .presence_update or ev == .relationship or ev == .ready) s.people_rev +%= 1;
@@ -1453,6 +1455,10 @@ pub const Store = struct {
             .reply_ref => |r| s.putReplyRef(r),
             // Quem cuida é a janelinha do captcha (app_verificacao.zig, pelo App.afterEvent).
             .captcha => {},
+            // O 40002 de uma resposta não apaga o pedido do READY (que diz qual é).
+            .acao_conta => |a| if (a != .verificar or s.acao_conta == .nenhuma) {
+                s.acao_conta = a;
+            },
             // Quem cuida é ui/servidor.zig (App.drainEvents); aqui só chega o que sobrou.
             .servidor => |x| @import("servidor.zig").freeEvent(ev_alloc, x),
             // Quem cuida é o autocompletar (ui/autocomplete.zig): os membros já vieram antes.

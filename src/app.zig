@@ -1177,6 +1177,7 @@ pub const App = struct {
         app.state_saved = false;
         app_conjuntos.reset(app);
         interact.reset();
+        @import("ui/acao_conta.zig").reset();
         @import("ui/search.zig").close();
         _ = app.st.drafts.switchTo(app.gpa, 0, &app.st.input, app.st.editing == 0);
         app.st.filtros.resetSession();

@@ -41,6 +41,13 @@ pub fn ponto(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect) void {
     d.circle(dl, r.right() - 5, r.y + 5, 3, ctx.col(.accent));
 }
 
+/// A faixa está na tela (o aviso da conta, ui/acao_conta.zig, vai embaixo dela).
+pub fn visivel(ctx: *const d.Ctx) bool {
+    const s = updater.snapshot();
+    const na_pagina = ctx.st.settings.open and ctx.st.settings.page == .atualizacoes;
+    return aviso.faixa(fase(&s), s.latest(), fechada_buf[0..fechada_len], tentou, na_pagina);
+}
+
 pub fn draw(ctx: *d.Ctx) void {
     const s = updater.snapshot();
     const f = fase(&s);

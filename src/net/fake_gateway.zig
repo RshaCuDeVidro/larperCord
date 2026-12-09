@@ -736,6 +736,9 @@ pub const Gateway = struct {
         try g.demoEmojis();
         try g.demoStickers();
         g.emit(.{ .status = .ready });
+        // LARPER_DEMO_ACAO: o que o Discord exigiria da conta (REQUIRE_VERIFIED_PHONE…), para
+        // ver o aviso de ui/acao_conta.zig na demonstração e nos prints.
+        if (c.SDL_getenv("LARPER_DEMO_ACAO")) |v| g.emit(.{ .acao_conta = @import("../core/acao_conta.zig").deTexto(std.mem.span(v)) });
         g.next_live_ms = nowMs() + 6000;
         if (c.SDL_getenv("LARPER_FLOOD")) |f| {
             g.flood_per_s = std.fmt.parseInt(u32, std.mem.span(f), 10) catch 0;
@@ -1318,7 +1321,7 @@ pub const Gateway = struct {
                         continue;
                     }
                     // O captcha passa pelo mesmo caminho de uma resposta de verdade da API.
-                    if (status == .captcha) @import("challenge.zig").observe(400, "POST", "/v9/invites/qacaptcha", captcha_body);
+                    if (status == .captcha) _ = @import("challenge.zig").observe(400, "POST", "/v9/invites/qacaptcha", captcha_body);
                     // Sem servidor novo na demonstração: "entra" num que já está na barra.
                     g.emit(.{ .invite_joined = .{ .code = code, .status = status, .guild = if (status == .ok) guildId(2) else 0 } });
                 },
