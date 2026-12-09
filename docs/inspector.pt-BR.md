@@ -47,6 +47,7 @@ perf                     números de desempenho
 state                    a sessão, a conversa aberta e o tema
 theme [nome|reload]      troca ou recarrega o tema
 open <id do canal>       abre uma conversa
+attach <arquivo>         põe um arquivo na bandeja da conversa aberta (como soltar)
 shot <arquivo.png>       print da janela
 record on|off            grava a rede, o log e os eventos mesmo com o Inspetor fechado
 clear [net|gw|log|ev]    limpa as listas
@@ -55,7 +56,7 @@ inspector open|close|<aba>
 
 Seletores: `qa:nome` (uma marca do QA, nos builds com o robô), `comp:nome` (um pedaço do layout), `id:0x1a2b` (um id do Dear ImGui), `@x,y` (o que estiver naquele ponto), `#n` (o n-ésimo elemento do quadro) ou um texto (o elemento cujo texto, ou o texto dentro dele, bate).
 
-Clicar e digitar passam pela fila de entrada do Dear ImGui, um passo por quadro, como o robô do QA faz. **Pelo `ctl`**, clicar e digitar só funcionam no modo demonstração ou depois que você liga **Deixar o ctl clicar e digitar** no Console. Qualquer programa rodando com o seu usuário fala com o `ctl`, então agir na sua conta de verdade é algo que você liga sabendo, e só fica ligado até fechar o app.
+Clicar e digitar passam pela fila de entrada do Dear ImGui, um passo por quadro, como o robô do QA faz. **Pelo `ctl`**, clicar, digitar e o `attach` só funcionam no modo demonstração ou depois que você liga **Deixar o ctl clicar e digitar** no Console. Qualquer programa rodando com o seu usuário fala com o `ctl`, então agir na sua conta de verdade é algo que você liga sabendo, e só fica ligado até fechar o app.
 
 ## Começar com ele aberto
 

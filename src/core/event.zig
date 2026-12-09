@@ -136,6 +136,11 @@ pub const Event = union(enum) {
     message_update: struct { channel: Id, id: Id, content: ?[]const u8, raw: ?[]const u8 = null, embeds: ?[]types.Embed = null, attachments: ?[]types.Attachment = null, atts_full: bool = false, local: bool = false, pinned: ?bool = null, flags: ?u32 = null, mentions: ?struct { me: bool = false, everyone: bool = false, roles: []const Id = &.{} } = null },
     /// O Discord não aceitou (ou não recebeu) uma mensagem nossa.
     send_failed: struct { channel: Id, nonce: u64 },
+    /// Quanto de cada arquivo de um envio já subiu (core/subida.zig).
+    upload_progress: @import("subida.zig").Progresso,
+    /// O envio cancelado parou antes de a mensagem ser pedida (e o que tinha subido foi
+    /// apagado): a cópia pendente sai.
+    send_canceled: struct { channel: Id, nonce: u64 },
     /// `local`: apagada por nós (some de vez, mesmo com o registro ligado).
     message_delete: struct { channel: Id, id: Id, local: bool = false },
     reaction: struct { channel: Id, id: Id, emoji: types.Reaction, user: Id, add: bool, message_author: Id = 0 },
@@ -842,6 +847,8 @@ pub const Action = union(enum) {
     /// Mensagem que não foi: manda de novo ou joga fora.
     resend_message: struct { channel: Id, nonce: u64 },
     discard_message: struct { channel: Id, nonce: u64 },
+    /// "Cancelar" na mensagem cujos arquivos estão subindo (core/subida.zig).
+    cancel_upload: struct { channel: Id, nonce: u64 },
     /// O cartão de perfil abriu: busca o perfil completo (uma vez por pessoa).
     /// O perfil de alguém, como aparece no servidor `guild` (0 = o global).
     want_profile: struct { user: Id, guild: Id },

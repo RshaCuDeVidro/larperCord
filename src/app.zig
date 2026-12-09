@@ -51,6 +51,7 @@ const envio = @import("core/envio.zig");
 const polls_mod = @import("core/polls.zig");
 const envio_json = @import("net/envio_json.zig");
 const temporarios = @import("platform/temporarios.zig");
+const subida = @import("core/subida.zig");
 const artwork = @import("core/artwork.zig");
 const autocomplete = @import("ui/autocomplete.zig");
 const ime = @import("ui/ime.zig");
@@ -2224,6 +2225,17 @@ pub const App = struct {
         if (st.drafts.get(ch) == null) st.drafts.put(app.gpa, ch, text);
     }
 
+    /// Joga fora a cópia de uma mensagem que não foi (ou foi cancelada). A imagem colada ou
+    /// editada que ia junto era só nossa.
+    fn discardSend(app: *App, ch: types.Id, nonce: u64) void {
+        if (app.store.pendingByNonce(ch, nonce)) |m| for (m.msg.attachments) |att| {
+            if (std.mem.startsWith(u8, att.url, "file://") and types.isPastedFile(att.url[7..])) temporarios.apagar(att.url[7..]);
+        };
+        app.store.discardPending(ch, nonce);
+        subida.tabela.tirar(nonce);
+        subida.esquecer(nonce);
+    }
+
     /// Envia uma mensagem: aparece na hora como "pendente" e vai pra rede.
     /// "@fulano" vira a menção de verdade (<@id>) quando o nome existe.
     pub fn sendTo(app: *App, ch: types.Id, text: []const u8, reply_to: types.Id) void {
@@ -2732,12 +2744,14 @@ pub const App = struct {
                 app.cmd(.{ .send_message = .{ .channel = r.channel, .content = copy, .nonce = r.nonce, .reply_to = m.msg.reply_to, .files = files, .opts = if (sent_as) |e| e.opts else .{}, .file_opts = fopts, .strip_metadata = st.settings.strip_metadata } });
                 send_limits.noteSent(&app.store, r.channel, now());
             },
-            .discard_message => |r| {
-                // A imagem colada ou editada que não foi era só nossa.
-                if (app.store.pendingByNonce(r.channel, r.nonce)) |m| for (m.msg.attachments) |att| {
-                    if (std.mem.startsWith(u8, att.url, "file://") and types.isPastedFile(att.url[7..])) temporarios.apagar(att.url[7..]);
-                };
-                app.store.discardPending(r.channel, r.nonce);
+            .discard_message => |r| app.discardSend(r.channel, r.nonce),
+            // Os arquivos subindo (core/subida.zig): a rede para entre um pedaço e outro, apaga
+            // o que subiu e responde `send_canceled`; até lá a linha diz "Cancelando…".
+            .cancel_upload => |r| {
+                const m = app.store.pendingByNonce(r.channel, r.nonce) orelse return;
+                if (m.failed) return app.discardSend(r.channel, r.nonce);
+                if (!subida.tabela.marcarCancelando(r.nonce, r.channel)) return;
+                subida.cancelar(r.nonce);
             },
             .open_friends => {
                 st.guild = 0;
@@ -3530,9 +3544,25 @@ pub const App = struct {
             .message_create => |m| if (m.author == app.store.me) {
                 st.filtros.clear(&app.store, m.channel);
                 app_notificacao.lida(m.channel);
+                // Os arquivos dela subiram: a linha do andamento sai.
+                if (m.nonce != 0) {
+                    subida.tabela.tirar(m.nonce);
+                    subida.esquecer(m.nonce);
+                }
             },
-            // Uma resposta pela notificação que o Discord recusou: avisa por outra.
-            .send_failed => |f| app_notificacao.falhou(app, f.channel, f.nonce),
+            // Uma resposta pela notificação que o Discord recusou: avisa por outra. Cancelada
+            // enquanto subia (e a rede caiu antes de responder): sai como se tivesse parado.
+            .send_failed => |f| {
+                app_notificacao.falhou(app, f.channel, f.nonce);
+                const cancelando = if (subida.tabela.deConst(f.nonce)) |a| a.cancelando else false;
+                if (cancelando) app.discardSend(f.channel, f.nonce) else subida.tabela.tirar(f.nonce);
+                subida.esquecer(f.nonce);
+            },
+            .upload_progress => |p| subida.tabela.atualizar(p),
+            .send_canceled => |sc| {
+                app.discardSend(sc.channel, sc.nonce);
+                st.showToast(now(), false, "envio cancelado", "upload canceled", .{});
+            },
             // Limites de envio: quem mostra é a caixa de texto.
             .my_limits => |l| send_limits.state.applyMember(std.heap.c_allocator, l.guild, l.timeout_until_ms, l.member_flags, now()),
             .account_flags => |f| send_limits.state.user_flags = f,

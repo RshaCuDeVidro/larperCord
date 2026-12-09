@@ -287,6 +287,7 @@ const ajuda =
     \\state                    a sessão, a conversa aberta e o tema
     \\theme [nome|reload]      troca ou recarrega o tema
     \\open <id do canal>       abre uma conversa
+    \\attach <arquivo>         põe um arquivo na bandeja da conversa aberta (como soltar)
     \\shot <arquivo.png>       print da janela
     \\record on|off            gravar a rede, o log e os eventos
     \\clear [net|gw|log|ev]    limpa as listas
@@ -354,6 +355,17 @@ pub fn run(app: *App, line: []const u8, w: *std.Io.Writer, origem: Origem) Fim {
         }
         push(.wait);
         kit.say(w, "digitou {d} bytes\n", &.{ kit.arg(rest.len) }) catch {};
+        return .pronto;
+    }
+    if (eq(u8, cmd, "attach")) {
+        if (!podeMexer(app, origem, w)) return .pronto;
+        if (rest.len == 0 or app.st.activeChannel() == null) {
+            w.writeAll("attach precisa de um arquivo e de uma conversa aberta\n") catch {};
+            return .pronto;
+        }
+        // O mesmo caminho de um arquivo solto na janela.
+        app.attachFile(rest);
+        kit.say(w, "na bandeja: {d} arquivo(s)\n", &.{kit.arg(app.st.uploads.items.len)}) catch {};
         return .pronto;
     }
     if (eq(u8, cmd, "key")) {
