@@ -115,6 +115,19 @@ fn writeFile(path: [:0]const u8, bytes: []const u8) bool {
     return true;
 }
 
+/// Windows: o arquivo salvo leva a marca de baixado da internet (o fluxo `:Zone.Identifier`
+/// com a zona 3, como num navegador; core/salvar.zig `zoneIdentifier`), para o Windows tratar
+/// com o cuidado de sempre um executável, um documento ou um atalho que veio de alguém. Num
+/// disco sem fluxos (FAT, exFAT, um compartilhamento) a marca só não fica. No Linux, nada.
+fn markFromInternet(path: [:0]const u8, url: []const u8) void {
+    if (comptime @import("builtin").os.tag != .windows) return;
+    var zb: [2300]u8 = undefined;
+    const text = salvar.zoneIdentifier(&zb, url) orelse return;
+    var pb: [1200]u8 = undefined;
+    const ads = std.fmt.bufPrintSentinel(&pb, "{s}:Zone.Identifier", .{path}, 0) catch return;
+    _ = c.SDL_SaveFile(ads.ptr, text.ptr, text.len);
+}
+
 /// GIF antigo do Tenor: a página (tenor.com) diz onde está o vídeo.
 fn tenorVideo(curl: *?*c.CURL, page: []const u8, out: []u8, stop: *std.atomic.Value(bool)) ?[]const u8 {
     var html: std.ArrayList(u8) = .empty;
@@ -326,6 +339,7 @@ fn copyLocal(job: *Job) bool {
         };
         job.noteCreated(path);
         if (writeFile(path, local.items)) {
+            markFromInternet(path, m.url);
             m.ok = true;
             _ = job.media_ok.fetchAdd(1, .acq_rel);
         } else _ = job.media_failed.fetchAdd(1, .acq_rel);
@@ -457,12 +471,18 @@ fn saveRun(ud: ?*anyopaque) callconv(.c) c_int {
 
 fn saveWork(j: *SaveJob) bool {
     const path = j.pathSlice();
-    if (j.local.len > 0) return writeFile(path, j.local);
+    if (j.local.len > 0) {
+        // O que a conversa já tinha baixado: veio do mesmo endereço.
+        if (!writeFile(path, j.local)) return false;
+        markFromInternet(path, j.pick.url);
+        return true;
+    }
     var curl: ?*c.CURL = null;
     defer if (curl) |h| c.curl_easy_cleanup(h);
     if (j.zip) |z| {
         j.zip_falha = zip_rede.extrair(&curl, j.pick.url, z, path, max_save_bytes, &j.stop);
         j.too_big = j.zip_falha == .too_big;
+        if (j.zip_falha == .none) markFromInternet(path, j.pick.url);
         return j.zip_falha == .none;
     }
     const use = usable(j.pick) orelse return false;
@@ -471,5 +491,6 @@ fn saveWork(j: *SaveJob) bool {
     const url = if (j.pick.page and !use.fallback) (tenorVideo(&curl, use.url, &vb, &j.stop) orelse return false) else use.url;
     const got = downloadTo(&curl, url, path, max_save_bytes, &j.stop);
     j.too_big = got.over;
+    if (got.ok) markFromInternet(path, url);
     return got.ok;
 }

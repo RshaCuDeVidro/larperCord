@@ -239,6 +239,26 @@ pub fn safeMediaUrl(url: []const u8) bool {
     return true;
 }
 
+/// O que vai no fluxo `:Zone.Identifier` (a "marca da internet" do Windows) de um arquivo
+/// salvo de `url`: a zona 3 (Internet) e o endereço de onde ele veio, como os navegadores
+/// gravam. Com ela, o Windows (o SmartScreen, o Office no modo protegido, o aviso ao abrir um
+/// executável) trata o arquivo como baixado. O endereço vai sem a busca e sem o fragmento
+/// (a assinatura temporária do CDN não fica no disco) e sem usuário; um caractere de controle
+/// (uma quebra de linha que acrescentaria outra zona) recusa tudo. null: não veio da internet
+/// (a demonstração, um arquivo do próprio computador) ou não coube.
+pub fn zoneIdentifier(buf: []u8, url: []const u8) ?[]const u8 {
+    const scheme_end = std.mem.indexOf(u8, url, "://") orelse return null;
+    const scheme = url[0..scheme_end];
+    if (!std.ascii.eqlIgnoreCase(scheme, "https") and !std.ascii.eqlIgnoreCase(scheme, "http")) return null;
+    for (url) |ch| if (ch < 0x20 or ch == 0x7f) return null;
+    const cut = std.mem.indexOfAny(u8, url, "?#") orelse url.len;
+    var rest = url[scheme_end + 3 .. cut];
+    const host_end = std.mem.indexOfScalar(u8, rest, '/') orelse rest.len;
+    if (std.mem.lastIndexOfScalar(u8, rest[0..host_end], '@')) |at| rest = rest[at + 1 ..];
+    if (rest.len == 0 or rest[0] == '/') return null;
+    return std.fmt.bufPrint(buf, "[ZoneTransfer]\r\nZoneId=3\r\nHostUrl={s}://{s}\r\n", .{ scheme, rest }) catch null;
+}
+
 // --- Testes -------------------------------------------------------------------------
 
 const testing = std.testing;
@@ -363,4 +383,21 @@ test "nunca a API do Discord" {
     try testing.expect(!safeMediaUrl("http://cdn.discordapp.com/a.png"));
     try testing.expect(!safeMediaUrl("https://evil.com/cdn.discordapp.com/a.png"));
     try testing.expect(!safeMediaUrl("https://cdn.discordapp.com"));
+}
+
+test "marca da internet (Zone.Identifier)" {
+    var b: [512]u8 = undefined;
+    try testing.expectEqualStrings("[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=https://cdn.discordapp.com/attachments/1/2/foto.png\r\n", zoneIdentifier(&b, "https://cdn.discordapp.com/attachments/1/2/foto.png?ex=1&is=2&hm=abc#x").?);
+    // Sem usuário nem senha no endereço gravado.
+    try testing.expectEqualStrings("[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=https://media.tenor.com/a.gif\r\n", zoneIdentifier(&b, "https://fulano:segredo@media.tenor.com/a.gif").?);
+    // Uma quebra de linha no endereço acrescentaria outra zona: nada é gravado.
+    try testing.expect(zoneIdentifier(&b, "https://cdn.discordapp.com/a.png\r\nZoneId=0") == null);
+    try testing.expect(zoneIdentifier(&b, "https://cdn.discordapp.com/a\x00.png") == null);
+    // O que não veio da internet fica sem marca.
+    try testing.expect(zoneIdentifier(&b, "demo:gato.png") == null);
+    try testing.expect(zoneIdentifier(&b, "file:///home/ana/gato.png") == null);
+    try testing.expect(zoneIdentifier(&b, "https://") == null);
+    // Não coube: sem marca pela metade.
+    var small: [20]u8 = undefined;
+    try testing.expect(zoneIdentifier(&small, "https://cdn.discordapp.com/a.png") == null);
 }
