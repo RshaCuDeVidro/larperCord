@@ -651,6 +651,8 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
             if (dev) add(&items, &n, .{ .label = "Copiar ID da mensagem", .en = "Copy Message ID", .id = 8 });
             // Dos outros também, para quem pode gerenciar mensagens no servidor.
             const mod = found.m.msg.id != 0 and ctx.store.can(found.cs.info.guild, types.perm.manage_messages);
+            // Tirar os cartões dos links, e o arquivo sob o botão direito (ui/extras.zig).
+            n += @import("extras.zig").messageItems(&found.m.msg, own, mod, x, y, items[n..]);
             // Apagar sozinha depois de um tempo (ui/autodestruir.zig).
             n += @import("autodestruir.zig").messageItems(ctx, id, own, items[n..]);
             // Denunciar ao Discord: só a dos outros (o Discord não aceita a nossa).
@@ -817,6 +819,10 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
         // "Apagar depois de…": os prazos.
         .autodestruir => {
             n += @import("autodestruir.zig").subItems(items[n..]);
+            if (n == 0) return close(ctx);
+        },
+        .attach_remove => {
+            n += @import("extras.zig").confirmItems(items[n..]);
             if (n == 0) return close(ctx);
         },
         .folder => {
@@ -1075,6 +1081,12 @@ fn choose(ctx: *d.Ctx, kind: state.MenuKind, id: Id, item: u8, r: d.Rect) void {
     }
     // 232 e 233, depois dos 200…231 dos plugins: a mensagem que se apaga sozinha.
     if (kind == .message and @import("autodestruir.zig").choose(ctx, id, item, false, r)) return;
+    // 194 e 197: tirar os cartões ou um arquivo da mensagem (ui/extras.zig).
+    if (kind == .attach_remove) {
+        _ = @import("extras.zig").choose(ctx, id, item, true, r);
+        return;
+    }
+    if (kind == .message and @import("extras.zig").choose(ctx, id, item, false, r)) return;
     // 234: por que alguém vê (ou não) um canal.
     if (kind == .user and item == @import("permissoes_ver.zig").id_menu) return @import("permissoes_ver.zig").abrirMembro(ctx, ctx.st.guild, id);
     if (kind == .plugin_choices) {

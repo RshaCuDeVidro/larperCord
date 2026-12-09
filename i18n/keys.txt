@@ -851,6 +851,7 @@ Couldn't load the devices.
 Couldn't load the devices: {s}
 Couldn't load the events
 Couldn't load the GIFs.
+couldn't load the gift
 couldn't load the history
 couldn't load the image
 Couldn't load the integrations.
@@ -917,7 +918,10 @@ Couldn't read the zip (no connection, or the link expired: try again in a moment
 Couldn't read the zip.
 couldn't read this audio
 couldn't record the audio
+Couldn't redeem it.
 couldn't remove from the group
+couldn't remove the attachment
+couldn't remove the embeds
 couldn't remove the location from {s}; the message wasn't sent
 couldn't remove the vote
 couldn't ring
@@ -1152,6 +1156,7 @@ Discord also refuses weak or very common passwords: its reason shows here.
 Discord answered without what the app needs to show the codes
 Discord asked for a captcha, which can only be solved there: the invite is open in your browser.
 Discord asked for a captcha, which can't be solved here. Sign in with the token instead.
+Discord asked for a captcha: redeem it in the official app.
 Discord asked for a captcha: send the request from the official app or website.
 Discord asked for a captcha: send the request to {s} from the official app or website
 Discord asked for a security check and it wasn't done
@@ -1187,6 +1192,7 @@ Discord didn't show this server's rules to this account.
 Discord doesn't accept that repetition.
 Discord filtered these conversations as spam.
 Discord gathers your messages, servers, purchases and the rest of the account into a file and emails you the link. It can take up to 30 days, and you can ask again after 30 days.
+DISCORD GIFT
 Discord is preparing search here
 Discord is preparing search in {s} ({d} ready); it retries on its own.
 Discord is rate limiting streams in this server right now.
@@ -1431,6 +1437,8 @@ expected language "Name" code="xx"
 expected plurals "ru"
 EXPIRES AFTER
 Expires after
+expires in {d} days
+expires today
 expires {s}
 Explain permissions
 Explain Permissions…
@@ -1583,6 +1591,8 @@ from someone
 From someone's menu: everything they sent in your mutual servers and DM, in one list, via Discord's search, only when you open it.
 From the file
 From the Shop
+from {s}
+from {s} · {s}
 Full fit
 Fullscreen
 Fullscreen (F)
@@ -1608,6 +1618,7 @@ Georgian
 Germany
 Getting your channels ready
 GIFs
+Gift
 Give it a name and an icon. You can always change them later.
 Give the event a name (up to 100 characters).
 Give the rule a name.
@@ -1819,6 +1830,8 @@ Invalid command: check the quotes. The text doesn't go through a shell.
 Invalid content filter.
 Invalid default notification setting.
 invalid escape
+Invalid gift, or one that no longer exists
+Invalid gift.
 invalid hex — use #RRGGBB or #RRGGBBAA
 invalid number
 Invalid or expired invite
@@ -1850,6 +1863,7 @@ ISSUE
 it didn't work
 it doesn't fit in the box
 It doesn't see your token or email, and can't open files, programs or connections on its own.
+It doesn't work with the subscription your account already has.
 It doesn't write to your account in the background: sending a message only works directly from its command, keybind, button or menu, or from a click on a message.
 It goes to Discord's Trust & Safety team. The author isn't told who reported it.
 It has grown for {d} of 30 days.
@@ -2254,6 +2268,7 @@ Natural
 Navigation and panels
 Near the limit, shows how much you've written (1850/2000), in red when it's over.
 Needs "Timeout Members" (and Discord only allows it on keyword and mention rules).
+Needs a payment method saved on the account.
 Needs a phone number on the account. Adding a phone isn't available here: use the official app or website.
 Needs Close to tray on: without the icon, the window is the only way back.
 Nerd
@@ -2302,6 +2317,7 @@ Nickname
 nickname in {s}
 Nitro
 Nitro emoji and stickers as images
+Nitro Monthly
 No
 no
 No "{s}" dictionary installed. Arch: {s} · Debian and Ubuntu: {s} · Fedora: {s}. Or put the .aff and .dic files in {s}.
@@ -2334,6 +2350,7 @@ No connection. Trying again…
 no connection: not saved
 no connection: nothing changed
 no connection: the channel wasn't followed
+No connection: the gift wasn't redeemed.
 no connection: the message wasn't forwarded
 no connection: the message wasn't published
 no connection: the poll wasn't ended
@@ -2864,6 +2881,7 @@ Reads messages, sends when you ask, shows notices and proposes programs
 Reads the text with this computer's Tesseract (nothing leaves it) and copies it
 Reads your messages and opens addresses when you click. Only turn it on if you trust who made it.
 Reads your messages and talks to the internet. Only turn it on if you trust who made it.
+Ready to redeem.
 Ready-made looks
 Real transparency
 Reason
@@ -2886,6 +2904,9 @@ recording too short: nothing was sent
 Records only while the Inspector is open (click to always record)
 Rect
 Red margin
+Redeem
+Redeemed! Enjoy.
+Redeeming…
 Reduce motion
 Reduces steady noise: fans, hiss, air conditioning. Delays your mic by 20 ms.
 Refresh
@@ -2911,11 +2932,13 @@ Remove 2FA…
 Remove Account
 Remove answer
 Remove approval
+Remove Attachment
 Remove Avatar
 Remove Banner
 Remove Color
 Remove Colors
 Remove cover
+Remove Embeds
 Remove Folder
 Remove from Favorites
 Remove from Favorites  (right-click the emoji)
@@ -2943,6 +2966,7 @@ Remove Timeout…
 Remove two-factor authentication
 Remove vote
 Remove {s}'s timeout?
+Remove “{s}” from the message
 removed from saved
 Removes hiss and background noise from this person's sound, only here. Uses a little CPU while they talk.
 Removes the wallpaper: yours shows behind the window, blurred by your compositor on Linux.
@@ -3680,6 +3704,7 @@ The new message sound is turned on and off in Notifications, apart from the call
 The ones you send with /tts are read here too. While deafened, nothing is read.
 The open tab goes into the set. While it's in use, whatever you open or close is saved in it.
 The orbit diagram in the background.
+The person who gave the gift can't redeem it.
 the pinned rule is this one: https://discord.com/channels/{d}/{d}/{d}
 The plugin {s} asked to attach a file in #{s}.
 The plugin {s} asked to delete the message below. This can't be undone.
@@ -3801,6 +3826,9 @@ this emoji requires Nitro: it's animated or from another server
 this emoji's server only lets some roles use it
 this FFmpeg has no H.264 or VP8 encoder
 This FFmpeg has no H.264 or VP8 encoder (install libx264 or libvpx).
+This gift has already been redeemed.
+This gift has expired.
+This gift needs a payment method saved on your account.
 this image has no web address
 This interaction failed
 This invite no longer exists or has expired.
@@ -3912,6 +3940,7 @@ too many requests right now: try again later
 Too many requests right now: try again later.
 too many shapes (at most 256)
 too many sounds queued
+Too many tries: wait a little.
 Too short.
 Too small.
 Toothy grin
@@ -4333,6 +4362,8 @@ yesterday
 Yesterday at {s}
 yesterday {s}
 you
+You already own what this gift gives.
+You already redeemed this gift.
 You aren't allowed to stream in this channel.
 You aren't allowed to watch this stream.
 You called?
@@ -4396,6 +4427,7 @@ Your Data
 Your Discord password
 Your file
 Your friends list shows up here.
+Your gift: send the link to whoever gets it.
 Your mic (push to talk). Adjust it in Settings → Voice.
 Your mic: the bar is the level, the mark is the voice detection threshold. Adjust it in Settings → Voice.
 Your mouse cursor shows on the screen others see.
@@ -4458,6 +4490,7 @@ Zoom
 {d} min left
 {d} minutes
 {d} minutes ago
+{d} months
 {d} months ago
 {d} more waiting
 {d} more…
@@ -4486,6 +4519,7 @@ Zoom
 {d} watching
 {d} week
 {d} words in your dictionary ({s}).
+{d} years
 {d} years ago
 {d}/{d} characters: use "Send as {d} messages", above the box
 {d}d left

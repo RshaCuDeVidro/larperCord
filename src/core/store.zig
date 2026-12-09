@@ -1443,7 +1443,7 @@ pub const Store = struct {
     pub fn apply(s: *Store, ev: Event, now_ms: i64) !void {
         // O que chega o tempo todo e não aparece na caixa de entrada não conta.
         switch (ev) {
-            .typing_start, .presence_update, .member_face, .voice_state, .voice_member_flags, .voice_speaking, .voice_ping, .voice_audio, .voice_status, .call, .channel_info, .voice_start, .latency, .status, .net_fail, .notice, .member_list, .profile, .relationship, .note, .app_icon, .profile_effect, .colecionaveis, .pins, .pins_changed, .invite, .read, .thread_members, .thread_joined, .thread_open, .threads_page, .conta, .seguranca, .member_search, .servidor, .voz_eventos, .transmissao, .ban_live => {},
+            .typing_start, .presence_update, .member_face, .voice_state, .voice_member_flags, .voice_speaking, .voice_ping, .voice_audio, .voice_status, .call, .channel_info, .voice_start, .latency, .status, .net_fail, .notice, .member_list, .profile, .relationship, .note, .app_icon, .profile_effect, .colecionaveis, .pins, .pins_changed, .invite, .read, .thread_members, .thread_joined, .thread_open, .threads_page, .conta, .seguranca, .member_search, .servidor, .voz_eventos, .transmissao, .ban_live, .extras => {},
             else => s.rev +%= 1,
         }
         if (ev == .presence_update or ev == .relationship or ev == .ready) s.people_rev +%= 1;
@@ -1461,6 +1461,8 @@ pub const Store = struct {
             // só chega o que sobrou.
             .emoji_favs => |l| @import("emoji_favoritos.zig").freeLista(ev_alloc, l),
             .denuncia => |x| @import("denuncia.zig").freeEvent(ev_alloc, x),
+            // Quem cuida é app_extras.zig (App.drainEvents); aqui só chega o que sobrou.
+            .extras => |x| @import("extras.zig").freeEvent(ev_alloc, x),
             // O castigo aparece na hora (a lista de membros confirma depois).
             .moderated => |m| if (m.ok and (m.acao == .timeout or m.acao == .untimeout))
                 s.setTimeout(m.guild, m.user, if (m.acao == .timeout) m.ate_s else 0),
@@ -1921,7 +1923,7 @@ pub const Store = struct {
                 if (up.attachments) |a| merge: {
                     // Só imagens de embed (a atualização não trouxe os anexos):
                     // fica com os anexos de verdade que já tinha.
-                    const only_embeds = for (a) |x| {
+                    const only_embeds = !up.atts_full and for (a) |x| {
                         if (!x.embed) break false;
                     } else true;
                     if (only_embeds) {
@@ -3442,6 +3444,29 @@ test "edições: o texto de antes das 3 últimas, sem repetir o mesmo, e desliga
     try std.testing.expect(m8.edicoes == null and m8.msg.edited);
     // Apagar solta o bloco (o alocador do teste confere).
     try s.apply(.{ .message_delete = .{ .channel = 10, .id = 7 } }, 0);
+}
+
+test "anexos: a lista inteira do Discord tira o arquivo; só imagens de link juntam" {
+    const c_alloc = std.heap.c_allocator;
+    var s = Store.init(std.testing.allocator);
+    defer s.deinit();
+    _ = try testStore(&s);
+    const atts = try c_alloc.alloc(types.Attachment, 2);
+    atts[0] = .{ .url = try c_alloc.dupe(u8, "https://cdn/a.png"), .filename = try c_alloc.dupe(u8, "a.png"), .id = 11 };
+    atts[1] = .{ .url = try c_alloc.dupe(u8, "https://cdn/b.png"), .filename = try c_alloc.dupe(u8, "b.png"), .id = 22 };
+    try s.apply(.{ .message_create = .{ .id = 7, .channel = 10, .author = 2, .timestamp = 0, .content = try c_alloc.dupe(u8, "oi"), .attachments = atts } }, 0);
+    const m = s.find(s.channel(10).?, 7).?;
+    // A prévia de um link chegando depois: os dois arquivos ficam, a imagem entra.
+    const prev = try c_alloc.alloc(types.Attachment, 1);
+    prev[0] = .{ .url = try c_alloc.dupe(u8, "https://media/x.png"), .filename = try c_alloc.dupe(u8, "x.png"), .embed = true };
+    try s.apply(.{ .message_update = .{ .channel = 10, .id = 7, .content = null, .attachments = prev } }, 0);
+    try std.testing.expectEqual(@as(usize, 3), m.msg.attachments.len);
+    // Tiraram os dois arquivos (o campo veio, só com a imagem do link): só ela fica.
+    const so = try c_alloc.alloc(types.Attachment, 1);
+    so[0] = .{ .url = try c_alloc.dupe(u8, "https://media/x.png"), .filename = try c_alloc.dupe(u8, "x.png"), .embed = true };
+    try s.apply(.{ .message_update = .{ .channel = 10, .id = 7, .content = null, .attachments = so, .atts_full = true } }, 0);
+    try std.testing.expectEqual(@as(usize, 1), m.msg.attachments.len);
+    try std.testing.expect(m.msg.attachments[0].embed);
 }
 
 fn pollStore(s: *Store) !void {

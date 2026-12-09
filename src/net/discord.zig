@@ -593,6 +593,7 @@ pub const Gateway = struct {
             .entrada => |e| g.emit(.{ .entrada = entrada.dropped(e) }),
             .emoji_fav => |e| g.emit(.{ .emoji_favs = .{ .req = emoji_fav.reqOf(e), .ok = false } }),
             .denuncia => |e| g.emit(.{ .denuncia = denuncia.dropped(e) }),
+            .extras => |x| if (@import("../core/extras.zig").dropped(x)) |e| g.emit(.{ .extras = e }),
             .servidor => |sc| g.emit(.{ .servidor = servidor_net.dropped(sc) }),
             .seguranca => |sc| g.emit(.{ .seguranca = .{ .feito = .{ .op = sc.op(), .ok = false } } }),
             .voz_eventos => |vc| if (voz_eventos_net.dropped(vc)) |e| g.emit(.{ .voz_eventos = e }),
@@ -1700,6 +1701,8 @@ pub const Gateway = struct {
                 .raw = raw,
                 .embeds = if (has_embeds) try embedsOf(d) else null,
                 .attachments = atts,
+                // Um arquivo tirado da mensagem: a lista que veio é a de agora.
+                .atts_full = j.get(d, "attachments") != null,
                 .pinned = if (j.get(d, "pinned")) |p| p == .bool and p.bool else null,
                 // Publicada no canal de anúncios: o "Publicar" do menu some.
                 .flags = envio_json.flagsOf(d),
@@ -2846,6 +2849,7 @@ pub const Gateway = struct {
             var att: types.Attachment = .{
                 .url = try alloc.dupe(u8, url),
                 .filename = undefined,
+                .id = j.id(j.get(a, "id")) orelse 0,
                 .width = @intCast(std.math.clamp(w, 0, 65535)),
                 .height = @intCast(std.math.clamp(h, 0, 65535)),
                 .size = @intCast(std.math.clamp(j.int(j.get(a, "size")) orelse 0, 0, std.math.maxInt(u32))),
@@ -4261,6 +4265,7 @@ pub const Gateway = struct {
             .entrada => |e| entrada.freeCmd(alloc, e),
             .emoji_fav => |e| emoji_fav.freeCmd(alloc, e),
             .denuncia => |e| denuncia.freeCmd(alloc, e),
+            .extras => |x| @import("../core/extras.zig").freeCmd(alloc, x),
             else => {},
         }
     }
@@ -5056,6 +5061,7 @@ pub const Gateway = struct {
             // (O nome e o corpo saem no `freeCommand` do fim.)
             .emoji_fav => |e| g.emojiFavorites(e),
             .denuncia => |e| g.denunciar(e),
+            .extras => |x| @import("extras_net.zig").execute(g, x),
             .create_invite => |ci| {
                 const failed: ev.Event = .{ .invite_created = .{ .req = ci.req, .status = .failed } };
                 var body_buf: [128]u8 = undefined;

@@ -245,6 +245,8 @@ fn pickOf(pb: *salvar.PickBuf, a: *const Attachment) salvar.Pick {
 
 /// Botão direito num anexo: o menu da mensagem, com "Salvar…" e "Salvar em Downloads".
 pub fn mediaMenu(ctx: *d.Ctx, msg_id: types.Id, a: *const Attachment) void {
+    // "Remover anexo" sabe qual arquivo foi (ui/extras.zig).
+    @import("extras.zig").anotarArquivo(msg_id, a, ctx.mouse.x, ctx.mouse.y);
     var pb: salvar.PickBuf = .{};
     exportar_ui.mediaMenu(ctx, msg_id, pickOf(&pb, a));
 }

@@ -487,6 +487,9 @@ pub const Overwrite = struct {
 pub const Attachment = struct {
     url: []const u8,
     filename: []const u8,
+    /// O ID do arquivo no Discord (só os anexados de verdade; 0 = figurinha, imagem de
+    /// link, a cópia esperando o envio). É o que fica na lista ao tirar um arquivo.
+    id: Id = 0,
     /// Tamanho da imagem (0 = não é imagem). Vem junto com a mensagem, então
     /// dá pra reservar o espaço antes de a imagem chegar.
     width: u16 = 0,

@@ -113,6 +113,8 @@ test {
     _ = @import("core/saved.zig");
     _ = @import("core/lembretes.zig");
     _ = @import("core/autodestruir.zig");
+    _ = @import("core/extras.zig");
+    _ = @import("core/presente.zig");
     _ = @import("core/diff_palavras.zig");
     _ = @import("core/tempo_fala.zig");
     _ = @import("core/permissoes.zig");

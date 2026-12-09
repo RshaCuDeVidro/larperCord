@@ -259,6 +259,35 @@ pub fn parseInvite(url: []const u8) ?[]const u8 {
     return code;
 }
 
+/// `discord.gift/x` e `discord.com/gifts/x` (e ptb., canary., discordapp.com): um
+/// presente (core/presente.zig). O código devolvido é uma fatia de `url`.
+pub fn parseGift(url: []const u8) ?[]const u8 {
+    const code = blk: {
+        if (pathOf(url, &.{ "discord.gift", "www.discord.gift" })) |p| break :blk p;
+        const p = pathOf(url, &site_hosts) orelse return null;
+        if (!std.mem.startsWith(u8, p, "gifts/")) return null;
+        break :blk p[6..];
+    };
+    // Só letras e números (o código de um presente não tem traço).
+    if (!validCode(code) or std.mem.indexOfScalar(u8, code, '-') != null) return null;
+    return code;
+}
+
+test "links de presente" {
+    try std.testing.expectEqualStrings("abcDEF123", parseGift("https://discord.gift/abcDEF123").?);
+    try std.testing.expectEqualStrings("abc", parseGift("https://discord.gift/abc?x=1").?);
+    try std.testing.expectEqualStrings("abc", parseGift("https://discord.com/gifts/abc/").?);
+    try std.testing.expectEqualStrings("abc", parseGift("https://canary.discordapp.com/gifts/abc").?);
+    try std.testing.expect(parseGift("https://discord.gift/") == null);
+    try std.testing.expect(parseGift("https://discord.gift/a/b") == null);
+    try std.testing.expect(parseGift("https://discord.gift/a-b") == null);
+    try std.testing.expect(parseGift("https://discord.gift.evil.io/abc") == null);
+    try std.testing.expect(parseGift("https://discord.com/invite/abc") == null);
+    try std.testing.expect(parseGift("https://evil.io/discord.gift/abc") == null);
+    // Um convite não é presente, nem o contrário.
+    try std.testing.expect(parseInvite("https://discord.gift/abc") == null);
+}
+
 test "links de mensagem e de canal, com os subdomínios" {
     const a = parseMessage("https://discord.com/channels/123/456/789").?;
     try std.testing.expectEqual(@as(Id, 123), a.guild);

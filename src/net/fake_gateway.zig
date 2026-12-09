@@ -1328,6 +1328,7 @@ pub const Gateway = struct {
                 .seguranca => |sc| sc.deinit(alloc),
                 .servidor => |sc| @import("fake_servidor.zig").execute(g, sc),
                 .voz_eventos => |vc| @import("fake_voz_eventos.zig").execute(g, vc),
+                .extras => |x| try @import("fake_extras.zig").execute(g, x),
                 .folders => |f| {
                     const demo = try demoFolders();
                     defer @import("../core/pastas.zig").freeFolders(alloc, demo);

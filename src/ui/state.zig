@@ -12,7 +12,8 @@ pub const Settings = @import("settings_state.zig").Settings;
 /// pastas de "Adicionar à pasta…" (id = o servidor; ui/pastas.zig).
 /// `home`: o botão das mensagens diretas, no começo da barra de servidores.
 /// `attach`: o "+" da caixa de texto (arquivo ou enquete; `id` é a conversa).
-pub const MenuKind = enum { message, user, channel, guild, status, voice_move, thread_delete, guild_leave, plugin_choices, notif, block_confirm, group_leave, pet, tabs, folder, folder_pick, home, attach, category, autodestruir };
+/// `attach_remove`: a confirmação de tirar um arquivo da nossa mensagem (ui/extras.zig).
+pub const MenuKind = enum { message, user, channel, guild, status, voice_move, thread_delete, guild_leave, plugin_choices, notif, block_confirm, group_leave, pet, tabs, folder, folder_pick, home, attach, category, autodestruir, attach_remove };
 
 /// As janelas da segurança da conta (ui/seguranca_dialogos.zig).
 pub const SegurancaDialogo = enum(u8) { mfa, nome, email, senha, totp_ativar, totp_desativar, codigos, sms_ligar, sms_desligar, desativar, excluir, dados };
