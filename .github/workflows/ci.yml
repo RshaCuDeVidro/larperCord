@@ -145,6 +145,11 @@ jobs:
       # janela: com --strict, um aviso (propriedade que o app não conhece) também falha.
       - name: Temas conferidos com o esquema
         run: zig-out/bin/larpercord --theme-check --strict themes/*.kdl themes/community/*.kdl
+      # A RAM da demonstração fora da tela, tema a tema, contra a da última release: falha
+      # quando a anônima passa da base mais a folga (tools/membench-base.txt diz como
+      # atualizar a base depois de uma release).
+      - name: Orçamento de RAM
+        run: LARPER_BIN=zig-out/bin/larpercord tools/membench.sh --ci
       - name: Wayland nativo, escala e fallback X11
         run: python3 tools/qa_wayland.py zig-out/bin/larpercord
       # Debug, com as checagens de segurança, como o tools/qa.sh compila. Para o x86-64

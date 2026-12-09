@@ -5,8 +5,11 @@
 //!
 //! E a nossa (`nossa`): transmitir a tela para a call, com quantos assistem, pausar e
 //! encerrar. As duas andam separadas (dá para transmitir e assistir a de alguém).
+//!
+//! E as miniaturas das transmissões dos outros (`miniaturas`, core/miniatura.zig).
 const std = @import("std");
 const Id = @import("types.zig").Id;
+const miniatura = @import("miniatura.zig");
 
 /// De quem é a transmissão e em que call (`guild` 0: DM ou grupo).
 pub const Alvo = struct { guild: Id = 0, channel: Id, user: Id };
@@ -19,6 +22,9 @@ pub const Cmd = union(enum) {
     transmitir: Alvo,
     pausar: bool,
     encerrar,
+    /// O endereço da miniatura da transmissão de alguém (GET /streams/{chave}/preview):
+    /// só quando a tela mostra a prévia (core/miniatura.zig).
+    miniatura: Alvo,
 };
 
 /// Por que acabou (o `reason` do STREAM_DELETE, ou a conexão que caiu).
@@ -40,6 +46,9 @@ pub const Event = union(enum) {
     espectadores: struct { user: Id, n: u16, pausada: bool },
     nossa: struct { s: SituacaoNossa, motivo: Motivo = .outro },
     nossa_espectadores: struct { n: u16, pausada: bool },
+    /// A resposta do pedido da miniatura: o endereço da imagem (do c_allocator; o Store
+    /// fica com ele) ou null (não veio), e quando chegou (ms do relógio de parede).
+    miniatura: struct { alvo: Alvo, url: ?[]u8, ms: i64 },
 };
 
 pub const SituacaoNossa = enum(u8) {
@@ -106,6 +115,7 @@ pub const Estado = struct {
     pausada: bool = false,
     motivo: Motivo = .outro,
     nossa: Nossa = .{},
+    miniaturas: miniatura.Miniaturas = .{},
 
     /// Assistindo ou a caminho (a tela da transmissão aparece).
     pub fn ativa(e: *const Estado) bool {
@@ -123,18 +133,22 @@ pub const Estado = struct {
     /// O pedido saiu da tela.
     pub fn pedir(e: *Estado, alvo: Alvo) void {
         const nossa = e.nossa;
-        e.* = .{ .alvo = alvo, .situacao = .pedindo, .nossa = nossa };
+        const mini = e.miniaturas;
+        e.* = .{ .alvo = alvo, .situacao = .pedindo, .nossa = nossa, .miniaturas = mini };
     }
 
     /// Para de assistir (a nossa continua).
     pub fn fechar(e: *Estado) void {
         const nossa = e.nossa;
-        e.* = .{ .nossa = nossa };
+        const mini = e.miniaturas;
+        e.* = .{ .nossa = nossa, .miniaturas = mini };
     }
 
-    /// Saímos da call: as duas acabam.
+    /// Saímos da call: as duas acabam (as miniaturas ficam: a lista dos canais de voz
+    /// continua mostrando quem transmite).
     pub fn fecharTudo(e: *Estado) void {
-        e.* = .{};
+        const mini = e.miniaturas;
+        e.* = .{ .miniaturas = mini };
     }
 
     pub fn apply(e: *Estado, ev: Event) void {
@@ -154,6 +168,7 @@ pub const Estado = struct {
                 e.espectadores = x.n;
                 e.pausada = x.pausada;
             },
+            .miniatura => |x| e.miniaturas.chegou(x.alvo, x.url, x.ms),
         }
     }
 };

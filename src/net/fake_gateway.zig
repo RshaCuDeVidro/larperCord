@@ -411,6 +411,20 @@ pub const Gateway = struct {
         g.stream = vc;
     }
 
+    /// A miniatura de uma transmissão da demonstração: uma das imagens geradas
+    /// ("demo:3", 960×540), com uma versão nova a cada minuto, como o endereço que o
+    /// Discord devolve muda a cada miniatura nova. Quem não está AO VIVO: não veio.
+    fn miniatura(g: *Gateway, a: @import("../core/transmissao.zig").Alvo) void {
+        const vf = g.vflags.get(a.user) orelse ev.VoiceFlags{};
+        const agora = nowMs();
+        var b: [48]u8 = undefined;
+        const url: ?[]u8 = if (!vf.self_stream) null else blk: {
+            const s = std.fmt.bufPrint(&b, "demo:3?v={d}", .{@divTrunc(agora, 60_000)}) catch break :blk null;
+            break :blk alloc.dupe(u8, s) catch null;
+        };
+        g.emit(.{ .transmissao = .{ .miniatura = .{ .alvo = a, .url = url, .ms = agora } } });
+    }
+
     fn stopGoLive(g: *Gateway) bool {
         const vc = g.go_live orelse return false;
         vc.stop();
@@ -1180,6 +1194,7 @@ pub const Gateway = struct {
                         g.emit(.{ .transmissao = .{ .nossa = .{ .s = .nenhuma } } });
                         g.vozEu(false);
                     },
+                    .miniatura => |a| g.miniatura(a),
                 },
                 .voice_volume => |v| {
                     sent.gain_milli.store(@intFromFloat(@round(std.math.clamp(v.volume, 0, 2) * 1000)), .release);

@@ -33,9 +33,11 @@ tools/membench.sh 60
 
 Para cada tema, ele abre o app em modo demonstração com configurações limpas e a reprodução automática de GIFs desligada, espera, mede a CPU parada durante 5 segundos, lê o PSS em `/proc/<pid>/smaps_rollup` e falha se algum tema passar do orçamento em MB. Por causa dessa variação, o `terminal` às vezes falha com 60.
 
+O `tools/membench.sh --ci` não abre janela (SDL fora da tela com o renderizador de software, configurações isoladas) e é o que o CI roda a cada push: falha quando a memória anônima de um tema passa mais de 15% da da última release, guardada em `tools/membench-base.txt`. A anônima é a parte que não muda com quantos programas dividem as bibliotecas, então a máquina do CI dá para comparar com a que mediu a base.
+
 O `tools/membench.sh` é um script de Linux, porque lê o `/proc`. No Windows, use Configurações → Desempenho: lá o número da RAM é a memória privada do processo (a coluna "Tamanho da confirmação", ou "Commit size", do Gerenciador de Tarefas), e não o PSS, então não dá para comparar direto com os números acima.
 
-A página Desempenho nas configurações mostra números ao vivo, inclusive para onde vai a memória na sua conta, e o `--stats` imprime a linha do tempo da abertura e o custo de cada quadro. Se um backend de renderização se der mal com o driver da sua placa de vídeo, a mesma página escolhe outro em **Renderizador**.
+A página Desempenho nas configurações mostra números ao vivo, inclusive para onde vai a memória na sua conta, e o botão **Copiar relatório** copia esses números em texto para uma issue (a versão, o sistema, o renderizador e a placa de vídeo, a RAM por partes, o tempo do quadro, a CPU de cada thread, o FFmpeg e os caches; sem token, nomes nem mensagens). O `larpercord ctl stats` dá o mesmo em JSON ([ctl](https://github.com/RshaCuDeVidro/larperCord/blob/main/docs/ctl.pt-BR.md)). O `--stats` imprime a linha do tempo da abertura e o custo de cada quadro. Se um backend de renderização se der mal com o driver da sua placa de vídeo, a mesma página escolhe outro em **Renderizador**.
 
 ## Dez decisões
 

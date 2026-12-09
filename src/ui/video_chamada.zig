@@ -4,6 +4,11 @@
 //! embaixo do canal de voz e no menu dele), a imagem da nossa transmissão (a moldura e os
 //! botões são de ui/tela_ui.zig) e Configurações → Voz → Vídeo.
 //!
+//! E a miniatura das transmissões dos outros (core/miniatura.zig), onde o Discord mostra:
+//! no cartão que abre com o mouse no selo AO VIVO de alguém na lista dos canais de voz, e no
+//! fundo do quadro de quem transmite na grade da call enquanto não assistimos. O endereço só
+//! é pedido de lá, enquanto aparece.
+//!
 //! As imagens vêm de net/video_quadros.zig, decodificadas noutra thread e já no tamanho em
 //! que são desenhadas; aqui só sobem para uma textura. Só pede imagem o que é desenhado:
 //! um quadro de vídeo fora da tela (outra conversa, a janela minimizada ou na bandeja)
@@ -468,14 +473,94 @@ pub fn seloLinha(ctx: *const d.Ctx, uid: Id, direita: f32, cy: f32) ?d.Rect {
     return .{ .x = direita - lw, .y = cy - 8, .w = lw, .h = 16 };
 }
 
-/// O clique no selo (antes do da linha, para ganhar dele): assiste, se dá.
+/// O clique no selo (antes do da linha, para ganhar dele): assiste, se dá. O cartão da
+/// prévia (`previaSelo`) diz o que o clique faz.
 pub fn cliqueSelo(ctx: *d.Ctx, uid: Id, ch: Id, r: d.Rect) d.Hit {
     if (!podeAssistir(ctx, uid)) return .{ .hovered = false, .clicked = false, .held = false, .middle = false, .right = false, .ctrl = false };
     const hb = d.hit(ctx, id_linhas + @as(usize, @truncate((uid *% 37 +% ch) & 0xFFFF)), r);
     qa.mark(r, "voice-watch:{d}", .{uid});
-    d.tip(ctx, r, i18n.tr("Assistir transmissão", "Watch Stream"), hb.hovered);
     if (hb.clicked) assistir(ctx, uid);
     return hb;
+}
+
+/// O cartão da prévia junto do selo AO VIVO `selo` de `uid` no canal `ch`, com o mouse em
+/// cima (`hovered`), como no Discord: a miniatura que quem transmite manda (a nossa: a
+/// imagem daqui mesmo, sem rede) e o que o clique faz.
+pub fn previaSelo(ctx: *d.Ctx, uid: Id, ch: Id, selo: d.Rect, hovered: bool) void {
+    const key: usize = @truncate(uid *% 31 +% ch);
+    const k = anim.to(anim.id("live-preview", key), if (hovered) 1 else 0, 18);
+    if (k < 0.05) return;
+    const iw: f32 = 240;
+    const ih: f32 = 135;
+    const pad: f32 = 8;
+    const fs: f32 = 13;
+    const font = ctx.ui.get(.semibold);
+    const legenda = if (uid == ctx.store.me)
+        i18n.tr("Sua transmissão", "Your Stream")
+    else if (ctx.store.tr.de(uid))
+        i18n.tr("Assistindo", "Watching")
+    else if (podeAssistir(ctx, uid))
+        i18n.tr("Clique para assistir", "Click to watch")
+    else
+        i18n.tr("Entre na call para assistir", "Join the call to watch");
+    const cw = iw + pad * 2;
+    const chh = pad + ih + 6 + fs + 4 + pad;
+    var cr: d.Rect = .{ .x = selo.right() + 10, .y = selo.y + selo.h / 2 - chh / 2 + (1 - k) * 4, .w = cw, .h = chh };
+    if (cr.right() > ctx.win.right() - 4) cr.x = selo.x - 10 - cw;
+    cr.x = std.math.clamp(cr.x, ctx.win.x + 4, @max(ctx.win.x + 4, ctx.win.right() - cw - 4));
+    cr.y = std.math.clamp(cr.y, ctx.win.y + 4, @max(ctx.win.y + 4, ctx.win.bottom() - chh - 4));
+    const fg = ctx.fg;
+    d.shadow(fg, cr, 8, 8, ctx.col(.shadow).alpha(k));
+    d.rect(fg, cr, ctx.col(.overlay).alpha(k), 8);
+    d.border(fg, cr, ctx.col(.border).alpha(k), 8, 1);
+    const ir: d.Rect = .{ .x = cr.x + pad, .y = cr.y + pad, .w = iw, .h = ih };
+    d.rect(fg, ir, d.Rgba.black.alpha(0.85 * k), 6);
+    if (uid == ctx.store.me) {
+        _ = imagem(ctx, fg, .{ .origem = .nossa_tela, .user = uid }, ir, 6);
+    } else switch (miniatura(ctx, fg, uid, ch, ir, 6, k, hovered)) {
+        .imagem => {},
+        .esperando => rodinha(ctx, fg, ir.x + ir.w / 2, ir.y + ir.h / 2, 14),
+        .sem => textoNoMeio(ctx, fg, ir, ir.y + ir.h / 2 - 8, 13, i18n.tr("Sem prévia por enquanto", "No preview yet"), d.Rgba.white.alpha(0.75 * k)),
+    }
+    _ = d.textClipped(fg, font, fs, ir.x, ir.bottom() + 6, ctx.col(.text).alpha(k), legenda, iw);
+    qa.mark(cr, "live-preview:{d}", .{uid});
+}
+
+pub const Miniatura = enum { imagem, esperando, sem };
+
+/// A miniatura da transmissão de `uid` (no canal `ch`) em `r`, como capa. Com `pedir`, pede
+/// o endereço quando é hora (só quem mostra chama, e só enquanto mostra: core/miniatura.zig
+/// não deixa pedir mais de uma vez por minuto).
+pub fn miniatura(ctx: *d.Ctx, dl: *c.ImDrawList, uid: Id, ch: Id, r: d.Rect, radius: f32, alpha: f32, pedir: bool) Miniatura {
+    const cs = ctx.store.channel(ch) orelse return .sem;
+    const alvo: tr.Alvo = .{ .guild = cs.info.guild, .channel = ch, .user = uid };
+    const v = ctx.store.tr.miniaturas.ver(alvo, ctx.now_ms);
+    if (pedir and v.pedir) ctx.act(.{ .transmissao = .{ .miniatura = alvo } });
+    const url = v.url orelse return switch (v.estado) {
+        .falhou => .sem,
+        else => if (pedir) .esperando else .sem,
+    };
+    const scale = ctx.io.*.DisplayFramebufferScale.x;
+    return switch (ctx.images.getStill(url, r.w * scale, r.h * scale)) {
+        .ready => |t| blk: {
+            @import("embeds.zig").imageCover(dl, t, r, alpha, radius, 0);
+            break :blk .imagem;
+        },
+        .loading => .esperando,
+        .failed => .sem,
+    };
+}
+
+/// A miniatura no fundo do quadro de quem transmite na grade da call, enquanto não estamos
+/// assistindo (o nome e o botão de assistir vêm por cima). true: desenhou.
+pub fn previaQuadro(ctx: *d.Ctx, dl: *c.ImDrawList, uid: Id, r: d.Rect, radius: f32) bool {
+    if (uid == ctx.store.me or ctx.store.tr.de(uid) or !ctx.store.voiceFlags(uid).self_stream) return false;
+    const cs = naNossaCall(ctx, uid) orelse return false;
+    if (miniatura(ctx, dl, uid, cs.info.id, r, radius, 1, true) != .imagem) return false;
+    // Escurece um pouco para o nome e o botão se lerem em qualquer imagem.
+    d.rect(dl, r, d.Rgba.black.alpha(0.25), radius);
+    qa.mark(r, "grid-preview:{d}", .{uid});
+    return true;
 }
 
 pub fn desenhaSelo(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, hovered: bool) void {

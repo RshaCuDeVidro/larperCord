@@ -656,6 +656,8 @@ fn row(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, variant: Variant, cs: any
             const selo_r: ?d.Rect = if (variant == .tree) null else video_chamada.seloLinha(ctx, uid, vr.right() - 6 - fw - (if (fw > 0) @as(f32, 4) else 0), y2 + 13);
             const selo_h = if (selo_r) |sr| video_chamada.cliqueSelo(ctx, uid, ch.id, sr) else no_hit;
             const vh = d.hit(ctx, @truncate(uid *% 31 +% ch.id), vr);
+            // A prévia da transmissão com o mouse no selo (ui/video_chamada.zig).
+            if (selo_r) |sr| video_chamada.previaSelo(ctx, uid, ch.id, sr, selo_h.hovered or (vh.hovered and ctx.hovering(sr)));
             qa.mark(vr, "voice-member:{d}:{d}", .{ ch.id, uid });
             if (speaking) qa.mark(vr, "voice-speaking:{d}", .{uid});
             if (vf.muted()) qa.mark(vr, "voice-flagged:{d}", .{uid});

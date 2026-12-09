@@ -45,6 +45,7 @@ meio dos eventos do app, sem desenhar nada.
 | `sounds` | Os sons da mesa de som, em JSON: `[{"name":"Buzina","volume":100,"shortcut":"Ctrl+1","playing":false}]` |
 | `sound-play <nome>` | Toca um som da mesa: o nome inteiro (sem diferença de maiúscula, com espaços) ou o único que começa assim. Numa call vai para dentro do seu microfone; fora dela, só você ouve. Mudo, responde com erro e não toca nada |
 | `sound-stop` | Para todos os sons da mesa |
+| `stats` | O relatório de Configurações → Desempenho, em JSON (abaixo): a versão, o sistema, o renderizador e a placa de vídeo, a RAM por partes, o tempo do quadro, a CPU de cada thread, o FFmpeg e os caches. Só números e nomes técnicos: sem token, nomes nem mensagens |
 | `inspect <comando>` | Roda um comando do [Inspetor](inspector.pt-BR.md): `inspect find <texto>`, `inspect tree`, `inspect el <seletor>`, `inspect net`, `inspect log`, `inspect shot arquivo.png`… (`inspect help` lista todos). Clicar e digitar só funcionam no modo demonstração ou com "Deixar o ctl clicar e digitar" ligado no Console do Inspetor |
 | `help` | A lista de comandos |
 
@@ -67,6 +68,29 @@ O `status` é assim (numa linha só; aqui espalhado):
                                  "self": false, "volume": 1.0}]}},
  "unread": {"mentions": 3, "dms": 1, "channels": 5}}
 ```
+
+O `stats` mede a memória na hora do pedido (uns milissegundos) e é assim (numa linha só; aqui
+espalhado):
+
+```json
+{"version": "0.8.1", "os": "Linux 6.12.1-arch1-1", "arch": "x86_64",
+ "renderer": "opengl", "gpu": "NVIDIA GeForce GTX 1050 Ti/PCIe/SSE2", "ui_scale": 1.00, "in_call": false,
+ "ram": {"kind": "pss", "total_kb": 61440,
+         "parts_kb": {"program": 9216, "system_libraries": 8192, "fonts": 3072, "sdl": 6144, "imgui": 2048,
+                      "messages": 1024, "heap_free": 4096, "anonymous": 12288}},
+ "frame": {"cpu_us": 1234, "built": 5120, "skipped": 2048},
+ "process_cpu_ms": 42000,
+ "threads": [{"name": "larpercord", "cpu_ms": 30000}, {"name": "voz", "cpu_ms": 5000}],
+ "ffmpeg": {"state": "unloaded", "version": null},
+ "caches": {"images": 40, "images_kb": 20480, "images_limit_mb": 64, "gif_limit_mb": 16,
+            "messages": 1500, "messages_limit": 2000, "people": 900, "servers": 12, "channels": 300}}
+```
+
+Os tamanhos estão em KB, `frame.cpu_us` é o tempo de CPU do último quadro e os tempos de CPU
+contam desde que o app abriu. `ram.kind` é `pss` no Linux (as partes somam o total) e `private`
+no Windows. `gpu` é `null` quando o renderizador não diz (só o OpenGL diz), `threads` vem vazio
+fora do Linux, e `ffmpeg.state` é `not_tried`, `missing`, `unloaded` (achado, solto enquanto
+ninguém usa) ou `loaded`.
 
 Os IDs vêm como texto, como na API do Discord. `call` é `null` fora de call, e `guild_id` e
 `guild` são `null` numa call de DM. `connection` é `ready`, `connecting`, `reconnecting`,

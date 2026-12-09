@@ -61,6 +61,7 @@ const mesa = @import("../core/mesa_som.zig");
 const mesa_audio = @import("mesa_audio.zig");
 const sons_audio = @import("sons_audio.zig");
 const rtp = @import("../core/video_rtp.zig");
+const rtcp_retorno = @import("../core/rtcp_retorno.zig");
 const vj = @import("video_json.zig");
 const video_recebe = @import("video_recebe.zig");
 const video_quadros = @import("video_quadros.zig");
@@ -114,6 +115,8 @@ pub const Ended = enum(u8) {
 /// A conexão da call, a de uma transmissão que estamos vendo (Go Live) ou a da nossa.
 pub const Tipo = enum { call, tela, tela_envio };
 
+/// O maior corpo (cifrado) de um RTCP que sai: o retorno de transporte é o maior.
+const max_rtcp_corpo = @import("../core/rtcp_retorno.zig").max_pacote_tcc;
 /// O maior pedaço cifrado de um pacote de vídeo (os elementos da extensão e a carga, com a
 /// sequência original no RTX).
 const video_envia_max = @import("../core/video_envio.zig").ext_bytes + @import("../core/video_envio.zig").max_carga + 2;
@@ -701,7 +704,7 @@ const Worker = struct {
             if (debugOn() and now - w.video_stats_ms >= 3000) {
                 w.video_stats_ms = now;
                 const vs = vr.takeStats();
-                if (vs.pacotes > 0 or vs.plis > 0 or vs.nao_oferecidos > 0 or vs.sem_codec > 0) dbg("vídeo: {d} pacotes ({d} RTX, {d} de SSRC desconhecido, {d} pelo codec da sessão {s}), {d} de codec que não oferecemos, {d} sem codec, {d} quadros, sem DAVE {d}, esperando quadro-chave {d}, PLIs {d}", .{ vs.pacotes, vs.rtx, vs.desconhecidos, vs.pelo_codec_sessao, if (vr.codec_sessao) |cd| @tagName(cd) else "-", vs.nao_oferecidos, vs.sem_codec, vs.quadros, vs.sem_dave, vs.esperando_chave, vs.plis });
+                if (vs.pacotes > 0 or vs.plis > 0 or vs.nao_oferecidos > 0 or vs.sem_codec > 0) dbg("vídeo: {d} pacotes ({d} RTX, {d} de SSRC desconhecido, {d} pelo codec da sessão {s}), {d} de codec que não oferecemos, {d} sem codec, {d} quadros, sem DAVE {d}, esperando quadro-chave {d}, PLIs {d}, NACKs {d} ({d} números, {d} recuperados pelo RTX, {d} sem resposta), {d} pacotes com sequência de transporte, {d} retornos de transporte", .{ vs.pacotes, vs.rtx, vs.desconhecidos, vs.pelo_codec_sessao, if (vr.codec_sessao) |cd| @tagName(cd) else "-", vs.nao_oferecidos, vs.sem_codec, vs.quadros, vs.sem_dave, vs.esperando_chave, vs.plis, vs.nacks, vs.nack_seqs, vs.recuperados, vs.nack_desistiu, vs.com_transporte, vs.tccs });
             }
         }
         // Ligaram a câmera dos outros com a call aberta sem vídeo e alguém com a câmera
@@ -811,6 +814,16 @@ const Worker = struct {
         pub fn rr(io: VideoIo, blocos: []const u8, n: u5) void {
             const cab = rtp.cabecalhoRr(io.w.ssrc, n);
             io.w.sendRtcp(&cab, blocos);
+        }
+
+        /// O NACK e o retorno de transporte (o cabeçalho já com o nosso SSRC).
+        pub fn rtcp(io: VideoIo, cab: *const [8]u8, corpo: []const u8) void {
+            io.w.sendRtcp(cab, corpo);
+        }
+
+        /// O nosso SSRC de áudio: é ele que pede no RTCP, como no PLI.
+        pub fn eu(io: VideoIo) u32 {
+            return io.w.ssrc;
         }
 
         pub fn texto(io: VideoIo, json: []const u8) void {
@@ -927,11 +940,11 @@ const Worker = struct {
         if (sys.sendTo(w.udp, buf[0..total], &w.server) < 0) dbg("sendto do vídeo falhou", .{});
     }
 
-    /// RTCP que sai (o SR do nosso vídeo, o RR do que chega): os 8 primeiros bytes em claro,
-    /// o resto cifrado.
+    /// RTCP que sai (o SR do nosso vídeo, o RR, o NACK e o retorno de transporte do que
+    /// chega): os 8 primeiros bytes em claro, o resto cifrado.
     fn sendRtcp(w: *Worker, cab: *const [8]u8, corpo: []const u8) void {
-        if (!sys.valid(w.udp) or !w.have_secret or corpo.len > 256) return;
-        var buf: [8 + 256 + 16 + 4]u8 = undefined;
+        if (!sys.valid(w.udp) or !w.have_secret or corpo.len > max_rtcp_corpo) return;
+        var buf: [8 + max_rtcp_corpo + 16 + 4]u8 = undefined;
         @memcpy(buf[0..8], cab);
         var nonce: [24]u8 = @splat(0);
         w.nonce +%= 1;
@@ -1672,6 +1685,12 @@ const Worker = struct {
         w.rtp_seq +%= 1;
     }
 
+    /// Diagnóstico: o número de payload que não anunciamos (ou sem a recepção de vídeo).
+    fn descartado(w: *Worker, pt: u8, ssrc: u32) void {
+        w.pt_descartado[pt] +%= 1;
+        w.pt_descartado_ssrc[pt] = ssrc;
+    }
+
     fn onRtp(w: *Worker, buf: []const u8) void {
         if (buf.len < 12 + 16 + 4 or !w.have_secret) return;
         if ((buf[0] >> 6) != 2) return;
@@ -1685,12 +1704,11 @@ const Worker = struct {
         const pt = buf[1] & 0x7f;
         const ssrc = std.mem.readInt(u32, buf[8..12], .big);
         const video = pt != 120 and w.video != null and (rtp.doPt(pt) != null or w.video.?.qualSsrc(ssrc) != .outro);
-        if (pt != 120 and !video) {
-            // Diagnóstico: o número de payload que não anunciamos (ou sem a recepção de vídeo).
-            w.pt_descartado[pt] +%= 1;
-            w.pt_descartado_ssrc[pt] = ssrc;
-            return;
-        }
+        const descarta = pt != 120 and !video;
+        // Com o retorno de transporte andando, o descartado ainda é decifrado para entrar
+        // nele: um número de transporte que nunca chega conta como perda para o servidor.
+        const tcc = if (w.video) |*vr| vr.tcc.iniciado else false;
+        if (descarta and !tcc) return w.descartado(pt, ssrc);
         if (ssrc == w.ssrc) return;
         // Nos modos "rtpsize" só o cabeçalho fixo, os CSRC e os 4 bytes do
         // cabeçalho da extensão vão em claro; o corpo da extensão vai
@@ -1703,6 +1721,7 @@ const Worker = struct {
             aad_len += 4;
         }
         if (buf.len < aad_len + 16 + 4) return;
+        const perfil: u16 = if (ext_words > 0) std.mem.readInt(u16, buf[aad_len - 4 ..][0..2], .big) else 0;
         const cipher = buf[aad_len .. buf.len - 20];
         var tag: [16]u8 = undefined;
         @memcpy(&tag, buf[buf.len - 20 ..][0..16]);
@@ -1712,6 +1731,11 @@ const Worker = struct {
         if (cipher.len > plain.len) return;
         const aead = std.crypto.aead.chacha_poly.XChaCha20Poly1305;
         aead.decrypt(plain[0..cipher.len], cipher, tag, buf[0..aad_len], nonce, w.secret) catch return;
+        // O número de sequência de transporte (extensão 5), para o retorno de transporte.
+        if (w.video) |*vr| if (ext_words > 0 and ext_words * 4 <= cipher.len) {
+            if (rtcp_retorno.seqTransporte(perfil, plain[0 .. ext_words * 4])) |sq| vr.transporte(sq, ssrc, @intCast(c.SDL_GetTicksNS() / 1000));
+        };
+        if (descarta) return w.descartado(pt, ssrc);
         // With the padding bit set, the last byte counts the padding bytes that
         // end the (encrypted) payload. Left on, they hide the DAVE 0xFAFA
         // marker and the ciphertext goes to the Opus decoder.

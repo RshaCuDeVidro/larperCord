@@ -86,6 +86,19 @@ pub fn partes(conta: mem_use.MemUse) mem_partes.Partes {
     return mem_partes.dividir(entrada(medidas[atual.load(.acquire)], conta));
 }
 
+/// A divisão lida agora (na thread da UI: leva milissegundos): o relatório de desempenho e
+/// o `ctl stats` (app_relatorio.zig). Em call, sem percorrer as arenas do malloc (quem pede
+/// memória esperaria): fica o heap da última medida.
+pub fn agora(store: anytype, em_call: bool) mem_partes.Partes {
+    const conta = mem_use.of(store);
+    const m: Medida = .{
+        .mapa = mem_mapa.ler(),
+        .heap = if (em_call) medidas[atual.load(.acquire)].heap else mem_tune.heap(),
+        .total_kb = @import("platform/window.zig").selfMemKb().pss,
+    };
+    return mem_partes.dividir(entrada(m, conta));
+}
+
 /// Tudo lido agora (na thread da UI: leva milissegundos), uma linha por parte no log
 /// (`ram[rótulo] ...`): o --stats e o QA da conta grande, para quem mede comparar.
 pub fn logar(app: *App, rotulo: []const u8) void {

@@ -163,10 +163,14 @@ fn tile(ctx: *d.Ctx, dl: *c.ImDrawList, look: Look, guild: Id, uid: Id, r: d.Rec
         d.rect(dl, r, fill, radius);
         d.border(dl, r, ctx.col(.border).alpha(0.6), radius, 1);
     }
-    const ink = if (cam) d.Rgba.white else inkOn(ctx, fill);
+    // Transmitindo sem a gente assistir: a miniatura no fundo, como no Discord; o nome vai
+    // numa pílula, como com a câmera.
+    const previa = !cam and vf.self_stream and video_chamada.previaQuadro(ctx, dl, uid, r, radius);
+    const sobre_imagem = cam or previa;
+    const ink = if (sobre_imagem) d.Rgba.white else inkOn(ctx, fill);
     if (qa.compiled and mine) qa_tile = .{ .set = true, .fill = fill, .base = base, .tint = look.tint };
     // O "Assistir transmissão" antes do clique do quadro, para ganhar dele.
-    const assistir = if (vf.self_stream) video_chamada.botaoQuadro(ctx, uid, r, idx, cam) else null;
+    const assistir = if (vf.self_stream) video_chamada.botaoQuadro(ctx, uid, r, idx, sobre_imagem) else null;
     const hb = d.hit(ctx, 8900 + idx, r);
     if (hb.hovered) d.rect(dl, r, ink.alpha(0.06), radius);
     qa.mark(r, "grid-tile:{d}", .{uid});
@@ -181,12 +185,12 @@ fn tile(ctx: *d.Ctx, dl: *c.ImDrawList, look: Look, guild: Id, uid: Id, r: d.Rec
     const cy = r.y + r.h * 0.42;
     if (speaking) {
         d.border(dl, r.inset(1, 1), ctx.col(.online), radius, 3);
-        if (!cam) ring(dl, look.shape, cx, cy, av, ctx.col(.online), movimento.speakingPulse(ctx, uid));
+        if (!sobre_imagem) ring(dl, look.shape, cx, cy, av, ctx.col(.online), movimento.speakingPulse(ctx, uid));
         qa.mark(r, "grid-speaking:{d}", .{uid});
     }
     const name = ctx.store.nameIn(guild, uid) orelse "?";
-    if (cam) {
-        // Com a câmera: o nome numa pílula embaixo, por cima do vídeo.
+    if (sobre_imagem) {
+        // Com a câmera (ou a miniatura): o nome numa pílula embaixo, por cima da imagem.
         video_chamada.nome(ctx, dl, r, name);
         w.markName(.{ .x = r.x + 8, .y = r.bottom() - 30, .w = r.w - 16, .h = 22 }, "tile", uid, name);
     } else tileNome(ctx, dl, u, guild, uid, r, cx, cy, av, ink, mine, look, name, assistir == null);

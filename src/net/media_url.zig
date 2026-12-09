@@ -29,8 +29,19 @@ fn hostOf(url: []const u8) []const u8 {
 pub fn allowedHost(url: []const u8) bool {
     if (!std.mem.startsWith(u8, url, "https://")) return false;
     if (discordHost(url)) return true;
+    if (miniaturaTransmissao(url)) return true;
     if (spotifyImageHost(url)) return true;
     return allow_gif_hosts.load(.acquire) and isGifHost(hostOf(url));
+}
+
+/// A miniatura de uma transmissão (core/miniatura.zig) pode vir pela API, no discord.com
+/// (`/api/v9/streams/<chave>/preview.png?version=…`), em vez do CDN: só esse caminho.
+pub fn miniaturaTransmissao(url: []const u8) bool {
+    if (!std.mem.startsWith(u8, url, "https://discord.com/api/")) return false;
+    if (!std.mem.eql(u8, hostOf(url), "discord.com")) return false;
+    const path = url["https://discord.com".len..];
+    const fim = std.mem.indexOfAny(u8, path, "?#") orelse path.len;
+    return std.mem.indexOf(u8, path[0..fim], "/streams/") != null and std.mem.indexOf(u8, path[0..fim], "..") == null;
 }
 
 /// A capa do "Ouvindo Spotify" (atividade de presença) só existe na CDN deles,
@@ -456,4 +467,13 @@ test "endereço com usuário não engana a lista de hosts" {
     try std.testing.expect(!discordHost("https://cdn.discordapp.com:x@outro.com/a.png"));
     try std.testing.expect(!discordHost("https://x@cdn.discordapp.com/a.png"));
     try std.testing.expect(!discordHost("https://outro.com\\.discordapp.com/a.png"));
+}
+
+test "media_url: a miniatura de transmissão pela API do discord.com, e só ela" {
+    try std.testing.expect(allowedHost("https://discord.com/api/v9/streams/guild:1:2:3/preview.png?version=17"));
+    try std.testing.expect(!allowedHost("https://discord.com/api/v9/users/@me"));
+    try std.testing.expect(!allowedHost("https://discord.com/api/v9/x/../streams/a"));
+    try std.testing.expect(!allowedHost("https://discord.com.evil.net/api/v9/streams/a"));
+    try std.testing.expect(!allowedHost("https://discord.com/streams/a"));
+    try std.testing.expect(!allowedHost("https://discord.com/api/v9/users?x=/streams/"));
 }

@@ -418,6 +418,7 @@ Segoe UI Emoji from `C:\Windows\Fonts`.
 | `zig build test` | tests (KDL, colors, layout, markdown, Store, built-in themes, settings) |
 | `tools/snapshots.sh` | generates the screenshots in `docs/` without opening a window |
 | `tools/membench.sh 60` | measures RAM and CPU for each theme and fails over 60 MB |
+| `tools/membench.sh --ci` | without a window (what CI runs): each theme's anonymous RAM against the last release's, in `tools/membench-base.txt` |
 | `tools/ram_conta_grande.sh BIN` | RAM and CPU for a few minutes of use of a fake 52-server, 2,450-channel account, part by part (QA build with `-Dqa=true -Dqa-rede=true`; no account and no network) |
 | `tools/tls_check.sh` | compares the app's TLS and HTTP/2 fingerprint with Chrome's, without a token |
 | `tools/qa_quadros.py BIN [--slow]` | checks frame skipping and hidden-window memory with a real window in Xvfb |

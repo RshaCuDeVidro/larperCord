@@ -44,6 +44,7 @@ is handled between the app's events, without drawing anything.
 | `sounds` | The soundboard's sounds, as JSON: `[{"name":"Airhorn","volume":100,"shortcut":"Ctrl+1","playing":false}]` |
 | `sound-play <name>` | Plays a soundboard sound: the whole name (any case, spaces allowed) or the only one that starts that way. In a call it goes into your microphone; outside a call only you hear it. Muted, it answers with an error and plays nothing |
 | `sound-stop` | Stops every soundboard sound |
+| `stats` | The performance report of Settings → Performance, as JSON (below): version, system, renderer and graphics card, RAM by part, frame time, CPU per thread, FFmpeg and the caches. Only numbers and technical names: no token, names or messages |
 | `inspect <command>` | Runs a command of the [Inspector](inspector.md): `inspect find <text>`, `inspect tree`, `inspect el <selector>`, `inspect net`, `inspect log`, `inspect shot file.png`… (`inspect help` lists them). Clicking and typing only work in demo mode or with "Let ctl click and type" on in the Inspector's Console |
 | `help` | The list of commands |
 
@@ -66,6 +67,29 @@ reason goes to standard error). The voice commands answer with the new state
                                  "self": false, "volume": 1.0}]}},
  "unread": {"mentions": 3, "dms": 1, "channels": 5}}
 ```
+
+`stats` measures the memory when it's asked (a few milliseconds) and looks like this (one line;
+spread out here):
+
+```json
+{"version": "0.8.1", "os": "Linux 6.12.1-arch1-1", "arch": "x86_64",
+ "renderer": "opengl", "gpu": "NVIDIA GeForce GTX 1050 Ti/PCIe/SSE2", "ui_scale": 1.00, "in_call": false,
+ "ram": {"kind": "pss", "total_kb": 61440,
+         "parts_kb": {"program": 9216, "system_libraries": 8192, "fonts": 3072, "sdl": 6144, "imgui": 2048,
+                      "messages": 1024, "heap_free": 4096, "anonymous": 12288}},
+ "frame": {"cpu_us": 1234, "built": 5120, "skipped": 2048},
+ "process_cpu_ms": 42000,
+ "threads": [{"name": "larpercord", "cpu_ms": 30000}, {"name": "voz", "cpu_ms": 5000}],
+ "ffmpeg": {"state": "unloaded", "version": null},
+ "caches": {"images": 40, "images_kb": 20480, "images_limit_mb": 64, "gif_limit_mb": 16,
+            "messages": 1500, "messages_limit": 2000, "people": 900, "servers": 12, "channels": 300}}
+```
+
+Sizes are in KB, `frame.cpu_us` is the CPU time of the last frame and the CPU times count from
+when the app opened. `ram.kind` is `pss` on Linux (the parts add up to the total) and `private`
+on Windows. `gpu` is `null` when the renderer doesn't say (only OpenGL does), `threads` is empty
+outside Linux, and `ffmpeg.state` is `not_tried`, `missing`, `unloaded` (found, freed while
+nothing uses it) or `loaded`.
 
 IDs are strings, like in Discord's own API. `call` is `null` outside a call, and `guild_id` and
 `guild` are `null` in a DM call. `connection` is `ready`, `connecting`, `reconnecting`,

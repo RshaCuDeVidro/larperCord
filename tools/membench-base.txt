@@ -1,0 +1,17 @@
+# A RAM da demonstração fora da tela e no renderizador de software (tools/membench.sh --ci),
+# por tema, em MB: a anônima (Pss_Anon, a que o CI confere) e o PSS inteiro (só para ler),
+# medidas com o executável da última release. O CI falha quando a anônima de um tema passa
+# da base mais a folga (em %, e no mínimo 3 MB).
+#
+# Para atualizar depois de uma release, com o executável dela e fora da tela (o --ci não
+# abre janela):
+#   LARPER_BIN=/caminho/do/larpercord-da-release tools/membench.sh --ci --gravar
+# e confira o diff antes do commit. Uma subida de propósito (um recurso que custa RAM)
+# entra do mesmo jeito, com o porquê na mensagem do commit. Para medir outro tema, ponha
+# uma linha com ele (os números são reescritos no --gravar).
+versao 0.8.0
+folga 15
+# tema  anônima  pss (MB)
+classico 25.3 69.7
+vidro 26.6 71.2
+terminal 25.3 69.9

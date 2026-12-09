@@ -600,7 +600,12 @@ pub const Gateway = struct {
             .seguranca => |sc| g.emit(.{ .seguranca = .{ .feito = .{ .op = sc.op(), .ok = false } } }),
             .voz_eventos => |vc| if (voz_eventos_net.dropped(vc)) |e| g.emit(.{ .voz_eventos = e }),
             // A nossa transmissão pedida sem gateway: a tela conta que não deu.
-            .transmissao => |tc| if (tc == .transmitir) g.emit(.{ .transmissao = .{ .nossa = .{ .s = .acabou, .motivo = .caiu } } }),
+            .transmissao => |tc| switch (tc) {
+                .transmitir => g.emit(.{ .transmissao = .{ .nossa = .{ .s = .acabou, .motivo = .caiu } } }),
+                // A miniatura não veio: a prévia pode pedir de novo mais tarde.
+                .miniatura => |a| g.emit(.{ .transmissao = .{ .miniatura = .{ .alvo = a, .url = null, .ms = nowMs() } } }),
+                else => {},
+            },
             .search_members => |q| if (q.len > 0) g.emit(.{ .member_search = .{ .q = q, .result = .dropped } }),
             .interaction => |ic| switch (ic) {
                 .send => |s| g.emit(.{ .interaction = .{ .failed = .{ .nonce = s.nonce } } }),

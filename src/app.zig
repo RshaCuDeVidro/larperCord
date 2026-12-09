@@ -2595,15 +2595,33 @@ pub const App = struct {
             .voz_eventos => |vc| @import("app_voz_eventos.zig").handle(app, vc),
             // Assistir à transmissão de alguém da call (a tela já mostra "conectando").
             .transmissao => |tc| {
-                switch (tc) {
-                    .assistir => |alvo| app.store.tr.pedir(alvo),
-                    .parar => app.store.tr.fechar(),
+                const manda = switch (tc) {
+                    .assistir => |alvo| blk: {
+                        app.store.tr.pedir(alvo);
+                        break :blk true;
+                    },
+                    .parar => blk: {
+                        app.store.tr.fechar();
+                        break :blk true;
+                    },
                     // A nossa vai pelo app_tela.zig (a captura primeiro); estas só seguem a rede.
-                    .transmitir => |alvo| app.store.tr.nossa.pedir(alvo),
-                    .pausar => |on| app.store.tr.nossa.pausada = on,
-                    .encerrar => app.store.tr.nossa.fechar(),
-                }
-                if (app.net != .none) app.cmd(.{ .transmissao = tc });
+                    .transmitir => |alvo| blk: {
+                        app.store.tr.nossa.pedir(alvo);
+                        break :blk true;
+                    },
+                    .pausar => |on| blk: {
+                        app.store.tr.nossa.pausada = on;
+                        break :blk true;
+                    },
+                    .encerrar => blk: {
+                        app.store.tr.nossa.fechar();
+                        break :blk true;
+                    },
+                    // A miniatura de alguém (core/miniatura.zig): só se não há um pedido no
+                    // caminho nem saiu um há pouco (a prévia em dois lugares pede uma vez).
+                    .miniatura => |alvo| app.store.tr.miniaturas.pediu(alvo, now()),
+                };
+                if (manda and app.net != .none) app.cmd(.{ .transmissao = tc });
             },
             .join_invite => |code| app.cmd(.{ .join_invite = code }),
             .entrada => |e| if (app.net == .none) @import("core/entrada.zig").freeCmd(std.heap.c_allocator, e) else app.cmd(.{ .entrada = e }),
