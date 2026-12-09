@@ -2273,7 +2273,7 @@ pub const App = struct {
         app.cmd(.{ .send_message = .{ .channel = ch, .content = copy, .nonce = app.st.nonce, .reply_to = reply_to, .files = files, .opts = opts, .file_opts = file_opts, .strip_metadata = app.st.settings.strip_metadata } });
         send_limits.noteSent(&app.store, ch, now());
         // "Apagar depois de" da caixa: espera o Discord dar o ID desta.
-        app_autodestruir.aguardar(app, ch, app.st.nonce, opts.autodestruir);
+        app_autodestruir.aguardar(app, ch, app.st.nonce, opts.autodestruir_ms);
         return true;
     }
 
@@ -2338,7 +2338,7 @@ pub const App = struct {
         app.st.scrollOf(ch).stick_bottom = true;
         app.store.outbox.put(app.gpa, app.st.nonce, opts, &.{}) catch {};
         app.cmd(.{ .send_voice = .{ .channel = ch, .nonce = app.st.nonce, .path = path, .ms = ms, .wave = wave_copy, .reply_to = reply_to, .opts = opts } });
-        app_autodestruir.aguardar(app, ch, app.st.nonce, opts.autodestruir);
+        app_autodestruir.aguardar(app, ch, app.st.nonce, opts.autodestruir_ms);
         send_limits.noteSent(&app.store, ch, now());
         // O caminho da bandeja era só deste envio: o pedido levou uma cópia.
         ca.free(up.path);

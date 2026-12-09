@@ -2525,11 +2525,18 @@ pub fn composer(ctx: *d.Ctx, n: *const kdl.Node, r_in: d.Rect) void {
         c.ImGui_SetKeyboardFocusHere();
         st.focus_input = false;
     }
-    var hint_buf: [96]u8 = undefined;
+    var hint_buf: [192]u8 = undefined;
+    // Se apagando sozinha (a próxima, ou sempre neste canal): o prazo vai na dica.
+    var apaga_buf: [24]u8 = undefined;
+    const apaga: ?[]const u8 = if (autodestruir_ui.ativo(ctx, cs.info.id)) |ms| autodestruir_ui.duracaoText(&apaga_buf, ms) else null;
     const hint = if (prompt) "" else if (limit.reason.cooling())
         send_limits.cooldownHint(&hint_buf, limit, ctx.now_ms)
     else if (limit.reason == .connecting)
         i18n.fmtZ(&hint_buf, "Conectando… dá para enviar quando conectar", "Connecting… you can send once connected", .{})
+    else if (apaga != null and cs.info.guild == 0)
+        i18n.fmtZ(&hint_buf, "Conversar com @{s} · se apaga em {s}", "Message @{s} · self-destructs in {s}", .{ cs.info.name, apaga.? })
+    else if (apaga != null)
+        i18n.fmtZ(&hint_buf, "Conversar em {s}{s} · se apaga em {s}", "Message {s}{s} · self-destructs in {s}", .{ sigil(&cs.info), cs.info.name, apaga.? })
     else if (cs.info.guild == 0)
         i18n.fmtZ(&hint_buf, "Conversar com @{s}", "Message @{s}", .{cs.info.name})
     else

@@ -264,6 +264,7 @@ fn popupKey(p: state.Popup) u64 {
         .link_confirm => 139 +% @as(u64, @import("link_confirm.zig").key()) *% 31,
         .apelido_amigo => |t| 191 +% t.user *% 31,
         .emoji_origem => |t| 193 +% t.emoji *% 31,
+        .autodestruir_outro => |t| 197 +% t.message *% 31 +% t.channel *% 17,
         .status_voz => |t| 109 +% t.channel *% 31,
         .eventos => |t| 131 +% t.guild *% 31,
     };
@@ -398,6 +399,7 @@ pub fn draw(ctx: *d.Ctx) void {
         .link_confirm => @import("link_confirm.zig").draw(ctx),
         .apelido_amigo => |t| @import("extras.zig").drawApelido(ctx, t.user),
         .emoji_origem => |t| @import("extras.zig").drawOrigem(ctx, t.emoji, t.x, t.y),
+        .autodestruir_outro => |t| @import("autodestruir.zig").drawOutro(ctx, t.message, t.channel),
         .none => {},
     }
     defer n_tracked = 0;
@@ -844,7 +846,7 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
         .pet => for (@import("mascote_pet.zig").menu_items, 1..) |it, i| add(&items, &n, .{ .label = it.pt, .en = it.en, .id = @intCast(i) }),
         // "Apagar depois de…": os prazos.
         .autodestruir => {
-            n += @import("autodestruir.zig").subItems(items[n..]);
+            n += @import("autodestruir.zig").subItems(ctx, items[n..]);
             if (n == 0) return close(ctx);
         },
         .attach_remove => {

@@ -65,6 +65,7 @@
 - Clicking a custom emoji in a message shows where it's from, like in Discord: the server (with "Go to Server" if you're in it, or "Join Server" if it's public) or the app, or that it's from a private server.
 - Message requests: "Clear All" declines every request (or every one in spam) at once, with a second click to confirm.
 - "Show hidden channels" (Settings → Features, off by default): voice channels Discord hides from you that have people in them show at their place in the channel list, locked, as "Hidden channel" (never `__hidden__`), with who's inside; hidden text channels and empty voice channels stay out, and you can't open or join them. Turning it on applies after restarting the app; turning it off is immediate.
+- Self-destructing messages, your way: the times in "Delete After…" and in the box's send options are editable in Settings → Features (up to 6, like `10m 1h 3d`), "Custom Time…" sets any time from 1 minute to 365 days (a number and minutes, hours or days), and "Always in this channel" in the box's send options makes every message you send there self-destruct until you turn it off (kept per channel, on this computer). While it's on, the options button shows an hourglass and the box says when the message will delete itself. Deleting still only happens while the app is open or in the tray.
 
 ## 0.8.0
 

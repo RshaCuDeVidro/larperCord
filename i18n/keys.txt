@@ -19,8 +19,8 @@
  · rule: **{s}**
 "(edited)" shows what was removed and what was added, word by word. In memory only.
 "Create one for me": Discord creates the channel (the updates one visible to moderators only).
-"Delete after…" in your message's menu and in the box's send options: 5 min, 1 h, 8 h, 24 h or 7 days. The app deletes it on time, open or in the tray; if it was closed, it deletes as soon as it connects again. The list stays on this computer only.
-"Delete after…" on your message, from 5 min to 7 days. Deletes on time, even with the app in the tray.
+"Delete after…" in your message's menu and in the box's send options: the times from Settings → Features (5 min, 1 h, 8 h, 24 h or 7 days at first) or a custom time, and "Always in this channel". The app deletes it on time, open or in the tray; if it was closed, it deletes as soon as it connects again. The list stays on this computer only.
+"Delete after…" on your messages: the times below, a custom one, or always on in a channel. Deletes on time, even in the tray.
 "Playing …" from the game open on your computer.
 "{s}" is damaged or has no sound
 "{s}" is longer than 60 s
@@ -321,6 +321,7 @@ Also records with the Inspector closed (click to record only while open)
 Also works while another window is focused, and that app still gets the key.
 Alt text
 Alt+Click
+Always in this channel
 Always on
 Always show spoilers
 An @ on the bar that shows when you hover someone else's message: their mention goes in the box, at the cursor.
@@ -1038,8 +1039,10 @@ Custom colors take priority over the accent color.
 Custom Invite Link
 Custom Keywords
 Custom status
+Custom Time…
 Customize
 Customize Your Server
+Custom…
 Cutie
 Cuts between paragraphs, sentences or words and sends them in order, waiting out slowmode
 Cuts lows below 90 Hz: wind, fans, mains hum.
@@ -1436,6 +1439,7 @@ Events
 Events Permissions
 every connection
 Every day
+Every message you send here self-destructs
 Every other week ({s})
 Every role is already listed.
 Every update is signed; a version without the right signature isn't installed.
@@ -1605,6 +1609,7 @@ FRIENDS SINCE
 FROM
 From
 from
+From 1 minute to 365 days. The app deletes it on time, open or in the tray.
 From a message in {s}{s}
 From a voice channel's menu: who joined and left, when and for how long. Only what the app saw while open; 90 days, on this computer.
 From everyone
@@ -1721,6 +1726,7 @@ Hit area
 Hm, didn't work. Double check that the username is correct.
 Hold {s} to talk
 Holiday hats
+hours
 hours of the day (0 to 23)
 Hours only
 Hover details
@@ -1789,6 +1795,7 @@ IN THE END
 IN THE GROUP — {d}
 In the image viewer, a button opens a reverse image search in your browser. Only the image's address goes to the site you pick, and only when you click.
 In the image viewer: opens a reverse image search in your browser. Only the address goes, and only when you click.
+In the menu: {s}. Numbers with m, h or d, up to 6.
 In the preview
 in the stage audience: only speakers play sounds
 in the system keyring
@@ -2035,6 +2042,7 @@ lightweight client · zig
 Like Discord: "/tts text" in the box sends the message to be read aloud, and the ones that arrive that way are read in the system voice. "Read Aloud" in a message's menu reads any message.
 Like the Discord desktop app: games Discord knows show up with their name and picture, without adding them here. Discord's list (a few MB) is only downloaded while this is on, at most once a day, and it's compared with what you have open on this computer.
 Lime
+limit of {d} channels with self-destruct on
 limit of {d} messages set to self-destruct
 limit of {d} reminders
 limit of {d} saved messages
@@ -2171,10 +2179,12 @@ Mentions
 mentions
 mentions someone
 Mentions: {d} · unread DMs: {d} · unread channels: {d}
+MENU TIMES
 Menus
 meow!
 Message
 Message @{s}
+Message @{s} · self-destructs in {s}
 Message box
 message deleted
 Message display
@@ -2190,6 +2200,7 @@ message saved ✓ ({s} shows them)
 message too long to edit here
 message unpinned
 Message {s}{s}
+Message {s}{s} · self-destructs in {s}
 Messages
 Messages ({d})
 Messages arriving, yours going from sending to sent, reactions, images fading in, the loading placeholder, "typing" and a deleted message closing up.
@@ -2218,6 +2229,7 @@ Middle click
 Midnight
 Minimize
 Mint
+minutes
 minutes of the hour (0 to 59)
 Missed you!
 Missing access to this server.
@@ -2470,6 +2482,7 @@ No transparency: solid cards (lighter). The best look on Windows, which has no b
 No trusted domains yet.
 No unread DMs or mentions.
 No upcoming events.
+No valid times: the usual ones stay. Use numbers with m, h or d (up to 6, from 1 min to 365 d).
 No View Channel: no other permission counts
 No webhooks yet.
 No. 08
@@ -2687,6 +2700,7 @@ Output
 OUTPUT DEVICE
 Output device and volume
 Output volume
+Outside 1 minute to 365 days.
 Outside malloc (video driver and libraries)
 Ovals
 over 10 MB
@@ -3217,6 +3231,7 @@ Select one answer
 Select one or more answers
 SELECTION
 self-destruct canceled
+Self-destruct stays on in this channel until you turn it off.
 Self-destructing messages
 Send
 Send  (Enter)
@@ -3302,6 +3317,7 @@ Servers with direct messages off
 servers, channels and DMs with unread counts, as JSON (for a launcher)
 Session
 Session rejected (401)
+Set
 Set channel status
 Set Channel Status…
 Set Custom Status…
@@ -3742,6 +3758,7 @@ The name is over 100 characters.
 The name needs 2 to 30 characters, the word 1 to 200 and the description, if any, 2 to 100.
 the name needs 2 to 32 letters, numbers and _
 The new message sound is turned on and off in Notifications, apart from the call sounds.
+The next message deletes after…
 The ones you send with /tts are read here too. While deafened, nothing is read.
 The open tab goes into the set. While it's in use, whatever you open or close is saved in it.
 The orbit diagram in the background.

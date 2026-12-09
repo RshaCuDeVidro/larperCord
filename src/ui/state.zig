@@ -153,6 +153,9 @@ pub const Popup = union(enum) {
     apelido_amigo: struct { user: Id },
     /// De onde é um emoji personalizado clicado numa mensagem (ui/extras.zig).
     emoji_origem: struct { emoji: Id, x: f32, y: f32 },
+    /// "Outro tempo…" do apagar sozinha: para uma mensagem, ou (`message` 0) para a
+    /// próxima da caixa no canal `channel` (ui/autodestruir.zig).
+    autodestruir_outro: struct { message: Id, channel: Id },
 };
 
 /// Seleção de texto entre mensagens: âncora e cabeça (mensagem + byte).

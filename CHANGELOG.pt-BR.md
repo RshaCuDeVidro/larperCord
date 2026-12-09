@@ -65,6 +65,7 @@
 - Clicar num emoji personalizado de uma mensagem mostra de onde ele é, como no Discord: o servidor (com "Ir para o servidor" se você está nele, ou "Entrar no servidor" se ele é público) ou o app, ou que é de um servidor privado.
 - Pedidos de mensagem: "Limpar tudo" recusa todos os pedidos (ou todos do spam) de uma vez, com um segundo clique para confirmar.
 - "Mostrar canais ocultos" (Configurações → Recursos, desligado de começo): os canais de voz que o Discord esconde de você e que têm gente dentro aparecem no lugar deles na lista de canais, com o cadeado, como "Canal oculto" (nunca `__hidden__`), com quem está lá; os de texto escondidos e os de voz vazios ficam de fora, e não dá para abrir nem entrar. Ligar vale depois de reabrir o app; desligar vale na hora.
+- Mensagens que se apagam do seu jeito: os prazos do "Apagar depois de…" e das opções de envio da caixa são editáveis em Configurações → Recursos (até 6, como `10m 1h 3d`), "Outro tempo…" marca qualquer tempo de 1 minuto a 365 dias (um número e minutos, horas ou dias), e "Sempre neste canal" nas opções de envio faz toda mensagem sua de lá se apagar sozinha até você desligar (guardado por canal, neste computador). Ligado, o botão das opções mostra uma ampulheta e a caixa diz quando a mensagem vai se apagar. Apagar continua só com o app aberto ou na bandeja.
 
 ## 0.8.0
 

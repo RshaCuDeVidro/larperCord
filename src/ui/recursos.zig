@@ -138,6 +138,9 @@ fn card(p: anytype, r: lista.Recurso, i: usize, name: []const u8, desc: []const 
         p.w = save_w;
     }
 
+    // Os prazos do "Apagar depois de…" moram no cartão (ui/autodestruir.zig lê).
+    if (std.mem.eql(u8, r.id, "autodestruir") and on) y = prazosAutodestruir(p, x, y, w);
+
     // "Ajustar…": a página onde ficam as outras opções.
     if (r.page) |pg| {
         const label = i18n.tr("Ajustar…", "Adjust…");
@@ -211,4 +214,64 @@ fn pageName(pg: S.Page) []const u8 {
         if (it.page == pg) return i18n.tr(it.label, it.label_en);
     };
     return "";
+}
+
+// --- Os prazos do "Apagar depois de…" ----------------------------------------------------
+
+var prazos_buf: [256:0]u8 = @splat(0);
+var prazos_vistos: S.Text = .{ .len = 255 };
+
+/// A caixa com os prazos ("5m 1h 8h 24h 7d") e como o menu vai ficar. Devolve onde o
+/// cartão continua.
+fn prazosAutodestruir(p: anytype, x: f32, y_in: f32, w: f32) f32 {
+    const ctx = p.ctx;
+    const ad = @import("../core/autodestruir.zig");
+    const ad_ui = @import("autodestruir.zig");
+    const s = &ctx.st.settings;
+    var y = y_in;
+    // O texto mudou por fora (arquivo, outra tela): a caixa acompanha.
+    if (!std.mem.eql(u8, prazos_vistos.slice(), s.self_destruct_presets.slice()) or prazos_vistos.len == 255) {
+        prazos_vistos = s.self_destruct_presets;
+        @memset(&prazos_buf, 0);
+        @memcpy(prazos_buf[0..prazos_vistos.len], prazos_vistos.slice());
+    }
+    d.text(p.dl, p.font(.semibold), 12, x, y, ctx.col(.faint), i18n.tr("PRAZOS DO MENU", "MENU TIMES"));
+    y += 18;
+    const iw = @min(w, 360);
+    const ir: d.Rect = .{ .x = x, .y = y, .w = iw, .h = 32 };
+    d.rect(p.dl, ir, ctx.col(.elevated), 6);
+    d.border(p.dl, ir, ctx.col(.border), 6, 1);
+    c.ImGui_PushFontFloat(p.font(.regular), 14 * d.text_scale);
+    c.ImGui_SetCursorScreenPos(d.v(x + 10, y + 4));
+    c.ImGui_SetNextItemWidth(iw - 20);
+    if (c.ImGui_InputTextWithHint("##ad-prazos", "5m 1h 8h 24h 7d", &prazos_buf, prazos_buf.len, 0)) {
+        s.self_destruct_presets.set(std.mem.sliceTo(&prazos_buf, 0));
+        prazos_vistos = s.self_destruct_presets;
+    }
+    c.ImGui_PopFont();
+    qa.mark(ir, "feature-autodestruir-prazos", .{});
+    y += ir.h + 6;
+    // Como o menu vai ficar (ou que ficam os de sempre).
+    var out: [ad.max_presets]i64 = undefined;
+    const n = ad.lerPresets(s.self_destruct_presets.slice(), &out);
+    var lb: [200]u8 = undefined;
+    var wr = std.Io.Writer.fixed(&lb);
+    for (out[0..n], 0..) |ms, i| {
+        var db: [24]u8 = undefined;
+        wr.print("{s}{s}", .{ if (i == 0) "" else " · ", ad_ui.duracaoText(&db, ms) }) catch break;
+    }
+    var tb: [260]u8 = undefined;
+    const texto_ok = std.mem.trim(u8, s.self_destruct_presets.slice(), " ").len > 0;
+    // Escreveu algo e nada vale: o menu fica com os de sempre, e a linha avisa.
+    const vazio = texto_ok and blk: {
+        var it = std.mem.tokenizeAny(u8, s.self_destruct_presets.slice(), " ,;\t");
+        while (it.next()) |tok| if (ad.lerDuracao(tok) != null) break :blk false;
+        break :blk true;
+    };
+    const linha = if (vazio)
+        i18n.tr("Nenhum prazo válido: ficam os de sempre. Use números com m, h ou d (até 6, de 1 min a 365 d).", "No valid times: the usual ones stay. Use numbers with m, h or d (up to 6, from 1 min to 365 d).")
+    else
+        i18n.fmt(&tb, "No menu: {s}. Números com m, h ou d, até 6.", "In the menu: {s}. Numbers with m, h or d, up to 6.", .{wr.buffered()});
+    y += inbox.wrapText(p.dl, p.font(.regular), 12.5, x, y, w, linha, 3, if (vazio) ctx.col(.idle) else ctx.col(.muted)) + 8;
+    return y;
 }
