@@ -33,6 +33,28 @@ pub const Resumo = struct {
     total: u32 = 0,
 };
 
+/// Na barra em lista, quantas linhas de conversa cabem numa altura `altura` (sem os
+/// contadores) que já tem `linhas` linhas de `row_h` (o botão das mensagens diretas, os
+/// servidores e as pastas), até `teto`: só o espaço que sobra, para não empurrar os
+/// servidores para fora da vista numa lista curta.
+pub fn cabemNaLista(altura: f32, row_h: f32, linhas: usize, teto: usize) usize {
+    if (row_h <= 0) return 0;
+    const sobra = altura - row_h * @as(f32, @floatFromInt(linhas));
+    if (sobra < row_h) return 0;
+    return @min(teto, @as(usize, @intFromFloat(@floor(sobra / row_h))));
+}
+
+test "barra em lista: as conversas não lidas só no espaço que sobra dos servidores" {
+    // O Índice do papel (206 px, linhas de 32): com 8 linhas de servidores, nenhuma.
+    try std.testing.expectEqual(@as(usize, 0), cabemNaLista(206 - 6 - 24, 32, 8, 5));
+    // Sobram duas linhas e meia: duas.
+    try std.testing.expectEqual(@as(usize, 2), cabemNaLista(32 * 4.5, 32, 2, 5));
+    // Uma lista alta: no máximo o teto.
+    try std.testing.expectEqual(@as(usize, 5), cabemNaLista(2000, 36, 10, 5));
+    // A lista já transborda: nenhuma, sem conta negativa.
+    try std.testing.expectEqual(@as(usize, 0), cabemNaLista(100, 36, 10, 5));
+}
+
 /// A conversa entra na pilha?
 pub fn entra(f: Fonte) bool {
     if (f.muted or f.request) return false;

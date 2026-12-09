@@ -819,6 +819,10 @@ fn list(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect, shape: w.Shape) void {
     var y = o.y + 6;
     var vb: [320]Visual = undefined;
     const order = visualOrder(ctx, &vb);
+    // As conversas não lidas só no espaço que os servidores deixam: numa lista curta (o
+    // Índice do papel tem 206 px) elas empurravam os servidores e as pastas para fora da
+    // vista, e o número no botão das mensagens diretas já diz quantas são.
+    const dms = dmsNaBarra(ctx, dm_nao_lidas.cabemNaLista(r.h - 6 - contadores.railRowHeight(ctx), row_h, order.len + 1, max_dm_pe));
     pastas_ui.begin(.vertical, false, r);
     for (0..order.len + 1) |i| {
         const it: ?Visual = if (i == 0) null else order[i - 1];
@@ -887,7 +891,7 @@ fn list(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect, shape: w.Shape) void {
         // As conversas não lidas, uma linha cada, e os amigos online e os servidores
         // (ui/contadores.zig), embaixo das mensagens diretas.
         if (g == null) {
-            for (dmsNaBarra(ctx, max_dm_pe)) |e| y = dmListRow(ctx, dl, fam, e, r, y, size, row_h);
+            for (dms) |e| y = dmListRow(ctx, dl, fam, e, r, y, size, row_h);
             y = contadores.railRow(ctx, dl, r.x + 12, y, r);
         }
     }

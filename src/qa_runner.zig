@@ -3575,12 +3575,23 @@ pub const Runner = struct {
         return .{ r.x + r.w * k_fx.fx, r.y + r.h * k_fx.fy };
     }
 
-    /// Se o elemento está fora da janela, rola até ele (como uma pessoa faria).
-    fn scrollTo(r: *Runner, app: *App, p: [2]f32) bool {
+    /// Se o elemento está fora da janela, ou escondido embaixo (ou em cima) da parte que
+    /// aparece da lista dele, rola até ele como uma pessoa faria: com a roda em cima dessa
+    /// lista. Um menu mais alto que a janela rola por dentro, e a roda no meio da janela
+    /// rolaria a conversa embaixo dele.
+    fn scrollTo(r: *Runner, app: *App, p: [2]f32, name: []const u8) bool {
+        const w = evIo(app).*.DisplaySize.x;
         const h = evIo(app).*.DisplaySize.y;
-        if (p[1] > 2 and p[1] < h - 2) return false;
-        r.pos(app, .{ evIo(app).*.DisplaySize.x * 0.6, h * 0.5 });
-        c.ImGuiIO_AddMouseWheelEvent(evIo(app), 0, if (p[1] >= h - 2) -2 else 2);
+        // A parte da lista dentro da janela (sem recorte conhecido, a janela toda).
+        var vis: [4]f32 = .{ 0, 0, w, h };
+        if (qa.clipOf(name)) |cr| {
+            const v: [4]f32 = .{ @max(cr.x, 0), @max(cr.y, 0), @min(cr.right(), w), @min(cr.bottom(), h) };
+            if (v[2] - v[0] > 4 and v[3] - v[1] > 4) vis = v;
+        }
+        if (p[1] > vis[1] + 2 and p[1] < vis[3] - 2) return false;
+        const fora_da_lista = vis[1] > 0 or vis[3] < h;
+        r.pos(app, if (fora_da_lista) .{ (vis[0] + vis[2]) / 2, (vis[1] + vis[3]) / 2 } else .{ w * 0.6, h * 0.5 });
+        c.ImGuiIO_AddMouseWheelEvent(evIo(app), 0, if (p[1] >= vis[3] - 2) -2 else 2);
         r.sub = 0;
         // Espera a rolagem acontecer e as posições serem redesenhadas.
         r.settle = 4;
@@ -3901,7 +3912,7 @@ pub const Runner = struct {
                 }
                 return;
             };
-            if (r.scrollTo(app, p)) {
+            if (r.scrollTo(app, p, targetName(app, t, &buf))) {
                 if (now() - r.step_ms > slowed(4000)) {
                     r.record(false, "não consegui rolar até {s} (y={d:.0})", .{ targetName(app, t, &buf), p[1] });
                     r.next();

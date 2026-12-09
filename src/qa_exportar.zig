@@ -583,6 +583,9 @@ pub const ops = [_]Op{
     .{ .run = snap },
     rdyn(attTarget("aurora.png")),
     expect("o botão direito na imagem tem \"Salvar…\" e \"Salvar em Downloads\"", saveMenu),
+    // O primeiro menu de mensagem neste canal pede o índice dos comandos dos apps (o
+    // "Apps…"), de propósito: a conta do que o salvar manda começa com o menu já aberto.
+    .{ .run = snap },
     .{ .shot = "salvar-menu" },
     click("menu:Salvar em Downloads"),
     expect("vai para a Downloads do user-dirs.dirs (o arquivo inteiro, PNG) e o cartão diz onde", savedToDownloadsCard),

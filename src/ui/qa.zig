@@ -107,6 +107,17 @@ pub fn find(key: []const u8) ?layout.Rect {
     return null;
 }
 
+/// O recorte da janela em que a marcação foi desenhada (a parte que aparece da lista
+/// dela, quando ela está numa região que rola).
+pub fn clipOf(key: []const u8) ?layout.Rect {
+    var i = prev_count;
+    while (i > 0) {
+        i -= 1;
+        if (std.mem.eql(u8, prev[i].key[0..prev[i].len], key)) return prev[i].clip;
+    }
+    return null;
+}
+
 /// A parte da marcação que aparece de verdade (dentro do recorte da janela dela), ou
 /// null quando ela está toda escondida.
 pub fn visiblePart(key: []const u8) ?layout.Rect {
