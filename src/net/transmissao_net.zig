@@ -34,6 +34,7 @@ const mini = @import("../core/miniatura.zig");
 const jpeg = @import("../core/jpeg_escrita.zig");
 const tela_envia = @import("tela_envia.zig");
 const vj = @import("video_json.zig");
+const privacidade_proto = @import("privacidade_proto.zig");
 const voice_mod = @import("voice.zig");
 const Id = @import("../core/types.zig").Id;
 
@@ -233,6 +234,13 @@ fn miniaturaNossa(g: anytype) void {
     const agora = monoMs();
     if (!x.agenda.ativa) x.agenda.comeca(agora);
     if (x.pausada_por_nos or !x.agenda.devida(agora)) return;
+    // Desligada na conta (Privacidade e segurança, ou o app oficial): nenhuma foto sai;
+    // confere de novo na próxima vez, se ligarem no meio.
+    const cfg = g.settingsCache();
+    if (cfg.have and privacidade_proto.previasDesligadas(cfg.bytes.items)) {
+        x.mini_pedida = false;
+        return x.agenda.enviou(agora);
+    }
     if (!x.mini_pedida) {
         tela_envia.pedeMiniatura();
         x.mini_pedida = true;

@@ -784,6 +784,9 @@ pub const Privacidade = struct {
     amizade: u32 = amizade_todos,
     /// "Mostrar a atividade atual como status".
     atividade: bool = true,
+    /// Mandar a miniatura da nossa transmissão (o contrário do `disable_stream_previews`
+    /// da conta): a foto da tela que quem passa o mouse no AO VIVO vê.
+    previas_tela: bool = true,
 
     pub fn dmsDe(p: *const Privacidade, guild: Id) bool {
         return std.mem.indexOfScalar(Id, p.restritos, guild) == null;
@@ -802,6 +805,7 @@ pub const Mudanca = union(enum) {
     pedidos: bool,
     amizade: u32,
     atividade: bool,
+    previas_tela: bool,
 };
 
 /// A amizade depois de ligar ou desligar uma das três chaves, como o Discord faz:
