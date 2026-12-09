@@ -48,9 +48,10 @@ pub fn classify(status: c_long, body: []const u8) ?Kind {
     return null;
 }
 
-/// Chamado com cada resposta da API do Discord. Barato quando deu certo (< 400).
-pub fn observe(status: c_long, method: []const u8, path: []const u8, body: []const u8) void {
-    const k = classify(status, body) orelse return;
+/// Chamado com cada resposta da API do Discord. Barato quando deu certo (< 400). Devolve o
+/// desafio (a verificação também vira o aviso da conta, core/acao_conta.zig).
+pub fn observe(status: c_long, method: []const u8, path: []const u8, body: []const u8) ?Kind {
+    const k = classify(status, body) orelse return null;
     const n = counts[@intFromEnum(k)].fetchAdd(1, .monotonic) + 1;
     // Só a rota: a consulta pode levar o que a pessoa buscou.
     const route = path[0..@min(std.mem.indexOfScalar(u8, path, '?') orelse path.len, 200)];
@@ -60,6 +61,7 @@ pub fn observe(status: c_long, method: []const u8, path: []const u8, body: []con
         .unauthorized => "recusou a sessão",
     };
     std.log.warn("discord: {s} (HTTP {d}) em {s} {s}; {d}ª vez desde que o app abriu", .{ what, status, method, route, n });
+    return k;
 }
 
 test "desafios: captcha, verificação e sessão recusada" {

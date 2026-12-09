@@ -679,6 +679,7 @@ pub fn onEvent(st: *State, store: *Store, e: ix.Event) void {
                 ent.at = anim.now_ms;
                 // A lista do `/` aberta ganha os comandos que acabaram de chegar.
                 autocomplete.refreshList();
+                wantArrived(st, store);
                 return;
             };
             if (cm.index) |i| ix.freeIndex(i);
@@ -697,6 +698,7 @@ pub fn reset() void {
     failed = @splat(0);
     n_dismiss = 0;
     cur = null;
+    want = .{};
 }
 
 /// Algo daqui está aberto por cima da conversa (o app não manda as teclas para a caixa).
@@ -1130,10 +1132,14 @@ fn dismissForm(ctx: *d.Ctx) void {
 
 /// Escolheu um comando na lista do `/`: abre o formulário dele.
 pub fn openCommand(ctx: *d.Ctx, ch_id: Id, cmd_id: Id) bool {
-    const cs = ctx.store.channel(ch_id) orelse return false;
+    return openIn(ctx.store, ch_id, cmd_id);
+}
+
+fn openIn(store: *Store, ch_id: Id, cmd_id: Id) bool {
+    const cs = store.channel(ch_id) orelse return false;
     for (caches[0..n_caches]) |*e| {
         const index = e.index orelse continue;
-        for (index.commands) |*cmd| if (cmd.id == cmd_id) {
+        for (index.commands) |*cmd| if (cmd.id == cmd_id and cmd.kind == 1) {
             closeForm();
             dropdown.close();
             form = .{ .cache_key = e.key, .cmd = cmd, .app_name = index.appName(cmd.app), .channel = ch_id, .guild = cs.info.guild };
@@ -1142,6 +1148,115 @@ pub fn openCommand(ctx: *d.Ctx, ch_id: Id, cmd_id: Id) bool {
         };
     }
     return false;
+}
+
+// --- Menção a um comando --------------------------------------------------------------
+
+/// Uma menção clicada com o índice ainda vindo: abre quando ele chegar (se a pessoa
+/// continua na conversa). `name`: o nome com os subcomandos, como na menção.
+const Want = struct { channel: Id = 0, cmd: Id = 0, at: i64 = 0, name: [100]u8 = undefined, len: u8 = 0 };
+var want: Want = .{};
+const want_ms: i64 = 15_000;
+
+/// Abre o comando e vai direto ao subcomando que a menção diz ("ticket abrir").
+fn openNamed(store: *Store, ch_id: Id, cmd_id: Id, name: []const u8) bool {
+    if (!openIn(store, ch_id, cmd_id)) return false;
+    const words = if (std.mem.indexOfScalar(u8, name, ' ')) |sp| name[sp + 1 ..] else "";
+    if (words.len > 0) if (form) |*fs| if (ix.subPath(fs.cmd, words)) |p| {
+        for (0..p.len) |k| fs.path[k] = p.path[k];
+        fs.path_len = p.len;
+        setLeaf(fs, p.leaf);
+    };
+    return true;
+}
+
+/// O índice deste lugar (ou o dos apps da conta) ainda está vindo?
+fn loadingFor(store: *Store, ch_id: Id) bool {
+    const cs = store.channel(ch_id) orelse return false;
+    const key = (if (cs.info.guild != 0) ix.Scope{ .guild = cs.info.guild } else ix.Scope{ .channel = ch_id }).key();
+    for (caches[0..n_caches]) |e| if ((e.key == key or e.key == 0) and e.state == .loading) return true;
+    return false;
+}
+
+/// Clique numa menção a um comando de bot (`</eco:id>`, `</ticket abrir:id>`): o formulário
+/// dele abre na conversa `ch_id`, como o Discord põe o comando na caixa. Sem o índice ainda,
+/// ele é pedido e o formulário abre quando chegar; comando que não vale aqui, avisa.
+pub fn openMention(ctx: *d.Ctx, ch_id: Id, cmd_id: Id, name: []const u8) void {
+    if (ch_id == 0) return;
+    // Folgado: num servidor com muitos bots, o comando pode estar longe no índice.
+    var found: [256]Found = undefined;
+    const n = appCommands(ctx, ch_id, &found);
+    for (found[0..n]) |f| if (f.cmd.id == cmd_id) {
+        want = .{};
+        _ = openNamed(ctx.store, ch_id, cmd_id, name);
+        return;
+    };
+    if (loadingFor(ctx.store, ch_id)) {
+        want = .{ .channel = ch_id, .cmd = cmd_id, .at = ctx.now_ms };
+        const t = d.utf8Prefix(name, want.name.len);
+        @memcpy(want.name[0..t.len], t);
+        want.len = @intCast(t.len);
+        return;
+    }
+    want = .{};
+    ctx.st.showToast(ctx.now_ms, false, "esse comando não está disponível aqui", "that command isn't available here", .{});
+}
+
+/// Um índice chegou: a menção que esperava abre agora (ou espera o outro índice do lugar).
+fn wantArrived(st: *State, store: *Store) void {
+    if (want.cmd == 0) return;
+    if (anim.now_ms - want.at > want_ms or (st.activeChannel() orelse 0) != want.channel) {
+        want = .{};
+        return;
+    }
+    if (openNamed(store, want.channel, want.cmd, want.name[0..want.len])) {
+        want = .{};
+        return;
+    }
+    if (loadingFor(store, want.channel)) return;
+    want = .{};
+    st.showToast(anim.now_ms, false, "esse comando não está disponível aqui", "that command isn't available here", .{});
+}
+
+// --- Menu "Apps" (comandos de pessoa e de mensagem) -----------------------------------
+
+/// Os comandos do menu "Apps" de uma pessoa (`kind` 2) ou de uma mensagem (3) na conversa
+/// `ch_id`. Abrir o menu num lugar pela primeira vez pede o índice; os comandos aparecem
+/// quando ele chega, com o menu ainda aberto.
+pub fn menuCommands(ctx: *d.Ctx, ch_id: Id, kind: u8, out: []*const ix.Command) usize {
+    const cs = ctx.store.channel(ch_id) orelse return 0;
+    const guild = cs.info.guild;
+    const bot_dm = guild == 0 and cs.info.recipient != 0 and if (ctx.store.user(cs.info.recipient)) |u| u.bot else false;
+    const place: ix.Place = if (guild != 0) .guild else if (bot_dm) .bot_dm else .private;
+    const perms = if (guild != 0) ctx.store.channelPermissions(&cs.info) else 0;
+    var n: usize = 0;
+    const scopes = [2]ix.Scope{ if (guild != 0) .{ .guild = guild } else .{ .channel = ch_id }, .{ .user = true } };
+    for (scopes) |sc| {
+        const index = ensure(ctx, sc) orelse continue;
+        n = ix.addMenuCommands(index.commands, kind, place, if (sc.user) std.math.maxInt(u64) else perms, out, n);
+    }
+    return n;
+}
+
+/// O nome do app dono do comando (vazio se o índice dele saiu da memória).
+pub fn appNameOf(cmd: *const ix.Command) []const u8 {
+    for (caches[0..n_caches]) |e| if (e.index) |index| {
+        const lo = @intFromPtr(index.commands.ptr);
+        const p = @intFromPtr(cmd);
+        if (p >= lo and p < lo + index.commands.len * @sizeOf(ix.Command)) return index.appName(cmd.app);
+    };
+    return "";
+}
+
+/// Roda um comando do menu "Apps" na pessoa ou na mensagem `target`, na conversa `ch_id`.
+/// A resposta vem pelo caminho de sempre: a mensagem do bot (só nossa, ou "pensando…"),
+/// um modal, ou o aviso de que falhou.
+pub fn runMenuCommand(ctx: *d.Ctx, ch_id: Id, cmd: *const ix.Command, target: Id) void {
+    const cs = ctx.store.channel(ch_id) orelse return;
+    const data = ix.contextData(gpa, cmd, target) catch return;
+    const nonce = nextNonce(ctx.now_ms);
+    send(ctx, .{ .kind = .command, .app = cmd.app, .guild = cs.info.guild, .channel = ch_id, .nonce = nonce, .data = data, .sent_ms = ctx.now_ms });
+    addPending(nonce, 0, 0, ctx.now_ms);
 }
 
 fn bufText(fs: *const FormState, i: usize) []const u8 {

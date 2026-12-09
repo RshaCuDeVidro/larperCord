@@ -4,11 +4,14 @@
 //! para cada quadro do microfone. Fica de fora o que toca por outro dispositivo lógico (os
 //! sons de aviso e o toque de chamada, de net/voz_audio.zig).
 //!
-//! O mesmo callback conta as amostras que estouraram a mistura (LARPER_VOICE_DEBUG=1). Com
-//! o eco desligado e sem a depuração, nem callback nem anel: custo zero.
+//! O mesmo callback conta as amostras que estouraram a mistura (LARPER_VOICE_DEBUG=1) e, numa
+//! call de verdade, anota uma vez a thread de saída para ela ganhar prioridade
+//! (platform/prioridade.zig). Na demonstração, com o eco desligado e sem a depuração, nem
+//! callback nem anel: custo zero.
 const std = @import("std");
 const c = @import("c");
 const eco = @import("../core/eco.zig");
+const prioridade = @import("../platform/prioridade.zig");
 
 const alloc = std.heap.c_allocator;
 
@@ -25,11 +28,13 @@ pub const Eco = struct {
     /// O que o callback faz, lido na thread de áudio.
     escrevendo: std.atomic.Value(bool) = .init(false),
     contando: std.atomic.Value(bool) = .init(false),
+    /// Call de verdade: o callback anota a thread de saída (fica o mesmo a call inteira).
+    prioridade: bool = false,
 
     /// O callback em `dev` conforme o eco e a depuração. A thread de voz chama a cada
     /// quadro e quando a saída troca: sem mudança, só compara.
     pub fn sync(e: *Eco, dev: c.SDL_AudioDeviceID, ligado: bool, depurar: bool) void {
-        const quer = dev != 0 and (ligado or depurar);
+        const quer = dev != 0 and (ligado or depurar or e.prioridade);
         if (e.dev == (if (quer) dev else 0) and e.ligado == ligado and e.depurar == depurar) return;
         // Tira antes de mexer: com a trava do dispositivo, ao voltar o callback não está
         // rodando, e o anel pode recomeçar sem ninguém escrevendo nele.
@@ -70,6 +75,7 @@ pub const Eco = struct {
 
 fn postmix(ud: ?*anyopaque, spec: [*c]const c.SDL_AudioSpec, buffer: [*c]f32, buflen: c_int) callconv(.c) void {
     const e: *Eco = @ptrCast(@alignCast(ud orelse return));
+    if (e.prioridade) prioridade.notaSaida();
     const n: usize = @intCast(@divTrunc(@max(buflen, 0), @sizeOf(f32)));
     const data = buffer[0..n];
     if (e.contando.load(.acquire)) {

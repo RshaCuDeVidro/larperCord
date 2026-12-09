@@ -38,7 +38,70 @@ pub const Mention = union(enum) {
     role: Id,
     /// `<t:123:R>`: a hora, mostrada no fuso de quem lê (`stampOf`).
     stamp: u64,
+    /// `</nome:id>` ou `</nome sub:id>`: o comando de um bot (o ID dele). O nome, com os
+    /// subcomandos, sai do próprio texto (`commandName`).
+    command: Id,
+    /// `<id:customize>`, `<id:browse>`…: um lugar do servidor aberto.
+    nav: Nav,
 };
+
+/// Os lugares do servidor que `<id:…>` aponta.
+pub const Nav = enum(u8) { customize, browse, guide, linked_roles };
+
+const CommandRef = struct { len: usize, id: Id };
+
+/// `</nome:id>`, `</nome sub:id>` ou `</nome grupo sub:id>`: até três palavras sem espaço
+/// dobrado, sem `<`, `>`, crase nem quebra, e o ID do comando depois do último `:`.
+fn commandAt(rest: []const u8) ?CommandRef {
+    if (!std.mem.startsWith(u8, rest, "</")) return null;
+    const close = std.mem.indexOfScalar(u8, rest[0..@min(rest.len, 3 * 32 * 4 + 2 + 2 + 24)], '>') orelse return null;
+    const inner = rest[2..close];
+    const colon = std.mem.lastIndexOfScalar(u8, inner, ':') orelse return null;
+    const id = std.fmt.parseInt(Id, inner[colon + 1 ..], 10) catch return null;
+    if (id == 0) return null;
+    const name = inner[0..colon];
+    if (name.len == 0 or name[0] == ' ' or name[name.len - 1] == ' ') return null;
+    var words: usize = 1;
+    for (name, 0..) |ch, k| {
+        if (ch == ' ') {
+            if (name[k - 1] == ' ') return null;
+            words += 1;
+        } else if (ch < 0x20 or ch == '<' or ch == '`' or ch == ':') return null;
+    }
+    if (words > 3) return null;
+    return .{ .len = close + 1, .id = id };
+}
+
+/// O nome de um trecho `.command`, com os subcomandos ("ticket abrir").
+pub fn commandName(sp: *const Span) []const u8 {
+    const t = sp.text;
+    if (t.len < 5 or !std.mem.startsWith(u8, t, "</")) return t;
+    const colon = std.mem.lastIndexOfScalar(u8, t, ':') orelse return t;
+    return t[2..colon];
+}
+
+const NavRef = struct { len: usize, nav: Nav };
+
+/// `<id:customize>`, `<id:browse>`, `<id:guide>` (e o antigo `<id:home>`), `<id:linked-roles>`
+/// e `<id:linked-roles:123>`.
+fn navAt(rest: []const u8) ?NavRef {
+    if (!std.mem.startsWith(u8, rest, "<id:")) return null;
+    const close = std.mem.indexOfScalar(u8, rest[0..@min(rest.len, 48)], '>') orelse return null;
+    const tag = rest[4..close];
+    const nav: Nav = if (std.mem.eql(u8, tag, "customize"))
+        .customize
+    else if (std.mem.eql(u8, tag, "browse"))
+        .browse
+    else if (std.mem.eql(u8, tag, "guide") or std.mem.eql(u8, tag, "home"))
+        .guide
+    else if (std.mem.eql(u8, tag, "linked-roles"))
+        .linked_roles
+    else if (std.mem.startsWith(u8, tag, "linked-roles:")) blk: {
+        _ = std.fmt.parseInt(Id, tag["linked-roles:".len..], 10) catch return null;
+        break :blk .linked_roles;
+    } else return null;
+    return .{ .len = close + 1, .nav = nav };
+}
 
 /// O segundo e o estilo de um `<t:…>`, num número só (o trecho não cresce por isso).
 pub fn stampOf(v: u64) struct { unix: i64, style: u8 } {
@@ -446,6 +509,21 @@ pub fn parseRaw(gpa: std.mem.Allocator, s: []const u8, raw: []const u8) ![]Span 
             try Flush.run(&out, gpa, s, run_start, i, flags);
             try out.append(gpa, .{ .text = rest[0..st.len], .flags = flags, .mention = .{ .stamp = st.value } });
             i += st.len;
+            run_start = i;
+            continue;
+        };
+        // O comando de um bot (`</nome:id>`) e um lugar do servidor (`<id:browse>`).
+        if (rest[0] == '<') if (commandAt(rest)) |cm| {
+            try Flush.run(&out, gpa, s, run_start, i, flags);
+            try out.append(gpa, .{ .text = rest[0..cm.len], .flags = flags, .mention = .{ .command = cm.id } });
+            i += cm.len;
+            run_start = i;
+            continue;
+        };
+        if (rest[0] == '<') if (navAt(rest)) |nv| {
+            try Flush.run(&out, gpa, s, run_start, i, flags);
+            try out.append(gpa, .{ .text = rest[0..nv.len], .flags = flags, .mention = .{ .nav = nv.nav } });
+            i += nv.len;
             run_start = i;
             continue;
         };
@@ -902,4 +980,47 @@ test "os trechos de um link com escape no texto apontam para a mesma URL (o conv
         try std.testing.expect(s.flags.link);
         try std.testing.expect(s.url.ptr == sp[0].url.ptr and s.url.len == sp[0].url.len);
     }
+}
+
+test "menção a comando de bot, com subcomando, e aos lugares do servidor" {
+    const a = std.testing.allocator;
+    const spans = try parse(a, "use </ping:771>, </ticket abrir:774> ou </mod aviso dar:9> e veja <id:browse>, <id:customize>, <id:home> e <id:linked-roles:55>");
+    defer a.free(spans);
+    var cmds: [3]*const Span = undefined;
+    var navs: [4]Nav = undefined;
+    var nc: usize = 0;
+    var nn: usize = 0;
+    for (spans) |*sp| switch (sp.mention) {
+        .command => {
+            cmds[nc] = sp;
+            nc += 1;
+        },
+        .nav => |v| {
+            navs[nn] = v;
+            nn += 1;
+        },
+        else => {},
+    };
+    try std.testing.expectEqual(@as(usize, 3), nc);
+    try std.testing.expectEqual(@as(Id, 771), cmds[0].mention.command);
+    try std.testing.expectEqualStrings("ping", commandName(cmds[0]));
+    try std.testing.expectEqualStrings("</ticket abrir:774>", cmds[1].text);
+    try std.testing.expectEqualStrings("ticket abrir", commandName(cmds[1]));
+    try std.testing.expectEqualStrings("mod aviso dar", commandName(cmds[2]));
+    try std.testing.expectEqual(@as(usize, 4), nn);
+    try std.testing.expectEqualSlices(Nav, &.{ .browse, .customize, .guide, .linked_roles }, &navs);
+    try std.testing.expectEqualStrings("use ", spans[0].text);
+}
+
+test "o que parece comando mas não é fica como texto" {
+    const a = std.testing.allocator;
+    // Sem ID, ID zero, nome vazio, espaço dobrado, quatro palavras, quebra no meio, dentro
+    // de código, tipo de lugar desconhecido: nada vira menção.
+    const spans = try parse(a, "</ping> </ping:0> <:1> </ x:1> </a  b:1> </a b c d:1> </a\nb:1> `</ping:771>` <id:nada> </ping:12x>");
+    defer a.free(spans);
+    for (spans) |sp| try std.testing.expect(sp.mention == .none);
+    // Fechar uma tag HTML no texto não engana.
+    const html = try parse(a, "</div> e </span>");
+    defer a.free(html);
+    for (html) |sp| try std.testing.expect(sp.mention == .none);
 }

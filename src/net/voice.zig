@@ -67,6 +67,7 @@ const video_quadros = @import("video_quadros.zig");
 const tr = @import("../core/transmissao.zig");
 const ffmpeg = @import("../platform/ffmpeg.zig");
 const eco_audio = @import("eco_audio.zig");
+const prioridade = @import("../platform/prioridade.zig");
 const video_envia = @import("video_envia.zig");
 const tela_audio = @import("../core/tela_audio.zig");
 const tela_envia = @import("tela_envia.zig");
@@ -291,6 +292,10 @@ pub const Voice = struct {
         const call = v.tipo == .call;
         if (call) voz_audio.in_call.store(true, .release);
         defer if (call) voz_audio.in_call.store(false, .release);
+        // Numa call de verdade, mais que isso: o RealtimeKit ou o MMCSS (platform/prioridade.zig).
+        // A thread de saída do SDL se anota no callback da mistura e é pedida em `tick`.
+        const prio = if (call and !v.local) prioridade.elevarVoz() else prioridade.Token{};
+        defer prioridade.soltar(prio);
         if (!v.local) v.status(.connecting);
         // `.fatal` não avisa o app daqui: quem decide é o gateway (net/discord.zig,
         // voiceLost). Só a demonstração, cujo gateway falso não confere `ended`.
@@ -661,6 +666,8 @@ const Worker = struct {
         }
         const call = w.v.tipo == .call;
         const envia_tela = w.v.tipo == .tela_envio;
+        // A thread de saída que se anotou no callback da mistura ganha o tempo real.
+        if (call) prioridade.elevarSaidaPendente();
         w.applyAudioFlags();
         w.audioPoll(now);
         if (call) w.sons_saida.step(w.out.dev, w.deaf_applied);
@@ -1793,6 +1800,8 @@ const Worker = struct {
             w.mic.paused = w.v.micBlocked();
             w.mic.open(now);
         }
+        // O callback da mistura anota a thread de saída do SDL (platform/prioridade.zig).
+        w.eco.prioridade = !w.v.local;
         w.applyAudioFlags();
         w.reportAudio();
         return w.out.dev != 0 or w.mic.stream != null;

@@ -107,6 +107,9 @@ pub const Event = union(enum) {
     /// Um pedido levou um captcha (core/captcha.zig): a interface abre a janelinha e manda
     /// a resposta de volta em `captcha_retry`. Alocado; quem recebe solta.
     captcha: @import("captcha.zig").Pedido,
+    /// O que o Discord exige da conta (`required_action` do READY, USER_REQUIRED_ACTION_UPDATE)
+    /// ou o 40002 de uma resposta da API (core/acao_conta.zig). `.nenhuma`: já resolveu.
+    acao_conta: @import("acao_conta.zig").Acao,
     invite_created: InviteCreated,
     moderated: Moderated,
     bans: Bans,

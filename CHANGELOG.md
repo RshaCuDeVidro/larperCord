@@ -17,6 +17,7 @@
 - Switching accounts no longer freezes the window while the keyring (or Credential Manager) answers: the token is fetched on a thread of its own, with "opening the keyring…" meanwhile, and the switch happens when it arrives.
 - Talk time in calls no longer writes durations of an hour or more as "1 h +05 min": it's "1 h 05 min".
 - Screen sharing has a watchdog: live, with the screen bringing frames and none encoded for 2 seconds (a stream stuck at 0 fps without any error), every frame held on the card goes back to the capture, the encoder reopens and a keyframe goes out; if it happens again within a minute, the capture leaves the card. Each capture slot is released as soon as the next frame arrives, so the capture never runs out of them, and the debug log shows the slots every 5 seconds.
+- Other people's voices no longer crackle when the computer is busy: in a call, the voice thread asks for high priority and the sound output thread for real-time scheduling, on Linux through RealtimeKit (no root needed; without it, a lower nice value if the account allows) and on Windows through MMCSS ("Audio" and "Pro Audio", from the system's avrt.dll). An output thread that is already real-time (PipeWire's, or WASAPI's on Windows) is left as it is. The debug log says what was granted, and `LARPER_SEM_PRIORIDADE=1` turns it off.
 
 **Security**
 - The new token Discord can send in READY (`auth_token`) is now used: the connection switches to it right away, the old one is wiped from memory, and the new one is saved where the old one was (the keyring, Credential Manager or the token file), so the next launch signs in with it. Signed in through `LARPER_TOKEN`, a notice says to replace the variable.
@@ -27,6 +28,7 @@
 - Updates are only downloaded into the folder next to the app if it's a real folder of yours that nobody else can open (a link, or a folder others can write to, stops the update); each file is created new without following links, its SHA-256 is checked again by reading back what was written, and once more right before it replaces the program.
 - Notifications sent through `notify-send` show `&`, `<` and `>` from a message as text, instead of letting the notification daemon read them as markup (links, images).
 - A `larpercord ctl` command whose connection already gave up waiting (timed out or closed) is no longer run when the interface gets to it.
+- When Discord requires something from the account before it can go on (`required_action` in READY and USER_REQUIRED_ACTION_UPDATE: a verified email, a phone number, reverifying either, a captcha, or agreeing to updated terms), a banner at the top says what it is, with a button that opens the right place: Settings → My Account for the email, Discord's page in the browser for the phone and the rest, the Terms for the agreements. It goes away when Discord says it's done, and closing it hides that request until a different one comes. A "verify your account" refusal from the API (code 40002) shows the same banner and a notice with the same words instead of Discord's raw message. The app never tries to get around these.
 - Windows: DLLs loaded by name come only from the system folder (and from the FFmpeg and Tesseract folders while those load), never from the folder next to `larpercord.exe` or from `PATH`: a DLL named like a system one sitting next to the app (such as a game mod loader's `dwmapi.dll`) no longer gets loaded in its place. FFmpeg and Tesseract from a chosen folder, the downloaded one, next to the app or on `PATH` still load, by their full path.
 
 **Performance**
@@ -62,6 +64,11 @@
 - "Show the message text" in Settings → Notifications: off (and always in Streamer Mode), notifications and in-app notices only say who sent it and where.
 - "In-app notices" in Settings → Notifications (off by default): with the window in view and another conversation open, DMs and mentions show up in a card in the top corner, with the person's photo; clicking it opens the message.
 - Messages sent with @silent no longer pop up a notification or play the new message sound, like in Discord; they still count as unread.
+
+**Bots and apps**
+- A bot's reply to a command shows who used it, like in Discord: "Ana used /ticket open" above the message, in the place of a reply preview, with their picture and their name in their role color (clicking opens their profile, right-click their menu). Context menu commands read "Ana used Quote Message". It comes from the message's interaction metadata (and the older interaction field, which keeps the subcommands), on message types 20 and 23.
+- Command mentions (`</ping:id>`, `</ticket open:id>`) show as a "/ping" pill; clicking it opens that command's options form in the open conversation, already on the mentioned subcommand (with the command list still loading, it opens when it arrives). Server links like `<id:browse>` and `<id:customize>` show as "Browse Channels" and "Channels & Roles" pills that open them; "Server Guide" and "Linked Roles" show their name and say they only open in the official app.
+- "Apps…" in the menu of a message and of a person lists the bots' message and user commands that work in that conversation (with the app's name when there's more than one) and runs them on that message or person. The bot's answer comes the usual way: a reply only you can see, "thinking…", a form, or "the interaction failed". The list is requested the first time a menu opens in a place, and shows up in the open menu when it arrives.
 
 ## 0.8.0
 

@@ -278,6 +278,8 @@ pub fn previewSpans(buf: []u8, store: *const Store, guild: Id, spans: []const @i
             .channel => |id| std.fmt.bufPrint(&tmp, "#{s}", .{if (store.channel(id)) |cs| cs.info.name else "?"}) catch "#?",
             .role => |id| std.fmt.bufPrint(&tmp, "@{s}", .{if (store.roles.get(id)) |r| r.name else "?"}) catch "@?",
             .stamp => "🕒",
+            .command => std.fmt.bufPrint(&tmp, "/{s}", .{@import("markdown.zig").commandName(&sp)}) catch "/",
+            .nav => "🧭",
         };
         for (piece) |ch| {
             if (n == buf.len) return trimUtf8(buf[0..n]);

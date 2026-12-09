@@ -301,6 +301,7 @@ pub fn frame(ctx: *d.Ctx, placed: *std.ArrayList(layout.Placed), previews: []con
     sc = insp.scope("banner", ctx.win, null, 0, false);
     connectionBanner(ctx);
     @import("aviso_atualizacao.zig").draw(ctx);
+    acaoContaBanner(ctx);
     insp.endScope(sc, 0);
     // Lembrete vencido: o aviso fica até alguém mexer (o mascote do canto, desenhado
     // logo depois, vem por cima dele trazer o bilhete).
@@ -424,6 +425,17 @@ fn connectionBanner(ctx: *d.Ctx) void {
     d.border(ctx.fg, r, (if (conn == .reconnecting) ctx.col(.idle) else ctx.col(.danger)).alpha(0.7 * k), 19, 1);
     mascote.inApp(ctx, ctx.fg, r.x + 24, r.y + r.h / 2 + 1, 34, if (conn == .reconnecting) .loading else .offline, .offline, 20);
     d.text(ctx.fg, font, fs, r.x + 46, d.centerY(r, fs), ctx.col(.text).alpha(k), text);
+}
+
+/// O que o Discord exige da conta (ui/acao_conta.zig): abaixo do toast, do aviso de conexão
+/// caída e da faixa de versão nova, quando estão na tela.
+fn acaoContaBanner(ctx: *d.Ctx) void {
+    const conn = ctx.store.connection;
+    const conn_down = ctx.store.ready and !ctx.store.demo and (conn == .reconnecting or conn == .offline or conn == .failed);
+    const toast_on = ctx.now_ms < ctx.st.toast.until_ms;
+    const y = ctx.win.y + 14 + (if (toast_on) @as(f32, 42) else 0) + (if (conn_down) @as(f32, 46) else 0) +
+        (if (@import("aviso_atualizacao.zig").visivel(ctx)) @as(f32, 46) else 0);
+    @import("acao_conta.zig").draw(ctx, y);
 }
 
 /// A lista que as configurações e o site mostram fica em ui/atalhos.zig: mudou

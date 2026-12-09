@@ -17,6 +17,7 @@
 - Trocar de conta não trava mais a janela enquanto o chaveiro (ou o Gerenciador de Credenciais) responde: o token é buscado numa thread própria, com "abrindo o chaveiro…" enquanto isso, e a troca acontece quando ele chega.
 - O tempo de fala nas calls não escreve mais durações de uma hora ou mais como "1 h +05 min": fica "1 h 05 min".
 - Compartilhar a tela tem um vigia: ao vivo, com a tela trazendo quadros e nenhum codificado por 2 segundos (a transmissão parada em 0 q/s sem erro nenhum), todo quadro preso na placa volta para a captura, o codificador abre de novo e sai um quadro-chave; se repetir em até um minuto, a captura sai da placa. Cada slot da captura é devolvido assim que chega o próximo quadro, então nunca faltam slots para ela, e o registro de depuração mostra os slots a cada 5 segundos.
+- A voz dos outros não picota mais com o computador ocupado: na call, a thread de voz pede prioridade alta e a de saída do som pede tempo real, no Linux pelo RealtimeKit (sem precisar de root; sem ele, um nice mais baixo, se a conta deixar) e no Windows pelo MMCSS ("Audio" e "Pro Audio", da avrt.dll do sistema). Uma thread de saída que já está em tempo real (a do PipeWire, ou a do WASAPI no Windows) fica como está. O registro de depuração diz o que foi conseguido, e `LARPER_SEM_PRIORIDADE=1` desliga.
 
 **Segurança**
 - O token novo que o Discord pode mandar no READY (`auth_token`) agora é usado: a conexão passa para ele na hora, o antigo é apagado da memória e o novo fica guardado onde o antigo estava (o chaveiro, o Gerenciador de Credenciais ou o arquivo do token), então a próxima abertura entra com ele. Quem entrou pelo `LARPER_TOKEN` vê um aviso para trocar a variável.
@@ -27,6 +28,7 @@
 - As atualizações só são baixadas na pasta ao lado do app se ela for uma pasta de verdade, sua, que ninguém mais abre (um link, ou uma pasta em que outros podem escrever, para a atualização); cada arquivo é criado novo sem seguir links, o SHA-256 é conferido de novo relendo o que foi gravado, e mais uma vez logo antes de ele trocar o programa.
 - As notificações pelo `notify-send` mostram `&`, `<` e `>` de uma mensagem como texto, em vez de deixar o servidor de notificações ler como marcação (links, imagens).
 - Um comando do `larpercord ctl` cuja conexão já desistiu de esperar (passou do prazo ou fechou) não roda mais quando a interface chega nele.
+- Quando o Discord exige algo da conta antes de ela seguir (o `required_action` do READY e o USER_REQUIRED_ACTION_UPDATE: um e-mail verificado, um telefone, verificar de novo um dos dois, um captcha, ou aceitar os termos atualizados), uma faixa no topo diz o que é, com um botão que abre o lugar certo: Configurações → Minha conta para o e-mail, a página do Discord no navegador para o telefone e o resto, os Termos para os termos. Ela some quando o Discord diz que resolveu, e fechar esconde aquele pedido até chegar outro. Uma recusa "verifique a sua conta" da API (código 40002) mostra a mesma faixa e um aviso com as mesmas palavras, no lugar da mensagem crua do Discord. O app nunca tenta contornar esses pedidos.
 - Windows: DLLs carregadas pelo nome só saem da pasta do sistema (e das pastas do FFmpeg e do Tesseract enquanto eles carregam), nunca da pasta ao lado do `larpercord.exe` nem do `PATH`: uma DLL com nome de DLL do sistema do lado do app (como o `dwmapi.dll` de um carregador de mods de jogo) não entra mais no lugar da de verdade. O FFmpeg e o Tesseract de uma pasta escolhida, da baixada, do lado do app ou do `PATH` continuam carregando, pelo caminho inteiro.
 
 **Desempenho**
@@ -62,6 +64,11 @@
 - "Mostrar o texto da mensagem" em Configurações → Notificações: desligado (e sempre no modo streamer), as notificações e os avisos dentro do app dizem só quem mandou e onde.
 - "Avisos dentro do app" em Configurações → Notificações (desligado de começo): com a janela à vista e outra conversa aberta, DMs e menções aparecem num cartão no canto de cima, com a foto da pessoa; o clique abre a mensagem.
 - Mensagens mandadas com @silent não abrem mais notificação nem tocam o som de mensagem nova, como no Discord; elas continuam contando como não lidas.
+
+**Bots e apps**
+- A resposta de um bot a um comando mostra quem usou, como no Discord: "Ana usou /ticket abrir" em cima da mensagem, no lugar da prévia de uma resposta, com a foto e o nome na cor do cargo (o clique abre o perfil; o botão direito, o menu da pessoa). Os comandos de menu ficam "Ana usou Citar mensagem". Vem dos dados da interação da mensagem (e do campo antigo, que traz os subcomandos), nos tipos de mensagem 20 e 23.
+- Menções a comandos (`</ping:id>`, `</ticket abrir:id>`) aparecem como uma pílula "/ping"; o clique abre o formulário das opções daquele comando na conversa aberta, já no subcomando mencionado (com a lista de comandos ainda vindo, abre quando ela chegar). Os links do servidor como `<id:browse>` e `<id:customize>` aparecem como as pílulas "Explorar canais" e "Canais e cargos", que abrem os dois; "Guia do servidor" e "Cargos vinculados" mostram o nome e dizem que só abrem no app oficial.
+- "Apps…" no menu de uma mensagem e no de uma pessoa lista os comandos de mensagem e de pessoa dos bots que valem naquela conversa (com o nome do app quando há mais de um) e roda o escolhido naquela mensagem ou pessoa. A resposta do bot vem pelo caminho de sempre: uma resposta que só você vê, "pensando…", um formulário, ou "a interação falhou". A lista é pedida na primeira vez que um menu abre num lugar e aparece no menu aberto quando chega.
 
 ## 0.8.0
 

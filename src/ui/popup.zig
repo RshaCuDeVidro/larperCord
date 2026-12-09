@@ -30,6 +30,8 @@ const locais_menu = @import("locais_menu.zig");
 const fantasma = @import("fantasma.zig");
 const moldura = @import("moldura.zig");
 const lugar_mod = @import("popup_lugar.zig");
+const interact = @import("interact.zig");
+const ix = @import("../core/interaction.zig");
 
 const quick = [_][]const u8{ "👍", "😂", "😭", "🔥" };
 
@@ -502,6 +504,22 @@ const id_server_profile: u8 = 178;
 const id_sempre_notificar: u8 = 175;
 const id_sem_toque: u8 = 176;
 const id_criar_gatilho: u8 = 179;
+/// "Apps…" no menu de uma mensagem e no de uma pessoa: a segunda lista com os comandos de
+/// menu dos bots (ui/interact.zig). Longe dos 180 a 186 e dos 195+ dos locais.
+const id_apps: u8 = 193;
+/// A segunda lista "Apps": de que tipo são os comandos (2 pessoa, 3 mensagem) e a conversa
+/// de onde eles saem. O `id` do menu é o alvo (a pessoa ou a mensagem).
+var apps_kind: u8 = 3;
+var apps_channel: Id = 0;
+/// Os nomes da lista, quando há mais de um app ("Citar · radinho").
+var apps_labels: [max_apps][96]u8 = undefined;
+const max_apps = 24;
+
+/// Os comandos de menu que valem aqui (vazio enquanto o índice não chegou).
+fn appsOf(ctx: *d.Ctx, ch: Id, kind: u8, out: *[max_apps]*const ix.Command) []*const ix.Command {
+    if (ch == 0 or ctx.pip) return out[0..0];
+    return out[0..interact.menuCommands(ctx, ch, kind, out)];
+}
 const volume_row_h: f32 = 54;
 
 /// A pessoa está na call em que estamos (e não somos nós): como no Discord, o menu
@@ -648,6 +666,11 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
             // A enquete que criamos, ainda aberta: acabar agora (o Discord só deixa quem criou).
             if (own) if (ctx.store.polls.get(id)) |p| if (!p.ended(@divTrunc(ctx.now_ms, 1000)))
                 add(&items, &n, .{ .label = "Encerrar enquete agora", .en = "End Poll Now", .id = id_end_poll });
+            // Os comandos de mensagem dos bots (o primeiro menu aberto num lugar pede a lista).
+            if (found.m.msg.id != 0 and found.m.msg.system == .none) {
+                var ab: [max_apps]*const ix.Command = undefined;
+                if (appsOf(ctx, found.cs.info.id, 3, &ab).len > 0) add(&items, &n, .{ .label = "Apps…", .en = "Apps…", .id = id_apps });
+            }
             // Texto em voz alta (Configurações → Acessibilidade): parar, se já está lendo.
             if (ctx.st.settings.tts and found.m.msg.content.len > 0) add(&items, &n, if (@import("../platform/fala.zig").ocupado())
                 .{ .label = "Parar de ler", .en = "Stop Reading", .id = id_read_aloud }
@@ -703,6 +726,11 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
             if (dmWith(ctx, id) != null and exportar_ui.available()) add(&items, &n, .{ .label = "Exportar conversa…", .en = "Export Conversation…", .id = id_export, .sep = true });
             // Tudo o que a pessoa mandou nos servidores em comum (ui/historicos.zig).
             if (@import("historicos.zig").temMensagens(ctx, id)) add(&items, &n, .{ .label = "Mensagens em todos os servidores", .en = "Messages in All Servers", .id = @import("historicos.zig").id_menu_mensagens, .sep = true });
+            // Os comandos de pessoa dos bots, na conversa aberta.
+            {
+                var ab: [max_apps]*const ix.Command = undefined;
+                if (appsOf(ctx, ctx.st.activeChannel() orelse 0, 2, &ab).len > 0) add(&items, &n, .{ .label = "Apps…", .en = "Apps…", .id = id_apps, .sep = true });
+            }
             add(&items, &n, .{ .label = "Copiar nome de usuário", .en = "Copy Username", .id = 24, .sep = true });
             if (dev and !hook) add(&items, &n, .{ .label = "Copiar ID do usuário", .en = "Copy User ID", .id = 25 });
             if (movable(ctx, id) != null) {
@@ -856,6 +884,19 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
             const hit = host.menuEntry(host.appOf(), choice_kind, choice_index) orelse return close(ctx);
             for (hit.entry.choices, 0..) |*ch, i| {
                 const lbl = ch.label.get(engine.uiLang());
+                add(&items, &n, .{ .label = lbl, .en = lbl, .id = @intCast(100 + i), .raw = true });
+            }
+            if (n == 0) return close(ctx);
+        },
+        // "Apps…": os comandos de menu dos bots, com o nome do app quando há mais de um.
+        .apps => {
+            var ab: [max_apps]*const ix.Command = undefined;
+            const list = appsOf(ctx, apps_channel, apps_kind, &ab);
+            const many = for (list) |cmd| {
+                if (cmd.app != list[0].app) break true;
+            } else false;
+            for (list, 0..) |cmd, i| {
+                const lbl = if (many) std.fmt.bufPrint(&apps_labels[i], "{s} · {s}", .{ cmd.label, d.utf8Prefix(interact.appNameOf(cmd), 40) }) catch cmd.label else cmd.label;
                 add(&items, &n, .{ .label = lbl, .en = lbl, .id = @intCast(100 + i), .raw = true });
             }
             if (n == 0) return close(ctx);
@@ -1102,6 +1143,12 @@ fn choose(ctx: *d.Ctx, kind: state.MenuKind, id: Id, item: u8, r: d.Rect) void {
     if ((kind == .folder or kind == .folder_pick or kind == .guild) and pastas_ui.choose(ctx, kind, id, item, r)) return;
     if ((kind == .user or kind == .channel or kind == .guild) and locais_menu.choose(ctx, kind, id, if (kind == .user) dmWith(ctx, id) else null, item)) return;
     if (kind != .message and conta_menu.choose(ctx, kind, id, item, r)) return;
+    if (kind == .apps) {
+        var ab: [max_apps]*const ix.Command = undefined;
+        const list = appsOf(ctx, apps_channel, apps_kind, &ab);
+        if (item >= 100 and item - 100 < list.len) interact.runMenuCommand(ctx, apps_channel, list[item - 100], id);
+        return;
+    }
     if (kind == .voice_move and item >= 100) {
         var tb: [20]Id = undefined;
         const list = voiceTargets(ctx, id, &tb);
@@ -1227,6 +1274,11 @@ fn choose(ctx: *d.Ctx, kind: state.MenuKind, id: Id, item: u8, r: d.Rect) void {
         id_mute_local => ctx.act(.{ .set_voice_mute = .{ .user = id, .mute = !st.volumes.isMuted(id) } }),
         24 => if (ctx.store.user(id)) |u| copyFmt(ctx, "{s}", .{u.name}),
         28 => st.popup = .{ .menu = .{ .kind = .voice_move, .id = id, .x = r.x + r.w - 8, .y = r.y + r.h - 70 } },
+        id_apps => if (kind == .message or kind == .user) {
+            apps_kind = if (kind == .message) 3 else 2;
+            apps_channel = if (kind == .message) (if (ctx.store.findAny(id)) |f| f.cs.info.id else 0) else st.activeChannel() orelse 0;
+            st.popup = .{ .menu = .{ .kind = .apps, .id = id, .x = r.x + r.w - 8, .y = r.y + r.h - 70 } };
+        },
         29 => if (movable(ctx, id)) |cs| ctx.act(.{ .move_member = .{ .guild = cs.info.guild, .user = id, .channel = null } }),
         40, 60 => ctx.act(.{ .mark_read = id }),
         id_channel_unread => ctx.act(.{ .mark_channel_unread = id }),

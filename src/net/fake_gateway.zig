@@ -736,6 +736,9 @@ pub const Gateway = struct {
         try g.demoEmojis();
         try g.demoStickers();
         g.emit(.{ .status = .ready });
+        // LARPER_DEMO_ACAO: o que o Discord exigiria da conta (REQUIRE_VERIFIED_PHONE…), para
+        // ver o aviso de ui/acao_conta.zig na demonstração e nos prints.
+        if (c.SDL_getenv("LARPER_DEMO_ACAO")) |v| g.emit(.{ .acao_conta = @import("../core/acao_conta.zig").deTexto(std.mem.span(v)) });
         g.next_live_ms = nowMs() + 6000;
         if (c.SDL_getenv("LARPER_FLOOD")) |f| {
             g.flood_per_s = std.fmt.parseInt(u32, std.mem.span(f), 10) catch 0;
@@ -1318,7 +1321,7 @@ pub const Gateway = struct {
                         continue;
                     }
                     // O captcha passa pelo mesmo caminho de uma resposta de verdade da API.
-                    if (status == .captcha) @import("challenge.zig").observe(400, "POST", "/v9/invites/qacaptcha", captcha_body);
+                    if (status == .captcha) _ = @import("challenge.zig").observe(400, "POST", "/v9/invites/qacaptcha", captcha_body);
                     // Sem servidor novo na demonstração: "entra" num que já está na barra.
                     g.emit(.{ .invite_joined = .{ .code = code, .status = status, .guild = if (status == .ok) guildId(2) else 0 } });
                 },
@@ -3104,6 +3107,7 @@ fn demoInvite(code: []const u8) !types.Invite {
 
 fn freeOne(m: types.Message) void {
     alloc.free(m.content);
+    types.freeUso(alloc, m.uso);
     if (m.mention_roles.len > 0) alloc.free(m.mention_roles);
     types.freeAttachments(alloc, m.attachments);
     types.freeEmbeds(alloc, m.embeds);
@@ -3469,7 +3473,10 @@ fn buildHistory(channel: Id, now_ms: i64) ![]types.Message {
     if (channel == media_channel) try demoMediaMessages(msgs);
     if (channel == reply_preview_channel) try demoReplyPreviews(msgs);
     // #bugs: o bot com botões, menus, modal e comandos de barra.
-    if (channel == fake_interactions.channel()) try fake_interactions.demoMessage(&msgs[n - 1]);
+    if (channel == fake_interactions.channel()) {
+        try fake_interactions.demoMessage(&msgs[n - 1]);
+        try fake_interactions.demoUsed(&msgs[n - 2]);
+    }
     // #interface: links do Discord, convites e menções clicáveis.
     if (channel == channelId(0, 10)) {
         const set = struct {

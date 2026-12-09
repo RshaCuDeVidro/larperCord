@@ -389,6 +389,7 @@ Approved: the plugin can talk to this address
 approx. leave
 Apps and sites you signed in to with Discord. Each one only sees what's listed under its name.
 Apps Permissions
+Apps…
 Arabic
 Archive after inactivity
 Archive Thread
@@ -625,6 +626,7 @@ Channel topic
 CHANNEL TYPE
 CHANNELS
 Channels
+Channels & Roles
 Channels & Roles…
 Channels (up to 5)
 Character counter
@@ -692,6 +694,7 @@ Click to show the spoiler
 Click: the first color. Right-click: the second.
 Climbs onto the member list, sits on the last message, hangs from the header, peeks out from behind the channel list. When you switch channels, it jumps along.
 Close
+Close (comes back if Discord asks for something else)
 Close (Esc)
 Close (the dot on settings stays)
 Close and reopen to try again.
@@ -1225,6 +1228,7 @@ Discord is still indexing this server's members. Try again in a few seconds.
 Discord may ask for a captcha. If it does, it opens in a small window (or in your browser).
 Discord may ask for more default channels when enabling; if it does, the reason shows up here.
 Discord member since
+Discord needs you to do something on your account before continuing.
 Discord only accepts a banner from Nitro accounts. If it refuses, its reason shows here.
 Discord only accepts a server avatar, banner and about me from Nitro accounts. If it refuses, its reason shows here.
 Discord only accepts reactions from people who can speak in the call
@@ -1242,6 +1246,9 @@ Discord refused: {s}
 Discord rejected one of the fields (name, size or format).
 Discord rejected that token (test).
 Discord rejected the session.
+Discord requires a phone number on your account.
+Discord requires a verified email on your account.
+Discord requires a verified email or a phone number on your account.
 Discord requires E2EE (DAVE) and negotiation failed ({d}).
 Discord requires two-factor authentication on your account to change this. Turn it on in Settings → My Account and try again.
 Discord scans and deletes explicit images and videos from the members it covers.
@@ -1252,6 +1259,8 @@ Discord Soundboard
 Discord soundboard
 Discord soundboard volume
 Discord too: API, images, videos and the gateway (from the next connection). Voice calls always connect directly.
+Discord updated its Terms of Service and Privacy Policy.
+Discord wants a captcha before your account can continue.
 Discord wants a security check before finishing what you asked for.
 Discord wants a security check before opening this conversation.
 Discord wants a security check before sending this friend request.
@@ -1259,6 +1268,9 @@ Discord wants a security check before sending this message.
 Discord wants a security check before you join this server.
 Discord wants a security check before you sign in.
 Discord wants you to verify your account (email or phone) first.
+Discord wants you to verify your account before continuing.
+Discord wants you to verify your account's email again.
+Discord wants you to verify your account's phone number again.
 Discord's address couldn't be found (DNS): the network may be blocking Discord.
 Discord's default
 Discord's security check wasn't completed, so you didn't join. Try again.
@@ -2052,6 +2064,7 @@ limit of {d} saved messages
 Line: 16.7 ms (60 per second). Light bar: the frame came out the same and wasn't drawn.
 Link
 link
+Linked Roles
 Links
 Links are sent without the preview card
 list is full ({d} at most)
@@ -2642,6 +2655,7 @@ Open channels as tabs above the conversation.
 Open Chat
 Open conversation
 Open conversation in floating window
+Open Discord in the browser
 Open Discord's page
 Open discord.com/app in your browser and log in.
 Open discord:// links with larperCord
@@ -2832,6 +2846,7 @@ Pointy
 Politics
 Poll
 Poll closed
+Pong! 🏓 Also try </eco:772> or </ticket abrir:774>.
 Pong! 🏓 Only you can see this reply.
 Popups and menus
 Port
@@ -2926,6 +2941,7 @@ Read and answer each item. Nothing is filled in for you.
 Read Message History
 Read my own messages
 Read the rules
+Read the terms
 Read this conversation's images
 Read this session: {d} images.
 READ TTS MESSAGES
@@ -3285,6 +3301,7 @@ Server deafened
 server deafened
 Server deafened: no sound and no mic
 Server description
+Server Guide
 Server ID
 SERVER INVITE
 Server list
@@ -3619,6 +3636,7 @@ that channel isn't on this account
 that channel isn't on this account: opening in the browser
 That channel no longer exists.
 That combination already belongs to something else in the app (copy, paste, new line, interface size…).
+that command isn't available here
 That conversation isn't available on this account.
 That doesn't look like a Discord token.
 That doesn't look like a single emoji.
@@ -3927,6 +3945,7 @@ This month's history is full: new calls go in from next month.
 This needs Microsoft's WebView2 Runtime (it comes with up-to-date Windows 10 and 11).
 This needs two-factor authentication: confirm with your code, or turn on 2FA in Settings → My Account.
 This needs WebKitGTK: install webkitgtk-6.0 (Arch), libwebkitgtk-6.0-4 (Debian and Ubuntu) or webkitgtk6.0 (Fedora).
+This only opens in the official app
 this only works with a real account
 This role is at or above your highest role: you can only look.
 This search got too long.
@@ -4198,7 +4217,10 @@ Use Voice Activity
 use WAV (PCM) or Ogg Opus
 use WAV, MP3 or Ogg Opus
 Use {s} and turn on
+used a command
+used an app
 Used {d} times · synced {s}
+used {s}
 User limit
 USER SETTINGS
 User Settings  ({s})
@@ -4760,6 +4782,7 @@ Zoom
 {s}, from the translations folder
 {s}, {s} at {s}
 {s}.kdl:{d}:{d}: {s}
+{s}: Discord wants you to verify your account first
 {s}: off
 {s}: on
 {s}: starting…
@@ -4808,6 +4831,8 @@ Zoom
 🎨 Colors picked: 
 🎫 **radinho's desk**: try the buttons, the menus and the slash commands (`/ping`, `/eco`, `/fruta`, `/ticket`, `/avisar`).
 🎫 Ticket opened: {s} (priority: {s})
+👤 <@{s}> is in the server, and radinho likes them.
+💬 Quoted message {s} on radinho.
 📎 {s}
 📝 Thanks, **{s}**! Rating: {s}/5
 📣 <@{s}> was notified.

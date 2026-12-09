@@ -9,6 +9,7 @@ const repo_paths = @import("repo_paths");
 test {
     _ = @import("net/retry.zig");
     _ = @import("core/captcha.zig");
+    _ = @import("core/acao_conta.zig");
     _ = @import("core/canal_oculto.zig");
     _ = @import("core/seguranca.zig");
     _ = @import("net/privacidade_proto.zig");
@@ -187,6 +188,7 @@ test {
     _ = @import("ui/realce.zig");
     _ = @import("ui/emoji_seq.zig");
     _ = @import("platform/movimento_sistema.zig");
+    _ = @import("platform/prioridade.zig");
     _ = @import("ui/mascote_contas.zig");
     _ = @import("ui/mascote_visual.zig");
     _ = @import("ui/mascote_reacoes.zig");
