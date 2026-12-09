@@ -1812,7 +1812,10 @@ pub const Gateway = struct {
         if (std.mem.eql(u8, t, "THREAD_MEMBER_UPDATE")) {
             // É o nosso (o Discord só manda este sobre a própria conta).
             if (j.id(j.get(d, "user_id"))) |uid| if (uid != g.me) return;
-            g.emit(.{ .thread_joined = .{ .thread = j.id(j.get(d, "id")) orelse return, .joined = true } });
+            const tid = j.id(j.get(d, "id")) orelse return;
+            g.emit(.{ .thread_joined = .{ .thread = tid, .joined = true } });
+            // Silenciada e o nível de notificação dela (o menu da thread mostra).
+            @import("extras_net.zig").emitThreadMember(g, tid, d);
             return;
         }
         if (std.mem.eql(u8, t, "THREAD_MEMBERS_UPDATE")) return g.onThreadMembersUpdate(d);

@@ -1,14 +1,19 @@
 //! Pedidos pequenos de um clique sobre mensagens e pessoas: tirar os cartões de links
-//! de uma mensagem e um arquivo de uma mensagem nossa. Aqui ficam os tipos, a lógica
-//! pura e os corpos JSON que vão para a API (testados no `zig build test`); a rede é
-//! net/extras_net.zig, a demonstração app_extras.zig e as telas ficam em ui/.
+//! de uma mensagem e um arquivo de uma mensagem nossa, presentes, apelido de amigo,
+//! notificações de uma thread, acenar (o "Diga oi" com figurinha), tirar reações dos
+//! outros (moderação), de onde é um emoji e limpar os pedidos de mensagem. Aqui ficam os
+//! tipos, a lógica pura e os corpos JSON que vão para a API (testados no `zig build
+//! test`); a rede é net/extras_net.zig, a demonstração app_extras.zig e as telas ficam
+//! em ui/.
 //!
 //! Nada aqui roda sozinho: cada comando sai de um clique da pessoa, uma vez.
 const std = @import("std");
 const types = @import("types.zig");
 const links = @import("links.zig");
 const presente = @import("presente.zig");
+const j = @import("../net/jsonx.zig");
 const Id = types.Id;
+const Value = std.json.Value;
 
 /// SUPPRESS_EMBEDS: a mensagem fica sem os cartões dos links (e sem as imagens deles).
 pub const flag_sem_cartoes: u32 = 1 << 2;
@@ -27,13 +32,29 @@ pub const Cmd = union(enum) {
     resgatar: struct { code: links.InviteCode, channel: Id },
     /// O apelido de um amigo (PATCH /users/@me/relationships/{id}); `nome` vazio tira.
     apelido_amigo: struct { user: Id, nome: []const u8 },
+    /// As notificações de uma thread em que estamos: silenciar (`mudo`) ou o nível.
+    thread_notif: struct { thread: Id, mudo: ?bool = null, nivel: ?NivelThread = null },
+    /// "Diga oi": uma figurinha de aceno (POST /channels/{id}/greet), respondendo à
+    /// mensagem de entrada `reply_to` (0 = a DM nova, sem resposta).
+    acenar: struct { channel: Id, guild: Id = 0, sticker: Id, reply_to: Id = 0 },
+    /// Moderação (Gerenciar mensagens): tirar a reação de uma pessoa (`user`), todas as
+    /// de um emoji (`user` 0) ou todas as da mensagem (`todas`).
+    tirar_reacao: struct { channel: Id, id: Id, emoji: types.Reaction = .{}, user: Id = 0, todas: bool = false },
+    /// De onde é um emoji personalizado (GET /emojis/{id}/source).
+    origem_emoji: Id,
+    /// Entrar num servidor público (PUT /guilds/{id}/members/@me), do cartão do emoji.
+    entrar_servidor: Id,
+    /// "Limpar tudo" dos pedidos de mensagem (PUT /channels/recipients/@me/batch-reject,
+    /// 50 por pedido). A lista no c_allocator.
+    recusar_pedidos: []const Id,
 };
 
 pub fn freeCmd(gpa: std.mem.Allocator, cmd: Cmd) void {
     switch (cmd) {
         .tirar_arquivo => |x| if (x.ficam.len > 0) gpa.free(x.ficam),
         .apelido_amigo => |x| gpa.free(x.nome),
-        .sem_cartoes, .presente, .resgatar => {},
+        .recusar_pedidos => |l| if (l.len > 0) gpa.free(l),
+        .sem_cartoes, .presente, .resgatar, .thread_notif, .acenar, .tirar_reacao, .origem_emoji, .entrar_servidor => {},
     }
 }
 
@@ -42,12 +63,18 @@ pub const Event = union(enum) {
     /// O presente de um código (`info` só com `estado` .ok).
     presente: struct { code: links.InviteCode, estado: enum { ok, invalido, falhou }, info: presente.Presente = .{} },
     resgate: struct { code: links.InviteCode, r: presente.Resgate },
+    /// De onde é o emoji (`info` só com `estado` .ok).
+    origem_emoji: struct { emoji: Id, estado: enum { ok, privado, falhou }, info: OrigemEmoji = .{} },
+    /// O Discord confirmou (THREAD_MEMBER_UPDATE ou a resposta do PATCH): como ficaram
+    /// as notificações de uma thread.
+    thread_notif: struct { thread: Id, flags: u32, mudo: bool },
 };
 
 pub fn freeEvent(gpa: std.mem.Allocator, e: Event) void {
     switch (e) {
         .presente => |p| p.info.deinit(gpa),
-        .resgate => {},
+        .origem_emoji => |o| o.info.deinit(gpa),
+        .resgate, .thread_notif => {},
     }
 }
 
@@ -56,6 +83,7 @@ pub fn dropped(cmd: Cmd) ?Event {
     return switch (cmd) {
         .presente => |code| .{ .presente = .{ .code = code, .estado = .falhou } },
         .resgatar => |x| .{ .resgate = .{ .code = x.code, .r = .sem_conexao } },
+        .origem_emoji => |id| .{ .origem_emoji = .{ .emoji = id, .estado = .falhou } },
         else => null,
     };
 }
@@ -159,7 +187,206 @@ pub fn corpoApelido(gpa: std.mem.Allocator, nome: []const u8) ![]u8 {
     return out.toOwnedSlice(gpa);
 }
 
+// --- Notificações de uma thread ------------------------------------------------------------
+
+/// O nível de uma thread (os bits do membro: ALL_MESSAGES, ONLY_MENTIONS, NO_MESSAGES).
+pub const NivelThread = enum(u32) { todas = 1 << 1, mencoes = 1 << 2, nada = 1 << 3 };
+pub const bits_nivel: u32 = (1 << 1) | (1 << 2) | (1 << 3);
+
+/// O nível que os bits dizem (null = nenhum escolhido: vale o padrão do canal).
+pub fn nivelDe(flags: u32) ?NivelThread {
+    if (flags & (1 << 3) != 0) return .nada;
+    if (flags & (1 << 2) != 0) return .mencoes;
+    if (flags & (1 << 1) != 0) return .todas;
+    return null;
+}
+
+/// O corpo do PATCH .../thread-members/@me/settings: silenciar (até reativar) ou o
+/// nível (só o bit dele: o Discord não deixa mexer no primeiro, o de "já interagiu").
+pub fn corpoThreadNotif(buf: []u8, mudo: ?bool, nivel: ?NivelThread) []const u8 {
+    if (mudo) |m| {
+        if (!m) return "{\"muted\":false}";
+        return "{\"muted\":true,\"mute_config\":{\"end_time\":null,\"selected_time_window\":-1}}";
+    }
+    const n = nivel orelse return "{}";
+    return std.fmt.bufPrint(buf, "{{\"flags\":{d}}}", .{@intFromEnum(n)}) catch "{}";
+}
+
+// --- Acenar --------------------------------------------------------------------------------
+
+/// O corpo do POST /channels/{id}/greet: a figurinha e, numa mensagem de entrada, a
+/// resposta a ela (sem marcar ninguém além de quem entrou, como o cliente oficial).
+pub fn corpoAceno(buf: []u8, sticker: Id, channel: Id, guild: Id, reply_to: Id) []const u8 {
+    if (reply_to == 0) return std.fmt.bufPrint(buf, "{{\"sticker_ids\":[\"{d}\"]}}", .{sticker}) catch "";
+    if (guild == 0) return std.fmt.bufPrint(buf, "{{\"sticker_ids\":[\"{d}\"],\"message_reference\":{{\"channel_id\":\"{d}\",\"message_id\":\"{d}\"}}}}", .{ sticker, channel, reply_to }) catch "";
+    return std.fmt.bufPrint(buf, "{{\"sticker_ids\":[\"{d}\"],\"message_reference\":{{\"guild_id\":\"{d}\",\"channel_id\":\"{d}\",\"message_id\":\"{d}\"}}}}", .{ sticker, guild, channel, reply_to }) catch "";
+}
+
+/// A figurinha de aceno dos pacotes padrão: a primeira chamada "wave" (ou que tem "wave"
+/// no nome), senão um "hi"/"hello"/"hey". null = nenhuma (o botão não aparece).
+pub fn figurinhaAceno(packs: []const @import("stickers.zig").Pack) ?Id {
+    const prefere = [_][]const u8{ "wave", "hi", "hello", "hey", "oi" };
+    for (prefere) |nome| for (packs) |p| for (p.stickers) |st| {
+        if (std.ascii.eqlIgnoreCase(st.name, nome)) return st.id;
+    };
+    for (packs) |p| for (p.stickers) |st| if (std.ascii.findIgnoreCase(st.name, "wave") != null) return st.id;
+    return null;
+}
+
+// --- Tirar reações (moderação) -------------------------------------------------------------
+
+/// O caminho do DELETE: a reação de uma pessoa (com o tipo, se for super), todas as de
+/// um emoji, ou todas as da mensagem.
+pub fn caminhoTirarReacao(buf: []u8, channel: Id, id: Id, emoji: *const types.Reaction, user: Id, todas: bool) []const u8 {
+    if (todas) return std.fmt.bufPrint(buf, "/channels/{d}/messages/{d}/reactions", .{ channel, id }) catch "";
+    var enc: [128]u8 = undefined;
+    const key = j.reactionKey(&enc, emoji.text(), emoji.custom);
+    if (user == 0) return std.fmt.bufPrint(buf, "/channels/{d}/messages/{d}/reactions/{s}", .{ channel, id, key }) catch "";
+    if (emoji.burst > 0) return std.fmt.bufPrint(buf, "/channels/{d}/messages/{d}/reactions/{s}/1/{d}", .{ channel, id, key, user }) catch "";
+    return std.fmt.bufPrint(buf, "/channels/{d}/messages/{d}/reactions/{s}/{d}", .{ channel, id, key, user }) catch "";
+}
+
+// --- De onde é um emoji --------------------------------------------------------------------
+
+/// O servidor (ou o app) dono de um emoji (textos alocados; `deinit` solta).
+pub const OrigemEmoji = struct {
+    app: bool = false,
+    guild: Id = 0,
+    nome: []const u8 = "",
+    icon: []const u8 = "",
+    /// Público (DISCOVERABLE): dá para entrar sem convite.
+    publico: bool = false,
+    membros: u32 = 0,
+    online: u32 = 0,
+
+    pub fn deinit(o: OrigemEmoji, gpa: std.mem.Allocator) void {
+        if (o.nome.len > 0) gpa.free(o.nome);
+        if (o.icon.len > 0) gpa.free(o.icon);
+    }
+};
+
+/// A resposta do GET /emojis/{id}/source (null = não diz de onde).
+pub fn lerOrigem(gpa: std.mem.Allocator, v: Value) !?OrigemEmoji {
+    const tipo = j.str(j.get(v, "type")) orelse return null;
+    if (std.mem.eql(u8, tipo, "APPLICATION")) {
+        const a = j.get(v, "application") orelse return null;
+        const nome = j.str(j.get(a, "name")) orelse "";
+        return .{ .app = true, .nome = if (nome.len > 0) try gpa.dupe(u8, nome[0..@min(nome.len, 100)]) else "" };
+    }
+    const g = j.get(v, "guild") orelse return null;
+    if (g == .null) return null;
+    var o: OrigemEmoji = .{
+        .guild = j.id(j.get(g, "id")) orelse return null,
+        .membros = @intCast(std.math.clamp(j.int(j.get(g, "approximate_member_count")) orelse 0, 0, std.math.maxInt(u32))),
+        .online = @intCast(std.math.clamp(j.int(j.get(g, "approximate_presence_count")) orelse 0, 0, std.math.maxInt(u32))),
+    };
+    for (j.array(j.get(g, "features"))) |f| if (j.str(f)) |s| if (std.mem.eql(u8, s, "DISCOVERABLE")) {
+        o.publico = true;
+    };
+    const nome = j.str(j.get(g, "name")) orelse "";
+    if (nome.len > 0) o.nome = try gpa.dupe(u8, nome[0..@min(nome.len, 100)]);
+    errdefer if (o.nome.len > 0) gpa.free(o.nome);
+    if (j.str(j.get(g, "icon"))) |ic| if (ic.len > 0 and ic.len <= 64) {
+        o.icon = try gpa.dupe(u8, ic);
+    };
+    return o;
+}
+
+// --- Pedidos de mensagem -------------------------------------------------------------------
+
+/// Quantos pedidos o Discord recusa de uma vez.
+pub const max_recusar = 50;
+
+/// O corpo do batch-reject: `{"channel_ids":["…"]}`. Alocado com `gpa`.
+pub fn corpoRecusar(gpa: std.mem.Allocator, ids: []const Id) ![]u8 {
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(gpa);
+    try out.appendSlice(gpa, "{\"channel_ids\":[");
+    for (ids, 0..) |id, i| {
+        if (i > 0) try out.append(gpa, ',');
+        try out.print(gpa, "\"{d}\"", .{id});
+    }
+    try out.appendSlice(gpa, "]}");
+    return out.toOwnedSlice(gpa);
+}
+
 const tst = std.testing;
+
+test "thread: silenciar, o nível e de volta dos bits" {
+    var b: [48]u8 = undefined;
+    try tst.expectEqualStrings("{\"muted\":true,\"mute_config\":{\"end_time\":null,\"selected_time_window\":-1}}", corpoThreadNotif(&b, true, null));
+    try tst.expectEqualStrings("{\"muted\":false}", corpoThreadNotif(&b, false, null));
+    try tst.expectEqualStrings("{\"flags\":2}", corpoThreadNotif(&b, null, .todas));
+    try tst.expectEqualStrings("{\"flags\":4}", corpoThreadNotif(&b, null, .mencoes));
+    try tst.expectEqualStrings("{\"flags\":8}", corpoThreadNotif(&b, null, .nada));
+    // O bit de "já interagiu" (1) não diz o nível.
+    try tst.expect(nivelDe(1) == null);
+    try tst.expectEqual(NivelThread.mencoes, nivelDe(1 | 4).?);
+    try tst.expectEqual(NivelThread.nada, nivelDe(8).?);
+}
+
+test "acenar: o corpo com e sem a mensagem de entrada, e qual figurinha" {
+    var b: [256]u8 = undefined;
+    try tst.expectEqualStrings("{\"sticker_ids\":[\"5\"]}", corpoAceno(&b, 5, 10, 0, 0));
+    try tst.expectEqualStrings("{\"sticker_ids\":[\"5\"],\"message_reference\":{\"guild_id\":\"9\",\"channel_id\":\"10\",\"message_id\":\"77\"}}", corpoAceno(&b, 5, 10, 9, 77));
+    const stickers = @import("stickers.zig");
+    var l1 = [_]stickers.Sticker{ .{ .id = 1, .name = "Thanks" }, .{ .id = 2, .name = "Hi" }, .{ .id = 3, .name = "Wumpus Wave" } };
+    var l2 = [_]stickers.Sticker{.{ .id = 4, .name = "WAVE" }};
+    const p1 = [_]stickers.Pack{.{ .id = 1, .name = "a", .stickers = &l1 }};
+    // "wave" exato vence; sem ele, o "hi"; sem os dois, o que tem "wave" no nome.
+    const p2 = [_]stickers.Pack{ .{ .id = 1, .name = "a", .stickers = &l1 }, .{ .id = 2, .name = "b", .stickers = &l2 } };
+    try tst.expectEqual(@as(?Id, 4), figurinhaAceno(&p2));
+    try tst.expectEqual(@as(?Id, 2), figurinhaAceno(&p1));
+    var l3 = [_]stickers.Sticker{ .{ .id = 1, .name = "Thanks" }, .{ .id = 3, .name = "Wumpus Wave" } };
+    const p3 = [_]stickers.Pack{.{ .id = 1, .name = "a", .stickers = &l3 }};
+    try tst.expectEqual(@as(?Id, 3), figurinhaAceno(&p3));
+    try tst.expect(figurinhaAceno(&.{}) == null);
+}
+
+test "tirar reações: de uma pessoa, de um emoji e todas" {
+    var b: [256]u8 = undefined;
+    var r = types.Reaction.init("🔥");
+    try tst.expectEqualStrings("/channels/1/messages/2/reactions/%F0%9F%94%A5/7", caminhoTirarReacao(&b, 1, 2, &r, 7, false));
+    try tst.expectEqualStrings("/channels/1/messages/2/reactions/%F0%9F%94%A5", caminhoTirarReacao(&b, 1, 2, &r, 0, false));
+    try tst.expectEqualStrings("/channels/1/messages/2/reactions", caminhoTirarReacao(&b, 1, 2, &r, 0, true));
+    r.burst = 1;
+    try tst.expectEqualStrings("/channels/1/messages/2/reactions/%F0%9F%94%A5/1/7", caminhoTirarReacao(&b, 1, 2, &r, 7, false));
+    const cu = types.Reaction.initCustom("kek", 99, false);
+    try tst.expectEqualStrings("/channels/1/messages/2/reactions/kek:99/7", caminhoTirarReacao(&b, 1, 2, &cu, 7, false));
+}
+
+test "origem do emoji: servidor público, privado e de um app" {
+    const a = tst.allocator;
+    const src =
+        \\{"type":"GUILD","application":null,"guild":{"id":"55","name":"Zig Brasil","icon":"abc","features":["COMMUNITY","DISCOVERABLE"],
+        \\ "approximate_member_count":1200,"approximate_presence_count":300,"emojis":[]}}
+    ;
+    const p = try std.json.parseFromSlice(Value, a, src, .{});
+    defer p.deinit();
+    const o = (try lerOrigem(a, p.value)).?;
+    defer o.deinit(a);
+    try tst.expectEqual(@as(Id, 55), o.guild);
+    try tst.expectEqualStrings("Zig Brasil", o.nome);
+    try tst.expectEqualStrings("abc", o.icon);
+    try tst.expect(o.publico and !o.app);
+    try tst.expectEqual(@as(u32, 1200), o.membros);
+    const ap = try std.json.parseFromSlice(Value, a, "{\"type\":\"APPLICATION\",\"guild\":null,\"application\":{\"id\":\"1\",\"name\":\"Bot Legal\"}}", .{});
+    defer ap.deinit();
+    const oa = (try lerOrigem(a, ap.value)).?;
+    defer oa.deinit(a);
+    try tst.expect(oa.app);
+    try tst.expectEqualStrings("Bot Legal", oa.nome);
+    const nada = try std.json.parseFromSlice(Value, a, "{\"type\":\"GUILD\",\"guild\":null}", .{});
+    defer nada.deinit();
+    try tst.expect(try lerOrigem(a, nada.value) == null);
+}
+
+test "pedidos de mensagem: o corpo do limpar tudo" {
+    const a = tst.allocator;
+    const body = try corpoRecusar(a, &.{ 11, 22 });
+    defer a.free(body);
+    try tst.expectEqualStrings("{\"channel_ids\":[\"11\",\"22\"]}", body);
+}
 
 test "apelido de amigo: o corpo, tirar e o limite" {
     const a = tst.allocator;

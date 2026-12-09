@@ -344,6 +344,7 @@ Anime & manga
 Announcement
 Annually on {s}
 Another server
+Answer emoji
 Answer the items marked *.
 Answer the questions marked *.
 Answer {d}
@@ -636,6 +637,7 @@ Chosen folder: {s}
 Classic
 Clear
 Clear after
+Clear All
 Clear cache ({s})
 Clear Custom Status
 Clear status
@@ -644,6 +646,8 @@ Clear the list
 Clear this color
 Click
 Click a frame to see its content.
+Click again to confirm
+Click again to decline all
 Click again to delete
 Click again to delete the call history
 Click again to delete the name history
@@ -800,7 +804,9 @@ couldn't change the nameplate
 couldn't change the profile colors
 couldn't change the profile effect
 couldn't change the role
+couldn't change the thread's notifications
 Couldn't check the last request.
+couldn't clear the message requests
 Couldn't connect to Discord.
 couldn't copy the file into larperCord's folder
 couldn't copy the image
@@ -828,6 +834,7 @@ couldn't end the poll
 Couldn't export (no space or no permission in that folder?)
 Couldn't find "{s}" among the people the app has loaded.
 Couldn't find channel "{s}" in this server.
+Couldn't find out where it's from.
 couldn't find that account's token in the keyring
 Couldn't find that account's token in the keyring.
 couldn't find the Downloads folder
@@ -837,6 +844,7 @@ couldn't forward the message
 Couldn't generate the key here.
 Couldn't go live.
 couldn't ignore
+couldn't join the server
 couldn't join the thread
 Couldn't join. Try again in a moment.
 couldn't leave the group
@@ -926,6 +934,7 @@ couldn't remove from the group
 couldn't remove the attachment
 couldn't remove the embeds
 couldn't remove the location from {s}; the message wasn't sent
+couldn't remove the reaction
 couldn't remove the vote
 couldn't ring
 couldn't save
@@ -967,6 +976,7 @@ couldn't unpin
 couldn't update the friendship
 couldn't vote
 Couldn't watch the stream.
+couldn't wave
 Couldn't write FFmpeg to disk.
 Couldn't write the update files.
 Couldn't write to ~/.config/autostart.
@@ -1192,6 +1202,7 @@ Discord didn't let this account search this server or conversation.
 Discord didn't play the sound: {s}
 Discord didn't return the authorization
 Discord didn't return the email token
+Discord didn't send a wave sticker
 Discord didn't send an authorization link for that type
 Discord didn't send the codes
 Discord didn't send the reaction: {s}
@@ -1377,6 +1388,7 @@ emoji added to favorites
 Emoji and stickers
 Emoji and text
 emoji removed from favorites
+Emoji Server
 emoji_name
 empty = your username
 Empty response.
@@ -1640,6 +1652,7 @@ Glyphs (FreeType)
 Go idle automatically
 Go Live
 Go to a channel, server, DM, theme, action or option…
+Go to Server
 Go to server
 Go to tab N
 goes as an image
@@ -1898,6 +1911,7 @@ Join a server
 Join a server with an invite
 Join anyway
 Join call
+Join Server
 Join this channel's call
 Join Thread
 join us: https://discord.gg/larper
@@ -2084,6 +2098,7 @@ Looking for the dictionary…
 Looking for the system voice…
 Looking on this computer…
 Looking up mutual servers…
+Looking up where it's from…
 Low
 low
 Lower Hand
@@ -2259,6 +2274,7 @@ Mute Members
 Mute or unmute
 Mute or unmute the fullscreen video
 Mute Server
+Mute Thread
 Muted
 muted
 Muted channels (right-click → Mute) never notify.
@@ -2367,6 +2383,7 @@ no connection: the message wasn't published
 no connection: the poll wasn't ended
 no connection: the poll wasn't sent
 no connection: the vote didn't go through
+no connection: you didn't join the server
 no connection: you didn't leave the server
 No connections.
 No conversation open.
@@ -2374,6 +2391,7 @@ No description.
 No devices in the list.
 No ears
 no embedded links here
+No emoji
 No emoji yet.
 No feature matches "{s}".
 no FFmpeg, opened in the browser. To play here: Settings → Chat → Videos
@@ -2942,6 +2960,7 @@ Remove
 Remove 2FA
 Remove 2FA…
 Remove Account
+Remove All
 Remove answer
 Remove approval
 Remove Attachment
@@ -2971,7 +2990,9 @@ Remove SMS…
 Remove spoiler
 Remove Style
 Remove Super Reaction
+Remove This Emoji
 Remove this filter
+Remove this person's reaction
 Remove Timeout
 Remove timeout (ends {s})
 Remove Timeout…
@@ -3644,6 +3665,7 @@ The conversation in bubbles, like a messaging app.
 The current one
 The custom look is for the Terminal mascot. Pick the Terminal above to see and use it.
 The data of {s} in the zip doesn't check out (damaged zip?)
+the demo doesn't join new servers
 The demo has no Discord account: authorized apps show up with a real account.
 The demo has no Discord account: connections show up with a real account.
 The demo has no Discord account: devices show up with a real account.
@@ -3837,6 +3859,9 @@ This device
 This device · {s}
 This doesn't look like a zip (or its end is damaged).
 This downloads {d} MB from {s}, a third-party project unrelated to larperCord. The app checks the file's SHA-256 and keeps only what it needs, about {d} MB on disk. Once installed, FFmpeg runs inside the app whenever a video plays.
+This emoji is from a private server.
+This emoji is from the app {s}.
+This emoji is from {s}.
 this emoji is unavailable in its server
 this emoji requires Nitro: it's animated or from another server
 this emoji's server only lets some roles use it
@@ -3889,6 +3914,7 @@ This thread is locked.
 This version of Windows has no spell checker (it needs Windows 8 or newer).
 This zip's list is too big to show here.
 Thread name
+Thread Notifications…
 Thread options
 Thread stacks
 Threads in {s}{s}
@@ -4068,6 +4094,7 @@ Unmute  ({s})
 Unmute Channel
 Unmute Conversation
 Unmute Server
+Unmute Thread
 unmutes the microphone
 unofficial client · against Discord's Terms of Service, use at your own risk
 Unofficial client: using user accounts outside the official app is against Discord's terms.
@@ -4739,6 +4766,8 @@ Zoom
 🎨 Colors picked: 
 🎫 **radinho's desk**: try the buttons, the menus and the slash commands (`/ping`, `/eco`, `/fruta`, `/ticket`, `/avisar`).
 🎫 Ticket opened: {s} (priority: {s})
+👋 Wave to say hi!
+👋 Wave to {s}
 📎 {s}
 📝 Thanks, **{s}**! Rating: {s}/5
 📣 <@{s}> was notified.

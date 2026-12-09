@@ -17,8 +17,11 @@ pub fn handle(app: *App, cmd: extras.Cmd) void {
 
 /// As respostas da rede: o cartão do presente (ui/presente.zig) fica com elas.
 pub fn onEvent(app: *App, e: extras.Event) void {
-    _ = app;
-    @import("ui/presente.zig").deliver(e);
+    switch (e) {
+        .presente, .resgate => @import("ui/presente.zig").deliver(e),
+        .origem_emoji => @import("ui/extras.zig").deliverOrigem(e.origem_emoji),
+        .thread_notif => |t| app.store.setThreadNotif(t.thread, t.flags, t.mudo),
+    }
 }
 
 fn demo(app: *App, cmd: extras.Cmd) !void {
@@ -46,6 +49,20 @@ fn demo(app: *App, cmd: extras.Cmd) !void {
         },
         // O gateway falso responde (net/fake_extras.zig).
         .presente, .resgatar => {},
+        // O MESSAGE_REACTION_REMOVE (_EMOJI, _ALL) que o Discord mandaria.
+        .tirar_reacao => |x| if (x.todas)
+            try app.store.apply(.{ .reaction_clear = .{ .channel = x.channel, .id = x.id, .emoji = null } }, nowMs())
+        else if (x.user == 0)
+            try app.store.apply(.{ .reaction_clear = .{ .channel = x.channel, .id = x.id, .emoji = x.emoji } }, nowMs())
+        else {
+            var r = x.emoji;
+            r.burst = if (x.emoji.burst > 0) 1 else 0;
+            try app.store.apply(.{ .reaction = .{ .channel = x.channel, .id = x.id, .emoji = r, .user = x.user, .add = false } }, nowMs());
+        },
+        // Os CHANNEL_DELETE dos pedidos recusados.
+        .recusar_pedidos => |ids| for (ids) |id| try app.store.apply(.{ .channel_delete = id }, nowMs()),
+        // O gateway falso responde (net/fake_extras.zig).
+        .thread_notif, .acenar, .origem_emoji, .entrar_servidor => {},
         // O RELATIONSHIP_UPDATE com o apelido novo.
         .apelido_amigo => |x| {
             const t = extras.apelidoLimpo(x.nome);

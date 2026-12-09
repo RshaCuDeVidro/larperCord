@@ -9,6 +9,7 @@ const i18n = @import("i18n.zig");
 const state = @import("state.zig");
 const types = @import("../core/types.zig");
 const conta = @import("../core/conta.zig");
+const extras = @import("../core/extras.zig");
 const image_uri = @import("../core/image_uri.zig");
 const c = @import("c");
 const Item = @import("popup.zig").Item;
@@ -165,7 +166,16 @@ pub fn guildItems(ctx: *d.Ctx, id: Id, out: []Item) usize {
 pub fn channelItems(ctx: *d.Ctx, id: Id, out: []Item) usize {
     var l: List = .{ .items = out };
     const cs = ctx.store.channel(id) orelse return 0;
-    if (cs.info.thread != null) return 0;
+    // Thread: as notificações são do nosso membro dela (core/extras.zig), só estando nela.
+    if (cs.info.thread) |t| {
+        if (!t.joined) return 0;
+        l.add(if (t.muted)
+            .{ .label = "Reativar thread", .en = "Unmute Thread", .id = channel_mute }
+        else
+            .{ .label = "Silenciar thread", .en = "Mute Thread", .id = channel_mute });
+        l.add(.{ .label = "Notificações da thread…", .en = "Thread Notifications…", .id = channel_notif });
+        return l.n;
+    }
     l.add(if (ctx.st.conta.channelMuted(cs.info.guild, id, ctx.now_ms))
         .{ .label = "Reativar notificações", .en = "Unmute Channel", .id = channel_mute }
     else
@@ -202,6 +212,14 @@ pub fn notifItems(ctx: *d.Ctx, id: Id, out: []Item) usize {
         return l.n;
     }
     const cs = ctx.store.channel(id) orelse return 0;
+    if (cs.info.thread) |t| {
+        // Sem nível escolhido, a thread segue o canal (nenhuma marca).
+        const nv = extras.nivelDe(t.member_flags);
+        l.add(.{ .label = "Todas as mensagens", .en = "All Messages", .id = lv_all, .on = nv == .todas });
+        l.add(.{ .label = "Só @menções", .en = "Only @mentions", .id = lv_mentions, .on = nv == .mencoes });
+        l.add(.{ .label = "Nada", .en = "Nothing", .id = lv_nothing, .on = nv == .nada });
+        return l.n;
+    }
     const gs = ctx.st.conta.settings(cs.info.guild);
     const lv: conta.Level = if (gs) |s| (if (s.override(id)) |o| o.level else .inherit) else .inherit;
     l.add(.{ .label = if (cs.info.guild == 0) "Padrão das DMs" else "Padrão do servidor", .en = if (cs.info.guild == 0) "Use DM Default" else "Use Server Default", .id = lv_inherit, .on = lv == .inherit });
@@ -248,10 +266,23 @@ pub fn choose(ctx: *d.Ctx, kind: state.MenuKind, id: Id, item: u8, r: d.Rect) bo
         guild_notif, channel_notif => st.popup = .{ .menu = .{ .kind = .notif, .id = id, .x = r.x, .y = r.y } },
         channel_mute => {
             const cs = ctx.store.channel(id) orelse return true;
+            if (cs.info.thread) |t| {
+                ctx.act(.{ .extras = .{ .thread_notif = .{ .thread = id, .mudo = !t.muted } } });
+                return true;
+            }
             ctx.act(.{ .conta = .{ .notif = .{ .target = id, .change = .{ .channel_mute = .{ .channel = id, .on = !st.conta.channelMuted(cs.info.guild, id, ctx.now_ms) } } } } });
         },
         lv_all, lv_mentions, lv_nothing, lv_inherit => {
             if (kind != .notif) return false;
+            if (ctx.store.channel(id)) |cs| if (cs.info.thread != null) {
+                const nv: extras.NivelThread = switch (item) {
+                    lv_all => .todas,
+                    lv_nothing => .nada,
+                    else => .mencoes,
+                };
+                ctx.act(.{ .extras = .{ .thread_notif = .{ .thread = id, .nivel = nv } } });
+                return true;
+            };
             const change: conta.Change = if (ctx.store.guild(id) != null)
                 .{ .level = level(item) }
             else

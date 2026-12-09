@@ -263,6 +263,7 @@ fn popupKey(p: state.Popup) u64 {
         .tela => 137,
         .link_confirm => 139 +% @as(u64, @import("link_confirm.zig").key()) *% 31,
         .apelido_amigo => |t| 191 +% t.user *% 31,
+        .emoji_origem => |t| 193 +% t.emoji *% 31,
         .status_voz => |t| 109 +% t.channel *% 31,
         .eventos => |t| 131 +% t.guild *% 31,
     };
@@ -396,6 +397,7 @@ pub fn draw(ctx: *d.Ctx) void {
         .denuncia => |t| @import("denuncia.zig").draw(ctx, t.message),
         .link_confirm => @import("link_confirm.zig").draw(ctx),
         .apelido_amigo => |t| @import("extras.zig").drawApelido(ctx, t.user),
+        .emoji_origem => |t| @import("extras.zig").drawOrigem(ctx, t.emoji, t.x, t.y),
         .none => {},
     }
     defer n_tracked = 0;

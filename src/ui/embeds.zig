@@ -166,8 +166,9 @@ pub fn block(ctx: *d.Ctx, dl: ?*c.ImDrawList, m: *const StoredMessage, x: f32, y
     cur_guild = ctx.store.guildOfChannel(m.msg.channel);
     const invites = hasInvite(m);
     const gifts = presente_ui.hasGift(m);
+    const aceno = @import("extras.zig").temAceno(ctx, &m.msg);
     const foot = interact.footerHeight(m, ctx.now_ms);
-    if (m.msg.embeds.len == 0 and !invites and !gifts and foot == 0) return 0;
+    if (m.msg.embeds.len == 0 and !invites and !gifts and !aceno and foot == 0) return 0;
     // Botões e menus dos cartões sabem de que mensagem são.
     interact.beginMessage(m);
     var y = y_in;
@@ -215,6 +216,11 @@ pub fn block(ctx: *d.Ctx, dl: ?*c.ImDrawList, m: *const StoredMessage, x: f32, y
     }
     // Links de presente: o cartão com o Resgatar (ui/presente.zig).
     if (gifts) y += presente_ui.block(ctx, dl, m, x, y, avail, alpha, gap);
+    // Alguém entrou: "Acenar para dar oi!" com uma figurinha (ui/extras.zig).
+    if (aceno) {
+        if (dl) |l| @import("extras.zig").botaoAceno(ctx, l, &m.msg, x, y, alpha);
+        y += @import("extras.zig").aceno_h;
+    }
     // "Pensando…", "falhou" e "só você vê" (respostas de interação).
     if (foot > 0) {
         y += 4;

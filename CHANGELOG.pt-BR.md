@@ -58,6 +58,12 @@
 - Tirar os cartões dos links de uma mensagem ("Remover embeds" no menu da mensagem: na sua, ou na de qualquer um com Gerenciar mensagens) e tirar um arquivo da sua mensagem (botão direito no arquivo → "Remover anexo", com confirmação); a mensagem muda para todo mundo, como no Discord. Quando o último arquivo sai de uma mensagem, a conversa não continua mostrando ele.
 - Links de presente (discord.gift/… e discord.com/gifts/…) viram um cartão, como no Discord: o que é o presente (o plano e por quanto tempo), quem deu, quando vence e se já foi resgatado ou venceu, com o botão Resgatar. O presente só é consultado quando o cartão aparece, e o resgate só sai do seu clique; quando o Discord recusa, o cartão diz o porquê (já resgatado, você já tem, pede uma forma de pagamento, não combina com a sua assinatura, inválido).
 - O dono do servidor pode excluir o servidor (Configurações do servidor → Visão geral → "Excluir servidor…", digitando o nome do servidor para confirmar, como no Discord) e passar a posse ("Transferir posse…" no menu de alguém do servidor, com a caixa "Eu entendo" e, nas contas sem autenticação em dois fatores, o código que o Discord manda por e-mail). Com a autenticação em dois fatores ligada, os dois pedem o código na janela de sempre ("Confirme que é você").
+- Notificações de thread: o menu de uma thread em que você está tem "Silenciar thread" e "Notificações da thread…" (Todas as mensagens, Só @menções, Nada), gravados na sua conta do Discord como no app oficial.
+- "Acenar para dar oi!" na mensagem de entrada de alguém e "Acenar para…" no começo de uma DM nova e vazia mandam uma figurinha de aceno dos pacotes padrão do Discord, como no Discord.
+- Quem modera (Gerenciar mensagens) tira reações pela janela das reações: o ✕ ao lado de uma pessoa tira a dela, e "Tirar este emoji" e "Tirar todas" (com um segundo clique para confirmar) limpam um emoji ou todas as reações da mensagem.
+- As respostas de uma enquete podem ter emoji: o botão à esquerda de cada resposta em "Criar enquete" abre uma grade de emojis (e "Sem emoji").
+- Clicar num emoji personalizado de uma mensagem mostra de onde ele é, como no Discord: o servidor (com "Ir para o servidor" se você está nele, ou "Entrar no servidor" se ele é público) ou o app, ou que é de um servidor privado.
+- Pedidos de mensagem: "Limpar tudo" recusa todos os pedidos (ou todos do spam) de uma vez, com um segundo clique para confirmar.
 
 ## 0.8.0
 

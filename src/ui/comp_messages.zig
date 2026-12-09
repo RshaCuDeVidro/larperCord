@@ -1063,7 +1063,9 @@ fn topOfChannel(ctx: *d.Ctx, dl: *c.ImDrawList, g: Geo, cs: anytype, r: d.Rect, 
                 i18n.fmt(&buf, "Este é o começo do chat de ♪{s}.", "This is the start of the chat of ♪{s}.", .{cs.info.name})
             else
                 i18n.fmt(&buf, "Este é o começo de #{s}.", "This is the start of #{s}.", .{cs.info.name});
-            _ = d.textClipped(dl, fam.get(.semibold), 15, x, y + h / 2 - 10, ctx.col(.muted), t, r.w - g.content_x - 16);
+            const tw = d.textClipped(dl, fam.get(.semibold), 15, x, y + h / 2 - 10, ctx.col(.muted), t, r.w - g.content_x - 16);
+            // A DM nova, vazia: "Acenar para…" com uma figurinha, como no Discord (ui/extras.zig).
+            if (cs.info.guild == 0 and x + tw + 220 < r.right()) @import("extras.zig").botaoAcenoDm(ctx, dl, cs, x + tw + 14, y + h / 2);
         },
     }
     qa.mark(.{ .x = r.x, .y = y, .w = r.w, .h = h }, "channel-top", .{});

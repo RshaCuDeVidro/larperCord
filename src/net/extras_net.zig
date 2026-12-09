@@ -9,6 +9,7 @@ const challenge = @import("challenge.zig");
 const j = @import("jsonx.zig");
 const i18n = @import("../ui/i18n.zig");
 const Value = std.json.Value;
+const Id = @import("../core/types.zig").Id;
 
 const alloc = std.heap.c_allocator;
 
@@ -76,5 +77,75 @@ pub fn execute(g: anytype, cmd: extras.Cmd) void {
             defer resp.body.deinit(alloc);
             if (resp.status >= 300) g.noticeHttp(i18n.tr("não deu para mudar o apelido do amigo", "couldn't change the friend nickname"), &resp);
         },
+        .thread_notif => |x| {
+            var bb: [96]u8 = undefined;
+            const path = std.fmt.bufPrint(&pb, "/channels/{d}/thread-members/@me/settings", .{x.thread}) catch return;
+            var resp = g.request("PATCH", path, extras.corpoThreadNotif(&bb, x.mudo, x.nivel)) orelse return;
+            defer resp.body.deinit(alloc);
+            if (resp.status >= 300) return g.noticeHttp(i18n.tr("não deu para mudar as notificações da thread", "couldn't change the thread's notifications"), &resp);
+            // 200 traz o membro como ficou (o THREAD_MEMBER_UPDATE também vem); 204: nada mudou.
+            if (resp.status != 200) return;
+            var arena = std.heap.ArenaAllocator.init(alloc);
+            defer arena.deinit();
+            const v = std.json.parseFromSliceLeaky(Value, arena.allocator(), resp.body.items, .{}) catch return;
+            emitThreadMember(g, x.thread, v);
+        },
+        .acenar => |x| {
+            var bb: [256]u8 = undefined;
+            const path = std.fmt.bufPrint(&pb, "/channels/{d}/greet", .{x.channel}) catch return;
+            // A mensagem chega pelo gateway (MESSAGE_CREATE), como as outras.
+            var resp = g.request("POST", path, extras.corpoAceno(&bb, x.sticker, x.channel, x.guild, x.reply_to)) orelse return;
+            defer resp.body.deinit(alloc);
+            if (resp.status >= 300) g.noticeHttp(i18n.tr("não deu para acenar", "couldn't wave"), &resp);
+        },
+        .tirar_reacao => |x| {
+            const path = extras.caminhoTirarReacao(&pb, x.channel, x.id, &x.emoji, x.user, x.todas);
+            if (path.len == 0) return;
+            // Quem tira da mensagem é o MESSAGE_REACTION_REMOVE(_EMOJI, _ALL) do gateway.
+            var resp = g.request("DELETE", path, null) orelse return;
+            defer resp.body.deinit(alloc);
+            if (resp.status >= 300 and resp.status != 404) g.noticeHttp(i18n.tr("não deu para tirar a reação", "couldn't remove the reaction"), &resp);
+        },
+        .origem_emoji => |id| {
+            const falhou: extras.Event = .{ .origem_emoji = .{ .emoji = id, .estado = .falhou } };
+            const path = std.fmt.bufPrint(&pb, "/emojis/{d}/source", .{id}) catch return emit(g, falhou);
+            var resp = g.request("GET", path, null) orelse return emit(g, falhou);
+            defer resp.body.deinit(alloc);
+            // Servidor que não é público (ou o emoji sumiu): o Discord não conta de onde.
+            if (resp.status == 400 or resp.status == 403 or resp.status == 404) return emit(g, .{ .origem_emoji = .{ .emoji = id, .estado = .privado } });
+            if (resp.status != 200) return emit(g, falhou);
+            var arena = std.heap.ArenaAllocator.init(alloc);
+            defer arena.deinit();
+            const v = std.json.parseFromSliceLeaky(Value, arena.allocator(), resp.body.items, .{}) catch return emit(g, falhou);
+            const info = (extras.lerOrigem(alloc, v) catch return emit(g, falhou)) orelse return emit(g, .{ .origem_emoji = .{ .emoji = id, .estado = .privado } });
+            emit(g, .{ .origem_emoji = .{ .emoji = id, .estado = .ok, .info = info } });
+        },
+        .entrar_servidor => |gid| {
+            const path = std.fmt.bufPrint(&pb, "/guilds/{d}/members/@me?lurker=false", .{gid}) catch return;
+            // O servidor aparece com o GUILD_CREATE que o gateway manda.
+            var resp = g.request("PUT", path, "{}") orelse return g.notice("sem conexão: você não entrou no servidor", "no connection: you didn't join the server", .{});
+            defer resp.body.deinit(alloc);
+            if (resp.status >= 300) g.noticeHttp(i18n.tr("não deu para entrar no servidor", "couldn't join the server"), &resp);
+        },
+        .recusar_pedidos => |ids| {
+            // Até 50 por pedido, como o Discord aceita; os canais saem com o CHANNEL_DELETE.
+            var at: usize = 0;
+            while (at < ids.len) : (at += extras.max_recusar) {
+                const parte = ids[at..@min(ids.len, at + extras.max_recusar)];
+                const body = extras.corpoRecusar(alloc, parte) catch return;
+                defer alloc.free(body);
+                var resp = g.request("PUT", "/channels/recipients/@me/batch-reject", body) orelse return;
+                defer resp.body.deinit(alloc);
+                if (resp.status >= 300) return g.noticeHttp(i18n.tr("não deu para limpar os pedidos de mensagem", "couldn't clear the message requests"), &resp);
+            }
+        },
     }
+}
+
+/// O membro da thread (a resposta do PATCH ou o THREAD_MEMBER_UPDATE): as notificações
+/// como ficaram, para o Store.
+pub fn emitThreadMember(g: anytype, thread: Id, v: Value) void {
+    const flags: u32 = @intCast(std.math.clamp(j.int(j.get(v, "flags")) orelse 0, 0, std.math.maxInt(u32)));
+    const mudo = if (j.get(v, "muted")) |m| m == .bool and m.bool else false;
+    emit(g, .{ .thread_notif = .{ .thread = thread, .flags = flags, .mudo = mudo } });
 }

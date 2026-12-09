@@ -799,6 +799,8 @@ fn drawEmoji(dl: *c.ImDrawList, sp: *const md.Span, x: f32, y: f32, o: Opts, mou
     if (over) {
         var nb: [72]u8 = undefined;
         d.tip(ctx, r, std.fmt.bufPrint(&nb, ":{s}:", .{sp.emojiName()}) catch "", true);
+        // Um clique: de onde é o emoji, como no Discord (ui/extras.zig).
+        if (c.ImGui_IsMouseClicked(0)) @import("extras.zig").abrirOrigem(ctx, sp.emoji, sp.emoji_anim, sp.emojiName(), r.right() + 6, r.y);
     }
 }
 

@@ -257,6 +257,10 @@ pub const ThreadInfo = struct {
     auto_archive: u16 = 0,
     /// Tags aplicadas (alocadas com o c_allocator).
     tags: []const Id = &.{},
+    /// O nosso membro dela: os bits de notificação (core/extras.zig `nivelDe`) e se
+    /// silenciamos. Só valem com `joined_known` (o THREAD_UPDATE não traz).
+    member_flags: u32 = 0,
+    muted: bool = false,
 };
 
 /// Tag que um fórum oferece. Textos alocados com o c_allocator.

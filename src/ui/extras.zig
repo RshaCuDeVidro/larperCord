@@ -169,3 +169,209 @@ fn mandarApelido(ctx: *d.Ctx, user: Id, nome: []const u8) void {
     ctx.act(.{ .extras = .{ .apelido_amigo = .{ .user = user, .nome = owned } } });
     popup.close(ctx);
 }
+
+// --- De onde é um emoji ---------------------------------------------------------------------
+
+/// O emoji clicado (nome e se é animado) e o que o Discord disse dele (um de cada vez).
+var origem: struct {
+    emoji: Id = 0,
+    animado: bool = false,
+    nome: [40]u8 = undefined,
+    nome_len: u8 = 0,
+    estado: enum { local, carregando, ok, privado, falhou } = .carregando,
+    info: extras.OrigemEmoji = .{},
+    /// O servidor de onde ele é, se a conta já está nele.
+    guild: Id = 0,
+} = .{};
+
+/// O servidor nosso que tem o emoji (0 = nenhum).
+fn servidorDoEmoji(ctx: *d.Ctx, emoji: Id) Id {
+    var it = ctx.store.guild_emojis.iterator();
+    while (it.next()) |e| for (e.value_ptr.*) |em| if (em.id == emoji) return e.key_ptr.*;
+    return 0;
+}
+
+/// Clique num emoji personalizado (ui/rich.zig): o cartão de onde ele é. De um servidor
+/// nosso, sem pedido; senão, pergunta ao Discord uma vez.
+pub fn abrirOrigem(ctx: *d.Ctx, emoji: Id, animado: bool, nome: []const u8, x: f32, y: f32) void {
+    if (origem.emoji != emoji) {
+        origem.info.deinit(std.heap.c_allocator);
+        origem = .{ .emoji = emoji, .animado = animado };
+        const t = d.utf8Prefix(nome, origem.nome.len);
+        @memcpy(origem.nome[0..t.len], t);
+        origem.nome_len = @intCast(t.len);
+        origem.guild = servidorDoEmoji(ctx, emoji);
+        if (origem.guild != 0) origem.estado = .local else ctx.act(.{ .extras = .{ .origem_emoji = emoji } });
+    }
+    ctx.popup(.{ .emoji_origem = .{ .emoji = emoji, .x = x, .y = y } });
+}
+
+/// A resposta do GET /emojis/{id}/source.
+pub fn deliverOrigem(e: anytype) void {
+    if (e.emoji != origem.emoji) return e.info.deinit(std.heap.c_allocator);
+    origem.info.deinit(std.heap.c_allocator);
+    origem.info = e.info;
+    origem.estado = switch (e.estado) {
+        .ok => .ok,
+        .privado => .privado,
+        .falhou => .falhou,
+    };
+}
+
+pub fn drawOrigem(ctx: *d.Ctx, emoji: Id, x: f32, y: f32) void {
+    if (origem.emoji != emoji) return popup.close(ctx);
+    const fam = ctx.ui;
+    const wd: f32 = 300;
+    const h: f32 = 150;
+    const r = popup.lugar(ctx, x, y, wd, h, .{ .lado = .direita });
+    const dl = popup.beginWindow("##emoji-origem", r);
+    defer c.ImGui_End();
+    ctx.dl = dl;
+    inbox.panelFrame(ctx, dl, r);
+    qa.mark(r, "emoji-source", .{});
+    const er: d.Rect = .{ .x = r.x + 14, .y = r.y + 14, .w = 44, .h = 44 };
+    @import("emoji_img.zig").draw(ctx, dl, emoji, origem.animado, er, 1, false, true);
+    var nb: [48]u8 = undefined;
+    const nome = std.fmt.bufPrint(&nb, ":{s}:", .{origem.nome[0..origem.nome_len]}) catch "";
+    _ = d.textClipped(dl, fam.get(.bold), 15, er.right() + 12, er.y + 4, ctx.col(.text), nome, r.right() - er.right() - 26);
+    // Quem é o dono, e o que dá para fazer.
+    var tb: [200]u8 = undefined;
+    var linha: []const u8 = "";
+    var acao: ?struct { lbl: []const u8, entrar: bool, guild: Id } = null;
+    switch (origem.estado) {
+        .local => {
+            const g = ctx.store.guild(origem.guild);
+            linha = i18n.fmt(&tb, "Este emoji é de {s}.", "This emoji is from {s}.", .{if (g) |x_| d.utf8Prefix(x_.name, 60) else "?"});
+            acao = .{ .lbl = i18n.tr("Ir para o servidor", "Go to Server"), .entrar = false, .guild = origem.guild };
+        },
+        .carregando => linha = i18n.tr("Procurando de onde é…", "Looking up where it's from…"),
+        .privado => linha = i18n.tr("Este emoji é de um servidor privado.", "This emoji is from a private server."),
+        .falhou => linha = i18n.tr("Não deu para saber de onde é.", "Couldn't find out where it's from."),
+        .ok => if (origem.info.app) {
+            linha = i18n.fmt(&tb, "Este emoji é do app {s}.", "This emoji is from the app {s}.", .{d.utf8Prefix(origem.info.nome, 60)});
+        } else {
+            const nosso = ctx.store.guild(origem.info.guild) != null;
+            linha = i18n.fmt(&tb, "Este emoji é de {s}.", "This emoji is from {s}.", .{d.utf8Prefix(origem.info.nome, 60)});
+            if (nosso)
+                acao = .{ .lbl = i18n.tr("Ir para o servidor", "Go to Server"), .entrar = false, .guild = origem.info.guild }
+            else if (origem.info.publico)
+                acao = .{ .lbl = i18n.tr("Entrar no servidor", "Join Server"), .entrar = true, .guild = origem.info.guild };
+        },
+    }
+    _ = inbox.wrapText(dl, fam.get(.regular), 13, er.right() + 12, er.y + 26, r.right() - er.right() - 26, linha, 2, ctx.col(.muted));
+    if (origem.estado == .ok and !origem.info.app and origem.info.membros > 0) {
+        var mb: [64]u8 = undefined;
+        const t = i18n.plural(&mb, origem.info.membros, "{d} membro", "{d} membros", "{d} member", "{d} members", .{origem.info.membros});
+        _ = d.textClipped(dl, fam.get(.regular), 12, r.x + 14, r.bottom() - 40, ctx.col(.faint), t, r.w / 2);
+    }
+    if (acao) |b| {
+        const bw = d.width(fam.get(.semibold), 13, b.lbl) + 28;
+        const br: d.Rect = .{ .x = r.right() - 14 - bw, .y = r.bottom() - 46, .w = bw, .h = 32 };
+        qa.mark(br, "emoji-source-go", .{});
+        if (forum.primary(ctx, dl, fam, 0x7320, br, b.lbl, true)) {
+            popup.close(ctx);
+            if (b.entrar) ctx.act(.{ .extras = .{ .entrar_servidor = b.guild } }) else ctx.act(.{ .select_guild = b.guild });
+        }
+    }
+}
+
+// --- Acenar ("Diga oi") ---------------------------------------------------------------------
+
+pub const aceno_h: f32 = 34;
+
+/// As mensagens de entrada (e DMs) em que já acenamos nesta sessão: o botão some.
+var acenados: [32]Id = @splat(0);
+var n_acenados: usize = 0;
+/// O aceno esperando os pacotes de figurinhas chegarem (0 = nenhum).
+var pendente: struct { channel: Id = 0, guild: Id = 0, reply_to: Id = 0, chave: Id = 0 } = .{};
+
+fn acenou(chave: Id) bool {
+    return std.mem.indexOfScalar(Id, &acenados, chave) != null;
+}
+
+fn marcarAceno(chave: Id) void {
+    acenados[n_acenados % acenados.len] = chave;
+    n_acenados += 1;
+}
+
+/// A mensagem de entrada de outra pessoa, num canal onde dá para mandar: ganha o botão.
+pub fn temAceno(ctx: *d.Ctx, m: *const types.Message) bool {
+    if (m.system != .join or m.id == 0 or m.author == 0 or m.author == ctx.store.me) return false;
+    if (acenou(m.id)) return false;
+    const cs = ctx.store.channel(m.channel) orelse return false;
+    return ctx.store.canSend(&cs.info);
+}
+
+/// Manda o aceno com a figurinha dos pacotes padrão; sem os pacotes ainda, pede e manda
+/// quando chegarem (`acenoPendente`, a cada quadro).
+fn acenar(ctx: *d.Ctx, channel: Id, guild: Id, reply_to: Id, chave: Id) void {
+    const book = &ctx.store.stickers;
+    if (book.packs_state != .ready) {
+        pendente = .{ .channel = channel, .guild = guild, .reply_to = reply_to, .chave = chave };
+        if (book.packs_state != .loading) ctx.act(.fetch_sticker_packs);
+        return;
+    }
+    const st = extras.figurinhaAceno(book.packs) orelse {
+        ctx.st.showToast(ctx.now_ms, true, "o Discord não mandou uma figurinha de aceno", "Discord didn't send a wave sticker", .{});
+        return;
+    };
+    marcarAceno(chave);
+    // O botão some: a mensagem de entrada é medida de novo.
+    if (reply_to != 0) if (ctx.store.findAny(reply_to)) |f| {
+        f.m.layout_w = -1;
+        f.cs.version +%= 1;
+    };
+    ctx.act(.{ .extras = .{ .acenar = .{ .channel = channel, .guild = guild, .sticker = st, .reply_to = reply_to } } });
+}
+
+/// O aceno que esperava as figurinhas: sai quando elas chegam (ou desiste se falharam).
+pub fn acenoPendente(ctx: *d.Ctx) void {
+    if (pendente.channel == 0) return;
+    switch (ctx.store.stickers.packs_state) {
+        .ready => {
+            const p = pendente;
+            pendente = .{};
+            acenar(ctx, p.channel, p.guild, p.reply_to, p.chave);
+        },
+        .failed => {
+            pendente = .{};
+            ctx.st.showToast(ctx.now_ms, true, "não deu para carregar as figurinhas", "couldn't load the stickers", .{});
+        },
+        else => {},
+    }
+}
+
+/// O botão "Acenar para dar oi" de uma mensagem de entrada (`temAceno`), em `x, y`.
+pub fn botaoAceno(ctx: *d.Ctx, dl: *c.ImDrawList, m: *const types.Message, x: f32, y: f32, alpha: f32) void {
+    acenoPendente(ctx);
+    const guild = ctx.store.guildOfChannel(m.channel);
+    _ = botao(ctx, dl, x, y + 4, m.id, alpha, i18n.tr("👋 Acenar para dar oi!", "👋 Wave to say hi!"), m.channel, guild, m.id);
+}
+
+/// A DM nova, sem nenhuma mensagem: "Acenar para {nome}" ao lado do começo da conversa.
+pub fn botaoAcenoDm(ctx: *d.Ctx, dl: *c.ImDrawList, cs: anytype, x: f32, cy: f32) void {
+    if (cs.info.guild != 0 or cs.info.group or cs.info.request != .none or cs.messages.items.len > 0) return;
+    if (acenou(cs.info.id) or !ctx.store.canSend(&cs.info)) return;
+    acenoPendente(ctx);
+    var nb: [96]u8 = undefined;
+    const quem = ctx.store.nameIn(0, cs.info.recipient) orelse cs.info.name;
+    const lbl = i18n.fmt(&nb, "👋 Acenar para {s}", "👋 Wave to {s}", .{d.utf8Prefix(quem, 32)});
+    _ = botao(ctx, dl, x, cy - aceno_h / 2 + 3, cs.info.id, 1, lbl, cs.info.id, 0, 0);
+}
+
+fn botao(ctx: *d.Ctx, dl: *c.ImDrawList, x: f32, y: f32, chave: Id, alpha: f32, lbl: []const u8, channel: Id, guild: Id, reply_to: Id) bool {
+    const fam = ctx.ui;
+    const esperando = pendente.channel != 0 and pendente.chave == chave;
+    const bw = d.width(fam.get(.semibold), 13, lbl) + 26;
+    const br: d.Rect = .{ .x = x, .y = y, .w = bw, .h = aceno_h - 6 };
+    const hb = d.hit(ctx, @truncate(chave *% 0x9E37 +% 0xACE), br);
+    qa.mark(br, "wave:{d}", .{chave});
+    d.rect(dl, br, (if (hb.hovered and !esperando) ctx.col(.accent).alpha(0.25) else ctx.col(.elevated)).alpha(alpha), br.h / 2);
+    d.border(dl, br, ctx.col(.accent).alpha(0.6 * alpha), br.h / 2, 1);
+    d.text(dl, fam.get(.semibold), 13, br.x + 13, d.centerY(br, 13), (if (esperando) ctx.col(.faint) else ctx.col(.text)).alpha(alpha), lbl);
+    if (hb.clicked and !esperando) {
+        acenar(ctx, channel, guild, reply_to, chave);
+        return true;
+    }
+    return false;
+}

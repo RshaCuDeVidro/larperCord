@@ -36,6 +36,8 @@ pub fn threadInfo(cv: Value, kind_i: i64) ?types.ThreadInfo {
         .archive_ts = if (meta) |m| j.isoTime(j.str(j.get(m, "archive_timestamp")) orelse "") else 0,
         .auto_archive = if (meta) |m| @intCast(std.math.clamp(j.int(j.get(m, "auto_archive_duration")) orelse 0, 0, std.math.maxInt(u16))) else 0,
         .tags = tags.toOwnedSlice(alloc) catch &.{},
+        .member_flags = if (member) |m| @intCast(std.math.clamp(j.int(j.get(m, "flags")) orelse 0, 0, std.math.maxInt(u32))) else 0,
+        .muted = if (member) |m| (if (j.get(m, "muted")) |x| x == .bool and x.bool else false) else false,
     };
 }
 

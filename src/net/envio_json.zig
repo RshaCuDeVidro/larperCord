@@ -90,6 +90,19 @@ pub fn pollBody(b: *std.ArrayList(u8), a: std.mem.Allocator, dr: *const polls.Dr
         if (i > 0) try b.append(a, ',');
         try b.appendSlice(a, "{\"poll_media\":{\"text\":");
         try j.writeString(b, a, t);
+        // O emoji da resposta: Unicode pelo próprio caractere, personalizado pelo ID.
+        const e = &dr.emojis[i];
+        if (e.len > 0) {
+            if (e.custom != 0) {
+                try b.print(a, ",\"emoji\":{{\"id\":\"{d}\",\"name\":", .{e.custom});
+                try j.writeString(b, a, e.text());
+                try b.append(a, '}');
+            } else {
+                try b.appendSlice(a, ",\"emoji\":{\"name\":");
+                try j.writeString(b, a, e.text());
+                try b.append(a, '}');
+            }
+        }
         try b.appendSlice(a, "}}");
     }
     try b.print(a, "],\"allow_multiselect\":{s},\"duration\":{d},\"layout_type\":1}}}}", .{ if (dr.multi) "true" else "false", dr.hours });
@@ -515,6 +528,14 @@ test "criar enquete: o corpo da mensagem" {
     defer b.deinit(gpa);
     try pollBody(&b, gpa, dr, 77);
     try std.testing.expectEqualStrings("{\"content\":\"\",\"nonce\":\"77\",\"tts\":false,\"flags\":0,\"poll\":{\"question\":{\"text\":\"Qual \\\"sabor\\\"?\"},\"answers\":[{\"poll_media\":{\"text\":\"calabresa\"}},{\"poll_media\":{\"text\":\"4 queijos\"}}],\"allow_multiselect\":false,\"duration\":72,\"layout_type\":1}}", b.items);
+    // Com emoji: Unicode pelo nome, personalizado pelo ID.
+    const com = try polls.dupeDraftEmojis(gpa, "q", &.{ "a", "b", "c" }, &.{ types.Reaction.init("🍕"), types.Reaction.initCustom("gnu", 77, false) }, 1, false);
+    defer polls.freeDraft(gpa, com);
+    b.clearRetainingCapacity();
+    try pollBody(&b, gpa, com, 1);
+    try std.testing.expect(std.mem.indexOf(u8, b.items, "{\"poll_media\":{\"text\":\"a\",\"emoji\":{\"name\":\"🍕\"}}}") != null);
+    try std.testing.expect(std.mem.indexOf(u8, b.items, "{\"poll_media\":{\"text\":\"b\",\"emoji\":{\"id\":\"77\",\"name\":\"gnu\"}}}") != null);
+    try std.testing.expect(std.mem.indexOf(u8, b.items, "{\"poll_media\":{\"text\":\"c\"}}") != null);
     // JSON válido, com as dez opções e várias escolhas.
     const ten: [10][]const u8 = @splat("ok");
     const multi = try polls.dupeDraft(gpa, "q", &ten, 1, true);

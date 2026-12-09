@@ -79,6 +79,8 @@ pub fn deliver(e: extras.Event) void {
             s.resgate = r.r;
             if (r.r == .ok or r.r == .ja_resgatado) s.info.resgatado = r.r == .ok or s.info.resgatado;
         },
+        // Os outros são de outras telas (app_extras.zig manda cada um para a sua).
+        else => {},
     }
 }
 

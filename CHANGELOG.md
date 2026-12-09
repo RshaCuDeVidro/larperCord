@@ -58,6 +58,12 @@
 - Remove a message's embeds ("Remove Embeds" in the message menu: yours, or anyone's with Manage Messages), and remove one file from your own message (right-click the file → "Remove Attachment", with a confirmation); the message updates for everyone, like in Discord. When the last file is removed from a message, the chat no longer keeps showing it.
 - Gift links (discord.gift/… and discord.com/gifts/…) become a card, like in Discord: what the gift is (the plan and for how long), who gave it, when it expires, and whether it was already redeemed or has expired, with a Redeem button. The gift is only looked up when the card shows, and redeeming only happens when you click; when Discord refuses, the card says why (already redeemed, you already have it, it needs a payment method, it doesn't fit your current subscription, invalid).
 - Server owners can delete the server (Server Settings → Overview → "Delete Server…", typing the server's name to confirm, like Discord) and transfer ownership ("Transfer Ownership…" in a member's menu, with the "I understand" box and, for accounts without two-factor authentication, the code Discord emails). With two-factor authentication on, both ask for it in the usual "Confirm it's you" window.
+- Thread notifications: a joined thread's menu has "Mute Thread" and "Thread Notifications…" (All Messages, Only @mentions, Nothing), saved on your Discord account like in the official app.
+- "Wave to say hi!" on someone's join message and "Wave to …" at the start of a new, empty DM send a wave sticker from Discord's standard packs, like in Discord.
+- Moderators (Manage Messages) can remove reactions from the reactions window: the ✕ next to a person removes theirs, and "Remove This Emoji" and "Remove All" (with a second click to confirm) clear an emoji or every reaction on the message.
+- Poll answers can have an emoji: the button to the left of each answer in "Create Poll" opens a grid of emoji (and "No emoji").
+- Clicking a custom emoji in a message shows where it's from, like in Discord: the server (with "Go to Server" if you're in it, or "Join Server" if it's public) or the app, or that it's from a private server.
+- Message requests: "Clear All" declines every request (or every one in spam) at once, with a second click to confirm.
 
 ## 0.8.0
 

@@ -1006,6 +1006,8 @@ pub const Store = struct {
                 if (!t.joined_known) {
                     t.joined = old.joined;
                     t.joined_known = old.joined_known;
+                    t.member_flags = old.member_flags;
+                    t.muted = old.muted;
                 }
                 t.last_message = @max(t.last_message, old.last_message);
                 if (t.member_count == 0) t.member_count = old.member_count;
@@ -2270,6 +2272,15 @@ pub const Store = struct {
         if (!t.private or t.joined) return;
         if (s.channelPermissions(&cs.info) & types.perm.manage_threads != 0) return;
         s.removeChannel(thread);
+    }
+
+    /// As notificações da thread em que estamos (core/extras.zig: o THREAD_MEMBER_UPDATE).
+    pub fn setThreadNotif(s: *Store, thread: Id, flags: u32, muted: bool) void {
+        const cs = s.channel(thread) orelse return;
+        const t = if (cs.info.thread) |*t| t else return;
+        t.member_flags = flags;
+        t.muted = muted;
+        s.rev +%= 1;
     }
 
     fn setJoined(s: *Store, thread: Id, joined: bool) void {
