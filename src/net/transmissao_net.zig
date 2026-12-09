@@ -24,8 +24,15 @@
 //! manda o op 22 sem pausa de novo; voltar da pausa faz a conexão anunciar o vídeo de novo.
 //! O op 19 encerra; o STREAM_DELETE da nossa chave (ou a conexão que cai de vez) acaba com o
 //! porquê.
+//!
+//! As miniaturas (core/miniatura.zig): com a nossa no ar, a primeira logo depois de a conexão
+//! abrir e as outras a cada 5 minutos, um quadro da captura (net/tela_envia.zig) em JPEG no
+//! POST /streams/{chave}/preview; a dos outros, o GET da mesma rota quando a tela pede.
 const std = @import("std");
 const tr = @import("../core/transmissao.zig");
+const mini = @import("../core/miniatura.zig");
+const jpeg = @import("../core/jpeg_escrita.zig");
+const tela_envia = @import("tela_envia.zig");
 const vj = @import("video_json.zig");
 const voice_mod = @import("voice.zig");
 const Id = @import("../core/types.zig").Id;
@@ -52,6 +59,10 @@ pub const Envio = struct {
     pausada_por_nos: bool = false,
     /// O último op 22 sem pausa que saiu sozinho (o servidor dizendo `paused`).
     despausou_ms: i64 = std.math.minInt(i64) / 2,
+    /// Quando mandar a próxima miniatura, e o quadro pedido à captura (e desde quando).
+    agenda: mini.Agenda = .{},
+    mini_pedida: bool = false,
+    mini_pedida_ms: i64 = 0,
 
     fn esquece(x: *Envio) void {
         std.crypto.secureZero(u8, &x.token);
@@ -190,7 +201,65 @@ pub fn execute(g: anytype, cmd: tr.Cmd) void {
             pararNossa(g, true);
             emit(g, .{ .nossa = .{ .s = .nenhuma } });
         },
+        .miniatura => |a| pedeMiniatura(g, a),
     }
+}
+
+/// O endereço da miniatura da transmissão de alguém (GET /streams/{chave}/preview).
+fn pedeMiniatura(g: anytype, a: tr.Alvo) void {
+    const url: ?[]u8 = blk: {
+        var kb: [vj.max_chave]u8 = undefined;
+        const k = vj.chave(&kb, .{ .guild = a.guild, .channel = a.channel, .user = a.user }) orelse break :blk null;
+        var pb: [200]u8 = undefined;
+        const path = std.fmt.bufPrint(&pb, "/streams/{s}/preview", .{k}) catch break :blk null;
+        var resp = g.request("GET", path, null) orelse break :blk null;
+        defer resp.body.deinit(alloc);
+        if (resp.status != 200) break :blk null;
+        break :blk mini.lerUrl(alloc, resp.body.items);
+    };
+    emit(g, .{ .miniatura = .{ .alvo = a, .url = url, .ms = nowMs() } });
+}
+
+/// A nossa miniatura, quando é hora: pede um quadro à captura e, quando ele vem (e não é
+/// preto), manda em JPEG. Pausada, espera voltar.
+fn miniaturaNossa(g: anytype) void {
+    const x = &g.tr.envio;
+    const k = x.chave orelse return;
+    if (x.voice == null or x.rtc_server == 0) {
+        x.agenda.para();
+        x.mini_pedida = false;
+        return;
+    }
+    const agora = monoMs();
+    if (!x.agenda.ativa) x.agenda.comeca(agora);
+    if (x.pausada_por_nos or !x.agenda.devida(agora)) return;
+    if (!x.mini_pedida) {
+        tela_envia.pedeMiniatura();
+        x.mini_pedida = true;
+        x.mini_pedida_ms = agora;
+        return;
+    }
+    var px: std.ArrayList(u8) = .empty;
+    defer px.deinit(alloc);
+    const tam = tela_envia.pegaMiniatura(alloc, &px) orelse {
+        // Nenhum quadro em 5 s (a tela parada não manda quadro): pede de novo depois.
+        if (agora - x.mini_pedida_ms >= 5000) {
+            x.mini_pedida = false;
+            x.agenda.semImagem(agora);
+        }
+        return;
+    };
+    x.mini_pedida = false;
+    if (mini.quasePreta(px.items, tam[0], tam[1])) return x.agenda.semImagem(agora);
+    const jpg = jpeg.codificar(alloc, px.items, tam[0], tam[1], @as(usize, tam[0]) * 4, mini.qualidade) catch return x.agenda.falhou(agora);
+    defer alloc.free(jpg);
+    const corpo = mini.corpoUpload(alloc, jpg) catch return x.agenda.falhou(agora);
+    defer alloc.free(corpo);
+    var pb: [200]u8 = undefined;
+    const path = std.fmt.bufPrint(&pb, "/streams/{s}/preview", .{k.slice()}) catch return;
+    var resp = g.request("POST", path, corpo) orelse return x.agenda.falhou(monoMs());
+    defer resp.body.deinit(alloc);
+    if (resp.status >= 200 and resp.status < 300) x.agenda.enviou(monoMs()) else x.agenda.falhou(monoMs());
 }
 
 fn fechaVozNossa(g: anytype) void {
@@ -430,6 +499,7 @@ fn tickNossa(g: anytype) void {
         x.espera_ate = 0;
         if (x.voice == null and x.chave != null) acabouNossa(g, true, .caiu);
     }
+    miniaturaNossa(g);
 }
 
 pub fn shutdown(g: anytype) void {

@@ -24,6 +24,9 @@
 //! interface: entra a fonte e a qualidade (`liga`), os pedidos (`pedeCodec`, `pedeChave`,
 //! `pedeTaxa`, `pausar`); sai o quadro codificado (`pega`), o som (`pegaSom`), a prévia
 //! (net/video_quadros.zig) e o estado (`situacao`, `saida`, `codificador`, `naPlaca`).
+//!
+//! A miniatura da transmissão (core/miniatura.zig): `pedeMiniatura` faz o próximo quadro da
+//! captura sair também reduzido para caber em 512×288, em RGBA, e `pegaMiniatura` entrega.
 const std = @import("std");
 const c = @import("c");
 const rtp = @import("../core/video_rtp.zig");
@@ -39,6 +42,7 @@ const hwenc = @import("../platform/hwenc.zig");
 const codificador = @import("../platform/codificador.zig");
 const vigia = @import("../core/tela_vigia.zig");
 const tela_auto = @import("../core/tela_auto.zig");
+const mini = @import("../core/miniatura.zig");
 const camera = @import("camera_envia.zig");
 const quadros = @import("video_quadros.zig");
 const Id = @import("../core/types.zig").Id;
@@ -120,6 +124,12 @@ const Estado = struct {
     // O som, sob a trava dele.
     som: tela_audio.Fila = .{},
     som_trava: tela_audio.Trava = .{},
+    /// Pediram a miniatura: o próximo quadro sai reduzido em `mini_px` (sob `mutex`).
+    mini_pedida: Atomic(bool) = .init(false),
+    mini_px: []u8 = &.{},
+    mini_w: u32 = 0,
+    mini_h: u32 = 0,
+    mini_pronta: bool = false,
 };
 
 var e: Estado = .{};
@@ -164,7 +174,11 @@ pub fn desliga() void {
     for (&e.fila) |*q| q.deinit();
     e.fila = @splat(.{});
     e.n = 0;
+    if (e.mini_px.len > 0) alloc.free(e.mini_px);
+    e.mini_px = &.{};
+    e.mini_pronta = false;
     unlock();
+    e.mini_pedida.store(false, .release);
     e.situacao.store(.desligada, .release);
     e.codec.store(0, .release);
     e.som_ativo.store(false, .release);
@@ -205,6 +219,48 @@ pub fn codificadorNome() []const u8 {
 /// O codificador em uso é o da placa de vídeo.
 pub fn naPlaca() bool {
     return e.na_placa.load(.acquire);
+}
+
+/// A miniatura da transmissão: o próximo quadro da captura também sai reduzido.
+pub fn pedeMiniatura() void {
+    if (e.mutex == null) return;
+    lock();
+    e.mini_pronta = false;
+    unlock();
+    e.mini_pedida.store(true, .release);
+}
+
+/// A miniatura pedida, se já saiu: os pixels RGBA em `out` e o tamanho (uma vez).
+pub fn pegaMiniatura(gpa: std.mem.Allocator, out: *std.ArrayList(u8)) ?[2]u32 {
+    if (e.mutex == null) return null;
+    lock();
+    defer unlock();
+    if (!e.mini_pronta) return null;
+    e.mini_pronta = false;
+    const n = @as(usize, e.mini_w) * e.mini_h * 4;
+    out.clearRetainingCapacity();
+    out.appendSlice(gpa, e.mini_px[0..n]) catch return null;
+    return .{ e.mini_w, e.mini_h };
+}
+
+/// Na thread da captura: o quadro reduzido para a miniatura, se foi pedida.
+fn guardaMiniatura(q: tf.Quadro) void {
+    if (!e.mini_pedida.load(.acquire)) return;
+    const sz = @import("../platform/ffmpeg_video.zig").caber(q.w, q.h, mini.largura, mini.altura);
+    if (sz[0] == 0) return;
+    const n = @as(usize, sz[0]) * sz[1] * 4;
+    lock();
+    defer unlock();
+    if (e.mini_px.len < n) {
+        if (e.mini_px.len > 0) alloc.free(e.mini_px);
+        e.mini_px = alloc.alloc(u8, n) catch &.{};
+        if (e.mini_px.len == 0) return;
+    }
+    if (!tf.previaRgba(q, e.mini_px[0..n], sz[0], sz[1])) return;
+    e.mini_w = sz[0];
+    e.mini_h = sz[1];
+    e.mini_pronta = true;
+    e.mini_pedida.store(false, .release);
 }
 
 /// O token novo da escolha lembrada (uma vez; null: nenhum novo).
@@ -625,6 +681,8 @@ const Trabalho = struct {
                 quadros.publicar(.{ .origem = .nossa_tela, .user = t.o.eu }, p, q.previa_w, q.previa_h, t.w, t.h);
             }
         };
+        // A miniatura sai da prévia que a captura já reduziu (o quadro está na placa).
+        if (q.previa) |p| guardaMiniatura(.{ .px = p, .w = q.previa_w, .h = q.previa_h, .passo = q.previa_w * 4, .formato = .rgba });
     }
 
     /// Windows, monitor: liga o caminho pela placa da captura para o codificador que abriu
@@ -663,6 +721,7 @@ const Trabalho = struct {
         if (t.vagas.solta()) |sl| t.cap.?.soltaPlaca(sl);
         t.placa_q = null;
         if (!t.o.sem_previa) t.previa(q);
+        guardaMiniatura(q);
         t.formato = q.formato;
         if (t.querPlaca()) {
             if (q.w == t.w and q.h == t.h) {

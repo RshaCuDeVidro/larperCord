@@ -700,6 +700,7 @@ Click to see attachment
 Click to see message
 Click to see the other versions
 Click to show the spoiler
+Click to watch
 Click: the first color. Right-click: the second.
 Climbs onto the member list, sits on the last message, hangs from the header, peeks out from behind the channel list. When you switch channels, it jumps along.
 Close
@@ -1986,6 +1987,7 @@ Join a server with an invite
 Join anyway
 Join call
 Join Server
+Join the call to watch
 Join this channel's call
 Join Thread
 join us: https://discord.gg/larper
@@ -2519,6 +2521,7 @@ No permission to write to the app's folder. Update with the install script.
 no pings
 No plugins found. Put .lua files in the folder above and click Reload.
 No posts yet.
+No preview yet
 no preview: click the channel to open it
 no previews
 No programs running besides the system's.
