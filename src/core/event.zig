@@ -326,6 +326,9 @@ pub const VoiceStatus = enum { disconnected, connecting, connected };
 
 pub const CameraAcao = enum { alternar, desligar, previa_abrir, previa_fechar };
 
+/// O seletor do pacote de sons: escolher um .zip para importar, ou onde salvar o exportado.
+pub const PacoteSonsAcao = enum { importar, exportar };
+
 /// A nossa tela (ui/tela_ui.zig): transmitir (a fonte escolhida no painel), pausar, voltar
 /// e encerrar.
 pub const TelaAcao = enum { transmitir, pausar, voltar, encerrar };
@@ -687,6 +690,8 @@ pub const Action = union(enum) {
     tela: TelaAcao,
     /// Grava as configurações (uma mudança que não passa pela tela delas).
     save_settings,
+    /// Exportar ou importar o pacote de sons: abre o seletor do sistema (ui/sons_pacote.zig).
+    pacote_sons: PacoteSonsAcao,
     reply: Id,
     edit_message: Id,
     save_edit: []const u8,

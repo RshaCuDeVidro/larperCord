@@ -1282,6 +1282,9 @@ fn page(p: *Page, previews: []const Preview) void {
             @import("settings_voz.zig").soundRow(p, s, .message);
             idleRows(p, s);
             p.note(i18n.tr("Canais silenciados (botão direito → Silenciar) não notificam.", "Muted channels (right-click → Mute) never notify."));
+            p.divider();
+            // Os pacotes de sons, o som do gatilho e o pacote num arquivo (ui/sons_pacote.zig).
+            @import("sons_pacote.zig").secao(p, s);
         },
         .privacidade => {
             p.title(i18n.tr("Privacidade", "Privacy"));

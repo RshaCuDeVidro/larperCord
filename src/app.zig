@@ -3125,6 +3125,7 @@ pub const App = struct {
                 app.saveSettings();
             },
             .save_settings => app.saveSettings(),
+            .pacote_sons => |k| @import("ui/sons_pacote.zig").dialogo(app.win.window, k, app.opts.qa),
             .pick_files => app.pickFiles(),
             // No QA nada abre: ui/exportar.zig responde com o caminho que o teste pôs.
             .save_dialog => @import("ui/exportar.zig").showDialog(app.win.window, app.opts.qa),

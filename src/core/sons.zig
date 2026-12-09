@@ -1,8 +1,9 @@
-//! Os sons do app: os eventos que tocam alguma coisa (os da call e o de
-//! mensagem nova), as variantes embutidas de cada um (geradas aqui, sem
-//! arquivo nenhum) e o toque de chamada. Nada de SDL: quem toca é
-//! net/voz_audio.zig, que também lê o arquivo escolhido pela pessoa
-//! (core/som_arquivo.zig decodifica).
+//! Os sons do app: os eventos que tocam alguma coisa (os da call, o de
+//! mensagem nova e o dos gatilhos), as variantes embutidas de cada um (geradas
+//! aqui, sem arquivo nenhum: síntese a 48 kHz, nada copiado de lugar nenhum),
+//! os pacotes (uma variante para todos os sons de uma vez) e o toque de
+//! chamada. Nada de SDL: quem toca é net/voz_audio.zig, que também lê o
+//! arquivo escolhido pela pessoa (core/som_arquivo.zig decodifica).
 const std = @import("std");
 
 pub const rate = 48000;
@@ -22,6 +23,9 @@ pub const Event = enum(u8) {
     /// DM ou menção chegando sem a pessoa olhando (core/aviso.zig decide). Fora
     /// dos sons da call: quem liga e desliga é a chave dele em Notificações.
     message,
+    /// Um gatilho com "Som" (core/gatilhos.zig). Também fora dos sons da call: quem
+    /// pede é a regra.
+    trigger,
 
     pub const count = std.enums.values(Event).len;
 
@@ -31,15 +35,23 @@ pub const Event = enum(u8) {
         return if (e == .ring) 15_000 else 5_000;
     }
 
-    /// O que tocava antes de dar para escolher: alguém entrando ou saindo da
-    /// call não tinha som, então continua sem até a pessoa ligar.
+    /// O pacote Suave (desde a 0.8.1; antes era o Clássico). Alguém entrando ou
+    /// saindo da call nunca teve som, então continua sem até a pessoa ligar.
     pub fn defaultVariant(e: Event) Variant {
         return switch (e) {
             .user_join, .user_leave => .off,
-            else => .classic,
+            else => padrao,
         };
     }
+
+    /// Fora dos sons da call (a chave "Sons da call" não cala): a mensagem nova e o gatilho.
+    pub fn foraDaCall(e: Event) bool {
+        return e == .message or e == .trigger;
+    }
 };
+
+/// A variante de começo, e a que toca no lugar de um arquivo que não abre.
+pub const padrao: Variant = .pluck;
 
 /// O número salvo nas configurações (sound_<evento>).
 pub const Variant = enum(u8) {
@@ -50,15 +62,69 @@ pub const Variant = enum(u8) {
     retro = 4,
     /// O arquivo da pessoa (sound_<evento>_file).
     custom = 5,
+    /// Corda dedilhada macia (o pacote Suave, o de começo desde a 0.8.1).
+    pluck = 6,
+    /// Pulso de 25% com arpejos rápidos (o pacote 8-bit).
+    chip = 7,
 
-    /// Desligado e os embutidos (os primeiros números).
-    pub const builtin_count: usize = 5;
+    /// Desligado e os embutidos, na ordem da lista de cada som (o arquivo vem depois).
+    pub const lista = [_]Variant{ .off, .pluck, .classic, .soft, .glass, .retro, .chip };
 
-    /// Número desconhecido (arquivo editado à mão, versão mais nova): o clássico.
+    /// Os que soam (sem o desligado nem o arquivo).
+    pub const embutidos = [_]Variant{ .pluck, .classic, .soft, .glass, .retro, .chip };
+
+    /// Número desconhecido (arquivo editado à mão, versão mais nova): o de começo.
     pub fn fromByte(b: u8) Variant {
-        return if (b <= @backingInt(Variant.custom)) @fromBackingInt(@intCast(b)) else .classic;
+        return if (b <= @backingInt(Variant.chip)) @fromBackingInt(@intCast(b)) else padrao;
+    }
+
+    /// O nome no pacote de sons exportado (core/pacote_sons.zig): estável entre versões.
+    pub fn nome(v: Variant) []const u8 {
+        return @tagName(v);
+    }
+
+    pub fn deNome(s: []const u8) ?Variant {
+        return std.meta.stringToEnum(Variant, s);
     }
 };
+
+/// Os pacotes: escolher um troca a variante de todos os sons embutidos de uma vez (o
+/// desligado continua desligado e o arquivo da pessoa continua valendo).
+pub const Pacote = enum(u8) {
+    suave,
+    classico,
+    oito_bits,
+
+    pub fn variante(p: Pacote) Variant {
+        return switch (p) {
+            .suave => .pluck,
+            .classico => .classic,
+            .oito_bits => .chip,
+        };
+    }
+};
+
+/// O pacote em uso: todo som ligado e embutido com a variante dele. null: misturado
+/// (ou todos desligados ou com arquivo).
+pub fn pacoteDe(vars: []const Variant) ?Pacote {
+    var achado: ?Variant = null;
+    for (vars) |v| {
+        if (v == .off or v == .custom) continue;
+        if (achado) |a| {
+            if (a != v) return null;
+        } else achado = v;
+    }
+    const a = achado orelse return null;
+    for (std.enums.values(Pacote)) |p| if (p.variante() == a) return p;
+    return null;
+}
+
+/// Escolheu o pacote `p`: cada som embutido passa para ele.
+pub fn aplicarPacote(vars: []Variant, p: Pacote) void {
+    for (vars) |*v| if (v.* != .off and v.* != .custom) {
+        v.* = p.variante();
+    };
+}
 
 // --- Timbres -------------------------------------------------------------------
 
@@ -100,8 +166,37 @@ fn voice(v: Variant, hz: f32, t: f32, prog: f32) f32 {
             const wave = @sin(w) + @sin(3 * w) / 3 + @sin(5 * w) / 5 + @sin(7 * w) / 7;
             return wave * attack * release * 2800;
         },
+        // Corda dedilhada macia: cinco parciais, as agudas somem antes (o brilho do
+        // começo vira um tom redondo), ataque de 4 ms e queda até o zero no fim.
+        .pluck => {
+            const attack = @min(t / 0.004, 1);
+            var acc: f32 = 0;
+            inline for (pluck_parciais) |pp| acc += pp[0] * @exp(-t * pp[2]) * @sin(w * pp[1]);
+            return acc * attack * (1 - prog) * 4400;
+        },
+        // 8 bits: pulso de 25% feito com as harmônicas até 9 kHz (o timbre dos consoles,
+        // sem a dobra do pulso cru), cheio até 80% e solto rápido.
+        .chip => {
+            const attack = @min(t / 0.002, 1);
+            const release = if (prog < 0.8) 1 else (1 - prog) / 0.2;
+            var acc: f32 = 0;
+            var k: f32 = 1;
+            while (k <= 12 and k * hz < 9000) : (k += 1) {
+                acc += (2 / (k * std.math.pi)) * @sin(k * std.math.pi * 0.25) * @cos(k * w);
+            }
+            return acc * attack * release * 6000;
+        },
     };
 }
+
+/// A amplitude, o múltiplo da frequência e a queda (1/s) de cada parcial da corda.
+const pluck_parciais = [_][3]f32{
+    .{ 1.0, 1.0, 5 },
+    .{ 0.45, 2.0, 9 },
+    .{ 0.22, 3.0, 16 },
+    .{ 0.10, 4.0, 26 },
+    .{ 0.05, 5.01, 38 },
+};
 
 // Notas (Hz).
 const a3 = 220.0;
@@ -153,6 +248,7 @@ fn notesTable(comptime v: Variant, comptime e: Event) []const Note {
             .unmute, .undeafen, .ring => &.{n(e5, 0, 90)},
             // Mais agudo e mais rápido que alguém entrando na call: um "plim".
             .message => &.{ n(g5, 0, 60), n(d6, 50, 190) },
+            .trigger => &.{ n(e5, 0, 70), n(a5, 60, 70), n(e6, 120, 160) },
         },
         .soft => switch (e) {
             .join => &.{ n(a4, 0, 180), n(e5, 110, 260) },
@@ -164,6 +260,7 @@ fn notesTable(comptime v: Variant, comptime e: Event) []const Note {
             .deafen => &.{ n(d4, 0, 160), n(a3, 100, 240) },
             .undeafen => &.{ n(a3, 0, 160), n(d4, 100, 240) },
             .message => &.{ n(e5, 0, 140), n(b5, 90, 260) },
+            .trigger => &.{ n(c5, 0, 150), n(e5, 80, 150), n(a5, 160, 260) },
         },
         .glass => switch (e) {
             .join => &.{ n(c6, 0, 260), n(g6, 90, 380) },
@@ -175,6 +272,7 @@ fn notesTable(comptime v: Variant, comptime e: Event) []const Note {
             .deafen => &.{ n(g5, 0, 200), n(d5, 100, 300) },
             .undeafen => &.{ n(d5, 0, 200), n(g5, 100, 300) },
             .message => &.{ n(e6, 0, 160), n(b6, 80, 340) },
+            .trigger => &.{ n(e6, 0, 200), n(g6, 90, 220), n(b6, 180, 320) },
         },
         .retro => switch (e) {
             .join => &.{ n(c5, 0, 60), n(e5, 60, 60), n(g5, 120, 90) },
@@ -186,6 +284,35 @@ fn notesTable(comptime v: Variant, comptime e: Event) []const Note {
             .deafen => &.{ n(c5, 0, 50), n(g4, 50, 50), n(c4, 100, 90) },
             .undeafen => &.{ n(c4, 0, 50), n(g4, 50, 50), n(c5, 100, 90) },
             .message => &.{ n(e5, 0, 40), n(b5, 40, 40), n(e6, 80, 70) },
+            .trigger => &.{ n(c5, 0, 45), n(g5, 45, 45), n(c6, 90, 45), n(e6, 135, 90) },
+        },
+        // Intervalos abertos e notas que se sobrepõem um pouco: soa como uma corda.
+        .pluck => switch (e) {
+            .join => &.{ n(c5, 0, 150), n(g5, 80, 240) },
+            .leave => &.{ n(g5, 0, 150), n(c5, 80, 240) },
+            .user_join => &.{ n(e5, 0, 140), n(a5, 70, 220) },
+            .user_leave => &.{ n(a5, 0, 140), n(e5, 70, 220) },
+            .mute => &.{ n(d5, 0, 120), n(a4, 60, 200) },
+            .unmute => &.{ n(a4, 0, 120), n(d5, 60, 200) },
+            .deafen => &.{ n(g5, 0, 100), n(d5, 50, 120), n(g4, 100, 200) },
+            .undeafen => &.{ n(g4, 0, 100), n(d5, 50, 120), n(g5, 100, 200) },
+            .ring => &.{n(e5, 0, 220)},
+            .message => &.{ n(b5, 0, 130), n(e6, 70, 230) },
+            .trigger => &.{ n(c6, 0, 110), n(e6, 60, 130), n(g6, 120, 200) },
+        },
+        // Arpejos curtos, um atrás do outro, como nos jogos de console antigo.
+        .chip => switch (e) {
+            .join => &.{ n(c5, 0, 45), n(e5, 45, 45), n(g5, 90, 45), n(c6, 135, 90) },
+            .leave => &.{ n(c6, 0, 45), n(g5, 45, 45), n(e5, 90, 45), n(c5, 135, 90) },
+            .user_join => &.{ n(g5, 0, 50), n(c6, 50, 90) },
+            .user_leave => &.{ n(c6, 0, 50), n(g5, 50, 90) },
+            .mute => &.{ n(e5, 0, 60), n(c5, 60, 90) },
+            .unmute => &.{ n(c5, 0, 60), n(e5, 60, 90) },
+            .deafen => &.{ n(g5, 0, 50), n(e5, 50, 50), n(c5, 100, 100) },
+            .undeafen => &.{ n(c5, 0, 50), n(e5, 50, 50), n(g5, 100, 100) },
+            .ring => &.{n(e6, 0, 90)},
+            .message => &.{ n(b5, 0, 60), n(e6, 60, 200) },
+            .trigger => &.{ n(c5, 0, 40), n(g5, 40, 40), n(c6, 80, 40), n(e6, 120, 40), n(g6, 160, 120) },
         },
     };
 }
@@ -203,7 +330,7 @@ pub fn soundLen(v: Variant, e: Event) usize {
 
 /// O maior dos sons embutidos cabe aqui.
 pub const max_sound_len = blk: {
-    @setEvalBranchQuota(20_000);
+    @setEvalBranchQuota(100_000);
     var most: usize = 0;
     for (std.enums.values(Variant)) |v| {
         for (std.enums.values(Event)) |e| most = @max(most, soundLen(v, e));
@@ -256,12 +383,26 @@ const ring_soft = [_]Note{
 };
 const ring_glass = [_]Note{ n(g6, 0, 700), n(e6, 350, 900), n(g6, 1500, 700), n(e6, 1850, 900) };
 const ring_retro = trill(0) ++ trill(1000);
+const ring_pluck = [_]Note{
+    n(e5, 0, 420),    n(g5, 180, 420),  n(c6, 360, 700),
+    n(e5, 1500, 420), n(g5, 1680, 420), n(c6, 1860, 700),
+};
+
+/// O toque do 8 bits: duas notas se alternando rápido, como um telefone de brinquedo.
+fn chipRing(comptime at: u32) [12]Note {
+    var out: [12]Note = undefined;
+    for (&out, 0..) |*x, i| x.* = n(if (i % 2 == 0) e6 else c6, at + @as(u32, @intCast(i)) * 50, 45);
+    return out;
+}
+const ring_chip = chipRing(0) ++ chipRing(1200);
 
 fn ringNotes(v: Variant) []const Note {
     return switch (v) {
         .soft => &ring_soft,
         .glass => &ring_glass,
         .retro => &ring_retro,
+        .pluck => &ring_pluck,
+        .chip => &ring_chip,
         .classic, .off, .custom => &ring_classic,
     };
 }
@@ -356,7 +497,7 @@ fn peakOf(pcm: []const i16) i32 {
 test "sons embutidos: curtos, sem estourar, sem estalo no fim, diferentes entre si" {
     var buf: [max_sound_len]i16 = undefined;
     var other: [max_sound_len]i16 = undefined;
-    for ([_]Variant{ .classic, .soft, .glass, .retro }) |v| {
+    for (Variant.embutidos) |v| {
         for (std.enums.values(Event)) |e| {
             if (e == .ring) continue;
             const len = soundLen(v, e);
@@ -378,7 +519,7 @@ test "sons embutidos: curtos, sem estourar, sem estalo no fim, diferentes entre 
     }
     // Cada variante soa diferente da clássica.
     const classic = synth(.classic, .join, &buf);
-    for ([_]Variant{ .soft, .glass, .retro }) |v| {
+    for ([_]Variant{ .soft, .glass, .retro, .pluck, .chip }) |v| {
         const x = synth(v, .join, &other);
         const k = @min(classic.len, x.len);
         try t_expect(!std.mem.eql(i16, classic[0..k], x[0..k]));
@@ -391,23 +532,69 @@ test "clássico igual ao bipe de antes (ensurdecer tocava o de mutar)" {
     var b: [max_sound_len]i16 = undefined;
     try t_expect(std.mem.eql(i16, synth(.classic, .mute, &a), synth(.classic, .deafen, &b)));
     try t_expect(std.mem.eql(i16, synth(.classic, .unmute, &a), synth(.classic, .undeafen, &b)));
-    // Desconhecido e "arquivo" sem arquivo tocam o clássico.
-    try t_eq(Variant.classic, Variant.fromByte(200));
+    // Desconhecido toca o de começo; "arquivo" é o arquivo (sem ele, quem toca escolhe).
+    try t_eq(padrao, Variant.fromByte(200));
     try t_eq(Variant.custom, Variant.fromByte(5));
+    try t_eq(Variant.chip, Variant.fromByte(7));
     try t_expect(std.mem.eql(i16, synth(.classic, .join, &a), synth(.custom, .join, &b)));
-    // Quem já usava o app ouve o mesmo de antes; quem entra e sai é novo.
-    try t_eq(Variant.classic, Event.join.defaultVariant());
+    // O de começo é o Suave; quem entra e sai continua sem som.
+    try t_eq(Variant.pluck, Event.join.defaultVariant());
+    try t_eq(Variant.pluck, Event.trigger.defaultVariant());
     try t_eq(Variant.off, Event.user_join.defaultVariant());
+    // Os nomes do pacote exportado vão e voltam.
+    for (Variant.lista) |v| try t_eq(v, Variant.deNome(v.nome()).?);
+    try t_expect(Variant.deNome("telefone") == null);
+}
+
+test "pacotes: o em uso, misturado, e escolher um não mexe no desligado nem no arquivo" {
+    var vs: [Event.count]Variant = undefined;
+    for (std.enums.values(Event), 0..) |e, i| vs[i] = e.defaultVariant();
+    try t_eq(@as(?Pacote, .suave), pacoteDe(&vs));
+    aplicarPacote(&vs, .oito_bits);
+    try t_eq(@as(?Pacote, .oito_bits), pacoteDe(&vs));
+    try t_eq(Variant.off, vs[@backingInt(Event.user_join)]);
+    // Um som com arquivo e outro desligado não atrapalham.
+    vs[@backingInt(Event.ring)] = .custom;
+    vs[@backingInt(Event.mute)] = .off;
+    try t_eq(@as(?Pacote, .oito_bits), pacoteDe(&vs));
+    aplicarPacote(&vs, .classico);
+    try t_eq(Variant.custom, vs[@backingInt(Event.ring)]);
+    try t_eq(Variant.off, vs[@backingInt(Event.mute)]);
+    try t_eq(@as(?Pacote, .classico), pacoteDe(&vs));
+    // Um diferente dos outros: misturado.
+    vs[@backingInt(Event.join)] = .glass;
+    try t_eq(@as(?Pacote, null), pacoteDe(&vs));
+    // Só embutidos fora dos pacotes, ou nada que soe: nenhum.
+    for (&vs) |*v| v.* = .glass;
+    try t_eq(@as(?Pacote, null), pacoteDe(&vs));
+    for (&vs) |*v| v.* = .off;
+    try t_eq(@as(?Pacote, null), pacoteDe(&vs));
+}
+
+test "suave e 8 bits: 120 a 350 ms, sem estourar, com ataque (sem estalo no começo)" {
+    var buf: [max_sound_len]i16 = undefined;
+    for ([_]Variant{ .pluck, .chip }) |v| {
+        for (std.enums.values(Event)) |e| {
+            if (e == .ring) continue;
+            const ms = endMs(notesOf(v, e));
+            try t_expect(ms >= 120 and ms <= 350);
+            const pcm = synth(v, e, &buf);
+            try t_expect(peakOf(pcm) < 14000);
+            // O primeiro meio milissegundo sobe do zero (o ataque), sem degrau.
+            for (0..24) |f| try t_expect(@abs(@as(i32, pcm[f * channels])) < 2500);
+        }
+    }
 }
 
 test "mensagem nova: curta, ligada de começo e diferente dos sons da call" {
     var a: [max_sound_len]i16 = undefined;
     var b: [max_sound_len]i16 = undefined;
-    try t_eq(Variant.classic, Event.message.defaultVariant());
+    try t_eq(padrao, Event.message.defaultVariant());
     try t_eq(@as(u32, 5_000), Event.message.maxMs());
+    try t_expect(Event.message.foraDaCall() and Event.trigger.foraDaCall() and !Event.join.foraDaCall());
     // Cabe nos bits de `custom_bad` (u16) de net/voz_audio.zig.
     try t_expect(Event.count <= 16);
-    for ([_]Variant{ .classic, .soft, .glass, .retro }) |v| {
+    for (Variant.embutidos) |v| {
         // Um "plim", não uma frase: menos de meio segundo.
         try t_expect(soundLen(v, .message) <= 450 * rate / 1000 * channels);
         const msg = synth(v, .message, &a);
@@ -420,7 +607,7 @@ test "mensagem nova: curta, ligada de começo e diferente dos sons da call" {
 }
 
 test "toque de chamada: emenda sem estalo, som no começo e silêncio no fim" {
-    for ([_]Variant{ .classic, .soft, .glass, .retro }) |v| {
+    for (Variant.embutidos) |v| {
         // Um pedaço grande ou dois pequenos dão as mesmas amostras.
         var one: [4000 * channels]i16 = undefined;
         ringSynth(v, 1000, &one);

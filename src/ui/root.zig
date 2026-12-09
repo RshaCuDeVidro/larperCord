@@ -282,6 +282,8 @@ pub fn frame(ctx: *d.Ctx, placed: *std.ArrayList(layout.Placed), previews: []con
     sc = insp.scope("toast", ctx.win, null, 0, false);
     toast(ctx);
     insp.endScope(sc, 0);
+    // A resposta do seletor do pacote de sons.
+    @import("sons_pacote.zig").cuidar(ctx);
     // Exportar conversa e salvar mídia: a resposta do seletor, o andamento e o resultado.
     sc = insp.scope("export", ctx.win, null, 0, false);
     @import("exportar.zig").frame(ctx);

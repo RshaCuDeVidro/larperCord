@@ -418,13 +418,15 @@ pub const Settings = struct {
     /// (o atalho, o botão e o menu do dispositivo gravam aqui ao trocar).
     mute_me: bool = false,
     /// Cada som (core/sons.zig Event): a variante (Variant: 0 desligado,
-    /// 1 clássico, 2..4 embutidos, 5 o arquivo da pessoa), o volume em %
+    /// 1 clássico, 2..4 e 6..7 embutidos, 5 o arquivo da pessoa), o volume em %
     /// (0..200) e o arquivo copiado para <config>/larpercord/sons (só o nome).
-    /// Os padrões são o que tocava antes de dar para escolher.
-    sound_join: u8 = 1,
+    /// Os padrões são o pacote Suave (6); alguém entrando ou saindo da call, sem som.
+    /// `sound_rev`: sem ele, o arquivo é de antes dos pacotes (ver `migrateSounds`).
+    sound_rev: u8 = 1,
+    sound_join: u8 = 6,
     sound_join_vol: u8 = 100,
     sound_join_file: Text = .{},
-    sound_leave: u8 = 1,
+    sound_leave: u8 = 6,
     sound_leave_vol: u8 = 100,
     sound_leave_file: Text = .{},
     sound_user_join: u8 = 0,
@@ -433,24 +435,27 @@ pub const Settings = struct {
     sound_user_leave: u8 = 0,
     sound_user_leave_vol: u8 = 100,
     sound_user_leave_file: Text = .{},
-    sound_mute: u8 = 1,
+    sound_mute: u8 = 6,
     sound_mute_vol: u8 = 100,
     sound_mute_file: Text = .{},
-    sound_unmute: u8 = 1,
+    sound_unmute: u8 = 6,
     sound_unmute_vol: u8 = 100,
     sound_unmute_file: Text = .{},
-    sound_deafen: u8 = 1,
+    sound_deafen: u8 = 6,
     sound_deafen_vol: u8 = 100,
     sound_deafen_file: Text = .{},
-    sound_undeafen: u8 = 1,
+    sound_undeafen: u8 = 6,
     sound_undeafen_vol: u8 = 100,
     sound_undeafen_file: Text = .{},
-    sound_ring: u8 = 1,
+    sound_ring: u8 = 6,
     sound_ring_vol: u8 = 100,
     sound_ring_file: Text = .{},
-    sound_message: u8 = 1,
+    sound_message: u8 = 6,
     sound_message_vol: u8 = 100,
     sound_message_file: Text = .{},
+    sound_trigger: u8 = 6,
+    sound_trigger_vol: u8 = 100,
+    sound_trigger_file: Text = .{},
 
     /// Volume dos vídeos em % (0..100; 0 = mudo).
     video_volume: u8 = 100,
@@ -720,6 +725,17 @@ fn floatRange(name: []const u8) [2]f64 {
 /// animações longas pulavam quadros) e, ao ler, apertava todo número quebrado entre 0,5
 /// e 3: reabrindo o app, os limites viravam o mínimo de cada um (4 MB por GIF, 16 MB de
 /// imagens, 500 mensagens). O padrão antigo e o que ficou estragado voltam ao padrão.
+/// Arquivo de antes da 0.8.1: o som que estava no Clássico de começo passa para o Suave
+/// (o pacote novo). Quem tinha escolhido outro embutido, um arquivo ou desligado fica
+/// como estava; o Clássico continua a um clique, em Notificações → Sons.
+fn migrateSounds(s: *Settings) void {
+    for (std.enums.values(sons.Event)) |e| {
+        const v = soundVariant(s, e);
+        if (v.* == @backingInt(sons.Variant.classic)) v.* = @backingInt(sons.padrao);
+    }
+    s.sound_rev = (Settings{}).sound_rev;
+}
+
 fn migrateLimits(s: *Settings) void {
     const defaults: Settings = .{};
     if (s.gif_limit_mb == 12 or s.gif_limit_mb < 4) s.gif_limit_mb = defaults.gif_limit_mb;
@@ -751,6 +767,7 @@ pub fn apply(s: *Settings, node: anytype) void {
         }
     }
     if (node.num("limits_rev") == null) migrateLimits(s);
+    if (node.num("sound_rev") == null) migrateSounds(s);
     // Arquivo de antes da 0.8.1: a qualidade da tela num número só (core/tela_formato.zig `migra`).
     if (node.num("tela_res") == null) if (node.num("tela_qualidade")) |v| {
         const m = @import("../core/tela_formato.zig").migra(@intFromFloat(std.math.clamp(v, 0, 255)));
@@ -999,19 +1016,40 @@ test "sons por evento vão e voltam, e o arquivo antigo toca o de antes" {
     try std.testing.expectEqualStrings("ring-meu \"toque\".ogg", back.sound_ring_file.slice());
     try std.testing.expectEqual(@as(u8, 4), back.sound_user_leave);
     try std.testing.expectEqual(@as(u8, 200), back.sound_mute_vol);
-    try std.testing.expectEqual(@as(u8, 1), back.sound_leave);
+    try std.testing.expectEqual(@backingInt(sons.padrao), back.sound_leave);
     // Arquivo de antes dos sons: os padrões.
     const old = try kdl.parse(arena.allocator(), "settings voice_sounds=#true\n", null);
     var older: Settings = .{};
     apply(&older, &old[0]);
-    try std.testing.expectEqual(@as(u8, 1), older.sound_join);
+    try std.testing.expectEqual(@backingInt(sons.padrao), older.sound_join);
     try std.testing.expectEqual(@as(u8, 0), older.sound_user_join);
-    // Quem atualiza ganha o som de mensagem nova ligado, no clássico.
+    // Quem atualiza ganha o som de mensagem nova ligado, no de começo.
     try std.testing.expect(older.message_sound);
-    try std.testing.expectEqual(@as(u8, 1), older.sound_message);
+    try std.testing.expectEqual(@backingInt(sons.padrao), older.sound_message);
     resetSounds(&back);
-    try std.testing.expectEqual(@as(u8, 1), back.sound_join);
+    try std.testing.expectEqual(@backingInt(sons.padrao), back.sound_join);
     try std.testing.expectEqual(@as(usize, 0), back.sound_ring_file.len);
+}
+
+test "sons de antes dos pacotes: o Clássico de começo vira o Suave, o resto fica" {
+    const kdl = @import("../theme/kdl.zig");
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const old = try kdl.parse(arena.allocator(), "settings sound_join=1 sound_ring=3 sound_message=1 sound_mute=0 sound_leave=5 sound_leave_file=\"leave-x.wav\"\n", null);
+    var s: Settings = .{};
+    apply(&s, &old[0]);
+    try std.testing.expectEqual(@as(u8, 6), s.sound_join);
+    try std.testing.expectEqual(@as(u8, 3), s.sound_ring);
+    try std.testing.expectEqual(@as(u8, 6), s.sound_message);
+    try std.testing.expectEqual(@as(u8, 0), s.sound_mute);
+    try std.testing.expectEqual(@as(u8, 5), s.sound_leave);
+    try std.testing.expectEqual(@as(u8, 6), s.sound_trigger);
+    try std.testing.expectEqual(@as(u8, 1), s.sound_rev);
+    // Depois dos pacotes, o Clássico escolhido fica Clássico.
+    const novo = try kdl.parse(arena.allocator(), "settings sound_rev=1 sound_join=1\n", null);
+    var n: Settings = .{};
+    apply(&n, &novo[0]);
+    try std.testing.expectEqual(@as(u8, 1), n.sound_join);
 }
 
 test "volume dos vídeos e fechar para a bandeja vão e voltam" {
