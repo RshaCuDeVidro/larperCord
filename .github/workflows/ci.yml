@@ -1,11 +1,13 @@
 name: ci
+# As actions vão fixas pelo commit (o comentário ao lado diz a versão), aqui e nos outros
+# workflows: uma tag movida no repositório de uma delas não troca o código que roda aqui.
 on: [push, pull_request]
 jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: mlugg/setup-zig@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
         with:
           version: 0.17.0
       # Os testes cobrem as partes puras (KDL, cores, layout, markdown, Store,
@@ -33,20 +35,20 @@ jobs:
   windows:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: mlugg/setup-zig@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
         with:
           version: 0.17.0
       - run: tools/windows_deps.sh
       - run: zig build -Dtarget=x86_64-windows-gnu -Dqa=true -p out/dlls
       # O OpenSSL, o curl e companhia compilados para o .exe único: só mudam com o script.
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .deps/windows-static
           key: windows-static-${{ hashFiles('tools/windows_static_deps.sh', 'tools/curl-chrome-h2.patch', 'tools/brotlienc_stub.c') }}
       - run: test -f .deps/windows-static/lib/libcurl.a || tools/windows_static_deps.sh
       - run: zig build -Dtarget=x86_64-windows-gnu -Dsingle-exe=true -Dqa=true
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: windows-qa-build
           path: zig-out/bin/
@@ -56,8 +58,8 @@ jobs:
     needs: windows
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: windows-qa-build
           path: bin
@@ -118,7 +120,7 @@ jobs:
           if (-not (Test-Path "$r\config\outro-app\keep.txt")) { "apagou a pasta de outro programa"; $bad = 1 }
           if ($bad -eq 0) { "apagar: tudo passou" }
           exit $bad
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: windows-qa-out
@@ -132,8 +134,8 @@ jobs:
     container: archlinux:latest
     steps:
       - run: pacman -Syu --noconfirm --needed git pkgconf sdl3 curl zlib freetype2 fontconfig libwebp opus noto-fonts noto-fonts-emoji python weston xorg-server-xvfb
-      - uses: actions/checkout@v4
-      - uses: mlugg/setup-zig@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
         with:
           version: 0.17.0
       - run: zig build
@@ -147,7 +149,7 @@ jobs:
       # básico: os jobs do QA rodam em outras máquinas, e um binário nativo desta morre
       # na hora (instrução inválida) onde o processador não tem as mesmas extensões.
       - run: zig build -Doptimize=debug -Dcpu=baseline -p qa-build
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: linux-qa-bin
           path: qa-build/bin/larpercord
@@ -173,8 +175,8 @@ jobs:
     steps:
       # dbus: o dbus-daemon particular da bateria das notificações.
       - run: pacman -Syu --noconfirm --needed git sdl3 curl zlib freetype2 fontconfig libwebp opus noto-fonts noto-fonts-emoji python weston xorg-server-xvfb dbus
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: linux-qa-bin
           path: qa-build
@@ -187,7 +189,7 @@ jobs:
           QA_BIN: qa-build/larpercord
           QA_PARTE: ${{ matrix.parte }}
       # O nome do artefato não aceita ":" nem ",": vai o número do pedaço.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: linux-qa-out-${{ strategy.job-index }}
@@ -199,11 +201,11 @@ jobs:
   site:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
       - run: python3 tools/gen_site.py --check-community
