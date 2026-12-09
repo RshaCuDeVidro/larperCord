@@ -9,9 +9,11 @@
 //! português; os outros idiomas usam o inglês, com a legenda traduzida quando o arquivo
 //! tem.
 //!
-//! A 0.8.1 é a primeira versão com o cartão: o dela é um passeio pelo app inteiro
-//! (`tour=#true`), que também aparece para quem instala agora, depois de entrar na conta
-//! pela primeira vez. Da 0.8.2 em diante, cada versão mostra só o que é dela.
+//! A 0.8.1 é a primeira versão com o cartão: o dela é um passeio pelo que o larperCord tem
+//! e o Discord não (`tour=#true`), que também aparece para quem instala agora, depois de
+//! entrar na conta pela primeira vez, e termina com as novidades da própria 0.8.1 (as
+//! páginas `news=#true`, que saem do passeio quando ele aparece numa versão depois). Da
+//! 0.8.2 em diante, cada versão mostra só o que é dela.
 const std = @import("std");
 const kdl = @import("../theme/kdl.zig");
 const version = @import("version.zig");
@@ -78,6 +80,8 @@ pub const Pagina = struct {
     tipo: Tipo = .clipe,
     /// O nome do arquivo sem o idioma nem a extensão ("" = sem clipe).
     clipe: []const u8 = "",
+    /// Novidade da versão (`news=#true`): no passeio, só quando ele é o da própria versão.
+    novidade: bool = false,
     titulo: Textos = .{},
     legenda: Textos = .{},
 };
@@ -138,6 +142,7 @@ pub fn parse(arena: std.mem.Allocator, src: []const u8) Erro!Manifesto {
                 if (!std.mem.eql(u8, pn.name, "page")) continue;
                 var p: Pagina = .{ .id = (pn.arg(0) orelse return error.Invalido).asString() orelse return error.Invalido };
                 p.secao = pn.str("section") orelse "";
+                p.novidade = pn.flag("news") orelse false;
                 if (pn.str("kind")) |k| p.tipo = std.meta.stringToEnum(Tipo, k) orelse return error.Invalido;
                 if (pn.str("clip")) |cl| {
                     if (!nomeSeguro(cl)) return error.Invalido;
@@ -178,9 +183,10 @@ pub fn nomeSeguro(s: []const u8) bool {
 // --- O que o cartão mostra --------------------------------------------------------------
 
 /// As páginas do cartão. `.versao`: as da versão atual (sem entrada no arquivo, só a do
-/// changelog; antes da primeira versão com cartão, nenhuma). `.tour`: as do passeio; a
-/// página do changelog dele só fica se o passeio for da própria versão atual (quem
-/// instala a 0.8.5 não precisa da lista da 0.8.1). `buf` guarda as páginas montadas aqui.
+/// changelog; antes da primeira versão com cartão, nenhuma). `.tour`: as do passeio; as
+/// novidades e o changelog dele só ficam se o passeio for da própria versão atual (quem
+/// instala a 0.8.5 não precisa das novidades da 0.8.1). `buf` guarda as páginas montadas
+/// aqui.
 pub fn paginas(m: *const Manifesto, modo: Mostrar, atual: []const u8, buf: []Pagina) []const Pagina {
     switch (modo) {
         .nada => return &.{},
@@ -192,7 +198,7 @@ pub fn paginas(m: *const Manifesto, modo: Mostrar, atual: []const u8, buf: []Pag
             if (std.mem.eql(u8, v.nome, atual)) return v.paginas;
             var n: usize = 0;
             for (v.paginas) |p| {
-                if (p.tipo == .changelog or n == buf.len) continue;
+                if (p.tipo == .changelog or p.novidade or n == buf.len) continue;
                 buf[n] = p;
                 n += 1;
             }
@@ -275,6 +281,9 @@ const exemplo =
     \\        title en="Video" pt="Vídeo"
     \\        caption en="Cameras and Go Live." pt="Câmeras e Go Live." ja="カメラ"
     \\    }
+    \\    page "audit" section="version" clip="audit" news=#true {
+    \\        title en="Audit log" pt="Registro de auditoria"
+    \\    }
     \\    page "changes" section="version" kind="changelog" {
     \\        title en="New in 0.8.1" pt="Novo na 0.8.1"
     \\    }
@@ -292,11 +301,13 @@ test "novidades: lê o arquivo" {
     try t.expectEqual(@as(usize, 2), m.versoes.len);
     const v = m.versao("0.8.1").?;
     try t.expect(v.tour);
-    try t.expectEqual(@as(usize, 2), v.paginas.len);
+    try t.expectEqual(@as(usize, 3), v.paginas.len);
     try t.expectEqualStrings("call-video", v.paginas[0].clipe);
     try t.expectEqualStrings("calls", v.paginas[0].secao);
-    try t.expectEqual(Tipo.changelog, v.paginas[1].tipo);
-    try t.expectEqualStrings("", v.paginas[1].clipe);
+    try t.expect(!v.paginas[0].novidade);
+    try t.expect(v.paginas[1].novidade);
+    try t.expectEqual(Tipo.changelog, v.paginas[2].tipo);
+    try t.expectEqualStrings("", v.paginas[2].clipe);
     // Idiomas: exato, sem a região, inglês, e o japonês só onde tem.
     try t.expectEqualStrings("Vídeo", v.paginas[0].titulo.em("pt"));
     try t.expectEqualStrings("Vídeo", v.paginas[0].titulo.em("pt-BR"));
@@ -325,7 +336,10 @@ test "novidades: o arquivo embutido é válido e cada página tem texto em ingl�
     defer arena.deinit();
     const m = try parse(arena.allocator(), embutido);
     const tour = m.tourVersao() orelse return error.SemTour;
-    try t.expect(tour.paginas.len >= 15);
+    // O passeio (sem as novidades da versão) tem pelo menos uma dúzia de páginas.
+    var passeio: usize = 0;
+    for (tour.paginas) |p| passeio += @intFromBool(!p.novidade and p.tipo == .clipe);
+    try t.expect(passeio >= 12);
     for (m.versoes) |v| for (v.paginas) |p| {
         try t.expect(p.titulo.em("en").len > 0);
         for ([_][]const u8{ "en", "pt" }) |lang| {
@@ -346,9 +360,10 @@ test "novidades: as páginas do passeio e as da versão" {
     defer arena.deinit();
     const m = try parse(arena.allocator(), exemplo);
     var buf: [8]Pagina = undefined;
-    // O passeio da própria versão leva a página do changelog.
-    try t.expectEqual(@as(usize, 2), paginas(&m, .tour, "0.8.1", &buf).len);
-    // O passeio numa versão depois: sem ela.
+    // O passeio da própria versão leva as novidades e a página do changelog.
+    try t.expectEqual(@as(usize, 3), paginas(&m, .tour, "0.8.1", &buf).len);
+    try t.expectEqual(@as(usize, 3), paginas(&m, .versao, "0.8.1", &buf).len);
+    // O passeio numa versão depois: sem elas.
     const p = paginas(&m, .tour, "0.8.2", &buf);
     try t.expectEqual(@as(usize, 1), p.len);
     try t.expectEqualStrings("video", p[0].id);
