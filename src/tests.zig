@@ -250,6 +250,7 @@ test {
     _ = @import("core/perfil_tema.zig");
     _ = @import("net/call_json.zig");
     _ = @import("core/video_rtp.zig");
+    _ = @import("core/rtcp_retorno.zig");
     _ = @import("core/video_amostras.zig");
     _ = @import("core/transmissao.zig");
     _ = @import("net/video_json.zig");

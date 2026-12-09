@@ -495,6 +495,10 @@ pub const Eco = struct {
             io.fonte.pedeChave();
         }
         pub fn rr(_: Claro, _: []const u8, _: u5) void {}
+        pub fn rtcp(_: Claro, _: *const [8]u8, _: []const u8) void {}
+        pub fn eu(_: Claro) u32 {
+            return 0;
+        }
         pub fn texto(_: Claro, _: []const u8) void {}
     };
 

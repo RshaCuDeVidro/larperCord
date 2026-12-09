@@ -16,10 +16,18 @@
 //! relatório de recepção (RR) de cada vídeo que chegou, a cada segundo, com o último SR de
 //! quem manda.
 //!
+//! Num vídeo com RTX, o que falta na sequência vai num NACK (core/rtcp_retorno.zig): o
+//! servidor manda de novo pelo RTX, e o buraco no montador espera por isso antes de virar
+//! perda e PLI. Quando os pacotes trazem o número de sequência de transporte (a extensão
+//! 5), sai também o retorno de transporte (TCC) a cada 100 ms, com o que chegou e quando,
+//! para o servidor medir a banda até aqui.
+//!
 //! Quem chama passa `io` com: `decifra(ssrc, user, quadro, out) ?[]const u8` (o DAVE),
-//! `pli(media_ssrc)`, `rr(blocos, n)` (o RTCP) e `texto(json)` (o WebSocket de voz).
+//! `pli(media_ssrc)`, `rr(blocos, n)` e `rtcp(cab, corpo)` (o RTCP), `eu()` (o nosso SSRC,
+//! de quem pede) e `texto(json)` (o WebSocket de voz).
 const std = @import("std");
 const rtp = @import("../core/video_rtp.zig");
+const retorno = @import("../core/rtcp_retorno.zig");
 const vj = @import("video_json.zig");
 const quadros = @import("video_quadros.zig");
 const Id = @import("../core/types.zig").Id;
@@ -31,6 +39,8 @@ const pli_intervalo_ms: i64 = 500;
 const parado_ms: i64 = 2000;
 const op15_intervalo_ms: i64 = 5000;
 const rr_intervalo_ms: i64 = 1000;
+/// O retorno de transporte (TCC): o cliente oficial manda uns 10 por segundo.
+const tcc_intervalo_ms: i64 = 100;
 /// Blocos num RR (cada um 24 bytes; o RTCP que sai leva até 256).
 const max_rr = 10;
 /// De quanto em quanto tempo o op 15 confere o que mudou na tela.
@@ -51,6 +61,10 @@ pub const Fonte = struct {
     visivel: bool = false,
     /// O que chegou, para o relatório de recepção.
     rr: rtp.Rr = .{},
+    /// O SSRC do RTX deste vídeo (0: sem RTX, sem NACK).
+    rtx: u32 = 0,
+    /// O que falta na sequência, para o NACK.
+    faltas: retorno.Faltas = .{},
 };
 
 pub const Stats = struct {
@@ -67,6 +81,15 @@ pub const Stats = struct {
     sem_dave: u32 = 0,
     esperando_chave: u32 = 0,
     plis: u32 = 0,
+    /// NACKs que saíram, os números pedidos neles, os que voltaram pelo RTX e os que
+    /// esgotaram as tentativas sem voltar.
+    nacks: u32 = 0,
+    nack_seqs: u32 = 0,
+    recuperados: u32 = 0,
+    nack_desistiu: u32 = 0,
+    /// Pacotes com o número de sequência de transporte e retornos de transporte (TCC).
+    com_transporte: u32 = 0,
+    tccs: u32 = 0,
 };
 
 pub const Recepcao = struct {
@@ -85,6 +108,11 @@ pub const Recepcao = struct {
     op15_conferido: i64 = 0,
     proximo_op15: i64 = 0,
     rr_ms: i64 = 0,
+    /// As chegadas pelo número de sequência de transporte, o SSRC do último pacote que o
+    /// trouxe (vai no retorno) e quando saiu o último retorno.
+    tcc: retorno.Tcc = .{},
+    tcc_media: u32 = 0,
+    tcc_ms: i64 = 0,
     /// O quadro sem o DAVE (reaproveitado).
     claro: std.ArrayList(u8) = .empty,
     stats: Stats = .{},
@@ -146,17 +174,24 @@ pub const Recepcao = struct {
             return;
         }
         for (o.slice()) |f| {
-            if (r.fontes.get(f.ssrc)) |x| {
+            const fonte: *Fonte = if (r.fontes.get(f.ssrc)) |x| blk: {
                 x.user = o.user;
-            } else if (r.fontes.count() < max_fontes) {
+                break :blk x;
+            } else if (r.fontes.count() < max_fontes) blk: {
                 const nova = alloc.create(Fonte) catch continue;
                 nova.* = .{ .user = o.user, .montador = rtp.Montador.init(alloc, .h264) };
                 r.fontes.put(alloc, f.ssrc, nova) catch {
                     alloc.destroy(nova);
                     continue;
                 };
+                break :blk nova;
             } else continue;
-            if (f.rtx != 0) r.rtx.put(alloc, f.rtx, f.ssrc) catch {};
+            if (f.rtx != 0) {
+                r.rtx.put(alloc, f.rtx, f.ssrc) catch {};
+                // Com RTX, o que falta é pedido por NACK: o buraco espera a resposta.
+                fonte.rtx = f.rtx;
+                fonte.montador.espera_ms = retorno.espera_com_nack_ms;
+            }
             registra.registra(f.ssrc, o.user);
         }
     }
@@ -207,7 +242,7 @@ pub const Recepcao = struct {
         if (tipo.rtx) {
             r.stats.rtx += 1;
             media = r.rtx.get(ssrc) orelse return;
-            // Sem pedir NACK, o RTX que chega é a sonda de banda (só enchimento).
+            // A resposta a um NACK, ou a sonda de banda (só enchimento, sem nada dentro).
             const o = rtp.rtxOriginal(dados) orelse return;
             if (o.dados.len == 0) return;
             sq = o.seq;
@@ -223,20 +258,33 @@ pub const Recepcao = struct {
         const k = r.chave(f.user);
         const visivel = quadros.quer(k);
         if (!visivel) {
-            // Fora da tela: nada de montar nem decodificar. Voltando, só de um quadro-chave.
+            // Fora da tela: nada de montar nem decodificar (nem de pedir o que falta).
+            // Voltando, só de um quadro-chave.
             f.visivel = false;
             f.precisa_chave = true;
+            f.faltas.recomeca();
             return;
         }
         if (!f.visivel) {
             f.visivel = true;
             f.precisa_chave = true;
             f.ultimo = now;
+            f.faltas.recomeca();
             r.pedePli(f, media, now, io);
         }
+        // O que falta, para o NACK (só com o RTX, por onde o servidor manda de novo).
+        if (f.rtx != 0 and f.faltas.chegou(sq, now) and tipo.rtx) r.stats.recuperados += 1;
         f.montador.trocaCodec(tipo.codec);
         var sink: Sink(@TypeOf(io)) = .{ .r = r, .f = f, .media = media, .now = now, .io = io };
         f.montador.push(.{ .seq = sq, .ts = ts, .marker = marker, .dados = corpo }, now, &sink);
+    }
+
+    /// Um pacote (de vídeo ou de som) desta conexão que trouxe o número de sequência de
+    /// transporte, chegando em `chegada_us` (um relógio que só anda para a frente).
+    pub fn transporte(r: *Recepcao, seq: u16, ssrc: u32, chegada_us: i64) void {
+        r.tcc.chegou(seq, chegada_us);
+        r.tcc_media = ssrc;
+        r.stats.com_transporte += 1;
     }
 
     /// Um RTCP que chegou (já sem a criptografia do transporte): o SR de quem manda vídeo.
@@ -249,6 +297,38 @@ pub const Recepcao = struct {
             }
         };
         rtp.leSrs(pacote_rtcp, S{ .r = r, .now = now });
+    }
+
+    /// O NACK dos números que já podem ser pedidos (de novo) a quem manda `media`.
+    fn pedeFaltas(r: *Recepcao, f: *Fonte, media: u32, now: i64, io: anytype) void {
+        // O montador desistiu do buraco e seguiu: o que vem antes não adianta mais.
+        if (f.montador.iniciado) f.faltas.esqueceAntes(f.montador.prox);
+        var seqs: [retorno.max_faltas]u16 = undefined;
+        const k = f.faltas.devidos(now, &seqs);
+        r.stats.nack_desistiu += f.faltas.desistencias;
+        f.faltas.desistencias = 0;
+        var resto = seqs[0..k];
+        var b: [12 + retorno.max_fci * 4]u8 = undefined;
+        while (resto.len > 0) {
+            const n = retorno.nack(&b, io.eu(), media, resto) orelse break;
+            io.rtcp(n.pacote[0..8], n.pacote[8..]);
+            r.stats.nacks += 1;
+            r.stats.nack_seqs += @intCast(n.usados);
+            resto = resto[n.usados..];
+        }
+    }
+
+    /// O retorno de transporte: o que chegou desde o último (mais de um pacote, se não coube).
+    fn retornoTransporte(r: *Recepcao, now: i64, io: anytype) void {
+        if (!r.tcc.temNovo() or now - r.tcc_ms < tcc_intervalo_ms) return;
+        r.tcc_ms = now;
+        var b: [retorno.max_pacote_tcc]u8 = undefined;
+        var voltas: usize = 0;
+        while (voltas < 4) : (voltas += 1) {
+            const p = r.tcc.retorno(&b, io.eu(), r.tcc_media) orelse break;
+            io.rtcp(p[0..8], p[8..]);
+            r.stats.tccs += 1;
+        }
     }
 
     fn pedePli(r: *Recepcao, f: *Fonte, media: u32, now: i64, io: anytype) void {
@@ -312,6 +392,7 @@ pub const Recepcao = struct {
             if (!f.visivel and !quadros.quer(r.chave(f.user))) continue;
             var sink: Sink(@TypeOf(io)) = .{ .r = r, .f = f, .media = kv.key_ptr.*, .now = now, .io = io };
             f.montador.tick(now, &sink);
+            if (f.rtx != 0 and f.visivel) r.pedeFaltas(f, kv.key_ptr.*, now, io);
             if (quadros.pedeChave(r.chave(f.user))) f.precisa_chave = true;
             // Na tela e parado: o pedido pode ter se perdido, ou quem manda ficou mudo.
             if (now - f.ultimo >= parado_ms) {
@@ -321,6 +402,7 @@ pub const Recepcao = struct {
             if (f.precisa_chave) r.pedePli(f, kv.key_ptr.*, now, io);
         }
         r.op15(now, io);
+        r.retornoTransporte(now, io);
         if (now - r.rr_ms >= rr_intervalo_ms) {
             r.rr_ms = now;
             r.relatorio(now, io);

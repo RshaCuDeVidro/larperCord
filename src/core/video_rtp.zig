@@ -10,9 +10,10 @@
 //!    o tamanho (LEB128), menos o último do quadro, que vai sem: o DAVE do outro lado
 //!    tirou o tamanho dele para pendurar o rodapé no fim.
 //!
-//! A ordem: o pacote que chega antes da hora espera um pouco (`espera_buraco_ms`) numa
-//! fila pequena. Buraco que não fecha é perda: o quadro do meio vai fora, quem chama pede
-//! um quadro-chave (PLI) e só volta a decodificar a partir dele. Nesta fase não há NACK.
+//! A ordem: o pacote que chega antes da hora espera um pouco (`espera_buraco_ms`, ou mais
+//! quando o vídeo tem RTX e quem chama pede o que falta por NACK, core/rtcp_retorno.zig)
+//! numa fila. Buraco que não fecha é perda: o quadro do meio vai fora, quem chama pede um
+//! quadro-chave (PLI) e só volta a decodificar a partir dele.
 const std = @import("std");
 
 pub const Codec = enum(u8) {
@@ -87,8 +88,9 @@ pub fn tipoDoPacote(pt: u8, ssrc: Ssrc, sessao: ?Codec) ?Pt {
 pub const max_quadro: usize = 4 << 20;
 /// Quanto um buraco na sequência espera o pacote que falta antes de virar perda.
 pub const espera_buraco_ms: i64 = 60;
-/// Pacotes adiantados guardados enquanto o buraco não fecha (encheu: perda).
-pub const max_fila = 96;
+/// Pacotes adiantados guardados enquanto o buraco não fecha (encheu: perda). Com o NACK o
+/// buraco espera uns 300 ms, e uma transmissão de 8 Mbit/s manda uns 250 pacotes nisso.
+pub const max_fila = 384;
 /// Mais atrasado que isso não é fora de ordem: a sequência recomeçou.
 const max_atraso: i16 = 512;
 /// Mais adiantado que isso também: recomeça do pacote que chegou.
@@ -128,6 +130,8 @@ pub const Montador = struct {
     n_fila: usize = 0,
     /// Desde quando há um buraco esperando (0 = nenhum).
     buraco_desde: i64 = 0,
+    /// Quanto um buraco espera antes de virar perda (mais, com o RTX e o NACK).
+    espera_ms: i64 = espera_buraco_ms,
     stats: Stats = .{},
 
     const Estado = enum {
@@ -201,7 +205,7 @@ pub const Montador = struct {
 
     /// Um buraco velho demais vira perda (chamado também sem pacote novo).
     pub fn tick(m: *Montador, now: i64, sink: anytype) void {
-        if (m.n_fila > 0 and m.buraco_desde != 0 and now - m.buraco_desde >= espera_buraco_ms) m.desiste(now, sink);
+        if (m.n_fila > 0 and m.buraco_desde != 0 and now - m.buraco_desde >= m.espera_ms) m.desiste(now, sink);
     }
 
     fn guarda(m: *Montador, p: Pacote) !void {
@@ -885,6 +889,25 @@ test "vídeo RTP: perda no meio do FU-A joga o quadro fora e o próximo sai" {
     try t.expectEqual(@as(u32, 6000), col.tss.items[0]);
 }
 
+test "vídeo RTP: com o NACK o buraco espera mais, e o pacote que volta pelo RTX fecha o quadro" {
+    var col: Coleta = .{ .gpa = t.allocator };
+    defer col.deinit();
+    var m = Montador.init(t.allocator, .h264);
+    defer m.deinit();
+    m.espera_ms = 310;
+    const ps = quadrosH264(65534);
+    for ([_]usize{ 0, 1, 3, 4 }) |i| m.push(ps[i], 1000, &col);
+    // A espera de sempre passou, a do NACK não: nada de perda ainda.
+    m.tick(1000 + espera_buraco_ms + 5, &col);
+    try t.expectEqual(@as(usize, 0), col.perdas);
+    try t.expectEqual(@as(usize, 0), col.quadros.items.len);
+    // O que faltava chega (a sequência original de dentro do RTX).
+    m.push(ps[2], 1200, &col);
+    try t.expectEqual(@as(usize, 0), col.perdas);
+    try t.expectEqual(@as(usize, 2), col.quadros.items.len);
+    try t.expectEqualSlices(u8, &idr_esperado, col.quadros.items[0]);
+}
+
 test "vídeo RTP: a fila cheia também desiste, e um salto grande recomeça" {
     var col: Coleta = .{ .gpa = t.allocator };
     defer col.deinit();
@@ -892,7 +915,7 @@ test "vídeo RTP: a fila cheia também desiste, e um salto grande recomeça" {
     defer m.deinit();
     m.push(.{ .seq = 10, .ts = 90, .marker = true, .dados = &.{ 0x41, 0x9a } }, 0, &col);
     try t.expectEqual(@as(usize, 1), col.quadros.items.len);
-    // O 11 nunca chega; 96 adiantados enchem a fila.
+    // O 11 nunca chega; `max_fila` adiantados enchem a fila.
     for (0..max_fila) |i| m.push(.{ .seq = @intCast(12 + i), .ts = @intCast(180 + 90 * i), .marker = true, .dados = &.{ 0x41, 0x9a } }, 1, &col);
     try t.expectEqual(@as(usize, 1), col.perdas);
     try t.expectEqual(@as(usize, 1 + max_fila), col.quadros.items.len);
