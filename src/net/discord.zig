@@ -60,6 +60,7 @@ const envio = @import("../core/envio.zig");
 const envio_limpo = @import("envio_limpo.zig");
 const temporarios = @import("../platform/temporarios.zig");
 const subida = @import("../core/subida.zig");
+const salvas_sync = @import("../core/salvas_sync.zig");
 const gw_budget = @import("gw_budget.zig");
 const saida = @import("saida_servidor.zig");
 const registro = @import("registro_rede.zig");
@@ -573,6 +574,11 @@ pub const Gateway = struct {
         switch (cmd) {
             .send_message => |m| g.emit(.{ .send_failed = .{ .channel = m.channel, .nonce = m.nonce } }),
             .send_voice => |v| g.emit(.{ .send_failed = .{ .channel = v.channel, .nonce = v.nonce } }),
+            .salvas => |p| g.emit(.{ .salvas = switch (p) {
+                .buscar => .{ .lista = .{ .ok = false } },
+                .por => |x| .{ .feito = .{ .message = x.message, .ok = false } },
+                .tirar => |x| .{ .feito = .{ .message = x.message, .ok = false } },
+            } }),
             .fetch_history => |fh| g.emit(.{ .history = .{ .channel = fh.channel, .messages = &.{} } }),
             .search_messages => |s| g.emit(.{ .search_results = .{ .req = s.req, .status = .failed } }),
             .fetch_older => |o| g.emit(.{ .history = .{ .channel = o.channel, .messages = &.{}, .older = true } }),
@@ -1896,6 +1902,18 @@ pub const Gateway = struct {
             conta_net.onRelationship(g, d, false);
             const uid = j.id(j.get(d, "id")) orelse return;
             g.emit(.{ .relationship = .{ .user = uid, .kind = relationshipKind(j.get(d, "type")), .since_ms = sinceMs(d), .nickname = optDupe(j.str(j.get(d, "nickname"))) } });
+            return;
+        }
+        // As salvas da conta mudaram (aqui ou em outro aparelho): core/salvas_sync.zig.
+        if (std.mem.eql(u8, t, "SAVED_MESSAGE_CREATE")) {
+            const it = (salvas_sync.itemDe(alloc, d) catch return) orelse return;
+            g.emit(.{ .salvas = .{ .criada = it } });
+            return;
+        }
+        if (std.mem.eql(u8, t, "SAVED_MESSAGE_DELETE")) {
+            const ch = j.id(j.get(d, "channel_id")) orelse return;
+            const msg = j.id(j.get(d, "message_id")) orelse return;
+            g.emit(.{ .salvas = .{ .apagada = .{ .channel = ch, .message = msg } } });
             return;
         }
         if (std.mem.eql(u8, t, "RELATIONSHIP_REMOVE")) {
@@ -3756,6 +3774,41 @@ pub const Gateway = struct {
         return true;
     }
 
+    /// As salvas e os lembretes da conta (core/salvas_sync.zig): a lista inteira, salvar
+    /// (com ou sem a hora do lembrete) e tirar. A resposta volta como `salvas`.
+    fn salvas(g: *Gateway, p: salvas_sync.Pedido) void {
+        var pb: [96]u8 = undefined;
+        switch (p) {
+            .buscar => {
+                const failed: ev.Event = .{ .salvas = .{ .lista = .{ .ok = false } } };
+                var resp = g.request("GET", salvas_sync.caminho_lista, null) orelse return g.emit(failed);
+                defer resp.body.deinit(alloc);
+                if (resp.status != 200) return g.emit(failed);
+                var arena = std.heap.ArenaAllocator.init(alloc);
+                defer arena.deinit();
+                const root = std.json.parseFromSliceLeaky(Value, arena.allocator(), resp.body.items, .{}) catch return g.emit(failed);
+                const itens = salvas_sync.lista(alloc, root) catch return g.emit(failed);
+                g.emit(.{ .salvas = .{ .lista = .{ .ok = true, .itens = itens } } });
+            },
+            .por => |x| {
+                var bb: [64]u8 = undefined;
+                const e = if (x.due_ms > 0) salvas_sync.Est.lembrete(x.due_ms) else salvas_sync.Est.salva;
+                var resp = g.request("PUT", salvas_sync.caminho(&pb, x.channel, x.message), salvas_sync.corpo(&bb, e)) orelse return g.emit(.{ .salvas = .{ .feito = .{ .message = x.message, .ok = false } } });
+                defer resp.body.deinit(alloc);
+                const st: u16 = @intCast(std.math.clamp(resp.status, 0, 999));
+                g.emit(.{ .salvas = .{ .feito = .{ .message = x.message, .ok = st >= 200 and st < 300, .de_vez = salvas_sync.recusaDeVez(st) } } });
+            },
+            .tirar => |x| {
+                var resp = g.request("DELETE", salvas_sync.caminho(&pb, x.channel, x.message), null) orelse return g.emit(.{ .salvas = .{ .feito = .{ .message = x.message, .ok = false } } });
+                defer resp.body.deinit(alloc);
+                const st: u16 = @intCast(std.math.clamp(resp.status, 0, 999));
+                // Já não estava lá: é o que se queria.
+                const ok = (st >= 200 and st < 300) or st == 404;
+                g.emit(.{ .salvas = .{ .feito = .{ .message = x.message, .ok = ok, .de_vez = !ok and salvas_sync.recusaDeVez(st) } } });
+            },
+        }
+    }
+
     /// Uma mensagem nossa (POST /channels/{c}/messages). Com arquivos, eles sobem antes,
     /// cada um direto para o armazenamento do Discord (`uploadFiles`), com o andamento
     /// indo para a interface; a mensagem só aponta para eles. Cancelado (core/subida.zig)
@@ -5445,6 +5498,7 @@ pub const Gateway = struct {
             },
             .send_message => |m| g.sendMessage(m),
             .send_voice => |v| g.sendVoice(v),
+            .salvas => |p| g.salvas(p),
             .edit_message => |m| {
                 var b: std.ArrayList(u8) = .empty;
                 defer b.deinit(alloc);

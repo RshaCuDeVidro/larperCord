@@ -877,6 +877,7 @@ couldn't find the screen sharing portal (xdg-desktop-portal)
 couldn't follow the channel
 couldn't forward the message
 Couldn't generate the key here.
+Couldn't get your account's list right now: changes made here go when it arrives.
 Couldn't go live.
 couldn't ignore
 couldn't join the server
@@ -1705,6 +1706,7 @@ Generate Template
 Generating the code…
 Georgian
 Germany
+Getting the saved messages from your Discord account…
 Getting your channels ready
 GIFs
 Gift
@@ -2693,6 +2695,7 @@ only GIFs and media from outside Discord
 Only letters, numbers, "_" and "." (no two dots in a row); capitals become lowercase
 Only members who can manage threads can change this tag
 only not pinned
+only on this computer
 Only on this computer: none of this goes to Discord.
 only pinned
 Only runs if you turn it on under Code diagnostics
@@ -3255,6 +3258,8 @@ Saved
 saved
 Saved messages
 Saved messages  {s}
+Saved messages and reminders sync with the official app ("Save for later"). Notes stay on this computer.
+Saved messages on your Discord account
 Saved to Downloads: {s}
 saved to mascots/{s}.kdl
 saved ✓
@@ -3366,6 +3371,7 @@ Sending continues for a moment after you release, so the last word isn't cut.
 Sending in parts: {d} of {d}
 Sending the message…
 Sending too fast: Discord asks for {s} before the next one.
+Sending your changes to your Discord account…
 Sending…
 Sends credentials (Authorization, X-API-Key) to {s}. Only approve if you trust it with that account.
 Sends what plays on your default sound output along with the screen, including the call: leave it off if the call would echo back to viewers.
@@ -3663,6 +3669,7 @@ Switching channels, tabs, the member list and panels opening and closing, Settin
 Sync Now
 Sync permissions with the category
 Sync Template
+Synced with your Discord account. Notes stay on this computer.
 Syncing…
 System
 System default

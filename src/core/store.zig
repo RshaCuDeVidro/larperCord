@@ -1744,6 +1744,8 @@ pub const Store = struct {
             // O andamento dos arquivos fica com a interface (core/subida.zig); a cópia do
             // envio cancelado sai pelo app (que também apaga a imagem colada).
             .upload_progress, .send_canceled => {},
+            // As salvas da conta ficam com o app (app_salvas.zig), que solta os textos.
+            .salvas => {},
             .notice => |n| ev_alloc.free(n),
             .send_failed => |f| if (s.pendingByNonce(f.channel, f.nonce)) |m| {
                 m.failed = true;

@@ -660,13 +660,13 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
             else if (found.m.msg.content.len > 0)
                 add(&items, &n, .{ .label = "Copiar texto", .en = "Copy Text", .id = 4 });
             add(&items, &n, .{ .label = "Copiar link da mensagem", .en = "Copy Message Link", .id = 5 });
-            // Salvas: só neste computador (ui/saved.zig).
+            // Salvas: neste computador e na conta do Discord (ui/saved.zig, app_salvas.zig).
             if (found.m.msg.id != 0) {
                 if (ctx.st.saved.find(id) != null)
                     add(&items, &n, .{ .label = "Remover dos salvos", .en = "Remove from Saved", .id = 10 })
                 else
                     add(&items, &n, .{ .label = "Salvar mensagem", .en = "Save Message", .id = 10 });
-                // Lembrete: também só neste computador (ui/lembretes.zig).
+                // Lembrete: também na conta, como a salva com hora (ui/lembretes.zig).
                 add(&items, &n, if (ctx.st.lembretes.pendingFor(id) != null)
                     .{ .label = "Editar lembrete…", .en = "Edit Reminder…", .id = 16 }
                 else

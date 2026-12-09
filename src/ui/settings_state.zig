@@ -187,6 +187,9 @@ pub const Settings = struct {
     rail_counters: bool = true,
     /// Os canais de voz que o Discord esconde, com gente dentro (core/canal_oculto.zig).
     show_hidden_channels: bool = false,
+    /// As mensagens salvas e os lembretes também na conta do Discord, junto com o app
+    /// oficial (app_salvas.zig); desligado, ficam só neste computador.
+    saved_sync: bool = true,
     /// Os prazos do "Apagar depois de…" ("5m 1h 8h 24h 7d"; vazio = esses de sempre;
     /// core/autodestruir.zig `lerPresets`), editados em Configurações → Recursos.
     self_destruct_presets: Text = .{},

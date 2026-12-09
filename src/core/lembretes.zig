@@ -1,6 +1,7 @@
-//! Lembretes de mensagens ("Me lembrar…" no menu do botão direito). Ficam só neste
-//! computador (nada vai para o Discord), num JSON por conta ao lado das mensagens
-//! salvas (quem lê e grava o arquivo é ui/lembretes.zig). Guardamos uma cópia do que
+//! Lembretes de mensagens ("Me lembrar…" no menu do botão direito), num JSON por conta ao
+//! lado das mensagens salvas (quem lê e grava o arquivo é ui/lembretes.zig). O lembrete
+//! pendente também vai para a conta do Discord, como a mensagem salva com hora
+//! (core/salvas_sync.zig); a anotação fica só aqui. Guardamos uma cópia do que
 //! importa (autor, prévia do texto, canal, servidor): a mensagem pode sumir da
 //! memória e o lembrete continua legível.
 //!
@@ -152,6 +153,8 @@ pub const Reminder = struct {
     /// Prévia do texto (menções resolvidas, spoiler escondido); vazia = sem texto.
     content: []const u8,
     note: []const u8,
+    /// O Discord recusou guardar na conta (core/salvas_sync.zig): fica só neste computador.
+    so_local: bool = false,
 
     pub fn pending(r: *const Reminder) bool {
         return r.done_s == 0;
@@ -374,6 +377,7 @@ pub const List = struct {
                 try out.print(gpa, ",\"{s}\":", .{f[0]});
                 try j.writeString(out, gpa, f[1]);
             }
+            if (r.so_local) try out.appendSlice(gpa, ",\"local_only\":true");
             try out.append(gpa, '}');
         }
         try out.appendSlice(gpa, "\n]}\n");
@@ -407,6 +411,7 @@ pub const List = struct {
                 .guild_name = j.str(j.get(v, "guild_name")) orelse "",
                 .content = j.str(j.get(v, "content")) orelse "",
                 .note = j.str(j.get(v, "note")) orelse "",
+                .so_local = if (j.get(v, "local_only")) |x| x == .bool and x.bool else false,
             });
         }
     }
@@ -636,6 +641,8 @@ test "lembretes: gravar e ler de volta" {
     s2.message = 88;
     s2.guild = 0;
     s2.guild_name = "";
+    // O Discord recusou guardar este na conta: continua só aqui depois de ler o arquivo.
+    s2.so_local = true;
     const b = try l.insert(gpa, s2);
     try tt.expect(l.done(b, 1_700_000_123));
     var out: std.ArrayList(u8) = .empty;
@@ -658,6 +665,7 @@ test "lembretes: gravar e ler de volta" {
     const rb = back.find(b).?;
     try tt.expectEqual(@as(i64, 1_700_000_123), rb.done_s);
     try tt.expectEqual(@as(Id, 0), rb.guild);
+    try tt.expect(rb.so_local and !r.so_local);
     // O próximo número continua depois dos que vieram do arquivo.
     const c = try back.insert(gpa, sample(base, ""));
     try tt.expect(c != a and c != b);

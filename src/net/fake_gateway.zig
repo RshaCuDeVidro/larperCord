@@ -17,6 +17,7 @@ const envio_json = @import("envio_json.zig");
 const envio = @import("../core/envio.zig");
 const envio_limpo = @import("envio_limpo.zig");
 const subida = @import("../core/subida.zig");
+const salvas_sync = @import("../core/salvas_sync.zig");
 const polls = @import("../core/polls.zig");
 const social = @import("social.zig");
 const thread_json = @import("thread_json.zig");
@@ -108,6 +109,13 @@ pub const sent = struct {
     /// arquivos que tinham começado a subir seriam apagados (DELETE /attachments/…).
     pub var upload_cancels: A = .init(0);
     pub var upload_deletes: A = .init(0);
+    /// As salvas da conta (core/salvas_sync.zig): listas pedidas, PUTs e DELETEs, e o
+    /// caminho e o corpo do último.
+    pub var salvas_listas: A = .init(0);
+    pub var salvas_put: A = .init(0);
+    pub var salvas_del: A = .init(0);
+    pub var salvas_ultimo: [160]u8 = undefined;
+    pub var salvas_ultimo_len: A = .init(0);
     pub var votes: A = .init(0);
     pub var vote_body: [160]u8 = undefined;
     pub var vote_len: A = .init(0);
@@ -1008,6 +1016,7 @@ pub const Gateway = struct {
                     defer alloc.free(s.params);
                     try g.searchPage(s);
                 },
+                .salvas => |p| try g.fakeSalvas(p),
                 .fetch_history => |fh| {
                     _ = sent.history_fetches.fetchAdd(1, .monotonic);
                     if ((try g.history_asked.getOrPut(alloc, fh.channel)).found_existing) _ = sent.history_refetches.fetchAdd(1, .monotonic);
@@ -2327,6 +2336,40 @@ pub const Gateway = struct {
             }
         }
         return out.toOwnedSlice(alloc);
+    }
+
+    /// As salvas da conta, como o Discord: a lista (vazia, a não ser com LARPER_DEMO_SALVAS:
+    /// uma salva e um lembrete "de outro aparelho"), e cada PUT e DELETE respondido e
+    /// ecoado pelo gateway (SAVED_MESSAGE_CREATE e SAVED_MESSAGE_DELETE).
+    fn fakeSalvas(g: *Gateway, p: salvas_sync.Pedido) !void {
+        var pb: [96]u8 = undefined;
+        var bb: [64]u8 = undefined;
+        var lb: [160]u8 = undefined;
+        switch (p) {
+            .buscar => {
+                _ = sent.salvas_listas.fetchAdd(1, .monotonic);
+                var itens: std.ArrayList(salvas_sync.Item) = .empty;
+                if (c.SDL_getenv("LARPER_DEMO_SALVAS") != null) {
+                    const ch = channelId(0, 4);
+                    try itens.append(alloc, .{ .channel = ch, .message = types.makeSnowflake(g.epoch_ms - 26 * 3_600_000, 7), .guild = guildId(0), .saved_s = @divTrunc(g.epoch_ms, 1000) - 3600, .author = 1001, .timestamp_s = @divTrunc(g.epoch_ms, 1000) - 26 * 3600, .author_name = try alloc.dupe(u8, "Aninha"), .channel_name = try alloc.dupe(u8, "general"), .content = try alloc.dupe(u8, if (i18n.en()) "the release checklist is pinned, read it before tagging" else "o checklist da release está fixado, leiam antes da tag") });
+                    try itens.append(alloc, .{ .channel = 900_001, .message = types.makeSnowflake(g.epoch_ms - 3 * 3_600_000, 9), .due_ms = nowMs() + 90_000, .saved_s = @divTrunc(g.epoch_ms, 1000) - 600, .author = dmRecipient(900_001) orelse 0, .timestamp_s = @divTrunc(g.epoch_ms, 1000) - 3 * 3600, .author_name = try alloc.dupe(u8, "duda"), .content = try alloc.dupe(u8, if (i18n.en()) "can you review my PR tonight?" else "consegue revisar meu PR hoje à noite?") });
+                }
+                g.emit(.{ .salvas = .{ .lista = .{ .ok = true, .itens = try itens.toOwnedSlice(alloc) } } });
+            },
+            .por => |x| {
+                _ = sent.salvas_put.fetchAdd(1, .monotonic);
+                const e = if (x.due_ms > 0) salvas_sync.Est.lembrete(x.due_ms) else salvas_sync.Est.salva;
+                sent.keep(&sent.salvas_ultimo, &sent.salvas_ultimo_len, std.fmt.bufPrint(&lb, "PUT {s} {s}", .{ salvas_sync.caminho(&pb, x.channel, x.message), salvas_sync.corpo(&bb, e) }) catch "");
+                g.emit(.{ .salvas = .{ .feito = .{ .message = x.message, .ok = true } } });
+                g.emit(.{ .salvas = .{ .criada = .{ .channel = x.channel, .message = x.message, .guild = guildOfChannel(x.channel), .due_ms = if (e.due_s > 0) e.due_s * 1000 else 0, .saved_s = @divTrunc(nowMs(), 1000) } } });
+            },
+            .tirar => |x| {
+                _ = sent.salvas_del.fetchAdd(1, .monotonic);
+                sent.keep(&sent.salvas_ultimo, &sent.salvas_ultimo_len, std.fmt.bufPrint(&lb, "DELETE {s}", .{salvas_sync.caminho(&pb, x.channel, x.message)}) catch "");
+                g.emit(.{ .salvas = .{ .feito = .{ .message = x.message, .ok = true } } });
+                g.emit(.{ .salvas = .{ .apagada = .{ .channel = x.channel, .message = x.message } } });
+            },
+        }
     }
 
     /// LARPER_DEMO_UPLOAD_KBS: a velocidade (KB/s) com que os arquivos da demonstração

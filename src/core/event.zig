@@ -141,6 +141,9 @@ pub const Event = union(enum) {
     /// O envio cancelado parou antes de a mensagem ser pedida (e o que tinha subido foi
     /// apagado): a cópia pendente sai.
     send_canceled: struct { channel: Id, nonce: u64 },
+    /// As salvas e os lembretes da conta do Discord (core/salvas_sync.zig). Os textos são
+    /// do c_allocator; quem solta é o app (app_salvas.zig).
+    salvas: @import("salvas_sync.zig").Evento,
     /// `local`: apagada por nós (some de vez, mesmo com o registro ligado).
     message_delete: struct { channel: Id, id: Id, local: bool = false },
     reaction: struct { channel: Id, id: Id, emoji: types.Reaction, user: Id, add: bool, message_author: Id = 0 },
@@ -570,6 +573,8 @@ pub const Command = union(enum) {
     /// A próxima página de fixadas (as de antes de `before`).
     fetch_more_pins: struct { channel: Id, before: envio.PinCursor },
     poll_vote: PollVote,
+    /// As salvas e os lembretes na conta do Discord (core/salvas_sync.zig).
+    salvas: @import("salvas_sync.zig").Pedido,
     /// Mensagem de voz (net/envio_json.zig): pede o lugar, sobe o Ogg e manda a mensagem.
     /// `path` e `wave` alocados com o c_allocator; o arquivo é nosso e sai depois de enviado.
     send_voice: struct { channel: Id, nonce: u64, path: [:0]const u8, ms: u32, wave: []const u8, reply_to: Id = 0, opts: envio.SendOpts = .{} },
@@ -882,7 +887,7 @@ pub const Action = union(enum) {
     toggle_saved,
     /// Busca (de novo) as menções recentes da aba "Menções".
     fetch_mentions,
-    /// Mensagens salvas: só locais (nada vai para o Discord).
+    /// Mensagens salvas: no arquivo daqui e na conta do Discord (app_salvas.zig).
     save_message: Id,
     unsave_message: Id,
     /// Troca a anotação (texto alocado com o gpa da interface).

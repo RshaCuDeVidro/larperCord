@@ -175,15 +175,19 @@ O cliente oficial é um navegador inteiro disfarçado de app. No mesmo PC:
 - Clicar em `@alguém` abre o perfil, em `#canal` abre o canal; o horário mostra a data completa ao passar o mouse.
 - **Caixa de entrada** (`Ctrl+I`): DMs e menções não lidas de todos os servidores, por canal, com
   prévia, ir até a mensagem e "marcar tudo como lido"; aba com as menções recentes do Discord.
-- **Mensagens salvas com anotação** (`Ctrl+Shift+S`, botão direito → Salvar mensagem): só no seu
-  computador, em `~/.config/larpercord/saved-<conta>.json` (`%APPDATA%\larpercord\saved-<conta>.json`
-  no Windows); nada vai para o Discord.
+- **Mensagens salvas com anotação** (`Ctrl+Shift+S`, botão direito → Salvar mensagem): guardadas no
+  seu computador em `~/.config/larpercord/saved-<conta>.json` (`%APPDATA%\larpercord\saved-<conta>.json`
+  no Windows), funcionando sem conexão, e junto da sua conta do Discord, como o "Salvar para depois"
+  do app oficial: a salva no celular aparece aqui, e o contrário também. As anotações ficam só no seu
+  computador. Configurações → Recursos → "Salvas na conta do Discord" desliga a sincronização.
 - **Lembretes de mensagens** (botão direito → Me lembrar…): em 20 minutos, 1 hora, 3 horas, amanhã
   às 9:00, semana que vem ou na data e hora que você escolher, com uma anotação opcional. Na hora,
   um aviso fica na tela (ir até a mensagem, adiar 10 minutos, concluir), o mascote do canto leva o
   bilhete, e com a janela sem foco ou na bandeja sai uma notificação do sistema (fora do "Não
-  perturbe"). O que venceu com o app fechado aparece ao abrir. Só no seu computador, em
-  `lembretes-<conta>.json`, ao lado das mensagens salvas.
+  perturbe"). O que venceu com o app fechado aparece ao abrir. O lembrete pendente também vai para a
+  sua conta do Discord (a mensagem salva com hora), então o marcado no app oficial aparece e avisa
+  aqui também (o mesmo interruptor). Guardados em `lembretes-<conta>.json`, ao lado das mensagens
+  salvas.
 - **Cache local e busca offline.** As últimas 200 mensagens vistas de cada canal ficam em
   `~/.cache/larpercord/messages` (`%LOCALAPPDATA%\larpercord\messages` no Windows; teto de 50 MB e, no
   Linux, pastas 700 e arquivos 600): a conversa aparece

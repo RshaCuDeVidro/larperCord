@@ -1,6 +1,6 @@
-//! Mensagens salvas com anotação. Ficam só neste computador (nada vai para o
-//! Discord), num JSON por conta no diretório de configuração (quem lê e
-//! grava o arquivo é ui/saved.zig). Guardamos uma cópia do que importa
+//! Mensagens salvas com anotação, num JSON por conta no diretório de configuração (quem lê
+//! e grava o arquivo é ui/saved.zig), usáveis sem conexão. A salva também vai para a conta
+//! do Discord (core/salvas_sync.zig); a anotação fica só aqui. Guardamos uma cópia do que importa
 //! (autor, texto, canal, servidor, data, link): a mensagem pode sumir da
 //! memória ou do Discord e a salva continua legível.
 const std = @import("std");
@@ -8,6 +8,7 @@ const types = @import("types.zig");
 const markdown = @import("markdown.zig");
 const Store = @import("store.zig").Store;
 const j = @import("../net/jsonx.zig");
+const salvas_sync = @import("salvas_sync.zig");
 const Id = types.Id;
 
 pub const max_items = 500;
@@ -30,6 +31,9 @@ pub const Item = struct {
     note: []const u8,
     /// Markdown do conteúdo, para a prévia (fatias de `content`).
     spans: []const markdown.Span = &.{},
+    /// O Discord recusou guardar na conta (o limite de salvas, uma conversa que não dá
+    /// mais para ver): fica só neste computador (core/salvas_sync.zig).
+    so_local: bool = false,
 
     fn free(it: *const Item, gpa: std.mem.Allocator) void {
         for ([_][]const u8{ it.author_name, it.channel_name, it.guild_name, it.content, it.link, it.note }) |t| gpa.free(t);
@@ -44,15 +48,20 @@ pub const List = struct {
     items: std.ArrayList(Item) = .empty,
     /// Conta dona da lista (cada conta tem o seu arquivo); 0 = nenhuma.
     owner: Id = 0,
+    /// O que o Discord tinha de salvas e lembretes da última vez (core/salvas_sync.zig),
+    /// gravado no mesmo arquivo.
+    base: salvas_sync.Base = .{},
 
     pub fn deinit(l: *List, gpa: std.mem.Allocator) void {
         l.clear(gpa);
         l.items.deinit(gpa);
+        l.base.deinit(gpa);
     }
 
     pub fn clear(l: *List, gpa: std.mem.Allocator) void {
         for (l.items.items) |*it| it.free(gpa);
         l.items.clearRetainingCapacity();
+        l.base.clear();
     }
 
     pub fn find(l: *const List, id: Id) ?*Item {
@@ -86,6 +95,16 @@ pub const List = struct {
             .note = "",
         });
         return .added;
+    }
+
+    /// Uma salva que veio de fora (a lista do Discord): no lugar dela pela hora em que foi
+    /// salva, a mais recente primeiro. Os textos são duplicados.
+    pub fn insertFrom(l: *List, gpa: std.mem.Allocator, src: Item) !void {
+        if (l.find(src.id) != null) return;
+        if (l.items.items.len >= max_items) return error.Full;
+        var at: usize = 0;
+        while (at < l.items.items.len and l.items.items[at].saved_at > src.saved_at) at += 1;
+        try l.insert(gpa, at, src);
     }
 
     /// Insere uma cópia de `src` (os textos são duplicados).
@@ -146,9 +165,12 @@ pub const List = struct {
                 try out.print(gpa, ",\"{s}\":", .{f[0]});
                 try j.writeString(out, gpa, f[1]);
             }
+            if (it.so_local) try out.appendSlice(gpa, ",\"local_only\":true");
             try out.append(gpa, '}');
         }
-        try out.appendSlice(gpa, "\n]}\n");
+        try out.appendSlice(gpa, "\n]");
+        try l.base.write(gpa, out);
+        try out.appendSlice(gpa, "}\n");
     }
 
     /// Lê o arquivo (substitui a lista). Entradas sem ID ou canal são puladas.
@@ -180,8 +202,10 @@ pub const List = struct {
                 .content = j.str(j.get(v, "content")) orelse "",
                 .link = link,
                 .note = j.str(j.get(v, "note")) orelse "",
+                .so_local = if (j.get(v, "local_only")) |x| x == .bool and x.bool else false,
             });
         }
+        try l.base.read(gpa, root);
     }
 };
 
@@ -240,6 +264,23 @@ test "salvas: salvar, anotar, gravar e ler de volta" {
     try std.testing.expectEqualStrings("olha \"isso\"\nlinha 2 ✨", it.content);
     try std.testing.expectEqualStrings("ana", it.author_name);
     try std.testing.expectEqual(@as(i64, 1700000000), it.timestamp);
+
+    // O que o Discord tinha (a base) e o que ficou só aqui voltam do arquivo também.
+    try std.testing.expect(back.base.find(7) == null);
+    back.find(8).?.so_local = true;
+    try back.base.set(gpa, .{ .channel = 10, .message = 7, .guild = 5 }, salvas_sync.Est.salva);
+    out.clearRetainingCapacity();
+    try back.write(gpa, &out);
+    var again: List = .{};
+    defer again.deinit(gpa);
+    try again.read(gpa, out.items);
+    try std.testing.expect(again.find(8).?.so_local and !again.find(7).?.so_local);
+    try std.testing.expect(again.base.get(7).igual(salvas_sync.Est.salva));
+    // Uma que veio do Discord entra no lugar pela hora em que foi salva.
+    try again.insertFrom(gpa, .{ .id = 9, .channel = 10, .author = 2, .timestamp = 1, .saved_at = 0, .author_name = "x", .channel_name = "geral", .guild_name = "", .content = "", .link = "", .note = "" });
+    try std.testing.expectEqual(@as(Id, 9), again.items.items[again.items.items.len - 1].id);
+    try again.insertFrom(gpa, .{ .id = 9, .channel = 10, .author = 2, .timestamp = 1, .saved_at = 99, .author_name = "x", .channel_name = "geral", .guild_name = "", .content = "", .link = "", .note = "" });
+    try std.testing.expectEqual(@as(usize, 3), again.items.items.len);
 
     try std.testing.expect(back.remove(gpa, 7));
     try std.testing.expect(!back.remove(gpa, 7));

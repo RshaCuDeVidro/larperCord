@@ -2,7 +2,8 @@
 //! salvas pelo menu do botão direito, cada uma com uma anotação editável, e na
 //! outra aba os lembretes (ui/lembretes.zig). Também lê e grava o arquivo das
 //! salvas (~/.config/larpercord/saved-<conta>.json, com permissão 600: são
-//! cópias de conversas). Nada disso vai para o Discord.
+//! cópias de conversas). As salvas e os lembretes também vão para a conta do Discord
+//! (app_salvas.zig); as anotações ficam só aqui.
 const std = @import("std");
 const c = @import("c");
 const d = @import("draw.zig");
@@ -15,6 +16,7 @@ const popup = @import("popup.zig");
 const moldura = @import("moldura.zig");
 const inbox = @import("inbox.zig");
 const saved = @import("../core/saved.zig");
+const salvas_sync = @import("../core/salvas_sync.zig");
 const lembretes = @import("lembretes.zig");
 const Id = @import("../core/types.zig").Id;
 const fsutil = @import("../platform/fsutil.zig");
@@ -96,6 +98,20 @@ fn commit(ctx: *d.Ctx) void {
     ctx.act(.{ .saved_note = .{ .id = id, .text = owned } });
 }
 
+/// Onde as salvas estão: só aqui (desligado em Configurações → Recursos) ou junto da conta
+/// do Discord, e como a junção vai (core/salvas_sync.zig).
+fn subtitulo(ctx: *const d.Ctx) []const u8 {
+    if (!ctx.st.settings.saved_sync) return i18n.tr("Só neste computador: nada disso vai para o Discord.", "Only on this computer: none of this goes to Discord.");
+    return switch (salvas_sync.fase) {
+        .desligado, .buscando => i18n.tr("Buscando as salvas da sua conta do Discord…", "Getting the saved messages from your Discord account…"),
+        .falhou => i18n.tr("Sem a lista da conta agora: o que mudar aqui vai quando ela vier.", "Couldn't get your account's list right now: changes made here go when it arrives."),
+        .pronto => if (salvas_sync.enviando)
+            i18n.tr("Enviando as mudanças para a sua conta do Discord…", "Sending your changes to your Discord account…")
+        else
+            i18n.tr("Junto da sua conta do Discord. As anotações ficam só aqui.", "Synced with your Discord account. Notes stay on this computer."),
+    };
+}
+
 pub fn draw(ctx: *d.Ctx) void {
     // Abriu de novo: a edição que ficou pela metade (clicou fora) some.
     if (popup.appearing) editing = 0;
@@ -111,7 +127,7 @@ pub fn draw(ctx: *d.Ctx) void {
     const top = moldura.cabecalho(ctx, dl, r, .{
         .icone = if (tab == .lembretes) .lembrete else .salvo,
         .titulo = title,
-        .sub = i18n.tr("Só neste computador: nada disso vai para o Discord.", "Only on this computer: none of this goes to Discord."),
+        .sub = subtitulo(ctx),
         .fechar = .{ .id = 2899, .marca = "saved-close" },
     });
     if (top.fechou) return popup.close(ctx);
@@ -212,7 +228,11 @@ fn item(ctx: *d.Ctx, dl: *c.ImDrawList, body: d.Rect, y0: f32, it: *const saved.
     else
         (std.fmt.bufPrint(&lb, "#{s}  ·  {s}", .{ it.channel_name, it.guild_name }) catch it.channel_name);
     var tb: [48]u8 = undefined;
-    const when = w.stamp(&tb, it.timestamp, @divTrunc(ctx.now_ms, 1000));
+    var sb: [96]u8 = undefined;
+    const stamp = w.stamp(&tb, it.timestamp, @divTrunc(ctx.now_ms, 1000));
+    // O Discord recusou guardar esta na conta (o limite de salvas, uma conversa que não dá
+    // mais para ver): o cartão diz que ela é só daqui.
+    const when = if (it.so_local and ctx.st.settings.saved_sync) (std.fmt.bufPrint(&sb, "{s}  ·  {s}", .{ i18n.tr("só neste computador", "only on this computer"), stamp }) catch stamp) else stamp;
     const ww = d.width(fam.get(.regular), 12, when);
     _ = d.textClipped(dl, fam.get(.semibold), 12, inner, y, ctx.col(.muted), where, iw - ww - 12);
     d.text(dl, fam.get(.regular), 12, inner + iw - ww, y, ctx.col(.faint), when);
