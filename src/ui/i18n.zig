@@ -56,6 +56,24 @@ inline fn now() *const Active {
     return active.load(.acquire);
 }
 
+/// A busca das Configurações lê as páginas também em inglês (ui/settings_busca.zig: quem
+/// segue um guia em inglês busca pelo nome de lá). Só os textos (tr, fmt, plural…) desta
+/// thread, e só durante essa leitura: o idioma em uso, `current`, `is` e `en` não mudam, e
+/// a thread de rede nem vê.
+threadlocal var texto_em_ingles: bool = false;
+/// No navegador (wasm) há uma thread só: uma variável comum basta.
+var texto_em_ingles_wasm: bool = false;
+const por_thread = !@import("builtin").cpu.arch.isWasm();
+
+pub fn textoEmIngles(on: bool) void {
+    if (por_thread) texto_em_ingles = on else texto_em_ingles_wasm = on;
+}
+
+inline fn textNow() *const Active {
+    const forcado = if (por_thread) texto_em_ingles else texto_em_ingles_wasm;
+    return if (forcado) &active_en else now();
+}
+
 /// O código do idioma em uso: "pt", "en" ou o `code` de um arquivo ("ja", "ru"…).
 pub fn current() [:0]const u8 {
     return now().code;
@@ -121,7 +139,7 @@ fn publish(i: usize) void {
 // --- Traduzindo ------------------------------------------------------------------------
 
 pub fn tr(pt: []const u8, english: []const u8) []const u8 {
-    const a = now();
+    const a = textNow();
     return switch (a.kind) {
         .pt => pt,
         .en => english,
@@ -130,7 +148,7 @@ pub fn tr(pt: []const u8, english: []const u8) []const u8 {
 }
 
 pub fn trZ(pt: [:0]const u8, english: [:0]const u8) [:0]const u8 {
-    const a = now();
+    const a = textNow();
     return switch (a.kind) {
         .pt => pt,
         .en => english,
@@ -163,7 +181,7 @@ fn cut(comptime english: []const u8, size: usize) void {
 /// Sem espaço, corta o texto (nunca no meio de um caractere) em vez de sumir.
 pub fn fmt(buf: []u8, comptime pt: []const u8, comptime english: []const u8, args: anytype) []const u8 {
     var wr = std.Io.Writer.fixed(buf);
-    const a = now();
+    const a = textNow();
     switch (a.kind) {
         .pt => wr.print(pt, args) catch noteCut(english, buf.len),
         .en => wr.print(english, args) catch noteCut(english, buf.len),
@@ -186,7 +204,7 @@ fn whole(buf: []const u8, out: []const u8) []const u8 {
 
 /// Sem espaço, devolve "" (como o bufPrintSentinel).
 pub fn fmtZ(buf: []u8, comptime pt: []const u8, comptime english: []const u8, args: anytype) [:0]const u8 {
-    const a = now();
+    const a = textNow();
     switch (a.kind) {
         .pt => return std.fmt.bufPrintSentinel(buf, pt, args, 0) catch cutZ(english, buf.len),
         .en => return std.fmt.bufPrintSentinel(buf, english, args, 0) catch cutZ(english, buf.len),
@@ -206,7 +224,7 @@ inline fn cutZ(comptime english: []const u8, size: usize) [:0]const u8 {
 }
 
 pub fn allocPrint(gpa: std.mem.Allocator, comptime pt: []const u8, comptime english: []const u8, args: anytype) ![]u8 {
-    const a = now();
+    const a = textNow();
     switch (a.kind) {
         .pt => return std.fmt.allocPrint(gpa, pt, args),
         .en => return std.fmt.allocPrint(gpa, english, args),
@@ -230,14 +248,14 @@ pub fn allocPrint(gpa: std.mem.Allocator, comptime pt: []const u8, comptime engl
 /// Os marcadores seguem as regras do `fmt`, em cada forma. Sem espaço, corta como o `fmt`.
 pub fn plural(buf: []u8, n: u64, comptime pt_one: []const u8, comptime pt_other: []const u8, comptime en_one: []const u8, comptime en_other: []const u8, args: anytype) []const u8 {
     var wr = std.Io.Writer.fixed(buf);
-    writePlural(&wr, now(), n, pt_one, pt_other, en_one, en_other, args) catch noteCut(en_other, buf.len);
+    writePlural(&wr, textNow(), n, pt_one, pt_other, en_one, en_other, args) catch noteCut(en_other, buf.len);
     return whole(buf, wr.buffered());
 }
 
 pub fn pluralAlloc(gpa: std.mem.Allocator, n: u64, comptime pt_one: []const u8, comptime pt_other: []const u8, comptime en_one: []const u8, comptime en_other: []const u8, args: anytype) ![]u8 {
     var aw: std.Io.Writer.Allocating = .init(gpa);
     defer aw.deinit();
-    writePlural(&aw.writer, now(), n, pt_one, pt_other, en_one, en_other, args) catch return error.OutOfMemory;
+    writePlural(&aw.writer, textNow(), n, pt_one, pt_other, en_one, en_other, args) catch return error.OutOfMemory;
     return aw.toOwnedSlice();
 }
 

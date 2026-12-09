@@ -673,6 +673,7 @@ Clear after
 Clear All
 Clear cache ({s})
 Clear Custom Status
+Clear search
 Clear status
 Clear the console
 Clear the list
@@ -2636,6 +2637,7 @@ Nothing found
 Nothing found in the places that can be searched.
 Nothing found.
 Nothing here yet. Type help below to see the commands.
+Nothing in Settings matches "{s}".
 Nothing in spam.
 Nothing in the log with these filters.
 Nothing in this frame matches.
@@ -3331,6 +3333,8 @@ Search more posts
 Search MyInstants
 Search on this computer: {d} messages, {s} on disk, {s} in memory.
 Search PATH again
+Search Settings
+Search Settings (while they're open)
 Search SoundButtonsWorld
 Search sounds
 Search stickers
@@ -4201,6 +4205,7 @@ Trust {s} links from now on
 Try Again
 Try again
 Try again: {s}
+Try another word. The search looks at each option's name and description, in English too.
 Try other words or fewer filters.
 Tue
 Tuesday

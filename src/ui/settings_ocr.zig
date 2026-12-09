@@ -18,8 +18,9 @@ pub fn section(p: anytype) void {
     const ctx = p.ctx;
     const s = &ctx.st.settings;
     p.heading(i18n.tr("Texto dentro das imagens", "Text inside images"));
-    // A página aberta procura o Tesseract (uma vez, numa thread).
-    if (!tess.probed()) ocr_imagens.requestProbe(0);
+    // A página aberta procura o Tesseract (uma vez, numa thread); a busca das Configurações
+    // lendo a página fora da tela (ui/coleta.zig) não conta como aberta.
+    if (!tess.probed() and !@import("coleta.zig").ativa) ocr_imagens.requestProbe(0);
     const st = tess.current();
     const ok = tess.probed() and st.usable();
     // Sem o Tesseract, a opção não liga (desligar sempre pode).

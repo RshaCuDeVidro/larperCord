@@ -346,12 +346,15 @@ const Grid = struct {
 pub fn section(p: anytype) void {
     const ctx = p.ctx;
     const s = &ctx.st.settings;
-    // Abriu agora: a lista de arquivos é lida de novo (alguém pode ter mexido na pasta).
-    if (ctx.now_ms - seen_ms > 800) {
-        arquivos.requestReload();
-        anim.at(ctx.now_ms + 16);
+    // Abriu agora: a lista de arquivos é lida de novo (alguém pode ter mexido na pasta). A
+    // busca das Configurações lendo a página fora da tela (ui/coleta.zig) não conta.
+    if (!@import("coleta.zig").ativa) {
+        if (ctx.now_ms - seen_ms > 800) {
+            arquivos.requestReload();
+            anim.at(ctx.now_ms + 16);
+        }
+        seen_ms = ctx.now_ms;
     }
-    seen_ms = ctx.now_ms;
 
     p.heading(i18n.tr("Personalizar", "Customize"));
     if (mascote.Kind.of(s.mascot) != .terminal) {

@@ -11,6 +11,8 @@ const inbox = @import("inbox.zig");
 const settings = @import("settings.zig");
 const filtros = @import("../core/filtros.zig");
 const Id = @import("../core/types.zig").Id;
+const coleta = @import("coleta.zig");
+const busca = @import("settings_busca.zig");
 
 var alert_buf: [filtros.max_word_len + 1]u8 = @splat(0);
 var filter_buf: [filtros.max_word_len + 1]u8 = @splat(0);
@@ -24,8 +26,12 @@ const P = struct {
     y: f32,
     w: f32,
 
+    /// O título e as notas entram na busca das Configurações como os da outra página
+    /// (settings.zig `Page`).
     fn heading(p: *P, t: []const u8) void {
         p.y += 8;
+        busca.registra(.titulo, t, "");
+        busca.aqui(p.ctx, p.dl, .titulo, t, .{ .x = p.x, .y = p.y, .w = p.w, .h = 16 });
         var buf: [96]u8 = undefined;
         d.text(p.dl, p.ctx.ui.get(.bold), 12, p.x, p.y, p.ctx.col(.muted), d.upper(&buf, t));
         p.y += 26;
@@ -33,7 +39,9 @@ const P = struct {
 
     /// Quebra a linha em vez de cortar (em russo as notas passam de uma linha).
     fn note(p: *P, t: []const u8) void {
-        const h = inbox.wrapText(p.dl, p.ctx.ui.get(.regular), 13.5, p.x, p.y, p.w, t, 6, p.ctx.col(.faint));
+        busca.registra(.nota, t, "");
+        const h = inbox.wrapText(if (coleta.ativa) null else p.dl, p.ctx.ui.get(.regular), 13.5, p.x, p.y, p.w, t, 6, p.ctx.col(.faint));
+        busca.aqui(p.ctx, p.dl, .nota, t, .{ .x = p.x, .y = p.y, .w = p.w, .h = h });
         p.y += @round(h + 7.4);
     }
 
@@ -106,7 +114,7 @@ fn words(p: *P, which: filtros.Which, buf: []u8) void {
     c.ImGui_PushFontFloat(ctx.ui.get(.regular), 15);
     c.ImGui_SetCursorScreenPos(d.v(ir.x + 10, ir.y + 8));
     c.ImGui_SetNextItemWidth(ir.w - 20);
-    if (refocus == which) {
+    if (refocus == which and !@import("coleta.zig").ativa) {
         refocus = null;
         c.ImGui_SetKeyboardFocusHere();
     }

@@ -34,6 +34,9 @@ pub const Atalho = struct {
     teclas_pt: ?[]const u8 = null,
     /// Dá para trocar (Configurações → Atalhos de teclado).
     acao: ?Acao = null,
+    /// As mesmas teclas de outra ação, num outro lugar (a busca das Configurações usa as
+    /// da busca de mensagens): `teclas` é o padrão dela, e a página mostra as de agora.
+    segue: ?Acao = null,
 };
 
 pub const NomeGrupo = struct { id: Grupo, pt: []const u8, en: []const u8 };
@@ -52,6 +55,7 @@ pub const lista = [_]Atalho{
     .{ .grupo = .geral, .pt = "Paleta com as ações primeiro", .en = "Palette, actions first", .teclas = "Ctrl+Shift+P", .acao = .paleta_acoes },
     .{ .grupo = .geral, .pt = "Buscar mensagens", .en = "Search messages", .teclas = "Ctrl+F", .acao = .buscar },
     .{ .grupo = .geral, .pt = "Configurações", .en = "Settings", .teclas = "Ctrl+,", .acao = .configuracoes },
+    .{ .grupo = .geral, .pt = "Buscar nas Configurações (com elas abertas)", .en = "Search Settings (while they're open)", .teclas = "Ctrl+F", .segue = .buscar },
     .{ .grupo = .geral, .pt = "Caixa de entrada", .en = "Inbox", .teclas = "Ctrl+I", .acao = .caixa_entrada },
     .{ .grupo = .geral, .pt = "Mensagens salvas", .en = "Saved messages", .teclas = "Ctrl+Shift+S", .acao = .salvas },
     .{ .grupo = .geral, .pt = "Copiar o texto selecionado nas mensagens", .en = "Copy the text selected in messages", .teclas = "Ctrl+C" },
@@ -111,7 +115,7 @@ pub fn deAcao(acao: Acao) *const Atalho {
 /// O que não pode virar atalho de uma ação: o que já é de outra coisa fixa (copiar,
 /// colar, nova linha, a navegação vim), as teclas de texto e o tamanho da interface.
 pub fn reservado(cb: Combinacao) bool {
-    for (lista) |a| if (a.acao == null) {
+    for (lista) |a| if (a.acao == null and a.segue == null) {
         var buf: [4]Combinacao = undefined;
         for (comb.parseList(a.teclas, &buf)) |x| if (x.eql(cb)) return true;
     };
@@ -266,6 +270,19 @@ test "atalhos: cada grupo aparece uma vez, na ordem, e toda linha tem texto" {
     }
     try std.testing.expectEqual(lista.len, i);
     try std.testing.expectEqualStrings("Voice", nome(.voz).en);
+}
+
+test "atalhos: a linha que segue outra ação tem as teclas padrão dela" {
+    var achou = false;
+    for (lista) |a| if (a.segue) |sg| {
+        achou = true;
+        try std.testing.expect(a.acao == null);
+        try std.testing.expectEqualStrings(deAcao(sg).teclas, a.teclas);
+        // As teclas dela continuam da ação seguida, não viram reservadas.
+        var buf: [4]Combinacao = undefined;
+        for (comb.parseList(a.teclas, &buf)) |cb| try std.testing.expect(!reservado(cb));
+    };
+    try std.testing.expect(achou);
 }
 
 test "atalhos personalizáveis: cada ação tem padrão que vale, e os padrões não brigam" {

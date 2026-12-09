@@ -19,6 +19,8 @@ const voz_audio = @import("../net/voz_audio.zig");
 const ptt_global = @import("../platform/ptt_global.zig");
 const channels_ui = @import("comp_channels.zig");
 const dropdown = @import("dropdown.zig");
+const coleta = @import("coleta.zig");
+const busca = @import("settings_busca.zig");
 
 /// Ids de `d.hit` desta página (longe dos sequenciais de settings.Page).
 const base_id: usize = 0x5E000;
@@ -306,6 +308,9 @@ pub fn pollCancel() void {
 fn picker(p: anytype, x: f32, wd: f32, y0: f32, which: u8, label: []const u8, comptime tag: []const u8, list: *const voz_audio.DeviceList, value: *S.Text, fallback: bool) f32 {
     const ctx = p.ctx;
     var y = y0;
+    // Na busca das Configurações (ui/settings_busca.zig), pelo nome.
+    busca.registra(.item, label, "");
+    busca.aqui(ctx, p.dl, .item, label, .{ .x = x, .y = y, .w = wd, .h = 62 });
     d.text(p.dl, p.font(.bold), 12, x, y, ctx.col(.muted), label);
     y += 20;
     const default_label = i18n.tr("Padrão do sistema", "System default");
@@ -372,6 +377,8 @@ pub fn qaManyDevices(n: u8) void {
 
 fn volume(p: anytype, x: f32, wd: f32, y: f32, id: usize, label: []const u8, value: *u8) void {
     const ctx = p.ctx;
+    busca.registra(.deslizante, label, "");
+    busca.aqui(ctx, p.dl, .deslizante, label, .{ .x = x, .y = y, .w = wd, .h = 50 });
     d.text(p.dl, p.font(.medium), 15, x, y, ctx.col(.text), label);
     var buf: [16]u8 = undefined;
     const txt = std.fmt.bufPrint(&buf, "{d}%", .{value.*}) catch "";
@@ -400,7 +407,10 @@ fn mode(p: anytype, ptt: *bool) void {
 /// Supressão de ruído: uma escolha entre motores, na ordem de `ruido.Mode`.
 fn denoise(p: anytype, value: *u8) void {
     const ctx = p.ctx;
-    d.text(p.dl, p.font(.medium), 16, p.x, p.y, ctx.col(.text), i18n.tr("Supressão de ruído", "Noise suppression"));
+    const titulo = i18n.tr("Supressão de ruído", "Noise suppression");
+    busca.registra(.item, titulo, "");
+    busca.aqui(ctx, p.dl, .item, titulo, .{ .x = p.x, .y = p.y, .w = p.w, .h = 22 });
+    d.text(p.dl, p.font(.medium), 16, p.x, p.y, ctx.col(.text), titulo);
     p.y += 28;
     const labels = [_][]const u8{ i18n.tr("Desligada", "Off"), "RNNoise" };
     if (segments(p, &labels, "voz-ruido", 30, @intFromEnum(ruido.Mode.fromByte(value.*)))) |i| value.* = @intCast(i);
@@ -420,6 +430,8 @@ fn segments(p: anytype, labels: []const []const u8, comptime tag: []const u8, id
     var clicked: ?usize = null;
     for (labels, 0..) |lb, i| {
         const r: d.Rect = .{ .x = p.x + @as(f32, @floatFromInt(i)) * (bw + gap), .y = p.y, .w = bw, .h = 42 };
+        busca.registra(.escolha, lb, "");
+        busca.aqui(ctx, p.dl, .escolha, lb, r);
         const hb = d.hit(ctx, base_id + id + i, r);
         qa.mark(r, tag ++ ":{d}", .{i});
         if (hb.clicked) clicked = i;
@@ -435,9 +447,12 @@ fn segments(p: anytype, labels: []const []const u8, comptime tag: []const u8, id
 
 fn pushToTalk(p: anytype, key: *S.Text) void {
     const ctx = p.ctx;
-    if (voz_audio.takeCaptured()) |b| {
-        var buf: [16]u8 = undefined;
-        key.set(b.format(&buf));
+    // (A tecla capturada é da página de verdade, não da busca lendo fora da tela.)
+    if (!coleta.ativa) {
+        if (voz_audio.takeCaptured()) |b| {
+            var buf: [16]u8 = undefined;
+            key.set(b.format(&buf));
+        }
     }
     const capturing = voz_audio.isCapturing();
     const binding = voz.Binding.parse(key.slice());

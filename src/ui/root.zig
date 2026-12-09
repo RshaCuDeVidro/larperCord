@@ -476,7 +476,10 @@ fn shortcuts(ctx: *d.Ctx) void {
         ctx.act(if (ctx.st.palette.open) .close_palette else .open_palette);
     }
     vim.keys(ctx);
-    if (K.on(kb, io, .buscar, true) and !ctx.st.settings.open) search.toggle();
+    // Com as Configurações abertas, a mesma tecla vai para a busca delas (ui/settings_busca.zig).
+    if (K.on(kb, io, .buscar, true)) {
+        if (ctx.st.settings.open) @import("settings_busca.zig").focar() else search.toggle();
+    }
     if (K.on(kb, io, .proximo_tema, true)) ctx.act(.{ .next_theme = 1 });
     if (K.on(kb, io, .tema_anterior, true)) ctx.act(.{ .next_theme = -1 });
     // Uma troca por toque: segurar não sai trocando de aba em rajada.

@@ -3,7 +3,8 @@
 //! é a própria configuração do recurso, a mesma da página dele: mudar aqui é mudar lá.
 //! "Ajustar…" abre a página onde ficam as outras opções e faz a opção piscar.
 //!
-//! Nada aqui roda fora desta página: sem a página aberta, nem a busca existe.
+//! Nada aqui roda fora desta página: sem a página aberta, nem a busca existe. (A busca das
+//! Configurações lê os cartões também, sem desenhar nem filtrar: ui/settings_busca.zig.)
 const std = @import("std");
 const c = @import("c");
 const d = @import("draw.zig");
@@ -17,6 +18,8 @@ const S = @import("settings_state.zig");
 const version = @import("../core/version.zig");
 const busca_imagem = @import("../core/busca_imagem.zig");
 const iniciar = @import("../platform/iniciar.zig");
+const coleta = @import("coleta.zig");
+const busca = @import("settings_busca.zig");
 
 var query: [96:0]u8 = @splat(0);
 
@@ -33,8 +36,10 @@ pub fn draw(p: anytype) void {
         "The app's optional features in one place. Each switch is the same option as on its own page; Adjust… opens that page.",
     ), .muted);
     p.y += 4;
-    searchBox(p);
-    const q = std.mem.sliceTo(&query, 0);
+    // A busca das Configurações lendo a página fora da tela (ui/settings_busca.zig) vê todos
+    // os cartões, sem o filtro desta caixa.
+    if (coleta.ativa) p.y += 48 else searchBox(p);
+    const q: []const u8 = if (coleta.ativa) "" else std.mem.sliceTo(&query, 0);
 
     var shown: usize = 0;
     for (lista.areas) |a| {
@@ -87,6 +92,11 @@ fn searchBox(p: anytype) void {
 fn card(p: anytype, r: lista.Recurso, i: usize, name: []const u8, desc: []const u8) void {
     const ctx = p.ctx;
     const s = &ctx.st.settings;
+    if (coleta.ativa) {
+        busca.registra(.cartao, name, desc);
+        p.y += 96;
+        return;
+    }
     const dl = p.dl;
     const pad: f32 = 14;
     const x = p.x + pad;
@@ -163,6 +173,7 @@ fn card(p: anytype, r: lista.Recurso, i: usize, name: []const u8, desc: []const 
     d.border(dl, box, ctx.col(.border), rad, 1);
     c.ImDrawList_ChannelsMerge(dl);
     qa.mark(box, "feature-card:{s}", .{r.id});
+    busca.aqui(ctx, dl, .cartao, name, box);
     p.y = box.bottom() + 10;
 }
 

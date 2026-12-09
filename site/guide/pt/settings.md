@@ -2,6 +2,10 @@
 
 Abra as configurações com `Ctrl+,`. As mudanças valem na hora e são salvas no `settings.kdl`, na pasta do larperCord: `~/.config/larpercord/` no Linux e `%APPDATA%\larpercord\` no Windows. São 25 páginas, em três grupos: o seu usuário, o app e o próprio larperCord.
 
+## Buscar nas configurações
+
+O campo no alto do menu busca em todas as páginas de uma vez: o nome das opções e a descrição delas, os títulos das seções, as escolhas de um seletor, os cartões de Recursos, os temas, os idiomas e os plugins. Acento e maiúscula não importam ("notificacao" acha "Notificações"), os nomes em inglês valem em qualquer idioma da interface, e cada palavra digitada precisa aparecer em algum lugar. Os resultados vêm agrupados por página, o melhor primeiro, com o trecho achado aceso. Clique num, ou ande com `↑` e `↓` e aperte `Enter`, e a página abre já na opção, que pulsa um instante (com Reduzir movimento, ela só fica acesa). O `Ctrl+F` põe o foco no campo com as configurações abertas (ele segue a tecla de **Buscar mensagens**: trocar aquela troca as duas) e o `Esc` limpa.
+
 ## As páginas
 
 | Página | O que tem |

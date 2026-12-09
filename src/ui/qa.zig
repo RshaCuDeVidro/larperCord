@@ -5,6 +5,7 @@
 const std = @import("std");
 const layout = @import("../theme/layout.zig");
 const insp = @import("../inspect/captura.zig");
+const coleta = @import("coleta.zig");
 
 /// Só os builds com o robô (debug, ou -Dqa=true) têm isto; nos outros, cada
 /// marcação some na compilação (código, textos e os 300 KB de tabelas abaixo).
@@ -69,6 +70,8 @@ fn toInspector(r: layout.Rect, comptime fmt: []const u8, args: anytype) void {
 }
 
 pub fn mark(r: layout.Rect, comptime fmt: []const u8, args: anytype) void {
+    // A busca das Configurações lendo as páginas fora da tela (ui/coleta.zig): nada ali é clicável.
+    if (compiled and coleta.ativa) return;
     toInspector(r, fmt, args);
     if (!on() or full()) return;
     const C = @import("c");
@@ -87,6 +90,7 @@ pub fn mark(r: layout.Rect, comptime fmt: []const u8, args: anytype) void {
 /// tudo): não pede a janela atual, que fora de uma janela é a "Debug" escondida do
 /// ImGui; pedir a lista de desenho dela a mostra na tela, e ela engole os cliques.
 pub fn markTop(r: layout.Rect, comptime fmt: []const u8, args: anytype) void {
+    if (compiled and coleta.ativa) return;
     toInspector(r, fmt, args);
     if (!on() or full()) return;
     var m: Mark = .{ .key = undefined, .len = 0, .rect = r, .clip = .{ .x = -100_000, .y = -100_000, .w = 200_000, .h = 200_000 } };

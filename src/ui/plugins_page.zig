@@ -129,6 +129,12 @@ fn para(p: anytype, text: []const u8, tone: Tone) void {
 
 fn card(p: anytype, e: *engine.Engine, pl: *Plugin) void {
     const ctx = p.ctx;
+    // Na busca das Configurações (ui/settings_busca.zig), pelo nome e pela descrição.
+    if (@import("coleta.zig").ativa) {
+        @import("settings_busca.zig").registra(.item, pl.title(), pl.about());
+        p.y += 120;
+        return;
+    }
     const dl = p.dl;
     const pad: f32 = 14;
     const x = p.x + pad;
@@ -245,6 +251,7 @@ fn card(p: anytype, e: *engine.Engine, pl: *Plugin) void {
     d.border(dl, box, if (st == .failed) ctx.col(.danger).alpha(0.7) else ctx.col(.border), rad, 1);
     c.ImDrawList_ChannelsMerge(dl);
     qa.mark(box, "plugin-card:{s}", .{pl.name});
+    @import("settings_busca.zig").aqui(ctx, dl, .item, pl.title(), box);
     p.y = box.bottom() + 10;
 }
 
