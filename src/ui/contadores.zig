@@ -42,14 +42,19 @@ pub fn railStack(ctx: *d.Ctx, dl: *c.ImDrawList, cx: f32, y: f32, bar: d.Rect) f
     return y + h * 2 + 6;
 }
 
+/// A altura da linha dos contadores na barra em lista (0 quando desligados).
+const row_h: f32 = 20;
+pub fn railRowHeight(ctx: *const d.Ctx) f32 {
+    return if (shown(ctx)) row_h + 4 else 0;
+}
+
 /// Os dois lado a lado, a partir de `x` (a barra em lista). Devolve o y depois deles.
 pub fn railRow(ctx: *d.Ctx, dl: *c.ImDrawList, x: f32, y: f32, bar: d.Rect) f32 {
     if (!shown(ctx)) return y;
-    const h: f32 = 20;
     const half = (bar.right() - 8 - x) / 2;
-    entry(ctx, dl, .friends, .{ .x = x, .y = y, .w = half, .h = h }, null, bar);
-    entry(ctx, dl, .servers, .{ .x = x + half, .y = y, .w = half, .h = h }, null, bar);
-    return y + h + 4;
+    entry(ctx, dl, .friends, .{ .x = x, .y = y, .w = half, .h = row_h }, null, bar);
+    entry(ctx, dl, .servers, .{ .x = x + half, .y = y, .w = half, .h = row_h }, null, bar);
+    return y + railRowHeight(ctx);
 }
 
 /// Um contador: o sinal (a bolinha verde dos amigos, o quadradinho dos servidores) e o
