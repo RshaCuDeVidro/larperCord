@@ -7,6 +7,7 @@ const timeline = @import("../platform/timeline.zig");
 const sys = @import("../platform/sys.zig");
 const c = @import("c");
 const types = @import("../core/types.zig");
+const relogio_gravacao = @import("../core/relogio_gravacao.zig");
 const fake_enfeites = @import("fake_enfeites.zig");
 const ev = @import("../core/event.zig");
 const Queue = @import("queue.zig").Queue;
@@ -2427,10 +2428,13 @@ pub const Gateway = struct {
 
 /// O relógio da fila do op 8 (o mesmo do gateway de verdade).
 pub fn monoMs() i64 {
+    // Gravando um clipe, o relógio é o de mentira (core/relogio_gravacao.zig).
+    if (relogio_gravacao.mono()) |ms| return ms;
     return @intCast(c.SDL_GetTicks());
 }
 
 pub fn nowMs() i64 {
+    if (relogio_gravacao.parede()) |ms| return ms;
     var t: c.SDL_Time = 0;
     _ = c.SDL_GetCurrentTime(&t);
     return @divTrunc(t, 1_000_000);

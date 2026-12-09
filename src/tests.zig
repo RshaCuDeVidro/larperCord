@@ -171,6 +171,8 @@ test {
     _ = @import("core/aviso_versao.zig");
     _ = @import("core/novidades.zig");
     _ = @import("core/gravar_tela.zig");
+    _ = @import("core/relogio_gravacao.zig");
+    _ = @import("core/cursor_cena.zig");
     _ = @import("net/limits_json.zig");
     _ = @import("core/conta.zig");
     _ = @import("theme/kdl.zig");
