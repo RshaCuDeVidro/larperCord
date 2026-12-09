@@ -35,6 +35,7 @@ pub fn draw(p: anytype) void {
             .network, .none => i18n.tr("Sem conexão com o GitHub. Tente de novo mais tarde.", "Couldn't reach GitHub. Try again later."),
             .no_release => i18n.tr("Nenhuma versão publicada ainda.", "No published version yet."),
             .bad_signature => i18n.tr("A assinatura da atualização não confere: nada foi instalado.", "The update's signature doesn't match: nothing was installed."),
+            .bad_version => i18n.tr("A versão assinada não é a da atualização (ou não é mais nova que esta): nada foi instalado.", "The signed version isn't the update's (or isn't newer than this one): nothing was installed."),
             .bad_hash => i18n.tr("Um arquivo baixado não confere: nada foi instalado.", "A downloaded file doesn't match: nothing was installed."),
             .read_only => i18n.tr("Sem permissão para escrever na pasta do programa. Atualize com o script de instalação.", "No permission to write to the app's folder. Update with the install script."),
             .disk => i18n.tr("Não consegui gravar os arquivos da atualização.", "Couldn't write the update files."),

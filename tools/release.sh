@@ -36,7 +36,11 @@ for f in larpercord-windows-x86_64.zip larpercord-windows-x86_64.exe SDL3.dll li
     cp "$out/win/$f" "$out/"
 done
 assets=(larpercord-linux-x86_64 larpercord-windows-x86_64.zip larpercord-windows-x86_64.exe SDL3.dll libcurl-x64.dll libcrypto-3-x64.dll)
-(cd "$out" && sha256sum "${assets[@]}" > SHA256SUMS)
+# A primeira linha diz a versão, dentro do que a assinatura cobre: o atualizador da 0.8.1 em
+# diante só instala se ela for a da tag e mais nova que a dele (src/core/version.zig
+# checkSigned). As versões de antes e o `sha256sum -c` pulam a linha (começa com #).
+(cd "$out" && { echo "# larperCord $ver"; sha256sum "${assets[@]}"; } > SHA256SUMS)
+grep -qx "# larperCord $ver" "$out/SHA256SUMS" || { echo "SHA256SUMS sem a linha da versão"; exit 1; }
 zig run tools/release_sign.zig -- sign "$key" "$out/SHA256SUMS"
 awk -v v="## $ver" '$0==v{on=1;next} /^## /{on=0} on' CHANGELOG.md > "$out/notes.md"
 cd "$out"
