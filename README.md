@@ -169,15 +169,18 @@ The official client is a whole browser dressed up as an app. On the same PC:
 - Clicking `@someone` opens the profile, `#channel` opens the channel; the timestamp shows the full date on hover.
 - **Inbox** (`Ctrl+I`): unread DMs and mentions from every server, by channel, with
   previews, jump to the message and "mark all as read"; a tab with Discord's recent mentions.
-- **Saved messages with notes** (`Ctrl+Shift+S`, right-click → Save message): only on your
-  computer, in `~/.config/larpercord/saved-<account>.json` (`%APPDATA%\larpercord\saved-<account>.json`
-  on Windows); nothing goes to Discord.
+- **Saved messages with notes** (`Ctrl+Shift+S`, right-click → Save message): kept on your
+  computer in `~/.config/larpercord/saved-<account>.json` (`%APPDATA%\larpercord\saved-<account>.json`
+  on Windows), so they work offline, and synced with your Discord account like "Save for later" in
+  the official app: one saved on your phone shows up here, and the other way around. Notes stay on
+  your computer. Settings → Features → "Saved messages on your Discord account" turns the sync off.
 - **Message reminders** (right-click → Remind Me…): in 20 minutes, 1 hour, 3 hours, tomorrow at
   9:00, next week or a date and time you pick, with an optional note. When it's due a notice stays
   on screen (jump, snooze 10 minutes, done), the corner mascot brings it, and with the window
   unfocused or in the tray a desktop notification goes out (not on Do Not Disturb). One that came
-  due with the app closed shows up when it opens. Only on your computer, in
-  `lembretes-<account>.json` next to the saved messages.
+  due with the app closed shows up when it opens. A pending reminder also goes to your Discord
+  account (the saved message with a due time), so one set in the official app shows up and goes off
+  here too (same switch). Kept in `lembretes-<account>.json` next to the saved messages.
 - **Local cache and offline search.** The last 200 messages seen in each channel stay in
   `~/.cache/larpercord/messages` (`%LOCALAPPDATA%\larpercord\messages` on Windows; 50 MB cap, and on
   Linux folders 700 and files 600): the conversation appears
@@ -185,7 +188,8 @@ The official client is a whole browser dressed up as an app. On the same PC:
   on every keystroke from a local index of the messages already on your computer, without internet
   ("hypr" already finds "hyprland"), with `from:name`, `in:channel`, `mentions:name`, `has:link`,
   `has:image`, `has:file`, `has:video`, `has:sound`, `before:` and `after:`; Enter adds what Discord
-  finds. Clicking a result jumps to the message. You can turn it off and erase it in Settings → Privacy.
+  finds (on the DM side, in that conversation or in all your DMs and group DMs at once). Clicking a
+  result jumps to the message. You can turn it off and erase it in Settings → Privacy.
 - **Text inside images.** With [Tesseract](https://github.com/tesseract-ocr/tesseract) installed (it's
   loaded at runtime, nothing is bundled or downloaded), Settings → Privacy → "Find text inside images"
   reads the images the chat already downloaded, one at a time while the app is idle and outside calls,

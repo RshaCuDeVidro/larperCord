@@ -27,6 +27,9 @@ pub const MessageParams = struct {
     names: []const []const u8 = &.{},
     /// Spoiler e texto alternativo de cada arquivo (pode ter menos que `names`).
     files: []const envio.FileOpt = &.{},
+    /// O `upload_filename` de cada arquivo que já subiu para o armazenamento do Discord
+    /// (o mesmo número de `names`): a mensagem só aponta para eles, sem o multipart.
+    uploaded: []const []const u8 = &.{},
 };
 
 /// Nome com que o arquivo vai: spoiler é `SPOILER_` na frente, como o cliente oficial.
@@ -60,14 +63,21 @@ pub fn messageBody(b: *std.ArrayList(u8), a: std.mem.Allocator, p: MessageParams
         try b.print(a, ",\"allowed_mentions\":{{\"parse\":[\"users\",\"roles\",\"everyone\"],\"replied_user\":{s}}}", .{if (p.opts.ping_reply) "true" else "false"});
     }
     if (p.names.len > 0) {
-        // Como o cliente oficial: payload_json + files[n], `id` = n.
+        // Os arquivos que já subiram (o caminho de sempre): `id` como texto e o
+        // `uploaded_filename` de cada um, como o cliente oficial. Sem eles, o multipart
+        // antigo: payload_json + files[n], `id` = n.
+        const cloud = p.uploaded.len == p.names.len;
         try b.appendSlice(a, ",\"attachments\":[");
         for (p.names, 0..) |name, i| {
             const f: envio.FileOpt = if (i < p.files.len) p.files[i] else .{};
             if (i > 0) try b.append(a, ',');
             var nb: [300]u8 = undefined;
-            try b.print(a, "{{\"id\":{d},\"filename\":", .{i});
+            if (cloud) try b.print(a, "{{\"id\":\"{d}\",\"filename\":", .{i}) else try b.print(a, "{{\"id\":{d},\"filename\":", .{i});
             try j.writeString(b, a, uploadName(&nb, name, f.spoiler));
+            if (cloud) {
+                try b.appendSlice(a, ",\"uploaded_filename\":");
+                try j.writeString(b, a, p.uploaded[i]);
+            }
             if (f.spoiler) try b.appendSlice(a, ",\"is_spoiler\":true");
             if (f.alt.len > 0) {
                 try b.appendSlice(a, ",\"description\":");
@@ -160,11 +170,107 @@ pub const UploadSlot = struct { url: []const u8, name: []const u8 };
 pub fn uploadSlot(root: Value) ?UploadSlot {
     const list = j.array(j.get(root, "attachments"));
     if (list.len != 1) return null;
-    const url = j.str(j.get(list[0], "upload_url")) orelse return null;
-    const name = j.str(j.get(list[0], "upload_filename")) orelse return null;
+    return slotOf(list[0]);
+}
+
+fn slotOf(v: Value) ?UploadSlot {
+    const url = j.str(j.get(v, "upload_url")) orelse return null;
+    const name = j.str(j.get(v, "upload_filename")) orelse return null;
     if (name.len == 0 or name.len > 1024) return null;
     for (name) |ch| if (ch < 0x20 or ch == 0x7f) return null;
     return .{ .url = url, .name = name };
+}
+
+// --- Arquivos de uma mensagem ---------------------------------------------------------
+//
+// Todo arquivo sobe como o da mensagem de voz (o cliente oficial faz assim): um pedido só
+// com os lugares de todos (`files`, até 10, com o `id` de cada um), um PUT por arquivo,
+// com o andamento contado (core/subida.zig), e a mensagem com o `uploaded_filename` de
+// cada um (`messageBody` com `uploaded`). Um envio cancelado, ou que falhou depois de algum
+// arquivo subir, apaga o que subiu: DELETE /attachments/{upload_filename}.
+
+pub const SlotFile = struct { name: []const u8, size: u64, spoiler: bool = false };
+
+/// O tipo do arquivo pela extensão, como o navegador põe em `original_content_type` (sem
+/// tipo conhecido, o campo fica de fora, como no cliente oficial).
+pub fn contentType(name: []const u8) ?[]const u8 {
+    const ext = std.fs.path.extension(name);
+    const table = [_]struct { []const u8, []const u8 }{
+        .{ ".png", "image/png" },     .{ ".jpg", "image/jpeg" },       .{ ".jpeg", "image/jpeg" },
+        .{ ".gif", "image/gif" },     .{ ".webp", "image/webp" },      .{ ".avif", "image/avif" },
+        .{ ".mp4", "video/mp4" },     .{ ".webm", "video/webm" },      .{ ".mov", "video/quicktime" },
+        .{ ".mp3", "audio/mpeg" },    .{ ".ogg", "audio/ogg" },        .{ ".opus", "audio/ogg" },
+        .{ ".wav", "audio/wav" },     .{ ".flac", "audio/flac" },      .{ ".m4a", "audio/mp4" },
+        .{ ".txt", "text/plain" },    .{ ".pdf", "application/pdf" },  .{ ".zip", "application/zip" },
+        .{ ".json", "application/json" },
+    };
+    for (table) |t| if (std.ascii.eqlIgnoreCase(ext, t[0])) return t[1];
+    return null;
+}
+
+/// Corpo de POST /channels/{c}/attachments: o lugar de cada arquivo, com o `id` (a ordem
+/// dos arquivos na mensagem), o nome com que vai (com o SPOILER_) e o tamanho.
+pub fn slotsBody(b: *std.ArrayList(u8), a: std.mem.Allocator, files: []const SlotFile) !void {
+    try b.appendSlice(a, "{\"files\":[");
+    for (files, 0..) |f, i| {
+        if (i > 0) try b.append(a, ',');
+        var nb: [300]u8 = undefined;
+        const name = uploadName(&nb, f.name, f.spoiler);
+        try b.appendSlice(a, "{\"filename\":");
+        try j.writeString(b, a, name);
+        try b.print(a, ",\"file_size\":{d},\"id\":\"{d}\",\"is_clip\":false", .{ f.size, i });
+        if (contentType(name)) |t| try b.print(a, ",\"original_content_type\":\"{s}\"", .{t});
+        try b.append(a, '}');
+    }
+    try b.appendSlice(a, "]}");
+}
+
+/// Os lugares que voltaram, na ordem dos arquivos: cada um pelo `id` dele (sem `id`, pela
+/// posição). Falta um, sobra um ou um vem torto: false (nada sobe).
+pub fn uploadSlots(root: Value, out: []UploadSlot) bool {
+    const list = j.array(j.get(root, "attachments"));
+    if (list.len != out.len or out.len == 0) return false;
+    var seen: [32]bool = @splat(false);
+    if (out.len > seen.len) return false;
+    for (list, 0..) |v, pos| {
+        const slot = slotOf(v) orelse return false;
+        const idx: usize = if (j.get(v, "id")) |iv| switch (iv) {
+            .string => |s| std.fmt.parseInt(usize, s, 10) catch return false,
+            .integer => |n| if (n >= 0) @intCast(n) else return false,
+            .null => pos,
+            else => return false,
+        } else pos;
+        if (idx >= out.len or seen[idx]) return false;
+        seen[idx] = true;
+        out[idx] = slot;
+    }
+    return true;
+}
+
+/// DELETE /attachments/{upload_filename}: o arquivo que subiu e não vai ser usado. Cada
+/// pedaço do nome vai codificado (a barra entre eles fica).
+pub fn deleteUploadPath(buf: []u8, upload_filename: []const u8) ?[]const u8 {
+    var w = std.Io.Writer.fixed(buf);
+    w.writeAll("/attachments/") catch return null;
+    var first = true;
+    var it = std.mem.splitScalar(u8, upload_filename, '/');
+    while (it.next()) |part| {
+        if (part.len == 0 or std.mem.eql(u8, part, ".") or std.mem.eql(u8, part, "..")) return null;
+        if (!first) w.writeByte('/') catch return null;
+        first = false;
+        for (part) |ch| {
+            const safe = std.ascii.isAlphanumeric(ch) or ch == '-' or ch == '_' or ch == '.' or ch == '~';
+            if (safe) w.writeByte(ch) catch return null else w.print("%{X:0>2}", .{ch}) catch return null;
+        }
+    }
+    if (first) return null;
+    return w.buffered();
+}
+
+/// O nome que a demonstração dá ao arquivo `i` que "subiu" (o de verdade vem do Discord).
+pub fn demoUploaded(buf: []u8, i: usize, name: []const u8, spoiler: bool) []const u8 {
+    var nb: [300]u8 = undefined;
+    return std.fmt.bufPrint(buf, "demo-upload/{d}/{s}", .{ i, uploadName(&nb, name, spoiler) }) catch "demo-upload";
 }
 
 /// O endereço de upload é mesmo o armazenamento do Discord: HTTPS, o host certo, sem
@@ -486,6 +592,67 @@ test "mensagem de voz: o lugar do arquivo, o endereço e o corpo" {
     var bars: [types.wave_bars]u8 = undefined;
     try std.testing.expect(@import("../core/media_flags.zig").waveBars(j.str(j.get(att, "waveform")).?, &bars));
     try std.testing.expectEqual(@as(usize, std.base64.standard.Encoder.calcSize(256)), j.str(j.get(att, "waveform")).?.len);
+}
+
+test "arquivos: os lugares de todos num pedido só, a resposta e o corpo da mensagem" {
+    const gpa = std.testing.allocator;
+    var b: std.ArrayList(u8) = .empty;
+    defer b.deinit(gpa);
+    try slotsBody(&b, gpa, &.{ .{ .name = "gato.png", .size = 1234, .spoiler = true }, .{ .name = "notas \"x\".bin", .size = 7 } });
+    try std.testing.expectEqualStrings("{\"files\":[{\"filename\":\"SPOILER_gato.png\",\"file_size\":1234,\"id\":\"0\",\"is_clip\":false,\"original_content_type\":\"image/png\"},{\"filename\":\"notas \\\"x\\\".bin\",\"file_size\":7,\"id\":\"1\",\"is_clip\":false}]}", b.items);
+    const parsed = try std.json.parseFromSlice(Value, gpa, b.items, .{});
+    parsed.deinit();
+    try std.testing.expectEqualStrings("video/mp4", contentType("CLIP.MP4").?);
+    try std.testing.expect(contentType("semextensao") == null);
+
+    // A resposta fora de ordem volta na ordem dos arquivos, pelo `id`.
+    const resp = try std.json.parseFromSlice(Value, gpa, "{\"attachments\":[{\"id\":\"1\",\"upload_url\":\"https://u/b\",\"upload_filename\":\"y/notas.bin\"},{\"id\":0,\"upload_url\":\"https://u/a\",\"upload_filename\":\"x/SPOILER_gato.png\"}]}", .{});
+    defer resp.deinit();
+    var slots: [2]UploadSlot = undefined;
+    try std.testing.expect(uploadSlots(resp.value, &slots));
+    try std.testing.expectEqualStrings("x/SPOILER_gato.png", slots[0].name);
+    try std.testing.expectEqualStrings("y/notas.bin", slots[1].name);
+    // Sem `id`: pela posição. Faltando, repetido, fora da lista ou com nome torto: não sobe.
+    const sem_id = try std.json.parseFromSlice(Value, gpa, "{\"attachments\":[{\"upload_url\":\"u\",\"upload_filename\":\"a\"},{\"upload_url\":\"v\",\"upload_filename\":\"b\"}]}", .{});
+    defer sem_id.deinit();
+    try std.testing.expect(uploadSlots(sem_id.value, &slots));
+    try std.testing.expectEqualStrings("b", slots[1].name);
+    for ([_][]const u8{
+        "{\"attachments\":[{\"id\":\"0\",\"upload_url\":\"u\",\"upload_filename\":\"a\"}]}",
+        "{\"attachments\":[{\"id\":\"0\",\"upload_url\":\"u\",\"upload_filename\":\"a\"},{\"id\":\"0\",\"upload_url\":\"v\",\"upload_filename\":\"b\"}]}",
+        "{\"attachments\":[{\"id\":\"0\",\"upload_url\":\"u\",\"upload_filename\":\"a\"},{\"id\":\"5\",\"upload_url\":\"v\",\"upload_filename\":\"b\"}]}",
+        "{\"attachments\":[{\"id\":\"0\",\"upload_url\":\"u\",\"upload_filename\":\"a\"},{\"id\":\"1\",\"upload_url\":\"v\",\"upload_filename\":\"b\\n\"}]}",
+        "{\"attachments\":[{\"id\":\"0\",\"upload_url\":\"u\",\"upload_filename\":\"a\"},{\"id\":-1,\"upload_url\":\"v\",\"upload_filename\":\"b\"}]}",
+        "{}",
+    }) |src| {
+        const bad = try std.json.parseFromSlice(Value, gpa, src, .{});
+        defer bad.deinit();
+        try std.testing.expect(!uploadSlots(bad.value, &slots));
+    }
+
+    // A mensagem aponta para o que subiu, com o spoiler e o texto alternativo de antes.
+    try expectBody("{\"content\":\"oi\",\"nonce\":\"2\",\"tts\":false,\"attachments\":[{\"id\":\"0\",\"filename\":\"SPOILER_gato.png\",\"uploaded_filename\":\"x/SPOILER_gato.png\",\"is_spoiler\":true,\"description\":\"um gato\"},{\"id\":\"1\",\"filename\":\"notas.bin\",\"uploaded_filename\":\"y/notas.bin\"}]}", .{
+        .content = "oi",
+        .nonce = 2,
+        .names = &.{ "gato.png", "notas.bin" },
+        .files = &.{.{ .spoiler = true, .alt = "um gato" }},
+        .uploaded = &.{ "x/SPOILER_gato.png", "y/notas.bin" },
+    });
+    var db: [96]u8 = undefined;
+    try std.testing.expectEqualStrings("demo-upload/0/SPOILER_gato.png", demoUploaded(&db, 0, "gato.png", true));
+}
+
+test "arquivos: apagar o que subiu e não foi usado" {
+    var buf: [256]u8 = undefined;
+    try std.testing.expectEqualStrings("/attachments/87e49c99-43f8/cat.png", deleteUploadPath(&buf, "87e49c99-43f8/cat.png").?);
+    // Espaço, acento e o resto vão codificados; a barra entre os pedaços fica.
+    try std.testing.expectEqualStrings("/attachments/abc/meu%20gato%C3%A9%3F.png", deleteUploadPath(&buf, "abc/meu gatoé?.png").?);
+    // Nada de subir de pasta, pedaço vazio ou nome vazio.
+    try std.testing.expect(deleteUploadPath(&buf, "abc/../x") == null);
+    try std.testing.expect(deleteUploadPath(&buf, "abc//x") == null);
+    try std.testing.expect(deleteUploadPath(&buf, "") == null);
+    var tiny: [16]u8 = undefined;
+    try std.testing.expect(deleteUploadPath(&tiny, "um-nome-bem-comprido/arquivo.png") == null);
 }
 
 test "corpo: o áudio gravado sem permissão de mensagem de voz vai como um anexo comum" {

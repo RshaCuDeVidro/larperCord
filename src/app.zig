@@ -51,6 +51,8 @@ const envio = @import("core/envio.zig");
 const polls_mod = @import("core/polls.zig");
 const envio_json = @import("net/envio_json.zig");
 const temporarios = @import("platform/temporarios.zig");
+const subida = @import("core/subida.zig");
+const app_salvas = @import("app_salvas.zig");
 const artwork = @import("core/artwork.zig");
 const autocomplete = @import("ui/autocomplete.zig");
 const ime = @import("ui/ime.zig");
@@ -1205,6 +1207,7 @@ pub const App = struct {
         app.st.viewer = null;
         app.st.saved.clear(app.gpa);
         app.st.saved.owner = 0;
+        app_salvas.reset();
         app_lembretes.reset(app);
         app_autodestruir.reset(app);
         // A call da conta anterior não vira resumo na próxima.
@@ -1248,6 +1251,7 @@ pub const App = struct {
         st.send_opts = .{};
         st.editing = 0;
         st.pending_dm = 0;
+        st.pending_dm_jump = 0;
         st.selection = .{};
         @memset(&st.input, 0);
         st.input_sync = true;
@@ -2224,6 +2228,17 @@ pub const App = struct {
         if (st.drafts.get(ch) == null) st.drafts.put(app.gpa, ch, text);
     }
 
+    /// Joga fora a cópia de uma mensagem que não foi (ou foi cancelada). A imagem colada ou
+    /// editada que ia junto era só nossa.
+    fn discardSend(app: *App, ch: types.Id, nonce: u64) void {
+        if (app.store.pendingByNonce(ch, nonce)) |m| for (m.msg.attachments) |att| {
+            if (std.mem.startsWith(u8, att.url, "file://") and types.isPastedFile(att.url[7..])) temporarios.apagar(att.url[7..]);
+        };
+        app.store.discardPending(ch, nonce);
+        subida.tabela.tirar(nonce);
+        subida.esquecer(nonce);
+    }
+
     /// Envia uma mensagem: aparece na hora como "pendente" e vai pra rede.
     /// "@fulano" vira a menção de verdade (<@id>) quando o nome existe.
     pub fn sendTo(app: *App, ch: types.Id, text: []const u8, reply_to: types.Id) void {
@@ -2750,12 +2765,14 @@ pub const App = struct {
                 app.cmd(.{ .send_message = .{ .channel = r.channel, .content = copy, .nonce = r.nonce, .reply_to = m.msg.reply_to, .files = files, .opts = if (sent_as) |e| e.opts else .{}, .file_opts = fopts, .strip_metadata = st.settings.strip_metadata } });
                 send_limits.noteSent(&app.store, r.channel, now());
             },
-            .discard_message => |r| {
-                // A imagem colada ou editada que não foi era só nossa.
-                if (app.store.pendingByNonce(r.channel, r.nonce)) |m| for (m.msg.attachments) |att| {
-                    if (std.mem.startsWith(u8, att.url, "file://") and types.isPastedFile(att.url[7..])) temporarios.apagar(att.url[7..]);
-                };
-                app.store.discardPending(r.channel, r.nonce);
+            .discard_message => |r| app.discardSend(r.channel, r.nonce),
+            // Os arquivos subindo (core/subida.zig): a rede para entre um pedaço e outro, apaga
+            // o que subiu e responde `send_canceled`; até lá a linha diz "Cancelando…".
+            .cancel_upload => |r| {
+                const m = app.store.pendingByNonce(r.channel, r.nonce) orelse return;
+                if (m.failed) return app.discardSend(r.channel, r.nonce);
+                if (!subida.tabela.marcarCancelando(r.nonce, r.channel)) return;
+                subida.cancelar(r.nonce);
             },
             .open_friends => {
                 st.guild = 0;
@@ -2939,6 +2956,14 @@ pub const App = struct {
                 // Ainda não tem conversa: pede ao Discord e abre quando chegar.
                 st.pending_dm = user;
                 app.cmd(.{ .create_dm = user });
+            },
+            .open_dm_message => |om| {
+                for (app.store.channelsOf(0)) |id| if (app.store.channel(id)) |cs| if (!cs.info.group and cs.info.recipient == om.user) {
+                    return app.handle(.{ .open_message = .{ .channel = id, .id = om.id } });
+                };
+                app.handle(.{ .open_dm = om.user });
+                // Pediu a DM ao Discord: vai até a mensagem quando ela chegar.
+                if (st.pending_dm == om.user) st.pending_dm_jump = om.id;
             },
             .send_dm => |dm| {
                 defer app.gpa.free(dm.text);
@@ -3403,6 +3428,9 @@ pub const App = struct {
         } else if (reconnected and was_ready and (new_session or now() - app.ready_ms >= 3000)) {
             // (O "pronto" logo depois do primeiro READY, num lote seguinte, é a mesma
             // conexão: o que o READY abriu já pediu o histórico, nada vai duas vezes.)
+            // Sessão nova: os avisos das salvas de enquanto estávamos fora se perderam; a
+            // lista da conta vem de novo.
+            if (new_session) app_salvas.recomecar();
             // Voltou a conexão: as conversas que ficaram só no cache do disco
             // (abertas sem rede) buscam o histórico de novo.
             var it = app.store.channels.valueIterator();
@@ -3458,7 +3486,10 @@ pub const App = struct {
         if (app.st.pending_dm != 0) {
             for (app.store.channelsOf(0)) |id| if (app.store.channel(id)) |cs| if (!cs.info.group and cs.info.recipient == app.st.pending_dm) {
                 app.st.pending_dm = 0;
-                app.openChannel(id, false);
+                const jump = app.st.pending_dm_jump;
+                app.st.pending_dm_jump = 0;
+                // Veio de um resultado da busca: abre já na mensagem.
+                if (jump != 0) app.handle(.{ .open_message = .{ .channel = id, .id = jump } }) else app.openChannel(id, false);
                 break;
             };
         }
@@ -3548,9 +3579,26 @@ pub const App = struct {
             .message_create => |m| if (m.author == app.store.me) {
                 st.filtros.clear(&app.store, m.channel);
                 app_notificacao.lida(m.channel);
+                // Os arquivos dela subiram: a linha do andamento sai.
+                if (m.nonce != 0) {
+                    subida.tabela.tirar(m.nonce);
+                    subida.esquecer(m.nonce);
+                }
             },
-            // Uma resposta pela notificação que o Discord recusou: avisa por outra.
-            .send_failed => |f| app_notificacao.falhou(app, f.channel, f.nonce),
+            // Uma resposta pela notificação que o Discord recusou: avisa por outra. Cancelada
+            // enquanto subia (e a rede caiu antes de responder): sai como se tivesse parado.
+            .send_failed => |f| {
+                app_notificacao.falhou(app, f.channel, f.nonce);
+                const cancelando = if (subida.tabela.deConst(f.nonce)) |a| a.cancelando else false;
+                if (cancelando) app.discardSend(f.channel, f.nonce) else subida.tabela.tirar(f.nonce);
+                subida.esquecer(f.nonce);
+            },
+            .upload_progress => |p| subida.tabela.atualizar(p),
+            .salvas => |se| app_salvas.onEvent(app, se),
+            .send_canceled => |sc| {
+                app.discardSend(sc.channel, sc.nonce);
+                st.showToast(now(), false, "envio cancelado", "upload canceled", .{});
+            },
             // Limites de envio: quem mostra é a caixa de texto.
             .my_limits => |l| send_limits.state.applyMember(std.heap.c_allocator, l.guild, l.timeout_until_ms, l.member_flags, now()),
             .account_flags => |f| send_limits.state.user_flags = f,
@@ -3772,8 +3820,10 @@ pub const App = struct {
         app.applyImGuiColors(app.customTheme());
     }
 
-    /// Mensagens salvas no arquivo (os prints não gravam nada).
-    fn persistSaved(app: *App) void {
+    /// Mensagens salvas no arquivo (os prints não gravam nada). O que mudou também vai para
+    /// a conta do Discord (app_salvas.zig).
+    pub fn persistSaved(app: *App) void {
+        app_salvas.mudou();
         if (app.opts.shot == null) saved_ui.persist(&app.st.saved, app.gpa);
     }
 
@@ -4239,7 +4289,7 @@ pub const App = struct {
             // (app_lembretes.zig).
             const pip_due = app_flutuante.proximo(app, t_wait);
             const sleep_due = @min(due, pip_due);
-            const clock_due = @min(@min(anim.clock_wake_ms, app_lembretes.wakeAt()), app_autodestruir.wakeAt(app));
+            const clock_due = @min(@min(@min(anim.clock_wake_ms, app_lembretes.wakeAt()), app_autodestruir.wakeAt(app)), app_salvas.wakeAt(app));
             const nap = anim.napFor(if (sleep_due == std.math.maxInt(i64)) null else sleep_due -| t_wait, if (clock_due == std.math.maxInt(i64)) null else clock_due -| t_wait);
             due = @min(due, clock_due);
             const wait = @min(due, pip_due) -| t_wait;
@@ -4519,6 +4569,8 @@ pub const App = struct {
             app_dividir.pump(app);
             // Venceu uma que se apaga sozinha: sai o DELETE (na bandeja também).
             app_autodestruir.pump(app);
+            // As salvas da conta: a lista, e o próximo que muda aqui indo para o Discord.
+            app_salvas.pump(app);
             // Saiu da call (por qualquer caminho): o resumo do tempo de fala.
             app_tempo_fala.sync(app);
             // Os históricos: as Configurações valem e o que juntou vai para o disco.
@@ -5134,6 +5186,7 @@ pub const App = struct {
         app_pastas.pump(app);
         app_dividir.pump(app);
         app_autodestruir.pump(app);
+        app_salvas.pump(app);
         app_tempo_fala.sync(app);
         app_historicos.sync(app);
         app.applyMascot();
@@ -5142,7 +5195,7 @@ pub const App = struct {
         if (app.images.pump()) wl.bg_dirty = true;
         if (gif_clips.pump(&app.images, &app.store)) wl.bg_dirty = true;
         if (app.pumpStickerImages()) wl.bg_dirty = true;
-        const due = @min(@min(@min(app.images.next_frame_ms, anim.next_wake_ms), @min(@min(app.sub_wait.due(), app_pastas.due()), app_dividir.due())), @min(anim.clock_wake_ms, app_autodestruir.wakeAt(app)));
+        const due = @min(@min(@min(app.images.next_frame_ms, anim.next_wake_ms), @min(@min(app.sub_wait.due(), app_pastas.due()), app_dividir.due())), @min(@min(anim.clock_wake_ms, app_autodestruir.wakeAt(app)), app_salvas.wakeAt(app)));
         if (wl.pending == 0 and !wl.bg_dirty and !wl.was_active and !app.login.visible() and now_ms < due and wl.shot == null) return true;
         wl.bg_dirty = false;
         anim.now_ms = now_ms;

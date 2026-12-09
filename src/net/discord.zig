@@ -59,6 +59,8 @@ const envio_json = @import("envio_json.zig");
 const envio = @import("../core/envio.zig");
 const envio_limpo = @import("envio_limpo.zig");
 const temporarios = @import("../platform/temporarios.zig");
+const subida = @import("../core/subida.zig");
+const salvas_sync = @import("../core/salvas_sync.zig");
 const gw_budget = @import("gw_budget.zig");
 const saida = @import("saida_servidor.zig");
 const registro = @import("registro_rede.zig");
@@ -572,6 +574,11 @@ pub const Gateway = struct {
         switch (cmd) {
             .send_message => |m| g.emit(.{ .send_failed = .{ .channel = m.channel, .nonce = m.nonce } }),
             .send_voice => |v| g.emit(.{ .send_failed = .{ .channel = v.channel, .nonce = v.nonce } }),
+            .salvas => |p| g.emit(.{ .salvas = switch (p) {
+                .buscar => .{ .lista = .{ .ok = false } },
+                .por => |x| .{ .feito = .{ .message = x.message, .ok = false } },
+                .tirar => |x| .{ .feito = .{ .message = x.message, .ok = false } },
+            } }),
             .fetch_history => |fh| g.emit(.{ .history = .{ .channel = fh.channel, .messages = &.{} } }),
             .search_messages => |s| g.emit(.{ .search_results = .{ .req = s.req, .status = .failed } }),
             .fetch_older => |o| g.emit(.{ .history = .{ .channel = o.channel, .messages = &.{}, .older = true } }),
@@ -1900,6 +1907,18 @@ pub const Gateway = struct {
             conta_net.onRelationship(g, d, false);
             const uid = j.id(j.get(d, "id")) orelse return;
             g.emit(.{ .relationship = .{ .user = uid, .kind = relationshipKind(j.get(d, "type")), .since_ms = sinceMs(d), .nickname = optDupe(j.str(j.get(d, "nickname"))) } });
+            return;
+        }
+        // As salvas da conta mudaram (aqui ou em outro aparelho): core/salvas_sync.zig.
+        if (std.mem.eql(u8, t, "SAVED_MESSAGE_CREATE")) {
+            const it = (salvas_sync.itemDe(alloc, d) catch return) orelse return;
+            g.emit(.{ .salvas = .{ .criada = it } });
+            return;
+        }
+        if (std.mem.eql(u8, t, "SAVED_MESSAGE_DELETE")) {
+            const ch = j.id(j.get(d, "channel_id")) orelse return;
+            const msg = j.id(j.get(d, "message_id")) orelse return;
+            g.emit(.{ .salvas = .{ .apagada = .{ .channel = ch, .message = msg } } });
             return;
         }
         if (std.mem.eql(u8, t, "RELATIONSHIP_REMOVE")) {
@@ -3760,18 +3779,258 @@ pub const Gateway = struct {
         return true;
     }
 
+    /// As salvas e os lembretes da conta (core/salvas_sync.zig): a lista inteira, salvar
+    /// (com ou sem a hora do lembrete) e tirar. A resposta volta como `salvas`.
+    fn salvas(g: *Gateway, p: salvas_sync.Pedido) void {
+        var pb: [96]u8 = undefined;
+        switch (p) {
+            .buscar => {
+                const failed: ev.Event = .{ .salvas = .{ .lista = .{ .ok = false } } };
+                var resp = g.request("GET", salvas_sync.caminho_lista, null) orelse return g.emit(failed);
+                defer resp.body.deinit(alloc);
+                if (resp.status != 200) return g.emit(failed);
+                var arena = std.heap.ArenaAllocator.init(alloc);
+                defer arena.deinit();
+                const root = std.json.parseFromSliceLeaky(Value, arena.allocator(), resp.body.items, .{}) catch return g.emit(failed);
+                const itens = salvas_sync.lista(alloc, root) catch return g.emit(failed);
+                g.emit(.{ .salvas = .{ .lista = .{ .ok = true, .itens = itens } } });
+            },
+            .por => |x| {
+                var bb: [64]u8 = undefined;
+                const e = if (x.due_ms > 0) salvas_sync.Est.lembrete(x.due_ms) else salvas_sync.Est.salva;
+                var resp = g.request("PUT", salvas_sync.caminho(&pb, x.channel, x.message), salvas_sync.corpo(&bb, e)) orelse return g.emit(.{ .salvas = .{ .feito = .{ .message = x.message, .ok = false } } });
+                defer resp.body.deinit(alloc);
+                const st: u16 = @intCast(std.math.clamp(resp.status, 0, 999));
+                g.emit(.{ .salvas = .{ .feito = .{ .message = x.message, .ok = st >= 200 and st < 300, .de_vez = salvas_sync.recusaDeVez(st) } } });
+            },
+            .tirar => |x| {
+                var resp = g.request("DELETE", salvas_sync.caminho(&pb, x.channel, x.message), null) orelse return g.emit(.{ .salvas = .{ .feito = .{ .message = x.message, .ok = false } } });
+                defer resp.body.deinit(alloc);
+                const st: u16 = @intCast(std.math.clamp(resp.status, 0, 999));
+                // Já não estava lá: é o que se queria.
+                const ok = (st >= 200 and st < 300) or st == 404;
+                g.emit(.{ .salvas = .{ .feito = .{ .message = x.message, .ok = ok, .de_vez = !ok and salvas_sync.recusaDeVez(st) } } });
+            },
+        }
+    }
+
+    /// Uma mensagem nossa (POST /channels/{c}/messages). Com arquivos, eles sobem antes,
+    /// cada um direto para o armazenamento do Discord (`uploadFiles`), com o andamento
+    /// indo para a interface; a mensagem só aponta para eles. Cancelado (core/subida.zig)
+    /// antes de a mensagem ser pedida, nada sai e o que subiu é apagado.
+    fn sendMessage(g: *Gateway, m: @FieldType(ev.Command, "send_message")) void {
+        var path_buf: [96]u8 = undefined;
+        const failed: ev.Event = .{ .send_failed = .{ .channel = m.channel, .nonce = m.nonce } };
+        // Cancelado ainda na fila: nem o lugar dos arquivos é pedido.
+        if (m.files.len > 0 and subida.cancelado(m.nonce)) return g.emit(.{ .send_canceled = .{ .channel = m.channel, .nonce = m.nonce } });
+        var names: [subida.max_arquivos][]const u8 = undefined;
+        const nf = @min(m.files.len, names.len);
+        for (m.files[0..nf], 0..) |f, i| names[i] = std.fs.path.basename(f);
+        // Foto e vídeo sem a localização e os dados da câmera: sobe uma cópia limpa,
+        // apagada quando o envio acaba (net/envio_limpo.zig).
+        var limpos: [subida.max_arquivos]envio_limpo.Preparo = @splat(.original);
+        defer for (limpos[0..nf]) |lp| envio_limpo.soltar(lp);
+        if (m.strip_metadata) for (m.files[0..nf], 0..) |f, i| {
+            limpos[i] = envio_limpo.preparar(f);
+            if (limpos[i] == .falhou) {
+                g.emit(failed);
+                return g.notice("não deu para tirar a localização de {s}; a mensagem não foi enviada", "couldn't remove the location from {s}; the message wasn't sent", .{names[i]});
+            }
+        };
+        var paths: [subida.max_arquivos][:0]const u8 = undefined;
+        for (m.files[0..nf], 0..) |f, i| paths[i] = switch (limpos[i]) {
+            .limpo => |l| l,
+            else => f,
+        };
+        var up: Subidos = .{};
+        defer up.deinit();
+        if (nf > 0) switch (g.uploadFiles(m.channel, m.nonce, paths[0..nf], names[0..nf], m.file_opts, &up)) {
+            .ok => {},
+            .cancelado => return g.emit(.{ .send_canceled = .{ .channel = m.channel, .nonce = m.nonce } }),
+            .falhou => return g.emit(failed),
+        };
+        var b: std.ArrayList(u8) = .empty;
+        defer b.deinit(alloc);
+        envio_json.messageBody(&b, alloc, .{
+            .content = m.content,
+            .nonce = m.nonce,
+            .reply_to = m.reply_to,
+            .opts = m.opts,
+            .names = names[0..nf],
+            .files = m.file_opts,
+            .uploaded = up.nomes(),
+        }) catch {
+            g.apagarSubidos(&up);
+            return g.emit(failed);
+        };
+        if (nf > 0) {
+            // A última chance de cancelar: depois do pedido da mensagem, não dá mais.
+            if (subida.cancelado(m.nonce)) {
+                g.apagarSubidos(&up);
+                return g.emit(.{ .send_canceled = .{ .channel = m.channel, .nonce = m.nonce } });
+            }
+            g.emit(.{ .upload_progress = .{ .channel = m.channel, .nonce = m.nonce, .n = @intCast(nf), .fase = .enviando } });
+        }
+        const path = std.fmt.bufPrint(&path_buf, "/channels/{d}/messages", .{m.channel}) catch {
+            g.apagarSubidos(&up);
+            return g.emit(failed);
+        };
+        g.pass_429 = true;
+        const got = g.request("POST", path, b.items);
+        g.pass_429 = false;
+        var resp = got orelse {
+            g.apagarSubidos(&up);
+            return g.emit(failed);
+        };
+        defer resp.body.deinit(alloc);
+        if (resp.status >= 300) {
+            // Os arquivos que subiram não vão ser usados ("Reenviar" sobe de novo).
+            g.apagarSubidos(&up);
+            g.emit(failed);
+        }
+        // Modo lento (ou o limite do canal): nada de esperar e tentar sozinho.
+        // A mensagem fica como "não enviada" e a caixa mostra quanto falta.
+        if (resp.status == 429) return g.emit(.{ .send_cooldown = .{ .channel = m.channel, .ms = resp.retry_ms } });
+        if (grandeDemais(&resp)) return g.notice("arquivo grande demais para o Discord (limite de 10 MB sem Nitro)", "file too large for Discord (10 MB limit without Nitro)", .{});
+        if (resp.status >= 300) return g.noticeHttp(i18n.tr("não foi possível enviar", "couldn't send"), &resp);
+        // A imagem colada (ou editada) era um arquivo temporário nosso: já foi.
+        for (m.files) |f| if (types.isPastedFile(f)) temporarios.apagar(f);
+    }
+
+    /// O Discord recusou pelo tamanho: 413, ou o erro 40005 ("Request entity too large").
+    fn grandeDemais(resp: *const Response) bool {
+        if (resp.status == 413) return true;
+        if (resp.status < 400 or resp.body.items.len == 0) return false;
+        var arena = std.heap.ArenaAllocator.init(alloc);
+        defer arena.deinit();
+        const root = std.json.parseFromSliceLeaky(Value, arena.allocator(), resp.body.items, .{}) catch return false;
+        return (j.int(j.get(root, "code")) orelse 0) == 40005;
+    }
+
+    /// Os `upload_filename` dos arquivos de um envio (alocados) e quantos já começaram a
+    /// subir (esses são apagados se o envio não chega ao fim).
+    const Subidos = struct {
+        lista: [subida.max_arquivos][]u8 = undefined,
+        n: usize = 0,
+        comecados: usize = 0,
+
+        fn nomes(s: *const Subidos) []const []const u8 {
+            return s.lista[0..s.n];
+        }
+
+        fn deinit(s: *Subidos) void {
+            for (s.lista[0..s.n]) |t| alloc.free(t);
+            s.n = 0;
+            s.comecados = 0;
+        }
+    };
+
+    const Subiu = enum { ok, falhou, cancelado };
+
+    /// O passo dos arquivos: os lugares de todos num pedido só, cada endereço conferido e
+    /// um PUT por arquivo, um de cada vez, com o andamento e o cancelar. Cancelado ou
+    /// falhou no meio: o que já tinha começado a subir é apagado.
+    fn uploadFiles(g: *Gateway, channel: Id, nonce: u64, paths: []const [:0]const u8, names: []const []const u8, fopts: []const envio.FileOpt, out: *Subidos) Subiu {
+        var files: [subida.max_arquivos]envio_json.SlotFile = undefined;
+        var sizes: [subida.max_arquivos]u64 = undefined;
+        for (paths, 0..) |p, i| {
+            sizes[i] = sys.fileSize(p.ptr) orelse {
+                g.notice("o arquivo {s} sumiu antes de subir", "the file {s} disappeared before uploading", .{names[i]});
+                return .falhou;
+            };
+            files[i] = .{ .name = names[i], .size = sizes[i], .spoiler = i < fopts.len and fopts[i].spoiler };
+        }
+        // A barra aparece já com o tamanho de cada um, antes do primeiro byte.
+        for (paths, 0..) |_, i| g.emit(.{ .upload_progress = .{ .channel = channel, .nonce = nonce, .arquivo = @intCast(i), .n = @intCast(paths.len), .total = sizes[i] } });
+        var b: std.ArrayList(u8) = .empty;
+        defer b.deinit(alloc);
+        envio_json.slotsBody(&b, alloc, files[0..paths.len]) catch return .falhou;
+        var path_buf: [96]u8 = undefined;
+        const slot_path = std.fmt.bufPrint(&path_buf, "/channels/{d}/attachments", .{channel}) catch return .falhou;
+        var resp = g.request("POST", slot_path, b.items) orelse return .falhou;
+        defer resp.body.deinit(alloc);
+        if (grandeDemais(&resp)) {
+            g.notice("arquivo grande demais para o Discord (limite de 10 MB sem Nitro)", "file too large for Discord (10 MB limit without Nitro)", .{});
+            return .falhou;
+        }
+        if (resp.status >= 300) {
+            g.noticeHttp(i18n.tr("não deu para enviar os arquivos", "couldn't upload the files"), &resp);
+            return .falhou;
+        }
+        const parsed = std.json.parseFromSlice(Value, alloc, resp.body.items, .{}) catch return .falhou;
+        defer parsed.deinit();
+        var slots: [subida.max_arquivos]envio_json.UploadSlot = undefined;
+        if (!envio_json.uploadSlots(parsed.value, slots[0..paths.len])) {
+            g.notice("o Discord não deu um lugar para os arquivos", "Discord didn't give the files a place to upload", .{});
+            return .falhou;
+        }
+        for (slots[0..paths.len]) |sl| if (!envio_json.uploadUrlOk(sl.url, enderecos.local())) {
+            g.notice("endereço de upload recusado: os arquivos não subiram", "upload address refused: the files weren't uploaded", .{});
+            return .falhou;
+        };
+        for (slots[0..paths.len]) |sl| {
+            out.lista[out.n] = alloc.dupe(u8, sl.name) catch {
+                g.apagarSubidos(out);
+                return .falhou;
+            };
+            out.n += 1;
+        }
+        for (paths, 0..) |p, i| {
+            if (subida.cancelado(nonce)) {
+                g.apagarSubidos(out);
+                return .cancelado;
+            }
+            out.comecados = i + 1;
+            var sub: Subindo = .{ .g = g, .channel = channel, .nonce = nonce, .arquivo = @intCast(i), .n = @intCast(paths.len), .total = sizes[i] };
+            switch (g.putUpload(slots[i].url, p, &sub)) {
+                .ok => {},
+                .cancelado => {
+                    g.apagarSubidos(out);
+                    return .cancelado;
+                },
+                .falhou => {
+                    g.apagarSubidos(out);
+                    g.notice("{s} não subiu: a mensagem não foi enviada", "{s} didn't upload: the message wasn't sent", .{names[i]});
+                    return .falhou;
+                },
+            }
+        }
+        return .ok;
+    }
+
+    /// Apaga do armazenamento do Discord o que começou a subir e não vai ser usado
+    /// (DELETE /attachments/{upload_filename}). Uma falha aqui só fica no registro: o
+    /// Discord apaga sozinho o que nenhuma mensagem usa.
+    fn apagarSubidos(g: *Gateway, s: *Subidos) void {
+        for (s.lista[0..@min(s.comecados, s.n)]) |nome| {
+            var pb: [1300]u8 = undefined;
+            const path = envio_json.deleteUploadPath(&pb, nome) orelse continue;
+            var resp = g.request("DELETE", path, null) orelse {
+                std.log.info("envio: não deu para apagar um arquivo que subiu (sem conexão)", .{});
+                continue;
+            };
+            defer resp.body.deinit(alloc);
+            if (resp.status >= 300 and resp.status != 404) std.log.info("envio: o Discord não apagou um arquivo que subiu (HTTP {d})", .{resp.status});
+        }
+        s.comecados = 0;
+    }
+
     /// Mensagem de voz, como o cliente oficial (net/envio_json.zig): o lugar do arquivo,
     /// o Ogg subindo direto para o armazenamento do Discord e a mensagem com a flag de
     /// voz, a duração e a forma de onda. Qualquer passo que falha deixa a cópia pendente
     /// como "não enviada" (dá para tentar de novo), e nada sai pela metade: sem o
-    /// arquivo no lugar, a mensagem não é pedida.
+    /// arquivo no lugar, a mensagem não é pedida. Sobe com o andamento e o cancelar
+    /// como qualquer arquivo (core/subida.zig).
     fn sendVoice(g: *Gateway, v: @FieldType(ev.Command, "send_voice")) void {
         var path_buf: [96]u8 = undefined;
         const failed: ev.Event = .{ .send_failed = .{ .channel = v.channel, .nonce = v.nonce } };
+        const canceled: ev.Event = .{ .send_canceled = .{ .channel = v.channel, .nonce = v.nonce } };
+        if (subida.cancelado(v.nonce)) return g.emit(canceled);
         const size = sys.fileSize(v.path.ptr) orelse {
             g.emit(failed);
             return g.notice("o áudio gravado sumiu antes de subir", "the recorded audio disappeared before uploading", .{});
         };
+        g.emit(.{ .upload_progress = .{ .channel = v.channel, .nonce = v.nonce, .total = size } });
         var sb: [256]u8 = undefined;
         const slot_path = std.fmt.bufPrint(&path_buf, "/channels/{d}/attachments", .{v.channel}) catch return g.emit(failed);
         var slot_resp = g.request("POST", slot_path, envio_json.voiceSlotBody(&sb, size)) orelse return g.emit(failed);
@@ -3790,10 +4049,29 @@ pub const Gateway = struct {
             g.emit(failed);
             return g.notice("endereço de upload recusado: o áudio não subiu", "upload address refused: the audio wasn't uploaded", .{});
         }
-        if (!g.putUpload(slot.url, v.path)) {
-            g.emit(failed);
-            return g.notice("o áudio não subiu: a mensagem de voz não foi enviada", "the audio didn't upload: the voice message wasn't sent", .{});
+        var up: Subidos = .{};
+        defer up.deinit();
+        up.lista[0] = alloc.dupe(u8, slot.name) catch return g.emit(failed);
+        up.n = 1;
+        up.comecados = 1;
+        var sub: Subindo = .{ .g = g, .channel = v.channel, .nonce = v.nonce, .total = size };
+        switch (g.putUpload(slot.url, v.path, &sub)) {
+            .ok => {},
+            .cancelado => {
+                g.apagarSubidos(&up);
+                return g.emit(canceled);
+            },
+            .falhou => {
+                g.apagarSubidos(&up);
+                g.emit(failed);
+                return g.notice("o áudio não subiu: a mensagem de voz não foi enviada", "the audio didn't upload: the voice message wasn't sent", .{});
+            },
         }
+        if (subida.cancelado(v.nonce)) {
+            g.apagarSubidos(&up);
+            return g.emit(canceled);
+        }
+        g.emit(.{ .upload_progress = .{ .channel = v.channel, .nonce = v.nonce, .fase = .enviando } });
         var b: std.ArrayList(u8) = .empty;
         defer b.deinit(alloc);
         envio_json.voiceBody(&b, alloc, .{ .nonce = v.nonce, .uploaded = slot.name, .ms = v.ms, .wave = v.wave, .reply_to = v.reply_to, .opts = v.opts }) catch return g.emit(failed);
@@ -3801,8 +4079,12 @@ pub const Gateway = struct {
         g.pass_429 = true;
         const got = g.request("POST", msg_path, b.items);
         g.pass_429 = false;
-        var resp = got orelse return g.emit(failed);
+        var resp = got orelse {
+            g.apagarSubidos(&up);
+            return g.emit(failed);
+        };
         defer resp.body.deinit(alloc);
+        if (resp.status >= 300) g.apagarSubidos(&up);
         if (resp.status == 429) {
             g.emit(failed);
             return g.emit(.{ .send_cooldown = .{ .channel = v.channel, .ms = resp.retry_ms } });
@@ -3815,15 +4097,36 @@ pub const Gateway = struct {
         if (types.isPastedFile(v.path)) temporarios.apagar(v.path);
     }
 
+    /// Um arquivo subindo (`putUpload`): o andamento que vai para a interface e se foi
+    /// cancelado.
+    const Subindo = struct {
+        g: *Gateway,
+        channel: Id,
+        nonce: u64,
+        arquivo: u8 = 0,
+        n: u8 = 1,
+        total: u64,
+        ultimo_ms: i64 = 0,
+        ultimo_env: u64 = std.math.maxInt(u64),
+        cancelado: bool = false,
+
+        fn avisar(s: *Subindo, enviados: u64) void {
+            s.ultimo_env = enviados;
+            s.g.emit(.{ .upload_progress = .{ .channel = s.channel, .nonce = s.nonce, .arquivo = s.arquivo, .n = s.n, .enviados = enviados, .total = s.total } });
+        }
+    };
+
     /// O PUT do arquivo no endereço de upload (já conferido): sem o token nem os
-    /// cabeçalhos da API, como o navegador manda para o armazenamento. true = 2xx.
-    fn putUpload(g: *Gateway, url: []const u8, file: [:0]const u8) bool {
-        const h = g.rest orelse return false;
-        var size: usize = 0;
-        const data = c.SDL_LoadFile(file.ptr, &size) orelse return false;
-        defer c.SDL_free(data);
+    /// cabeçalhos da API, como o navegador manda para o armazenamento. O arquivo vai
+    /// sendo lido aos pedaços (um de centenas de MB não passa pela memória inteiro), e o
+    /// andamento sai no máximo 10 vezes por segundo. Sem prazo total (um arquivo grande
+    /// numa rede lenta demora): para se ficar 60 s sem andar.
+    fn putUpload(g: *Gateway, url: []const u8, file: [:0]const u8, sub: *Subindo) Subiu {
+        const h = g.rest orelse return .falhou;
+        const io = c.SDL_IOFromFile(file.ptr, "rb") orelse return .falhou;
+        defer _ = c.SDL_CloseIO(io);
         var ub: [4200]u8 = undefined;
-        const z = std.fmt.bufPrintSentinel(&ub, "{s}", .{url}, 0) catch return false;
+        const z = std.fmt.bufPrintSentinel(&ub, "{s}", .{url}, 0) catch return .falhou;
         var headers: ?*c.struct_curl_slist = null;
         headers = c.curl_slist_append(headers, "Content-Type: application/octet-stream");
         headers = c.curl_slist_append(headers, "Origin: https://discord.com");
@@ -3841,18 +4144,54 @@ pub const Gateway = struct {
         _ = c.curl_easy_setopt(h, c.CURLOPT_URL, z.ptr);
         _ = c.curl_easy_setopt(h, c.CURLOPT_HTTPHEADER, headers);
         _ = c.curl_easy_setopt(h, c.CURLOPT_USERAGENT, web_user_agent.ptr);
-        _ = c.curl_easy_setopt(h, c.CURLOPT_CUSTOMREQUEST, "PUT");
-        _ = c.curl_easy_setopt(h, c.CURLOPT_POSTFIELDS, data);
-        _ = c.curl_easy_setopt(h, c.CURLOPT_POSTFIELDSIZE_LARGE, @as(c.curl_off_t, @intCast(size)));
-        _ = c.curl_easy_setopt(h, c.CURLOPT_TIMEOUT, @as(c_long, 180));
+        // UPLOAD = PUT, com o corpo vindo de `readUpload`.
+        _ = c.curl_easy_setopt(h, c.CURLOPT_UPLOAD, @as(c_long, 1));
+        _ = c.curl_easy_setopt(h, c.CURLOPT_READFUNCTION, readUpload);
+        _ = c.curl_easy_setopt(h, c.CURLOPT_READDATA, io);
+        _ = c.curl_easy_setopt(h, c.CURLOPT_INFILESIZE_LARGE, @as(c.curl_off_t, @intCast(sub.total)));
+        _ = c.curl_easy_setopt(h, c.CURLOPT_CONNECTTIMEOUT, @as(c_long, 20));
+        _ = c.curl_easy_setopt(h, c.CURLOPT_LOW_SPEED_LIMIT, @as(c_long, 1));
+        _ = c.curl_easy_setopt(h, c.CURLOPT_LOW_SPEED_TIME, @as(c_long, 60));
         _ = c.curl_easy_setopt(h, c.CURLOPT_WRITEFUNCTION, writeCb);
         _ = c.curl_easy_setopt(h, c.CURLOPT_WRITEDATA, &body);
         _ = useProxy(h);
-        g.abortable(h);
-        if (c.curl_easy_perform(h) != c.CURLE_OK) return false;
+        _ = c.curl_easy_setopt(h, c.CURLOPT_NOSIGNAL, @as(c_long, 1));
+        _ = c.curl_easy_setopt(h, c.CURLOPT_NOPROGRESS, @as(c_long, 0));
+        _ = c.curl_easy_setopt(h, c.CURLOPT_XFERINFOFUNCTION, uploadCb);
+        _ = c.curl_easy_setopt(h, c.CURLOPT_XFERINFODATA, sub);
+        sub.avisar(0);
+        const rc = c.curl_easy_perform(h);
+        if (sub.cancelado) return .cancelado;
+        if (rc != c.CURLE_OK) return .falhou;
         var status: c_long = 0;
         _ = c.curl_easy_getinfo(h, c.CURLINFO_RESPONSE_CODE, &status);
-        return status >= 200 and status < 300;
+        if (status < 200 or status >= 300) return .falhou;
+        if (sub.ultimo_env != sub.total) sub.avisar(sub.total);
+        return .ok;
+    }
+
+    fn readUpload(ptr: [*c]u8, size: usize, n: usize, ud: ?*anyopaque) callconv(.c) usize {
+        const io: *c.SDL_IOStream = @ptrCast(ud.?);
+        const got = c.SDL_ReadIO(io, ptr, size * n);
+        if (got == 0 and c.SDL_GetIOStatus(io) == c.SDL_IO_STATUS_ERROR) return c.CURL_READFUNC_ABORT;
+        return got;
+    }
+
+    /// O de `abortCb` (encerrar, o WebSocket atendido), mais o andamento e o cancelar.
+    fn uploadCb(ud: ?*anyopaque, dltotal: c.curl_off_t, dlnow: c.curl_off_t, ultotal: c.curl_off_t, ulnow: c.curl_off_t) callconv(.c) c_int {
+        const sub: *Subindo = @ptrCast(@alignCast(ud.?));
+        if (abortCb(sub.g, dltotal, dlnow, ultotal, ulnow) != 0) return 1;
+        if (subida.cancelado(sub.nonce)) {
+            sub.cancelado = true;
+            return 1;
+        }
+        const env: u64 = if (ulnow <= 0) 0 else @min(@as(u64, @intCast(ulnow)), sub.total);
+        const now = nowMs();
+        if (env != sub.ultimo_env and subida.deveAvisar(sub.ultimo_ms, now, env, sub.total)) {
+            sub.ultimo_ms = now;
+            sub.avisar(env);
+        }
+        return 0;
     }
 
     /// Transferência que para assim que o app pede para encerrar.
@@ -4840,13 +5179,17 @@ pub const Gateway = struct {
             .search_messages => |s| {
                 const failed: ev.Event = .{ .search_results = .{ .req = s.req, .status = .failed } };
                 var search_path: [1200]u8 = undefined;
-                const path = (if (s.guild != 0)
+                // Em todas as DMs e grupos: as abas, com a consulta no corpo.
+                const all_dms = s.guild == 0 and s.channel == 0;
+                const path = (if (all_dms)
+                    std.fmt.bufPrint(&search_path, "/v9/users/@me/messages/search/tabs", .{})
+                else if (s.guild != 0)
                     std.fmt.bufPrint(&search_path, "/v9/guilds/{d}/messages/search?{s}", .{ s.guild, s.params })
                 else
                     std.fmt.bufPrint(&search_path, "/v9/channels/{d}/messages/search?{s}", .{ s.channel, s.params })) catch return g.emit(failed);
                 // Quem cuida do próprio ritmo (core/busca_pessoa.zig) recebe o 429 de volta.
                 g.no_retry = s.paced;
-                var resp = g.request("GET", path, null) orelse {
+                var resp = (if (all_dms) g.request("POST", path, s.params) else g.request("GET", path, null)) orelse {
                     g.no_retry = false;
                     return g.emit(failed);
                 };
@@ -5162,83 +5505,9 @@ pub const Gateway = struct {
                 if (resp.status >= 300) return g.noticeHttp(i18n.tr("não deu para encaminhar a mensagem", "couldn't forward the message"), &resp);
                 g.notice("mensagem encaminhada", "message forwarded", .{});
             },
-            .send_message => |m| {
-                var b: std.ArrayList(u8) = .empty;
-                defer b.deinit(alloc);
-                var names: [10][]const u8 = undefined;
-                const nf = @min(m.files.len, names.len);
-                for (m.files[0..nf], 0..) |f, i| names[i] = std.fs.path.basename(f);
-                envio_json.messageBody(&b, alloc, .{
-                    .content = m.content,
-                    .nonce = m.nonce,
-                    .reply_to = m.reply_to,
-                    .opts = m.opts,
-                    .names = names[0..nf],
-                    .files = m.file_opts,
-                }) catch return;
-                const path = std.fmt.bufPrint(&path_buf, "/channels/{d}/messages", .{m.channel}) catch return;
-                // Foto e vídeo sem a localização e os dados da câmera: vai uma cópia limpa,
-                // apagada quando o pedido acaba (net/envio_limpo.zig).
-                var limpos: [10]envio_limpo.Preparo = @splat(.original);
-                defer for (limpos[0..nf]) |lp| envio_limpo.soltar(lp);
-                if (m.strip_metadata) for (m.files[0..nf], 0..) |f, i| {
-                    limpos[i] = envio_limpo.preparar(f);
-                    if (limpos[i] == .falhou) {
-                        g.emit(.{ .send_failed = .{ .channel = m.channel, .nonce = m.nonce } });
-                        return g.notice("não deu para tirar a localização de {s}; a mensagem não foi enviada", "couldn't remove the location from {s}; the message wasn't sent", .{names[i]});
-                    }
-                };
-                var mime: ?*c.curl_mime = null;
-                defer if (mime) |mp| c.curl_mime_free(mp);
-                if (m.files.len > 0) {
-                    mime = c.curl_mime_init(g.rest);
-                    const mp = mime orelse return;
-                    const pj = c.curl_mime_addpart(mp);
-                    _ = c.curl_mime_name(pj, "payload_json");
-                    _ = c.curl_mime_data(pj, b.items.ptr, b.items.len);
-                    _ = c.curl_mime_type(pj, "application/json");
-                    for (m.files[0..nf], 0..) |f, i| {
-                        var nbuf: [32]u8 = undefined;
-                        const field = std.fmt.bufPrintSentinel(&nbuf, "files[{d}]", .{i}, 0) catch return;
-                        const fp = c.curl_mime_addpart(mp);
-                        _ = c.curl_mime_name(fp, field.ptr);
-                        const limpo = switch (limpos[i]) {
-                            .limpo => |l| l,
-                            else => null,
-                        };
-                        _ = c.curl_mime_filedata(fp, (limpo orelse f).ptr);
-                        // O tipo que o navegador mandaria onde o curl não sabe (.ogg: audio/ogg).
-                        if (envio_json.partType(names[i])) |t| _ = c.curl_mime_type(fp, t.ptr);
-                        // Spoiler: o nome do arquivo na parte também leva o SPOILER_. A cópia
-                        // limpa tem o mesmo nome, mas o nome vai escrito para não depender do curl.
-                        const spoiler = i < m.file_opts.len and m.file_opts[i].spoiler;
-                        if (spoiler or limpo != null) {
-                            var sb: [300]u8 = undefined;
-                            var zb: [301]u8 = undefined;
-                            const sname = std.fmt.bufPrintSentinel(&zb, "{s}", .{envio_json.uploadName(&sb, names[i], spoiler)}, 0) catch continue;
-                            _ = c.curl_mime_filename(fp, sname.ptr);
-                        }
-                    }
-                }
-                const failed: ev.Event = .{ .send_failed = .{ .channel = m.channel, .nonce = m.nonce } };
-                g.pass_429 = true;
-                const got = g.requestEx("POST", path, if (mime == null) b.items else null, mime);
-                g.pass_429 = false;
-                var resp = got orelse return g.emit(failed);
-                defer resp.body.deinit(alloc);
-                // Modo lento (ou o limite do canal): nada de esperar e tentar sozinho.
-                // A mensagem fica como "não enviada" e a caixa mostra quanto falta.
-                if (resp.status == 429) {
-                    g.emit(failed);
-                    return g.emit(.{ .send_cooldown = .{ .channel = m.channel, .ms = resp.retry_ms } });
-                }
-                if (resp.status >= 300) g.emit(failed);
-                if (resp.status == 413) return g.notice("arquivo grande demais para o Discord (limite de 10 MB sem Nitro)", "file too large for Discord (10 MB limit without Nitro)", .{});
-                if (resp.status >= 300) return g.noticeHttp(i18n.tr("não foi possível enviar", "couldn't send"), &resp);
-                // A imagem colada (ou editada) era um arquivo temporário nosso: já foi.
-                for (m.files) |f| if (types.isPastedFile(f)) temporarios.apagar(f);
-            },
+            .send_message => |m| g.sendMessage(m),
             .send_voice => |v| g.sendVoice(v),
+            .salvas => |p| g.salvas(p),
             .edit_message => |m| {
                 var b: std.ArrayList(u8) = .empty;
                 defer b.deinit(alloc);
@@ -5811,12 +6080,18 @@ pub const Gateway = struct {
             const indexed = std.math.clamp(j.int(j.get(root, "documents_indexed")) orelse 0, 0, std.math.maxInt(u32));
             return g.emit(.{ .search_results = .{ .req = req, .status = .indexing, .retry_ms = retry_ms, .indexed = @intCast(indexed) } });
         }
+        // A busca em todas as DMs responde por abas: a de mensagens.
+        const res = if (j.get(root, "tabs")) |t| j.get(t, "messages") orelse root else root;
         // Resultado dentro de uma thread que ainda não conhecemos: pular até ele precisa dela.
-        for (j.array(j.get(root, "threads"))) |tv| {
+        for (j.array(j.get(res, "threads"))) |tv| {
             if (g.channelValue(tv, guild) catch null) |ch| g.emit(.{ .channel_upsert = ch });
         }
+        // As DMs dos resultados: quem está do outro lado (a fechada abre pela pessoa no
+        // clique, sem voltar para a lista antes disso).
+        const dms = j.array(j.get(res, "channels"));
+        for (dms) |cv| for (j.array(j.get(cv, "recipients"))) |u| g.upsert(u);
         var hits: std.ArrayList(ev.SearchHit) = .empty;
-        for (j.array(j.get(root, "messages"))) |group| {
+        for (j.array(j.get(res, "messages"))) |group| {
             const items = j.array(group);
             if (items.len == 0) continue;
             var m = items[0];
@@ -5845,9 +6120,10 @@ pub const Gateway = struct {
                 .author_name = dupe(if (j.get(m, "author")) |a| userName(a) else ""),
                 .content = dupe(content),
                 .files = try files.toOwnedSlice(alloc),
+                .dm_with = user_json.dmWith(dms, channel),
             });
         }
-        const total = std.math.clamp(j.int(j.get(root, "total_results")) orelse 0, 0, std.math.maxInt(u32));
+        const total = std.math.clamp(j.int(j.get(res, "total_results")) orelse 0, 0, std.math.maxInt(u32));
         g.emit(.{ .search_results = .{ .req = req, .status = .ok, .hits = try hits.toOwnedSlice(alloc), .total = @intCast(total) } });
     }
 

@@ -47,6 +47,7 @@ perf                     performance numbers
 state                    the session, the open conversation and the theme
 theme [name|reload]      switches or reloads the theme
 open <channel id>        opens a conversation
+attach <file>            puts a file in the open conversation's tray (like dropping it)
 shot <file.png>          screenshot of the window
 record on|off            record network, log and events even with the Inspector closed
 clear [net|gw|log|ev]    clears the lists
@@ -55,7 +56,7 @@ inspector open|close|<tab>
 
 Selectors: `qa:name` (a QA mark, in builds with the robot), `comp:name` (a layout piece), `id:0x1a2b` (a Dear ImGui id), `@x,y` (whatever is at that point), `#n` (the n-th element of the frame), or plain text (the element whose text, or the text inside it, matches).
 
-Clicking and typing go through Dear ImGui's input queue, one step per frame, the same way the QA robot does it. **Through `ctl`**, clicking and typing only work in demo mode or after you turn on **Let ctl click and type** in the Console. Any program running as your user can talk to `ctl`, so acting on your real account is something you turn on knowingly, and it stays on only until you close the app.
+Clicking and typing go through Dear ImGui's input queue, one step per frame, the same way the QA robot does it. **Through `ctl`**, clicking, typing and `attach` only work in demo mode or after you turn on **Let ctl click and type** in the Console. Any program running as your user can talk to `ctl`, so acting on your real account is something you turn on knowingly, and it stays on only until you close the app.
 
 ## Starting with it open
 

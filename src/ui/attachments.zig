@@ -19,6 +19,7 @@ const gif_fav = @import("gif_fav.zig");
 const salvar = @import("../core/salvar.zig");
 const exportar_ui = @import("exportar.zig");
 const busca_imagem = @import("../core/busca_imagem.zig");
+const subida = @import("../core/subida.zig");
 
 const Attachment = types.Attachment;
 
@@ -106,9 +107,23 @@ pub fn draw(ctx: *d.Ctx, dl: *c.ImDrawList, m: *const StoredMessage, x: f32, y_i
         } else if (audio) {
             audio_card.draw(ctx, dl, a, r, m.msg.id, m.msg.channel, i, alpha);
         } else fileCard(ctx, dl, a, r, alpha, hid, audio_card.aviso(a, m.msg.id, i), m.msg.id);
+        // Ainda subindo: quanto deste arquivo já foi (core/subida.zig).
+        if (m.pending and !m.failed and a.local) uploadBar(ctx, dl, m.msg.nonce, i, r, alpha);
         markVisible(r, m.msg.id, i);
         y += r.h;
     }
+}
+
+/// A barra fina embaixo do anexo da cópia pendente: o quanto dele já subiu. Antes do
+/// primeiro aviso da rede, nada.
+fn uploadBar(ctx: *d.Ctx, dl: *c.ImDrawList, nonce: u64, index: usize, r: d.Rect, alpha: f32) void {
+    const an = subida.tabela.deConst(nonce) orelse return;
+    const k = an.doArquivo(index);
+    const bh: f32 = 4;
+    const tr: d.Rect = .{ .x = r.x + 8, .y = r.bottom() - bh - 6, .w = @max(r.w - 16, bh), .h = bh };
+    d.rect(dl, tr, ctx.col(.overlay).alpha(0.75 * alpha), bh / 2);
+    if (k > 0) d.rect(dl, .{ .x = tr.x, .y = tr.y, .w = @max(bh, tr.w * k), .h = bh }, ctx.col(.accent).alpha(alpha), bh / 2);
+    qa.mark(tr, "upload-file:{d}", .{index});
 }
 
 /// A marca do QA cobre só o pedaço à vista: rolado para trás do cabeçalho, o

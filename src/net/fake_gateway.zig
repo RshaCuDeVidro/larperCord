@@ -16,6 +16,8 @@ const jsonx = @import("jsonx.zig");
 const envio_json = @import("envio_json.zig");
 const envio = @import("../core/envio.zig");
 const envio_limpo = @import("envio_limpo.zig");
+const subida = @import("../core/subida.zig");
+const salvas_sync = @import("../core/salvas_sync.zig");
 const polls = @import("../core/polls.zig");
 const social = @import("social.zig");
 const thread_json = @import("thread_json.zig");
@@ -32,6 +34,9 @@ const member_ask = @import("member_ask.zig");
 const member_search = @import("member_search.zig");
 const gw_budget = @import("gw_budget.zig");
 const fake_interactions = @import("fake_interactions.zig");
+
+/// Um envio com arquivos "subindo" devagar na demonstração (`Gateway.subindo`).
+const Subindo = struct { channel: Id, nonce: u64, n: u8, sizes: [subida.max_arquivos]u64, start_ms: i64, msg: types.Message };
 
 pub const Sink = struct {
     ctx: *anyopaque,
@@ -100,6 +105,17 @@ pub const sent = struct {
     pub var send_data_size: A = .init(0);
     /// Quantos envios foram recusados por não dar para tirar a localização.
     pub var strip_failures: A = .init(0);
+    /// Envios com arquivos cancelados no meio da subida (LARPER_DEMO_UPLOAD_KBS) e quantos
+    /// arquivos que tinham começado a subir seriam apagados (DELETE /attachments/…).
+    pub var upload_cancels: A = .init(0);
+    pub var upload_deletes: A = .init(0);
+    /// As salvas da conta (core/salvas_sync.zig): listas pedidas, PUTs e DELETEs, e o
+    /// caminho e o corpo do último.
+    pub var salvas_listas: A = .init(0);
+    pub var salvas_put: A = .init(0);
+    pub var salvas_del: A = .init(0);
+    pub var salvas_ultimo: [160]u8 = undefined;
+    pub var salvas_ultimo_len: A = .init(0);
     pub var votes: A = .init(0);
     pub var vote_body: [160]u8 = undefined;
     pub var vote_len: A = .init(0);
@@ -284,6 +300,9 @@ pub const Gateway = struct {
     call_peer: ?struct { channel: Id, user: Id } = null,
     ringing_me: Id = 0,
     nonce_replies: std.ArrayList(struct { at_ms: i64, msg: types.Message }) = .empty,
+    /// Envios com arquivos "subindo" devagar (LARPER_DEMO_UPLOAD_KBS), como o de verdade:
+    /// o andamento de cada arquivo, o cancelar e a confirmação só no fim.
+    subindo: std.ArrayList(Subindo) = .empty,
     history_replies: std.ArrayList(struct { at_ms: i64, channel: Id, members: Id = 0 }) = .empty,
     /// Op 8, como o gateway de verdade: quem já é membro conhecido ou foi pedido, e a
     /// mesma fila (um por servidor a cada 30 s, as páginas se juntando). A resposta
@@ -783,15 +802,34 @@ pub const Gateway = struct {
             for (cmds.items) |cmd| switch (cmd) {
                 .shutdown => return,
                 .send_message => |m| {
+                    // Cancelado ainda na fila, como no de verdade: nada sai.
+                    if (m.files.len > 0 and subida.cancelado(m.nonce)) {
+                        envio.freeFileOpts(alloc, m.file_opts);
+                        for (m.files) |f| alloc.free(f);
+                        alloc.free(m.files);
+                        alloc.free(m.content);
+                        _ = sent.upload_cancels.fetchAdd(1, .monotonic);
+                        g.emit(.{ .send_canceled = .{ .channel = m.channel, .nonce = m.nonce } });
+                        continue;
+                    }
                     // O corpo que iria para o Discord (o QA confere flags,
-                    // menções, spoiler e texto alternativo).
+                    // menções, spoiler e texto alternativo), com os arquivos já
+                    // "subidos" (o nome que o armazenamento daria a cada um).
+                    var sizes: [subida.max_arquivos]u64 = @splat(0);
                     {
                         var names: [10][]const u8 = undefined;
                         const nf = @min(m.files.len, names.len);
                         for (m.files[0..nf], 0..) |f, i| names[i] = std.fs.path.basename(f);
+                        var ub: [10][320]u8 = undefined;
+                        var uploaded: [10][]const u8 = undefined;
+                        for (names[0..nf], 0..) |nm, i| {
+                            const spoiler = i < m.file_opts.len and m.file_opts[i].spoiler;
+                            uploaded[i] = envio_json.demoUploaded(&ub[i], i, nm, spoiler);
+                            sizes[i] = sys.fileSize(m.files[i].ptr) orelse 0;
+                        }
                         var b: std.ArrayList(u8) = .empty;
                         defer b.deinit(alloc);
-                        envio_json.messageBody(&b, alloc, .{ .content = m.content, .nonce = m.nonce, .reply_to = m.reply_to, .opts = m.opts, .names = names[0..nf], .files = m.file_opts }) catch {};
+                        envio_json.messageBody(&b, alloc, .{ .content = m.content, .nonce = m.nonce, .reply_to = m.reply_to, .opts = m.opts, .names = names[0..nf], .files = m.file_opts, .uploaded = uploaded[0..nf] }) catch {};
                         sent.keep(&sent.send_body, &sent.send_body_len, b.items);
                         var tb: [160]u8 = undefined;
                         var tw = std.Io.Writer.fixed(&tb);
@@ -834,6 +872,7 @@ pub const Gateway = struct {
                     }
                     _ = sent.sends.fetchAdd(1, .monotonic);
                     envio.freeFileOpts(alloc, m.file_opts);
+                    const n_files: u8 = @intCast(@min(m.files.len, subida.max_arquivos));
                     // Os arquivos já aparecem na cópia pendente (o Store
                     // mantém os anexos dela na confirmação).
                     for (m.files) |f| alloc.free(f);
@@ -852,8 +891,7 @@ pub const Gateway = struct {
                     const shown = try jsonx.simplifyContent(alloc, m.content);
                     var raw: []const u8 = "";
                     if (shown.len != m.content.len) raw = m.content else alloc.free(m.content);
-                    // O "servidor" confirma depois de um RTT simulado.
-                    try g.nonce_replies.append(alloc, .{ .at_ms = nowMs() + 90, .msg = .{
+                    const reply: types.Message = .{
                         .id = types.makeSnowflake(nowMs(), g.rng.random().int(u22)),
                         .channel = m.channel,
                         .author = me_id,
@@ -863,11 +901,22 @@ pub const Gateway = struct {
                         .nonce = m.nonce,
                         .reply_to = m.reply_to,
                         .tts = m.opts.tts,
-                    } });
+                    };
+                    // Subindo devagar: a confirmação só depois do último arquivo.
+                    if (n_files > 0 and uploadKbs() > 0) {
+                        try g.subindo.append(alloc, .{ .channel = m.channel, .nonce = m.nonce, .n = n_files, .sizes = sizes, .start_ms = nowMs(), .msg = reply });
+                        continue;
+                    }
+                    // O "servidor" confirma depois de um RTT simulado.
+                    try g.nonce_replies.append(alloc, .{ .at_ms = nowMs() + 90, .msg = reply });
                 },
                 .send_voice => |v| {
                     defer alloc.free(v.path);
                     defer alloc.free(v.wave);
+                    if (subida.cancelado(v.nonce)) {
+                        g.emit(.{ .send_canceled = .{ .channel = v.channel, .nonce = v.nonce } });
+                        continue;
+                    }
                     // O corpo do terceiro passo, como iria para o Discord, e o arquivo
                     // como subiria (o QA confere; nada sai daqui).
                     {
@@ -981,6 +1030,7 @@ pub const Gateway = struct {
                     defer alloc.free(s.params);
                     try g.searchPage(s);
                 },
+                .salvas => |p| try g.fakeSalvas(p),
                 .fetch_history => |fh| {
                     _ = sent.history_fetches.fetchAdd(1, .monotonic);
                     if ((try g.history_asked.getOrPut(alloc, fh.channel)).found_existing) _ = sent.history_refetches.fetchAdd(1, .monotonic);
@@ -1523,6 +1573,7 @@ pub const Gateway = struct {
         @memcpy(sent.search_params[0..n], s.params[0..n]);
         sent.search_len.store(n, .release);
         _ = sent.searches.fetchAdd(1, .monotonic);
+        if (s.guild == 0 and s.channel == 0) return g.searchDms(s);
         var term_buf: [120]u8 = undefined;
         const term = searchParam(s.params, "content", &term_buf);
         if (std.mem.eql(u8, term, "falha")) return g.emit(.{ .search_results = .{ .req = s.req, .status = .failed } });
@@ -1562,6 +1613,43 @@ pub const Gateway = struct {
                 .author_name = try alloc.dupe(u8, if (by != 0) "" else if (at % 2 == 0) "ana.exe" else "bruno"),
                 .content = try std.fmt.allocPrint(alloc, "resultado {d}: alguém falou de {s} nesta mensagem antiga, e a conversa continuou por um bom tempo depois disso, com mais gente dando opinião", .{ at + 1, if (term.len > 0) term else "isso" }),
                 .files = try alloc.dupe(u8, ""),
+            };
+        }
+        g.emit(.{ .search_results = .{ .req = s.req, .status = .ok, .hits = hits, .total = total } });
+    }
+
+    /// A busca em todas as DMs e grupos (o corpo JSON das abas, como o de verdade manda):
+    /// resultados espalhados pelas DMs da demonstração e pelo grupo, de quem está do outro
+    /// lado ou nossos. "nada" não acha nada e "falha" falha, como na busca de um canal.
+    fn searchDms(g: *Gateway, s: ev.SearchRequest) !void {
+        var arena = std.heap.ArenaAllocator.init(alloc);
+        defer arena.deinit();
+        const root = std.json.parseFromSliceLeaky(std.json.Value, arena.allocator(), s.params, .{}) catch return g.emit(.{ .search_results = .{ .req = s.req, .status = .failed } });
+        const tab = if (jsonx.get(root, "tabs")) |t| jsonx.get(t, "messages") orelse root else root;
+        const term = jsonx.str(jsonx.get(tab, "content")) orelse "";
+        if (std.mem.eql(u8, term, "falha")) return g.emit(.{ .search_results = .{ .req = s.req, .status = .failed } });
+        const offset: u32 = @intCast(std.math.clamp(jsonx.int(jsonx.get(tab, "offset")) orelse 0, 0, 9975));
+        const total: u32 = if (std.mem.eql(u8, term, "nada")) 0 else 30;
+        const base_id: Id = @as(Id, @intCast(nowMs() - 20 * 86_400_000 - 1420070400000)) << 22;
+        const dms = [_]Id{ 900_000, 900_001, 900_002, group_id, 900_003, 900_004 };
+        const count = @min(25, total -| offset);
+        const hits = try alloc.alloc(ev.SearchHit, count);
+        for (hits, 0..) |*h, i| {
+            const at = offset + i;
+            const ch = dms[at % dms.len];
+            const other = dmRecipient(ch) orelse group_members[at % group_members.len];
+            const mine = at % 3 == 2;
+            h.* = .{
+                .channel = ch,
+                .id = base_id - (@as(Id, @intCast(at)) + 1) * (@as(Id, 5_400_000) << 22),
+                .author = if (mine) me_id else other,
+                .author_name = try alloc.dupe(u8, ""),
+                .content = try (if (i18n.en())
+                    std.fmt.allocPrint(alloc, "dm {d}: we talked about {s} here, a while back", .{ at + 1, if (term.len > 0) term else "this" })
+                else
+                    std.fmt.allocPrint(alloc, "dm {d}: a gente falou de {s} aqui, faz um tempo", .{ at + 1, if (term.len > 0) term else "isso" })),
+                .files = try alloc.dupe(u8, ""),
+                .dm_with = dmRecipient(ch) orelse 0,
             };
         }
         g.emit(.{ .search_results = .{ .req = s.req, .status = .ok, .hits = hits, .total = total } });
@@ -2105,6 +2193,8 @@ pub const Gateway = struct {
         if (g.pending_typing) |t| d = @min(d, t.at_ms);
         if (g.status_until != 0) d = @min(d, g.status_until);
         for (g.nonce_replies.items) |r| d = @min(d, r.at_ms);
+        // Arquivos subindo: o andamento anda de 100 em 100 ms.
+        if (g.subindo.items.len > 0) d = @min(d, nowMs() + subida.intervalo_ms);
         for (g.history_replies.items) |r| d = @min(d, r.at_ms);
         for (g.member_replies.items) |r| d = @min(d, r.at_ms);
         for (g.search_replies.items) |r| d = @min(d, r.at_ms);
@@ -2301,8 +2391,80 @@ pub const Gateway = struct {
         return out.toOwnedSlice(alloc);
     }
 
+    /// As salvas da conta, como o Discord: a lista (vazia, a não ser com LARPER_DEMO_SALVAS:
+    /// uma salva e um lembrete "de outro aparelho"), e cada PUT e DELETE respondido e
+    /// ecoado pelo gateway (SAVED_MESSAGE_CREATE e SAVED_MESSAGE_DELETE).
+    fn fakeSalvas(g: *Gateway, p: salvas_sync.Pedido) !void {
+        var pb: [96]u8 = undefined;
+        var bb: [64]u8 = undefined;
+        var lb: [160]u8 = undefined;
+        switch (p) {
+            .buscar => {
+                _ = sent.salvas_listas.fetchAdd(1, .monotonic);
+                var itens: std.ArrayList(salvas_sync.Item) = .empty;
+                if (c.SDL_getenv("LARPER_DEMO_SALVAS") != null) {
+                    const ch = channelId(0, 4);
+                    try itens.append(alloc, .{ .channel = ch, .message = types.makeSnowflake(g.epoch_ms - 26 * 3_600_000, 7), .guild = guildId(0), .saved_s = @divTrunc(g.epoch_ms, 1000) - 3600, .author = 1001, .timestamp_s = @divTrunc(g.epoch_ms, 1000) - 26 * 3600, .author_name = try alloc.dupe(u8, "Aninha"), .channel_name = try alloc.dupe(u8, "general"), .content = try alloc.dupe(u8, if (i18n.en()) "the release checklist is pinned, read it before tagging" else "o checklist da release está fixado, leiam antes da tag") });
+                    try itens.append(alloc, .{ .channel = 900_001, .message = types.makeSnowflake(g.epoch_ms - 3 * 3_600_000, 9), .due_ms = nowMs() + 90_000, .saved_s = @divTrunc(g.epoch_ms, 1000) - 600, .author = dmRecipient(900_001) orelse 0, .timestamp_s = @divTrunc(g.epoch_ms, 1000) - 3 * 3600, .author_name = try alloc.dupe(u8, "duda"), .content = try alloc.dupe(u8, if (i18n.en()) "can you review my PR tonight?" else "consegue revisar meu PR hoje à noite?") });
+                }
+                g.emit(.{ .salvas = .{ .lista = .{ .ok = true, .itens = try itens.toOwnedSlice(alloc) } } });
+            },
+            .por => |x| {
+                _ = sent.salvas_put.fetchAdd(1, .monotonic);
+                const e = if (x.due_ms > 0) salvas_sync.Est.lembrete(x.due_ms) else salvas_sync.Est.salva;
+                sent.keep(&sent.salvas_ultimo, &sent.salvas_ultimo_len, std.fmt.bufPrint(&lb, "PUT {s} {s}", .{ salvas_sync.caminho(&pb, x.channel, x.message), salvas_sync.corpo(&bb, e) }) catch "");
+                g.emit(.{ .salvas = .{ .feito = .{ .message = x.message, .ok = true } } });
+                g.emit(.{ .salvas = .{ .criada = .{ .channel = x.channel, .message = x.message, .guild = guildOfChannel(x.channel), .due_ms = if (e.due_s > 0) e.due_s * 1000 else 0, .saved_s = @divTrunc(nowMs(), 1000) } } });
+            },
+            .tirar => |x| {
+                _ = sent.salvas_del.fetchAdd(1, .monotonic);
+                sent.keep(&sent.salvas_ultimo, &sent.salvas_ultimo_len, std.fmt.bufPrint(&lb, "DELETE {s}", .{salvas_sync.caminho(&pb, x.channel, x.message)}) catch "");
+                g.emit(.{ .salvas = .{ .feito = .{ .message = x.message, .ok = true } } });
+                g.emit(.{ .salvas = .{ .apagada = .{ .channel = x.channel, .message = x.message } } });
+            },
+        }
+    }
+
+    /// LARPER_DEMO_UPLOAD_KBS: a velocidade (KB/s) com que os arquivos da demonstração
+    /// "sobem"; sem ela (o normal, e o QA), a confirmação vem na hora.
+    fn uploadKbs() u64 {
+        const v = c.SDL_getenv("LARPER_DEMO_UPLOAD_KBS") orelse return 0;
+        return std.fmt.parseInt(u32, std.mem.span(v), 10) catch 0;
+    }
+
+    /// O andamento dos envios subindo devagar, o cancelar e o fim (a mensagem é "pedida").
+    fn tickUploads(g: *Gateway, now: i64) !void {
+        const kbs = uploadKbs();
+        var i: usize = 0;
+        while (i < g.subindo.items.len) {
+            const u = &g.subindo.items[i];
+            const bytes: u64 = @as(u64, @intCast(@max(0, now - u.start_ms))) * @max(kbs, 1) * 1024 / 1000;
+            const at = subida.posicao(u.sizes[0..u.n], bytes);
+            if (subida.cancelado(u.nonce)) {
+                // Os que começaram a subir seriam apagados do armazenamento.
+                _ = sent.upload_cancels.fetchAdd(1, .monotonic);
+                _ = sent.upload_deletes.fetchAdd(@min(at.arquivo + 1, u.n), .monotonic);
+                g.emit(.{ .send_canceled = .{ .channel = u.channel, .nonce = u.nonce } });
+                alloc.free(u.msg.content);
+                if (u.msg.raw.len > 0) alloc.free(u.msg.raw);
+                _ = g.subindo.orderedRemove(i);
+                continue;
+            }
+            if (at.arquivo >= u.n) {
+                if (u.n > 0) g.emit(.{ .upload_progress = .{ .channel = u.channel, .nonce = u.nonce, .arquivo = u.n - 1, .n = u.n, .enviados = u.sizes[u.n - 1], .total = u.sizes[u.n - 1] } });
+                g.emit(.{ .upload_progress = .{ .channel = u.channel, .nonce = u.nonce, .n = u.n, .fase = .enviando } });
+                try g.nonce_replies.append(alloc, .{ .at_ms = now + 90, .msg = u.msg });
+                _ = g.subindo.orderedRemove(i);
+                continue;
+            }
+            g.emit(.{ .upload_progress = .{ .channel = u.channel, .nonce = u.nonce, .arquivo = @intCast(at.arquivo), .n = u.n, .enviados = at.enviados, .total = u.sizes[at.arquivo] } });
+            i += 1;
+        }
+    }
+
     fn tick(g: *Gateway, now: i64) !void {
         g.flushAcks(now);
+        try g.tickUploads(now);
         if (g.call_answer) |a| if (now >= a.at_ms) {
             g.call_answer = null;
             g.call_peer = .{ .channel = a.channel, .user = a.user };

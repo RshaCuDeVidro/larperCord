@@ -197,7 +197,7 @@ fn altSaved(app: *App) bool {
     return app.st.popup == .none and app.st.uploads.items.len == 1 and std.mem.eql(u8, app.st.uploads.items[0].alt, "um gato laranja");
 }
 fn sentSpoiler(app: *App) bool {
-    return has(body(), "{\"id\":0,\"filename\":\"SPOILER_envio-anexo.png\",\"is_spoiler\":true,\"description\":\"um gato laranja\"}") and app.st.uploads.items.len == 0;
+    return has(body(), "{\"id\":\"0\",\"filename\":\"SPOILER_envio-anexo.png\",\"uploaded_filename\":\"demo-upload/0/SPOILER_envio-anexo.png\",\"is_spoiler\":true,\"description\":\"um gato laranja\"}") and app.st.uploads.items.len == 0;
 }
 
 // --- Enquetes -----------------------------------------------------------------

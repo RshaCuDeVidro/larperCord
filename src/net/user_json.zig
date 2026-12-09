@@ -21,6 +21,37 @@ pub fn isVerifiedBot(u: Value) bool {
 /// Autor de uma mensagem. Num webhook de verdade (o autor tem o ID do próprio
 /// webhook; resposta de comando tem `webhook_id` mas o autor é o bot), cada nome
 /// e foto é uma "pessoa": mensagens com nomes diferentes não se juntam.
+/// A outra pessoa da DM `channel` (tipo 1) numa lista de canais (a da busca em todas as
+/// DMs); 0 = grupo, servidor ou não veio.
+pub fn dmWith(channels: []const Value, channel: Id) Id {
+    for (channels) |cv| {
+        if ((j.id(j.get(cv, "id")) orelse continue) != channel) continue;
+        if ((j.int(j.get(cv, "type")) orelse 0) != 1) return 0;
+        for (j.array(j.get(cv, "recipients"))) |u| if (j.id(j.get(u, "id"))) |uid| return uid;
+        for (j.array(j.get(cv, "recipient_ids"))) |v| if (j.id(v)) |uid| return uid;
+        return 0;
+    }
+    return 0;
+}
+
+test "busca em todas as DMs: a outra pessoa de cada DM" {
+    const json =
+        \\[{"id":"10","type":1,"recipients":[{"id":"7","username":"ana"}]},
+        \\ {"id":"11","type":3,"recipients":[{"id":"7"},{"id":"8"}]},
+        \\ {"id":"12","type":1,"recipient_ids":["9"]},
+        \\ {"id":"13","type":1}]
+    ;
+    const parsed = try std.json.parseFromSlice(Value, std.testing.allocator, json, .{});
+    defer parsed.deinit();
+    const list = j.array(parsed.value);
+    try std.testing.expectEqual(@as(Id, 7), dmWith(list, 10));
+    // Grupo, sem ninguém ou fora da lista: nenhuma.
+    try std.testing.expectEqual(@as(Id, 0), dmWith(list, 11));
+    try std.testing.expectEqual(@as(Id, 9), dmWith(list, 12));
+    try std.testing.expectEqual(@as(Id, 0), dmWith(list, 13));
+    try std.testing.expectEqual(@as(Id, 0), dmWith(list, 99));
+}
+
 pub fn authorId(m: Value) Id {
     const a = j.get(m, "author") orelse return 0;
     const id = j.id(j.get(a, "id")) orelse return 0;

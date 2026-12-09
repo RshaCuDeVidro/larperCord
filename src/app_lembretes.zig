@@ -23,9 +23,11 @@ fn refresh(app: *App) void {
     next_ms = app.st.lembretes.nextWake();
 }
 
-/// Grava o arquivo (os prints da documentação não gravam nada).
-fn persist(app: *App) void {
+/// Grava o arquivo (os prints da documentação não gravam nada). O que mudou também vai para
+/// a conta do Discord (app_salvas.zig).
+pub fn persist(app: *App) void {
     refresh(app);
+    @import("app_salvas.zig").mudou();
     if (app.opts.shot != null) return;
     ui.persist(&app.st.lembretes, app.gpa);
 }

@@ -34,6 +34,8 @@
 //!   chega:<pessoa>:<texto>  alguém manda uma mensagem na conversa aberta
 //!   apaga:@N         alguém apaga a mensagem @N (o registro de mensagens guarda)
 //!   vence            o que vai se apagar sozinho vence em 3 s
+//!   anexa:<arquivo>  põe o arquivo na bandeja da conversa aberta, como soltá-lo na janela
+//!                    (com LARPER_DEMO_UPLOAD_KBS, ele sobe devagar, com o andamento)
 //!   liga:<opção>, desliga:<opção>, valor:<opção>:<n>  muda uma opção das configurações
 //!                    (o nome do campo em ui/settings_state.zig)
 //!   plugins          os plugins que vêm com o app numa pasta qa-out/plugins, carregados
@@ -304,6 +306,11 @@ fn executa(app: *App, p: []const u8, settled: bool) bool {
     }
     if (eql(u8, nome, "vence")) {
         for (app.st.autodestruir.items.items) |*it| it.due_ms = @min(it.due_ms, gw.nowMs() + 3000);
+        return true;
+    }
+    if (eql(u8, nome, "anexa")) {
+        // Como soltar o arquivo na janela: vai para a bandeja da conversa aberta.
+        if (app.st.activeChannel() != null and arg.len > 0) app.attachFile(arg);
         return true;
     }
     if (eql(u8, nome, "liga") or eql(u8, nome, "desliga") or eql(u8, nome, "valor")) {

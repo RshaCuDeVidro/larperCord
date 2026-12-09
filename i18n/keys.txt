@@ -316,6 +316,7 @@ All
 All actions
 All caught up!
 All channels
+All DMs
 All files
 ALL FRIENDS — {d}
 All members
@@ -573,6 +574,7 @@ Cancel Event
 Cancel Request
 Cancel Self-Destruct
 Canceled
+Canceling…
 Cancelled
 Cap
 Captain Hook
@@ -879,6 +881,7 @@ couldn't find the screen sharing portal (xdg-desktop-portal)
 couldn't follow the channel
 couldn't forward the message
 Couldn't generate the key here.
+Couldn't get your account's list right now: changes made here go when it arrives.
 Couldn't go live.
 couldn't ignore
 couldn't join the server
@@ -1013,6 +1016,7 @@ Couldn't submit. Try again.
 couldn't unignore
 couldn't unpin
 couldn't update the friendship
+couldn't upload the files
 couldn't vote
 Couldn't watch the stream.
 couldn't wave
@@ -1239,6 +1243,7 @@ Discord decides what is spam: there's nothing to set here.
 Discord defaults
 Discord didn't accept the report (or the connection dropped).
 Discord didn't give the audio a place to upload
+Discord didn't give the files a place to upload
 Discord didn't let this account join. It may be banned from the server or need verification.
 Discord didn't let this account search this server or conversation.
 Discord didn't play the sound: {s}
@@ -1705,6 +1710,7 @@ Generate Template
 Generating the code…
 Georgian
 Germany
+Getting the saved messages from your Discord account…
 Getting your channels ready
 GIFs
 Gift
@@ -2695,6 +2701,7 @@ only GIFs and media from outside Discord
 Only letters, numbers, "_" and "." (no two dots in a row); capitals become lowercase
 Only members who can manage threads can change this tag
 only not pinned
+only on this computer
 Only on this computer: none of this goes to Discord.
 only pinned
 Only runs if you turn it on under Code diagnostics
@@ -2931,6 +2938,7 @@ Posts from this channel will arrive in the channel you pick.
 posts in {s}
 Pout
 Pranks
+Preparing the upload…
 Press a key or a mouse button… (Esc cancels)
 Press Enter to search Discord.
 Press Enter to search the whole history on Discord.
@@ -3256,6 +3264,8 @@ Saved
 saved
 Saved messages
 Saved messages  {s}
+Saved messages and reminders sync with the official app ("Save for later"). Notes stay on this computer.
+Saved messages on your Discord account
 Saved to Downloads: {s}
 saved to mascots/{s}.kdl
 saved ✓
@@ -3365,7 +3375,9 @@ Send Voice Messages
 Sender's photo
 Sending continues for a moment after you release, so the last word isn't cut.
 Sending in parts: {d} of {d}
+Sending the message…
 Sending too fast: Discord asks for {s} before the next one.
+Sending your changes to your Discord account…
 Sending…
 Sends credentials (Authorization, X-API-Key) to {s}. Only approve if you trust it with that account.
 Sends what plays on your default sound output along with the screen, including the call: leave it off if the call would echo back to viewers.
@@ -3663,6 +3675,7 @@ Switching channels, tabs, the member list and panels opening and closing, Settin
 Sync Now
 Sync permissions with the category
 Sync Template
+Synced with your Discord account. Notes stay on this computer.
 Syncing…
 System
 System default
@@ -3836,6 +3849,7 @@ the file is over 2 MB
 The file is over 512 KB.
 the file is over {d} KB
 The file is too large.
+the file {s} disappeared before uploading
 The fine oscilloscope grid behind the text.
 The first one found
 the floating window isn't available in the browser
@@ -4004,6 +4018,7 @@ this channel doesn't allow embedded links: the emoji can't go as an image
 this channel doesn't allow emoji from other servers
 this computer
 This computer is logged out right after, and the token saved here is deleted.
+This conversation
 This deletes from this computer your settings, your themes, mascots, sounds and plugins, drafts and saved messages, the conversation cache, the downloaded FFmpeg, the debug logs and the saved accounts, along with the tokens kept in the keyring. It can't be undone. Your Discord account doesn't change, and the program stays installed.
 This device
 This device · {s}
@@ -4289,6 +4304,8 @@ Upload
 Upload a File
 Upload a file or create a poll
 upload address refused: the audio wasn't uploaded
+upload address refused: the files weren't uploaded
+upload canceled
 Upload Emoji
 Upload Image…
 Upload Sound
@@ -4741,6 +4758,7 @@ Zoom
 {d} words in your dictionary ({s}).
 {d} years
 {d} years ago
+{d}% · {s} of {s}
 {d}/{d} characters: use "Send as {d} messages", above the box
 {d}d left
 {d}h left
@@ -4796,6 +4814,7 @@ Zoom
 {s} dictionary, from the Windows spell checker.
 {s} dictionary, through Hunspell.
 {s} did action {d}
+{s} didn't upload: the message wasn't sent
 {s} disconnected members from voice
 {s} disconnected {d} members from voice
 {s} doesn't have FFmpeg's libraries.

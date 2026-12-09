@@ -3,7 +3,8 @@
 //! vence (Ir para a mensagem, Adiar 10 min, Concluir), a aba Lembretes do painel das
 //! salvas (Agora, Próximos e Concluídos, com editar e excluir) e o arquivo
 //! (~/.config/larpercord/lembretes-<conta>.json, com permissão 600, como o das salvas).
-//! Nada disso vai para o Discord.
+//! O lembrete pendente também vai para a conta do Discord (app_salvas.zig); a anotação
+//! fica só aqui.
 const std = @import("std");
 const c = @import("c");
 const d = @import("draw.zig");

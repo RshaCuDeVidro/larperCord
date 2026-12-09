@@ -42,12 +42,16 @@ pub const Ready = struct {
 };
 
 /// A busca do Discord (`GET .../messages/search`). `params` já é a consulta em URL, alocada
-/// com o c_allocator. Com `guild` 0, busca só na conversa `channel`. `paced`: quem pediu
-/// cuida do próprio ritmo (core/busca_pessoa.zig): o 429 volta como `rate_limited` em vez
-/// de esperar e repetir sozinho.
+/// com o c_allocator. Com `guild` 0, busca só na conversa `channel`; com os dois 0, em todas
+/// as DMs e grupos (POST /users/@me/messages/search/tabs), e `params` é o corpo JSON
+/// (core/search_query.zig `tabsBody`). `paced`: quem pediu cuida do próprio ritmo
+/// (core/busca_pessoa.zig): o 429 volta como `rate_limited` em vez de esperar e repetir
+/// sozinho.
 pub const SearchRequest = struct { req: u32, guild: Id, channel: Id, params: []const u8, paced: bool = false };
 /// Um resultado. Os textos são alocados com o c_allocator e passam para quem recebe.
-pub const SearchHit = struct { channel: Id, id: Id, author: Id, author_name: []const u8, content: []const u8, files: []const u8 };
+/// `dm_with`: na busca em todas as DMs, a outra pessoa da DM do resultado (uma DM fechada
+/// abre por ela no clique); 0 = grupo, servidor ou não veio.
+pub const SearchHit = struct { channel: Id, id: Id, author: Id, author_name: []const u8, content: []const u8, files: []const u8, dm_with: Id = 0 };
 pub const SearchStatus = enum { ok, indexing, forbidden, failed, rate_limited };
 pub const SearchResults = struct {
     req: u32,
@@ -136,6 +140,14 @@ pub const Event = union(enum) {
     message_update: struct { channel: Id, id: Id, content: ?[]const u8, raw: ?[]const u8 = null, embeds: ?[]types.Embed = null, attachments: ?[]types.Attachment = null, atts_full: bool = false, local: bool = false, pinned: ?bool = null, flags: ?u32 = null, mentions: ?struct { me: bool = false, everyone: bool = false, roles: []const Id = &.{} } = null },
     /// O Discord não aceitou (ou não recebeu) uma mensagem nossa.
     send_failed: struct { channel: Id, nonce: u64 },
+    /// Quanto de cada arquivo de um envio já subiu (core/subida.zig).
+    upload_progress: @import("subida.zig").Progresso,
+    /// O envio cancelado parou antes de a mensagem ser pedida (e o que tinha subido foi
+    /// apagado): a cópia pendente sai.
+    send_canceled: struct { channel: Id, nonce: u64 },
+    /// As salvas e os lembretes da conta do Discord (core/salvas_sync.zig). Os textos são
+    /// do c_allocator; quem solta é o app (app_salvas.zig).
+    salvas: @import("salvas_sync.zig").Evento,
     /// `local`: apagada por nós (some de vez, mesmo com o registro ligado).
     message_delete: struct { channel: Id, id: Id, local: bool = false },
     reaction: struct { channel: Id, id: Id, emoji: types.Reaction, user: Id, add: bool, message_author: Id = 0 },
@@ -565,6 +577,8 @@ pub const Command = union(enum) {
     /// A próxima página de fixadas (as de antes de `before`).
     fetch_more_pins: struct { channel: Id, before: envio.PinCursor },
     poll_vote: PollVote,
+    /// As salvas e os lembretes na conta do Discord (core/salvas_sync.zig).
+    salvas: @import("salvas_sync.zig").Pedido,
     /// Mensagem de voz (net/envio_json.zig): pede o lugar, sobe o Ogg e manda a mensagem.
     /// `path` e `wave` alocados com o c_allocator; o arquivo é nosso e sai depois de enviado.
     send_voice: struct { channel: Id, nonce: u64, path: [:0]const u8, ms: u32, wave: []const u8, reply_to: Id = 0, opts: envio.SendOpts = .{} },
@@ -842,6 +856,11 @@ pub const Action = union(enum) {
     /// Mensagem que não foi: manda de novo ou joga fora.
     resend_message: struct { channel: Id, nonce: u64 },
     discard_message: struct { channel: Id, nonce: u64 },
+    /// "Cancelar" na mensagem cujos arquivos estão subindo (core/subida.zig).
+    cancel_upload: struct { channel: Id, nonce: u64 },
+    /// Um resultado da busca numa DM que não está na lista (fechada): abre a DM com `user`
+    /// e vai até a mensagem `id` quando ela chegar.
+    open_dm_message: struct { user: Id, id: Id },
     /// O cartão de perfil abriu: busca o perfil completo (uma vez por pessoa).
     /// O perfil de alguém, como aparece no servidor `guild` (0 = o global).
     want_profile: struct { user: Id, guild: Id },
@@ -875,7 +894,7 @@ pub const Action = union(enum) {
     toggle_saved,
     /// Busca (de novo) as menções recentes da aba "Menções".
     fetch_mentions,
-    /// Mensagens salvas: só locais (nada vai para o Discord).
+    /// Mensagens salvas: no arquivo daqui e na conta do Discord (app_salvas.zig).
     save_message: Id,
     unsave_message: Id,
     /// Troca a anotação (texto alocado com o gpa da interface).

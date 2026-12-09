@@ -19,6 +19,7 @@ const w = @import("widgets.zig");
 const rich = @import("rich.zig");
 const icons = @import("icons.zig");
 const att = @import("attachments.zig");
+const subida = @import("../core/subida.zig");
 const emb = @import("embeds.zig");
 const search = @import("search.zig");
 const md_preview = @import("md_preview.zig");
@@ -202,6 +203,62 @@ fn failedRow(ctx: *d.Ctx, dl: *c.ImDrawList, g: Geo, m: *const StoredMessage, x_
     }
 }
 
+/// Os arquivos de uma mensagem nossa ainda subindo (a cópia pendente com os arquivos
+/// daqui): a linha "45% · 2.1 MB de 4.6 MB · Cancelar" embaixo dela (core/subida.zig).
+fn uploading(m: *const StoredMessage) bool {
+    if (!m.pending or m.failed) return false;
+    for (m.msg.attachments) |a| if (a.local) return true;
+    return false;
+}
+
+const upload_bar_w: f32 = 110;
+
+fn uploadW(g: Geo) f32 {
+    const f = g.fam.get(.regular);
+    return upload_bar_w + 10 + d.width(f, 12, "100% · 000.0 MB / 000.0 MB") + 14 + d.width(f, 12, i18n.tr("Cancelar", "Cancel")) + 10;
+}
+
+fn uploadRow(ctx: *d.Ctx, dl: *c.ImDrawList, g: Geo, m: *const StoredMessage, x_in: f32, y: f32) void {
+    const f = g.fam.get(.regular);
+    const ty = y + (g.line_h - 12 * 1.2) / 2;
+    const nonce = m.msg.nonce;
+    const an = subida.tabela.deConst(nonce);
+    const sums: [2]u64 = if (an) |a| a.somas() else .{ 0, 0 };
+    var x = x_in;
+    // A barra de tudo junto (a de cada arquivo fica em cima dele, ui/attachments.zig).
+    const bh: f32 = 4;
+    const br: d.Rect = .{ .x = x, .y = y + (g.line_h - bh) / 2, .w = upload_bar_w, .h = bh };
+    d.rect(dl, br, ctx.col(.border), bh / 2);
+    const k = subida.fracao(sums[0], sums[1]);
+    if (k > 0) d.rect(dl, .{ .x = br.x, .y = br.y, .w = @max(bh, br.w * k), .h = bh }, ctx.col(.accent), bh / 2);
+    qa.mark(.{ .x = x_in, .y = y, .w = upload_bar_w, .h = g.line_h }, "upload-bar", .{});
+    x += upload_bar_w + 10;
+    var buf: [96]u8 = undefined;
+    var b1: [24]u8 = undefined;
+    var b2: [24]u8 = undefined;
+    const lbl = if (an == null)
+        i18n.tr("Preparando o envio…", "Preparing the upload…")
+    else if (an.?.cancelando)
+        i18n.tr("Cancelando…", "Canceling…")
+    else if (an.?.fase == .enviando)
+        i18n.tr("Enviando a mensagem…", "Sending the message…")
+    else
+        i18n.fmt(&buf, "{d}% · {s} de {s}", "{d}% · {s} of {s}", .{ subida.porcento(sums[0], sums[1]), att.formatSize(&b1, sums[0]), att.formatSize(&b2, sums[1]) });
+    d.text(dl, f, 12, x, ty, ctx.col(.muted), lbl);
+    qa.mark(.{ .x = x, .y = y, .w = d.width(f, 12, lbl), .h = g.line_h }, "upload-status", .{});
+    x += d.width(f, 12, lbl) + 14;
+    // Depois que a mensagem foi pedida, não dá mais para cancelar.
+    if (an) |a| if (!a.podeCancelar()) return;
+    const t = i18n.tr("Cancelar", "Cancel");
+    const tw = d.width(f, 12, t);
+    const hr: d.Rect = .{ .x = x, .y = y, .w = tw, .h = g.line_h };
+    const hb = d.hit(ctx, @truncate(nonce ^ 0x5B1D_A000), hr);
+    qa.mark(hr, "upload-cancel", .{});
+    d.text(dl, f, 12, x, ty, if (hb.hovered) ctx.col(.text) else ctx.col(.link), t);
+    if (hb.hovered) d.line(dl, x, y + g.line_h - 3, x + tw, y + g.line_h - 3, ctx.col(.link), 1);
+    if (hb.clicked) ctx.act(.{ .cancel_upload = .{ .channel = m.msg.channel, .nonce = nonce } });
+}
+
 fn editedLabel() []const u8 {
     return i18n.tr("(editado)", "(edited)");
 }
@@ -240,7 +297,7 @@ fn measure(ctx: *d.Ctx, g: Geo, m: *StoredMessage, flags: u8) f32 {
         const nh = decoHeight(ctx, g, dx.view(m, ctx.store.me));
         text_h += nh;
     }
-    if (m.failed) text_h += g.line_h;
+    if (m.failed or uploading(m)) text_h += g.line_h;
     const group = flags & flag_group != 0;
     const day = flags & flag_day != 0;
     const reply = flags & flag_reply != 0;
@@ -280,6 +337,7 @@ fn measure(ctx: *d.Ctx, g: Geo, m: *StoredMessage, flags: u8) f32 {
     if (m.msg.thread != 0) m.natural_w = @max(m.natural_w, @min(g.wrap, threads.card_w));
     if (reply and g.variant == .bubbles) m.natural_w = @max(m.natural_w, 180);
     if (m.failed) m.natural_w = @max(m.natural_w, failedW(g));
+    if (uploading(m)) m.natural_w = @max(m.natural_w, @min(g.wrap, uploadW(g)));
     if (decoIndex(true)) |dx| {
         // A nota ocupa o que precisar, até a largura da conversa.
         const v = dx.view(m, ctx.store.me);
@@ -1873,7 +1931,7 @@ fn drawMessage(ctx: *d.Ctx, dl: *c.ImDrawList, g: Geo, m: *StoredMessage, flags:
             ah += emb.block(ctx, dl, m, tx, y + th + ah, g.wrap, alpha, .{ .from = sel_from, .to = sel_to, .probe = probe });
             ah += threads.card(ctx, dl, m, tx, y + th + ah, g.wrap);
             ah += decoBlock(ctx, dl, g, m, tx, y + th + ah);
-            if (m.failed) failedRow(ctx, dl, g, m, tx, y + th + ah);
+            if (m.failed) failedRow(ctx, dl, g, m, tx, y + th + ah) else if (uploading(m)) uploadRow(ctx, dl, g, m, tx, y + th + ah);
             if (m.n_reactions > 0) reactions(ctx, dl, m, tx, y + th + ah, under, false, 0);
             if (ctx.st.settings.developer_mode and under) {
                 const idt = std.fmt.bufPrint(&buf, "id {d}", .{m.msg.id}) catch "";
@@ -1988,7 +2046,7 @@ fn drawMessage(ctx: *d.Ctx, dl: *c.ImDrawList, g: Geo, m: *StoredMessage, flags:
             ah += emb.block(ctx, dl, m, r.x + g.content_x, y + th + ah, g.wrap, alpha, .{ .from = sel_from, .to = sel_to, .probe = probe });
             ah += threads.card(ctx, dl, m, r.x + g.content_x, y + th + ah, g.wrap);
             ah += decoBlock(ctx, dl, g, m, r.x + g.content_x, y + th + ah);
-            if (m.failed) failedRow(ctx, dl, g, m, r.x + g.content_x, y + th + ah);
+            if (m.failed) failedRow(ctx, dl, g, m, r.x + g.content_x, y + th + ah) else if (uploading(m)) uploadRow(ctx, dl, g, m, r.x + g.content_x, y + th + ah);
             if (m.n_reactions > 0) reactions(ctx, dl, m, r.x + g.content_x, y + th + ah - 2, under, false, 0);
             fade.end();
             // A barra fica em cima da primeira linha do texto. Linha alinhada à direita (árabe,
@@ -2056,7 +2114,7 @@ fn drawMessage(ctx: *d.Ctx, dl: *c.ImDrawList, g: Geo, m: *StoredMessage, flags:
             var eh = emb.block(ctx, dl, m, br.x + 14, ty + below, g.wrap, alpha, .{ .from = sel_from, .to = sel_to, .probe = probe });
             eh += threads.card(ctx, dl, m, br.x + 14, ty + below + eh, g.wrap);
             eh += decoBlock(ctx, dl, g, m, br.x + 14, ty + below + eh);
-            if (m.failed) failedRow(ctx, dl, g, m, br.x + 14, ty + below + eh);
+            if (m.failed) failedRow(ctx, dl, g, m, br.x + 14, ty + below + eh) else if (uploading(m)) uploadRow(ctx, dl, g, m, br.x + 14, ty + below + eh);
             if (m.n_reactions > 0) reactions(ctx, dl, m, br.x, br.bottom(), under, self, br.right());
             // Se apaga sozinha: a ampulheta do lado de fora do balão, embaixo (com o mouse
             // em cima, o horário fica no lugar dela).

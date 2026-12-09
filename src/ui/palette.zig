@@ -184,6 +184,7 @@ const toggle_names = [_]struct { field: []const u8, pt: []const u8, en: []const 
     .{ .field = "show_status_bar", .pt = "Barra de status", .en = "Status bar" },
     .{ .field = "rail_counters", .pt = "Contadores na barra de servidores", .en = "Counters in the server bar" },
     .{ .field = "show_hidden_channels", .pt = "Mostrar canais ocultos", .en = "Show hidden channels" },
+    .{ .field = "saved_sync", .pt = "Salvas na conta do Discord", .en = "Saved messages on your Discord account" },
     .{ .field = "platform_icons", .pt = "Ícones de plataforma", .en = "Platform icons" },
     .{ .field = "channel_typing", .pt = "Digitando na lista de canais", .en = "Typing in the channel list" },
     .{ .field = "profile_last_message", .pt = "Última mensagem no perfil", .en = "Last message in profiles" },
