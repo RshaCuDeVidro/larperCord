@@ -25,11 +25,14 @@ pub const Cmd = union(enum) {
     presente: links.InviteCode,
     /// Resgatar o presente (só do clique no botão do cartão): POST .../redeem.
     resgatar: struct { code: links.InviteCode, channel: Id },
+    /// O apelido de um amigo (PATCH /users/@me/relationships/{id}); `nome` vazio tira.
+    apelido_amigo: struct { user: Id, nome: []const u8 },
 };
 
 pub fn freeCmd(gpa: std.mem.Allocator, cmd: Cmd) void {
     switch (cmd) {
         .tirar_arquivo => |x| if (x.ficam.len > 0) gpa.free(x.ficam),
+        .apelido_amigo => |x| gpa.free(x.nome),
         .sem_cartoes, .presente, .resgatar => {},
     }
 }
@@ -128,7 +131,48 @@ pub fn ficamSem(gpa: std.mem.Allocator, m: *const types.Message, tirar: Id) !?[]
     return try list.toOwnedSlice(gpa);
 }
 
+// --- Apelido de amigo ---------------------------------------------------------------------
+
+/// O apelido de um amigo: até 32 caracteres (o Discord recusa mais).
+pub const max_apelido = 32;
+
+/// O apelido como vai: sem os espaços das pontas.
+pub fn apelidoLimpo(nome: []const u8) []const u8 {
+    return std.mem.trim(u8, nome, " \t\r\n");
+}
+
+pub fn apelidoValido(nome: []const u8) bool {
+    const t = apelidoLimpo(nome);
+    const n = std.unicode.utf8CountCodepoints(t) catch return false;
+    return n <= max_apelido;
+}
+
+/// O corpo do PATCH: `{"nickname":"…"}`, ou `null` para tirar (vazio). Alocado com `gpa`.
+pub fn corpoApelido(gpa: std.mem.Allocator, nome: []const u8) ![]u8 {
+    const t = apelidoLimpo(nome);
+    if (!apelidoValido(t)) return error.TooLong;
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(gpa);
+    try out.appendSlice(gpa, "{\"nickname\":");
+    if (t.len == 0) try out.appendSlice(gpa, "null") else try @import("conta.zig").writeString(&out, gpa, t);
+    try out.append(gpa, '}');
+    return out.toOwnedSlice(gpa);
+}
+
 const tst = std.testing;
+
+test "apelido de amigo: o corpo, tirar e o limite" {
+    const a = tst.allocator;
+    const b1 = try corpoApelido(a, "  Bia \"da\" Silva ");
+    defer a.free(b1);
+    try tst.expectEqualStrings("{\"nickname\":\"Bia \\\"da\\\" Silva\"}", b1);
+    const b2 = try corpoApelido(a, "   ");
+    defer a.free(b2);
+    try tst.expectEqualStrings("{\"nickname\":null}", b2);
+    // 32 caracteres (não bytes) passam; 33, não.
+    try tst.expect(apelidoValido("ããããããããããããããããããããããããããããããããã"[0 .. 32 * 2]));
+    try tst.expectError(error.TooLong, corpoApelido(a, "123456789012345678901234567890123"));
+}
 
 test "remover embeds: as flags de antes vão junto com a SUPPRESS_EMBEDS" {
     var buf: [48]u8 = undefined;

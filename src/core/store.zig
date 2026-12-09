@@ -414,6 +414,8 @@ pub const Store = struct {
     voice_flags: std.AutoHashMapUnmanaged(Id, event.VoiceFlags) = .empty,
     /// Amigos desde (ms), das relações.
     friend_since: std.AutoHashMapUnmanaged(Id, i64) = .empty,
+    /// O apelido que demos a cada amigo (só nosso; textos com o c_allocator).
+    friend_nicks: std.AutoHashMapUnmanaged(Id, []const u8) = .empty,
     /// Notas que só a gente vê (buscadas ao abrir o perfil).
     notes: std.AutoHashMapUnmanaged(Id, []const u8) = .empty,
     /// As mensagens respondidas que vieram junto das respostas (`referenced_message`): a
@@ -548,6 +550,8 @@ pub const Store = struct {
         s.speaking.deinit(s.gpa);
         s.voice_flags.deinit(s.gpa);
         s.friend_since.deinit(s.gpa);
+        s.clearFriendNicks();
+        s.friend_nicks.deinit(s.gpa);
         var ni = s.notes.valueIterator();
         while (ni.next()) |n| ev_alloc.free(n.*);
         s.notes.deinit(s.gpa);
@@ -1205,6 +1209,29 @@ pub const Store = struct {
         for (gone.items) |id| s.removeChannel(id);
         s.relationships.clearRetainingCapacity();
         s.friend_since.clearRetainingCapacity();
+        s.clearFriendNicks();
+    }
+
+    fn clearFriendNicks(s: *Store) void {
+        var it = s.friend_nicks.valueIterator();
+        while (it.next()) |n| ev_alloc.free(n.*);
+        s.friend_nicks.clearRetainingCapacity();
+    }
+
+    /// Troca (ou tira, `nick` null) o apelido de um amigo; o Store assume `nick`.
+    fn setFriendNick(s: *Store, uid: Id, nick: ?[]const u8) !void {
+        if (s.friend_nicks.fetchRemove(uid)) |kv| ev_alloc.free(kv.value);
+        if (nick) |n| s.friend_nicks.put(s.gpa, uid, n) catch |e| {
+            ev_alloc.free(n);
+            return e;
+        };
+        s.bumpNick(0);
+    }
+
+    /// O apelido que demos a esse amigo (null = nenhum).
+    pub fn friendNick(s: *const Store, uid: Id) ?[]const u8 {
+        if (s.friend_nicks.count() == 0) return null;
+        return s.friend_nicks.get(uid);
     }
 
     fn removeGuild(s: *Store, id: Id) void {
@@ -2068,6 +2095,9 @@ pub const Store = struct {
                 if (pr.profile.guild_bio.len > 0) try s.guild_bios.put(s.gpa, key, try markdown.parse(s.gpa, pr.profile.guild_bio));
             },
             .relationship => |r| {
+                // O apelido só vale para amigo: com qualquer outra relação ele sai.
+                try s.setFriendNick(r.user, if (r.kind == .friend) r.nickname else null);
+                if (r.kind != .friend) if (r.nickname) |n| ev_alloc.free(n);
                 if (r.kind == .none) {
                     _ = s.relationships.remove(r.user);
                     _ = s.friend_since.remove(r.user);
@@ -2352,6 +2382,8 @@ pub const Store = struct {
     /// (null = não conhecemos a pessoa).
     pub fn nameIn(s: *const Store, guild_id: Id, user_id: Id) ?[]const u8 {
         if (s.face(guild_id, user_id)) |f| if (f.nick) |n| return n;
+        // Fora dos servidores (DMs, grupos, Amigos), o apelido que demos ao amigo.
+        if (guild_id == 0) if (s.friendNick(user_id)) |n| return n;
         return if (s.users.getPtr(user_id)) |u| u.name else null;
     }
 
@@ -3467,6 +3499,29 @@ test "anexos: a lista inteira do Discord tira o arquivo; só imagens de link jun
     try s.apply(.{ .message_update = .{ .channel = 10, .id = 7, .content = null, .attachments = so, .atts_full = true } }, 0);
     try std.testing.expectEqual(@as(usize, 1), m.msg.attachments.len);
     try std.testing.expect(m.msg.attachments[0].embed);
+}
+
+test "apelido de amigo: aparece fora dos servidores e sai com a amizade" {
+    const c_alloc = std.heap.c_allocator;
+    var s = Store.init(std.testing.allocator);
+    defer s.deinit();
+    _ = try testStore(&s);
+    const u: Id = 2;
+    try s.apply(.{ .user_upsert = .{ .id = u, .name = try c_alloc.dupe(u8, "bia") } }, 0);
+    const antes = s.nameIn(0, u).?;
+    try s.apply(.{ .relationship = .{ .user = u, .kind = .friend, .nickname = try c_alloc.dupe(u8, "Bibi") } }, 0);
+    try std.testing.expectEqualStrings("Bibi", s.nameIn(0, u).?);
+    try std.testing.expectEqualStrings("Bibi", s.friendNick(u).?);
+    // Num servidor, o nome de lá continua.
+    try std.testing.expectEqualStrings(antes, s.nameIn(5, u).?);
+    // Tirou o apelido (o RELATIONSHIP_UPDATE vem com `nickname` null).
+    try s.apply(.{ .relationship = .{ .user = u, .kind = .friend } }, 0);
+    try std.testing.expect(s.friendNick(u) == null);
+    try std.testing.expectEqualStrings(antes, s.nameIn(0, u).?);
+    // Desfez a amizade: o apelido não fica (nem o que viesse junto).
+    try s.apply(.{ .relationship = .{ .user = u, .kind = .friend, .nickname = try c_alloc.dupe(u8, "Bibi") } }, 0);
+    try s.apply(.{ .relationship = .{ .user = u, .kind = .blocked, .nickname = try c_alloc.dupe(u8, "x") } }, 0);
+    try std.testing.expect(s.friendNick(u) == null);
 }
 
 fn pollStore(s: *Store) !void {

@@ -1406,7 +1406,7 @@ fn dmList(ctx: *d.Ctx, n: *const kdl.Node, fam: *d.Family, variant: Variant, r_i
         const dm_muted = ctx.st.muted_channels.contains(id);
         const dm_lit = cs.info.unread and !dm_muted;
         const name_col = nameInk(ctx, selected, dm_lit, dm_muted, hb.hovered);
-        const name = if (group) cs.info.name else u.?.name;
+        const name = if (group) cs.info.name else ctx.store.friendNick(u.?.id) orelse u.?.name;
         // Alguém digitando na conversa: os pontinhos no fim da linha.
         const typing_w = typingWidth(ctx, cs);
         if (tree) {

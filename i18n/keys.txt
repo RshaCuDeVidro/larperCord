@@ -256,6 +256,7 @@ Add Ctrl or Alt (or use an F key): a letter alone would fire while typing.
 Add filter
 ADD FRIEND
 Add Friend
+Add Friend Nickname
 ADD FRIENDS
 Add Member
 Add one with Add sound… and it plays in the call with one click.
@@ -792,6 +793,7 @@ couldn't change the avatar
 couldn't change the banner
 couldn't change the banner color
 couldn't change the decoration
+couldn't change the friend nickname
 couldn't change the name
 couldn't change the name style
 couldn't change the nameplate
@@ -1339,6 +1341,7 @@ Edit Category…
 Edit Channel…
 Edit Custom Status…
 Edit Event
+Edit Friend Nickname
 Edit Group
 Edit Group…
 Edit image
@@ -2586,6 +2589,7 @@ Only what this app saw, on this computer.
 Only while the window is unfocused or hidden in the tray.
 Only works while the larperCord window is focused: outside it the app can't see the key.
 Only you can see this ·
+Only you see {s}'s nickname, in your DMs and friends list.
 Opaque background
 Open
 Open a server or a conversation to search Discord.
@@ -3016,6 +3020,7 @@ Resend
 Resend the verification email
 Resend Verification Email
 Reset
+Reset Nickname
 Reset panel sizes
 Reset theme
 Reset to default
@@ -4470,6 +4475,7 @@ Zoom
 {1d:0>2}/{0d:0>2}/{2d} {3s}
 {1s} {0d}, {2d}
 {d} boosts
+{d} characters at most.
 {d} characters: your account's limit is {d}
 {d} d
 {d} d ago

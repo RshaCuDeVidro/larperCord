@@ -12,7 +12,7 @@ const alloc = std.heap.c_allocator;
 pub fn execute(g: anytype, cmd: extras.Cmd) !void {
     defer extras.freeCmd(alloc, cmd);
     switch (cmd) {
-        .sem_cartoes, .tirar_arquivo => {},
+        .sem_cartoes, .tirar_arquivo, .apelido_amigo => {},
         // Um mês de Nitro dado pela Ana, vencendo em três dias; o código "invalido" não existe.
         .presente => |code| {
             if (std.mem.eql(u8, code.slice(), "invalido")) return g.emit(.{ .extras = .{ .presente = .{ .code = code, .estado = .invalido } } });

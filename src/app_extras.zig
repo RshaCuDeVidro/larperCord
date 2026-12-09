@@ -46,6 +46,11 @@ fn demo(app: *App, cmd: extras.Cmd) !void {
         },
         // O gateway falso responde (net/fake_extras.zig).
         .presente, .resgatar => {},
+        // O RELATIONSHIP_UPDATE com o apelido novo.
+        .apelido_amigo => |x| {
+            const t = extras.apelidoLimpo(x.nome);
+            try app.store.apply(.{ .relationship = .{ .user = x.user, .kind = app.store.relationship(x.user), .nickname = if (t.len > 0) try ca.dupe(u8, t) else null } }, nowMs());
+        },
     }
 }
 

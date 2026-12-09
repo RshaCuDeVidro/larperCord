@@ -1884,7 +1884,7 @@ pub const Gateway = struct {
             if (j.get(d, "user")) |u| g.upsert(u);
             conta_net.onRelationship(g, d, false);
             const uid = j.id(j.get(d, "id")) orelse return;
-            g.emit(.{ .relationship = .{ .user = uid, .kind = relationshipKind(j.get(d, "type")), .since_ms = sinceMs(d) } });
+            g.emit(.{ .relationship = .{ .user = uid, .kind = relationshipKind(j.get(d, "type")), .since_ms = sinceMs(d), .nickname = optDupe(j.str(j.get(d, "nickname"))) } });
             return;
         }
         if (std.mem.eql(u8, t, "RELATIONSHIP_REMOVE")) {
@@ -3548,7 +3548,7 @@ pub const Gateway = struct {
         for (j.array(j.get(d, "guilds"))) |gv| g.emitVoiceFlags(j.array(j.get(gv, "voice_states")));
         for (j.array(j.get(d, "relationships"))) |rv| {
             const uid = j.id(j.get(rv, "user_id")) orelse j.id(j.get(rv, "id")) orelse continue;
-            g.emit(.{ .relationship = .{ .user = uid, .kind = relationshipKind(j.get(rv, "type")), .since_ms = sinceMs(rv) } });
+            g.emit(.{ .relationship = .{ .user = uid, .kind = relationshipKind(j.get(rv, "type")), .since_ms = sinceMs(rv), .nickname = optDupe(j.str(j.get(rv, "nickname"))) } });
         }
         // Pastas e ordem dos servidores: protobuf das configurações (contas
         // atuais) ou o JSON antigo.

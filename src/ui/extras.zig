@@ -1,17 +1,23 @@
 //! Os pedidos pequenos de core/extras.zig nas telas: "Remover embeds" e "Remover anexo"
 //! no menu da mensagem (com a confirmação de tirar o arquivo, que não tem volta).
 const std = @import("std");
+const c = @import("c");
 const d = @import("draw.zig");
+const qa = @import("qa.zig");
 const i18n = @import("i18n.zig");
 const popup = @import("popup.zig");
+const forum = @import("forum.zig");
+const inbox = @import("inbox.zig");
 const types = @import("../core/types.zig");
 const extras = @import("../core/extras.zig");
 const Id = types.Id;
 
-/// Ids do menu da mensagem (dos 194…199; 195 e 196 são do ui/locais_menu.zig, 198 e 199
-/// do menu da pessoa).
+/// Ids do menu da mensagem (dos 194…199; 195 e 196 são do ui/locais_menu.zig, 199 do
+/// "Transferir posse").
 pub const id_sem_cartoes: u8 = 194;
 pub const id_tirar_arquivo: u8 = 197;
+/// No menu de um amigo: "Editar apelido do amigo".
+pub const id_apelido: u8 = 198;
 /// Na confirmação de tirar o arquivo (um menu só dela, que popup.choose manda para cá
 /// antes de tudo): o botão de tirar.
 const id_confirma_tirar: u8 = 100;
@@ -88,4 +94,78 @@ fn tirar(ctx: *d.Ctx, id: Id) void {
     const ficam = (extras.ficamSem(ca, &f.m.msg, alvo.att) catch return) orelse return;
     ctx.act(.{ .extras = .{ .tirar_arquivo = .{ .channel = f.cs.info.id, .id = id, .ficam = ficam } } });
     alvo.att = 0;
+}
+
+// --- Apelido de amigo ---------------------------------------------------------------------
+
+var apelido_buf: [extras.max_apelido * 4 + 1]u8 = @splat(0);
+
+/// "Editar apelido do amigo" no menu da pessoa: a janela abre com o apelido de agora.
+pub fn abrirApelido(ctx: *d.Ctx, user: Id) void {
+    @memset(&apelido_buf, 0);
+    if (ctx.store.friendNick(user)) |n| {
+        const t = d.utf8Prefix(n, apelido_buf.len - 1);
+        @memcpy(apelido_buf[0..t.len], t);
+    }
+    ctx.popup(.{ .apelido_amigo = .{ .user = user } });
+}
+
+pub fn drawApelido(ctx: *d.Ctx, user: Id) void {
+    if (ctx.store.relationship(user) != .friend) return popup.close(ctx);
+    const r = forum.dialogRect(ctx, 440, 220);
+    const dl = popup.beginWindow("##apelido-amigo", r);
+    defer c.ImGui_End();
+    ctx.dl = dl;
+    inbox.panelFrame(ctx, dl, r);
+    qa.mark(r, "friend-nick", .{});
+    const fam = ctx.ui;
+    const titulo = if (ctx.store.friendNick(user) != null) i18n.tr("Editar apelido do amigo", "Edit Friend Nickname") else i18n.tr("Adicionar apelido do amigo", "Add Friend Nickname");
+    _ = d.textClipped(dl, fam.get(.bold), 17, r.x + 18, r.y + 16, ctx.col(.text), titulo, r.w - 36);
+    var sb: [240]u8 = undefined;
+    const quem = if (ctx.store.user(user)) |u| u.name else "?";
+    const sub = i18n.fmt(&sb, "Só você vê o apelido de {s}, nas DMs e na lista de amigos.", "Only you see {s}'s nickname, in your DMs and friends list.", .{d.utf8Prefix(quem, 40)});
+    _ = inbox.wrapText(dl, fam.get(.regular), 13, r.x + 18, r.y + 44, r.w - 36, sub, 2, ctx.col(.muted));
+    const ir: d.Rect = .{ .x = r.x + 18, .y = r.y + 92, .w = r.w - 36, .h = 36 };
+    qa.mark(ir, "friend-nick-input", .{});
+    if (popup.appearing) c.ImGui_SetKeyboardFocusHere();
+    var hb: [72]u8 = undefined;
+    const hint = std.fmt.bufPrintSentinel(&hb, "{s}", .{d.utf8Prefix(quem, 64)}, 0) catch "";
+    const enter = forum.textInput(ctx, dl, ir, "##apelido-amigo", hint.ptr, &apelido_buf, c.ImGuiInputTextFlags_EnterReturnsTrue);
+    const nome = std.mem.sliceTo(&apelido_buf, 0);
+    const valido = extras.apelidoValido(nome);
+    if (!valido) {
+        var eb: [120]u8 = undefined;
+        _ = d.textClipped(dl, fam.get(.medium), 12.5, ir.x, ir.bottom() + 6, ctx.col(.danger), i18n.fmt(&eb, "No máximo {d} caracteres.", "{d} characters at most.", .{extras.max_apelido}), ir.w);
+    }
+    const lbl = i18n.tr("Salvar", "Save");
+    const bw = d.width(fam.get(.semibold), 13.5, lbl) + 36;
+    const br: d.Rect = .{ .x = r.right() - 18 - bw, .y = r.bottom() - 50, .w = bw, .h = 34 };
+    qa.mark(br, "friend-nick-save", .{});
+    const salvar = forum.primary(ctx, dl, fam, 0x7310, br, lbl, valido);
+    // Com apelido: "Tirar apelido" ao lado, como no Discord ("Reset").
+    var cx = br.x - 10;
+    if (ctx.store.friendNick(user) != null) {
+        const reset = i18n.tr("Tirar apelido", "Reset Nickname");
+        const tw = inbox.buttonWidth(ctx, reset);
+        const tr: d.Rect = .{ .x = cx - tw, .y = br.y + 3, .w = tw, .h = 28 };
+        qa.mark(tr, "friend-nick-reset", .{});
+        cx = tr.x - 10;
+        if (inbox.button(ctx, dl, 0x7312, tr, reset, false)) return mandarApelido(ctx, user, "");
+    }
+    const cancel = i18n.tr("Cancelar", "Cancel");
+    const cw = inbox.buttonWidth(ctx, cancel);
+    const cr: d.Rect = .{ .x = cx - cw, .y = br.y + 3, .w = cw, .h = 28 };
+    qa.mark(cr, "friend-nick-cancel", .{});
+    if (inbox.button(ctx, dl, 0x7311, cr, cancel, false)) return popup.close(ctx);
+    if ((salvar or enter) and valido) mandarApelido(ctx, user, nome);
+}
+
+fn mandarApelido(ctx: *d.Ctx, user: Id, nome: []const u8) void {
+    const t = extras.apelidoLimpo(nome);
+    // Igual ao de agora: nada a mandar.
+    const atual = ctx.store.friendNick(user) orelse "";
+    if (std.mem.eql(u8, t, atual)) return popup.close(ctx);
+    const owned = std.heap.c_allocator.dupe(u8, t) catch return;
+    ctx.act(.{ .extras = .{ .apelido_amigo = .{ .user = user, .nome = owned } } });
+    popup.close(ctx);
 }

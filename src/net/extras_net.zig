@@ -67,5 +67,14 @@ pub fn execute(g: anytype, cmd: extras.Cmd) void {
             const code: ?i64 = if (resp.status >= 300) codigo(resp.body.items) else null;
             emit(g, .{ .resgate = .{ .code = x.code, .r = presente.resgate(resp.status, code, captcha) } });
         },
+        .apelido_amigo => |x| {
+            const body = extras.corpoApelido(alloc, x.nome) catch return;
+            defer alloc.free(body);
+            const path = std.fmt.bufPrint(&pb, "/users/@me/relationships/{d}", .{x.user}) catch return;
+            // O RELATIONSHIP_UPDATE que volta traz o apelido novo para o Store.
+            var resp = g.request("PATCH", path, body) orelse return;
+            defer resp.body.deinit(alloc);
+            if (resp.status >= 300) g.noticeHttp(i18n.tr("não deu para mudar o apelido do amigo", "couldn't change the friend nickname"), &resp);
+        },
     }
 }

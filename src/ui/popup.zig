@@ -262,6 +262,7 @@ fn popupKey(p: state.Popup) u64 {
         .efeitos_voz => 107,
         .tela => 137,
         .link_confirm => 139 +% @as(u64, @import("link_confirm.zig").key()) *% 31,
+        .apelido_amigo => |t| 191 +% t.user *% 31,
         .status_voz => |t| 109 +% t.channel *% 31,
         .eventos => |t| 131 +% t.guild *% 31,
     };
@@ -394,6 +395,7 @@ pub fn draw(ctx: *d.Ctx) void {
         .corretor => |t| @import("corretor.zig").drawPopup(ctx, t.x, t.y),
         .denuncia => |t| @import("denuncia.zig").draw(ctx, t.message),
         .link_confirm => @import("link_confirm.zig").draw(ctx),
+        .apelido_amigo => |t| @import("extras.zig").drawApelido(ctx, t.user),
         .none => {},
     }
     defer n_tracked = 0;
@@ -689,6 +691,11 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
             add(&items, &n, .{ .label = "Mencionar", .en = "Mention", .id = 21 });
             const hook = if (ctx.store.user(id)) |u| u.webhook else false;
             if (id != ctx.store.me and !hook) add(&items, &n, .{ .label = "Mensagem", .en = "Message", .id = 22 });
+            // O apelido que só a gente vê, num amigo (ui/extras.zig).
+            if (ctx.store.relationship(id) == .friend) add(&items, &n, if (ctx.store.friendNick(id) != null)
+                .{ .label = "Editar apelido do amigo", .en = "Edit Friend Nickname", .id = @import("extras.zig").id_apelido }
+            else
+                .{ .label = "Adicionar apelido do amigo", .en = "Add Friend Nickname", .id = @import("extras.zig").id_apelido });
             // Na lista de DMs: fixar a conversa com a pessoa no topo (só neste computador).
             if (locais_menu.userItem(ctx, dmWith(ctx, id))) |it| add(&items, &n, it);
             // Na call com a gente: o volume dela e o silenciar só para nós. São os do
@@ -1170,6 +1177,7 @@ fn choose(ctx: *d.Ctx, kind: state.MenuKind, id: Id, item: u8, r: d.Rect) void {
         64 => @import("edit_place.zig").open(ctx, id, false),
         id_server_profile => @import("perfil_servidor.zig").open(ctx, id),
         id_transferir => if (kind == .user and podeTransferir(ctx, id)) @import("servidor_dialogos.zig").abrirTransferir(ctx, ctx.st.guild, id),
+        @import("extras.zig").id_apelido => if (kind == .user) @import("extras.zig").abrirApelido(ctx, id),
         56 => @import("invites.zig").openCreate(ctx, id),
         69 => if (@import("invites.zig").channelFor(ctx, id)) |ch| @import("invites.zig").openCreate(ctx, ch),
         // 77 e 78 são do ui/conta_menu.zig (notificações).

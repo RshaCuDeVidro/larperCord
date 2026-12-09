@@ -261,7 +261,8 @@ pub const Event = union(enum) {
     /// Perfil completo de alguém (o Store assume os textos).
     profile: struct { user: Id, profile: types.Profile },
     /// Amizade/pedido/bloqueio (`none` = deixou de existir).
-    relationship: struct { user: Id, kind: types.Relationship, since_ms: i64 = 0 },
+    /// `nickname`: o apelido que demos ao amigo (só amizade; alocado, o Store assume; null = sem).
+    relationship: struct { user: Id, kind: types.Relationship, since_ms: i64 = 0, nickname: ?[]const u8 = null },
     /// Nota que só a gente vê sobre alguém (texto alocado; vazio = sem).
     note: struct { user: Id, text: []const u8 },
     /// Ícone de uma aplicação (jogo), para a atividade sem imagem.
