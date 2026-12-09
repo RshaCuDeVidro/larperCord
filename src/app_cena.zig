@@ -38,6 +38,8 @@
 //!                    (o nome do campo em ui/settings_state.zig)
 //!   plugins          os plugins que vêm com o app numa pasta qa-out/plugins, carregados
 //!   escala:<n>       o tamanho da interface (1 = 100%, 1.25 = 125%…)
+//!   janela:<w>,<h>   muda o tamanho da janela (pontos da interface), para o print de uma
+//!                    janela estreita
 //!   marcas:<prefixo> escreve no registro as marcas que começam com o prefixo
 //!   inspetor         abre o Inspetor, largo o bastante para todas as abas
 //!   qr               a entrada pelo celular com um código de demonstração (o print
@@ -337,6 +339,18 @@ fn executa(app: *App, p: []const u8, settled: bool) bool {
     if (eql(u8, nome, "escala")) {
         app.st.settings.ui_scale = std.fmt.parseFloat(f32, arg) catch 1;
         return quadros > 10;
+    }
+    if (eql(u8, nome, "janela")) {
+        if (fase == 0) {
+            var it = std.mem.splitScalar(u8, arg, ',');
+            const w = std.fmt.parseFloat(f32, it.next() orelse "") catch 0;
+            const h = std.fmt.parseFloat(f32, it.next() orelse "") catch 0;
+            // Em pontos: o SDL quer pixels (no Windows com escala, são mais).
+            const k = app.uiScale();
+            if (w >= 200 and h >= 200) _ = c.SDL_SetWindowSize(app.win.window, @intFromFloat(w * k), @intFromFloat(h * k));
+            fase = 1;
+        }
+        return (settled and quadros > 10) or quadros > 400;
     }
     if (eql(u8, nome, "inspetor")) {
         @import("inspect/doca.zig").largura = 820;

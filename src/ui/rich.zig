@@ -1,6 +1,6 @@
 //! Layout e desenho dos trechos de uma mensagem (já interpretados pelo
 //! `core/markdown`). Quebra por palavra; código, menções, links e emoji
-//! personalizado não quebram.
+//! personalizado não quebram, a não ser maiores que a linha (ui/quebra_linha.zig).
 const std = @import("std");
 const c = @import("c");
 const md = @import("../core/markdown.zig");
@@ -14,6 +14,7 @@ const qa = @import("qa.zig");
 const syntax = @import("syntax.zig");
 const emoji_img = @import("emoji_img.zig");
 const bidi = @import("bidi.zig");
+const quebra = @import("quebra_linha.zig");
 
 /// Contexto do quadro (o app marca): é ele que dá acesso às imagens dos emojis,
 /// em qualquer lugar onde tenha texto (mensagem, embed, bio).
@@ -51,6 +52,9 @@ pub const Opts = struct {
     /// da coluna dos números (o `layout` calcula).
     code_line: u32 = 0,
     code_gutter: f32 = 0,
+    /// Fileira que continua a linha de cima do bloco (ela não coube): sem número, com a
+    /// marca da quebra na coluna.
+    code_cont: bool = false,
     /// Só na passada que mede para a ordem visual (ver `Plan`): onde anotar cada pedaço.
     plan: ?*Plan = null,
     /// Onde termina, a partir do começo do texto, um parágrafo da direita para a esquerda
@@ -346,8 +350,9 @@ pub fn layout(dl: ?*c.ImDrawList, store: *const Store, th_col: anytype, spans: [
     var gutter: f32 = 0;
     // Realce: o que ficou aberto na linha anterior do bloco (comentário…).
     var syn: syntax.State = .normal;
-    // "Copiar" do bloco: desenhado depois da última linha, para ficar por cima.
-    var copy: ?struct { sp: *const md.Span, x: f32, y: f32, at_top: bool } = null;
+    // "Copiar" do bloco: desenhado depois da última linha, para ficar por cima. `h`: a altura
+    // do bloco até aqui (as linhas compridas quebram em mais de uma fileira).
+    var copy: ?struct { sp: *const md.Span, x: f32, y: f32, h: f32, at_top: bool } = null;
     // Árabe ou hebraico: primeiro só mede, para a ordem visual de cada linha (ver `Plan`).
     const planned: ?*const Plan = if (dl != null and o_in.plan == null and anyRtl(spans)) blk: {
         var po = o_in;
@@ -382,7 +387,7 @@ pub fn layout(dl: ?*c.ImDrawList, store: *const Store, th_col: anytype, spans: [
         pieces: while (true) {
             const sp = word.span;
             if (copy) |cp| if (cp.sp != sp) {
-                copyButton(o.ctx.?, dl.?, cp.sp, cp.x, cp.y, wrap, cp.at_top, o, mouse);
+                copyButton(o.ctx.?, dl.?, cp.sp, cp.x, cp.y, wrap, cp.h, cp.at_top, o, mouse);
                 copy = null;
             };
             const font = fontFor(o, sp);
@@ -393,8 +398,23 @@ pub fn layout(dl: ?*c.ImDrawList, store: *const Store, th_col: anytype, spans: [
             const scaled = o.size * scaleOf(sp);
             const size = if (sp.flags.code) scaled - 1.5 else scaled;
             const pad: f32 = if (sp.flags.code) 5 else if (sp.mention != .none) 3 else 0;
-            // Linha do bloco de código ocupa a largura toda (cortada se passar). O número da
-            // lista numerada ocupa o lugar do "•": o texto dos dois tipos de item começa junto.
+            // Bloco de código: a primeira linha dele mede a coluna dos números, nas duas
+            // passadas (a quebra das linhas compridas depende dela). A fileira que continua uma
+            // linha que não coube não conta como linha nova.
+            const block_top = sp.flags.block and word.text.ptr == sp.text.ptr;
+            const block_cont = sp.flags.block and word.text.ptr != word_in.text.ptr;
+            if (block_top) {
+                syn = .normal;
+                code_line = 0;
+                // Uma linha só não precisa de número.
+                const lines = std.mem.count(u8, sp.text, "\n") + 1;
+                var nb: [12]u8 = undefined;
+                gutter = if (lines > 1) d.width(font, size, std.fmt.bufPrint(&nb, "{d}", .{lines}) catch "") + 10 else 0;
+            }
+            if (sp.flags.block and !block_cont) code_line += 1;
+            // Linha do bloco de código ocupa a largura toda (quebra em fileiras se o texto não
+            // couber, ver abaixo). O número da lista numerada ocupa o lugar do "•": o texto dos
+            // dois tipos de item começa junto.
             var w = if (sp.flags.block) wrap else if (as_image) o.emoji_box + 2 else if (sp.flags.number) d.width(font, size, "•") else wordWidth(font, size, s, wrap) + pad * 2;
             // Menção de cargo com ícone: o lugar dele entre o "@" e o nome.
             if (roleIcon(store, sp) != null) w += size + 3;
@@ -416,12 +436,29 @@ pub fn layout(dl: ?*c.ImDrawList, store: *const Store, th_col: anytype, spans: [
                 x = indent;
             }
             var rest: []const u8 = "";
-            if (w > wrap - indent and !sp.flags.block and !marker and sp.mention == .none and sp.emoji == 0 and word.text.len > 1) {
-                var fit = d.fitBytes(font, size, word.text, wrap - indent - pad * 2);
-                // Nem um caractere cabe (coluna estreitíssima): anda um assim mesmo.
-                if (fit == 0) fit = @min(std.unicode.utf8ByteSequenceLength(word.text[0]) catch 1, word.text.len);
-                rest = word.text[fit..];
-                word.text = word.text[0..fit];
+            if (sp.flags.block) {
+                // Linha do bloco que não cabe: quebra no último espaço ou pontuação que cabe
+                // (no meio da palavra, sem nenhum), e o resto vai na fileira de baixo, alinhado
+                // depois da coluna dos números, como no Discord. O texto não muda: o "Copiar" e a
+                // seleção copiam a linha inteira, sem quebra. Coluna estreita demais (menos que
+                // uns caracteres): corta, como antes, em vez de uma fileira por letra.
+                const room = quebra.codigoEspaco(w, pad, gutter);
+                if (word.text.len > 0 and room >= size * 2) {
+                    const fits = word.text.len <= 512 and d.width(font, size, word.text) <= room;
+                    if (!fits) {
+                        const q = quebra.onde(word.text, d.fitBytes(font, size, word.text, room));
+                        rest = word.text[q.prox..];
+                        word.text = word.text[0..q.fim];
+                        s = word.text;
+                    }
+                }
+            } else if (w > wrap - indent and !marker and sp.mention == .none and sp.emoji == 0 and word.text.len > 1) {
+                // No espaço (um `código` com espaços dentro) ou depois da pontuação (as barras
+                // de um link) que cabe; sem nenhum, no meio. Nem um caractere cabe (coluna
+                // estreitíssima): anda um assim mesmo.
+                const q = quebra.onde(word.text, d.fitBytes(font, size, word.text, wrap - indent - pad * 2));
+                rest = word.text[q.prox..];
+                word.text = word.text[0..q.fim];
                 if (rest.len > 0) word.space_after = false;
                 s = word.text;
                 w = d.width(font, size, s) + pad * 2;
@@ -474,32 +511,31 @@ pub fn layout(dl: ?*c.ImDrawList, store: *const Store, th_col: anytype, spans: [
                     qa_runs_n += 1;
                 }
                 if (dl) |l| {
-                    const block_top = sp.flags.block and word.text.ptr == sp.text.ptr;
-                    if (block_top) {
-                        syn = .normal;
-                        code_line = 0;
-                        // Uma linha só não precisa de número.
-                        const lines = std.mem.count(u8, sp.text, "\n") + 1;
-                        var nb: [12]u8 = undefined;
-                        gutter = if (lines > 1) d.width(font, size, std.fmt.bufPrint(&nb, "{d}", .{lines}) catch "") + 10 else 0;
-                    }
-                    if (sp.flags.block) code_line += 1;
                     var ol = o;
                     ol.line_h = cur_h;
                     if (sp.flags.block and gutter > 0) {
-                        ol.code_line = code_line;
+                        ol.code_line = if (block_cont) 0 else code_line;
                         ol.code_gutter = gutter;
+                        ol.code_cont = block_cont;
                     }
                     if (line_start and ri == 0 and sp.flags.quote) d.rect(l, .{ .x = x0, .y = y0 + y, .w = 3, .h = cur_h }, th_col.c(.faint).alpha(o.color.a), 1.5);
-                    drawWord(l, th_col, sp, font, size, rs, x0 + px, y0 + y, r.w, pad, ol, mouse, &syn, dir);
+                    // O realce de cada fileira lê a linha inteira do bloco desde o começo (a cor
+                    // de uma string ou de um comentário continua depois da quebra); o que fica
+                    // aberto para a linha de baixo sai da última fileira.
+                    var row_syn = syn;
+                    drawWord(l, th_col, sp, font, size, rs, x0 + px, y0 + y, r.w, pad, ol, mouse, &row_syn, dir, word_in.text);
+                    if (rest.len == 0) syn = row_syn;
                     // A seleção vem por cima: o fundo do código não pode cobri-la.
-                    const sel_pad = if (sp.flags.block) pad + 4 + ol.code_gutter else pad;
+                    const sel_pad = if (sp.flags.block) quebra.codigoX(pad, ol.code_gutter) else pad;
                     const last_run = ri + 1 >= n_runs;
                     // Código e linha de bloco não se quebram por nível: saem pela primeira letra
                     // forte deles, e a seleção acompanha.
                     const mirror = if (sp.flags.code or sp.flags.block) bidi.baseRtl(word.text) else r.rtl and !atomic;
                     if (o.base) |base| select(l, th_col, base, if (atomic) word.text else rs, word.space_after and last_run, sp, font, size, sel_pad, x0 + px, y0 + y, r.w, space_w, ol, line_start and ri == 0, vline != null and vline.?.last and last_run, vline, x0, mirror);
-                    if (block_top and o.ctx != null) copy = .{ .sp = sp, .x = x0 + px, .y = y0 + y, .at_top = y == 0 };
+                    if (block_top and o.ctx != null) copy = .{ .sp = sp, .x = x0 + px, .y = y0 + y, .h = cur_h, .at_top = y == 0 };
+                    if (copy) |*cp| if (cp.sp == sp) {
+                        cp.h = y0 + y + cur_h - cp.y;
+                    };
                 }
             }
             piece += 1;
@@ -521,7 +557,7 @@ pub fn layout(dl: ?*c.ImDrawList, store: *const Store, th_col: anytype, spans: [
             break;
         }
     }
-    if (copy) |cp| copyButton(o.ctx.?, dl.?, cp.sp, cp.x, cp.y, wrap, cp.at_top, o, mouse);
+    if (copy) |cp| copyButton(o.ctx.?, dl.?, cp.sp, cp.x, cp.y, wrap, cp.h, cp.at_top, o, mouse);
     var m: Measure = .{ .h = y + cur_h, .w = max_w, .last_x = x };
     if (any_right) {
         // Com uma linha que ficou à esquerda, o texto ainda começa no 0.
@@ -650,8 +686,10 @@ fn markerGlyph(sp: *const md.Span, font: *c.ImFont, size: f32, s: []const u8, x:
 }
 
 /// `dir`: a direção do trecho, se o algoritmo do parágrafo já resolveu (ver `Plan`); `auto`
-/// decide pela primeira letra forte, como num texto sem RTL.
-fn drawWord(dl: *c.ImDrawList, th: anytype, sp: *const md.Span, font: *c.ImFont, size: f32, s: []const u8, x: f32, y: f32, w: f32, pad: f32, o: Opts, mouse: c.ImVec2, syn: *syntax.State, dir: bidi.Dir) void {
+/// decide pela primeira letra forte, como num texto sem RTL. `full`: numa fileira de bloco de
+/// código, a linha inteira de onde `s` é um pedaço (o realce lê tudo, desde o estado `syn` do
+/// começo da linha).
+fn drawWord(dl: *c.ImDrawList, th: anytype, sp: *const md.Span, font: *c.ImFont, size: f32, s: []const u8, x: f32, y: f32, w: f32, pad: f32, o: Opts, mouse: c.ImVec2, syn: *syntax.State, dir: bidi.Dir, full: []const u8) void {
     const lh = o.line_h;
     const ty = y + (lh - size * 1.2) / 2;
     const r: d.Rect = .{ .x = x, .y = y + 1, .w = w, .h = lh - 2 };
@@ -666,10 +704,15 @@ fn drawWord(dl: *c.ImDrawList, th: anytype, sp: *const md.Span, font: *c.ImFont,
         // linha de baixo); abaixo, nada.
         const clip_lo = c.ImDrawList_GetClipRectMin(dl);
         const clip_hi = c.ImDrawList_GetClipRectMax(dl);
+        // A fileira dentro da linha (a linha inteira, se ela coube).
+        const inside = @intFromPtr(s.ptr) >= @intFromPtr(full.ptr) and @intFromPtr(s.ptr) + s.len <= @intFromPtr(full.ptr) + full.len;
+        const line = if (inside) full else s;
+        const row_from = if (inside) @intFromPtr(s.ptr) - @intFromPtr(full.ptr) else 0;
+        const row_to = row_from + s.len;
         if (y >= clip_hi.y) return;
         if (y + lh <= clip_lo.y) {
             if (sp.lang != .none) {
-                var lx = syntax.Lexer.init(sp.lang, s, syn);
+                var lx = syntax.Lexer.init(sp.lang, line, syn);
                 while (lx.next()) |_| {}
             }
             return;
@@ -678,23 +721,39 @@ fn drawWord(dl: *c.ImDrawList, th: anytype, sp: *const md.Span, font: *c.ImFont,
         d.rect(dl, .{ .x = x, .y = y, .w = w, .h = lh }, if (o.on_accent) d.Rgba.black.alpha(0.18) else th.c(.code_bg), 0);
         c.ImDrawList_PushClipRect(dl, d.v(x, y), d.v(x + w - pad, y + lh), true);
         const plain = if (o.on_accent) o.color else th.c(.text).mix(th.c(.accent), 0.15);
-        const code_x = x + pad + 4 + o.code_gutter;
+        const code_x = x + quebra.codigoX(pad, o.code_gutter);
+        const num_col = if (o.on_accent) o.color.alpha(o.color.a * 0.5) else th.c(.faint);
         if (o.code_line > 0) {
             var nb: [12]u8 = undefined;
             const num = std.fmt.bufPrint(&nb, "{d}", .{o.code_line}) catch "";
-            d.text(dl, font, size, code_x - 10 - d.width(font, size, num), ty, if (o.on_accent) o.color.alpha(o.color.a * 0.5) else th.c(.faint), num);
+            d.text(dl, font, size, code_x - 10 - d.width(font, size, num), ty, num_col, num);
+        } else if (o.code_cont and o.code_gutter > 0) {
+            // A fileira continua a de cima: um "↳" discreto no lugar do número.
+            const mk = num_col.alpha(num_col.a * 0.7);
+            const right = code_x - 10;
+            const left = right - size * 0.55;
+            const mid = ty + size * 0.68;
+            d.line(dl, left, ty + size * 0.28, left, mid, mk, 1);
+            d.line(dl, left, mid, right, mid, mk, 1);
+            d.line(dl, right - size * 0.2, mid - size * 0.2, right, mid, mk, 1);
+            d.line(dl, right - size * 0.2, mid + size * 0.2, right, mid, mk, 1);
         }
         if (sp.lang == .none) {
             d.text(dl, font, size, code_x, ty, plain, s);
         } else {
-            // Um pedaço por token, cada um na cor do seu tipo. Passou da borda:
-            // só lê o resto da linha (o realce da próxima depende dele).
-            var lx = syntax.Lexer.init(sp.lang, s, syn);
+            // Um pedaço por token, cada um na cor do seu tipo, só o que cai nesta fileira (o
+            // token cortado pela quebra sai em dois pedaços da mesma cor). Passou da borda ou
+            // da fileira: só lê o resto da linha (o realce da próxima depende dele).
+            var lx = syntax.Lexer.init(sp.lang, line, syn);
             var tx = code_x;
             while (lx.next()) |t| {
-                if (tx > x + w) continue;
-                d.text(dl, font, size, tx, ty, tokenColor(th, t.kind, plain, o.on_accent), t.text);
-                tx += d.width(font, size, t.text);
+                const t_from = @intFromPtr(t.text.ptr) - @intFromPtr(line.ptr);
+                const a = @max(t_from, row_from);
+                const b = @min(t_from + t.text.len, row_to);
+                if (b <= a or tx > x + w) continue;
+                const part = line[a..b];
+                d.text(dl, font, size, tx, ty, tokenColor(th, t.kind, plain, o.on_accent), part);
+                tx += d.width(font, size, part);
             }
         }
         c.ImDrawList_PopClipRect(dl);
@@ -860,17 +919,19 @@ fn tokenColor(th: anytype, k: syntax.Kind, plain: d.Rgba, on_accent: bool) d.Rgb
 }
 
 /// "Copiar" no canto do bloco de código: aparece com o mouse em cima do
-/// bloco e copia o código (sem as crases). Fica embaixo quando o bloco
-/// abre a mensagem, para não brigar com a barra de ações.
-fn copyButton(ctx: *d.Ctx, dl: *c.ImDrawList, sp: *const md.Span, x: f32, y: f32, wrap: f32, at_top: bool, o: Opts, mouse: c.ImVec2) void {
-    const lines: f32 = @floatFromInt(std.mem.count(u8, sp.text, "\n") + 1);
-    const block: d.Rect = .{ .x = x, .y = y, .w = wrap, .h = lines * o.line_h };
+/// bloco e copia o código (sem as crases), as linhas como estão no texto, sem as
+/// quebras da tela. Fica embaixo quando o bloco abre a mensagem, para não brigar
+/// com a barra de ações. `h`: a altura do bloco na tela, com as fileiras das linhas
+/// que quebraram.
+fn copyButton(ctx: *d.Ctx, dl: *c.ImDrawList, sp: *const md.Span, x: f32, y: f32, wrap: f32, h: f32, at_top: bool, o: Opts, mouse: c.ImVec2) void {
+    const block: d.Rect = .{ .x = x, .y = y, .w = wrap, .h = h };
+    const lines = h / @max(o.line_h, 1);
     const font = o.family.get(.semibold);
     const caption = i18n.tr("Copiar", "Copy");
     const fs: f32 = 12;
     const bh = @min(o.line_h - 2, 20);
     const bw = d.width(font, fs, caption) + 16;
-    const by = if (at_top and lines > 1) block.bottom() - bh - 2 else block.y + 1;
+    const by = if (at_top and lines > 1.5) block.bottom() - bh - 2 else block.y + 1;
     const br: d.Rect = .{ .x = block.right() - bw - 4, .y = by, .w = bw, .h = bh };
     const off = if (o.base) |b| @intFromPtr(sp.text.ptr) -% @intFromPtr(b) else 0;
     qa.mark(br, "code-copy:{d}:{d}", .{ o.msg_id, off });
