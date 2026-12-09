@@ -107,6 +107,10 @@ python3 tools/i18n_strings.py --check --file de.kdl
 
 Add the file to the repository as `i18n/<code>.kdl` in a pull request. Nothing else changes: the build packs every file of that folder into the app, compressed, and the language shows up in Settings → Language and on the [status page](page:translation-status). CI runs the check on every pull request: a broken file or a wrong placeholder fails it, a missing translation doesn't.
 
+## Lines not reviewed yet
+
+A file can end with a `// ---- Not reviewed yet …` header. The lines under it were translated from the Portuguese text and are waiting for someone who speaks the language. The app uses them like any other line (to the app, the header is only a comment), and the [status page](page:translation-status) counts them as translated but not reviewed. To review one, fix it if it needs fixing and move it above the header. `--update` keeps that part at the end of the file. In the editor, a line from that part shows "not reviewed yet", and the downloaded file puts it back under the header unless you changed it.
+
 ## What isn't in the file yet
 
 - Dates: Portuguese, English, Japanese and Russian write them their own way ("9 de novembro de 2026", "2026年11月9日"); other languages write them like English. Relative times ("3 days ago") and everything else are in the file.

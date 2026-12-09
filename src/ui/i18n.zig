@@ -1344,6 +1344,36 @@ test "russo: tabela do arquivo e fallback em inglês" {
     try testing.expectEqualStrings("Сегодня в 03:39", fmt(&buf, "Hoje às {s}", "Today at {s}", .{"03:39"}));
 }
 
+// A parte do fim de um arquivo com as traduções ainda sem revisão abre com um comentário (o
+// UNREVIEWED_HEADER de tools/i18n_strings.py): para o app é só comentário, as entradas embaixo
+// dele valem como qualquer outra e o texto do cabeçalho não entra em tradução nenhuma.
+test "arquivo de tradução: a parte sem revisão do fim é só comentário" {
+    const mark = "// ---- Not reviewed yet";
+    var a: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer a.deinit();
+    const src = "language \"Тест\" code=\"tt\"\n\"Close\" \"Закрыть\"\n\n" ++ mark ++
+        ": translated from the Portuguese text, waiting for a native speaker. ----\n\"Search\" \"Поиск\"\n";
+    const t = try parseFile(a.allocator(), src, null);
+    try testing.expectEqual(@as(usize, 2), t.entries.len);
+    try testing.expectEqualStrings("Поиск", t.entries[1].value);
+    // Os arquivos embutidos que têm a parte: alguma entrada embaixo dela, nenhuma com o cabeçalho.
+    for (embutidos.files) |f| {
+        const p = cabecalho.split(f.data).?;
+        const source = try embutido.inflate(a.allocator(), p.data);
+        const at = std.mem.indexOf(u8, source, "\n" ++ mark) orelse continue;
+        const mark_line: u32 = @intCast(std.mem.count(u8, source[0 .. at + 1], "\n") + 1);
+        const file = try parseFile(a.allocator(), source, null);
+        var below: usize = 0;
+        for (file.entries) |e| {
+            try testing.expect(std.mem.indexOf(u8, e.key, "Not reviewed") == null);
+            try testing.expect(std.mem.indexOf(u8, e.value, "Not reviewed") == null);
+            for (e.forms) |fm| if (fm) |v| try testing.expect(std.mem.indexOf(u8, v, "Not reviewed") == null);
+            if (e.line > mark_line) below += 1;
+        }
+        try testing.expect(below > 0);
+    }
+}
+
 test "idioma do sistema: o código com a região, depois o idioma" {
     ensureInit();
     try testing.expectEqual(match("ru").?, pickSystem("ru", "RU").?);

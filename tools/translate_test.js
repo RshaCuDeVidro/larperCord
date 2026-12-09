@@ -116,6 +116,28 @@ test("o .kdl baixado: vazias só com a opção, plural com as formas do idioma, 
   assert.strictEqual(back.entries.find((e) => e.key === "Old text").dropped, true);
 });
 
+test("a parte sem revisão: o leitor marca o que vem depois do cabeçalho, e o .kdl baixado devolve para lá só o que não mudou", () => {
+  const src = 'language "Teste" code="ru"\n"Language" "Язык"\n\n' + C.UNREVIEWED_HEADER + '\n"Search" "Поиск"\n"Close" "Закрыть"\n';
+  const f = C.parseKdl(src);
+  assert.deepStrictEqual(f.entries.map((e) => [e.key, e.unreviewed]), [["Language", false], ["Search", true], ["Close", true]]);
+  // O mesmo cabeçalho que o python lê: as mesmas entradas sem revisão.
+  const py2 = spawnSync("python3", ["-B", "-c", "import sys; sys.path.insert(0, sys.argv[1]); import i18n_strings as m; print(' '.join(e.key for e in m.parse_file(sys.stdin.read()).entries if not e.reviewed))", path.join(ROOT, "tools")], { input: src, encoding: "utf8" });
+  assert.strictEqual(py2.stdout.trim(), "Search Close");
+  const keys = ["Language", "Search", "Close"].map((k) => ({ key: k, one: null, fmt: false }));
+  const S = state(f.entries, "ru");
+  S.unreviewed = {};
+  for (const e of f.entries) if (e.unreviewed) S.unreviewed[e.key] = C.sig(e);
+  S.values["Close"] = { value: "Закрыть окно", forms: {} };
+  const out = C.serialize(S, keys, ["one", "few", "many"], false);
+  const head = out.indexOf(C.UNREVIEWED_HEADER);
+  assert.ok(head > 0, out);
+  assert.ok(out.indexOf('"Close" "Закрыть окно"') < head, "a editada sobe (revisada)");
+  assert.ok(out.indexOf('"Search" "Поиск"') > head, "a que não mudou fica sem revisão");
+  assert.deepStrictEqual(C.parseKdl(out).entries.filter((e) => e.unreviewed).map((e) => e.key), ["Search"]);
+  // Sem nada sem revisão, o arquivo sai sem o cabeçalho.
+  assert.ok(C.serialize(state(f.entries, "ru"), keys, ["one", "few", "many"], false).indexOf("Not reviewed") < 0);
+});
+
 test("formas de plural do idioma: com a região, sem ela, e o padrão do inglês", () => {
   assert.deepStrictEqual(C.ruleOf(rules, "ru-UA").forms, ["one", "few", "many"]);
   assert.deepStrictEqual(C.ruleOf(rules, "ja").forms, ["other"]);

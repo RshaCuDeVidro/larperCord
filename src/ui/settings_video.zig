@@ -24,7 +24,8 @@ var pending_restart = false;
 pub fn section(p: anytype) void {
     const ctx = p.ctx;
     p.heading(i18n.tr("Vídeos", "Videos"));
-    var buf: [420]u8 = undefined;
+    // 640: o aviso do download em russo passa de 420 bytes (o cirílico ocupa 2 por letra).
+    var buf: [640]u8 = undefined;
     // Sem carregar o FFmpeg só por abrir a página: ele fica na memória depois.
     switch (get.phase()) {
         .downloading, .installing => {

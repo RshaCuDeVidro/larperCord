@@ -52,6 +52,13 @@ Marcadores (só nos textos de formato: fmt, fmtZ, allocPrint, plural e quem repa
     (contando do zero), com a mesma formatação dele. Não misture os dois jeitos;
   - todo valor do inglês precisa aparecer; {{ e }} viram { e }.
 Uma tradução que não segue isso aparece em inglês no app.
+
+A parte sem revisão: o arquivo pode terminar com o comentário UNREVIEWED_HEADER
+(`// ---- Not reviewed yet: …`). As entradas abaixo dele foram traduzidas a partir do texto em
+português e esperam alguém que fala a língua: o app lê como qualquer outra (para ele é só um
+comentário), o --check e o site contam como traduzidas e ainda sem revisão, e revisar é subir a
+linha para cima do cabeçalho. O --update e o --merge mantêm essa parte no fim (a entrada que o
+--merge troca sobe: conta como revisada).
 """
 import argparse
 import json
@@ -608,18 +615,26 @@ class KdlError(Exception):
 
 HEADER_NODES = ("language", "direction", "font-script", "plurals")
 CATEGORIES = ("zero", "one", "two", "few", "many", "other")
+# O comentário que abre a parte do fim do arquivo com as traduções ainda sem revisão (feitas a
+# partir do português, esperando quem fala a língua). Para o app é só um comentário; aqui as
+# entradas abaixo dele contam como traduzidas e não revisadas, e revisar é subir a linha.
+UNREVIEWED_MARK = "// ---- Not reviewed yet"
+UNREVIEWED_HEADER = (UNREVIEWED_MARK + ": translated from the Portuguese text, waiting for a native speaker. "
+                     "When you review a line, move it above this header. ----")
 
 
 class Entry:
     """Uma entrada: a chave, o texto (o que vale para as formas que faltam), as formas de
-    plural ({categoria: texto}), a linha e se está comentada com /- (fora do app)."""
+    plural ({categoria: texto}), a linha, se está comentada com /- (fora do app) e se está
+    abaixo do UNREVIEWED_MARK (tradução ainda sem revisão)."""
 
-    __slots__ = ("key", "value", "forms", "line", "dropped", "comments")
+    __slots__ = ("key", "value", "forms", "line", "dropped", "comments", "reviewed")
 
-    def __init__(self, key, value, forms, line, dropped=False, comments=None):
+    def __init__(self, key, value, forms, line, dropped=False, comments=None, reviewed=True):
         self.key, self.value, self.forms, self.line, self.dropped = key, value, forms, line, dropped
         # Os comentários // logo acima (os //: de contexto ficam de fora: são refeitos).
         self.comments = comments or []
+        self.reviewed = reviewed
 
     def text(self):
         """O texto sem contagem: o solto, ou a última forma (other, many…), como o app."""
@@ -641,6 +656,7 @@ class TransFile:
         self.header_line = {}
         self.entries = []
         self.head_text = ""  # tudo antes da primeira entrada (comentários e cabeçalho)
+        self.unreviewed_line = None  # a linha do UNREVIEWED_MARK, quando o arquivo tem
 
 
 def parse_file(text, name="arquivo"):
@@ -650,12 +666,13 @@ def parse_file(text, name="arquivo"):
     out = TransFile()
     i, n, line = 0, len(text), 1
     pending_comments = []
+    reviewed = True
 
     def fail(msg, at=None):
         raise KdlError(f"{name}:{at or line}: {msg}")
 
     def skip(newlines):
-        nonlocal i, line
+        nonlocal i, line, reviewed
         while i < n:
             ch = text[i]
             if ch in " \t\r":
@@ -679,7 +696,11 @@ def parse_file(text, name="arquivo"):
                     i += 1
                 if newlines:
                     c = text[start:i]
-                    if not c.startswith("//:"):
+                    if c.startswith(UNREVIEWED_MARK) and (start == 0 or text[start - 1] == "\n"):
+                        # O cabeçalho da parte sem revisão não é de nenhuma entrada.
+                        reviewed = False
+                        out.unreviewed_line = out.unreviewed_line or line
+                    elif not c.startswith("//:"):
                         pending_comments.append(c)
             elif text.startswith("/*", i):
                 depth = 0
@@ -769,7 +790,7 @@ def parse_file(text, name="arquivo"):
         comments, pending_comments[:] = list(pending_comments), []
         if dropped:
             if quoted and len(args) <= 1:
-                out.entries.append(Entry(key, args[0] if args else "", {k: v for k, v in props.items() if k in CATEGORIES}, at, True, comments))
+                out.entries.append(Entry(key, args[0] if args else "", {k: v for k, v in props.items() if k in CATEGORIES}, at, True, comments, reviewed))
             continue
         if not quoted:
             if key not in HEADER_NODES:
@@ -815,7 +836,7 @@ def parse_file(text, name="arquivo"):
             if k not in CATEGORIES:
                 fail(f"forma de plural desconhecida {k}= (zero, one, two, few, many ou other)", at)
             forms[k] = v
-        out.entries.append(Entry(key, args[0] if args else "", forms, at, False, comments))
+        out.entries.append(Entry(key, args[0] if args else "", forms, at, False, comments, reviewed))
     if first_entry_at is None:
         out.head_text = text.rstrip()
     return out
@@ -1005,6 +1026,11 @@ def coverage(tf, keys):
     return len(done), len(keys)
 
 
+def unreviewed(tf, keys):
+    """Dos traduzidos, quantos estão abaixo do UNREVIEWED_MARK (ainda sem revisão)."""
+    return len({e.key for e in tf.entries if not e.dropped and e.key in keys and e.translated() and not e.reviewed})
+
+
 def language_status(uses):
     """O estado de cada i18n/*.kdl, para o site (tools/gen_site.py) e o --check."""
     keys = {u.key for u in uses}
@@ -1018,6 +1044,7 @@ def language_status(uses):
         out.append({
             "code": h.get("code", path.stem), "name": h.get("language", path.stem), "english": h.get("english", ""),
             "rtl": h.get("direction") == "rtl", "file": path.name, "translated": done, "total": total,
+            "unreviewed": unreviewed(tf, keys),
             "missing": len(keys - have) + sum(1 for e in live if e.key in keys and not e.text()),
             "placeholders": sum(1 for e in live if e.key in keys and e.text() and not e.translated()),
             "stale": len(have - keys), "forms": forms_of(h, h.get("code", path.stem)),
@@ -1053,6 +1080,12 @@ def cmd_check(uses, dynamic, lang, strict=False, file=None):
         stale = sorted({e.key for e in live} - keys, key=sort_key)
         done, total = coverage(tf, keys)
         print(f"{rel} ({tf.header.get('language', '?')}): {len(live)} traduções, {done} de {total} textos traduzidos ({100 * done // max(total, 1)}%)")
+        if tf.unreviewed_line is not None:
+            late = unreviewed(tf, keys)
+            print(f"{rel}: {done - late} revisados, {late} sem revisão (abaixo da linha {tf.unreviewed_line}: traduzidos do português, esperando quem fala a língua)")
+            back = [e for e in live if not e.reviewed and e.key in keys and e.text() and not e.translated()]
+            for e in back:
+                warnings.append((e.line, f"na parte sem revisão mas igual ao inglês (o espaço reservado fica acima do cabeçalho): {e.key!r}"))
         print(f"aviso: {rel}: {len(missing)} sem tradução (aparecem em inglês)")
         # A tradução igual ao inglês é espaço reservado: o texto de máquina que voltou para o
         # inglês, ou o texto novo que entra assim até alguém traduzir (nomes e siglas ficam
@@ -1200,8 +1233,16 @@ def cmd_update(uses, src_file, context=True):
     lines = tf.head_text.split("\n") if tf.head_text else header_lines(code, code, "", forms)
     if "language" not in tf.header:
         lines += ["", f"language {kdl_quote(code)} code={kdl_quote(code)}"]
-    for key in sorted(set(entries) | set(by_key), key=sort_key):
+    # As traduções sem revisão ficam no fim, embaixo do cabeçalho delas (como estavam).
+    late = {k for k, e in entries.items() if not e.reviewed}
+    order = sorted((set(entries) | set(by_key)) - late, key=sort_key)
+    if late:
+        order += [None] + sorted(late, key=sort_key)
+    for key in order:
         lines.append("")
+        if key is None:
+            lines.append(UNREVIEWED_HEADER)
+            continue
         e = entries.get(key)
         if e is None:
             lines += template_entry(key, by_key[key], forms, context, tf.header.get("plurals") or code)
@@ -1296,9 +1337,16 @@ def cmd_merge(uses, lang, src_file):
 
 
 def write_lang(path, tf, table):
-    """Grava o arquivo com o começo de antes (comentários e cabeçalho) e as entradas em ordem."""
+    """Grava o arquivo com o começo de antes (comentários e cabeçalho) e as entradas em ordem,
+    com as sem revisão no fim, embaixo do cabeçalho delas."""
     body = []
-    for k in sorted(table, key=sort_key):
+    late = sorted((k for k, e in table.items() if not e.reviewed), key=sort_key)
+    for k in sorted((k for k, e in table.items() if e.reviewed), key=sort_key):
+        e = table[k]
+        body += entry_text(k, e.value, e.forms, e.comments)
+    if late:
+        body += ["", UNREVIEWED_HEADER]
+    for k in late:
         e = table[k]
         body += entry_text(k, e.value, e.forms, e.comments)
     head = tf.head_text

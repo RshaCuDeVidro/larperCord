@@ -10,6 +10,10 @@
   function T(en, p) { return pt ? p : en; }
   function setPt(v) { pt = !!v; }
   var CATS = ["zero", "one", "two", "few", "many", "other"];
+  // O cabeçalho da parte do fim com as traduções ainda sem revisão (o mesmo de
+  // tools/i18n_strings.py): para o app é um comentário; as entradas abaixo dele saem marcadas.
+  var UNREVIEWED_MARK = "// ---- Not reviewed yet";
+  var UNREVIEWED_HEADER = UNREVIEWED_MARK + ": translated from the Portuguese text, waiting for a native speaker. When you review a line, move it above this header. ----";
 
   // --- Marcadores (as mesmas regras de src/ui/i18n.zig e tools/i18n_strings.py) ---------
 
@@ -79,7 +83,7 @@
 
   function parseKdl(text) {
     var i = 0, n = text.length, line = 1;
-    var out = { header: {}, entries: [] };
+    var out = { header: {}, entries: [] }, unreviewed = false;
     function fail(msg, at) { throw new KdlError(msg, at || line); }
     function skip(nl) {
       while (i < n) {
@@ -91,8 +95,10 @@
           while (i < n && /[ \t\r]/.test(text[i])) i++;
           if (text.startsWith("//", i)) while (i < n && text[i] !== "\n") i++;
           if (text[i] === "\n") { i++; line++; }
-        } else if (text.startsWith("//", i)) { while (i < n && text[i] !== "\n") i++; }
-        else if (text.startsWith("/*", i)) {
+        } else if (text.startsWith("//", i)) {
+          if (nl && text.startsWith(UNREVIEWED_MARK, i) && (i === 0 || text[i - 1] === "\n")) unreviewed = true;
+          while (i < n && text[i] !== "\n") i++;
+        } else if (text.startsWith("/*", i)) {
           var depth = 0;
           while (i < n) {
             if (text.startsWith("/*", i)) { depth++; i += 2; }
@@ -146,7 +152,7 @@
         } else args.push(v);
       }
       if (dropped) {
-        if (quoted && args.length <= 1) out.entries.push({ key: key, value: args[0] || "", forms: pickForms(props), dropped: true });
+        if (quoted && args.length <= 1) out.entries.push({ key: key, value: args[0] || "", forms: pickForms(props), dropped: true, unreviewed: unreviewed });
         continue;
       }
       if (!quoted) {
@@ -159,7 +165,7 @@
       seenEntry = true;
       if (args.length > 1) fail(T("one text after the English", "um texto depois do inglês"), at);
       for (var p in props) if (CATS.indexOf(p) < 0) fail(T("unknown plural form " + p + "=", "forma de plural desconhecida " + p + "="), at);
-      out.entries.push({ key: key, value: args[0] || "", forms: pickForms(props), dropped: false });
+      out.entries.push({ key: key, value: args[0] || "", forms: pickForms(props), dropped: false, unreviewed: unreviewed });
     }
     return out;
   }
@@ -183,8 +189,17 @@
     var x = a.toLowerCase(), y = b.toLowerCase();
     return x < y ? -1 : x > y ? 1 : a < b ? -1 : a > b ? 1 : 0;
   }
+  // A tradução de uma entrada como texto, para saber se mudou desde que o arquivo abriu.
+  function sig(v) {
+    var f = {};
+    CATS.forEach(function (c) { if (v.forms && v.forms[c]) f[c] = v.forms[c]; });
+    return JSON.stringify([v.value || "", f]);
+  }
+
   // O .kdl: o cabeçalho, as entradas com texto (ou todas, com keepEmpty) em ordem, e as que o
-  // app não usa mais comentadas com /-. `forms`: as formas de plural do idioma.
+  // app não usa mais comentadas com /-. `forms`: as formas de plural do idioma. As que vieram
+  // da parte sem revisão (S.unreviewed: chave -> sig) e não mudaram no editor voltam para ela,
+  // no fim; mexer numa delas é revisar.
   function serialize(S, KEYS, forms, keepEmpty) {
     var BY_KEY = {};
     KEYS.forEach(function (k) { BY_KEY[k.key] = k; });
@@ -200,6 +215,7 @@
     if (S.plurals) lines.push("plurals " + quote(S.plurals));
     lines.push("");
     var keys = KEYS.map(function (k) { return k.key; }).sort(sortKey);
+    var late = [], main = lines, pending = S.unreviewed || {};
     keys.forEach(function (key) {
       var k = BY_KEY[key], v = S.values[key] || { value: "", forms: {} };
       var hasForms = Object.keys(v.forms).some(function (c) { return v.forms[c]; });
@@ -214,8 +230,12 @@
         s += " " + quote(v.value || "");
         CATS.forEach(function (c) { if (v.forms[c]) s += " " + c + "=" + quote(v.forms[c]); });
       }
-      lines.push(s);
+      (pending[key] !== undefined && pending[key] === sig(v) ? late : main).push(s);
     });
+    if (late.length) {
+      lines.push("", UNREVIEWED_HEADER);
+      late.forEach(function (s) { lines.push(s); });
+    }
     if (S.stale.length) {
       lines.push("", "// The app no longer uses these texts: kept (commented out with /-) so the translation isn't lost.");
       S.stale.forEach(function (e) {
@@ -227,5 +247,5 @@
     return lines.join("\n") + "\n";
   }
 
-  return { CATS: CATS, setPt: setPt, parseFormat: parseFormat, checkTemplate: checkTemplate, KdlError: KdlError, parseKdl: parseKdl, quote: quote, ruleOf: ruleOf, serialize: serialize };
+  return { CATS: CATS, setPt: setPt, parseFormat: parseFormat, checkTemplate: checkTemplate, KdlError: KdlError, parseKdl: parseKdl, quote: quote, ruleOf: ruleOf, serialize: serialize, sig: sig, UNREVIEWED_HEADER: UNREVIEWED_HEADER };
 });
