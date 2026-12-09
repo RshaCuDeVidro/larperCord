@@ -1,6 +1,7 @@
 //! Links de anexo do CDN do Discord expiram (a query `ex`/`is`/`hm`: ver
-//! docs.discord.food → Reference → Signed Attachment URLs). Quando uma mídia
-//! na tela falha e o link já venceu, pede links novos com
+//! docs.discord.food → Reference → Signed Attachment URLs), e o de antes das
+//! assinaturas (um GIF favorito antigo) o CDN nem entrega mais. Quando uma mídia
+//! na tela falha e o link já venceu ou não tem assinatura, pede links novos com
 //! POST /attachments/refresh-urls (Cloud Uploads → Refresh Attachment URLs):
 //! só os que a tela tentou mostrar ou abrir, juntos num pedido (até 50), cada
 //! link uma vez por sessão, e a mídia tenta de novo uma vez com o link novo.
@@ -31,11 +32,11 @@ pub fn expiry(url: []const u8) ?u64 {
     return null;
 }
 
-/// Link assinado de anexo do Discord (o único que o pedido renova). Os da
-/// demonstração ("demo:…?ex=…") entram para o QA.
+/// Link de anexo do Discord, assinado ou não (o pedido renova os dois: "The
+/// provided URLs do not have to be valid or signed"). Os da demonstração
+/// ("demo:…?ex=…") entram para o QA.
 pub fn refreshable(url: []const u8) bool {
-    if (expiry(url) == null) return false;
-    if (std.mem.startsWith(u8, url, "demo:")) return true;
+    if (std.mem.startsWith(u8, url, "demo:")) return expiry(url) != null;
     for ([_][]const u8{ "https://cdn.discordapp.com/", "https://media.discordapp.net/" }) |host| {
         if (!std.mem.startsWith(u8, url, host)) continue;
         const path = url[host.len..];
@@ -44,17 +45,18 @@ pub fn refreshable(url: []const u8) bool {
     return false;
 }
 
+/// Sem assinatura conta como vencido: o CDN só entrega anexo com ela.
 pub fn expired(url: []const u8, now_s: i64) bool {
-    const ex = expiry(url) orelse return false;
+    const ex = expiry(url) orelse return refreshable(url);
     if (now_s < 0) return false;
     return @as(u64, @intCast(now_s)) + margin_s >= ex;
 }
 
 /// O link novo só vale se for do mesmo tipo do pedido (nada de trocar um
-/// anexo do Discord por um endereço qualquer).
+/// anexo do Discord por um endereço qualquer) e assinado.
 fn validTarget(original: []const u8, refreshed: []const u8) bool {
     if (std.mem.startsWith(u8, original, "demo:")) return std.mem.startsWith(u8, refreshed, "demo:");
-    return refreshable(refreshed) and refreshed.len <= 2048;
+    return refreshable(refreshed) and expiry(refreshed) != null and refreshed.len <= 2048;
 }
 
 fn hashOf(url: []const u8) u64 {
@@ -73,7 +75,7 @@ pub const State = struct {
     open_ready: bool = false,
 
     /// A mídia `url` falhou na tela. Entra no próximo pedido se o link venceu
-    /// e ainda não foi pedido nesta sessão. true = o lote estava vazio: quem
+    /// (ou não tem assinatura) e ainda não foi pedido nesta sessão. true = o lote estava vazio: quem
     /// chama avisa o app, que manda o pedido depois do quadro (juntando tudo
     /// o que falhou nele).
     pub fn note(s: *State, url: []const u8, now_s: i64) bool {
@@ -229,7 +231,7 @@ test "lote: só o vencido, cada link uma vez, até 50, e o resto no próximo" {
     try std.testing.expect(s.note(old, now));
     try std.testing.expect(!s.note(old, now)); // já pedido
     try std.testing.expect(!s.note("https://cdn.discordapp.com/attachments/1/2/b.png?ex=7fffffff", now)); // não venceu
-    try std.testing.expect(!s.note("https://cdn.discordapp.com/attachments/1/2/c.png", now)); // sem assinatura
+    try std.testing.expect(!s.note("https://cdn.discordapp.com/attachments/1/2/c.png", now)); // sem assinatura: entra, e o lote já tinha um
     var buf: [128]u8 = undefined;
     for (0..60) |i| {
         const u = try std.fmt.bufPrint(&buf, "https://cdn.discordapp.com/attachments/1/{d}/x.png?ex=1", .{i});
@@ -275,4 +277,31 @@ test "resposta: o link novo entra no lugar do velho e o clique pendente abre" {
     try std.testing.expect(!s.note(fresh, now));
     try std.testing.expect(!s.note(old, now));
     try std.testing.expect(!s.requestOpen(old, now).pending);
+}
+
+test "GIF favorito antigo: anexo sem assinatura é renovável e conta como vencido; o novo precisa vir assinado" {
+    const sem = "https://media.discordapp.net/attachments/1113582676067242035/1121657128789229648/MemeFeedBot-2.gif";
+    try std.testing.expect(refreshable(sem));
+    try std.testing.expect(expired(sem, 0x70000000));
+    try std.testing.expect(!refreshable("https://media.discordapp.net/avatars/1/a.png"));
+    try std.testing.expect(!expired("https://media.discordapp.net/avatars/1/a.png", 0x70000000));
+    try std.testing.expect(!refreshable("demo:expired:1"));
+    try std.testing.expect(!expired("https://images-ext-1.discordapp.net/external/x/https/media.tenor.com/a.mp4", 0x70000000));
+    var s: State = .{};
+    defer s.deinit();
+    try std.testing.expect(s.note(sem, 0x70000000));
+    const batch = s.takeBatch().?;
+    for (batch) |u| alloc.free(u);
+    alloc.free(batch);
+    const fresh = sem ++ "?ex=7fffffff&is=70000000&hm=def";
+    s.deliver(try parse("{\"refreshed_urls\":[{\"original\":\"" ++ sem ++ "\",\"refreshed\":\"" ++ fresh ++ "\"}]}"));
+    try std.testing.expectEqualStrings(fresh, s.resolve(sem));
+    // Um "renovado" ainda sem assinatura não entra.
+    const outro = "https://cdn.discordapp.com/attachments/5/6/b.gif";
+    try std.testing.expect(s.note(outro, 0x70000000));
+    const b2 = s.takeBatch().?;
+    for (b2) |u| alloc.free(u);
+    alloc.free(b2);
+    s.deliver(try parse("{\"refreshed_urls\":[{\"original\":\"" ++ outro ++ "\",\"refreshed\":\"" ++ outro ++ "\"}]}"));
+    try std.testing.expectEqualStrings(outro, s.resolve(outro));
 }
