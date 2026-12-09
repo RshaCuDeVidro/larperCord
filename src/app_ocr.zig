@@ -113,7 +113,8 @@ fn takeResults(app: *App) void {
         // Lido: entra no índice (também o que não tinha texto, para não ler de novo).
         if (r.msg != 0 and (r.status == .ok or r.status == .no_text)) _ = busca_local.setOcr(r.msg, r.idx, r.name(), r.text);
         switch (r.kind) {
-            .copy => copied(app, r),
+            // Um pedaço da imagem: a resposta fica para o visualizador mostrar.
+            .copy => if (r.pedido != 0) pedacoLido(r) else copied(app, r),
             .index => {
                 batch.done += 1;
                 if (r.status == .ok) batch.found += 1;
@@ -225,9 +226,44 @@ pub fn copyText(url: []const u8, msg: Id, idx: u8, name: []const u8) bool {
     return ocr_imagens.push(j, 0);
 }
 
+// --- Um pedaço da imagem ----------------------------------------------------------------
+
+/// O que um pedido de pedaço respondeu: o texto (do c_allocator, solto quando chega outro)
+/// e como terminou. O visualizador (ui/attachments.zig) mostra e copia.
+pub const Pedaco = struct { pedido: u32 = 0, status: ocr_imagens.Status = .failed, text: []u8 = &.{} };
+var pedaco: Pedaco = .{};
+var ultimo_pedido: u32 = 0;
+
+/// "Ler um pedaço" no visualizador: só a parte `reg` da imagem, na frente da fila e na
+/// hora. O texto não entra na busca (é só um pedaço da imagem). Devolve o número do pedido
+/// (0 = não entrou na fila).
+pub fn readRegion(url: []const u8, name: []const u8, reg: ocr.Regiao) u32 {
+    ultimo_pedido +%= 1;
+    if (ultimo_pedido == 0) ultimo_pedido = 1;
+    var j: ocr.Job = .{ .kind = .copy, .regiao = reg, .pedido = ultimo_pedido };
+    j.url = alloc.dupe(u8, url) catch return 0;
+    j.setName(name);
+    return if (ocr_imagens.push(j, 0)) ultimo_pedido else 0;
+}
+
+fn pedacoLido(r: *ocr_imagens.Result) void {
+    if (pedaco.text.len > 0) alloc.free(pedaco.text);
+    pedaco = .{ .pedido = r.pedido, .status = r.status, .text = r.text };
+    // O texto agora é daqui (quem chamou não solta).
+    r.text = &.{};
+}
+
+/// A resposta do pedido `pedido`, quando já chegou.
+pub fn regionResult(pedido: u32) ?Pedaco {
+    if (pedido == 0 or pedaco.pedido != pedido) return null;
+    return pedaco;
+}
+
 /// Saiu da conta ou apagou o cache: o que estava na fila e a memória da sessão vão junto.
 pub fn reset() void {
     ocr_imagens.clearAll();
     tried.clearRetainingCapacity();
     batch = .{};
+    if (pedaco.text.len > 0) alloc.free(pedaco.text);
+    pedaco = .{};
 }

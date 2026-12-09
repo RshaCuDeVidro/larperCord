@@ -191,6 +191,7 @@ test {
     _ = @import("ui/anim.zig");
     _ = @import("ui/realce.zig");
     _ = @import("ui/emoji_seq.zig");
+    _ = @import("ui/demo_texto.zig");
     _ = @import("platform/movimento_sistema.zig");
     _ = @import("platform/prioridade.zig");
     _ = @import("ui/mascote_contas.zig");

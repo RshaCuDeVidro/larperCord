@@ -19,6 +19,7 @@ const gif_fav = @import("gif_fav.zig");
 const salvar = @import("../core/salvar.zig");
 const exportar_ui = @import("exportar.zig");
 const busca_imagem = @import("../core/busca_imagem.zig");
+const inbox = @import("inbox.zig");
 
 const Attachment = types.Attachment;
 
@@ -425,6 +426,28 @@ pub fn openOriginal(ctx: *d.Ctx, url: []const u8, name: []const u8, w: u16, h: u
 
 var viewer_shown = false;
 var viewer_drag = false;
+
+/// "Ler um pedaço": o retângulo arrastado sobre a imagem (as pontas em frações dela, então
+/// ele acompanha o zoom) e o pedido de leitura dele (app_ocr.zig `readRegion`).
+const Pedaco = struct {
+    /// O modo de escolher um pedaço (o botão ou a tecla T).
+    ligado: bool = false,
+    arrastando: bool = false,
+    a: [2]f32 = .{ 0, 0 },
+    b: [2]f32 = .{ 0, 0 },
+    /// Há um retângulo escolhido (lendo ou lido).
+    tem: bool = false,
+    pedido: u32 = 0,
+    t0: i64 = 0,
+    /// De que imagem é o retângulo (outra imagem, outro retângulo).
+    de: u64 = 0,
+
+    fn regiao(p: *const Pedaco) ocr_core.Regiao {
+        return ocr_core.regiaoDe(p.a[0], p.a[1], p.b[0], p.b[1], 0, 0, 1, 1);
+    }
+};
+var pedaco: Pedaco = .{};
+const ocr_core = @import("../core/ocr.zig");
 /// O maior tamanho que o cache de imagens guarda.
 const full_side: f32 = 4096;
 const max_zoom: f32 = 8;
@@ -443,6 +466,7 @@ pub fn viewer(ctx: *d.Ctx) void {
     const k = anim.to(anim.id("viewer", 0), if (open_now) 1 else 0, 20);
     if (k < 0.01) {
         viewer_shown = false;
+        pedaco = .{};
         return;
     }
     const v = &(ctx.st.viewer orelse {
@@ -493,14 +517,33 @@ pub fn viewer(ctx: *d.Ctx) void {
     const ir: d.Rect = .{ .x = cx - iw / 2 + v.pan_x, .y = cy - ih / 2 + v.pan_y, .w = iw, .h = ih };
     qa.mark(ir, "viewer", .{});
     // Arrastar move a imagem ampliada; dois cliques ampliam ou voltam ao tamanho que cabe.
+    // Escolhendo um pedaço, arrastar desenha o retângulo dele.
     const on_image = ir.contains(ctx.mouse.x, ctx.mouse.y) and ctx.mouse.y < by - 4;
-    if (c.ImGui_IsMouseClicked(0) and on_image) viewer_drag = true;
+    const url_key = std.hash.Wyhash.hash(0, v.url[0..v.url_len]);
+    if (pedaco.de != url_key) pedaco = .{ .de = url_key, .ligado = pedaco.ligado };
+    // O clique no cartão do texto lido (o Copiar) não começa outro retângulo.
+    if (c.ImGui_IsMouseClicked(0) and on_image and !sobreCartao(ctx)) {
+        if (pedaco.ligado) {
+            pedaco.arrastando = true;
+            pedaco.tem = false;
+            pedaco.pedido = 0;
+            pedaco.a = fracao(ir, ctx.mouse.x, ctx.mouse.y);
+            pedaco.b = pedaco.a;
+        } else viewer_drag = true;
+    }
     if (!c.ImGui_IsMouseDown(0)) viewer_drag = false;
+    if (pedaco.arrastando) {
+        pedaco.b = fracao(ir, ctx.mouse.x, ctx.mouse.y);
+        if (!c.ImGui_IsMouseDown(0)) {
+            pedaco.arrastando = false;
+            lerPedaco(ctx, v, ir);
+        }
+    }
     if (viewer_drag and v.zoom > 1) {
         v.pan_x += ctx.io.*.MouseDelta.x;
         v.pan_y += ctx.io.*.MouseDelta.y;
     }
-    if (c.ImGui_IsMouseDoubleClicked(0) and on_image) {
+    if (c.ImGui_IsMouseDoubleClicked(0) and on_image and !pedaco.ligado) {
         if (v.zoom > 1) {
             v.zoom = 1;
             v.pan_x = 0;
@@ -532,6 +575,9 @@ pub fn viewer(ctx: *d.Ctx) void {
         },
     }
 
+    // O pedaço escolhido: o resto escurece, a borda anda e, lendo, uma faixa varre o pedaço.
+    if (pedaco.ligado or pedaco.tem) drawPedaco(ctx, dl, ir, by, k);
+
     // Legenda e ações embaixo. Com a imagem ampliada passando por trás, elas ganham um fundo.
     if (v.zoom > 1) d.rect(dl, .{ .x = win.x, .y = by - 6, .w = win.w, .h = win.bottom() - by + 6 }, d.Rgba.black.alpha(0.72 * k), 0);
     const fam = ctx.ui;
@@ -541,8 +587,6 @@ pub fn viewer(ctx: *d.Ctx) void {
         std.fmt.bufPrint(&buf, "{d} × {d}  ·  {d}%", .{ v.w, v.h, @as(u32, @intFromFloat(s * v.zoom * 100 + 0.5)) }) catch ""
     else
         std.fmt.bufPrint(&buf, "{d} × {d}  ·  {s}", .{ v.w, v.h, i18n.tr("roda do mouse: zoom", "mouse wheel: zoom") }) catch "";
-    d.text(dl, fam.get(.semibold), 14, win.x + 24, by + 4, d.Rgba.white.alpha(k), name);
-    d.text(dl, fam.get(.regular), 12.5, win.x + 24, by + 24, d.Rgba.white.alpha(0.55 * k), dims);
     var bx = win.right() - 24;
     // Rótulos em português também servem de marca para o QA. Em campos `.pt`/`.en`: assim o
     // tools/i18n_strings.py os acha.
@@ -601,6 +645,25 @@ pub fn viewer(ctx: *d.Ctx) void {
             if (target) |t| openUrl(t) else ctx.st.showToast(ctx.now_ms, false, "imagem sem endereço na web", "this image has no web address", .{});
         }
     }
+    // Ler um pedaço: o modo de arrastar um retângulo sobre a imagem (também a tecla T).
+    {
+        const label = i18n.tr("Ler um pedaço", "Read a Region");
+        const tw = d.width(fam.get(.medium), 13, label);
+        const br: d.Rect = .{ .x = bx - tw - 24, .y = by + 2, .w = tw + 24, .h = 32 };
+        bx = br.x - 8;
+        const pode = podePedaco(url);
+        const hb = d.hit(ctx, 0x7107, br);
+        qa.mark(br, "viewer:Ler um pedaço", .{});
+        const fundo = if (pedaco.ligado) ctx.col(.accent).alpha(0.85 * k) else d.Rgba.white.alpha((if (hb.hovered and pode) @as(f32, 0.16) else 0.08) * k);
+        d.rect(dl, br, fundo, 6);
+        d.text(dl, fam.get(.medium), 13, br.x + 12, d.centerY(br, 13), (if (pedaco.ligado) ctx.col(.accent_text) else d.Rgba.white).alpha((if (pode) @as(f32, 0.95) else 0.4) * k), label);
+        d.tip(ctx, br, i18n.tr("Arraste sobre a imagem para ler o texto só daquele pedaço, com o Tesseract deste computador (T)", "Drag over the image to read the text in just that part, with this computer's Tesseract (T)"), hb.hovered);
+        if (hb.clicked) {
+            clicked_action = true;
+            alternarPedaco(ctx, url);
+        }
+    }
+    if (c.ImGui_IsKeyPressed(c.ImGuiKey_T) and !ctx.io.*.WantTextInput and !ctx.io.*.KeyCtrl and !ctx.io.*.KeyAlt) alternarPedaco(ctx, url);
     // O texto da imagem (o Tesseract deste computador, app_ocr.zig): baixa a imagem num
     // tamanho bom para ler, lê fora da interface e copia; de um anexo, entra também na busca.
     {
@@ -625,6 +688,12 @@ pub fn viewer(ctx: *d.Ctx) void {
                 ctx.st.showToast(ctx.now_ms, false, "lendo o texto da imagem…", "reading the text from the image…", .{});
             } else ctx.st.showToast(ctx.now_ms, true, "não deu para ler a imagem", "couldn't read the image", .{});
         }
+    }
+    // A legenda no que sobra à esquerda dos botões (numa janela estreita, os botões ganham).
+    const room = bx - (win.x + 24) - 8;
+    if (room > 40) {
+        _ = d.textClipped(dl, fam.get(.semibold), 14, win.x + 24, by + 4, d.Rgba.white.alpha(k), name, room);
+        _ = d.textClipped(dl, fam.get(.regular), 12.5, win.x + 24, by + 24, d.Rgba.white.alpha(0.55 * k), dims, room);
     }
     // As outras imagens da conversa: setas na tela e no teclado, e "n / total" em cima.
     const g = gallery(ctx, v);
@@ -668,8 +737,193 @@ pub fn viewer(ctx: *d.Ctx) void {
     d.circle(dl, xr.x + 18, xr.y + 18, 17, d.Rgba.white.alpha((if (xh.hovered) @as(f32, 0.18) else 0.08) * k));
     d.line(dl, xr.x + 12, xr.y + 12, xr.x + 24, xr.y + 24, d.Rgba.white.alpha(k), 1.8);
     d.line(dl, xr.x + 24, xr.y + 12, xr.x + 12, xr.y + 24, d.Rgba.white.alpha(k), 1.8);
-    const outside = c.ImGui_IsMouseClicked(0) and !ir.contains(ctx.mouse.x, ctx.mouse.y) and !clicked_action and ctx.mouse.y < by - 4 and !exportar_ui.overCard(ctx.mouse.x, ctx.mouse.y);
-    if (xh.clicked or outside or c.ImGui_IsKeyPressed(c.ImGuiKey_Escape)) ctx.st.viewer = null;
+    const outside = c.ImGui_IsMouseClicked(0) and !ir.contains(ctx.mouse.x, ctx.mouse.y) and !clicked_action and ctx.mouse.y < by - 4 and !exportar_ui.overCard(ctx.mouse.x, ctx.mouse.y) and !sobreCartao(ctx);
+    // Esc escolhendo um pedaço sai só do modo; senão fecha.
+    const esc = c.ImGui_IsKeyPressed(c.ImGuiKey_Escape);
+    if (esc and (pedaco.ligado or pedaco.tem)) {
+        pedaco = .{ .de = pedaco.de };
+        return;
+    }
+    if (xh.clicked or outside or esc) ctx.st.viewer = null;
+}
+
+// --- Ler um pedaço da imagem -------------------------------------------------------
+
+/// O ponto da tela em frações da imagem desenhada em `ir` (cortado na borda).
+fn fracao(ir: d.Rect, x: f32, y: f32) [2]f32 {
+    const r = ocr_core.regiaoDe(x, y, x, y, ir.x, ir.y, ir.w, ir.h);
+    return .{ r.x0, r.y0 };
+}
+
+/// O pedaço na tela, com a imagem em `ir` (acompanha o zoom e o arrasto).
+fn naTela(ir: d.Rect, r: ocr_core.Regiao) d.Rect {
+    return .{ .x = ir.x + r.x0 * ir.w, .y = ir.y + r.y0 * ir.h, .w = r.largura() * ir.w, .h = r.altura() * ir.h };
+}
+
+/// Dá para ler um pedaço desta imagem: do CDN (baixada de novo, no tamanho bom para ler)
+/// ou da demonstração (calculada aqui).
+fn podePedaco(url: []const u8) bool {
+    return std.mem.startsWith(u8, url, "https://") or std.mem.startsWith(u8, url, "demo:");
+}
+
+fn alternarPedaco(ctx: *d.Ctx, url: []const u8) void {
+    if (pedaco.ligado or pedaco.tem) {
+        pedaco = .{ .de = pedaco.de };
+        return;
+    }
+    if (!podePedaco(url)) return ctx.st.showToast(ctx.now_ms, false, "esta imagem não dá para ler aqui", "this image can't be read here", .{});
+    const app_ocr = @import("../app_ocr.zig");
+    if (@import("../platform/tesseract.zig").probed() and !app_ocr.usable())
+        return ctx.st.showToast(ctx.now_ms, true, "o Tesseract não está instalado (Configurações → Privacidade mostra como)", "Tesseract isn't installed (Settings → Privacy shows how)", .{});
+    pedaco.ligado = true;
+}
+
+/// O arrasto terminou: um pedaço do tamanho de uma letra ou mais vai para o Tesseract.
+fn lerPedaco(ctx: *d.Ctx, v: *const state.Viewer, ir: d.Rect) void {
+    const reg = pedaco.regiao();
+    // Um clique sem arrastar (ou um risco) não lê nada.
+    if (reg.largura() * ir.w < 6 or reg.altura() * ir.h < 6) {
+        pedaco.tem = false;
+        return;
+    }
+    const app_ocr = @import("../app_ocr.zig");
+    pedaco.pedido = app_ocr.readRegion(v.url[0..v.url_len], v.name[0..v.name_len], reg);
+    pedaco.tem = pedaco.pedido != 0;
+    pedaco.t0 = ctx.now_ms;
+    if (pedaco.pedido == 0) ctx.st.showToast(ctx.now_ms, true, "não deu para ler a imagem", "couldn't read the image", .{});
+}
+
+/// Onde o cartão com o texto lido ficou no último quadro (o clique nele não fecha nada).
+var cartao_r: d.Rect = .{ .x = 0, .y = 0, .w = 0, .h = 0 };
+
+fn sobreCartao(ctx: *const d.Ctx) bool {
+    return pedaco.tem and cartao_r.w > 0 and cartao_r.contains(ctx.mouse.x, ctx.mouse.y);
+}
+
+/// Formigas andando: a borda tracejada de `r`, com os traços deslocados de `fase` pixels.
+fn formigas(dl: *c.ImDrawList, r: d.Rect, fase: f32, col: d.Rgba, th: f32) void {
+    const traco: f32 = 7;
+    const vao: f32 = 5;
+    const lados = [4][4]f32{
+        .{ r.x, r.y, r.right(), r.y },
+        .{ r.right(), r.y, r.right(), r.bottom() },
+        .{ r.right(), r.bottom(), r.x, r.bottom() },
+        .{ r.x, r.bottom(), r.x, r.y },
+    };
+    // A fase continua de um lado para o outro: os traços dão a volta sem pular.
+    var s: f32 = -@mod(fase, traco + vao);
+    for (lados) |l| {
+        const len = @abs(l[2] - l[0]) + @abs(l[3] - l[1]);
+        if (len <= 0) continue;
+        const dx = (l[2] - l[0]) / len;
+        const dy = (l[3] - l[1]) / len;
+        while (s < len) : (s += traco + vao) {
+            const s0 = @max(s, 0);
+            const s1 = @min(s + traco, len);
+            if (s1 > s0) d.line(dl, l[0] + dx * s0, l[1] + dy * s0, l[0] + dx * s1, l[1] + dy * s1, col, th);
+        }
+        s -= len;
+    }
+}
+
+fn drawPedaco(ctx: *d.Ctx, dl: *c.ImDrawList, ir: d.Rect, by: f32, k: f32) void {
+    const fam = ctx.ui;
+    const mexe = anim.on(.navegacao);
+    if (!pedaco.tem and !pedaco.arrastando) {
+        // Esperando o arrasto: um aviso em cima.
+        const msg = i18n.tr("Arraste sobre a imagem para ler só aquele pedaço · Esc sai", "Drag over the image to read just that part · Esc leaves");
+        const f = fam.get(.medium);
+        const tw = d.width(f, 13, msg) + 28;
+        const hr: d.Rect = .{ .x = ctx.win.x + (ctx.win.w - tw) / 2, .y = ctx.win.y + 56, .w = tw, .h = 30 };
+        d.rect(dl, hr, d.Rgba.black.alpha(0.6 * k), 15);
+        d.text(dl, f, 13, hr.x + 14, d.centerY(hr, 13), d.Rgba.white.alpha(0.92 * k), msg);
+        qa.mark(hr, "viewer:pedaco-aviso", .{});
+        if (ir.contains(ctx.mouse.x, ctx.mouse.y)) c.ImGui_SetMouseCursor(c.ImGuiMouseCursor_Hand);
+        return;
+    }
+    const sr = naTela(ir, pedaco.regiao());
+    qa.mark(sr, "viewer:pedaco", .{});
+    // O resto da imagem escurece.
+    const sombra = d.Rgba.black.alpha(0.5 * k);
+    d.rect(dl, .{ .x = ir.x, .y = ir.y, .w = ir.w, .h = sr.y - ir.y }, sombra, 0);
+    d.rect(dl, .{ .x = ir.x, .y = sr.bottom(), .w = ir.w, .h = ir.bottom() - sr.bottom() }, sombra, 0);
+    d.rect(dl, .{ .x = ir.x, .y = sr.y, .w = sr.x - ir.x, .h = sr.h }, sombra, 0);
+    d.rect(dl, .{ .x = sr.right(), .y = sr.y, .w = ir.right() - sr.right(), .h = sr.h }, sombra, 0);
+    // O brilho da borda (pulsa devagar) e as formigas andando por cima.
+    const acc = ctx.col(.accent);
+    const t: f32 = @floatFromInt(@mod(ctx.now_ms, 100_000));
+    const pulso: f32 = if (mexe) 0.5 + 0.5 * @sin(t / 380) else 0.6;
+    d.border(dl, sr.inset(-3, -3), acc.alpha((0.18 + 0.2 * pulso) * k), 4, 5);
+    d.border(dl, sr.inset(-1, -1), acc.alpha(0.55 * k), 2, 1.5);
+    formigas(dl, sr, if (mexe) t / 45 else 0, d.Rgba.white.alpha(0.95 * k), 1.6);
+    const app_ocr = @import("../app_ocr.zig");
+    const res = app_ocr.regionResult(pedaco.pedido);
+    if (pedaco.arrastando or (pedaco.tem and res == null)) {
+        if (mexe) anim.every(33);
+        if (!pedaco.tem) return;
+        if (mexe) {
+            // A varredura: uma faixa clara desce pelo pedaço, com o rastro sumindo para cima.
+            const per: f32 = 1100;
+            const fr = @mod(@as(f32, @floatFromInt(ctx.now_ms - pedaco.t0)), per) / per;
+            const ly = sr.y + sr.h * fr;
+            const rastro = @min(sr.h * 0.35, 46);
+            const top = @max(sr.y, ly - rastro);
+            c.ImDrawList_AddRectFilledMultiColor(dl, d.v(sr.x, top), d.v(sr.right(), ly), acc.col(0), acc.col(0), acc.col(0.35 * k), acc.col(0.35 * k));
+            d.line(dl, sr.x, ly, sr.right(), ly, acc.mix(d.Rgba.white, 0.5).alpha(0.95 * k), 2);
+        }
+        const msg = i18n.tr("lendo…", "reading…");
+        const f = fam.get(.semibold);
+        const pw = d.width(f, 12.5, msg) + 20;
+        const pr: d.Rect = .{ .x = sr.x + (sr.w - pw) / 2, .y = @max(sr.y - 30, ir.y + 4), .w = pw, .h = 24 };
+        d.rect(dl, pr, d.Rgba.black.alpha(0.65 * k), 12);
+        d.text(dl, f, 12.5, pr.x + 10, d.centerY(pr, 12.5), d.Rgba.white.alpha(0.95 * k), msg);
+        return;
+    }
+    if (!pedaco.tem) return;
+    const r = res.?;
+    cartaoPedaco(ctx, dl, sr, by, k, r);
+}
+
+/// O que o pedaço tinha: o texto, com Copiar, ou por que não veio nada.
+fn cartaoPedaco(ctx: *d.Ctx, dl: *c.ImDrawList, sr: d.Rect, by: f32, k: f32, r: @import("../app_ocr.zig").Pedaco) void {
+    const fam = ctx.ui;
+    const font = fam.get(.regular);
+    const fs: f32 = 13.5;
+    const cw = std.math.clamp(@max(sr.w, 320), 320, @min(560, ctx.win.w - 32));
+    const tw = cw - 28;
+    const texto = switch (r.status) {
+        .ok => r.text,
+        .no_text => i18n.tr("Nenhum texto neste pedaço.", "No text in this part."),
+        .no_tesseract => i18n.tr("O Tesseract não está instalado (Configurações → Privacidade mostra como).", "Tesseract isn't installed (Settings → Privacy shows how)."),
+        .download_failed => i18n.tr("Não deu para baixar a imagem.", "Couldn't download the image."),
+        .failed => i18n.tr("Não deu para ler este pedaço.", "Couldn't read this part."),
+    };
+    const ok = r.status == .ok;
+    const th = inbox.wrapText(null, font, fs, 0, 0, tw, texto, 8, d.Rgba.white);
+    const ch = 14 + th + 10 + (if (ok) @as(f32, 32) else 0) + 12;
+    var cy = sr.bottom() + 12;
+    if (cy + ch > by - 8) cy = sr.y - 12 - ch;
+    if (cy < ctx.win.y + 8) cy = @max(ctx.win.y + 8, by - 8 - ch);
+    const cx = std.math.clamp(sr.x + (sr.w - cw) / 2, ctx.win.x + 16, ctx.win.right() - 16 - cw);
+    const cr: d.Rect = .{ .x = cx, .y = cy, .w = cw, .h = ch };
+    cartao_r = cr;
+    qa.mark(cr, "viewer:pedaco-texto", .{});
+    // Entra subindo um pouco (parado com Reduzir movimento).
+    const ki = anim.g(.popups).to(anim.id("pedaco", r.pedido), 1, 18);
+    const off = (1 - ki) * 8;
+    const cr2: d.Rect = .{ .x = cr.x, .y = cr.y + off, .w = cr.w, .h = cr.h };
+    d.rect(dl, cr2, d.Rgba.hex(0x18191c).alpha(0.96 * k * ki), 10);
+    d.border(dl, cr2, ctx.col(.accent).alpha(0.45 * k * ki), 10, 1);
+    _ = inbox.wrapText(dl, font, fs, cr2.x + 14, cr2.y + 14, tw, texto, 8, d.Rgba.white.alpha((if (ok) @as(f32, 0.95) else 0.7) * k * ki));
+    if (!ok) return;
+    const lbl = i18n.tr("Copiar", "Copy");
+    const bw = d.width(fam.get(.semibold), 13, lbl) + 24;
+    const br: d.Rect = .{ .x = cr2.right() - 14 - bw, .y = cr2.bottom() - 12 - 28, .w = bw, .h = 28 };
+    const hb = d.hit(ctx, 0x7108, br);
+    qa.mark(br, "viewer:pedaco-copiar", .{});
+    d.rect(dl, br, ctx.col(.accent).alpha((if (hb.hovered) @as(f32, 1) else 0.85) * k * ki), 6);
+    d.text(dl, fam.get(.semibold), 13, br.x + 12, d.centerY(br, 13), ctx.col(.accent_text).alpha(k * ki), lbl);
+    if (hb.clicked) if (ctx.st.gpa.dupe(u8, r.text)) |owned| ctx.act(.{ .copy = owned }) else |_| {};
 }
 
 // --- Bandeja de envio --------------------------------------------------------

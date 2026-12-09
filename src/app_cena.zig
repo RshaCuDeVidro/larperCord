@@ -25,6 +25,9 @@
 //!                    delete, space, home, end, pgup, pgdn, f12, uma letra ou um número;
 //!                    com `ctrl-`, `shift-` e `alt-` na frente (`tecla:ctrl-a`)
 //!   mouse:<x>,<y>    leva o mouse até o ponto (pontos da interface)
+//!   aperta, solta    aperta e solta o botão esquerdo onde o mouse está (com `mouse:`
+//!                    no meio, um arrasto)
+//!   visor:<endereço> abre a imagem no visualizador ("demo:texto": o bilhete com texto)
 //!   roda:<n>         n voltas da roda onde o mouse está (negativo: para baixo)
 //!   config:<página>  abre as Configurações na página (o nome de ui/settings_state.zig Page)
 //!   fecha            fecha as Configurações
@@ -192,6 +195,25 @@ fn executa(app: *App, p: []const u8, settled: bool) bool {
         if (fase == 0) t0_ms = nowMs();
         fase = 1;
         return nowMs() - t0_ms >= (std.fmt.parseInt(i64, arg, 10) catch 500);
+    }
+    // `aperta` e `solta`: o botão esquerdo onde o mouse está (com `mouse:` no meio, um arrasto).
+    if (eql(u8, nome, "aperta") or eql(u8, nome, "solta")) {
+        if (fase == 0) c.ImGuiIO_AddMouseButtonEvent(app.io, 0, eql(u8, nome, "aperta"));
+        fase = 1;
+        return quadros > 2;
+    }
+    // `visor:<endereço>`: abre a imagem no visualizador (a da demonstração com texto é
+    // "demo:texto", para ler um pedaço dela).
+    if (eql(u8, nome, "visor")) {
+        var v: @import("ui/state.zig").Viewer = .{ .w = 960, .h = 540 };
+        const n = @min(arg.len, v.url.len);
+        @memcpy(v.url[0..n], arg[0..n]);
+        v.url_len = @intCast(n);
+        const nm = "bilhete.png";
+        @memcpy(v.name[0..nm.len], nm);
+        v.name_len = nm.len;
+        app.st.viewer = v;
+        return true;
     }
     if (eql(u8, nome, "mesa")) {
         if (fase == 0) mesaDeMentira();

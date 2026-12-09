@@ -859,6 +859,7 @@ Couldn't download Discord's game list; trying again in an hour. Your list below 
 Couldn't download FFmpeg. Check your connection and try again.
 couldn't download the audio
 couldn't download the image
+Couldn't download the image.
 couldn't download the sound: no connection to the site
 couldn't download the video
 couldn't edit
@@ -963,6 +964,7 @@ couldn't read the settings
 Couldn't read the zip (no connection, or the link expired: try again in a moment).
 Couldn't read the zip.
 couldn't read this audio
+Couldn't read this part.
 couldn't record the audio
 Couldn't redeem it.
 couldn't remove from the group
@@ -1359,6 +1361,8 @@ Downloading FFmpeg: {d}%
 Downloading {s}… {d}%
 Downloads again the images of the loaded messages in the open conversation, at a size good for reading, even with the option off. Pauses during a call.
 Downloads from their site, which sees your IP (the official app does too). Off: still preview via Discord.
+Drag over the image to read just that part · Esc leaves
+Drag over the image to read the text in just that part, with this computer's Tesseract (T)
 Drag over what you want to hide: it turns into a black bar.
 Drag over what you want to hide: it turns into big blocks, for good.
 Drag the edge between panels to resize the channel list, the member list and split view. Double-click an edge to go back to the theme's default.
@@ -2559,6 +2563,7 @@ No suggestions
 No System Messages
 no tab sets saved
 no text found in the image
+No text in this part.
 No timings (the request didn't finish or failed before connecting).
 No transparency: solid cards (lighter). The best look on Windows, which has no blur.
 No trusted domains yet.
@@ -3005,12 +3010,14 @@ Reactions
 Reactions {d}
 Reacts to what you type
 Reacts, edits yours, pins and starts threads when you ask; deleting asks you first unless you turn on Delete without asking below
+Read a Region
 Read Aloud
 Read and answer each item. Nothing is filled in for you.
 Read Message History
 Read my own messages
 Read the rules
 Read the terms
+Read the text in part of the open image (drag over it)
 Read this conversation's images
 Read this session: {d} images.
 READ TTS MESSAGES
@@ -3021,6 +3028,7 @@ Reading the list of files (only the end of the zip)…
 reading the text from the image…
 reading {d} images, one at a time
 Reading…
+reading…
 Reads messages
 Reads messages sent with /tts and the ones you pick with "Read Aloud", in the system voice. /tts sends yours.
 Reads messages, sends when you ask, shows notices and proposes programs
@@ -3690,6 +3698,7 @@ Terminal
 terms
 Tesseract isn't installed (or wasn't found), so this option stays off. It's free and runs only on this computer: install it and click Search again.
 Tesseract isn't installed (Settings → Privacy shows how)
+Tesseract isn't installed (Settings → Privacy shows how).
 Tesseract isn't ready
 Tesseract {s} found, but no language (.traineddata). Install at least one:
 Tesseract {s} · installed languages: {s} · reading with: {s}
@@ -4017,6 +4026,7 @@ This FFmpeg has no H.264 or VP8 encoder (install libx264 or libvpx).
 This gift has already been redeemed.
 This gift has expired.
 This gift needs a payment method saved on your account.
+this image can't be read here
 this image has no web address
 This interaction failed
 This invite no longer exists or has expired.
