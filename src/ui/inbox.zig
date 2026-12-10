@@ -14,6 +14,7 @@ const icons = @import("icons.zig");
 const i18n = @import("i18n.zig");
 const popup = @import("popup.zig");
 const moldura = @import("moldura.zig");
+const quebra = @import("quebra_linha.zig");
 const core = @import("../core/inbox.zig");
 const types = @import("../core/types.zig");
 const StoredMessage = @import("../core/store.zig").StoredMessage;
@@ -74,46 +75,54 @@ pub fn wrapFlow(dl: ?*c.ImDrawList, font: *c.ImFont, size: f32, x: f32, y: f32, 
     return gap + h - d.fontPx(size) * 1.38;
 }
 
-/// Texto quebrado por palavra em até `max_lines` linhas (a última corta com
-/// "…"). Com `dl` null só mede. Retorna a altura usada.
+/// Texto quebrado por palavra em até `max_lines` linhas (a última corta com "…"), com as
+/// quebras de linha do texto valendo (ui/quebra_linha.zig `porPalavra`). Com `dl` null só
+/// mede. Retorna a altura usada.
 pub fn wrapText(dl: ?*c.ImDrawList, font: *c.ImFont, size: f32, x: f32, y: f32, max_w: f32, text: []const u8, max_lines: usize, color: d.Rgba) f32 {
-    const lh = d.fontPx(size) * 1.38;
-    const space = d.width(font, size, " ");
-    var lines: usize = 0;
-    var start: ?usize = null;
-    var end: usize = 0;
-    var cur: f32 = 0;
-    var it = std.mem.tokenizeAny(u8, text, " \n");
-    while (it.next()) |word| {
-        const off = @intFromPtr(word.ptr) - @intFromPtr(text.ptr);
-        const ww = d.width(font, size, word);
-        if (start == null) {
-            start = off;
-            end = off + word.len;
-            cur = ww;
-            continue;
+    const Desenho = struct {
+        dl: ?*c.ImDrawList,
+        font: *c.ImFont,
+        size: f32,
+        x: f32,
+        y: f32,
+        lh: f32,
+        max_w: f32,
+        color: d.Rgba,
+        text: []const u8,
+        n: usize = 0,
+
+        fn medir(s: *@This(), t: []const u8) f32 {
+            return d.width(s.font, s.size, t);
         }
-        if (cur + space + ww <= max_w) {
-            end = off + word.len;
-            cur += space + ww;
-            continue;
+
+        fn emitir(s: *@This(), l: quebra.Linha) void {
+            defer s.n += 1;
+            const l_dl = s.dl orelse return;
+            const ly = s.y + @as(f32, @floatFromInt(s.n)) * s.lh;
+            const t = s.text[l.de..l.ate];
+            if (l.corta) return reticencias(l_dl, s.font, s.size, s.x, ly, s.color, t, s.max_w);
+            _ = d.textClipped(l_dl, s.font, s.size, s.x, ly, s.color, t, s.max_w);
         }
-        // Última linha permitida: o resto vai nela, cortado.
-        if (lines + 1 == max_lines) {
-            if (dl) |l| _ = d.textClipped(l, font, size, x, y + @as(f32, @floatFromInt(lines)) * lh, color, text[start.?..], max_w);
-            return @as(f32, @floatFromInt(lines + 1)) * lh;
-        }
-        if (dl) |l| _ = d.textClipped(l, font, size, x, y + @as(f32, @floatFromInt(lines)) * lh, color, text[start.?..end], max_w);
-        lines += 1;
-        start = off;
-        end = off + word.len;
-        cur = ww;
+    };
+    var ds: Desenho = .{ .dl = dl, .font = font, .size = size, .x = x, .y = y, .lh = d.fontPx(size) * 1.38, .max_w = max_w, .color = color, .text = text };
+    const n = quebra.porPalavra(text, max_w, max_lines, &ds, Desenho.medir, Desenho.emitir);
+    return @as(f32, @floatFromInt(n)) * ds.lh;
+}
+
+/// A última linha de um texto que continua: termina com "…" mesmo cabendo inteira.
+fn reticencias(dl: *c.ImDrawList, font: *c.ImFont, size: f32, x: f32, y: f32, color: d.Rgba, s: []const u8, max_w: f32) void {
+    const ell = "…";
+    const ew = d.width(font, size, ell);
+    const sw = d.width(font, size, s);
+    // Maior que a linha: o corte de sempre já põe as reticências.
+    if (sw > max_w) {
+        _ = d.textClipped(dl, font, size, x, y, color, s, max_w);
+        return;
     }
-    if (start) |s| {
-        if (dl) |l| _ = d.textClipped(l, font, size, x, y + @as(f32, @floatFromInt(lines)) * lh, color, text[s..end], max_w);
-        lines += 1;
-    }
-    return @as(f32, @floatFromInt(lines)) * lh;
+    const fim = if (sw + ew <= max_w) s.len else d.fitBytes(font, size, s, max_w - ew);
+    const parte = s[0..fim];
+    d.text(dl, font, size, x, y, color, parte);
+    d.text(dl, font, size, x + d.width(font, size, parte), y, color, ell);
 }
 
 /// Prévia de uma mensagem: o texto (menções resolvidas) ou o que ela tem.

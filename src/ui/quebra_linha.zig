@@ -197,3 +197,120 @@ test "quebra de linha: continuação alinhada e o texto de sempre para copiar" {
     try std.testing.expectEqual(@as(f32, 400 - pad), codigoX(pad, gutter) + codigoEspaco(400, pad, gutter));
     try std.testing.expectEqual(@as(f32, 400 - 2 * pad - 4), codigoEspaco(400, pad, 0));
 }
+
+// --- Texto corrido quebrado por palavra -------------------------------------------------------
+
+/// Uma linha de um texto corrido quebrado por palavra (`porPalavra`): os bytes `de..ate`, e
+/// se sobra texto depois dela que não vai aparecer (quem desenha termina com "…").
+pub const Linha = struct { de: usize, ate: usize, corta: bool };
+
+/// O texto quebrado por palavra na largura `max_w`, com as quebras dele valendo: cada "\n"
+/// começa outra linha (uma linha vazia no meio continua vazia; as do começo e do fim saem).
+/// `medir(ctx, trecho)` é a largura de um trecho; `emitir(ctx, linha)` recebe cada uma, de
+/// cima para baixo. No máximo `max_linhas`: a última leva o resto do parágrafo dela. Devolve
+/// quantas linhas saíram (a altura é isso vezes a altura da linha). Antes, as quebras viravam
+/// espaço na conta e continuavam no trecho desenhado: o ImGui pulava a linha no meio do
+/// trecho, e as linhas de baixo caíam umas em cima das outras e passavam do fim da caixa.
+pub fn porPalavra(s: []const u8, max_w: f32, max_linhas: usize, ctx: anytype, comptime medir: fn (@TypeOf(ctx), []const u8) f32, comptime emitir: fn (@TypeOf(ctx), Linha) void) usize {
+    var a: usize = 0;
+    var b = s.len;
+    while (a < b and std.ascii.isWhitespace(s[a])) a += 1;
+    while (b > a and std.ascii.isWhitespace(s[b - 1])) b -= 1;
+    if (a == b or max_linhas == 0) return 0;
+    const espaco = medir(ctx, " ");
+    var n: usize = 0;
+    var p = a;
+    while (true) {
+        const nl = std.mem.indexOfScalarPos(u8, s[0..b], p, '\n') orelse b;
+        var pf = nl;
+        while (pf > p and (s[pf - 1] == '\r' or branco(s[pf - 1]))) pf -= 1;
+        const mais = nl < b;
+        var de: ?usize = null;
+        var ate: usize = p;
+        var cur: f32 = 0;
+        var i = p;
+        while (i < pf) {
+            while (i < pf and branco(s[i])) i += 1;
+            if (i >= pf) break;
+            const w0 = i;
+            while (i < pf and !branco(s[i])) i += 1;
+            const ww = medir(ctx, s[w0..i]);
+            if (de == null) {
+                de = w0;
+                ate = i;
+                cur = ww;
+                continue;
+            }
+            if (cur + espaco + ww <= max_w) {
+                ate = i;
+                cur += espaco + ww;
+                continue;
+            }
+            // Não coube. Na última linha permitida, o resto do parágrafo vai nela, cortado.
+            if (n + 1 == max_linhas) {
+                emitir(ctx, .{ .de = de.?, .ate = pf, .corta = true });
+                return n + 1;
+            }
+            emitir(ctx, .{ .de = de.?, .ate = ate, .corta = false });
+            n += 1;
+            de = w0;
+            ate = i;
+            cur = ww;
+        }
+        // O fim do parágrafo (vazio: uma linha em branco).
+        const ini = de orelse p;
+        emitir(ctx, .{ .de = ini, .ate = if (de == null) ini else ate, .corta = mais and n + 1 == max_linhas });
+        n += 1;
+        if (!mais or n == max_linhas) return n;
+        p = nl + 1;
+    }
+}
+
+const PorByte = struct {
+    linhas: [16][]const u8 = undefined,
+    cortas: [16]bool = undefined,
+    n: usize = 0,
+    texto: []const u8,
+
+    fn medir(_: *PorByte, s: []const u8) f32 {
+        return @floatFromInt(s.len);
+    }
+
+    fn emitir(m: *PorByte, l: Linha) void {
+        m.linhas[m.n] = m.texto[l.de..l.ate];
+        m.cortas[m.n] = l.corta;
+        m.n += 1;
+    }
+};
+
+fn expectLinhas(s: []const u8, max_w: f32, max_linhas: usize, esperado: []const []const u8, ultima_corta: bool) !void {
+    var m: PorByte = .{ .texto = s };
+    const n = porPalavra(s, max_w, max_linhas, &m, PorByte.medir, PorByte.emitir);
+    try std.testing.expectEqual(esperado.len, n);
+    try std.testing.expectEqual(n, m.n);
+    for (esperado, m.linhas[0..n]) |e, o| try std.testing.expectEqualStrings(e, o);
+    for (m.cortas[0..n], 0..) |corta, i| try std.testing.expectEqual(i + 1 == n and ultima_corta, corta);
+}
+
+test "texto corrido: cada quebra começa outra linha, e a conta é a das linhas desenhadas" {
+    // O texto lido de um pedaço da imagem: linhas curtas que cabiam lado a lado na largura.
+    try expectLinhas("CUSTOMIZE\nLOOK\nStartled Angry", 40, 99, &.{ "CUSTOMIZE", "LOOK", "Startled Angry" }, false);
+    try expectLinhas("ab\n\ncd", 40, 99, &.{ "ab", "", "cd" }, false);
+    try expectLinhas("\n\n  ab \r\ncd\t\n\n", 40, 99, &.{ "ab", "cd" }, false);
+    try expectLinhas("aaa bbb ccc", 7, 99, &.{ "aaa bbb", "ccc" }, false);
+    try expectLinhas("aaa\tbbb  ccc\ndd", 7, 99, &.{ "aaa\tbbb", "ccc", "dd" }, false);
+    // Palavra maior que a largura fica sozinha (quem desenha corta com "…").
+    try expectLinhas("a palavragrande b", 5, 99, &.{ "a", "palavragrande", "b" }, false);
+    try expectLinhas("", 40, 99, &.{}, false);
+    try expectLinhas(" \n ", 40, 99, &.{}, false);
+}
+
+test "texto corrido: o teto de linhas corta no lugar certo e avisa que sobrou" {
+    // A última linha leva o resto do parágrafo.
+    try expectLinhas("aaa bbb ccc ddd", 7, 1, &.{"aaa bbb ccc ddd"}, true);
+    try expectLinhas("aaa bbb ccc ddd", 7, 2, &.{ "aaa bbb", "ccc ddd" }, false);
+    // Outro parágrafo depois da última linha: corta, mesmo cabendo.
+    try expectLinhas("aa\nbb\ncc", 40, 2, &.{ "aa", "bb" }, true);
+    try expectLinhas("aa\nbb", 40, 2, &.{ "aa", "bb" }, false);
+    try expectLinhas("aa\n\nbb", 40, 2, &.{ "aa", "" }, true);
+}

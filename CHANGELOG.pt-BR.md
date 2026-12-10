@@ -22,6 +22,7 @@
 - Uma dica mais larga que a janela (a descrição comprida de um tema em russo, com a interface em 125% numa janela estreita) quebra em linhas em vez de fechar o app.
 - GIFs favoritos antigos que são anexos do Discord (salvos antes de os links de anexo terem assinatura, ou com o link vencido) voltam a aparecer no seletor de GIFs: quando um falha, o app pede um link novo ao Discord, como já fazia com os anexos das mensagens.
 - Assistindo a uma transmissão: com ela na tela e nenhum vídeo chegado ainda, o app pede um quadro-chave a quem transmite na hora e de novo a cada 2 segundos, como o app oficial, em vez de esperar um primeiro pacote que podia nunca vir ("Esperando a imagem…" sem pedido nenhum).
+- Texto com quebra de linha nos cartões e painéis (os blocos de texto dos bots, a descrição dos eventos, as notas das mensagens salvas e dos lembretes, os painéis dos plugins e outros) fica com cada linha no lugar dela, em vez de as linhas caírem umas em cima das outras e passarem do fim da caixa.
 
 **Segurança**
 - O token novo que o Discord pode mandar no READY (`auth_token`) agora é usado: a conexão passa para ele na hora, o antigo é apagado da memória e o novo fica guardado onde o antigo estava (o chaveiro, o Gerenciador de Credenciais ou o arquivo do token), então a próxima abertura entra com ele. Quem entrou pelo `LARPER_TOKEN` vê um aviso para trocar a variável.

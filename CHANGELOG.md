@@ -22,6 +22,7 @@
 - A tooltip wider than the window (a theme's long description in Russian, with the interface at 125% in a narrow window) wraps into lines instead of closing the app.
 - Old favorite GIFs that are Discord attachments (saved before attachment links were signed, or with an expired link) load in the GIF picker again: when one fails, the app asks Discord for a fresh link, as it already did for attachments in messages.
 - Watching a stream: while it is on screen and no video has arrived yet, the app asks the streamer for a keyframe right away and again every 2 seconds, like the official app, instead of waiting for a first packet that might never come ("Waiting for the picture…" with no request at all).
+- Text with line breaks in cards and panels (bot text blocks, event descriptions, notes on saved messages and reminders, plugin panels and others) keeps each line on its own row, instead of drawing the lines on top of each other and past the bottom of the box.
 
 **Security**
 - The new token Discord can send in READY (`auth_token`) is now used: the connection switches to it right away, the old one is wiped from memory, and the new one is saved where the old one was (the keyring, Credential Manager or the token file), so the next launch signs in with it. Signed in through `LARPER_TOKEN`, a notice says to replace the variable.
