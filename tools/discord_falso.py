@@ -12,8 +12,9 @@ exercised without a Discord account and without leaving the machine.
     payload ends with the Z_SYNC_FLUSH suffix 00 00 ff ff. HELLO asks for a tiny
     heartbeat interval (HB_MS) so the heartbeat and zombie checks take a second.
   * REST: /api/v10 and /api/v9, the paths the app uses at startup and in the suite
-    (history, send, acks, settings, and the message search of a guild or a DM:
-    author_id, max_id/offset, limit, newest first); anything else is a logged 404.
+    (history, send, acks, settings, the saved messages list, and the message search of a
+    guild or a DM: author_id, max_id/offset, limit, newest first); anything else is a
+    logged 404.
   * Auth: only the fixed fake TOKEN below (deliberately not shaped like a Discord token).
     Any other token gets 401 on REST and close 4004 on the gateway.
 
@@ -1246,6 +1247,10 @@ class Handler(BaseHTTPRequestHandler):
             return 200, {"sticker_packs": []}, {}, None
         if p.startswith("/users/@me/mentions"):
             return 200, [], {}, None
+        if p == "/users/@me/saved-messages" and method == "GET":
+            # The account's "save for later" list, fetched at login (src/core/salvas_sync.zig
+            # reads {"results": [...]}): nothing saved on this account.
+            return 200, {"results": []}, {}, None
         return 404, {"message": "404: Not Found", "code": 0}, {}, None
 
 

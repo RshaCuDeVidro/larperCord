@@ -888,7 +888,8 @@ fn drawRow(ctx: *d.Ctx, dl: *c.ImDrawList, it: *const Item, row: d.Rect) void {
     const hint = it.hint();
     const hw = if (hint.len > 0) d.width(fam.get(.regular), 12, hint) else 0;
     const tc = (if (it.kind == .user) w.nameColor(ctx, ctx.st.guild, it.id) else ctx.col(.text)).alpha(alpha);
-    _ = d.textClipped(dl, fam.get(.semibold), 14, tx, d.centerY(row, 14), tc, label, row.w - 56 - hw);
+    // A pessoa sai no degradê do cargo dela, como na conversa e na lista de membros.
+    _ = w.nameText(ctx, dl, fam.get(.semibold), 14, tx, d.centerY(row, 14), tc, if (it.kind == .user) ctx.st.guild else 0, it.id, label, row.w - 56 - hw);
     if (it.kind == .user) w.markName(row, "auto", it.id, label);
     if (hint.len > 0) d.text(dl, fam.get(.regular), 12, row.right() - hw - 10, d.centerY(row, 12), ctx.col(.faint), hint);
     if (it.locked) icons.lock(dl, row.right() - hw - 26, cy - 2, ctx.col(.faint).u());
