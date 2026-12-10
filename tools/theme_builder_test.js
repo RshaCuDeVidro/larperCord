@@ -1532,7 +1532,12 @@ tasks.push(test("contrast levels: what the app lifts is not an error", () => {
   const lv = (t, m, id) => TB.contrastReport(TB.fromSource(sources[t], { base: t, name: t }), m).find((r) => r.id === id).level;
   assert.strictEqual(lv("orbital", "dark", "faint"), "auto");
   assert.strictEqual(lv("cupertino", "dark", "accent-text"), "low");
-  assert.strictEqual(lv("escritorio", "light", "text"), "bad");
+  // O escritorio claro de antes (rail e sidebar berinjela com o texto escuro por cima) era o
+  // exemplo de ruim; com os dois claros, nenhum tema embutido fica ruim, e o de antes continua.
+  assert.strictEqual(lv("escritorio", "light", "text"), "ok");
+  const antigo = sources.escritorio.replace('rail        "#e8e8ec"', 'rail        "#3f0e40"').replace('sidebar     "#f4f4f6"', 'sidebar     "#3f0e40"');
+  assert.notStrictEqual(antigo, sources.escritorio);
+  assert.strictEqual(TB.contrastReport(TB.fromSource(antigo, { base: "escritorio", name: "e" }), "light").find((r) => r.id === "text").level, "bad");
   // orbital no modo escuro (o começo padrão do criador): nada vermelho nem âmbar.
   assert.ok(!TB.contrastReport(TB.fromSource(sources.orbital, { base: "orbital", name: "o" }), "dark").some((r) => r.level === "bad" || r.level === "low"));
 }));
