@@ -891,18 +891,30 @@ pub fn scriptsNotLoaded(app: *App) bool {
     return !app.fonts.triedGroup(.cjk);
 }
 /// As fontes reserva entraram em todas as fontes do atlas (sem CJK no sistema, como no CI, não há o que mesclar).
+/// O texto em japonês na tela trouxe a reserva CJK: com uma fonte CJK no sistema (o Windows
+/// tem), a face que desenhou recebe a reserva (ui/fonts.zig: ela entra só na face que pediu a
+/// letra, não em todas). Sem fonte CJK, basta ter procurado; o Linux do QA não tem, então lá
+/// só confere de verdade com uma instalada.
 pub fn scriptsLoaded(app: *App) bool {
     if (!app.fonts.triedGroup(.cjk)) return false;
     if (!app.fonts.hasGroup(.cjk)) return true;
-    for (app.fonts.faces.items) |e| if (!c.ImFont_IsGlyphInFont(e.font, 0x3042)) return false;
-    return true;
+    for (app.fonts.faces.items) |e| if (c.ImFont_IsGlyphInFont(e.font, 0x3042)) return true;
+    return false;
 }
 
 const ui_slider = "slider:Tamanho da interface";
 
 pub const ops_ui_size = [_]Op{
     s("tamanho da interface"),
-    expect("a página de idioma, com o nome em japonês, traz as fontes reserva", scriptsLoaded),
+    // A página de idioma aberta agora, não a das páginas lá atrás: a reserva que não desenha
+    // nada numa face sai dela depois de um tempo, e o QA lento (o do Windows) chegava tarde.
+    .{ .key = .{ .key = c.ImGuiKey_Comma, .ctrl = true } },
+    .{ .wait = 300 },
+    click("settings:Idioma"),
+    .{ .wait = 300 },
+    expect("a página de idioma, com o nome em japonês, traz a fonte reserva para a face que o desenha", scriptsLoaded),
+    key(c.ImGuiKey_Escape),
+    .{ .wait = 350 },
     .{ .key = .{ .key = c.ImGuiKey_Comma, .ctrl = true } },
     .{ .wait = 300 },
     click("settings:Aparência"),

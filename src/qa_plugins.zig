@@ -1417,7 +1417,7 @@ pub const ops_scripts = [_]Op{
     expect("antes de um texto pedir, nenhuma fonte reserva", @import("qa_paineis.zig").scriptsNotLoaded),
     run(sendScripts),
     run(stickBottom),
-    expect("o texto pede e as fontes reserva entram em todas as fontes", @import("qa_paineis.zig").scriptsLoaded),
+    expect("o texto pede e a fonte reserva entra na face que o desenha", @import("qa_paineis.zig").scriptsLoaded),
     .{ .wait = 700 },
     .{ .shot = "escritas" },
     // Trocar para japonês com o app aberto: o desenho japonês passa para a frente.
