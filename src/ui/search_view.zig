@@ -591,7 +591,7 @@ fn resultCard(ctx: *d.Ctx, dl: *c.ImDrawList, rr: d.Rect, r: *const search.Resul
     }
     const name_room = @max(0, slot - tx - ww - 8);
     const guild = if (ctx.store.channel(r.channel)) |cs| cs.info.guild else 0;
-    const nw = d.textClipped(dl, bold, 14.5, tx, rr.y + 9, w.nameColor(ctx, guild, r.author_id), r.author, name_room);
+    const nw = w.nameText(ctx, dl, bold, 14.5, tx, rr.y + 9, w.nameColor(ctx, guild, r.author_id), guild, r.author_id, r.author, name_room);
     d.text(dl, font, 12, tx + nw + 8, rr.y + 12, ctx.col(.faint), when);
 
     // O texto, em até três linhas, com tudo o que casou em destaque.
