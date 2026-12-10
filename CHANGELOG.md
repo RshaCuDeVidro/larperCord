@@ -2,6 +2,16 @@
 
 ## 0.8.1
 
+**Highlights**
+- A "What's new" card after each update, with a short clip of each new feature.
+- Who's who: name history on profiles, "Messages in All Servers" for anyone, friend nicknames and the call history of a voice channel.
+- Saved messages and reminders sync with your Discord account, uploads show their progress and can be canceled, and you can search all your DMs at once.
+- Screen sharing (#57): resolution up to 4K and frame rate, encoded by your graphics card with larperCord's own encoders, no yellow border on Windows, and stream thumbnails like Discord.
+- Notifications: triggers, people who always notify, new sound packs made by the app, the sender's photo and in-app notices.
+- Settings search, gradient and holographic role colors, unread channels and DMs that stand out like in Discord, and the audit log as cards.
+- Safer: the token Discord renews is used, masked links ask before opening, updates can't roll the app back, and plugins can't reach your local network.
+- The whole interface in Russian, with the lines @DivannKokos reviewed.
+
 **Fixes**
 - A link whose scheme is in capitals (`HTTPS://…`) opens like any other instead of being ignored, the same as links opened by plugins.
 - Replies to messages that aren't loaded show the original's author and text (or what it has: a file, an image, a sticker, a poll), from the copy Discord sends with each reply, instead of "Original message could not be loaded"; when the original was deleted, the reply says "Original message was deleted".

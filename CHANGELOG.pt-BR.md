@@ -2,6 +2,16 @@
 
 ## 0.8.1
 
+**Destaques**
+- Um cartão de "Novidades" depois de cada atualização, com um clipe curto de cada novidade.
+- Quem é quem: o histórico de nomes no perfil, "Mensagens em todos os servidores" de qualquer pessoa, apelidos de amigos e o histórico das calls de um canal de voz.
+- As salvas e os lembretes sincronizados com a sua conta do Discord, os envios com progresso e cancelar, e a busca em todas as DMs de uma vez.
+- Compartilhar a tela (#57): resolução até 4K e quadros por segundo, codificado pela placa de vídeo com os codificadores do próprio larperCord, sem a borda amarela no Windows, e a miniatura da transmissão como no Discord.
+- Notificações: gatilhos, pessoas que sempre notificam, pacotes de sons novos feitos pelo app, a foto de quem mandou e os avisos dentro do app.
+- Busca nas Configurações, cores de cargo em degradê e holográficas, canais e DMs não lidos que se destacam como no Discord, e o registro de auditoria em cartões.
+- Mais seguro: o token que o Discord renova passa a valer, links mascarados perguntam antes de abrir, as atualizações não voltam o app para trás e os plugins não alcançam a sua rede local.
+- A interface inteira em russo, com as linhas que o @DivannKokos revisou.
+
 **Correções**
 - Um link com o esquema em maiúsculas (`HTTPS://…`) abre como qualquer outro em vez de ser ignorado, igual aos links que os plugins abrem.
 - Respostas a mensagens que não estão carregadas mostram o autor e o texto da original (ou o que ela tem: um arquivo, uma imagem, uma figurinha, uma enquete), pela cópia que o Discord manda junto de cada resposta, em vez de "mensagem original não carregada"; quando a original foi apagada, a resposta diz "A mensagem original foi apagada".
