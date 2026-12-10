@@ -27,6 +27,9 @@ go() {
 }
 go "certificado aprovado" QA_HTTP_CAINFO="$dir/cert.pem"
 go "certificado desconhecido" QA_HTTP_BAD_CA=1
+# A lista de certificados do processo (platform/tls_chrome.c) é a única que confere: o curl
+# fica sem a dele, e com o certificado do servidor local nela a conexão passa.
+go "lista do processo" QA_CA_BUNDLE="$dir/cert.pem"
 # O que chegou no servidor: nada da conta, nenhum cookie.
 if grep -qiE '^(authorization|cookie|x-super-properties|x-discord)' "$dir/requests.txt"; then
     echo "o pedido levou um cabeçalho proibido:"; cat "$dir/requests.txt"; fail=1

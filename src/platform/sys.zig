@@ -729,22 +729,54 @@ pub fn curlTls(h: *c.CURL) void {
     _ = c.curl_easy_setopt(h, c.CURLOPT_SSL_VERIFYHOST, @as(c_long, 2));
     // O TLS do Chrome (platform/tls_chrome.c), onde o OpenSSL do curl é o mesmo que o
     // app liga. O curl oficial do Windows traz o dele por dentro, escondido.
-    if (build_options.tls_chrome) _ = c.curl_easy_setopt(h, c.CURLOPT_SSL_CTX_FUNCTION, chromeTls);
+    const com_ctx = build_options.tls_chrome and c.curl_easy_setopt(h, c.CURLOPT_SSL_CTX_FUNCTION, chromeTls) == c.CURLE_OK;
     if (windows) {
         _ = c.curl_easy_setopt(h, c.CURLOPT_SSL_OPTIONS, @as(c_long, c.CURLSSLOPT_NATIVE_CA));
     } else {
-        const bundles = [_][*:0]const u8{
-            "/etc/ssl/certs/ca-certificates.crt", // Debian, Ubuntu, Arch
-            "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem", // Fedora, RHEL
-            "/etc/pki/tls/certs/ca-bundle.crt", // Fedora e RHEL mais antigos
-            "/etc/ssl/ca-bundle.pem", // openSUSE
-            "/etc/ssl/cert.pem", // Alpine e outros
-        };
-        for (bundles) |path| if (c.access(path, c.R_OK) == 0) {
+        // A lista do processo (`lojaPronta`): o curl não carrega a dele, e o chromeTls põe a
+        // do processo no SSL_CTX de cada conexão. Sem ela, cada handle lê o arquivo. Só do
+        // curl 8.3 em diante, que monta a lista dele antes do chromeTls; os de antes montavam
+        // depois, já na do processo, e mexeriam nela de várias threads.
+        if (com_ctx and c.curl_version_info(c.CURLVERSION_NOW).*.version_num >= 0x080300 and lojaPronta()) {
+            _ = c.curl_easy_setopt(h, c.CURLOPT_CAINFO, @as(?[*:0]const u8, null));
+            _ = c.curl_easy_setopt(h, c.CURLOPT_CAPATH, @as(?[*:0]const u8, null));
+            return;
+        }
+        for (ca_bundles) |path| if (c.access(path, c.R_OK) == 0) {
             _ = c.curl_easy_setopt(h, c.CURLOPT_CAINFO, path);
             return;
         };
     }
+}
+
+const ca_bundles = [_][*:0]const u8{
+    "/etc/ssl/certs/ca-certificates.crt", // Debian, Ubuntu, Arch
+    "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem", // Fedora, RHEL
+    "/etc/pki/tls/certs/ca-bundle.crt", // Fedora e RHEL mais antigos
+    "/etc/ssl/ca-bundle.pem", // openSUSE
+    "/etc/ssl/cert.pem", // Alpine e outros
+};
+
+/// 0 = não tentou, 1 = carregando, 2 = pronta, 3 = não deu.
+var loja_estado: Atomic(u8) = .init(0);
+
+/// A lista de certificados do sistema carregada uma vez para o processo inteiro
+/// (platform/tls_chrome.c): cada handle do curl guardava a sua, ~730 KB cada. Qualquer
+/// thread pode chamar; a primeira carrega e as outras esperam.
+fn lojaPronta() bool {
+    if (loja_estado.cmpxchgStrong(0, 1, .acq_rel, .acquire) == null) {
+        loja_estado.store(if (carregarLoja()) 2 else 3, .release);
+    }
+    while (loja_estado.load(.acquire) == 1) c.SDL_Delay(1);
+    return loja_estado.load(.acquire) == 2;
+}
+
+fn carregarLoja() bool {
+    // O QA do TLS (tools/qa_http_tls.sh) põe o certificado do servidor local no lugar da
+    // lista do sistema, para provar que é ela que confere as conexões.
+    if (comptime @import("../ui/qa.zig").compiled) if (c.SDL_getenv("QA_CA_BUNDLE")) |p| return c.larper_tls_loja_carregar(p) != 0;
+    for (ca_bundles) |path| if (c.access(path, c.R_OK) == 0) return c.larper_tls_loja_carregar(path) != 0;
+    return false;
 }
 
 /// O mesmo numa conexão WebSocket (gateway, voz): nela o curl só oferece HTTP/1.1, e o
@@ -761,6 +793,7 @@ fn chromeTls(_: ?*c.CURL, ssl_ctx: ?*anyopaque, data: ?*anyopaque) callconv(.c) 
     const h1_only = data == @as(?*anyopaque, &websocket_mark) or !curlHas(c.CURL_VERSION_HTTP2);
     // Um valor que este OpenSSL não aceita fica com o dele: a conexão sai assim mesmo.
     _ = c.larper_tls_chrome(ssl_ctx, @intFromBool(h1_only));
+    c.larper_tls_loja_usar(ssl_ctx);
     return c.CURLE_OK;
 }
 

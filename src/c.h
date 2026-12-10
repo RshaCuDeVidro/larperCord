@@ -59,5 +59,8 @@ const unsigned char *larper_gif_next(larper_gif *it, int *w, int *h, int *delay_
 void larper_gif_close(larper_gif *it);
 /* O aperto de mão TLS do Chrome no SSL_CTX do curl (src/platform/tls_chrome.c). */
 int larper_tls_chrome(void *ssl_ctx, int h1_only);
+/* Uma lista de certificados só para o processo (src/platform/tls_chrome.c). */
+int larper_tls_loja_carregar(const char *arquivo);
+void larper_tls_loja_usar(void *ssl_ctx);
 void larper_tls_alps_everywhere(void);
 int larper_tls_alps_refused(void);

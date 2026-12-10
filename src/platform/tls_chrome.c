@@ -17,6 +17,8 @@
 #include <string.h>
 
 int larper_tls_chrome(void *ssl_ctx, int h1_only);
+int larper_tls_loja_carregar(const char *arquivo);
+void larper_tls_loja_usar(void *ssl_ctx);
 
 static const char ciphers12[] =
     "ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:"
@@ -214,4 +216,35 @@ int larper_tls_chrome(void *ssl_ctx, int h1_only) {
     SSL_CTX_add_custom_ext(ctx, g1, cli, add_fixed, NULL, (void *)(uintptr_t)0, accept_any, NULL);
     SSL_CTX_add_custom_ext(ctx, g2, cli, add_fixed, NULL, (void *)(uintptr_t)1, accept_any, NULL);
     return ok;
+}
+
+/* A lista de certificados do sistema, uma só para o processo inteiro (platform/sys.zig
+ * `curlTls`). Antes cada handle do curl carregava a sua e a guardava no cache dele: uns
+ * 730 KB com os 118 certificados do Arch, vezes as quatro threads de imagem, o REST e o
+ * gateway. Carregada uma vez (quem chama garante) e nunca solta. */
+static X509_STORE *loja;
+
+/* 1 = carregou ao menos um certificado do arquivo. */
+int larper_tls_loja_carregar(const char *arquivo) {
+    X509_STORE *s = X509_STORE_new();
+    if (!s) return 0;
+    if (X509_STORE_load_file(s, arquivo) != 1 || sk_X509_OBJECT_num(X509_STORE_get0_objects(s)) == 0) {
+        X509_STORE_free(s);
+        return 0;
+    }
+    /* As mesmas flags que o curl põe na lista que ele mesmo carrega. */
+    X509_STORE_set_flags(s, X509_V_FLAG_PARTIAL_CHAIN | X509_V_FLAG_TRUSTED_FIRST);
+    loja = s;
+    return 1;
+}
+
+/* No SSL_CTX de cada conexão, depois de o curl montar o dele. Uma lista que o curl carregou
+ * (um CAINFO próprio, como o do QA do TLS) fica; uma vazia recebe a do processo. Sem a do
+ * processo, a vazia continua vazia e a conexão é recusada: nunca sai sem conferir. */
+void larper_tls_loja_usar(void *ssl_ctx) {
+    SSL_CTX *ctx = ssl_ctx;
+    if (!ctx || !loja) return;
+    X509_STORE *atual = SSL_CTX_get_cert_store(ctx);
+    if (atual && sk_X509_OBJECT_num(X509_STORE_get0_objects(atual)) > 0) return;
+    SSL_CTX_set1_cert_store(ctx, loja);
 }
