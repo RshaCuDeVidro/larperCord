@@ -61,7 +61,7 @@ pub fn wakeUi() void {
 /// O arquivo de `url` se ele já está no computador (qualquer thread): a imagem que
 /// as imagens já baixaram do CDN, as da demonstração, um arquivo nosso.
 fn localBytes(url: []const u8, out: *std.ArrayList(u8)) bool {
-    if (std.mem.eql(u8, url, video.demo_link) or std.mem.eql(u8, url, "demo:mp4")) {
+    if (video.isDemo(url) or std.mem.eql(u8, url, "demo:mp4")) {
         out.appendSlice(alloc, video.demo_mp4) catch return false;
         return true;
     }

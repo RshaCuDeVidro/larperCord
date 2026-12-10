@@ -22,6 +22,7 @@ const links = @import("../core/links.zig");
 const links_ui = @import("links.zig");
 const link_confirm = @import("link_confirm.zig");
 const cover = @import("media_cover.zig");
+const media_refresh = @import("../core/media_refresh.zig");
 const interact = @import("interact.zig");
 const presente_ui = @import("presente.zig");
 
@@ -517,35 +518,47 @@ fn gallery(ctx: *d.Ctx, dl: ?*c.ImDrawList, b: *const types.EmbedBlock, x: f32, 
 
 fn mediaCell(ctx: *d.Ctx, dl: *c.ImDrawList, it: *const types.EmbedMedia, r: d.Rect, alpha: f32, msg_id: types.Id) void {
     const scale = ctx.io.*.DisplayFramebufferScale.x;
+    const res = &media_refresh.global;
+    // Link de anexo vencido (ou sem assinatura) e já renovado: vale o novo.
+    var fresh = it.*;
+    fresh.url = res.resolve(it.url);
+    if (it.link.len > 0) fresh.link = res.resolve(it.link);
     const vkey = video.keyOf(msg_id, 0x200 + std.hash.Wyhash.hash(0, it.url));
     if (it.video and video.isActive(vkey)) {
-        const pv = ctx.images.get(it.url, r.w * scale, r.h * scale);
+        const pv = ctx.images.get(fresh.url, r.w * scale, r.h * scale);
         video.draw(ctx, dl, r, alpha, msg_id, if (pv == .ready) pv.ready else null);
         return;
     }
     const hb = d.hit(ctx, @truncate(@intFromPtr(it)), r);
     qa.mark(r, "embed-media", .{});
     const play = ctx.st.autoplayGifs() or hb.hovered;
-    const look = ctx.images.getEx(it.url, r.w * scale, r.h * scale, play);
-    const held_back = look == .failed and ctx.images.blocked(it.url);
+    const look = ctx.images.getEx(fresh.url, r.w * scale, r.h * scale, play);
+    // Falhou com o link vencido: entra no próximo pedido de links novos (core/media_refresh.zig).
+    if (look == .failed and res.note(fresh.url, @divTrunc(ctx.now_ms, 1000))) ctx.act(.refresh_media);
+    // O vídeo que foi clicado com o link vencido toca quando o novo chega.
+    if (it.video and it.link.len > 0 and res.open_ready and res.takeOpen(it.link)) video.click(ctx, vkey, fresh.link, fresh.link, r, it.size, false);
+    const held_back = look == .failed and ctx.images.blocked(fresh.url);
     if (held_back) {
         att.savedPlaceholder(ctx, dl, r, it.size, alpha);
     } else switch (look) {
         .ready => |t| imageCover(dl, t, r, alpha, 6, 0),
         .loading => d.rect(dl, r, ctx.col(.text).alpha(0.05 * alpha), 6),
-        .failed => d.rect(dl, r, ctx.col(.text).alpha(0.03 * alpha), 6),
+        .failed => att.unavailable(ctx, dl, r, 6, alpha),
     }
     if (it.video) att.playIcon(dl, r.x + r.w / 2, r.y + r.h / 2, alpha);
     if (hb.hovered) d.rect(dl, r, d.Rgba.white.alpha(0.05), 6);
     if (it.spoiler) spoilerCover(ctx, dl, r, 6, alpha);
     if (hb.clicked) {
         if (held_back) {
-            ctx.images.allow(it.url);
+            ctx.images.allow(fresh.url);
         } else if (it.video and it.link.len > 0) {
-            video.click(ctx, vkey, it.link, it.link, r, it.size, false);
-        } else openMedia(ctx, it);
+            const ro = res.requestOpen(fresh.link, @divTrunc(ctx.now_ms, 1000));
+            if (ro.pending) {
+                if (ro.notify) ctx.act(.refresh_media);
+            } else video.click(ctx, vkey, fresh.link, fresh.link, r, it.size, false);
+        } else openMedia(ctx, &fresh);
     }
-    if (hb.right and msg_id != 0) mediaMenu(ctx, msg_id, it);
+    if (hb.right and msg_id != 0) mediaMenu(ctx, msg_id, &fresh);
 }
 
 /// Linha de um arquivo: nome e tamanho; o clique abre no navegador.
@@ -786,22 +799,30 @@ fn image(ctx: *d.Ctx, dl: *c.ImDrawList, e: *const types.Embed, r: d.Rect, alpha
     // Vídeo de um link direto (pelo proxy do Discord): toca no lugar da imagem.
     const vkey = video.keyOf(msg_id, 0x100 + std.hash.Wyhash.hash(0, e.video_url));
     if (e.video_url.len > 0 and video.isActive(vkey)) {
-        const pv = ctx.images.get(e.image, r.w * scale, r.h * scale);
+        const pv = ctx.images.get(media_refresh.global.resolve(e.image), r.w * scale, r.h * scale);
         video.draw(ctx, dl, r, alpha, msg_id, if (pv == .ready) pv.ready else null);
         return;
     }
     const hb = d.hit(ctx, @truncate(@intFromPtr(e) +% 1), r);
-    const look = ctx.images.getEx(e.image, r.w * scale, r.h * scale, ctx.st.autoplayGifs() or hb.hovered);
+    // A imagem de um anexo com o link vencido (ou sem assinatura) e já renovado: vale a nova.
+    const res = &media_refresh.global;
+    var fresh = e.*;
+    fresh.image = res.resolve(e.image);
+    const src = fresh.image;
+    const look = ctx.images.getEx(src, r.w * scale, r.h * scale, ctx.st.autoplayGifs() or hb.hovered);
+    // Falhou com o link vencido: entra no próximo pedido de links novos (core/media_refresh.zig).
+    if (look == .failed and res.note(src, @divTrunc(ctx.now_ms, 1000))) ctx.act(.refresh_media);
     // Modo economia: o clique baixa a imagem.
-    if (look == .failed and ctx.images.blocked(e.image)) {
+    if (look == .failed and ctx.images.blocked(src)) {
         att.savedPlaceholder(ctx, dl, r, 0, alpha);
-        if (hb.clicked) ctx.images.allow(e.image);
+        if (hb.clicked) ctx.images.allow(src);
         return;
     }
     switch (look) {
         .ready => |t| c.ImDrawList_AddImageRounded(dl, t.ref, d.v(r.x, r.y), d.v(r.right(), r.bottom()), d.v(0, 0), d.v(1, 1), d.Rgba.white.col(alpha * movimento.imageAlpha(t)), 6, 0),
         .loading => d.rect(dl, r, ctx.col(.text).alpha(0.05 * alpha), 6),
-        .failed => d.rect(dl, r, ctx.col(.text).alpha(0.03 * alpha), 6),
+        // Um cartão só com a imagem não fica vazio: o lugar dela diz que ela não veio.
+        .failed => att.unavailable(ctx, dl, r, 6, alpha),
     }
     if (e.video and e.video_url.len > 0) {
         att.playIcon(dl, r.x + r.w / 2, r.y + r.h / 2, alpha);
@@ -812,14 +833,14 @@ fn image(ctx: *d.Ctx, dl: *c.ImDrawList, e: *const types.Embed, r: d.Rect, alpha
         d.tip(ctx, r, i18n.tr("Abrir o vídeo no navegador", "Open video in browser"), hb.hovered);
         if (hb.clicked and e.url.len > 0) link_confirm.abrir(ctx, e.url, e.url, true);
     } else if (hb.clicked) {
-        att.openImage(ctx, e.image, e.title, e.image_w, e.image_h);
+        att.openImage(ctx, src, e.title, e.image_w, e.image_h);
         var pb: salvar.PickBuf = .{};
-        exportar_ui.setViewerPick(e.image, salvar.ofEmbedImage(&pb, e));
+        exportar_ui.setViewerPick(src, salvar.ofEmbedImage(&pb, &fresh));
     }
     if (hb.hovered) d.rect(dl, r, d.Rgba.white.alpha(0.05), 6);
     // Botão direito: "Salvar…" (o vídeo, se o cartão tem um que toca aqui; senão a imagem).
     if (hb.right and msg_id != 0) {
         var pb: salvar.PickBuf = .{};
-        exportar_ui.mediaMenu(ctx, msg_id, if (e.video_url.len > 0) salvar.ofEmbedVideo(&pb, e) else salvar.ofEmbedImage(&pb, e));
+        exportar_ui.mediaMenu(ctx, msg_id, if (e.video_url.len > 0) salvar.ofEmbedVideo(&pb, e) else salvar.ofEmbedImage(&pb, &fresh));
     }
 }

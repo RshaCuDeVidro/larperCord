@@ -208,6 +208,83 @@ pub fn campos(gpa: std.mem.Allocator, e: Value) ![]types.EmbedField {
     return out.toOwnedSlice(gpa);
 }
 
+// --- Link direto para um vídeo -----------------------------------------------------------
+
+/// Um link que é o próprio arquivo de vídeo (um .mp4 no CDN do Discord ou num site
+/// qualquer). O Discord manda um embed `video` sem quem publicou e sem texto, só com o
+/// `video` (às vezes com a miniatura que ele mesmo tirou do arquivo), e o app oficial
+/// mostra como um vídeo anexado. Aqui também: vira anexo de vídeo (`embedAttachments` em
+/// net/discord.zig) em vez de cartão. Os textos são fatias do JSON ou de `buf`.
+pub const VideoDireto = struct {
+    /// O arquivo pelo proxy de mídia, que devolve um quadro parado (`proxiedUrl` em
+    /// net/media_url.zig pede o WebP).
+    quadro: []const u8,
+    /// O arquivo que toca aqui e que se salva.
+    link: []const u8,
+    /// O nome do arquivo (o fim do caminho; "" se não tem).
+    nome: []const u8,
+    w: u16,
+    h: u16,
+};
+
+const proxy_anexos = "https://media.discordapp.net/attachments/";
+
+fn nomeNoFim(url: []const u8) []const u8 {
+    const path = url[0 .. std.mem.indexOfAny(u8, url, "?#") orelse url.len];
+    const barra = std.mem.lastIndexOfScalar(u8, path, '/') orelse return "";
+    return path[barra + 1 ..];
+}
+
+fn texto(v: Value, obj: []const u8, chave: []const u8) []const u8 {
+    return if (j.get(v, obj)) |o| j.str(j.get(o, chave)) orelse "" else "";
+}
+
+fn lado(v: ?Value, chave: []const u8) u16 {
+    const o = v orelse return 0;
+    return @intCast(std.math.clamp(j.int(j.get(o, chave)) orelse 0, 0, 65535));
+}
+
+/// O embed `e` é só um arquivo de vídeo? `video` sem `provider`, título, descrição,
+/// autor nem campos, com o arquivo num servidor do Discord (o CDN ou o proxy de mídia, que
+/// é por onde o de um site de fora passa). O cartão do YouTube e dos outros sites (quem
+/// publicou, o título, a página em `video.url`) não é: continua cartão.
+pub fn videoDireto(buf: []u8, e: Value) ?VideoDireto {
+    if (!std.mem.eql(u8, j.str(j.get(e, "type")) orelse "", "video")) return null;
+    if (texto(e, "provider", "name").len > 0 or texto(e, "author", "name").len > 0) return null;
+    const titulo: []const u8 = j.str(j.get(e, "title")) orelse "";
+    const descricao: []const u8 = j.str(j.get(e, "description")) orelse "";
+    if (titulo.len > 0 or descricao.len > 0) return null;
+    if (j.array(j.get(e, "fields")).len > 0) return null;
+    const v = j.get(e, "video") orelse return null;
+    if (v != .object) return null;
+    const url = j.str(j.get(v, "url")) orelse "";
+    const proxy = j.str(j.get(v, "proxy_url")) orelse "";
+    // O quadro: o anexo pelo proxy, no caminho dos anexos (que dá para renovar quando o
+    // link vence ou nem tem assinatura: core/media_refresh.zig); sem ele, o link do CDN
+    // levado para o proxy, com a mesma assinatura; o de um site de fora, pelo proxy dele.
+    const quadro = if (std.mem.startsWith(u8, proxy, proxy_anexos))
+        proxy
+    else if (media_url.videoStill(buf, url)) |q|
+        q
+    else if (media_url.discordHost(proxy)) proxy else return null;
+    // O proxy só tira o quadro de um vídeo que ele reconhece pela extensão.
+    if (!media_url.isVideo(quadro)) return null;
+    // Toca e salva do Discord: o arquivo no CDN, ou o de fora pelo proxy.
+    const link = if (media_url.discordHost(url)) url else if (media_url.discordHost(proxy)) proxy else return null;
+    // O tamanho do vídeo; sem ele, o da miniatura; sem nenhum, 16:9 (o espaço reservado).
+    var w = lado(v, "width");
+    var h = lado(v, "height");
+    if (w == 0 or h == 0) {
+        w = lado(j.get(e, "thumbnail"), "width");
+        h = lado(j.get(e, "thumbnail"), "height");
+    }
+    if (w == 0 or h == 0) {
+        w = 400;
+        h = 225;
+    }
+    return .{ .quadro = quadro, .link = link, .nome = nomeNoFim(link), .w = w, .h = h };
+}
+
 // --- Testes ---------------------------------------------------------------------------
 
 const t = std.testing;
@@ -346,4 +423,106 @@ test "resposta: corte sem partir um caractere" {
     try t.expectEqualStrings("ab", corte("abc", 2));
     try t.expectEqualStrings("a", corte("aé", 2));
     try t.expectEqualStrings("aé", corte("aé", 3));
+}
+
+const cdn_velho = "https://cdn.discordapp.com/attachments/100000000000000001/100000000000000002/VID-20200614-WA0007.mp4";
+const proxy_velho = "https://media.discordapp.net/attachments/100000000000000001/100000000000000002/VID-20200614-WA0007.mp4";
+
+test "vídeo de link direto: sem miniatura e com miniatura vira vídeo; o cartão do YouTube continua cartão" {
+    var arena = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var b: [2048]u8 = undefined;
+    // Link antigo (de antes das assinaturas), sem miniatura: o que deixava a mensagem só
+    // com o texto do link.
+    const velho = videoDireto(&b, try parse(a, "{\"type\":\"video\",\"url\":\"" ++ cdn_velho ++ "\",\"video\":{\"url\":\"" ++ cdn_velho ++
+        "\",\"proxy_url\":\"" ++ proxy_velho ++ "\",\"width\":480,\"height\":848}}")).?;
+    try t.expectEqualStrings(proxy_velho, velho.quadro);
+    try t.expectEqualStrings(cdn_velho, velho.link);
+    try t.expectEqualStrings("VID-20200614-WA0007.mp4", velho.nome);
+    try t.expectEqual(@as(u16, 480), velho.w);
+    try t.expectEqual(@as(u16, 848), velho.h);
+    // Assinado e com a miniatura que o Discord tirou do arquivo: o quadro continua o do
+    // vídeo pelo proxy (o mesmo caminho de um vídeo anexado), não a miniatura.
+    const sig = "?ex=7fffffff&is=70000000&hm=ab12";
+    const com = videoDireto(&b, try parse(a, "{\"type\":\"video\",\"url\":\"" ++ cdn_velho ++ sig ++ "\",\"content_scan_version\":1," ++
+        "\"thumbnail\":{\"url\":\"" ++ cdn_velho ++ sig ++ "\",\"proxy_url\":\"https://images-ext-1.discordapp.net/external/q/https/cdn.discordapp.com/x.mp4\",\"width\":1280,\"height\":720}," ++
+        "\"video\":{\"url\":\"" ++ cdn_velho ++ sig ++ "\",\"proxy_url\":\"" ++ proxy_velho ++ sig ++ "\",\"width\":1280,\"height\":720,\"placeholder_version\":1,\"flags\":0}}")).?;
+    try t.expectEqualStrings(proxy_velho ++ sig, com.quadro);
+    try t.expectEqualStrings(cdn_velho ++ sig, com.link);
+    try t.expectEqual(@as(u16, 1280), com.w);
+    // O arquivo do CDN com o proxy de fora no `proxy_url`: o quadro vem do caminho dos
+    // anexos no proxy, com a assinatura do link (para dar para renovar).
+    const ext = videoDireto(&b, try parse(a, "{\"type\":\"video\",\"video\":{\"url\":\"" ++ cdn_velho ++ sig ++
+        "\",\"proxy_url\":\"https://images-ext-2.discordapp.net/external/z/https/cdn.discordapp.com/attachments/1/2/v.mp4\",\"width\":640,\"height\":360}}")).?;
+    try t.expectEqualStrings(proxy_velho ++ sig, ext.quadro);
+    try t.expectEqualStrings(cdn_velho ++ sig, ext.link);
+    // Um .webm de um site de fora: pelo proxy do Discord (o quadro e o que toca), com o
+    // tamanho da miniatura quando o vídeo não diz.
+    const fora_proxy = "https://images-ext-1.discordapp.net/external/abc/https/example.com/clip.webm";
+    const fora = videoDireto(&b, try parse(a, "{\"type\":\"video\",\"url\":\"https://example.com/clip.webm\",\"thumbnail\":{\"width\":320,\"height\":240}," ++
+        "\"video\":{\"url\":\"https://example.com/clip.webm\",\"proxy_url\":\"" ++ fora_proxy ++ "\"}}")).?;
+    try t.expectEqualStrings(fora_proxy, fora.quadro);
+    try t.expectEqualStrings(fora_proxy, fora.link);
+    try t.expectEqualStrings("clip.webm", fora.nome);
+    try t.expectEqual(@as(u16, 320), fora.w);
+    try t.expectEqual(@as(u16, 240), fora.h);
+    // Sem tamanho nenhum: o espaço de um 16:9.
+    const sem = videoDireto(&b, try parse(a, "{\"type\":\"video\",\"video\":{\"url\":\"" ++ cdn_velho ++ "\",\"proxy_url\":\"" ++ proxy_velho ++ "\"}}")).?;
+    try t.expectEqual(@as(u16, 400), sem.w);
+    try t.expectEqual(@as(u16, 225), sem.h);
+    // O cartão do YouTube (quem publicou, título, a página do player): continua cartão.
+    try t.expect(videoDireto(&b, try parse(a, "{\"type\":\"video\",\"url\":\"https://www.youtube.com/watch?v=x\",\"title\":\"Comptime\",\"provider\":{\"name\":\"YouTube\"}," ++
+        "\"thumbnail\":{\"url\":\"https://i.ytimg.com/vi/x/hq.jpg\",\"proxy_url\":\"https://images-ext-1.discordapp.net/external/t/https/i.ytimg.com/vi/x/hq.jpg\",\"width\":480,\"height\":360}," ++
+        "\"video\":{\"url\":\"https://www.youtube.com/embed/x\",\"width\":1280,\"height\":720}}")) == null);
+    // Um site com o arquivo como og:video, mas com quem publicou: cartão também.
+    try t.expect(videoDireto(&b, try parse(a, "{\"type\":\"video\",\"provider\":{\"name\":\"Site\"},\"video\":{\"url\":\"https://example.com/a.mp4\",\"proxy_url\":\"https://images-ext-1.discordapp.net/external/a/https/example.com/a.mp4\"}}")) == null);
+    try t.expect(videoDireto(&b, try parse(a, "{\"type\":\"video\",\"title\":\"x\",\"video\":{\"url\":\"" ++ cdn_velho ++ "\",\"proxy_url\":\"" ++ proxy_velho ++ "\"}}")) == null);
+    // Fora do Discord (sem o proxy) não baixa; sem extensão de vídeo o proxy não tira o quadro.
+    try t.expect(videoDireto(&b, try parse(a, "{\"type\":\"video\",\"video\":{\"url\":\"https://example.com/a.mp4\"}}")) == null);
+    try t.expect(videoDireto(&b, try parse(a, "{\"type\":\"video\",\"video\":{\"url\":\"https://cdn.discordapp.com/attachments/1/2/a.bin\",\"proxy_url\":\"https://media.discordapp.net/attachments/1/2/a.bin\"}}")) == null);
+    // GIF de link (gifv) e cartão de bot (rich) não são isto.
+    try t.expect(videoDireto(&b, try parse(a, "{\"type\":\"gifv\",\"video\":{\"url\":\"" ++ cdn_velho ++ "\",\"proxy_url\":\"" ++ proxy_velho ++ "\"}}")) == null);
+    try t.expect(videoDireto(&b, try parse(a, "{\"type\":\"rich\",\"video\":{\"url\":\"" ++ cdn_velho ++ "\",\"proxy_url\":\"" ++ proxy_velho ++ "\"}}")) == null);
+    try t.expect(videoDireto(&b, try parse(a, "{\"type\":\"video\"}")) == null);
+}
+
+test "vídeo de link direto antigo: o quadro e o arquivo sem assinatura passam pelo pedido de links novos" {
+    const media_refresh = @import("../core/media_refresh.zig");
+    var arena = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var b: [2048]u8 = undefined;
+    const v = videoDireto(&b, try parse(a, "{\"type\":\"video\",\"url\":\"" ++ cdn_velho ++ "\",\"video\":{\"url\":\"" ++ cdn_velho ++
+        "\",\"proxy_url\":\"" ++ proxy_velho ++ "\",\"width\":480,\"height\":848}}")).?;
+    const agora: i64 = 0x70000000;
+    // Sem assinatura conta como vencido (o CDN e o proxy recusam).
+    try t.expect(media_refresh.refreshable(v.quadro) and media_refresh.expired(v.quadro, agora));
+    try t.expect(media_refresh.refreshable(v.link) and media_refresh.expired(v.link, agora));
+    var s: media_refresh.State = .{};
+    defer s.deinit();
+    // O quadro falhou na tela: entra no pedido (o primeiro avisa o app).
+    try t.expect(s.note(v.quadro, agora));
+    // O clique no play com o arquivo sem assinatura: espera o link novo para tocar.
+    const ro = s.requestOpen(v.link, agora);
+    try t.expect(ro.pending and !ro.notify);
+    const lote = s.takeBatch().?;
+    defer {
+        for (lote) |u| std.heap.c_allocator.free(u);
+        std.heap.c_allocator.free(lote);
+    }
+    try t.expectEqual(@as(usize, 2), lote.len);
+    try t.expectEqualStrings(proxy_velho, lote[0]);
+    try t.expectEqualStrings(cdn_velho, lote[1]);
+    const sig = "?ex=7fffffff&is=70000000&hm=cd34";
+    s.deliver(try media_refresh.parse("{\"refreshed_urls\":[{\"original\":\"" ++ proxy_velho ++ "\",\"refreshed\":\"" ++ proxy_velho ++ sig ++ "\"}," ++
+        "{\"original\":\"" ++ cdn_velho ++ "\",\"refreshed\":\"" ++ cdn_velho ++ sig ++ "\"}]}"));
+    // O quadro carrega com o link novo e o vídeo toca dele.
+    try t.expectEqualStrings(proxy_velho ++ sig, s.resolve(v.quadro));
+    try t.expectEqualStrings(cdn_velho ++ sig, s.resolve(v.link));
+    try t.expect(s.takeOpen(v.link));
+    // Assinado e ainda valendo: nada a pedir. O vídeo de um site de fora (pelo proxy de
+    // fora) não é anexo: sem pedido, só o quadro que não veio.
+    try t.expect(!s.note(proxy_velho ++ "?ex=7fffffff&is=70000000&hm=ef56", agora));
+    try t.expect(!media_refresh.refreshable("https://images-ext-1.discordapp.net/external/abc/https/example.com/clip.webm"));
 }

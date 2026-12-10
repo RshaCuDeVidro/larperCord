@@ -2974,11 +2974,22 @@ pub const Gateway = struct {
         return list.toOwnedSlice(alloc);
     }
 
-    /// Embeds que são só uma imagem ou GIF (link direto, Tenor…) aparecem
-    /// como anexo; os outros viram cartão (`embedsOf`).
+    /// Embeds que são só uma imagem, um GIF (link direto, Tenor…) ou um arquivo de
+    /// vídeo aparecem como anexo; os outros viram cartão (`embedsOf`).
     fn embedAttachments(m: Value, list: *std.ArrayList(types.Attachment)) !void {
         for (j.array(j.get(m, "embeds"))) |e| {
             if (list.items.len >= 10) break;
+            // Link direto para um vídeo: como um vídeo anexado (um quadro pelo proxy, toca
+            // aqui, o menu de mídia, e o link vencido ou sem assinatura se renova).
+            var vb: [2048]u8 = undefined;
+            if (mensagem_json.videoDireto(&vb, e)) |v| {
+                const att = try linkVideo(m, e, v);
+                list.append(alloc, att) catch |err| {
+                    types.freeAttachment(alloc, att);
+                    return err;
+                };
+                continue;
+            }
             const kind = j.str(j.get(e, "type")) orelse "";
             if (!std.mem.eql(u8, kind, "image") and !std.mem.eql(u8, kind, "gifv")) continue;
             const iv = j.get(e, "image") orelse j.get(e, "thumbnail") orelse continue;
@@ -3011,6 +3022,26 @@ pub const Gateway = struct {
                 .link = if (j.str(j.get(e, "url"))) |page| (if (isHttp(page)) try alloc.dupe(u8, page) else "") else "",
             });
         }
+    }
+
+    /// O anexo de um link direto para um vídeo (mensagem_json.videoDireto): `url` é o
+    /// quadro pelo proxy e `link` o arquivo, como num vídeo anexado (`attachmentsOf`).
+    fn linkVideo(m: Value, e: Value, v: mensagem_json.VideoDireto) !types.Attachment {
+        const url = try alloc.dupe(u8, v.quadro);
+        errdefer alloc.free(url);
+        const filename = try alloc.dupe(u8, if (v.nome.len > 0) v.nome else i18n.tr("vídeo", "video"));
+        errdefer alloc.free(filename);
+        return .{
+            .url = url,
+            .filename = filename,
+            .width = v.w,
+            .height = v.h,
+            .video = true,
+            .link = try alloc.dupe(u8, v.link),
+            .embed = true,
+            .spoiler = media_flags.urlInSpoiler(j.str(j.get(m, "content")) orelse "", j.str(j.get(e, "url")) orelse v.link),
+            .sensitive = media_flags.sensitive(media_flags.flagsValue(j.int(j.get(e, "flags")))),
+        };
     }
 
     /// Número com fração do JSON (inteiro também vale); 0 = não veio.
@@ -3186,6 +3217,22 @@ pub const Gateway = struct {
             one[0] = it;
             try blocks.append(alloc, .{ .kind = .file, .media = one });
         }
+        // Um link direto para um vídeo na original (que lá viraria anexo): na grade, junto
+        // com os vídeos anexados, em vez de sumir com o cartão que ele não é.
+        for (j.array(j.get(sm, "embeds"))) |e| {
+            if (images.items.len >= 10) break;
+            var vb: [2048]u8 = undefined;
+            const v = mensagem_json.videoDireto(&vb, e) orelse continue;
+            const url = try alloc.dupe(u8, v.quadro);
+            errdefer alloc.free(url);
+            const link = try alloc.dupe(u8, v.link);
+            errdefer alloc.free(link);
+            const label = try dupeOpt(v.nome);
+            errdefer if (label.len > 0) alloc.free(label);
+            const hidden = media_flags.urlInSpoiler(j.str(j.get(sm, "content")) orelse "", j.str(j.get(e, "url")) orelse v.link) or
+                media_flags.sensitive(media_flags.flagsValue(j.int(j.get(e, "flags"))));
+            try images.append(alloc, .{ .url = url, .link = link, .label = label, .w = v.w, .h = v.h, .video = true, .spoiler = hidden });
+        }
         if (images.items.len > 0) try blocks.append(alloc, .{ .kind = .gallery, .media = try images.toOwnedSlice(alloc) });
         try list.append(alloc, .{
             .provider = try alloc.dupe(u8, i18n.tr("Encaminhada", "Forwarded")),
@@ -3232,6 +3279,10 @@ pub const Gateway = struct {
             if (list.items.len >= 6) break;
             const kind = j.str(j.get(e, "type")) orelse "rich";
             if (std.mem.eql(u8, kind, "image") or std.mem.eql(u8, kind, "gifv")) continue;
+            // O link direto para um vídeo virou anexo (`embedAttachments`): sem o cartão
+            // repetindo o mesmo vídeo.
+            var vb: [2048]u8 = undefined;
+            if (mensagem_json.videoDireto(&vb, e) != null) continue;
             // O resultado da enquete e o alerta do AutoMod viram o texto da mensagem de sistema
             // (`systemText`): os campos crus deles não são para ler.
             if (std.mem.eql(u8, kind, "poll_result") or std.mem.eql(u8, kind, "auto_moderation_message")) continue;

@@ -3707,6 +3707,33 @@ fn buildHistory(channel: Id, now_ms: i64) ![]types.Message {
         };
         m.embeds = e;
     }
+    // Na primeira DM, um link antigo direto para um vídeo no CDN (de antes das
+    // assinaturas, sem miniatura): o Discord manda um embed `video` só com o arquivo, e o
+    // gateway de verdade monta este anexo (`embedAttachments`, mensagem_json.videoDireto).
+    // O link vencido da demonstração faz o papel do sem assinatura (o CDN recusa os dois
+    // do mesmo jeito): o quadro falha, pede um link novo (o refresh_urls daqui) e carrega
+    // com ele; o play espera o link novo do arquivo e toca o vídeo da demonstração.
+    if (channel == dmId(0)) {
+        const m = &msgs[n - demo_video_link_back];
+        alloc.free(m.content);
+        m.content = try alloc.dupe(u8, demo_video_link);
+        m.reply_to = 0;
+        m.author = dmRecipient(channel).?;
+        types.freeEmbeds(alloc, m.embeds);
+        m.embeds = &.{};
+        types.freeAttachments(alloc, m.attachments);
+        const list = try alloc.alloc(types.Attachment, 1);
+        list[0] = .{
+            .url = try alloc.dupe(u8, "demo:expired:3?ex=1&is=0&hm=qa"),
+            .filename = try alloc.dupe(u8, "VID-20200614-WA0007.mp4"),
+            .width = 640,
+            .height = 360,
+            .video = true,
+            .embed = true,
+            .link = try alloc.dupe(u8, "demo:expired:video?ex=1&is=0&hm=qa"),
+        };
+        m.attachments = list;
+    }
     // Quem escreve como bot: um aviso do bot verificado e um webhook, nos canais.
     if (dmRecipient(channel) == null and channel != group_id and channel != emoji_channel) {
         const bot = &msgs[n - 4];
@@ -4092,6 +4119,11 @@ fn demoPoll(which: usize, mine: u16, epoch_ms: i64) !*polls.Poll {
     try p.setTexts(pick(sd.q, sd.q_en), &texts);
     return p;
 }
+
+/// O link antigo direto para um vídeo no CDN, na primeira DM (o texto da mensagem; os IDs
+/// são de mentira e nada baixa daqui), e a posição dela contando do fim.
+pub const demo_video_link = "https://cdn.discordapp.com/attachments/100000000000000001/100000000000000002/VID-20200614-WA0007.mp4";
+pub const demo_video_link_back = 2;
 
 /// O GIF do Klipy da demonstração (QA_SUITE=midia): a página dele e o nome do anexo.
 pub const klipy_page = "https://klipy.com/gifs/larper-dance";
