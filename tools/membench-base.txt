@@ -12,6 +12,6 @@
 versao 0.8.0
 folga 15
 # tema  anônima  pss (MB)
-classico 25.3 69.7
-vidro 26.6 71.2
-terminal 25.3 69.9
+classico 17.1 31.8
+vidro 18.2 33.1
+terminal 17.1 31.5

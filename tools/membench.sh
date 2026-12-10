@@ -15,7 +15,9 @@
 # e as configurações numa pasta temporária, sem procurar atualização e com o "O que há de
 # novo" já visto. O renderizador é o de software: fora da tela o SDL ainda abre o OpenGL
 # da placa quando há uma (e o driver muda a memória anônima), e a máquina do CI não tem
-# placa nenhuma; no de software, as duas medem a mesma coisa. Mede só a RAM de cada tema de tools/membench-base.txt e falha quando a
+# placa nenhuma; no de software, as duas medem a mesma coisa. E sem o SDL_FRAMEBUFFER_ACCELERATION=0
+# o próprio SDL mostra a imagem do renderizador de software numa textura do OpenGL: carregava o
+# EGL da placa aqui e o Mesa com o LLVM no CI (o dobro da anônima lá), e nada comparava. Mede só a RAM de cada tema de tools/membench-base.txt e falha quando a
 # anônima (Pss_Anon: a que não muda com quantos programas dividem as bibliotecas, então dá
 # para comparar a máquina do CI com outra) passa da base da última release mais a folga.
 #   tools/membench.sh --ci            confere (o CI roda com LARPER_BIN=zig-out/bin/larpercord)
@@ -53,7 +55,7 @@ if [ "$ci" = 1 ]; then
         mkdir -p "$h"/{home,config/larpercord,cache,data,state,run,tmp} && chmod 700 "$h/run"
         printf 'settings theme="%s" close_to_tray=#false check_updates=#false whats_new_seen="%s"\n' "$t" "$ver" > "$h/config/larpercord/settings.kdl"
         env -u LARPER_TOKEN -u DISPLAY -u WAYLAND_DISPLAY -u DBUS_SESSION_BUS_ADDRESS -u XDG_CURRENT_DESKTOP \
-            SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy LARPER_RENDERER=software \
+            SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy LARPER_RENDERER=software SDL_FRAMEBUFFER_ACCELERATION=0 \
             HOME="$h/home" XDG_CONFIG_HOME="$h/config" XDG_CACHE_HOME="$h/cache" XDG_DATA_HOME="$h/data" \
             XDG_STATE_HOME="$h/state" XDG_RUNTIME_DIR="$h/run" TMPDIR="$h/tmp" \
             "$bin" --demo --theme "$t" --no-live >"$h/log" 2>&1 &
