@@ -163,7 +163,8 @@ pub const Manager = struct {
                 .kind = std.meta.stringToEnum(@FieldType(Preview, "kind"), t.preview) orelse .classic,
                 .bg = t.c(.bg),
                 .rail = t.c(.rail),
-                .sidebar = t.c(.sidebar),
+                // A da lista de canais (o escritorio claro é berinjela só na coluna dela).
+                .sidebar = t.colorAt("channel-list", .sidebar),
                 .surface = t.c(.surface),
                 .elevated = t.c(.elevated),
                 .accent = t.c(.accent),

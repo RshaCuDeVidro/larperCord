@@ -11,10 +11,13 @@ options {
     option "status" label="Barra de status" description="Conexão, ping, RAM e relógio no rodapé." label-en="Status bar" description-en="Connection, ping, RAM and clock at the bottom." default=#false
 }
 
+// A berinjela é só da barra lateral e da barra de cima (os `cl-rail` e `cl-sidebar` do
+// layout, que os estilos delas também leem). Fora delas, as Configurações, os menus e os
+// cartões usam o rail e o sidebar daqui, claros como o resto, com o texto escuro de sempre.
 colors mode=light {
     bg          "#ffffff"
-    rail        "#3f0e40"
-    sidebar     "#3f0e40"
+    rail        "#e8e8ec"
+    sidebar     "#f4f4f6"
     surface     "#ffffff"
     elevated    "#f8f8f9"
     overlay     "#ffffff"

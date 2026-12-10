@@ -160,7 +160,27 @@ pub const Theme = struct {
         if (t.node_fx.count() == 0) return null;
         return t.node_fx.get(n);
     }
+
+    /// A cor de um token como o primeiro `componente` do layout a vê, com os `c-…` dele e
+    /// dos pais (sem o componente ou sem sobrescrita, a do tema). A miniatura das
+    /// Configurações pinta a barra lateral da cor da lista de canais: no escritorio claro,
+    /// a berinjela é só da coluna dela.
+    pub fn colorAt(t: *const Theme, componente: []const u8, tok: Token) Rgba {
+        var out = t.c(tok);
+        if (t.node_colors.count() == 0) return out;
+        const n = findNode(t.layout orelse return out, componente) orelse return out;
+        for (t.node_colors.get(n) orelse return out) |o| if (o.tok == tok) {
+            out = o.color;
+        };
+        return out;
+    }
 };
+
+fn findNode(n: *const kdl.Node, name: []const u8) ?*const kdl.Node {
+    if (std.mem.eql(u8, n.name, name)) return n;
+    for (n.children) |*ch| if (findNode(ch, name)) |f| return f;
+    return null;
+}
 
 /// Texto secundário legível em qualquer tema, inclusive os de outras pessoas: o traço fino das
 /// letras pequenas já perde contraste, e abaixo disto ele some no fundo. Sobe em direção à cor
@@ -629,6 +649,20 @@ test "o que o esquema não conhece vira aviso, e o tema carrega assim mesmo" {
     try std.testing.expectEqual(@as(u32, 4), t.warnings[1].line);
     try std.testing.expectEqual(@as(u32, 5), t.warnings[1].col);
     try std.testing.expectEqual(@as(usize, 2), r.items.items.len);
+}
+
+test "a cor que um componente vê: as sobrescritas do layout, a última vencendo" {
+    var t = try load(std.testing.allocator,
+        \\colors { sidebar "#ffffff" }
+        \\layout { row { column c-sidebar="#000000" { channel-list c-sidebar="#3f0e40" }; messages } }
+    , null, null);
+    defer t.deinit();
+    const lista = t.colorAt("channel-list", .sidebar);
+    try std.testing.expectApproxEqAbs(@as(f32, 0x3f) / 255, lista.r, 0.01);
+    try std.testing.expectApproxEqAbs(@as(f32, 0x0e) / 255, lista.g, 0.01);
+    try std.testing.expectEqual(t.c(.sidebar), t.colorAt("messages", .sidebar));
+    try std.testing.expectEqual(t.c(.sidebar), t.colorAt("member-list", .sidebar));
+    try std.testing.expectEqual(t.c(.text), t.colorAt("channel-list", .text));
 }
 
 test "cores sobrescritas valem para os filhos" {
