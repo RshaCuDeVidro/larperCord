@@ -456,6 +456,8 @@ const Pedaco = struct {
     t0: i64 = 0,
     /// De que imagem é o retângulo (outra imagem, outro retângulo).
     de: u64 = 0,
+    /// Quanto o texto do cartão rolou para cima (pontos), com mais texto que a altura dele.
+    rolagem: f32 = 0,
 
     fn regiao(p: *const Pedaco) ocr_core.Regiao {
         return ocr_core.regiaoDe(p.a[0], p.a[1], p.b[0], p.b[1], 0, 0, 1, 1);
@@ -520,7 +522,9 @@ pub fn viewer(ctx: *d.Ctx) void {
     const dx = ctx.mouse.x - cx;
     const dy = ctx.mouse.y - cy;
     const wheel = ctx.io.*.MouseWheel;
-    if (wheel != 0) zoomAt(v, v.zoom * std.math.pow(f32, 1.25, wheel), dx, dy);
+    // Em cima do cartão do texto lido, a roda rola o texto dele (`cartaoPedaco`).
+    roda_cartao = if (sobreCartao(ctx)) wheel else 0;
+    if (wheel != 0 and roda_cartao == 0) zoomAt(v, v.zoom * std.math.pow(f32, 1.25, wheel), dx, dy);
     const zoom = (0.94 + 0.06 * k) * v.zoom;
     const iw = ow * s * zoom;
     const ih = oh * s * zoom;
@@ -776,8 +780,10 @@ fn naTela(ir: d.Rect, r: ocr_core.Regiao) d.Rect {
 }
 
 /// Dá para ler um pedaço desta imagem: do CDN (baixada de novo, no tamanho bom para ler)
-/// ou da demonstração (calculada aqui).
+/// ou da demonstração (calculada aqui). Nos builds com o robô, também um arquivo (o print
+/// de uma tela de verdade que a cena abre, app_cena.zig `visor:file://…`).
 fn podePedaco(url: []const u8) bool {
+    if (qa.compiled and std.mem.startsWith(u8, url, "file://")) return true;
     return std.mem.startsWith(u8, url, "https://") or std.mem.startsWith(u8, url, "demo:");
 }
 
@@ -805,11 +811,14 @@ fn lerPedaco(ctx: *d.Ctx, v: *const state.Viewer, ir: d.Rect) void {
     pedaco.pedido = app_ocr.readRegion(v.url[0..v.url_len], v.name[0..v.name_len], reg);
     pedaco.tem = pedaco.pedido != 0;
     pedaco.t0 = ctx.now_ms;
+    pedaco.rolagem = 0;
     if (pedaco.pedido == 0) ctx.st.showToast(ctx.now_ms, true, "não deu para ler a imagem", "couldn't read the image", .{});
 }
 
 /// Onde o cartão com o texto lido ficou no último quadro (o clique nele não fecha nada).
 var cartao_r: d.Rect = .{ .x = 0, .y = 0, .w = 0, .h = 0 };
+/// A roda do mouse deste quadro, se ela caiu no cartão (aí ela rola o texto, não amplia).
+var roda_cartao: f32 = 0;
 
 fn sobreCartao(ctx: *const d.Ctx) bool {
     return pedaco.tem and cartao_r.w > 0 and cartao_r.contains(ctx.mouse.x, ctx.mouse.y);
@@ -844,6 +853,8 @@ fn formigas(dl: *c.ImDrawList, r: d.Rect, fase: f32, col: d.Rgba, th: f32) void 
 fn drawPedaco(ctx: *d.Ctx, dl: *c.ImDrawList, ir: d.Rect, by: f32, k: f32) void {
     const fam = ctx.ui;
     const mexe = anim.on(.navegacao);
+    // Sem cartão neste quadro (lendo outro pedaço), o lugar do anterior não segura clique.
+    cartao_r = .{ .x = 0, .y = 0, .w = 0, .h = 0 };
     if (!pedaco.tem and !pedaco.arrastando) {
         // Esperando o arrasto: um aviso em cima.
         const msg = i18n.tr("Arraste sobre a imagem para ler só aquele pedaço · Esc sai", "Drag over the image to read just that part · Esc leaves");
@@ -899,13 +910,21 @@ fn drawPedaco(ctx: *d.Ctx, dl: *c.ImDrawList, ir: d.Rect, by: f32, k: f32) void 
     cartaoPedaco(ctx, dl, sr, by, k, r);
 }
 
-/// O que o pedaço tinha: o texto, com Copiar, ou por que não veio nada.
+/// O que o pedaço tinha: o texto, com Copiar, ou por que não veio nada. O cartão cresce com
+/// o texto até uma altura boa (uns 60% do que sobra da janela, no máximo 18 linhas) e, com
+/// mais texto, rola por dentro (a roda do mouse em cima dele, ou a barrinha da direita); o
+/// Copiar fica sempre embaixo. As cores são as do tema (o cartão de salvar, por cima do
+/// visualizador, também).
 fn cartaoPedaco(ctx: *d.Ctx, dl: *c.ImDrawList, sr: d.Rect, by: f32, k: f32, r: @import("../app_ocr.zig").Pedaco) void {
     const fam = ctx.ui;
     const font = fam.get(.regular);
     const fs: f32 = 13.5;
-    const cw = std.math.clamp(@max(sr.w, 320), 320, @min(560, ctx.win.w - 32));
-    const tw = cw - 28;
+    const lh = d.fontPx(fs) * 1.38;
+    const pad: f32 = 14;
+    // A barrinha de rolar fica na margem da direita, fora do texto.
+    const barra: f32 = 4;
+    const min_w: f32 = 320;
+    var cw = std.math.clamp(@max(sr.w, min_w), min_w, @min(560, ctx.win.w - 32));
     const texto = switch (r.status) {
         .ok => r.text,
         .no_text => i18n.tr("Nenhum texto neste pedaço.", "No text in this part."),
@@ -914,30 +933,85 @@ fn cartaoPedaco(ctx: *d.Ctx, dl: *c.ImDrawList, sr: d.Rect, by: f32, k: f32, r: 
         .failed => i18n.tr("Não deu para ler este pedaço.", "Couldn't read this part."),
     };
     const ok = r.status == .ok;
-    const th = inbox.wrapText(null, font, fs, 0, 0, tw, texto, 8, d.Rgba.white);
-    const ch = 14 + th + 10 + (if (ok) @as(f32, 32) else 0) + 12;
+    // Sem teto de linhas: o texto inteiro (até 4000 bytes, core/ocr.zig) é medido e rola.
+    const max_linhas = 2000;
+    var tw = cw - pad * 2 - barra - 4;
+    var th = inbox.wrapText(null, font, fs, 0, 0, tw, texto, max_linhas, d.Rgba.white);
+    const bh: f32 = @max(28, @round(d.fontPx(13) * 1.25 + 10));
+    const rodape: f32 = if (ok) 10 + bh else 0;
+    const espaco = by - 8 - (ctx.win.y + 8);
+    const teto = @max(lh * 3, @min(lh * 18, espaco * 0.6 - pad * 2 - rodape));
+    var vh = @min(th, teto);
+    var ch = pad + vh + rodape + pad;
+    // Embaixo do pedaço; sem lugar, em cima; sem lugar nos dois, do lado (mais estreito, se
+    // preciso); sem lugar nenhum, no lado maior, por cima dele.
     var cy = sr.bottom() + 12;
-    if (cy + ch > by - 8) cy = sr.y - 12 - ch;
-    if (cy < ctx.win.y + 8) cy = @max(ctx.win.y + 8, by - 8 - ch);
-    const cx = std.math.clamp(sr.x + (sr.w - cw) / 2, ctx.win.x + 16, ctx.win.right() - 16 - cw);
+    var cx = std.math.clamp(sr.x + (sr.w - cw) / 2, ctx.win.x + 16, ctx.win.right() - 16 - cw);
+    if (cy + ch > by - 8) {
+        const acima = sr.y - 12 - ch;
+        const dir = ctx.win.right() - 16 - (sr.right() + 12);
+        const esq = sr.x - 12 - (ctx.win.x + 16);
+        if (acima >= ctx.win.y + 8) {
+            cy = acima;
+        } else if (@max(dir, esq) >= min_w) {
+            cw = @min(cw, @max(dir, esq));
+            cx = if (dir >= esq) sr.right() + 12 else sr.x - 12 - cw;
+            tw = cw - pad * 2 - barra - 4;
+            th = inbox.wrapText(null, font, fs, 0, 0, tw, texto, max_linhas, d.Rgba.white);
+            vh = @min(th, teto);
+            ch = pad + vh + rodape + pad;
+            cy = sr.y;
+        } else if (sr.y - ctx.win.y > by - sr.bottom()) cy = ctx.win.y + 8;
+    }
+    cy = std.math.clamp(cy, ctx.win.y + 8, @max(ctx.win.y + 8, by - 8 - ch));
     const cr: d.Rect = .{ .x = cx, .y = cy, .w = cw, .h = ch };
     cartao_r = cr;
     qa.mark(cr, "viewer:pedaco-texto", .{});
     // Entra subindo um pouco (parado com Reduzir movimento).
     const ki = anim.g(.popups).to(anim.id("pedaco", r.pedido), 1, 18);
+    const a = k * ki;
     const off = (1 - ki) * 8;
     const cr2: d.Rect = .{ .x = cr.x, .y = cr.y + off, .w = cr.w, .h = cr.h };
-    d.rect(dl, cr2, d.Rgba.hex(0x18191c).alpha(0.96 * k * ki), 10);
-    d.border(dl, cr2, ctx.col(.accent).alpha(0.45 * k * ki), 10, 1);
-    _ = inbox.wrapText(dl, font, fs, cr2.x + 14, cr2.y + 14, tw, texto, 8, d.Rgba.white.alpha((if (ok) @as(f32, 0.95) else 0.7) * k * ki));
+    d.shadow(dl, cr2, 10, 12, ctx.col(.shadow).alpha(a));
+    const fundo = ctx.col(.overlay);
+    d.rect(dl, cr2, fundo.alpha(a), 10);
+    d.border(dl, cr2, ctx.col(.accent).alpha(0.45 * a), 10, 1);
+
+    // O texto, rolando dentro da área dele.
+    const max_rol = @max(th - vh, 0);
+    if (roda_cartao != 0) pedaco.rolagem -= roda_cartao * lh * 3;
+    const ta: d.Rect = .{ .x = cr2.x + pad, .y = cr2.y + pad, .w = tw, .h = vh };
+    if (max_rol > 0) {
+        // A barrinha: arrastar rola na proporção do texto.
+        const thumb_h = @max(vh * vh / th, 24);
+        const hr: d.Rect = .{ .x = cr2.right() - pad - barra - 4, .y = ta.y, .w = barra + 8, .h = vh };
+        const hb = d.hit(ctx, 0x7109, hr);
+        qa.mark(hr, "viewer:pedaco-rolagem", .{});
+        if (hb.held) pedaco.rolagem += ctx.io.*.MouseDelta.y * max_rol / @max(vh - thumb_h, 1);
+        pedaco.rolagem = std.math.clamp(pedaco.rolagem, 0, max_rol);
+        const trilho: d.Rect = .{ .x = hr.x + 4, .y = ta.y, .w = barra, .h = vh };
+        d.rect(dl, trilho, ctx.col(.text).alpha(0.07 * a), barra / 2);
+        const thumb: d.Rect = .{ .x = trilho.x, .y = ta.y + (vh - thumb_h) * (pedaco.rolagem / max_rol), .w = barra, .h = thumb_h };
+        d.rect(dl, thumb, ctx.col(.text).alpha((if (hb.hovered or hb.held) @as(f32, 0.5) else 0.3) * a), barra / 2);
+        c.ImDrawList_PushClipRect(dl, d.v(ta.x - 2, ta.y), d.v(ta.right() + 2, ta.bottom()), true);
+    } else pedaco.rolagem = 0;
+    const cor = if (ok) ctx.col(.text) else ctx.col(.muted);
+    _ = inbox.wrapText(dl, font, fs, ta.x, ta.y - pedaco.rolagem, tw, texto, max_linhas, cor.alpha(a));
+    if (max_rol > 0) {
+        // Onde ainda há texto escondido, a borda da área some no fundo do cartão.
+        const fade = @min(lh, vh / 3);
+        if (pedaco.rolagem > 0.5) c.ImDrawList_AddRectFilledMultiColor(dl, d.v(ta.x - 2, ta.y), d.v(ta.right() + 2, ta.y + fade), fundo.col(a), fundo.col(a), fundo.col(0), fundo.col(0));
+        if (pedaco.rolagem < max_rol - 0.5) c.ImDrawList_AddRectFilledMultiColor(dl, d.v(ta.x - 2, ta.bottom() - fade), d.v(ta.right() + 2, ta.bottom()), fundo.col(0), fundo.col(0), fundo.col(a), fundo.col(a));
+        c.ImDrawList_PopClipRect(dl);
+    }
     if (!ok) return;
     const lbl = i18n.tr("Copiar", "Copy");
     const bw = d.width(fam.get(.semibold), 13, lbl) + 24;
-    const br: d.Rect = .{ .x = cr2.right() - 14 - bw, .y = cr2.bottom() - 12 - 28, .w = bw, .h = 28 };
+    const br: d.Rect = .{ .x = cr2.right() - pad - bw, .y = cr2.bottom() - pad - bh, .w = bw, .h = bh };
     const hb = d.hit(ctx, 0x7108, br);
     qa.mark(br, "viewer:pedaco-copiar", .{});
-    d.rect(dl, br, ctx.col(.accent).alpha((if (hb.hovered) @as(f32, 1) else 0.85) * k * ki), 6);
-    d.text(dl, fam.get(.semibold), 13, br.x + 12, d.centerY(br, 13), ctx.col(.accent_text).alpha(k * ki), lbl);
+    d.rect(dl, br, ctx.col(.accent).alpha((if (hb.hovered) @as(f32, 1) else 0.85) * a), 6);
+    d.text(dl, fam.get(.semibold), 13, br.x + 12, d.centerY(br, 13), ctx.col(.accent_text).alpha(a), lbl);
     if (hb.clicked) if (ctx.st.gpa.dupe(u8, r.text)) |owned| ctx.act(.{ .copy = owned }) else |_| {};
 }
 

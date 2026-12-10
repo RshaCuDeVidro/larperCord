@@ -19,6 +19,7 @@ const ocr = @import("../core/ocr.zig");
 const tess = @import("../platform/tesseract.zig");
 const images = @import("../ui/images.zig");
 const voz_audio = @import("voz_audio.zig");
+const qa = @import("../ui/qa.zig");
 const nowMs = @import("fake_gateway.zig").nowMs;
 
 const alloc = std.heap.c_allocator;
@@ -57,6 +58,10 @@ var fila: ocr.Fila = .{ .gpa = alloc };
 var results: std.ArrayList(Result) = .empty;
 var langs_buf: [64]u8 = undefined;
 var langs_len: usize = 0;
+/// O idioma da interface, para a thread escolher sozinha quando a procura acabou agora,
+/// nela mesma, e a interface ainda não escolheu (o primeiro pedido da sessão).
+var ui_buf: [16]u8 = undefined;
+var ui_len: usize = 0;
 
 var sem: ?*c.SDL_Semaphore = null;
 var thread: ?*c.SDL_Thread = null;
@@ -102,11 +107,31 @@ pub fn setLangs(l: []const u8) void {
     langs_len = n;
 }
 
-fn langs(out: *[64]u8) []const u8 {
+/// O idioma da interface ("pt"), a cada pedido da pessoa.
+pub fn setUiLang(l: []const u8) void {
     c.SDL_LockSpinlock(&lock);
     defer c.SDL_UnlockSpinlock(&lock);
-    @memcpy(out[0..langs_len], langs_buf[0..langs_len]);
-    return out[0..langs_len];
+    const n = @min(l.len, ui_buf.len);
+    @memcpy(ui_buf[0..n], l[0..n]);
+    ui_len = n;
+}
+
+fn langs(out: *[64]u8) []const u8 {
+    var ui: [16]u8 = undefined;
+    c.SDL_LockSpinlock(&lock);
+    const n = langs_len;
+    @memcpy(out[0..n], langs_buf[0..n]);
+    const nu = ui_len;
+    @memcpy(ui[0..nu], ui_buf[0..nu]);
+    c.SDL_UnlockSpinlock(&lock);
+    if (n > 0) return out[0..n];
+    // A interface escolhe na volta seguinte do laço; o pedido não espera por ela.
+    const st = tess.current();
+    var list: [tess.max_langs][]const u8 = undefined;
+    var lb: [64]u8 = undefined;
+    const pick = ocr.pickLangs(&lb, st.langList(&list), ui[0..nu]);
+    @memcpy(out[0..pick.len], pick);
+    return out[0..pick.len];
 }
 
 /// Põe na fila (a fila fica com o que o job tem) e acorda a thread. Só a thread da
@@ -261,6 +286,17 @@ fn workerMain(_: ?*anyopaque) callconv(.c) c_int {
     return 0;
 }
 
+/// Um arquivo inteiro em `out` (só o QA: `visor:file://…`).
+fn lerArquivo(path: []const u8, out: *std.ArrayList(u8)) bool {
+    var pb: [1024]u8 = undefined;
+    const z = std.fmt.bufPrintSentinel(&pb, "{s}", .{path}, 0) catch return false;
+    var size: usize = 0;
+    const data = c.SDL_LoadFile(z.ptr, &size) orelse return false;
+    defer c.SDL_free(data);
+    out.appendSlice(alloc, @as([*]const u8, @ptrCast(data))[0..size]) catch return false;
+    return true;
+}
+
 const Worker = struct {
     reader: ?tess.Reader = null,
     curl: ?*c.CURL = null,
@@ -311,6 +347,12 @@ const Worker = struct {
             if (!images.demoPng(j.url, side, &downloaded)) return finish(j, .failed, &.{});
             data = downloaded.items;
         }
+        if (data.len == 0 and qa.compiled and std.mem.startsWith(u8, j.url, "file://")) {
+            // Só nos builds com o robô: o print de uma tela de verdade, aberto pela cena
+            // (app_cena.zig `visor:file://…`), para ler um pedaço dele sem rede.
+            if (!lerArquivo(j.url[7..], &downloaded)) return finish(j, .failed, &.{});
+            data = downloaded.items;
+        }
         if (data.len == 0) {
             if (j.url.len == 0) return finish(j, .failed, &.{});
             var allow_video = false;
@@ -341,15 +383,22 @@ const Worker = struct {
             rw = p.w;
             rh = p.h;
         }
-        var grey = ocr.toGrey(alloc, rgba, rw, rh) catch return finish(j, .failed, &.{});
+        // Em tons de cinza, a letra escura no fundo claro e com margem; o pedaço amplia mais.
+        var grey = ocr.prepare(alloc, rgba, rw, rh, if (j.regiao != null) .pedaco else .inteira) catch return finish(j, .failed, &.{});
         defer grey.deinit(alloc);
         const reader = w.readerFor() orelse return finish(j, .no_tesseract, &.{});
-        // Dobrada: as letras ficam com o dobro de pixels por ponto.
-        const dpi: c_int = if (grey.w > rw) 192 else 96;
-        const raw = reader.read(alloc, &grey, dpi) orelse return finish(j, .failed, &.{});
+        // Ampliada: as letras ficam com mais pixels por ponto (core/ocr.zig `Grey.dpi`).
+        const raw = if (j.regiao != null) blk: {
+            // Um pedaço: palavra por palavra, na ordem de leitura de um print (os blocos do
+            // Tesseract pulam de um lado para o outro numa tela de interface) e sem os
+            // desenhos que viram letra (core/ocr.zig `ordenar`).
+            var lidas = reader.readWords(alloc, &grey, grey.dpi()) orelse return finish(j, .failed, &.{});
+            defer lidas.deinit(alloc);
+            break :blk ocr.ordenar(alloc, lidas.lista) catch return finish(j, .failed, &.{});
+        } else reader.read(alloc, &grey, grey.dpi()) orelse return finish(j, .failed, &.{});
         defer alloc.free(raw);
-        var buf: [ocr.max_text]u8 = undefined;
-        const clean = ocr.cleanText(&buf, raw);
+        var buf: [ocr.max_text_pedaco]u8 = undefined;
+        const clean = ocr.cleanText(buf[0..if (j.regiao != null) ocr.max_text_pedaco else ocr.max_text], raw);
         _ = read_count.fetchAdd(1, .monotonic);
         if (clean.len == 0) return finish(j, .no_text, &.{});
         const text = alloc.dupe(u8, clean) catch return finish(j, .failed, &.{});

@@ -33,7 +33,8 @@
 //!   mouse:<x>,<y>    leva o mouse até o ponto (pontos da interface)
 //!   aperta, solta    aperta e solta o botão esquerdo onde o mouse está (com `mouse:`
 //!                    no meio, um arrasto)
-//!   visor:<endereço> abre a imagem no visualizador ("demo:texto": o bilhete com texto)
+//!   visor:<endereço> abre a imagem no visualizador ("demo:texto": o bilhete com texto;
+//!                    "file://<caminho>": um print de verdade, que dá para ler um pedaço)
 //!   roda:<n>         n voltas da roda onde o mouse está (negativo: para baixo)
 //!   config:<página>  abre as Configurações na página (o nome de ui/settings_state.zig Page)
 //!   fecha            fecha as Configurações
@@ -240,15 +241,19 @@ fn executa(app: *App, p: []const u8, settled: bool) bool {
         return quadros > 2;
     }
     // `visor:<endereço>`: abre a imagem no visualizador (a da demonstração com texto é
-    // "demo:texto", para ler um pedaço dela).
+    // "demo:texto", para ler um pedaço dela; "file://<caminho>", o print de uma tela de
+    // verdade, no tamanho dele).
     if (eql(u8, nome, "visor")) {
         var v: @import("ui/state.zig").Viewer = .{ .w = 960, .h = 540 };
         const n = @min(arg.len, v.url.len);
         @memcpy(v.url[0..n], arg[0..n]);
         v.url_len = @intCast(n);
-        const nm = "bilhete.png";
-        @memcpy(v.name[0..nm.len], nm);
-        v.name_len = nm.len;
+        const arquivo = std.mem.startsWith(u8, arg, "file://");
+        v.original = arquivo;
+        const nm = if (arquivo) std.fs.path.basename(arg) else "bilhete.png";
+        const nn = @min(nm.len, v.name.len);
+        @memcpy(v.name[0..nn], nm[0..nn]);
+        v.name_len = @intCast(nn);
         app.st.viewer = v;
         return true;
     }

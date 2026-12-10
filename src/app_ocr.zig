@@ -212,6 +212,7 @@ pub fn indexChannel(store: *const Store, ch: Id) struct { ask: Ask, count: u32 }
             if (ocr_imagens.push(j, 0)) n += 1;
         }
     }
+    if (n > 0) ocr_imagens.setUiLang(i18n.current());
     batch.asked += n;
     return .{ .ask = if (n == 0) .none else .ok, .count = n };
 }
@@ -223,6 +224,7 @@ pub fn copyText(url: []const u8, msg: Id, idx: u8, name: []const u8) bool {
     if (idx > bi.ocr_max_idx) j.msg = 0;
     j.url = alloc.dupe(u8, url) catch return false;
     j.setName(name);
+    ocr_imagens.setUiLang(i18n.current());
     return ocr_imagens.push(j, 0);
 }
 
@@ -243,12 +245,16 @@ pub fn readRegion(url: []const u8, name: []const u8, reg: ocr.Regiao) u32 {
     var j: ocr.Job = .{ .kind = .copy, .regiao = reg, .pedido = ultimo_pedido };
     j.url = alloc.dupe(u8, url) catch return 0;
     j.setName(name);
+    ocr_imagens.setUiLang(i18n.current());
     return if (ocr_imagens.push(j, 0)) ultimo_pedido else 0;
 }
 
 fn pedacoLido(r: *ocr_imagens.Result) void {
     if (pedaco.text.len > 0) alloc.free(pedaco.text);
     pedaco = .{ .pedido = r.pedido, .status = r.status, .text = r.text };
+    // Só nos builds com o robô, com o QA ou uma cena rodando: o texto lido vai para o
+    // registro, para comparar a leitura de um pedaço sem olhar o print.
+    if (@import("ui/qa.zig").on()) std.log.info("ocr: pedaço {d} ({s}):\n{s}", .{ r.pedido, @tagName(r.status), r.text });
     // O texto agora é daqui (quem chamou não solta).
     r.text = &.{};
 }
