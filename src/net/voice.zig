@@ -531,6 +531,7 @@ const Worker = struct {
     }
 
     fn connectWs(w: *Worker, url: [:0]const u8) bool {
+        @import("../ui/images.zig").curlGlobalInit();
         const h = c.curl_easy_init() orelse return false;
         sys.curlTlsWebSocket(h);
         w.ws = h;

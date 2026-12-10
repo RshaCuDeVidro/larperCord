@@ -2079,6 +2079,8 @@ fn memoryRows(p: *Page) void {
             heap_aberto = true;
             statRow(p, row_h, i18n.tr("Heap em uso (malloc)", "Heap in use (malloc)"), mbText(&v, "", pt.heapUsado()));
         }
+        // Uma parte zerada (menos de 1 KB) só enche a lista; a busca ainda acha o nome.
+        if (pt.get(x) == 0 and !coleta.ativa) continue;
         const est = x == .mensagens or x == .pessoas or x == .lugares;
         parteRow(p, row_h, parteLabel(&l, x), mbText(&v, if (est) "~" else "", pt.get(x)), x.doHeap() and heap_aberto);
     }

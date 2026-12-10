@@ -175,7 +175,9 @@ fn quinzeDms() [15 * 3]Op {
 fn desempenhoMostrado(app: *App) bool {
     const pt = settings.mem_partes_vistas;
     return settings.mem_use.n_channels >= 2400 and app.stats.frames_built > 0 and
-        pt.total_kb > 0 and pt.soma() == pt.total_kb and pt.heapUsado() > 0;
+        pt.total_kb > 0 and pt.soma() == pt.total_kb and pt.heapUsado() > 0 and
+        // O curl conta o que aloca (platform/mem_contas.zig): com conexões abertas, não é zero.
+        pt.tem[@intFromEnum(@import("core/mem_partes.zig").Parte.curl)] and pt.get(.curl) > 0;
 }
 
 pub const ops = [_]Op{

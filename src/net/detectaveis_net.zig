@@ -342,6 +342,7 @@ fn headerCb(ptr: [*c]u8, size: usize, n: usize, ud: ?*anyopaque) callconv(.c) us
 
 /// GET /applications/detectable (com If-None-Match quando já há lista). null = sem rede.
 fn fetch(etag: []const u8) ?Got {
+    @import("../ui/images.zig").curlGlobalInit();
     const h = c.curl_easy_init() orelse return null;
     defer c.curl_easy_cleanup(h);
     sys.curlTls(h);

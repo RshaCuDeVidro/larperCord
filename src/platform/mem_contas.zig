@@ -62,7 +62,17 @@ pub fn imgui() void {
 pub fn curlInit() void {
     if (comptime !tem) return;
     const rc = c.curl_global_init_mem(c.CURL_GLOBAL_DEFAULT, larper_curl_malloc, larper_curl_free, larper_curl_realloc, larper_curl_strdup, larper_curl_calloc);
-    if (rc == c.CURLE_OK) aceitou[@intFromEnum(Lib.curl)] = true else _ = c.curl_global_init(c.CURL_GLOBAL_DEFAULT);
+    if (rc != c.CURLE_OK) {
+        _ = c.curl_global_init(c.CURL_GLOBAL_DEFAULT);
+        return;
+    }
+    // Com o curl já iniciado (um curl_easy_init antes daqui), o curl_global_init_mem devolve OK
+    // sem trocar as funções: um bloco de teste diz se elas valem. Sem elas, a linha do curl
+    // some de Desempenho em vez de mostrar 0 KB.
+    const antes = larper_mem_conta(@intFromEnum(Lib.curl));
+    const p = c.curl_easy_escape(null, "a", 1);
+    aceitou[@intFromEnum(Lib.curl)] = p != null and larper_mem_conta(@intFromEnum(Lib.curl)) > antes;
+    c.curl_free(p);
 }
 
 /// Bytes alocados agora pela biblioteca (null = ela não usa as nossas funções).

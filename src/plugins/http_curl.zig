@@ -241,6 +241,7 @@ fn perform(req: *wire.HttpReq, out: *std.ArrayList(u8), heads: *std.ArrayList(u8
 
 /// Um pedido só, sem seguir nada. Devolve o status.
 fn once(req: *wire.HttpReq, logical: []const u8, method: wire.Method, with_body: bool, with_creds: bool, left_ms: u64, out: *std.ArrayList(u8), hs: *HeaderSink) !u16 {
+    @import("../ui/images.zig").curlGlobalInit();
     const h = c.curl_easy_init() orelse return error.Network;
     defer c.curl_easy_cleanup(h);
     var sink: Sink = .{ .gpa = req.gpa, .out = out };

@@ -164,6 +164,9 @@ pub fn wakeUi() void {
 }
 
 pub fn fetch(url: [:0]const u8, out: *std.ArrayList(u8), max: usize, progress: ?*std.atomic.Value(usize)) !void {
+    // A verificação roda antes do gateway: sem isto, o primeiro curl_easy_init iniciava o curl
+    // com o malloc comum e as funções que contam (platform/mem_contas.zig) não entravam mais.
+    @import("../ui/images.zig").curlGlobalInit();
     const h = c.curl_easy_init() orelse return error.Network;
     defer c.curl_easy_cleanup(h);
     var sink: Sink = .{ .out = out, .max = max, .progress = progress };
