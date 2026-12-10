@@ -4,7 +4,8 @@
 //! instalar (ui/settings_ocr.zig).
 //!
 //! Só a API em C dele (`capi.h`, estável desde a 4.0): criar, iniciar com os idiomas,
-//! passar a imagem em tons de cinza, pegar o texto em UTF-8 e soltar. Cada thread usa a
+//! passar a imagem em tons de cinza, pegar o texto em UTF-8 (ou cada palavra com a caixa
+//! dela, para o pedaço da imagem refazer a ordem de leitura) e soltar. Cada thread usa a
 //! sua instância; aqui só a de net/ocr_imagens.zig.
 //!
 //! Onde procura a biblioteca: Linux, `libtesseract.so.5` (e a .4) pelo nome; Windows, as
@@ -18,6 +19,8 @@ const c = @import("c");
 const ocr = @import("../core/ocr.zig");
 
 pub const Handle = opaque {};
+pub const ResultIt = opaque {};
+pub const PageIt = opaque {};
 
 /// Funções que usamos (o nome do campo é o símbolo).
 pub const Api = struct {
@@ -33,7 +36,17 @@ pub const Api = struct {
     TessDeleteText: *const fn ([*:0]const u8) callconv(.c) void,
     TessBaseAPIClear: *const fn (*Handle) callconv(.c) void,
     TessBaseAPIEnd: *const fn (*Handle) callconv(.c) void,
+    TessBaseAPIRecognize: *const fn (*Handle, ?*anyopaque) callconv(.c) c_int,
+    TessBaseAPIGetIterator: *const fn (*Handle) callconv(.c) ?*ResultIt,
+    TessResultIteratorDelete: *const fn (*ResultIt) callconv(.c) void,
+    TessResultIteratorNext: *const fn (*ResultIt, c_int) callconv(.c) c_int,
+    TessResultIteratorGetUTF8Text: *const fn (*const ResultIt, c_int) callconv(.c) ?[*:0]u8,
+    TessResultIteratorGetPageIterator: *const fn (*ResultIt) callconv(.c) ?*PageIt,
+    TessPageIteratorBoundingBox: *const fn (*const PageIt, c_int, *c_int, *c_int, *c_int, *c_int) callconv(.c) c_int,
 };
+
+/// TessPageIteratorLevel: de palavra em palavra.
+const ril_word: c_int = 3;
 
 /// PSM_AUTO: acha sozinho os blocos de texto (um print tem vários).
 const psm_auto: c_int = 3;
@@ -372,8 +385,66 @@ pub const Reader = struct {
         return gpa.dupe(u8, std.mem.span(txt)) catch null;
     }
 
+    /// Cada palavra da imagem com a caixa dela (em pixels de `g`), na ordem do Tesseract.
+    /// null: falhou.
+    pub fn readWords(r: *Reader, gpa: std.mem.Allocator, g: *const ocr.Grey, dpi: c_int) ?Palavras {
+        const a = &api;
+        a.TessBaseAPISetImage(r.h, g.data.ptr, @intCast(g.w), @intCast(g.h), 1, @intCast(g.w));
+        a.TessBaseAPISetSourceResolution(r.h, dpi);
+        defer a.TessBaseAPIClear(r.h);
+        if (a.TessBaseAPIRecognize(r.h, null) != 0) return null;
+        var out: Palavras = .{};
+        // Nada achado: o iterador nem existe.
+        const it = a.TessBaseAPIGetIterator(r.h) orelse return out;
+        defer a.TessResultIteratorDelete(it);
+        const page = a.TessResultIteratorGetPageIterator(it) orelse return out;
+        // As caixas guardam onde o texto de cada uma começa (o texto cresce e muda de lugar).
+        var caixas: std.ArrayList(struct { x0: i32, y0: i32, x1: i32, y1: i32, ini: usize, fim: usize }) = .empty;
+        defer caixas.deinit(gpa);
+        while (true) {
+            if (a.TessResultIteratorGetUTF8Text(it, ril_word)) |txt| {
+                defer a.TessDeleteText(txt);
+                var x0: c_int = 0;
+                var y0: c_int = 0;
+                var x1: c_int = 0;
+                var y1: c_int = 0;
+                const s = std.mem.span(txt);
+                if (s.len > 0 and a.TessPageIteratorBoundingBox(page, ril_word, &x0, &y0, &x1, &y1) != 0) {
+                    const ini = out.texto.items.len;
+                    out.texto.appendSlice(gpa, s) catch {
+                        out.deinit(gpa);
+                        return null;
+                    };
+                    caixas.append(gpa, .{ .x0 = x0, .y0 = y0, .x1 = x1, .y1 = y1, .ini = ini, .fim = out.texto.items.len }) catch {
+                        out.deinit(gpa);
+                        return null;
+                    };
+                }
+            }
+            if (a.TessResultIteratorNext(it, ril_word) == 0) break;
+        }
+        out.lista = gpa.alloc(ocr.Palavra, caixas.items.len) catch {
+            out.deinit(gpa);
+            return null;
+        };
+        for (caixas.items, out.lista) |cx, *p| p.* = .{ .x0 = cx.x0, .y0 = cx.y0, .x1 = cx.x1, .y1 = cx.y1, .texto = out.texto.items[cx.ini..cx.fim] };
+        return out;
+    }
+
     pub fn close(r: *Reader) void {
         api.TessBaseAPIEnd(r.h);
         api.TessBaseAPIDelete(r.h);
+    }
+};
+
+/// As palavras de uma leitura (`Reader.readWords`): o texto de cada uma aponta para `texto`.
+pub const Palavras = struct {
+    lista: []ocr.Palavra = &.{},
+    texto: std.ArrayList(u8) = .empty,
+
+    pub fn deinit(p: *Palavras, gpa: std.mem.Allocator) void {
+        if (p.lista.len > 0) gpa.free(p.lista);
+        p.texto.deinit(gpa);
+        p.* = .{};
     }
 };
