@@ -274,6 +274,11 @@ pub fn identifyProperties(buf: []u8) ?[]const u8 {
     trava.lock();
     defer trava.unlock();
     launch();
+    // A sessão de uso nasce antes do IDENTIFY (com o foco), como a do cliente web, que a
+    // leva nas propriedades e anuncia o mesmo ID no op 41 do READY. Sem isto, o primeiro
+    // IDENTIFY saía sem `client_heartbeat_session_id` e o op 41 apresentava uma sessão
+    // que o Discord nunca viu no IDENTIFY.
+    _ = tickSessao(focado.load(.monotonic));
     const cold = !identificou;
     identificou = true;
     return web.properties(buf, .{
