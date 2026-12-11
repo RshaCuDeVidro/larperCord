@@ -270,6 +270,12 @@ const enviada = "mensagem do app pela rede";
 /// O token que o READY traz no `auth_token` (/ctl/renova): também de mentira e sem pontos.
 const token_renovado = "larper-qa-token-renovado-falso";
 const depois_renovar = "mensagem com o token novo";
+/// O segundo, do trecho em que a sessão só retoma com o token que a abriu.
+const token_renovado2 = "larper-qa-token-renovado-dois-falso";
+
+fn comTokenNovo2(app: *App) bool {
+    return app.net == .real and std.mem.eql(u8, app.net.real.token, token_renovado2);
+}
 
 fn comTokenNovo(app: *App) bool {
     return app.net == .real and std.mem.eql(u8, app.net.real.token, token_renovado);
@@ -325,6 +331,9 @@ pub const ops = [_]Op{
     expect("os canais que o Discord esconde (flag 1 << 17, \"__hidden__\") não entram na lista", semOcultos),
     expectT("IDENTIFY do cliente web (properties, capabilities, compress false, presence, client_state) e a URL com zlib-stream", pergunta("/ctl/check/identify"), 3000),
     expectT("heartbeat no intervalo do HELLO, levando o último seq", pergunta("/ctl/check/heartbeat"), 4000),
+    // Como o cliente web: a sessão de uso nasce antes do IDENTIFY e o op 41 anuncia a mesma.
+    // O primeiro IDENTIFY saía sem ela, e o op 41 trazia uma sessão que o Discord nunca viu (#59).
+    expectT("o primeiro IDENTIFY leva a sessão de uso (client_heartbeat_session_id) que o op 41 anuncia logo depois", pergunta("/ctl/check/sessao_uso"), 4000),
 
     s("rede: histórico"),
     click(ctl("guild:{d}", .{guild})),
@@ -400,6 +409,10 @@ pub const ops = [_]Op{
     .{ .wait = 1200 },
     expect("nenhum pedido a mais depois disso", pergunta(ctl("/ctl/check/ratelimit?channel={d}&ms=600&depois=1", .{limite}))),
 
+    // Uma sessão de pé por 60 s zera a espera entre as tentativas (net/retry.zig): sem isto,
+    // depois das quedas rápidas dos trechos de cima o app espera até meio minuto para voltar
+    // (o teto de quem cai sem parar) e os trechos da renovação passam do prazo.
+    .{ .wait = 61000 },
     // O READY com `auth_token` (a renovação do token): depois dele o servidor só aceita o
     // novo, no REST, no IDENTIFY e no RESUME, como um token que morreu. Antes de o app usar o
     // `auth_token`, o primeiro pedido ou a primeira retomada depois dele levavam o velho (#59).
@@ -415,10 +428,23 @@ pub const ops = [_]Op{
     expectT("o envio depois da renovação chega (o MESSAGE_CREATE volta)", temMsg(limite, depois_renovar), 4000),
     expect("todo pedido REST depois da renovação leva o token novo", pergunta("/ctl/check/renovado")),
     manda("o servidor fecha o socket com 4000", "/ctl/close?code=4000"),
-    // Depois das quedas rápidas dos trechos de cima, a espera já dobrou até o teto (60 s, um
-    // décimo no Discord de mentira: 6 s, 20% para mais ou para menos).
-    expectT("volta com RESUME levando o token novo", pergunta("/ctl/check/resume?kind=close"), 15000),
+    expectT("volta com RESUME levando o token novo", pergunta("/ctl/check/resume?kind=close"), 8000),
     expect("o app volta para conectado", conectado),
+    .{ .wait = 1500 },
+    expect("a conta continua aberta, sem voltar para a tela de entrada", naoSaiu),
+
+    // Se o Discord prender a sessão ao token que a abriu, o RESUME com o token renovado leva
+    // 4004: isso recusa a sessão, não o token de agora. O app abre uma sessão nova com ele em
+    // vez de apagar a conta (PR #61); antes, a conta caía na tela de entrada.
+    s("rede: token renovado e o RESUME com ele recusado"),
+    manda("o próximo READY traz outro token, e a sessão aberta com o velho só retoma com o velho", "/ctl/renova?token=" ++ token_renovado2 ++ "&estrito=1"),
+    manda("o servidor manda op 9 sem retomada", "/ctl/op9?resumable=0"),
+    expectT("op 9: abre uma sessão nova com IDENTIFY", pergunta("/ctl/check/fresh?min_ms=100"), 15000),
+    expectT("READY com o auth_token e o app conectado", conectado, 8000),
+    expect("a conexão passa a usar o token novo", comTokenNovo2),
+    manda("o servidor fecha o socket com 4000", "/ctl/close?code=4000"),
+    expectT("o RESUME com o token novo leva 4004, e o app abre uma sessão nova com IDENTIFY e o token novo", pergunta("/ctl/check/reidentificou"), 30000),
+    expectT("READY de novo e o app conectado", conectado, 10000),
     .{ .wait = 1500 },
     expect("a conta continua aberta, sem voltar para a tela de entrada", naoSaiu),
 

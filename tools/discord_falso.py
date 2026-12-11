@@ -36,6 +36,9 @@ Control channel (same port, used by src/qa_rede.zig; all GET, answers JSON):
                                         Discord does for clients with that capability); from then on
                                         only T works: the old one gets 401 on REST and 4004 on IDENTIFY
                                         and RESUME, like a dead token
+  /ctl/renova?token=T&estrito=1         the same, and a session only resumes with the token it was
+                                        opened with: a RESUME with T against the session opened with
+                                        the old token gets 4004 (a fresh IDENTIFY with T works)
   /ctl/noack                            stop acking heartbeats on the current connection
   /ctl/rate429?channel=ID&count=N&retry_after=S   next N history GETs answer 429
   /ctl/echo?ms=N                        delay the MESSAGE_CREATE echo of a sent message
@@ -117,7 +120,9 @@ def iso(ms=None):
 
 
 class Session:
-    def __init__(self):
+    def __init__(self, token=None):
+        # The token of the IDENTIFY that opened it (/ctl/renova?estrito=1 resumes only with it).
+        self.token = token
         self.id = os.urandom(16).hex()
         self.seq = 0
         self.events = []
@@ -130,6 +135,7 @@ state = {
     "velho": None,
     "renovar": None,
     "renovado_t": None,
+    "estrito": False,
     "session": None,
     "live": None,
     "conns": [],
@@ -412,7 +418,7 @@ def on_identify(conn, d):
     with lock:
         if state["session"] is not None:
             state["session"].valid = False
-        s = Session()
+        s = Session(d.get("token"))
         state["session"] = s
         state["live"] = conn
         conn.ready = True
@@ -429,6 +435,10 @@ def on_identify(conn, d):
 def on_resume(conn, d):
     conn.resume = d
     if d.get("token") != state["token"]:
+        return conn.close(4004, "Authentication failed.")
+    s = state["session"]
+    if state["estrito"] and s is not None and d.get("session_id") == s.id and d.get("token") != s.token:
+        # The session was opened with the token the READY replaced: it doesn't resume with another.
         return conn.close(4004, "Authentication failed.")
     with lock:
         s = state["session"]
@@ -847,6 +857,45 @@ def chk_renovado(q):
     return not bad, "; ".join(bad[:4]) or f"{len(reqs)} pedidos com o token novo"
 
 
+def chk_reidentificou(q):
+    """After the close: the RESUME with the new token got 4004, and the app opened a fresh
+    session (IDENTIFY with the token that works now) instead of giving up."""
+    t, later, err = after_trigger("close")
+    if err:
+        return False, err
+    if len(later) < 2:
+        return False, f"{len(later)} conexão(ões) depois do fechamento; esperava o RESUME recusado e um IDENTIFY"
+    r, i = later[0], later[1]
+    bad = []
+    if r.first_op != 6 or r.server_close != 4004:
+        bad.append(f"a primeira começou com op {r.first_op} e fechou com {r.server_close}, não RESUME recusado com 4004")
+    if i.first_op != 2:
+        bad.append(f"a seguinte começou com op {i.first_op}, não IDENTIFY")
+    elif (i.identify or {}).get("token") != state["token"]:
+        bad.append("o IDENTIFY não levou o token de agora")
+    return not bad, "; ".join(bad) or "ok"
+
+
+def chk_sessao_uso(q):
+    """The first IDENTIFY carries the usage session (client_heartbeat_session_id) that the op 41 of
+    the same connection announces, as the web client does."""
+    with lock:
+        firsts = [c for c in state["conns"] if c.first_op == 2]
+    if not firsts:
+        return False, "nenhum IDENTIFY"
+    c = firsts[0]
+    op41 = [d for (_, op, d) in c.ops if op == 41 and isinstance(d, dict)]
+    if not op41:
+        return False, "nenhum op 41 na primeira conexão"
+    hid = ((c.identify or {}).get("properties") or {}).get("client_heartbeat_session_id")
+    sid = op41[0].get("session_id")
+    if hid is None:
+        return False, f"o primeiro IDENTIFY saiu sem client_heartbeat_session_id, e o op 41 anunciou {sid}"
+    if hid != sid:
+        return False, f"o IDENTIFY levou {hid} e o op 41 anunciou {sid}"
+    return True, "ok"
+
+
 def chk_fresh(q):
     t, later, err = after_trigger("op9")
     if err:
@@ -940,7 +989,7 @@ def chk_op8(q):
 
 
 CHECKS = {"identify": chk_identify, "heartbeat": chk_heartbeat, "rest": chk_rest, "history": chk_history,
-          "sent": chk_sent, "resume": chk_resume, "fresh": chk_fresh, "renovado": chk_renovado, "zombie": chk_zombie,
+          "sent": chk_sent, "resume": chk_resume, "fresh": chk_fresh, "renovado": chk_renovado, "reidentificou": chk_reidentificou, "sessao_uso": chk_sessao_uso, "zombie": chk_zombie,
           "ratelimit": chk_ratelimit, "no_reconnect": chk_no_reconnect, "op8": chk_op8}
 
 
@@ -999,6 +1048,7 @@ def ctl(name, q):
     if name == "renova":
         with lock:
             state["renovar"] = q1(q, "token", "larper-qa-token-renovado-falso")
+            state["estrito"] = q1(q, "estrito", "0") == "1"
         return True
     if name == "noack":
         with lock:
