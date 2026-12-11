@@ -3,6 +3,19 @@
 //! IDENTIFY atrás do outro, e o Discord limita quantos cada conta pode fazer por dia.
 const std = @import("std");
 
+/// Hash de um token, para comparar o do IDENTIFY que abriu a sessão com o de agora sem
+/// guardar os dois em claro.
+pub fn hashToken(t: []const u8) u64 {
+    return std.hash.Wyhash.hash(0, t);
+}
+
+/// O token de agora não é o que o IDENTIFY apresentou (`presented` é o hash dele):
+/// um 4004 a seguir é dessa sessão velha, não prova que o token atual morreu — vale abrir
+/// uma sessão nova com ele. Se o próximo IDENTIFY também levar 4004, aí sim o token morreu.
+pub fn tokenTrocado(presented: u64, current: []const u8) bool {
+    return hashToken(current) != presented;
+}
+
 pub const min_ms: u32 = 2000;
 pub const cap_ms: u32 = 60_000;
 /// Aceita e derruba sem parar: aí nem adianta insistir a cada minuto.
@@ -99,6 +112,16 @@ test "aceitar e derrubar sem parar sobe até 5 minutos e avisa uma vez" {
     }
     try testing.expectEqual(1, warned);
     try testing.expectEqual(flapping_cap_ms, r.wait_ms);
+}
+
+test "4004 depois que o token troca pede sessão nova, não o fim da conta" {
+    // O IDENTIFY apresentou o token velho (o hash guardado); o READY o renovou.
+    const presented = hashToken("token.velho");
+    try testing.expect(tokenTrocado(presented, "token.novo"));
+    // O token apresentado ainda é o de agora: o 4004 é dele mesmo, sem saída.
+    try testing.expect(!tokenTrocado(presented, "token.velho"));
+    // Nada apresentado ainda (hash zero): qualquer token atual é outro.
+    try testing.expect(tokenTrocado(0, "token.que-veio-do-login"));
 }
 
 test "a espera varia no máximo 20%" {

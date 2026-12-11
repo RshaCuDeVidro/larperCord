@@ -28,7 +28,8 @@ const nowMs = @import("fake_gateway.zig").nowMs;
 const monoMs = @import("fake_gateway.zig").monoMs;
 const j = @import("jsonx.zig");
 const moderacao = @import("../core/moderacao.zig");
-const Retry = @import("retry.zig").Retry;
+const retry_mod = @import("retry.zig");
+const Retry = retry_mod.Retry;
 const timeline = @import("../platform/timeline.zig");
 const i18n = @import("../ui/i18n.zig");
 const image_uri = @import("../core/image_uri.zig");
@@ -224,6 +225,9 @@ pub const Gateway = struct {
     /// O gateway já respondeu READY ou RESUMED nesta conexão.
     ws_ready: bool = false,
     ws_ready_ms: i64 = 0,
+    /// Hash do token do IDENTIFY que abriu a sessão (net/retry.zig `tokenTrocado`): num
+    /// 4004, diz se o token de agora é outro — o que o READY renovou no meio da sessão.
+    token_apresentado: u64 = 0,
     /// Como a conexão acabou, visto de dentro de uma espera do REST.
     ws_end: ?End = null,
     servicing: bool = false,
@@ -868,6 +872,15 @@ pub const Gateway = struct {
                 // A senha (ou a 2FA) acabou de mudar aqui: o token de antes deixou de valer e
                 // a conexão volta com o novo (net/seguranca_net.zig).
                 if (g.seguranca.tokenNovo(nowMs())) return .new_session;
+                // O READY renovou o token no meio da sessão e o RESUME saiu com o novo
+                // contra a sessão aberta com o velho: o 4004 recusa a sessão, não prova
+                // que o token de agora morreu. Sessão nova com ele — se o próximo
+                // IDENTIFY também levar 4004 (sem troca no meio), aí sim é fatal e o
+                // token guardado é esquecido, como antes.
+                if (retry_mod.tokenTrocado(g.token_apresentado, g.token)) {
+                    if (debug_log.isOn()) std.log.info("gateway: 4004 com o token trocado no meio da sessão; sessão nova com o token de agora", .{});
+                    return .new_session;
+                }
                 g.emit(.{ .status = .rejected });
                 g.notice("token inválido ou expirado (4004). Atualize o token e reinicie.", "invalid or expired token (4004). Update the token and restart.", .{});
                 return .fatal;
@@ -1125,6 +1138,7 @@ pub const Gateway = struct {
         out.appendSlice(alloc, "},\"compress\":false,\"client_state\":") catch return;
         out.appendSlice(alloc, client_state_json) catch return;
         out.appendSlice(alloc, "}}") catch return;
+        g.token_apresentado = retry_mod.hashToken(g.token);
         g.send(out.items);
     }
 
@@ -1162,6 +1176,8 @@ pub const Gateway = struct {
         out.appendSlice(alloc, ",\"session_id\":") catch return;
         j.writeString(&out, alloc, g.session_id[0..@as(usize, g.session_len)]) catch return;
         out.print(alloc, ",\"seq\":{d}}}}}", .{g.seq.?}) catch return;
+        // O RESUME não anota o token: o hash guardado é o do IDENTIFY que abriu a sessão.
+        // Se este RESUME levar 4004 com o token já trocado, é a sessão velha recusada.
         g.send(out.items);
     }
 
