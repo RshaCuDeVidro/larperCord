@@ -3574,9 +3574,12 @@ Somewhere Else
 Sort by activity or creation
 Sound
 sound changed: {s}
+Sound didn't open: {s}
 Sound effects
 Sound name
 sound pack exported: {s}
+Sound stopped, reopening: {s}
+Sound stopped: {s}
 Soundboard
 Soundboard settings
 soundboard updated

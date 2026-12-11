@@ -1,5 +1,12 @@
 # What changed in each version
 
+## 0.8.3
+
+**Fixes**
+- Screen sharing on Windows with "Share sound" (#58): the sound capture now runs on its own thread that waits for Windows' audio events, as Windows expects, instead of being read now and then from the screen capture loop. It asks for 32-bit float and then 16-bit, each in a fresh capture, and when the capture of every program but larperCord fails at any step (not only when it can't start), it falls back to the whole default output.
+- Screen sharing with "Share sound": when the sound doesn't open, the stream panel now says why (the Windows or PipeWire step that refused and its error code) instead of going live silent without a word. The debug log (Settings → Advanced) records which capture opened (on Windows, every app but larperCord or the whole default output; the rate, channels and format) and, every 5 seconds, how much sound came from the system, how much was dropped, and how many sound packets went out or why they didn't (#58).
+- When the default sound output changes during a stream (a Bluetooth headset connects, you switch devices), the shared sound comes back: the capture reopens on the new output, at most every 2 seconds, and after 3 failures in a row it stops trying and the panel shows why. Before, Windows kept answering that the device was gone and viewers heard nothing for the rest of the stream (#58).
+
 ## 0.8.2
 
 **Fixes**

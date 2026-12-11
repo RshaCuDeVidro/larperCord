@@ -276,6 +276,7 @@ test {
     _ = @import("core/pw_pod.zig");
     _ = @import("core/portal_tela.zig");
     _ = @import("core/tela_audio.zig");
+    _ = @import("core/tela_som.zig");
     _ = @import("platform/ffmpeg_tela.zig");
     _ = @import("platform/pipewire.zig");
     // O codificador da tela e da câmera: a placa (NVENC, VA-API, Media Foundation) ou o

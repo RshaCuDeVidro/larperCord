@@ -4449,6 +4449,9 @@ language "日本語" code="ja" english="Japanese"
 "{d} watching" "{d}人が視聴中"
 "{s} · {s}" "{s} · {s}"
 "{s} · {s} · with sound" "{s} · {s} · 音声あり"
+"Sound didn't open: {s}" "音声を開けませんでした：{s}"
+"Sound stopped, reopening: {s}" "音声が止まりました。開き直しています：{s}"
+"Sound stopped: {s}" "音声が止まりました：{s}"
 
 // Buscar sons da mesa de som (MyInstants e SoundButtonsWorld)
 "Brazil" "ブラジル"

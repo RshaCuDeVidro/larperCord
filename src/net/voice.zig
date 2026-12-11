@@ -910,7 +910,7 @@ const Worker = struct {
         }
 
         pub fn envia(io: EnvioIo, cab: *const [16]u8, plano: []const u8) void {
-            io.w.sendVideoRtp(cab, plano);
+            _ = io.w.sendVideoRtp(cab, plano);
         }
 
         pub fn rtcp(io: EnvioIo, cab: *const [8]u8, corpo: []const u8) void {
@@ -924,10 +924,11 @@ const Worker = struct {
 
     /// Um pacote de vídeo: o cabeçalho fixo e o preâmbulo da extensão em claro (dados
     /// autenticados), os elementos da extensão e a carga cifrados, a etiqueta e o nonce.
-    fn sendVideoRtp(w: *Worker, cab: *const [16]u8, plano: []const u8) void {
-        if (!sys.valid(w.udp) or !w.have_secret) return;
+    /// true: o sendto aceitou.
+    fn sendVideoRtp(w: *Worker, cab: *const [16]u8, plano: []const u8) bool {
+        if (!sys.valid(w.udp) or !w.have_secret) return false;
         var buf: [16 + video_envia_max + 16 + 4]u8 = undefined;
-        if (plano.len > video_envia_max) return;
+        if (plano.len > video_envia_max) return false;
         @memcpy(buf[0..16], cab);
         var nonce: [24]u8 = @splat(0);
         w.nonce +%= 1;
@@ -938,7 +939,11 @@ const Worker = struct {
         @memcpy(buf[16 + plano.len ..][0..16], &tag);
         @memcpy(buf[16 + plano.len + 16 ..][0..4], nonce[0..4]);
         const total = 16 + plano.len + 16 + 4;
-        if (sys.sendTo(w.udp, buf[0..total], &w.server) < 0) dbg("sendto do vídeo falhou", .{});
+        if (sys.sendTo(w.udp, buf[0..total], &w.server) < 0) {
+            dbg("sendto do vídeo falhou", .{});
+            return false;
+        }
+        return true;
     }
 
     /// RTCP que sai (o SR do nosso vídeo, o RR, o NACK e o retorno de transporte do que
@@ -1006,11 +1011,20 @@ const Worker = struct {
     }
 
     /// 20 ms do som da nossa tela: Opus, o DAVE e o pacote com a extensão 9. Sem som agora,
-    /// o relógio anda do mesmo jeito.
+    /// o relógio anda do mesmo jeito. Cada pacote que sai, e o porquê de cada um que não
+    /// sai, vai para os contadores do registro (net/tela_envia.zig `contaSom`; o "sem
+    /// captura" e o "fila vazia" são contados lá, no `pegaSom`).
     fn sendSom(w: *Worker) void {
         var pcm: [tela_audio.quadro_len]i16 = undefined;
-        const enc = w.encoder orelse return w.som_rel.semSom();
-        if (!w.podeMandarVideo() or !tela_envia.pegaSom(&pcm)) return w.som_rel.semSom();
+        const enc = w.encoder orelse {
+            tela_envia.contaSom(.sem_codificador);
+            return w.som_rel.semSom();
+        };
+        if (!w.podeMandarVideo()) {
+            tela_envia.contaSom(.sem_transporte);
+            return w.som_rel.semSom();
+        }
+        if (!tela_envia.pegaSom(&pcm)) return w.som_rel.semSom();
         if (!w.som_anunciado) {
             var b: [96]u8 = undefined;
             if (vj.op5Som(&b, w.ssrc)) |p| _ = w.sendText(p);
@@ -1018,15 +1032,24 @@ const Worker = struct {
         }
         var pkt: [1500]u8 = undefined;
         const len = c.opus_encode(enc, &pcm, frame_samples, &pkt, pkt.len);
-        if (len <= 0) return w.som_rel.semSom();
+        if (len <= 0) {
+            tela_envia.contaSom(.opus_falhou);
+            return w.som_rel.semSom();
+        }
         var payload: []const u8 = pkt[0..@intCast(len)];
         var dave_buf: [2048]u8 = undefined;
         if (w.dave) |*dave| if (dave.enabled) {
             const n = dave.encrypt(w.ssrc, payload, &dave_buf);
-            if (n == 0) return w.som_rel.semSom();
+            if (n == 0) {
+                tela_envia.contaSom(.dave_falhou);
+                return w.som_rel.semSom();
+            }
             payload = dave_buf[0..n];
         };
-        if (payload.len + tela_audio.ext_som.len > video_envia_max) return w.som_rel.semSom();
+        if (payload.len + tela_audio.ext_som.len > video_envia_max) {
+            tela_envia.contaSom(.grande_demais);
+            return w.som_rel.semSom();
+        }
         const s = w.som_rel.comSom();
         var cab: [16]u8 = undefined;
         tela_audio.cabecalho(&cab, s, w.ssrc);
@@ -1034,7 +1057,7 @@ const Worker = struct {
         @memcpy(plano[0..tela_audio.ext_som.len], &tela_audio.ext_som);
         @memcpy(plano[tela_audio.ext_som.len..][0..payload.len], payload);
         // O mesmo transporte do vídeo: o cabeçalho com o preâmbulo da extensão em claro.
-        w.sendVideoRtp(&cab, plano[0 .. tela_audio.ext_som.len + payload.len]);
+        tela_envia.contaSom(if (w.sendVideoRtp(&cab, plano[0 .. tela_audio.ext_som.len + payload.len])) .enviados else .sendto_falhou);
     }
 
     // --- WebSocket ---------------------------------------------------------

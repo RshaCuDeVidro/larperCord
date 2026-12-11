@@ -11,6 +11,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const tf = @import("../core/tela_formato.zig");
 const tela_audio = @import("../core/tela_audio.zig");
+const tela_som = @import("../core/tela_som.zig");
 
 const linux = builtin.os.tag == .linux;
 const windows = builtin.os.tag == .windows;
@@ -230,6 +231,7 @@ pub const Som = struct {
     gpa: std.mem.Allocator,
     fila: *tela_audio.Fila,
     trava: *tela_audio.Trava,
+    cont: *tela_som.Contagem,
     /// O tom de teste: quantas amostras já saíram e desde quando.
     teste: bool = false,
     feitas: u64 = 0,
@@ -237,17 +239,20 @@ pub const Som = struct {
     pw_som: if (linux) ?*pw.Som else void = if (linux) null else {},
     win_som: if (windows) ?*som_win.Som else void = if (windows) null else {},
 
-    pub fn abre(gpa: std.mem.Allocator, fila: *tela_audio.Fila, trava: *tela_audio.Trava) Erro!Som {
-        var s: Som = .{ .gpa = gpa, .fila = fila, .trava = trava };
+    /// Abre a captura do som. Na falha, o passo e o código em `ab.motivo`; abrindo, como
+    /// em `ab.modo` (core/tela_som.zig).
+    pub fn abre(gpa: std.mem.Allocator, fila: *tela_audio.Fila, trava: *tela_audio.Trava, cont: *tela_som.Contagem, ab: *tela_som.Abertura) Erro!Som {
+        var s: Som = .{ .gpa = gpa, .fila = fila, .trava = trava, .cont = cont };
         if (so_teste.load(.acquire)) {
             s.teste = true;
+            ab.modo = .{ .tipo = .teste, .hz = tela_audio.taxa, .canais = tela_audio.canais, .bits = 16 };
             return s;
         }
         if (comptime linux) {
-            s.pw_som = pw.Som.abre(gpa, fila, trava) catch return error.SemPipewire;
+            s.pw_som = pw.Som.abre(gpa, fila, trava, cont, ab) catch return error.SemPipewire;
             return s;
         } else if (comptime windows) {
-            s.win_som = som_win.Som.abre(gpa, fila, trava) catch return error.Falhou;
+            s.win_som = som_win.Som.abre(gpa, fila, trava, cont, ab) catch return error.Falhou;
             return s;
         } else return error.SemSuporte;
     }
@@ -258,13 +263,15 @@ pub const Som = struct {
             s.pw_som = null;
         }
         if (comptime windows) {
-            if (s.win_som) |x| x.fecha(s.gpa);
+            if (s.win_som) |x| x.fecha();
             s.win_som = null;
         }
     }
 
-    /// A cada volta da thread da tela: o WASAPI lido aqui; o tom de teste até agora.
-    pub fn poll(s: *Som, agora_ms: i64) void {
+    /// A cada volta da thread da tela: o tom de teste até agora; no Windows, se a thread da
+    /// captura parou; no Linux, se o stream do PipeWire deu erro. null: segue; senão, o
+    /// porquê (quem chama fecha e abre de novo).
+    pub fn poll(s: *Som, agora_ms: i64) ?tela_som.Motivo {
         if (s.teste) {
             if (s.inicio_ms == 0) s.inicio_ms = agora_ms;
             const devidas: u64 = @intCast(@divTrunc((agora_ms - s.inicio_ms) * tela_audio.taxa, 1000));
@@ -272,12 +279,16 @@ pub const Som = struct {
             while (s.feitas + tela_audio.por_quadro <= devidas) {
                 tela_audio.tom(&q, s.feitas);
                 s.feitas += tela_audio.por_quadro;
+                s.cont.um(.pacotes);
+                s.cont.soma(.quadros, tela_audio.por_quadro);
                 s.trava.lock();
                 s.fila.poe(&q);
                 s.trava.unlock();
             }
-            return;
+            return null;
         }
-        if (comptime windows) if (s.win_som) |x| x.poll();
+        if (comptime windows) if (s.win_som) |x| return x.poll();
+        if (comptime linux) if (s.pw_som) |x| return x.confere();
+        return null;
     }
 };

@@ -3,7 +3,8 @@
 //! do sistema, no Windows a lista de monitores e janelas daqui; a resolução e os qps; com o
 //! que codificar (automático, só a placa de vídeo, só o processador); a qualidade
 //! automática; o cursor; compartilhar o som; Transmitir), e, no ar: "Você está ao vivo",
-//! quantos assistem, a qualidade e o codificador em uso, pausar e voltar, parar; e a nossa
+//! quantos assistem, a qualidade e o codificador em uso, o porquê quando o som pedido não
+//! abriu ou parou (o passo e o código, técnicos), pausar e voltar, parar; e a nossa
 //! transmissão em foco no lugar da grade (com Voltar à grade), desenhada por
 //! ui/video_chamada.zig.
 //!
@@ -156,8 +157,12 @@ pub fn draw(ctx: *d.Ctx, x: f32, y: f32) void {
     // O cabeçalho da moldura ocupa uns 18 a mais que o título de antes. A fileira dos qps e o
     // aviso de qualidade pesada (quando aparece) somam à escolha.
     const nota_h: f32 = if (notaPesada(&ctx.st.settings)) |nota| inbox.wrapText(null, ctx.ui.get(.regular), 12, 0, 0, wd - 32, nota, 3, ctx.col(.muted)) + 6 else 0;
-    // + a fileira do codificador (58) e as duas caixas (64).
-    const h: f32 = if (vivo) 196 else if (app_tela.escolhendo()) 214 else (if (escolher_lista) @as(f32, 378) else 318) + 36 + 122 + nota_h;
+    // + a fileira do codificador (58) e as duas caixas (64). No ar, + a linha do som que não
+    // abriu (quando aparece).
+    var sb: [320]u8 = undefined;
+    const som = if (vivo) linhaSom(&sb) else null;
+    const som_h: f32 = if (som) |t| inbox.wrapText(null, ctx.ui.get(.regular), 12.5, 0, 0, wd - 32, t, 2, ctx.col(.danger)) + 10 else 0;
+    const h: f32 = if (vivo) 196 + som_h else if (app_tela.escolhendo()) 214 else (if (escolher_lista) @as(f32, 378) else 318) + 36 + 122 + nota_h;
     const r = popup.lugar(ctx, x, y, wd, h, .{});
     const dl = popup.beginWindow("##tela-envio", r);
     defer c.ImGui_End();
@@ -169,7 +174,7 @@ pub fn draw(ctx: *d.Ctx, x: f32, y: f32) void {
         // No ar: o título tem o selo AO VIVO (painelNoAr); o X fica no mesmo canto.
         const xr: d.Rect = .{ .x = r.right() - moldura.pad + 6 - 30, .y = r.y + 9, .w = 30, .h = 30 };
         if (moldura.botaoFechar(ctx, dl, xr, fechar)) return popup.close(ctx);
-        return painelNoAr(ctx, dl, r, n);
+        return painelNoAr(ctx, dl, r, n, som, som_h);
     }
     const top = moldura.cabecalho(ctx, dl, r, .{ .icone = .tela, .titulo = i18n.tr("Compartilhar a tela", "Share Your Screen"), .fechar = fechar });
     if (top.fechou) return popup.close(ctx);
@@ -387,7 +392,21 @@ fn painelEscolhendo(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, y0: f32) void {
     if (botaoTexto(ctx, dl, id_base + 7, cr, i18n.tr("Cancelar", "Cancel"), .comum, true, "screen-cancel")) ctx.act(.{ .tela = .encerrar });
 }
 
-fn painelNoAr(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, n: *const tr.Nossa) void {
+/// O som foi pedido e não está saindo: a linha com o porquê (null: nada a dizer). O porquê
+/// é técnico (o passo e o código, iguais em todo idioma); a frase em volta, traduzida.
+fn linhaSom(buf: []u8) ?[]const u8 {
+    if (!tela_envia.opcoes().som) return null;
+    var mb: [192]u8 = undefined;
+    const m = tela_envia.somMotivo(&mb);
+    return switch (tela_envia.somEstado()) {
+        .nao_abriu => i18n.fmt(buf, "O som não abriu: {s}", "Sound didn't open: {s}", .{m}),
+        .reabrindo => i18n.fmt(buf, "O som parou, abrindo de novo: {s}", "Sound stopped, reopening: {s}", .{m}),
+        .parou => i18n.fmt(buf, "O som parou: {s}", "Sound stopped: {s}", .{m}),
+        .desligado, .ativo => null,
+    };
+}
+
+fn painelNoAr(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, n: *const tr.Nossa, som: ?[]const u8, som_h: f32) void {
     const px = r.x + 16;
     const pw = r.w - 32;
     if (n.situacao == .acabou) {
@@ -428,8 +447,16 @@ fn painelNoAr(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, n: *const tr.Nossa) voi
     const rr: d.Rect = .{ .x = px, .y = r.y + 46, .w = pw, .h = 20 };
     _ = d.textClipped(dl, ctx.ui.get(.regular), 13, px, r.y + 48, ctx.col(.muted), resumo, pw);
     if (enc.len > 0) d.tip(ctx, rr, if (tela_envia.naPlaca()) i18n.tr("Codificando na placa de vídeo.", "Encoding on the graphics card.") else i18n.tr("Codificando no processador.", "Encoding on the CPU."), ctx.hovering(rr));
+    // O som pedido que não abriu ou parou: o porquê, embaixo do resumo.
+    if (som) |t| {
+        const sh = inbox.wrapText(dl, ctx.ui.get(.regular), 12.5, px, r.y + 70, pw, t, 2, if (tela_envia.somEstado() == .reabrindo) ctx.col(.muted) else ctx.col(.danger));
+        const som_r: d.Rect = .{ .x = px, .y = r.y + 70, .w = pw, .h = sh };
+        qa.mark(som_r, "screen-sound-problem", .{});
+        // Duas linhas não bastam para uma mensagem longa do PipeWire: inteira na dica.
+        d.tip(ctx, som_r, t, ctx.hovering(som_r));
+    }
     if (!ctx.st.tela_foco) {
-        const vr: d.Rect = .{ .x = px, .y = r.y + 76, .w = pw, .h = 30 };
+        const vr: d.Rect = .{ .x = px, .y = r.y + 76 + som_h, .w = pw, .h = 30 };
         if (botaoTexto(ctx, dl, id_base + 9, vr, i18n.tr("Ver sua transmissão", "View Your Stream"), .comum, true, "screen-view")) {
             ctx.st.tela_foco = true;
             popup.close(ctx);

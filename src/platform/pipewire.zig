@@ -9,7 +9,9 @@
 //!    thread da tela converter (com a trava da loop: o PipeWire espera esses poucos ms), e o
 //!    anterior que ninguém usou volta na hora;
 //!  - `Som`: o monitor da saída padrão (stream.capture.sink), em S16 48 kHz estéreo (o
-//!    PipeWire converte), para a fila do som da tela (core/tela_audio.zig).
+//!    PipeWire converte), para a fila do som da tela (core/tela_audio.zig). Cada passo que
+//!    recusa diz qual foi e com que erro (core/tela_som.zig `Motivo`), e o erro do stream (ou
+//!    o stream desconectado no meio) chega à thread da tela por `confere`.
 //!
 //! Os campos das estruturas (spa_buffer, spa_data, spa_chunk, spa_meta, pw_buffer,
 //! spa_hook, pw_stream_events) e os números foram conferidos nos cabeçalhos do PipeWire 1.6;
@@ -19,6 +21,7 @@ const builtin = @import("builtin");
 const pod = @import("../core/pw_pod.zig");
 const tf = @import("../core/tela_formato.zig");
 const tela_audio = @import("../core/tela_audio.zig");
+const tela_som = @import("../core/tela_som.zig");
 
 pub const SpaChunk = extern struct { offset: u32, size: u32, stride: i32, flags: i32 };
 pub const SpaData = extern struct { type: u32, flags: u32, fd: i64, mapoffset: u32, maxsize: u32, data: ?*anyopaque, chunk: ?*SpaChunk };
@@ -122,6 +125,7 @@ const Fns = struct {
     pw_stream_update_params: *const fn (*Stream, [*]const *const anyopaque, u32) callconv(.c) c_int,
     pw_stream_dequeue_buffer: *const fn (*Stream) callconv(.c) ?*PwBuffer,
     pw_stream_queue_buffer: *const fn (*Stream, *PwBuffer) callconv(.c) c_int,
+    pw_stream_get_node_id: *const fn (*Stream) callconv(.c) u32,
 };
 
 var fns: Fns = undefined;
@@ -129,6 +133,15 @@ var lib: ?std.DynLib = null;
 /// 0 = não tentou, 2 = pronto, 3 = sem PipeWire.
 var estado_lib: std.atomic.Value(u8) = .init(0);
 var trava_lib: tela_audio.Trava = .{};
+/// Por que a biblioteca não carregou (o erro do dlopen ou a função que faltou), para o
+/// motivo do som da tela.
+var lib_motivo: [64]u8 = undefined;
+var lib_motivo_len: usize = 0;
+
+fn guardaMotivoLib(txt: []const u8) void {
+    lib_motivo_len = @min(txt.len, lib_motivo.len);
+    @memcpy(lib_motivo[0..lib_motivo_len], txt[0..lib_motivo_len]);
+}
 
 /// Carrega a biblioteca (uma vez). null: sem PipeWire.
 fn api() ?*const Fns {
@@ -142,11 +155,15 @@ fn api() ?*const Fns {
     defer trava_lib.unlock();
     if (estado_lib.load(.acquire) == 0) {
         estado_lib.store(3, .release);
-        var l = std.DynLib.open("libpipewire-0.3.so.0") catch return null;
+        var l = std.DynLib.open("libpipewire-0.3.so.0") catch |e| {
+            guardaMotivoLib(@errorName(e));
+            return null;
+        };
         var tmp: Fns = undefined;
         const info = @typeInfo(Fns).@"struct";
         inline for (info.field_names, info.field_types) |nome, T| {
             const p = l.lookup(*anyopaque, nome ++ "") orelse {
+                guardaMotivoLib(nome ++ " missing");
                 l.close();
                 return null;
             };
@@ -319,6 +336,16 @@ pub const Video = struct {
 
 // --- O som da saída padrão ------------------------------------------------------------
 
+/// O -errno de agora (o pw_* que devolveu null deixou o porquê nele).
+fn errnoNeg() i32 {
+    return -@as(i32, std.c._errno().*);
+}
+
+fn falhaSom(ab: *tela_som.Abertura, passo: tela_som.Passo, codigo: i32, detalhe: []const u8) error{SemPipewire} {
+    ab.motivo = .comDetalhe(passo, codigo, detalhe);
+    return error.SemPipewire;
+}
+
 pub const Som = struct {
     gpa: std.mem.Allocator,
     b: Base,
@@ -329,26 +356,44 @@ pub const Som = struct {
     /// Para onde vai o que chega (com a trava dela: a thread de voz tira de lá).
     fila: *tela_audio.Fila,
     trava: *tela_audio.Trava,
+    /// Do sistema até o pacote, para o registro (core/tela_som.zig `Contagem`).
+    cont: *tela_som.Contagem,
+    /// A mensagem do erro do stream: escrita uma vez, antes de `situacao` virar `falhou`.
+    erro: [80]u8 = undefined,
+    erro_len: usize = 0,
+    /// O formato combinado (sob `trava`) e o nosso nó, escritos na thread do PipeWire; a da
+    /// tela registra quando chegam.
+    formato: pod.Audio = .{ .formato = 0, .rate = 0, .canais = 0 },
+    formato_novo: std.atomic.Value(bool) = .init(false),
+    no: std.atomic.Value(u32) = .init(0),
+    /// A situação que a thread da tela já viu (só ela mexe).
+    vista: Situacao = .abrindo,
     param: [256]u8 align(8) = undefined,
 
-    /// O monitor da saída padrão, na conexão normal com o PipeWire da sessão.
-    pub fn abre(gpa: std.mem.Allocator, fila: *tela_audio.Fila, trava: *tela_audio.Trava) !*Som {
-        const f = api() orelse return error.SemPipewire;
-        const s = try gpa.create(Som);
+    /// O monitor da saída padrão, na conexão normal com o PipeWire da sessão. Na falha, o
+    /// passo e o erro em `ab.motivo`.
+    pub fn abre(gpa: std.mem.Allocator, fila: *tela_audio.Fila, trava: *tela_audio.Trava, cont: *tela_som.Contagem, ab: *tela_som.Abertura) !*Som {
+        // O que pedimos (o PipeWire converte o resto); o que ele combinou vai para o registro.
+        ab.modo = .{ .tipo = .pipewire, .hz = 48000, .canais = 2, .bits = 16 };
+        const f = api() orelse return falhaSom(ab, .carregar_pipewire, 0, lib_motivo[0..lib_motivo_len]);
+        const s = gpa.create(Som) catch return falhaSom(ab, .memoria, 0, "");
         errdefer gpa.destroy(s);
-        s.* = .{ .gpa = gpa, .b = try Base.abre(f, "larper-som-tela"), .fila = fila, .trava = trava };
+        const base = Base.abre(f, "larper-som-tela") catch return falhaSom(ab, .loop, errnoNeg(), "");
+        s.* = .{ .gpa = gpa, .b = base, .fila = fila, .trava = trava, .cont = cont };
         errdefer s.b.fecha(s.stream);
-        s.events = .{ .state_changed = estado, .process = processa };
+        s.events = .{ .state_changed = estado, .param_changed = mudouParam, .process = processa };
         f.pw_thread_loop_lock(s.b.tl);
         defer f.pw_thread_loop_unlock(s.b.tl);
-        s.b.core = f.pw_context_connect(s.b.ctx, null, 0) orelse return error.SemPipewire;
-        const props = f.pw_properties_new_string("media.type=Audio media.category=Capture media.role=Music stream.capture.sink=true node.latency=480/48000") orelse return error.SemPipewire;
-        s.stream = f.pw_stream_new(s.b.core.?, "larperCord (som da tela)", props) orelse return error.SemPipewire;
+        s.b.core = f.pw_context_connect(s.b.ctx, null, 0) orelse return falhaSom(ab, .conectar, errnoNeg(), "");
+        const props = f.pw_properties_new_string("media.type=Audio media.category=Capture media.role=Music stream.capture.sink=true node.latency=480/48000") orelse return falhaSom(ab, .propriedades, errnoNeg(), "");
+        s.stream = f.pw_stream_new(s.b.core.?, "larperCord (som da tela)", props) orelse return falhaSom(ab, .stream_new, errnoNeg(), "");
         f.pw_stream_add_listener(s.stream.?, &s.hook, &s.events, s);
-        const p = pod.formatoAudio(&s.param) orelse return error.SemPipewire;
+        const p = pod.formatoAudio(&s.param) orelse return falhaSom(ab, .pod, 0, "");
         const lista = [_]*const anyopaque{p.ptr};
-        if (f.pw_stream_connect(s.stream.?, direcao_entrada, id_qualquer, flag_autoconnect | flag_map_buffers, &lista, 1) < 0) return error.SemPipewire;
-        if (f.pw_thread_loop_start(s.b.tl) < 0) return error.SemPipewire;
+        const rc = f.pw_stream_connect(s.stream.?, direcao_entrada, id_qualquer, flag_autoconnect | flag_map_buffers, &lista, 1);
+        if (rc < 0) return falhaSom(ab, .stream_connect, rc, "");
+        const rt = f.pw_thread_loop_start(s.b.tl);
+        if (rt < 0) return falhaSom(ab, .thread_start, rt, "");
         return s;
     }
 
@@ -357,10 +402,55 @@ pub const Som = struct {
         s.gpa.destroy(s);
     }
 
-    fn estado(data: Cb, _: c_int, novo: c_int, _: ?[*:0]const u8) callconv(.c) void {
+    /// Na thread da tela, a cada volta: o formato combinado e o nó no registro quando chegam,
+    /// e o porquê se o stream deu erro ou desconectou depois de tocar (null: segue).
+    pub fn confere(s: *Som) ?tela_som.Motivo {
+        if (s.formato_novo.swap(false, .acq_rel)) {
+            s.trava.lock();
+            const a = s.formato;
+            s.trava.unlock();
+            const nosso = a.formato == pod.audio_s16le and a.rate == 48000 and a.canais == 2;
+            std.log.info("tela: o som do PipeWire combinou o formato 0x{X} ({s}), {d} Hz, {d} canais{s}", .{ a.formato, if (a.formato == pod.audio_s16le) "S16LE" else "outro", a.rate, a.canais, if (nosso) "" else " (não é o pedido: S16LE 48000 Hz 2 canais)" });
+        }
+        const sit = s.situacao.load(.acquire);
+        if (sit == s.vista) return null;
+        s.vista = sit;
+        switch (sit) {
+            .abrindo => {},
+            .tocando => std.log.info("tela: o som do PipeWire está tocando (o nosso nó: {d})", .{s.no.load(.acquire)}),
+            .falhou => return .comDetalhe(.stream_erro, 0, s.erro[0..s.erro_len]),
+            .acabou => return .de(.desconectou, 0),
+        }
+        return null;
+    }
+
+    fn estado(data: Cb, _: c_int, novo: c_int, msg: ?[*:0]const u8) callconv(.c) void {
         const s: *Som = @ptrCast(@alignCast(data.?));
-        if (novo == estado_erro) s.situacao.store(.falhou, .release);
-        if (novo == estado_tocando) s.situacao.store(.tocando, .release);
+        if (novo == estado_erro and s.situacao.load(.acquire) != .falhou) {
+            // A primeira mensagem fica (a thread da tela lê depois de ver `falhou`).
+            if (msg) |mz| {
+                const txt = std.mem.span(mz);
+                s.erro_len = @min(txt.len, s.erro.len);
+                @memcpy(s.erro[0..s.erro_len], txt[0..s.erro_len]);
+            }
+            s.situacao.store(.falhou, .release);
+        }
+        if (novo == estado_tocando) {
+            if (s.stream) |st| s.no.store(s.b.f.pw_stream_get_node_id(st), .release);
+            s.situacao.store(.tocando, .release);
+        }
+        // O PipeWire caiu (ou o nó sumiu de vez) com o som tocando.
+        if (novo == estado_desconectado and s.situacao.load(.acquire) == .tocando) s.situacao.store(.acabou, .release);
+    }
+
+    fn mudouParam(data: Cb, id: u32, p: ?*const anyopaque) callconv(.c) void {
+        const s: *Som = @ptrCast(@alignCast(data.?));
+        if (id != pod.param.format) return;
+        const a = pod.leAudio(pod.deMemoria(@ptrCast(p orelse return))) orelse return;
+        s.trava.lock();
+        s.formato = a;
+        s.trava.unlock();
+        s.formato_novo.store(true, .release);
     }
 
     fn processa(data: Cb) callconv(.c) void {
@@ -376,6 +466,9 @@ pub const Som = struct {
             if (ch.offset >= d.maxsize) continue;
             const n = @min(ch.size, d.maxsize - ch.offset) / 2;
             const amostras: [*]align(1) const i16 = @ptrCast(base + ch.offset);
+            s.cont.um(.pacotes);
+            s.cont.soma(.quadros, n / 2);
+            if (n > 0 and tela_som.tudoZero(amostras[0..n])) s.cont.um(.silenciosos);
             s.trava.lock();
             defer s.trava.unlock();
             var i: usize = 0;

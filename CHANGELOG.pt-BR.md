@@ -1,5 +1,12 @@
 # O que mudou em cada versão
 
+## 0.8.3
+
+**Correções**
+- Compartilhar a tela no Windows com "Compartilhar o som" (#58): a captura do som agora roda numa thread só dela que espera os eventos de áudio do Windows, como o Windows espera, em vez de ser lida de vez em quando pela volta da captura da tela. Ela pede float de 32 bits e depois 16 bits, cada um numa captura nova, e quando a captura de todos os programas menos o larperCord falha em qualquer passo (não só quando não consegue começar), ela vai para a saída padrão inteira.
+- Compartilhar a tela com "Compartilhar o som": quando o som não abre, o painel da transmissão agora diz por quê (o passo do Windows ou do PipeWire que recusou e o código do erro) em vez de entrar no ar calado sem dizer nada. O registro de depuração (Configurações → Avançado) anota qual captura abriu (no Windows, todos os apps menos o larperCord ou a saída padrão inteira; a frequência, os canais e o formato) e, a cada 5 segundos, quanto som veio do sistema, quanto se perdeu e quantos pacotes de som saíram ou por que não saíram (#58).
+- Quando a saída de som padrão muda no meio da transmissão (um fone Bluetooth conecta, você troca de dispositivo), o som compartilhado volta: a captura abre de novo na saída nova, no máximo a cada 2 segundos, e depois de 3 falhas seguidas ela para de tentar e o painel mostra por quê. Antes, o Windows continuava respondendo que o dispositivo tinha sumido e quem assistia não ouvia mais nada até o fim da transmissão (#58).
+
 ## 0.8.2
 
 **Correções**

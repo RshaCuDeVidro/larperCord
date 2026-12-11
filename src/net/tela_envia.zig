@@ -17,7 +17,11 @@
 //! (e quando pedem um quadro-chave), para quem chega ver alguma coisa.
 //!
 //! O som (com "compartilhar o som"): a captura de platform/tela.zig põe na fila de
-//! core/tela_audio.zig, e a conexão tira 20 ms por vez (`pegaSom`).
+//! core/tela_audio.zig, e a conexão tira 20 ms por vez (`pegaSom`). Quando não abre, o
+//! porquê (o passo e o código, core/tela_som.zig) vai para o registro de depuração e para o
+//! painel (`somEstado`, `somMotivo`); quando para no meio (a saída padrão trocou), fecha e
+//! abre de novo, no máximo a cada 2 s, e desiste depois de 3 falhas seguidas. A cada 5 s,
+//! com o registro ligado, os contadores do som, do sistema até o pacote (`contaSom`).
 //!
 //! A conexão (net/video_envia.zig, a fonte `tela`) pede o codec, um quadro-chave e a taxa,
 //! e pega os quadros numerados (como os da câmera, net/camera_envia.zig). Nada daqui olha a
@@ -33,6 +37,7 @@ const rtp = @import("../core/video_rtp.zig");
 const fmt = @import("../core/camera_formato.zig");
 const tf = @import("../core/tela_formato.zig");
 const tela_audio = @import("../core/tela_audio.zig");
+const tela_som = @import("../core/tela_som.zig");
 const envio = @import("../core/video_envio.zig");
 const tela = @import("../platform/tela.zig");
 const ffmpeg = @import("../platform/ffmpeg.zig");
@@ -124,6 +129,11 @@ const Estado = struct {
     // O som, sob a trava dele.
     som: tela_audio.Fila = .{},
     som_trava: tela_audio.Trava = .{},
+    /// O som visto da interface, e o porquê quando ele não está saindo (sob `som_trava`).
+    som_estado: Atomic(tela_som.Estado) = .init(.desligado),
+    som_motivo: tela_som.Motivo = .{},
+    /// Do sistema até o pacote, para o registro (somam a captura, esta thread e a de voz).
+    som_cont: tela_som.Contagem = .{},
     /// Pediram a miniatura: o próximo quadro sai reduzido em `mini_px` (sob `mutex`).
     mini_pedida: Atomic(bool) = .init(false),
     mini_px: []u8 = &.{},
@@ -153,9 +163,13 @@ pub fn liga(o: Opcoes) void {
     e.chave.store(true, .release);
     e.pausada.store(false, .release);
     e.som_ativo.store(false, .release);
+    e.som_estado.store(.desligado, .release);
     e.som_trava.lock();
     e.som.limpa();
+    e.som.perdidas = 0;
+    e.som_motivo = .{};
     e.som_trava.unlock();
+    _ = e.som_cont.tira();
     e.situacao.store(.escolhendo, .release);
     e.thread = c.SDL_CreateThread(threadMain, "tela", null);
     if (e.thread == null) e.situacao.store(.falhou_captura, .release);
@@ -182,6 +196,7 @@ pub fn desliga() void {
     e.situacao.store(.desligada, .release);
     e.codec.store(0, .release);
     e.som_ativo.store(false, .release);
+    e.som_estado.store(.desligado, .release);
     quadros.soltar(.{ .origem = .nossa_tela, .user = e.opcoes.eu });
 }
 
@@ -209,6 +224,31 @@ pub fn pausada() bool {
 
 pub fn somAtivo() bool {
     return e.som_ativo.load(.acquire);
+}
+
+/// O som visto da interface (`desligado` sem o "compartilhar o som").
+pub fn somEstado() tela_som.Estado {
+    return e.som_estado.load(.acquire);
+}
+
+/// Por que o som não está saindo, técnico (o passo e o código: "GetNextPacketSize 0x88890004
+/// AUDCLNT_E_DEVICE_INVALIDATED"); "" sem motivo.
+pub fn somMotivo(buf: []u8) []const u8 {
+    e.som_trava.lock();
+    const m = e.som_motivo;
+    e.som_trava.unlock();
+    return if (m.algum()) m.texto(buf) else "";
+}
+
+/// Um contador do som para o registro (core/tela_som.zig `Campo`), de qualquer thread.
+pub fn contaSom(campo: tela_som.Campo) void {
+    e.som_cont.um(campo);
+}
+
+fn guardaMotivo(m: tela_som.Motivo) void {
+    e.som_trava.lock();
+    e.som_motivo = m;
+    e.som_trava.unlock();
 }
 
 /// O nome do codificador em uso ("" antes de abrir): "NVENC", "VA-API (Intel)", "libx264"…
@@ -316,10 +356,15 @@ pub fn pega(out: *Quadro) bool {
 
 /// 20 ms do som da tela (false: não tem agora).
 pub fn pegaSom(out: *[tela_audio.quadro_len]i16) bool {
-    if (!e.som_ativo.load(.acquire)) return false;
+    if (!e.som_ativo.load(.acquire)) {
+        e.som_cont.um(.sem_captura);
+        return false;
+    }
     e.som_trava.lock();
-    defer e.som_trava.unlock();
-    return e.som.tira(out);
+    const ok = e.som.tira(out);
+    e.som_trava.unlock();
+    e.som_cont.um(if (ok) .tirados else .fila_vazia);
+    return ok;
 }
 
 // --- A thread --------------------------------------------------------------------------
@@ -419,6 +464,11 @@ const Trabalho = struct {
     codificados: u32 = 0,
     bytes: u64 = 0,
     stats_ms: i64 = 0,
+    /// Abrir o som de novo depois de parar no meio (core/tela_som.zig `Reabre`), como ele
+    /// abriu (para o registro) e as perdidas da fila na última conta.
+    reabre: tela_som.Reabre = .{},
+    som_modo: tela_som.Modo = .{},
+    som_perdidas: u64 = 0,
 
     fn deinit(t: *Trabalho) void {
         if (t.cod) |*x| x.fecha();
@@ -487,17 +537,17 @@ const Trabalho = struct {
         rect_qual = t.o.qualidade;
         if (!t.placa_prevista and t.ffApi() == null) return t.falha(.sem_ffmpeg);
         if (t.o.som and tela.tem_som) {
-            if (tela.Som.abre(alloc, &e.som, &e.som_trava)) |s| {
-                t.som = s;
-                e.som_ativo.store(true, .release);
-            } else |_| {}
+            const ok = t.abreSom(false);
+            t.reabre.tentou(nowMs(), ok);
+            if (!ok) e.som_estado.store(.nao_abriu, .release);
         }
         e.situacao.store(.ligada, .release);
         t.stats_ms = nowMs();
         while (!e.parar.load(.acquire)) {
             const agora = nowMs();
             t.agora = agora;
-            if (t.som) |*s| s.poll(agora);
+            if (t.som) |*s| if (s.poll(agora)) |m| t.somParou(m, agora);
+            if (t.som == null and e.som_estado.load(.acquire) == .reabrindo) t.reabreSom(agora);
             if (t.cap.?.acabou()) return t.falha(.acabou);
             if (e.pausada.load(.acquire)) {
                 c.SDL_Delay(20);
@@ -529,11 +579,99 @@ const Trabalho = struct {
         }
     }
 
+    /// Abre a captura do som (da primeira vez e depois de parar no meio): como abriu, ou o
+    /// porquê, no registro; sem abrir, o porquê também no painel. true: abriu.
+    fn abreSom(t: *Trabalho, de_novo: bool) bool {
+        var ab: tela_som.Abertura = .{};
+        var b1: [192]u8 = undefined;
+        var b2: [192]u8 = undefined;
+        const r = tela.Som.abre(alloc, &e.som, &e.som_trava, &e.som_cont, &ab);
+        if (ab.antes.algum()) std.log.info("tela: o loopback de processos não abriu ({s}): vai a saída padrão inteira, com a call junto", .{ab.antes.texto(&b1)});
+        const s = r catch {
+            std.log.warn("tela: o som {s}não abriu: {s}", .{ if (de_novo) "de novo " else "", ab.motivo.texto(&b2) });
+            guardaMotivo(ab.motivo);
+            return false;
+        };
+        t.som = s;
+        t.som_modo = ab.modo;
+        std.log.info("tela: som aberto{s}: {s}", .{ if (de_novo) " de novo" else "", ab.modo.texto(&b2) });
+        e.som_ativo.store(true, .release);
+        e.som_estado.store(.ativo, .release);
+        return true;
+    }
+
+    /// O som parou no meio (a saída padrão trocou, o PipeWire caiu): fecha, e abre de novo
+    /// daqui a pouco (`reabreSom`), até desistir.
+    fn somParou(t: *Trabalho, m: tela_som.Motivo, agora: i64) void {
+        var b: [192]u8 = undefined;
+        if (t.som) |*s| s.fecha();
+        t.som = null;
+        e.som_ativo.store(false, .release);
+        e.som_trava.lock();
+        e.som.limpa();
+        e.som_motivo = m;
+        e.som_trava.unlock();
+        t.reabre.parou(agora);
+        if (t.reabre.desistiu) {
+            std.log.warn("tela: o som parou de novo logo depois de abrir ({s}), {d} vezes seguidas: fica sem som até a próxima transmissão", .{ m.texto(&b), t.reabre.falhas });
+            e.som_estado.store(.parou, .release);
+            return;
+        }
+        std.log.warn("tela: o som parou ({s}): fecha e abre de novo", .{m.texto(&b)});
+        e.som_estado.store(.reabrindo, .release);
+    }
+
+    /// Com o som parado no meio: uma tentativa de abrir, no máximo a cada 2 s.
+    fn reabreSom(t: *Trabalho, agora: i64) void {
+        if (!t.reabre.podeTentar(agora)) return;
+        const ok = t.abreSom(true);
+        t.reabre.tentou(agora, ok);
+        if (ok) return;
+        if (t.reabre.desistiu) {
+            std.log.warn("tela: o som não abriu de novo {d} vezes seguidas: fica sem som até a próxima transmissão", .{t.reabre.falhas});
+            e.som_estado.store(.nao_abriu, .release);
+        } else std.log.info("tela: tenta abrir o som de novo em {d} s", .{@divTrunc(tela_som.Reabre.intervalo_ms, 1000)});
+    }
+
+    /// O som no registro, junto com a tela: do sistema até o pacote, e onde ele para. Os
+    /// contadores zeram a cada conta, com o registro ligado ou não.
+    fn estatisticasSom(t: *Trabalho, registra: bool) void {
+        const r = e.som_cont.tira();
+        e.som_trava.lock();
+        const perdidas = e.som.perdidas;
+        e.som_trava.unlock();
+        const novas = perdidas -% t.som_perdidas;
+        t.som_perdidas = perdidas;
+        if (!registra or !t.o.som) return;
+        var b: [192]u8 = undefined;
+        const estado = e.som_estado.load(.acquire);
+        const como = if (estado == .ativo) t.som_modo.texto(&b) else somMotivo(&b);
+        std.log.info("tela: som ({s}: {s}): do sistema {d} quadros em {d} pacotes ({d} em silêncio), {d} amostras perdidas com a fila cheia, {d} de 20 ms tirados pela conexão; saíram {d} pacotes; não saíram: sem captura {d}, fila vazia {d}, sem Opus {d}, sem transporte ou DAVE pronto {d}, opus_encode {d}, DAVE {d}, grande demais {d}, sendto {d}", .{
+            @tagName(estado),
+            como,
+            r.de(.quadros),
+            r.de(.pacotes),
+            r.de(.silenciosos),
+            novas,
+            r.de(.tirados),
+            r.de(.enviados),
+            r.de(.sem_captura),
+            r.de(.fila_vazia),
+            r.de(.sem_codificador),
+            r.de(.sem_transporte),
+            r.de(.opus_falhou),
+            r.de(.dave_falhou),
+            r.de(.grande_demais),
+            r.de(.sendto_falhou),
+        });
+    }
+
     /// No registro de depuração, a cada 5 s: quantos quadros entraram e saíram e por onde.
     fn estatisticas(t: *Trabalho, agora: i64) void {
         if (agora - t.stats_ms < 5000) return;
         const s: f32 = @as(f32, @floatFromInt(agora - t.stats_ms)) / 1000;
-        if (@import("../platform/debug_log.zig").isOn()) {
+        const registra = @import("../platform/debug_log.zig").isOn();
+        if (registra) {
             std.log.info("tela: captura {d:.1} q/s, codificados {d:.1} q/s, {d} kbit/s, {d}x{d} por {s} ({s})", .{
                 @as(f32, @floatFromInt(t.capturados)) / s,
                 @as(f32, @floatFromInt(t.codificados)) / s,
@@ -545,6 +683,7 @@ const Trabalho = struct {
             });
             if (t.placa_capt != .nenhum) t.registraSlots("tela");
         }
+        t.estatisticasSom(registra);
         t.capturados = 0;
         t.codificados = 0;
         t.bytes = 0;
