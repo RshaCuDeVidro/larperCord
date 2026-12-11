@@ -1,5 +1,11 @@
 # O que mudou em cada versão
 
+## 0.8.2
+
+**Correções**
+- O app não desloga mais uns segundos depois de entrar. Quando o Discord renova o token no READY, uma reconexão retomava a sessão com o token novo contra a sessão aberta com o velho; o Discord recusava (4004) e o app tomava isso como token morto, saía da conta e esquecia a conta guardada. Agora ele abre uma sessão nova com o token novo, e só uma segunda recusa conta. O primeiro IDENTIFY também leva a sessão de uso que o op 41 anuncia, como o cliente web (#59, #61, valeu @flaviomartil).
+- Links, menções, horários, emojis e o Copiar do bloco de código só respondem ao mouse onde aparecem: com a barra de servidores em cima (tema terminal), um link que rolou para baixo dela abria com o clique num servidor (#60).
+
 ## 0.8.1
 
 **Destaques**

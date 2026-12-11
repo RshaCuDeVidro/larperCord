@@ -1,5 +1,11 @@
 # What changed in each version
 
+## 0.8.2
+
+**Fixes**
+- You're no longer logged out a few seconds after signing in. When Discord renews the token in READY, a reconnection resumed with the new token against the session opened with the old one; Discord refused it (4004) and the app took that as a dead token, signed out and forgot the saved account. Now it opens a new session with the new token, and only a second refusal counts. The first IDENTIFY also carries the usage session that op 41 announces, as the web client does (#59, #61, thanks @flaviomartil).
+- Links, mentions, timestamps, emoji and the code block's Copy button only react to the mouse where they're visible: with the server bar on top (the terminal theme), a link scrolled under it opened when you clicked a server (#60).
+
 ## 0.8.1
 
 **Highlights**
