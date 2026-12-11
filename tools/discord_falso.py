@@ -32,6 +32,10 @@ Control channel (same port, used by src/qa_rede.zig; all GET, answers JSON):
                                         only a RESUME replays
   /ctl/op7                              send op 7 RECONNECT
   /ctl/op9?resumable=0|1                send op 9 INVALID_SESSION
+  /ctl/renova?token=T                   the next READY carries T in auth_token (a token refresh, as
+                                        Discord does for clients with that capability); from then on
+                                        only T works: the old one gets 401 on REST and 4004 on IDENTIFY
+                                        and RESUME, like a dead token
   /ctl/noack                            stop acking heartbeats on the current connection
   /ctl/rate429?channel=ID&count=N&retry_after=S   next N history GETs answer 429
   /ctl/echo?ms=N                        delay the MESSAGE_CREATE echo of a sent message
@@ -121,6 +125,11 @@ class Session:
 
 
 state = {
+    # The token that works now, and the one /ctl/renova left behind (see the READY in on_identify).
+    "token": TOKEN,
+    "velho": None,
+    "renovar": None,
+    "renovado_t": None,
     "session": None,
     "live": None,
     "conns": [],
@@ -396,7 +405,7 @@ def dispatch(t, d, only_store=False):
 
 def on_identify(conn, d):
     conn.identify = d
-    if d.get("token") != TOKEN:
+    if d.get("token") != state["token"]:
         return conn.close(4004, "Authentication failed.")
     if conn.ready:
         return conn.close(4005, "Already authenticated.")
@@ -407,13 +416,19 @@ def on_identify(conn, d):
         state["session"] = s
         state["live"] = conn
         conn.ready = True
-        dispatch("READY", ready_payload(s))
+        payload = ready_payload(s)
+        if state["renovar"] is not None:
+            # A token refresh: the READY carries the new token, and the one this IDENTIFY used dies.
+            payload["auth_token"] = state["renovar"]
+            state["velho"], state["token"] = state["token"], state["renovar"]
+            state["renovar"], state["renovado_t"] = None, now()
+        dispatch("READY", payload)
         dispatch("READY_SUPPLEMENTAL", CONTA.supplemental() if CONTA is not None else supplemental())
 
 
 def on_resume(conn, d):
     conn.resume = d
-    if d.get("token") != TOKEN:
+    if d.get("token") != state["token"]:
         return conn.close(4004, "Authentication failed.")
     with lock:
         s = state["session"]
@@ -784,8 +799,8 @@ def resume_problems(t, c, old):
         bad.append(f"a conexão nova começou com op {c.first_op}, não RESUME")
         return bad
     r = c.resume or {}
-    if r.get("token") != TOKEN:
-        bad.append("token do RESUME")
+    if r.get("token") != state["token"]:
+        bad.append("token do RESUME" + (" (o velho, de antes da renovação)" if r.get("token") == state["velho"] else ""))
     if r.get("session_id") != t["session"]:
         bad.append("session_id do RESUME")
     if r.get("seq") != t["seq"]:
@@ -816,6 +831,20 @@ def chk_resume(q):
     if len(later) > 1:
         bad.append(f"{len(later)} conexões depois do gatilho")
     return not bad, "; ".join(bad) or f"ok ({(later[0].opened - t['t']) * 1000:.0f} ms)"
+
+
+def chk_renovado(q):
+    """REST after the token refresh: every request with the new token, none with the old one."""
+    with lock:
+        t0, novo, velho = state["renovado_t"], state["token"], state["velho"]
+        reqs = [r for r in state["requests"] if t0 is not None and r["t"] > t0 and r["path"].startswith("/api/")]
+    if t0 is None:
+        return False, "nenhum READY com auth_token"
+    if not reqs:
+        return False, "nenhum pedido REST depois do token novo"
+    bad = [f"{r['method']} {r['path']}: " + ("token velho" if r["headers"].get("authorization") == velho else "outro token")
+           for r in reqs if r["headers"].get("authorization") != novo]
+    return not bad, "; ".join(bad[:4]) or f"{len(reqs)} pedidos com o token novo"
 
 
 def chk_fresh(q):
@@ -911,7 +940,7 @@ def chk_op8(q):
 
 
 CHECKS = {"identify": chk_identify, "heartbeat": chk_heartbeat, "rest": chk_rest, "history": chk_history,
-          "sent": chk_sent, "resume": chk_resume, "fresh": chk_fresh, "zombie": chk_zombie,
+          "sent": chk_sent, "resume": chk_resume, "fresh": chk_fresh, "renovado": chk_renovado, "zombie": chk_zombie,
           "ratelimit": chk_ratelimit, "no_reconnect": chk_no_reconnect, "op8": chk_op8}
 
 
@@ -967,6 +996,10 @@ def ctl(name, q):
             if not resumable and state["session"] is not None:
                 state["session"].valid = False
             return c is not None and c.send({"op": 9, "d": resumable})
+    if name == "renova":
+        with lock:
+            state["renovar"] = q1(q, "token", "larper-qa-token-renovado-falso")
+        return True
     if name == "noack":
         with lock:
             c = set_trigger("noack")
@@ -1178,7 +1211,7 @@ class Handler(BaseHTTPRequestHandler):
             after()
 
     def route(self, method, u, body):
-        if self.headers.get("Authorization") != TOKEN:
+        if self.headers.get("Authorization") != state["token"]:
             return 401, {"message": "401: Unauthorized", "code": 0}, {}, None
         p = u.path
         if p.startswith("/api/v10/"):

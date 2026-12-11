@@ -267,6 +267,19 @@ fn historicoLimite(app: *App) bool {
 
 const enviada = "mensagem do app pela rede";
 
+/// O token que o READY traz no `auth_token` (/ctl/renova): também de mentira e sem pontos.
+const token_renovado = "larper-qa-token-renovado-falso";
+const depois_renovar = "mensagem com o token novo";
+
+fn comTokenNovo(app: *App) bool {
+    return app.net == .real and std.mem.eql(u8, app.net.real.token, token_renovado);
+}
+
+/// A conta continua aberta: nada de tela de entrada nem conexão desfeita.
+fn naoSaiu(app: *App) bool {
+    return app.net == .real and app.login.phase != .form and app.store.ready;
+}
+
 fn pendente(app: *App) bool {
     const i = achar(app, geral, enviada) orelse return false;
     return app.store.channel(geral).?.messages.items[i].pending;
@@ -386,6 +399,28 @@ pub const ops = [_]Op{
     expect("o histórico chega depois da espera", historicoLimite),
     .{ .wait = 1200 },
     expect("nenhum pedido a mais depois disso", pergunta(ctl("/ctl/check/ratelimit?channel={d}&ms=600&depois=1", .{limite}))),
+
+    // O READY com `auth_token` (a renovação do token): depois dele o servidor só aceita o
+    // novo, no REST, no IDENTIFY e no RESUME, como um token que morreu. Antes de o app usar o
+    // `auth_token`, o primeiro pedido ou a primeira retomada depois dele levavam o velho (#59).
+    s("rede: token renovado no READY"),
+    manda("o próximo READY traz um token novo, e daí em diante o velho não vale mais", "/ctl/renova?token=" ++ token_renovado),
+    manda("o servidor manda op 9 sem retomada", "/ctl/op9?resumable=0"),
+    expectT("op 9: abre uma sessão nova com IDENTIFY", pergunta("/ctl/check/fresh?min_ms=100"), 8000),
+    expectT("READY com o auth_token e o app conectado", conectado, 5000),
+    expect("a conexão passa a usar o token novo", comTokenNovo),
+    click("composer"),
+    .{ .text = depois_renovar },
+    key(c.ImGuiKey_Enter),
+    expectT("o envio depois da renovação chega (o MESSAGE_CREATE volta)", temMsg(limite, depois_renovar), 4000),
+    expect("todo pedido REST depois da renovação leva o token novo", pergunta("/ctl/check/renovado")),
+    manda("o servidor fecha o socket com 4000", "/ctl/close?code=4000"),
+    // Depois das quedas rápidas dos trechos de cima, a espera já dobrou até o teto (60 s, um
+    // décimo no Discord de mentira: 6 s, 20% para mais ou para menos).
+    expectT("volta com RESUME levando o token novo", pergunta("/ctl/check/resume?kind=close"), 15000),
+    expect("o app volta para conectado", conectado),
+    .{ .wait = 1500 },
+    expect("a conta continua aberta, sem voltar para a tela de entrada", naoSaiu),
 
     s("rede: token recusado (4004)"),
     manda("o servidor fecha com 4004", "/ctl/close?code=4004"),
