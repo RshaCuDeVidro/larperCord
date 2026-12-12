@@ -1,5 +1,11 @@
 # What changed in each version
 
+## 0.8.3
+
+**Fixes**
+- A 4004 from Discord's gateway no longer signs you out on its own. The app first asks Discord's API whether the token still works and only forgets the account when the API refuses it too. With the token still good it opens a new session; after 3 refusals in a row it stops and says so, and the saved account stays. The debug log now records every time Discord closes the connection: the code, the reason, whether it was before or after READY, and whether the token had been renewed (#62).
+- The title and author links of link previews and bot cards only react to the mouse where they're visible: with the server bar on top (the terminal theme), a card title scrolled under it opened when you clicked a server. 0.8.2 fixed this only for links in the message text (#60).
+
 ## 0.8.2
 
 **Fixes**

@@ -1,5 +1,11 @@
 # O que mudou em cada versão
 
+## 0.8.3
+
+**Correções**
+- Um 4004 do gateway do Discord não desloga mais sozinho. O app primeiro pergunta à API do Discord se o token ainda vale e só esquece a conta quando a API também recusa. Com o token ainda bom, abre uma sessão nova; depois de 3 recusas seguidas, para e avisa, e a conta guardada continua lá. O registro de depuração agora anota cada vez que o Discord fecha a conexão: o código, o motivo, se foi antes ou depois do READY e se o token tinha sido renovado (#62).
+- Os links do título e do autor das prévias de link e dos cartões de bots só respondem ao mouse onde aparecem: com a barra de servidores em cima (tema terminal), o título de um cartão que rolou para baixo dela abria com o clique num servidor. A 0.8.2 tinha corrigido isso só para os links do texto da mensagem (#60).
+
 ## 0.8.2
 
 **Correções**
