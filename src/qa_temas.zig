@@ -17,6 +17,8 @@ const types = @import("core/types.zig");
 const reply_preview = @import("core/reply_preview.zig");
 const sys = @import("platform/sys.zig");
 const theme = @import("theme/theme.zig");
+const theme_layout = @import("theme/layout.zig");
+const link_confirm = @import("ui/link_confirm.zig");
 
 fn expect(name: []const u8, f: *const fn (*App) bool) Op {
     return .{ .expect = .{ .name = name, .check = f } };
@@ -298,6 +300,82 @@ pub const ops_reply = [_]Op{
     .{ .shot = "resposta" },
     .{ .click = .{ .dyn = tReplyLine } },
     expect("o clique na prévia leva ao arquivo", jumpedToOriginal),
+    .{ .run = backToBottom },
+};
+
+// --- O título de um cartão que rolou para fora da conversa (#60) ------------------------
+// No tema terminal, o título que é link passou por baixo da barra de servidores e abria
+// com o clique num servidor. Aqui o título fica logo acima do topo da conversa (o resto do
+// cartão à vista) e o mouse vai em cima dele: o link não pode reagir. Antes, com ele à
+// vista, o mesmo mouse reage e o clique pergunta antes de sair, para o teste não passar à toa.
+
+var card_id: types.Id = 0;
+
+/// Vai até a mensagem com um cartão cujo título é link (o do ziglang.org da demonstração).
+fn toLinkCard(app: *App) void {
+    card_id = 0;
+    const cs = app.store.channel(gw.reply_preview_channel) orelse return;
+    for (cs.messages.items) |*m| for (m.msg.embeds) |e| {
+        if (e.title.len == 0 or e.url.len == 0) continue;
+        card_id = m.msg.id;
+        app.handle(.{ .jump_to = card_id });
+        return;
+    };
+}
+fn tCardTitle(_: *App, b: []u8) []const u8 {
+    return std.fmt.bufPrint(b, "embed-title:{d}", .{card_id}) catch "";
+}
+fn cardTitle() ?theme_layout.Rect {
+    var b: [40]u8 = undefined;
+    return qa.find(tCardTitle(undefined, &b));
+}
+fn cardTitleShown(app: *App) bool {
+    const t = cardTitle() orelse return false;
+    const lst = qa.find("msg-list") orelse return false;
+    return card_id != 0 and app.st.jump == 0 and t.y >= lst.y and t.y + t.h <= lst.y + lst.h;
+}
+fn linkHot(_: *App) bool {
+    return qa.find("embed-link-hot") != null;
+}
+fn linkCold(_: *App) bool {
+    return qa.find("embed-link-hot") == null;
+}
+fn askedToLeave(app: *App) bool {
+    return app.st.popup == .link_confirm and std.mem.startsWith(u8, link_confirm.pendente(), "https://");
+}
+fn noPopup(app: *App) bool {
+    return app.st.popup == .none;
+}
+/// O fim do título 2 px acima do topo da conversa: ele some, a descrição continua à vista.
+fn hideCardTitle(app: *App) void {
+    const t = cardTitle() orelse return;
+    const lst = qa.find("msg-list") orelse return;
+    const sc = app.st.scrollOf(app.st.activeChannel() orelse return);
+    sc.stick_bottom = false;
+    sc.target += t.y + t.h - (lst.y - 2);
+}
+fn cardTitleHidden(_: *App) bool {
+    const t = cardTitle() orelse return false;
+    const lst = qa.find("msg-list") orelse return false;
+    const bottom = t.y + t.h;
+    return bottom <= lst.y and bottom > lst.y - 12;
+}
+
+pub const ops_link_escondido = [_]Op{
+    .{ .section = "título de cartão escondido (#60)" },
+    .{ .run = toLinkCard },
+    .{ .expect = .{ .name = "o cartão com o título que é link à vista", .check = cardTitleShown, .timeout_ms = 3000 } },
+    .{ .hover = .{ .dyn = tCardTitle } },
+    expect("à vista, o título reage ao mouse", linkHot),
+    .{ .click = .{ .dyn = tCardTitle } },
+    expect("e o clique nele pergunta antes de sair do app", askedToLeave),
+    .{ .key = .{ .key = c.ImGuiKey_Escape } },
+    expect("Esc fecha a pergunta", noPopup),
+    .{ .run = hideCardTitle },
+    .{ .expect = .{ .name = "rolado, o título fica logo acima do topo da conversa", .check = cardTitleHidden, .timeout_ms = 3000 } },
+    .{ .hover = .{ .dyn_at = .{ .f = tCardTitle, .fx = 0.3, .fy = 0.5 } } },
+    .{ .wait = 150 },
+    expect("escondido, o mouse em cima do que fica acima da conversa não acende o link (#60)", linkCold),
     .{ .run = backToBottom },
 };
 

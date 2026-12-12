@@ -770,7 +770,7 @@ fn drawWord(dl: *c.ImDrawList, th: anytype, sp: *const md.Span, font: *c.ImFont,
         const v = sp.mention.stamp;
         qa.mark(r, "stamp:{d}", .{md.stampOf(v).unix});
         // "em 2 horas": a hora certa fica a um passar de mouse.
-        if (o.ctx) |ctx| if (sobMouse(r, mouse)) {
+        if (o.ctx) |ctx| if (d.sobMouse(r, mouse)) {
             var tb: [96]u8 = undefined;
             d.tip(ctx, r, stampText(&tb, (v >> 8) << 8 | 'F'), true);
         };
@@ -797,7 +797,7 @@ fn drawWord(dl: *c.ImDrawList, th: anytype, sp: *const md.Span, font: *c.ImFont,
         const lc = if (o.on_accent) o.color else th.c(.link);
         d.textDir(dl, font, size, x, ty, lc, s, dir);
         qa.mark(r, "link:{s}", .{s[0..@min(s.len, 48)]});
-        const over = sobMouse(r, mouse);
+        const over = d.sobMouse(r, mouse);
         if (o.underline_links or over) d.line(dl, x, ty + size * 1.12, x + w, ty + size * 1.12, lc.alpha(0.5), 1);
         // Clique abre no navegador (soltar sem arrastar, para não brigar com a seleção).
         if (over) {
@@ -827,19 +827,6 @@ fn drawWord(dl: *c.ImDrawList, th: anytype, sp: *const md.Span, font: *c.ImFont,
 
 /// `@alguém` abre o cartão de perfil; `#canal` abre o canal. O botão direito
 /// abre o menu de quem (ou do que) foi mencionado.
-/// O mouse em cima de `r` na parte que aparece: dentro do recorte da janela de agora (na lista
-/// de mensagens, a área visível dela; o que rolou para fora fica cortado) e com ela, ou uma
-/// filha dela, sob o mouse. Só com o retângulo, um link que rolou para baixo da barra de
-/// servidores do tema terminal abria com o clique num servidor (#60).
-fn sobMouse(r: d.Rect, mouse: c.ImVec2) bool {
-    if (!r.contains(mouse.x, mouse.y)) return false;
-    const wdl = c.ImGui_GetWindowDrawList();
-    const lo = c.ImDrawList_GetClipRectMin(wdl);
-    const hi = c.ImDrawList_GetClipRectMax(wdl);
-    if (mouse.x < lo.x or mouse.x >= hi.x or mouse.y < lo.y or mouse.y >= hi.y) return false;
-    return c.ImGui_IsWindowHovered(c.ImGuiHoveredFlags_RootAndChildWindows);
-}
-
 fn mentionClick(ctx: *d.Ctx, sp: *const md.Span, r: d.Rect, mouse: c.ImVec2, guild: u64) void {
     switch (sp.mention) {
         .user => |id| qa.mark(r, "mention:{d}", .{id}),
@@ -848,7 +835,7 @@ fn mentionClick(ctx: *d.Ctx, sp: *const md.Span, r: d.Rect, mouse: c.ImVec2, gui
         .nav => |v| qa.mark(r, "mention-nav:{t}", .{v}),
         else => return,
     }
-    if (!sobMouse(r, mouse) or ctx.st.popup != .none) return;
+    if (!d.sobMouse(r, mouse) or ctx.st.popup != .none) return;
     // Lugar do servidor que o app não abre (o guia, os cargos vinculados): só a dica.
     if (sp.mention == .nav and !navOpens(ctx, sp.mention.nav, guild)) {
         d.tip(ctx, r, i18n.tr("Isto só abre no app oficial", "This only opens in the official app"), true);
@@ -904,7 +891,7 @@ fn drawEmoji(dl: *c.ImDrawList, sp: *const md.Span, x: f32, y: f32, o: Opts, mou
     const clip_hi = c.ImDrawList_GetClipRectMax(dl);
     if (r.y >= clip_hi.y or r.bottom() <= clip_lo.y) return;
     qa.mark(r, "emoji-inline:{d}", .{sp.emoji});
-    const over = sobMouse(r, mouse);
+    const over = d.sobMouse(r, mouse);
     emoji_img.draw(ctx, dl, sp.emoji, sp.emoji_anim, r, o.color.a, over, true);
     if (over) {
         var nb: [72]u8 = undefined;
@@ -948,7 +935,7 @@ fn copyButton(ctx: *d.Ctx, dl: *c.ImDrawList, sp: *const md.Span, x: f32, y: f32
     const br: d.Rect = .{ .x = block.right() - bw - 4, .y = by, .w = bw, .h = bh };
     const off = if (o.base) |b| @intFromPtr(sp.text.ptr) -% @intFromPtr(b) else 0;
     qa.mark(br, "code-copy:{d}:{d}", .{ o.msg_id, off });
-    if (!sobMouse(block, mouse) or ctx.st.popup != .none) return;
+    if (!d.sobMouse(block, mouse) or ctx.st.popup != .none) return;
     const over = br.contains(mouse.x, mouse.y);
     const th = ctx.th;
     d.rect(dl, br, (if (over) th.c(.accent) else th.c(.elevated)).alpha(if (over) 1 else 0.92), 5);

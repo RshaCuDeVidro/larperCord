@@ -681,8 +681,10 @@ fn card(ctx: *d.Ctx, dl: ?*c.ImDrawList, e: *const types.Embed, spans: []const [
         const linked = e.url.len > 0;
         const col = if (linked) ctx.col(.link) else ctx.col(.text);
         const at = plainText(ctx, dl, fam.get(.semibold), 15, ix, y, 22, col.alpha(alpha), e.title, tw, sel);
+        const tr: d.Rect = .{ .x = at.x, .y = y, .w = at.w, .h = 20 };
+        if (linked and dl != null) qa.mark(tr, "embed-title:{d}", .{msg_id});
         // Link do Discord no título de um bot abre aqui.
-        if (dl) |l| if (linked and textLink(ctx, l, .{ .x = at.x, .y = y, .w = at.w, .h = 20 }, col)) links_ui.openFrom(ctx, e.url, e.title, true);
+        if (dl) |l| if (linked and textLink(ctx, l, tr, col)) links_ui.openFrom(ctx, e.url, e.title, true);
         y += 24;
     }
     if (e.description.len > 0) {
@@ -775,10 +777,12 @@ fn card(ctx: *d.Ctx, dl: ?*c.ImDrawList, e: *const types.Embed, spans: []const [
 }
 
 /// Um texto que é link (título, autor): sublinha e mostra a mãozinha com o mouse em cima.
-/// true = soltou o clique sem arrastar (arrastar é selecionar o texto).
+/// true = soltou o clique sem arrastar (arrastar é selecionar o texto). Só na parte que
+/// aparece: o título que rolou para baixo da barra de servidores do tema terminal abria
+/// com o clique num servidor (#60).
 fn textLink(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, col: d.Rgba) bool {
-    const over = r.contains(ctx.mouse.x, ctx.mouse.y) and c.ImGui_IsWindowHovered(c.ImGuiHoveredFlags_RootAndChildWindows);
-    if (!over) return false;
+    if (!d.sobMouse(r, ctx.mouse)) return false;
+    qa.mark(r, "embed-link-hot", .{});
     d.line(dl, r.x, r.bottom() - 1, r.right(), r.bottom() - 1, col.alpha(0.6), 1);
     c.ImGui_SetMouseCursor(c.ImGuiMouseCursor_Hand);
     const drag = c.ImGui_GetMouseDragDelta(0, -1);

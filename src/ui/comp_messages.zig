@@ -813,6 +813,7 @@ pub fn historyIn(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect, ch_id: Id, region: 
 
     // O layout das mensagens (cozy, irc, bubbles): o QA sabe o que esperar de cada um.
     qa.mark(r, "msg-layout:{s}", .{@tagName(g.variant)});
+    qa.mark(r, "msg-list", .{});
     qa.mark(.{ .x = r.right() - 5, .y = r.y + r.h - 60, .w = 4, .h = 40 }, "msg-scrollbar", .{});
     qa.mark(.{ .x = r.right() - 5, .y = r.y + 40, .w = 4, .h = 40 }, "msg-scrollbar-top", .{});
 

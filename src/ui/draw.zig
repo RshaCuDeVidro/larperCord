@@ -485,6 +485,21 @@ fn hitEx(ctx: *Ctx, id: usize, r: Rect, under: bool) Hit {
     return .{ .hovered = hovered, .clicked = real_click, .held = held, .middle = middle, .right = right, .ctrl = ctx.io.*.KeyCtrl };
 }
 
+/// O mouse em cima de `r` na parte que aparece: dentro do recorte da janela de agora (na lista
+/// de mensagens, a área visível dela; o que rolou para fora fica cortado) e com ela, ou uma
+/// filha dela, sob o mouse. Para o que reage ao mouse sem um `hit` (os links do texto e dos
+/// cartões). Só com o retângulo e o `RootAndChildWindows`, um link que rolou para baixo da
+/// barra de servidores do tema terminal (que é da janela de fora, a raiz da lista) abria com
+/// o clique num servidor (#60).
+pub fn sobMouse(r: Rect, mouse: c.ImVec2) bool {
+    if (!r.contains(mouse.x, mouse.y)) return false;
+    const wdl = c.ImGui_GetWindowDrawList();
+    const lo = c.ImDrawList_GetClipRectMin(wdl);
+    const hi = c.ImDrawList_GetClipRectMax(wdl);
+    if (mouse.x < lo.x or mouse.x >= hi.x or mouse.y < lo.y or mouse.y >= hi.y) return false;
+    return c.ImGui_IsWindowHovered(c.ImGuiHoveredFlags_RootAndChildWindows);
+}
+
 /// Clique direto pelo mouse, para o que fica por cima de uma região com
 /// rolagem (a janela filha do ImGui pegaria o clique de um `hit`).
 pub fn hitRaw(ctx: *Ctx, r: Rect) Hit {
