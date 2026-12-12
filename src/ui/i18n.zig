@@ -1131,7 +1131,10 @@ fn countIn(t: *const Table, keys: *const KeySet) u16 {
         if (!keys.contains(e.key_ptr.*)) continue;
         if (translatedValue(e.key_ptr.*, e.value_ptr.*)) done += 1;
     }
-    return @intCast(@min(1000, done * 1000 / keys.count()));
+    // Em milésimos, para baixo; o que traduz alguma coisa não aparece como 0 (com 5001
+    // textos, os 5 do idioma de teste davam 0,999‰ e viravam nada).
+    const per = done * 1000 / keys.count();
+    return @intCast(@min(1000, if (done > 0) @max(per, 1) else per));
 }
 
 fn translatedValue(key: []const u8, v: Value) bool {
