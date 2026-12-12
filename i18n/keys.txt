@@ -1276,6 +1276,7 @@ Discord only accepts reactions from people who can speak in the call
 Discord refused
 Discord refused it after the check
 Discord refused the connection (code {d}).
+Discord refused the connection {d} times in a row (4004), but the token still works: the account stays saved. Try signing in again in a while.
 Discord refused the last message for sending too fast in this channel.
 Discord refused the message. It's in the conversation to try again.
 Discord refused the request.
