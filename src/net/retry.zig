@@ -16,6 +16,24 @@ pub fn tokenTrocado(presented: u64, current: []const u8) bool {
     return hashToken(current) != presented;
 }
 
+/// O que a API disse do token de agora (GET /users/@me) depois de um 4004 que nem a troca
+/// de senha nem a renovação do token explicam.
+pub const Api4004 = enum { vivo, morto, sem_resposta };
+pub const Depois4004 = enum { esquece, sessao_nova, desiste };
+/// Tantos 4004 seguidos (sem um READY no meio) com a API aceitando o token: para de tentar.
+pub const max_4004: u8 = 3;
+
+/// Um 4004 sozinho não prova que o token morreu: com o token vivo na API (ou sem resposta
+/// dela), sessão nova; só o 401 da API esquece a conta. Antes, todo 4004 esquecia (#62).
+/// `seguidos`: os 4004 de antes deste, sem um READY no meio. Desistindo, a conta fica
+/// guardada: o token ainda vale.
+pub fn depois4004(api: Api4004, seguidos: u8) Depois4004 {
+    return switch (api) {
+        .morto => .esquece,
+        .vivo, .sem_resposta => if (seguidos + 1 >= max_4004) .desiste else .sessao_nova,
+    };
+}
+
 pub const min_ms: u32 = 2000;
 pub const cap_ms: u32 = 60_000;
 /// Aceita e derruba sem parar: aí nem adianta insistir a cada minuto.
@@ -122,6 +140,17 @@ test "4004 depois que o token troca pede sessão nova, não o fim da conta" {
     try testing.expect(!tokenTrocado(presented, "token.velho"));
     // Nada apresentado ainda (hash zero): qualquer token atual é outro.
     try testing.expect(tokenTrocado(0, "token.que-veio-do-login"));
+}
+
+test "4004 só esquece a conta quando a API também recusa o token" {
+    // A API recusou (401): o token morreu, na primeira vez ou depois de outras.
+    try testing.expectEqual(Depois4004.esquece, depois4004(.morto, 0));
+    try testing.expectEqual(Depois4004.esquece, depois4004(.morto, 2));
+    // A API aceita o token (ou não respondeu): sessão nova, até o terceiro seguido.
+    try testing.expectEqual(Depois4004.sessao_nova, depois4004(.vivo, 0));
+    try testing.expectEqual(Depois4004.sessao_nova, depois4004(.sem_resposta, 1));
+    try testing.expectEqual(Depois4004.desiste, depois4004(.vivo, max_4004 - 1));
+    try testing.expectEqual(Depois4004.desiste, depois4004(.sem_resposta, max_4004));
 }
 
 test "a espera varia no máximo 20%" {

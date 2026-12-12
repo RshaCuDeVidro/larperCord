@@ -30,6 +30,8 @@ Control channel (same port, used by src/qa_rede.zig; all GET, answers JSON):
   /ctl/fragment?parts=N                 the next dispatch goes out as one message in N frames
   /ctl/close?code=C&missed=N&channel=ID close the socket with C, then queue N events that
                                         only a RESUME replays
+  /ctl/close?code=4004&mata=1           the token dies first (401 on REST, 4004 on IDENTIFY),
+                                        as when Discord revokes it
   /ctl/op7                              send op 7 RECONNECT
   /ctl/op9?resumable=0|1                send op 9 INVALID_SESSION
   /ctl/renova?token=T                   the next READY carries T in auth_token (a token refresh, as
@@ -876,6 +878,36 @@ def chk_reidentificou(q):
     return not bad, "; ".join(bad) or "ok"
 
 
+def chk_conferiu_token(q):
+    """After a 4004 that no token change explains, with the token still good on REST: the app
+    asked the API about it (GET /users/@me) and then opened a fresh session with it (IDENTIFY,
+    READY) instead of signing out (#62)."""
+    t, later, err = after_trigger("close")
+    if err:
+        return False, err
+    if t["code"] != 4004:
+        return False, "o último gatilho não foi o 4004"
+    with lock:
+        asked = [r for r in state["requests"] if r["t"] > t["t"] and r["method"] == "GET"
+                 and r["path"].split("?")[0].endswith("/users/@me")]
+    bad = []
+    if not asked:
+        bad.append("não perguntou à API pelo token (GET /users/@me) depois do 4004")
+    if not later:
+        bad.append("ainda não reconectou")
+    else:
+        c = later[0]
+        if c.first_op != 2:
+            bad.append(f"a conexão nova começou com op {c.first_op}, não IDENTIFY")
+        elif (c.identify or {}).get("token") != state["token"]:
+            bad.append("o IDENTIFY não levou o token de agora")
+        if not c.ready:
+            bad.append("sem READY na conexão nova")
+        if asked and asked[0]["t"] > c.opened:
+            bad.append("conectou antes de perguntar à API")
+    return not bad, "; ".join(bad) or "ok"
+
+
 def chk_sessao_uso(q):
     """The first IDENTIFY carries the usage session (client_heartbeat_session_id) that the op 41 of
     the same connection announces, as the web client does."""
@@ -989,7 +1021,7 @@ def chk_op8(q):
 
 
 CHECKS = {"identify": chk_identify, "heartbeat": chk_heartbeat, "rest": chk_rest, "history": chk_history,
-          "sent": chk_sent, "resume": chk_resume, "fresh": chk_fresh, "renovado": chk_renovado, "reidentificou": chk_reidentificou, "sessao_uso": chk_sessao_uso, "zombie": chk_zombie,
+          "sent": chk_sent, "resume": chk_resume, "fresh": chk_fresh, "renovado": chk_renovado, "reidentificou": chk_reidentificou, "conferiu_token": chk_conferiu_token, "sessao_uso": chk_sessao_uso, "zombie": chk_zombie,
           "ratelimit": chk_ratelimit, "no_reconnect": chk_no_reconnect, "op8": chk_op8}
 
 
@@ -1027,6 +1059,9 @@ def ctl(name, q):
     if name == "close":
         code, missed = int(q1(q, "code", "4000")), int(q1(q, "missed", "0"))
         with lock:
+            if q1(q, "mata", "0") == "1":
+                # The token dies on the server, as when Discord revokes it: 401 on REST, 4004 on IDENTIFY.
+                state["token"] = "larper-qa-token-morto-falso"
             c = set_trigger("close", code=code, missed=missed)
             state["live"] = None
             if c:

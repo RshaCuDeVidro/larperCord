@@ -228,6 +228,9 @@ pub const Gateway = struct {
     /// Hash do token do IDENTIFY que abriu a sessão (net/retry.zig `tokenTrocado`): num
     /// 4004, diz se o token de agora é outro — o que o READY renovou no meio da sessão.
     token_apresentado: u64 = 0,
+    /// 4004 seguidos com a API aceitando o token, sem um READY no meio (net/retry.zig
+    /// `depois4004`).
+    seguidos_4004: u8 = 0,
     /// Como a conexão acabou, visto de dentro de uma espera do REST.
     ws_end: ?End = null,
     servicing: bool = false,
@@ -475,13 +478,15 @@ pub const Gateway = struct {
             // Com sessão válida o cliente oficial mostra "reconectando", não
             // "conectando": ele está retomando uma sessão, não abrindo outra.
             g.emit(.{ .status = if (g.canResume()) .reconnecting else .connecting });
-            const result = g.session();
+            var result = g.session();
             g.ws_live = false;
             if (g.ws) |h| {
                 c.curl_easy_cleanup(h);
                 g.ws = null;
             }
             if (g.stopping) break;
+            // Fora do socket (já fechado): a pergunta à API não roda de dentro do serviceWs.
+            if (result == .token_em_duvida) result = g.decide4004();
             const lived: ?i64 = if (g.ws_ready) nowMs() - g.ws_ready_ms else null;
             g.ws_ready = false;
             retry.sessionEnded(lived);
@@ -529,9 +534,43 @@ pub const Gateway = struct {
                     g.emit(.{ .status = .reconnecting });
                     g.sleepServing(enderecos.espera(1000 + random.uintLessThan(u32, 4000) + (if (retry.fresh) 0 else retry.next(random))));
                 },
+                // Já decidido acima (`decide4004`).
+                .token_em_duvida => unreachable,
             }
         }
         g.flushAcksOnExit();
+    }
+
+    /// Um 4004 que nem a troca de senha nem a renovação do token explicam: a API diz se o
+    /// token de agora morreu (GET /users/@me). Só o 401 dela esquece a conta; com o token
+    /// vivo, sessão nova, e depois de `retry_mod.max_4004` seguidos o app para sem esquecer.
+    fn decide4004(g: *Gateway) End {
+        const api: retry_mod.Api4004 = if (g.request("GET", "/users/@me", null)) |resp| r: {
+            var rr = resp;
+            defer rr.body.deinit(alloc);
+            break :r switch (rr.status) {
+                200...299 => .vivo,
+                401 => .morto,
+                else => .sem_resposta,
+            };
+        } else .sem_resposta;
+        const depois = retry_mod.depois4004(api, g.seguidos_4004);
+        if (debug_log.isOn()) std.log.info("gateway: 4004 sem troca de token; a API diz {t} (4004 seguidos antes deste: {d}): {t}", .{ api, g.seguidos_4004, depois });
+        switch (depois) {
+            .esquece => {
+                g.emit(.{ .status = .rejected });
+                g.notice("token inválido ou expirado (4004). Atualize o token e reinicie.", "invalid or expired token (4004). Update the token and restart.", .{});
+                return .fatal;
+            },
+            .sessao_nova => {
+                g.seguidos_4004 += 1;
+                return .new_session;
+            },
+            .desiste => {
+                g.notice("o Discord recusou a conexão {d} vezes seguidas (4004), mas o token ainda vale: a conta continua guardada. Tente entrar de novo daqui a pouco.", "Discord refused the connection {d} times in a row (4004), but the token still works: the account stays saved. Try signing in again in a while.", .{retry_mod.max_4004});
+                return .fatal;
+            },
+        }
     }
 
     /// Monta a URL do gateway com a query que o cliente oficial usa.
@@ -648,6 +687,17 @@ pub const Gateway = struct {
             if (meta == null) break;
             if (meta.*.flags & c.CURLWS_CLOSE != 0) {
                 const code: u16 = if (got >= 2) (@as(u16, buf[0]) << 8) | buf[1] else 0;
+                // O código e o motivo que o Discord deu, e em que pé estava a sessão: sem
+                // isso, um "deslogou logo depois de entrar" não tinha por onde começar (#62).
+                if (debug_log.isOn()) {
+                    const motivo = if (got > 2) buf[2..@min(got, 2 + 120)] else "";
+                    std.log.info("gateway: o Discord fechou com {d} ({s}), {s}; token {s} desde o IDENTIFY", .{
+                        code,
+                        motivo,
+                        if (g.ws_ready) "depois do READY ou RESUMED" else "antes do READY",
+                        if (retry_mod.tokenTrocado(g.token_apresentado, g.token)) "renovado" else "o mesmo",
+                    });
+                }
                 g.ws_end = g.onClose(code);
                 return;
             }
@@ -693,6 +743,8 @@ pub const Gateway = struct {
         new_session,
         /// Token errado ou conexão recusada: não adianta insistir.
         fatal,
+        /// 4004 sem explicação: quem decide é a API (`decide4004`), já com o socket fechado.
+        token_em_duvida,
     };
 
     fn session(g: *Gateway) End {
@@ -874,16 +926,14 @@ pub const Gateway = struct {
                 if (g.seguranca.tokenNovo(nowMs())) return .new_session;
                 // O READY renovou o token no meio da sessão e o RESUME saiu com o novo
                 // contra a sessão aberta com o velho: o 4004 recusa a sessão, não prova
-                // que o token de agora morreu. Sessão nova com ele — se o próximo
-                // IDENTIFY também levar 4004 (sem troca no meio), aí sim é fatal e o
-                // token guardado é esquecido, como antes.
+                // que o token de agora morreu. Sessão nova com ele.
                 if (retry_mod.tokenTrocado(g.token_apresentado, g.token)) {
                     if (debug_log.isOn()) std.log.info("gateway: 4004 com o token trocado no meio da sessão; sessão nova com o token de agora", .{});
                     return .new_session;
                 }
-                g.emit(.{ .status = .rejected });
-                g.notice("token inválido ou expirado (4004). Atualize o token e reinicie.", "invalid or expired token (4004). Update the token and restart.", .{});
-                return .fatal;
+                // Nem isso: a API diz se o token morreu (`decide4004`, com o socket já
+                // fechado). Na 0.8.2, todo 4004 daqui esquecia a conta (#62).
+                return .token_em_duvida;
             },
             4010...4014 => {
                 g.notice("o Discord recusou a conexão (código {d}).", "Discord refused the connection (code {d}).", .{code});
@@ -3547,6 +3597,8 @@ pub const Gateway = struct {
         // substitui o token de agora, que deve ser jogado fora. A troca vem antes do evento
         // `ready`: quem guarda o token (app_accounts.zig) lê o da conexão depois dele.
         const token_novo = g.refreshToken(conta_json.authToken(d));
+        // Entrou: os 4004 de antes não contam mais seguidos.
+        g.seguidos_4004 = 0;
         // Sessão nova: o que esperava o teto de envio era da anterior (o que
         // ainda vale sai de novo logo abaixo e no fim). Quem estava num op 8 que
         // não saiu volta a poder ser pedido.

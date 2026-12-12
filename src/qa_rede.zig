@@ -448,9 +448,19 @@ pub const ops = [_]Op{
     .{ .wait = 1500 },
     expect("a conta continua aberta, sem voltar para a tela de entrada", naoSaiu),
 
+    // Um 4004 que nem a troca de senha nem a renovação explicam, com o token ainda bom na
+    // API: o app pergunta a ela antes de esquecer a conta e abre uma sessão nova (#62). Na
+    // 0.8.2, todo 4004 assim levava de volta à tela de entrada.
+    s("rede: 4004 com o token ainda valendo na API"),
+    manda("o servidor fecha com 4004, com o token ainda bom", "/ctl/close?code=4004"),
+    expectT("o app pergunta à API pelo token (GET /users/@me) e abre uma sessão nova com ele", pergunta("/ctl/check/conferiu_token"), 20000),
+    expectT("READY de novo e o app conectado", conectado, 10000),
+    .{ .wait = 1500 },
+    expect("a conta continua aberta, sem voltar para a tela de entrada", naoSaiu),
+
     s("rede: token recusado (4004)"),
-    manda("o servidor fecha com 4004", "/ctl/close?code=4004"),
-    expectT("volta para a tela de entrada com o aviso do 4004", naEntrada, 5000),
+    manda("o token morre no servidor e ele fecha com 4004", "/ctl/close?code=4004&mata=1"),
+    expectT("a API também recusa o token: volta para a tela de entrada com o aviso do 4004", naEntrada, 10000),
     .{ .wait = 1500 },
     expect("nenhuma conexão nova depois do 4004", pergunta("/ctl/check/no_reconnect?min_ms=1400")),
 };
