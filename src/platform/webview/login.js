@@ -7,6 +7,7 @@
 //   - o Authorization dos pedidos à API (/api/v<N>/…), se algum sair antes de a janelinha fechar;
 //   - cada troca de endereço do documento de cima (pushState, replaceState, voltar), com o que a
 //     página guardou em localStorage.token: saiu da entrada, a janelinha fecha.
+// E a página nunca abre o gateway do Discord (o WebSocket, mais abaixo).
 // Não lê senha nem campo nenhum. Cada mensagem acorda o lado nativo, que pega na hora.
 (() => {
   "use strict";
@@ -14,9 +15,9 @@
   const cap = "__LARPER_CAP__";
   const fila = [];
   let tamanho = 0;
-  // Quantos pedidos à API e trocas de rota os ganchos viram (só números, para o registro de
-  // depuração do lado nativo conferir que eles pegam o que o Discord faz).
-  const vistos = { xhr: 0, fetch: 0, rotas: 0 };
+  // Quantos pedidos à API, trocas de rota e WebSockets barrados os ganchos viram (só números,
+  // para o registro de depuração do lado nativo conferir que eles pegam o que o Discord faz).
+  const vistos = { xhr: 0, fetch: 0, rotas: 0, ws_barrados: 0 };
   // O Discord apaga o window.localStorage depois de carregar: a referência fica guardada aqui.
   let ls = null;
   try { ls = window.localStorage; } catch (_) {}
@@ -107,6 +108,37 @@
     }
     return p;
   };
+
+  // WebSocket: só o do QR da página (remote-auth-gateway) abre (#62). O app do Discord vem
+  // junto da página de entrada e, com o token novo na mão, conectaria no gateway e mandaria o
+  // IDENTIFY antes de a janelinha fechar. O Discord renova o token de uma entrada nova no
+  // primeiro IDENTIFY: quem levaria a renovação seria a página, e o token que o larperCord
+  // pegou morreria segundos depois (o 4003 e o 401 do registro de quem relatou). Recusa como
+  // uma porta barrada recusa: SecurityError na hora, sem nada sair para a rede.
+  const Socket = window.WebSocket;
+  if (typeof Socket === "function") {
+    const permitido = (u) => {
+      try {
+        const x = new URL(u, location.href);
+        return x.protocol === "wss:" && x.hostname === "remote-auth-gateway.discord.gg";
+      } catch (_) { return false; }
+    };
+    const WebSocket = function WebSocket(url) {
+      // Sem `new`, o de verdade já recusa (TypeError) sem abrir nada.
+      if (!new.target) return Socket.apply(this, arguments);
+      if (!permitido(String(url))) {
+        vistos.ws_barrados++;
+        throw new DOMException("Failed to construct 'WebSocket': blocked on the sign-in page.", "SecurityError");
+      }
+      return Reflect.construct(Socket, arguments, new.target);
+    };
+    // O `instanceof` e as constantes continuam os do WebSocket de verdade.
+    WebSocket.prototype = Socket.prototype;
+    for (const k of ["CONNECTING", "OPEN", "CLOSING", "CLOSED"]) {
+      Object.defineProperty(WebSocket, k, { value: Socket[k], enumerable: true });
+    }
+    window.WebSocket = WebSocket;
+  }
 
   // O endereço do documento de cima: o Discord troca de rota sem navegar (pushState) quando a
   // pessoa entra, e o lado nativo não vê isso.

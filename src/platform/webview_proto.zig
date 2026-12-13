@@ -721,6 +721,46 @@ pub fn ambienteMantido(nome: []const u8, windows: bool) bool {
     return false;
 }
 
+// --- Os argumentos do Chromium (WebView2) ----------------------------------------------
+
+/// O gateway do Discord não resolve na janelinha (#62): o app do Discord que vem com a página
+/// de entrada mandaria o IDENTIFY com o token novo e levaria a renovação dele, e o token do
+/// larperCord morreria segundos depois. O login.js já barra o WebSocket da página; isto pega o
+/// que escapasse dele (um worker, por exemplo). Com proxy, quem resolve o nome é o proxy e a
+/// regra não vale: aí fica só o login.js. Vale também no captcha (a página dele é nossa e não
+/// conecta em nada do Discord): os mesmos argumentos nas duas evitam o WebView2 recusar o
+/// ambiente por argumentos diferentes na mesma pasta de dados.
+pub const regras_gateway = "--host-resolver-rules=\"MAP gateway.discord.gg ~NOTFOUND, MAP gateway-*.discord.gg ~NOTFOUND\"";
+
+/// O proxy das Configurações → Rede como o Chromium aceita: sem login e senha (o WebView2 não
+/// aceita eles aí), e o socks5h vira socks5 (o Chromium já resolve o nome no proxy).
+pub const ProxyChromium = struct { esquema: []const u8, resto: []const u8, tinha_senha: bool };
+
+pub fn proxyChromium(p: []const u8) ?ProxyChromium {
+    if (p.len == 0) return null;
+    const sep = std.mem.indexOf(u8, p, "://") orelse return null;
+    const esquema = if (std.ascii.eqlIgnoreCase(p[0..sep], "socks5h")) "socks5" else p[0..sep];
+    var resto = std.mem.trimEnd(u8, p[sep + 3 ..], "/");
+    var senha = false;
+    if (std.mem.lastIndexOfScalar(u8, resto, '@')) |at| {
+        senha = true;
+        resto = resto[at + 1 ..];
+    }
+    return .{ .esquema = esquema, .resto = resto, .tinha_senha = senha };
+}
+
+/// Os argumentos do navegador: as regras do gateway e, com proxy, `--proxy-server`. Um proxy
+/// que não cabe fica de fora, como antes.
+pub fn argumentosNavegador(buf: []u8, proxy: []const u8) []const u8 {
+    var w: std.Io.Writer = .fixed(buf);
+    w.writeAll(regras_gateway) catch return "";
+    const sem_proxy = w.end;
+    if (proxyChromium(proxy)) |p| w.print(" --proxy-server=\"{s}://{s}\"", .{ p.esquema, p.resto }) catch {
+        w.end = sem_proxy;
+    };
+    return w.buffered();
+}
+
 // --- Testes ---------------------------------------------------------------------------
 
 const t = std.testing;
@@ -1195,4 +1235,23 @@ test "webview: o ambiente da janelinha só leva o que ela precisa" {
         try t.expect(ambienteMantido(k, true));
     for ([_][]const u8{ "LARPER_TOKEN", "DISPLAY", "GITHUB_TOKEN" }) |k|
         try t.expect(!ambienteMantido(k, true));
+}
+
+test "webview: o Chromium não acha o gateway do Discord, com ou sem proxy (#62)" {
+    var b: [600]u8 = undefined;
+    try t.expectEqualStrings(regras_gateway, argumentosNavegador(&b, ""));
+    try t.expect(std.mem.indexOf(u8, regras_gateway, "MAP gateway.discord.gg ~NOTFOUND") != null);
+    try t.expect(std.mem.indexOf(u8, regras_gateway, "MAP gateway-*.discord.gg ~NOTFOUND") != null);
+    // O QR da página (remote-auth-gateway) e o resto do Discord continuam resolvendo.
+    try t.expect(std.mem.indexOf(u8, regras_gateway, "remote-auth") == null);
+    try t.expect(std.mem.indexOf(u8, regras_gateway, "MAP *") == null);
+    try t.expectEqualStrings(regras_gateway ++ " --proxy-server=\"socks5://127.0.0.1:1080\"", argumentosNavegador(&b, "socks5h://127.0.0.1:1080/"));
+    try t.expectEqualStrings(regras_gateway ++ " --proxy-server=\"http://proxy.lan:3128\"", argumentosNavegador(&b, "http://eu:senha@proxy.lan:3128"));
+    try t.expect(proxyChromium("http://eu:senha@proxy.lan:3128").?.tinha_senha);
+    try t.expect(!proxyChromium("socks5://h:1").?.tinha_senha);
+    try t.expect(proxyChromium("sem-esquema:1") == null);
+    try t.expectEqualStrings(regras_gateway, argumentosNavegador(&b, "sem-esquema:1"));
+    // O proxy que não cabe fica de fora; as regras, nunca.
+    var pequeno: [regras_gateway.len + 10]u8 = undefined;
+    try t.expectEqualStrings(regras_gateway, argumentosNavegador(&pequeno, "http://proxy.muito.longo.lan:3128"));
 }

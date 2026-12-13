@@ -198,7 +198,7 @@ fn Handler(comptime iid: Guid, comptime invoke: anytype) type {
     };
 }
 
-/// As opções do ambiente: só os argumentos do navegador (o proxy) mudam.
+/// As opções do ambiente: só os argumentos do navegador (as regras do gateway e o proxy) mudam.
 const Opcoes = struct {
     const Vtbl = extern struct {
         QueryInterface: *const fn (*Com, *const Guid, *?*anyopaque) callconv(.c) HRESULT = &qi,
@@ -215,7 +215,7 @@ const Opcoes = struct {
     };
     const vtbl: Vtbl = .{};
     var obj: Com = .{ .vtbl = @ptrCast(&vtbl) };
-    var args: [400:0]u16 = @splat(0);
+    var args: [800:0]u16 = @splat(0);
 
     fn qi(self: *Com, riid: *const Guid, out: *?*anyopaque) callconv(.c) HRESULT {
         if (std.mem.eql(u8, std.mem.asBytes(riid), std.mem.asBytes(&iid_unknown)) or std.mem.eql(u8, std.mem.asBytes(riid), std.mem.asBytes(&iid_env_options))) {
@@ -361,21 +361,14 @@ fn pastaDados(out: *[600:0]u16) bool {
     return true;
 }
 
-/// O proxy do Chromium: `--proxy-server=esquema://host:porta`, sem login e senha (o
-/// WebView2 não aceita eles aí). O socks5h vira socks5 (o Chromium já resolve o nome no proxy).
-fn argumentosProxy() void {
-    const p = ctx.pedido.proxy;
-    if (p.len == 0) return;
-    const sep = std.mem.indexOf(u8, p, "://") orelse return;
-    const scheme = if (std.ascii.eqlIgnoreCase(p[0..sep], "socks5h")) "socks5" else p[0..sep];
-    var rest = std.mem.trimEnd(u8, p[sep + 3 ..], "/");
-    if (std.mem.lastIndexOfScalar(u8, rest, '@')) |at| {
-        if (ctx.debug) std.debug.print("webview: o proxy tem login e senha; o WebView2 vai sem eles\n", .{});
-        rest = rest[at + 1 ..];
-    }
-    var b: [300]u8 = undefined;
-    const arg = std.fmt.bufPrint(&b, "--proxy-server=\"{s}://{s}\"", .{ scheme, rest }) catch return;
-    const n = std.unicode.utf8ToUtf16Le(&Opcoes.args, arg) catch return;
+/// Os argumentos do Chromium (proto.argumentosNavegador): o gateway do Discord não resolve
+/// (#62) e, com o proxy das Configurações → Rede, `--proxy-server=esquema://host:porta`.
+fn argumentosNavegador() void {
+    if (proto.proxyChromium(ctx.pedido.proxy)) |p| if (p.tinha_senha and ctx.debug)
+        std.debug.print("webview: o proxy tem login e senha; o WebView2 vai sem eles\n", .{});
+    var b: [600]u8 = undefined;
+    const arg = proto.argumentosNavegador(&b, ctx.pedido.proxy);
+    const n = std.unicode.utf8ToUtf16Le(Opcoes.args[0 .. Opcoes.args.len - 1], arg) catch return;
     Opcoes.args[n] = 0;
 }
 
@@ -395,7 +388,7 @@ pub fn run(cx: *Ctx) bool {
     }
     var dados: [600:0]u16 = @splat(0);
     if (!pastaDados(&dados)) return false;
-    argumentosProxy();
+    argumentosNavegador();
 
     if (!criarJanela()) {
         ctx.entregar(.{ .nao = .falhou });
