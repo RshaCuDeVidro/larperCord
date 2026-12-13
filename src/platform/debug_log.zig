@@ -95,9 +95,31 @@ pub fn logFn(comptime level: std.log.Level, comptime scope: @EnumLiteral(), comp
     }
     if (!isOn()) return;
     var buf: [2048]u8 = undefined;
-    const line = std.fmt.bufPrint(&buf, level.asText() ++ ": " ++ format ++ "\n", args) catch return;
+    const hora = carimbo(&buf, c.SDL_GetTicks());
+    const resto = std.fmt.bufPrint(buf[hora.len..], level.asText() ++ ": " ++ format ++ "\n", args) catch return;
+    const line = buf[0 .. hora.len + resto.len];
     scrub(line);
     write(line);
+}
+
+/// Na frente de cada linha, os segundos desde que o app abriu (`[12.345] `): sem isso o
+/// registro não dizia quanto tempo passou entre o READY e o fechamento que derrubou a conta
+/// (#62).
+pub fn carimbo(buf: []u8, ms: u64) []const u8 {
+    return std.fmt.bufPrint(buf, "[{d}.{d:0>3}] ", .{ ms / 1000, ms % 1000 }) catch "";
+}
+
+test "cada linha do registro leva os segundos desde que o app abriu" {
+    var b: [32]u8 = undefined;
+    try std.testing.expectEqualStrings("[0.000] ", carimbo(&b, 0));
+    try std.testing.expectEqualStrings("[0.007] ", carimbo(&b, 7));
+    try std.testing.expectEqualStrings("[12.345] ", carimbo(&b, 12_345));
+    try std.testing.expectEqualStrings("[3600.050] ", carimbo(&b, 3_600_050));
+    // O carimbo não tem cara de token: o `scrub` deixa ele inteiro.
+    var l = "[86399.999] info: gateway: saiu op 2".*;
+    const antes = l;
+    scrub(&l);
+    try std.testing.expectEqualSlices(u8, &antes, &l);
 }
 
 /// Abre, escreve no fim e fecha: entre uma linha e outra o arquivo fica livre para quem

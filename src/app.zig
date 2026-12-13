@@ -940,6 +940,12 @@ pub const App = struct {
     /// Conecta na conta de verdade. O gateway passa a ser dono do token.
     pub fn startReal(app: *App, token: [:0]u8) !void {
         app.store.demo = false;
+        // O da tela de entrada já foi para o registro (useToken, com o jeito que veio).
+        if (debug_log.isOn()) switch (app_accounts.token_source) {
+            .env => std.log.info("entrada: o token do LARPER_TOKEN", .{}),
+            .legacy, .saved => std.log.info("entrada: o token guardado da conta", .{}),
+            .none, .typed => {},
+        };
         @import("net/sons_audio.zig").sem_rede = app.opts.qa or app.opts.shot != null;
         app.net = .{ .real = .{
             .commands = try Queue(ev.Command).init(app.gpa),
@@ -1292,14 +1298,23 @@ pub const App = struct {
         return @import("ui/settings.zig").proxyPanel(&ctx, area.dl, area.x, area.y, area.w);
     }
 
-    /// Entra com um token (colado no campo ou vindo do celular), que passa a ser da
-    /// conexão. Adicionando conta, a que estava aberta desconecta agora. O "Lembrar"
-    /// decide se ele vai para o chaveiro / Gerenciador de Credenciais depois do READY.
-    fn useToken(app: *App, owned: [:0]u8) void {
+    /// De onde veio o token da tela de entrada (só para o registro de depuração: no #62, o
+    /// registro não dizia se a pessoa tinha entrado pelo token, pelo e-mail ou pelo QR).
+    const Entrada = enum { colado, email, qr };
+
+    /// Entra com um token (colado no campo, vindo do celular ou da página de entrada), que
+    /// passa a ser da conexão. Adicionando conta, a que estava aberta desconecta agora. O
+    /// "Lembrar" decide se ele vai para o chaveiro / Gerenciador de Credenciais depois do READY.
+    fn useToken(app: *App, owned: [:0]u8, como: Entrada) void {
         const lg = &app.login;
         app.stopNet();
         app.resetSession();
         lg.back_len = 0;
+        if (debug_log.isOn()) std.log.info("entrada: {s}", .{switch (como) {
+            .colado => "token colado no campo",
+            .email => "e-mail na página do Discord (janelinha)",
+            .qr => "QR pelo celular",
+        }});
         app_accounts.token_source = .typed;
         app.save_token = lg.remember;
         app.last_notice_len = 0;
@@ -1318,7 +1333,7 @@ pub const App = struct {
         const owned = std.heap.c_allocator.dupeSentinel(u8, t, 0) catch return lg.fail(i18n.tr("Sem memória.", "Out of memory."));
         lg.clearToken();
         app_accounts.abandonStartupLookup();
-        app.useToken(owned);
+        app.useToken(owned, .email);
     }
 
     /// O que a tela de login pediu.
@@ -1339,7 +1354,7 @@ pub const App = struct {
                 }
                 const owned = std.heap.c_allocator.dupeSentinel(u8, t, 0) catch return lg.fail(i18n.tr("Sem memória.", "Out of memory."));
                 lg.clearToken();
-                app.useToken(owned);
+                app.useToken(owned, .colado);
             },
             // A entrada pelo celular (net/remote_auth.zig): nunca no navegador nem no QA
             // (a tela nem mostra o QR lá).
@@ -1360,7 +1375,7 @@ pub const App = struct {
                 const owned = std.heap.c_allocator.dupeSentinel(u8, t, 0) catch return lg.fail(i18n.tr("Sem memória.", "Out of memory."));
                 lg.clearToken();
                 // Daqui em diante, igual a um token colado (inclusive o "Lembrar").
-                app.useToken(owned);
+                app.useToken(owned, .qr);
             },
             .demo => {
                 lg.clearToken();
