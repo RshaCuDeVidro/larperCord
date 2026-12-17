@@ -1023,7 +1023,9 @@ pub const Fonts = struct {
     /// as reservas das outras escritas que já entraram (CJK, árabe, hebraico, as de bloco) e a
     /// dos símbolos. Os dados ficam mapeados até o app fechar (qualquer thread lê). Só a
     /// thread da interface chama.
-    pub fn legendaFontes(f: *Fonts, ui_family: []const u8, out: []FonteLegenda) usize {
+    /// Como `legendaFontes`, mas escolhendo o estilo da fonte (0=meme/condensada, 1=sans,
+    /// 2=serif, 3=mono, 4=comic) e se vai em negrito.
+    pub fn legendaFontesEstilo(f: *Fonts, estilo: u8, ui_family: []const u8, negrito: bool, out: []FonteLegenda) usize {
         var n: usize = 0;
         const L = struct {
             fn por(o: []FonteLegenda, k: *usize, data: []const u8, index: c_int, auto: bool) void {
@@ -1032,20 +1034,60 @@ pub const Fonts = struct {
                 o[k.*] = .{ .data = data, .index = index, .engrossar = auto };
                 k.* += 1;
             }
+            fn tentar(ff: *Fonts, o: []FonteLegenda, k: *usize, nomes: []const []const u8, peso: c_int, auto: bool) void {
+                for (nomes) |nm| {
+                    const m = resolveInstalled(nm, peso, 0) orelse continue;
+                    defer std.heap.c_allocator.free(m.path);
+                    if (ff.mapPath(m.path)) |data| {
+                        por(o, k, data, m.index, auto);
+                        return;
+                    } else |_| {}
+                }
+            }
         };
-        if (condensada()) |m| {
-            defer std.heap.c_allocator.free(m.match.path);
-            if (f.mapPath(m.match.path)) |data| L.por(out, &n, data, m.match.index, !m.pesada) else |_| {}
+        const peso: c_int = if (negrito) 200 else 80;
+        switch (estilo) {
+            0 => {
+                if (condensada()) |m| {
+                    defer std.heap.c_allocator.free(m.match.path);
+                    if (f.mapPath(m.match.path)) |data| L.por(out, &n, data, m.match.index, negrito and !m.pesada) else |_| {}
+                }
+            },
+            1 => {
+                L.tentar(f, out, &n, &.{ ui_family, "Inter", "Noto Sans", "DejaVu Sans", "Arial" }, peso, negrito);
+            },
+            2 => {
+                L.tentar(f, out, &n, &.{ "Georgia", "Liberation Serif", "Noto Serif", "DejaVu Serif", "Times New Roman" }, peso, negrito);
+                if (resolve("serif", peso, 0)) |m| {
+                    defer std.heap.c_allocator.free(m.path);
+                    if (f.mapPath(m.path)) |data| L.por(out, &n, data, m.index, negrito) else |_| {}
+                }
+            },
+            3 => {
+                L.tentar(f, out, &n, &.{ "JetBrains Mono", "Fira Code", "Liberation Mono", "DejaVu Sans Mono", "Consolas" }, peso, negrito);
+                if (resolve("monospace", peso, 0)) |m| {
+                    defer std.heap.c_allocator.free(m.path);
+                    if (f.mapPath(m.path)) |data| L.por(out, &n, data, m.index, negrito) else |_| {}
+                }
+            },
+            4 => {
+                L.tentar(f, out, &n, &.{ "Comic Neue", "Comic Sans MS", "Quicksand", "Nunito", "Ubuntu", "Cantarell" }, peso, negrito);
+            },
+            else => {},
         }
         for ([_][]const u8{ ui_family, "sans-serif" }) |name| {
-            const m = (if (std.mem.eql(u8, name, "sans-serif")) resolve(name, 200, 0) else resolveInstalled(name, 200, 0) orelse resolve(name, 200, 0)) orelse continue;
+            const m = (if (std.mem.eql(u8, name, "sans-serif")) resolve(name, peso, 0) else resolveInstalled(name, peso, 0) orelse resolve(name, peso, 0)) orelse continue;
             defer std.heap.c_allocator.free(m.path);
-            if (f.mapPath(m.path)) |data| L.por(out, &n, data, m.index, true) else |_| {}
+            if (f.mapPath(m.path)) |data| L.por(out, &n, data, m.index, negrito) else |_| {}
         }
-        for (f.cjk[0..f.cjk_n]) |r| L.por(out, &n, r.data, r.index, true);
-        for (f.extras[0..f.extras_n]) |x| L.por(out, &n, x.data, x.index, true);
-        if (f.symbols) |sy| L.por(out, &n, sy.data, sy.index, true);
+        for (f.cjk[0..f.cjk_n]) |r| L.por(out, &n, r.data, r.index, negrito);
+        for (f.extras[0..f.extras_n]) |x| L.por(out, &n, x.data, x.index, negrito);
+        if (f.symbols) |sy| L.por(out, &n, sy.data, sy.index, negrito);
         return n;
+    }
+
+    pub fn legendaFontes(f: *Fonts, ui_family: []const u8, out: []FonteLegenda) usize {
+        return f.legendaFontesEstilo(0, ui_family, true, out);
     }
 };
 

@@ -654,6 +654,7 @@ fn menuContextoSom(ctx: *d.Ctx, i: usize, playing: bool) void {
         }
         {
             const row = dd.row(29, false);
+            qa.mark(row.rect, "soundboard-ctx-fav", .{});
             const lbl = if (snd.favorite) i18n.tr("Tirar dos favoritos", "Unfavorite") else i18n.tr("Fixar nos favoritos", "Pin to favorites");
             _ = d.textClipped(dd.dl, f, 13, row.rect.x + 10, d.centerY(row.rect, 13), ctx.col(.text), lbl, row.rect.w - 20);
             if (row.hit.clicked) {
@@ -664,6 +665,7 @@ fn menuContextoSom(ctx: *d.Ctx, i: usize, playing: bool) void {
         }
         {
             const row = dd.row(29, false);
+            qa.mark(row.rect, "soundboard-ctx-edit", .{});
             _ = d.textClipped(dd.dl, f, 13, row.rect.x + 10, d.centerY(row.rect, 13), ctx.col(.text), i18n.tr("Editar som…", "Edit sound…"), row.rect.w - 20);
             if (row.hit.clicked) {
                 abrirEditor(i);

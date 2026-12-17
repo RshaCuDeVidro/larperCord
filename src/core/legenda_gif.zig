@@ -11,33 +11,50 @@ const gif_clipe = @import("gif_clipe.zig");
 pub const Modo = enum { meme, recorte, balao, impact };
 pub const Alinhamento = enum { esquerda, centro, direita };
 pub const Reproducao = enum { normal, reverso, vai_volta };
+pub const TipoBalao = enum { quadrinho, pensamento, grito, moderno };
+pub const FiltroCor = enum { nenhum, deepfry, pb, inverter, sepia, triggered };
 
-/// As opções de estilo e efeitos do GIF.
+/// As opções de estilo, tipografia e efeitos do GIF.
 pub const Estilo = struct {
     cor_texto: u32 = 0x000000,
     cor_fundo: u32 = 0xFFFFFF,
     cor_borda: u32 = 0x000000,
+    /// Opacidade do fundo da barra/balão (0 a 100%).
+    opacidade_fundo: u8 = 100,
+    /// Estilo da fonte: 0=Meme/Impact, 1=Sans, 2=Serif, 3=Mono, 4=Comic.
+    fonte: u8 = 0,
+    negrito: bool = true,
     /// Multiplicador do tamanho da fonte (0.5 a 2.0; 1.0 = automático).
     escala_fonte: f32 = 1.0,
+    /// Espaçamento entre linhas (0.9 a 1.6).
+    entrelinha: f32 = 1.12,
+    /// Respiro vertical da barra/recorte (0.5 a 1.8).
+    respiro: f32 = 1.0,
     alinhamento: Alinhamento = .centro,
     maiusculas: bool = false,
-    /// No modo meme, põe a barra embaixo do GIF em vez de em cima.
+    /// No modo meme ou recorte, coloca embaixo do GIF em vez de em cima.
     barra_embaixo: bool = false,
-    /// Espessura do contorno das letras em pixels (0 = sem contorno, até 6).
+    /// Espessura do contorno das letras em pixels (0 = sem contorno, até 8).
     contorno: u8 = 0,
-    /// Sombra suave atrás do balão de fala.
+    /// Sombra suave atrás do balão ou do texto.
     sombra: bool = true,
-    /// Velocidade da animação (0.5 a 3.0).
+    sombra_texto: bool = false,
+    tipo_balao: TipoBalao = .quadrinho,
+    /// Velocidade da animação (0.25 a 4.0).
     velocidade: f32 = 1.0,
     reproducao: Reproducao = .normal,
     espelhar: bool = false,
+    espelhar_v: bool = false,
+    filtro: FiltroCor = .nenhum,
+    /// Intensidade do tremor/chaotic shake (0 a 100).
+    tremor: u8 = 0,
 
     pub fn padrao(m: Modo) Estilo {
         return switch (m) {
-            .meme => .{},
+            .meme => .{ .cor_texto = 0x111116, .cor_fundo = 0xFFFFFF, .cor_borda = 0x000000 },
             .recorte => .{ .cor_texto = 0x111116, .cor_fundo = 0xFFFFFF, .cor_borda = 0x18181F },
-            .balao => .{ .cor_texto = 0x111116, .cor_fundo = 0xFFFFFF, .cor_borda = 0x18181F, .sombra = true },
-            .impact => .{ .cor_texto = 0xFFFFFF, .cor_fundo = 0x000000, .cor_borda = 0x000000, .maiusculas = true, .contorno = 3 },
+            .balao => .{ .cor_texto = 0x111116, .cor_fundo = 0xFFFFFF, .cor_borda = 0x18181F, .sombra = true, .tipo_balao = .quadrinho },
+            .impact => .{ .cor_texto = 0xFFFFFF, .cor_fundo = 0x000000, .cor_borda = 0x000000, .maiusculas = true, .contorno = 3, .sombra_texto = true },
         };
     }
 
@@ -45,6 +62,20 @@ pub const Estilo = struct {
         return .{ @truncate(hex >> 16), @truncate(hex >> 8), @truncate(hex) };
     }
 };
+
+/// Lê uma cor hex `#RRGGBB` ou `RRGGBB`.
+pub fn parseHex(raw: []const u8) ?u32 {
+    var s = std.mem.trim(u8, raw, " \t\r\n");
+    if (s.len > 0 and s[0] == '#') s = s[1..];
+    if (s.len == 3) {
+        const r = std.fmt.parseInt(u32, s[0..1], 16) catch return null;
+        const g = std.fmt.parseInt(u32, s[1..2], 16) catch return null;
+        const b = std.fmt.parseInt(u32, s[2..3], 16) catch return null;
+        return (r * 0x11 << 16) | (g * 0x11 << 8) | (b * 0x11);
+    }
+    if (s.len != 6) return null;
+    return std.fmt.parseInt(u32, s, 16) catch null;
+}
 
 /// Converte ASCII e acentos latinos comuns para maiúsculas (para o modo Impact / CAPS).
 pub fn paraMaiusculas(out: []u8, src: []const u8) []const u8 {
@@ -285,23 +316,29 @@ pub fn barra(w: u32, h: u32, texto: []const u8, m: Medidor) Barra {
     return barraComEscala(w, h, texto, 1.0, m);
 }
 
-pub fn barraComEscala(w: u32, h: u32, texto: []const u8, escala: f32, m: Medidor) Barra {
+pub fn barraComEstilo(w: u32, h: u32, texto: []const u8, est: Estilo, m: Medidor) Barra {
     const wf: f32 = @floatFromInt(w);
     const hf: f32 = @floatFromInt(h);
-    const k = std.math.clamp(escala, 0.5, 2.0);
-    const margem = @max(4, wf * 0.05);
-    const px_max = std.math.clamp(wf / 7 * k, 12, 130);
+    const k = std.math.clamp(est.escala_fonte, 0.5, 2.0);
+    const ent = std.math.clamp(est.entrelinha, 0.9, 1.6);
+    const resp = std.math.clamp(est.respiro, 0.5, 1.8);
+    const margem = @max(6, wf * 0.055);
+    const px_max = std.math.clamp(wf / 7.5 * k, 12, 130);
     const px_min = @min(px_max, @max(10, wf / 26 * @min(k, 1.0)));
-    const max_h = @max(hf * 0.5 * @max(k, 1.0), px_min * entrelinha_barra * 2);
-    const a = ajustar(texto, wf - 2 * margem, max_h, px_min, px_max, entrelinha_barra, m);
+    const max_h = @max(hf * 0.5 * @max(k, 1.0), px_min * ent * 2);
+    const a = ajustar(texto, wf - 2 * margem, max_h, px_min, px_max, ent, m);
     if (a.quebra.n == 0) return .{ .altura = 0, .ajuste = a, .topo = 0, .linha_h = 0 };
-    const pad = @max(4, a.px * 0.42);
+    const pad = @max(5, a.px * 0.42 * resp);
     return .{
         .altura = @intFromFloat(@ceil(a.altura + 2 * pad)),
         .ajuste = a,
         .topo = pad,
-        .linha_h = a.px * entrelinha_barra,
+        .linha_h = a.px * ent,
     };
+}
+
+pub fn barraComEscala(w: u32, h: u32, texto: []const u8, escala: f32, m: Medidor) Barra {
+    return barraComEstilo(w, h, texto, .{ .escala_fonte = escala }, m);
 }
 
 /// Posição X de uma linha de largura `lw` dentro de `[x0, x0 + w]` conforme o alinhamento.
@@ -512,19 +549,108 @@ pub fn distTri(p: Ponto, t: [3]Ponto) f32 {
     return if (dentro) -@sqrt(d) else @sqrt(d);
 }
 
-/// Desenha o balão de quadrinhos (com cauda curva, borda e sombra opcional) em `px` (RGBA w×h).
+/// Bolinhas pré-calculadas do balão de pensamento (evita cos/sin por pixel).
+const NuvemPre = struct {
+    puffs: [15]struct { x: f32, y: f32, r: f32 } = undefined,
+    n: usize = 0,
+    inner: Ret = .{ .x = 0, .y = 0, .w = 0, .h = 0 },
+    inner_r: f32 = 0,
+
+    fn init(b: Ret, cc: CaudaCurva) NuvemPre {
+        var np: NuvemPre = .{
+            .inner = .{ .x = b.x + 4, .y = b.y + 4, .w = @max(b.w - 8, 4), .h = @max(b.h - 8, 4) },
+            .inner_r = @min(b.h * 0.4, b.w * 0.3),
+        };
+        const cx = b.cx();
+        const cy = b.y + b.h * 0.5;
+        const rx = @max(b.w * 0.46, 6);
+        const ry = @max(b.h * 0.44, 6);
+        const puff_r = std.math.clamp(@min(b.w, b.h) * 0.24, 6, 26);
+        for (0..12) |i| {
+            const ang = @as(f32, @floatFromInt(i)) * std.math.tau / 12.0;
+            np.puffs[np.n] = .{ .x = cx + @cos(ang) * rx, .y = cy + @sin(ang) * ry, .r = puff_r };
+            np.n += 1;
+        }
+        const ts = [_]f32{ 0.28, 0.62, 0.92 };
+        const rs = [_]f32{ @max(cc.raio_base * 0.55, 4.5), @max(cc.raio_base * 0.36, 3.2), @max(cc.raio_base * 0.22, 2.2) };
+        for (ts, rs) |t, r| {
+            const it = 1.0 - t;
+            np.puffs[np.n] = .{
+                .x = it * it * cc.p0.x + 2.0 * it * t * cc.p1.x + t * t * cc.p2.x,
+                .y = it * it * cc.p0.y + 2.0 * it * t * cc.p1.y + t * t * cc.p2.y,
+                .r = r,
+            };
+            np.n += 1;
+        }
+        return np;
+    }
+
+    fn dist(np: *const NuvemPre, p: Ponto) f32 {
+        var best = distRet(p, np.inner, np.inner_r);
+        for (np.puffs[0..12]) |c| {
+            const dx = p.x - c.x;
+            const dy = p.y - c.y;
+            const d = @sqrt(dx * dx + dy * dy) - c.r;
+            best = smin(best, d, 3.0);
+        }
+        for (np.puffs[12..15]) |c| {
+            const dx = p.x - c.x;
+            const dy = p.y - c.y;
+            const d = @sqrt(dx * dx + dy * dy) - c.r;
+            if (d < best) best = d;
+        }
+        return best;
+    }
+};
+
+/// Distância com sinal até um balão de grito (pontudo / starburst de quadrinhos).
+fn distGrito(p: Ponto, b: Ret, cc: CaudaCurva) f32 {
+    const cx = b.cx();
+    const cy = b.y + b.h * 0.5;
+    const rx = @max(b.w * 0.54, 10);
+    const ry = @max(b.h * 0.56, 10);
+    const dx = (p.x - cx) / rx;
+    const dy = (p.y - cy) / ry;
+    const ang = std.math.atan2(dy, dx);
+    // 14 pontas triangulares ao redor da elipse.
+    const wave = @abs(@mod(ang * (14.0 / std.math.tau) + 14.0, 1.0) - 0.5) * 2.0; // 0..1 dente de serra
+    const rad_scale = 0.88 + 0.24 * wave;
+    const r_norm = @sqrt(dx * dx + dy * dy);
+    const d_burst = (r_norm - rad_scale) * @min(rx, ry);
+    const d_cauda = distCaudaCurva(p, cc);
+    return @min(d_burst, d_cauda);
+}
+
+fn distBalaoForma(p: Ponto, b: *const Balao, cc: CaudaCurva, tipo: TipoBalao, nuvem: *const NuvemPre) f32 {
+    return switch (tipo) {
+        .quadrinho => smin(distRet(p, b.caixa, b.raio), distCaudaCurva(p, cc), @min(b.raio * 0.45, 7.0)),
+        .pensamento => nuvem.dist(p),
+        .grito => distGrito(p, b.caixa, cc),
+        .moderno => smin(distRet(p, b.caixa, @min(b.raio, 14)), distCaudaCurva(p, cc), 4.0),
+    };
+}
+
+/// Desenha o balão de fala no estilo escolhido (quadrinho, pensamento, grito ou pílula moderna).
 pub fn pintarBalao(px: []u8, w: u32, h: u32, b: *const Balao) void {
     pintarBalaoEstilo(px, w, h, b, Estilo.padrao(.balao));
 }
 
 pub fn pintarBalaoEstilo(px: []u8, w: u32, h: u32, b: *const Balao, est: Estilo) void {
-    const t = b.borda;
+    const fill_op: f32 = @as(f32, @floatFromInt(@min(est.opacidade_fundo, 100))) / 100.0;
+    if (fill_op <= 0.005) return;
+    const t: f32 = if (est.tipo_balao == .moderno) @max(1.2, b.borda * 0.55) else b.borda;
     const cc = caudaCurvaDe(b.cauda);
+    const nuvem = if (est.tipo_balao == .pensamento) NuvemPre.init(b.caixa, cc) else NuvemPre{};
     const fill = Estilo.rgb(est.cor_fundo);
     const brd = Estilo.rgb(est.cor_borda);
-    const sh_ox: f32 = if (est.sombra) @max(2, t * 1.2) else 0;
-    const sh_oy: f32 = if (est.sombra) @max(3, t * 1.8) else 0;
-    const sh_pad: f32 = if (est.sombra) 8 else 2;
+    const fill_a: u8 = @intFromFloat(std.math.clamp(@round(fill_op * 255.0), 0, 255));
+    const sh_ox: f32 = if (est.sombra) @max(2, b.borda * 1.1) else 0;
+    const sh_oy: f32 = if (est.sombra) @max(3, b.borda * 1.7) else 0;
+    const extra_pad: f32 = switch (est.tipo_balao) {
+        .pensamento => std.math.clamp(@min(b.caixa.w, b.caixa.h) * 0.28, 10, 32),
+        .grito => std.math.clamp(@min(b.caixa.w, b.caixa.h) * 0.22, 10, 26),
+        else => if (est.sombra) @as(f32, 9) else 3,
+    };
     var x0 = b.caixa.x;
     var y0 = b.caixa.y;
     var x1 = b.caixa.right();
@@ -537,55 +663,72 @@ pub fn pintarBalaoEstilo(px: []u8, w: u32, h: u32, b: *const Balao, est: Estilo)
     }
     const wf: f32 = @floatFromInt(w);
     const hf: f32 = @floatFromInt(h);
-    const ix0: usize = @intFromFloat(std.math.clamp(@floor(x0 - sh_pad), 0, wf));
-    const iy0: usize = @intFromFloat(std.math.clamp(@floor(y0 - sh_pad), 0, hf));
-    const ix1: usize = @intFromFloat(std.math.clamp(@ceil(x1 + sh_pad + sh_ox), 0, wf));
-    const iy1: usize = @intFromFloat(std.math.clamp(@ceil(y1 + sh_pad + sh_oy), 0, hf));
-    const blend_k = @min(b.raio * 0.45, 7.0);
-    for (iy0..iy1) |y| for (ix0..ix1) |x| {
-        const p: Ponto = .{ .x = @as(f32, @floatFromInt(x)) + 0.5, .y = @as(f32, @floatFromInt(y)) + 0.5 };
-        const dr = distRet(p, b.caixa, b.raio);
-        const dc = distCaudaCurva(p, cc);
-        const d = smin(dr, dc, blend_k);
-        const forma = std.math.clamp(0.5 - d, 0, 1);
-
-        var r_out: f32 = 0;
-        var g_out: f32 = 0;
-        var b_out: f32 = 0;
-        var a_out: f32 = 0;
-
-        if (est.sombra and forma < 1.0) {
-            const ps: Ponto = .{ .x = p.x - sh_ox, .y = p.y - sh_oy };
-            const ds = smin(distRet(ps, b.caixa, b.raio), distCaudaCurva(ps, cc), blend_k);
-            const sa = std.math.clamp(1.0 - (ds + 1.0) / 5.5, 0, 1) * 0.34;
-            if (sa > 0.004) a_out = sa;
-        }
-        if (forma > 0) {
-            const miolo = std.math.clamp(0.5 - (d + t), 0, 1);
-            const k = miolo / forma;
-            const fr = @as(f32, @floatFromInt(brd[0])) * (1 - k) + @as(f32, @floatFromInt(fill[0])) * k;
-            const fg = @as(f32, @floatFromInt(brd[1])) * (1 - k) + @as(f32, @floatFromInt(fill[1])) * k;
-            const fb = @as(f32, @floatFromInt(brd[2])) * (1 - k) + @as(f32, @floatFromInt(fill[2])) * k;
-            const na = forma + a_out * (1 - forma);
-            if (na > 0) {
-                r_out = (fr * forma + r_out * a_out * (1 - forma)) / na;
-                g_out = (fg * forma + g_out * a_out * (1 - forma)) / na;
-                b_out = (fb * forma + b_out * a_out * (1 - forma)) / na;
-                a_out = na;
+    const ix0: usize = @intFromFloat(std.math.clamp(@floor(x0 - extra_pad), 0, wf));
+    const iy0: usize = @intFromFloat(std.math.clamp(@floor(y0 - extra_pad), 0, hf));
+    const ix1: usize = @intFromFloat(std.math.clamp(@ceil(x1 + extra_pad + sh_ox), 0, wf));
+    const iy1: usize = @intFromFloat(std.math.clamp(@ceil(y1 + extra_pad + sh_oy), 0, hf));
+    // Miolo seguro de preenchimento direto (pula toda a matemática SDF dentro da caixa).
+    const fast_ok = est.tipo_balao == .quadrinho or est.tipo_balao == .moderno or est.tipo_balao == .pensamento;
+    const fast_m = b.raio + t + 3.0;
+    const fx0 = b.caixa.x + fast_m;
+    const fx1 = b.caixa.right() - fast_m;
+    const fy0 = b.caixa.y + fast_m;
+    const fy1 = b.caixa.bottom() - fast_m;
+    for (iy0..iy1) |y| {
+        const py = @as(f32, @floatFromInt(y)) + 0.5;
+        const fast_y = fast_ok and py > fy0 and py < fy1 and fx1 > fx0;
+        for (ix0..ix1) |x| {
+            const px_f = @as(f32, @floatFromInt(x)) + 0.5;
+            if (fast_y and px_f > fx0 and px_f < fx1) {
+                const o = px[(y * w + x) * 4 ..][0..4];
+                if (o[3] == 0) {
+                    o.* = .{ fill[0], fill[1], fill[2], fill_a };
+                    continue;
+                }
             }
+            const p: Ponto = .{ .x = px_f, .y = py };
+            const d = distBalaoForma(p, b, cc, est.tipo_balao, &nuvem);
+            const forma = std.math.clamp(0.5 - d, 0, 1) * fill_op;
+
+            var r_out: f32 = 0;
+            var g_out: f32 = 0;
+            var b_out: f32 = 0;
+            var a_out: f32 = 0;
+
+            if (est.sombra and forma < 1.0) {
+                const ps: Ponto = .{ .x = p.x - sh_ox, .y = p.y - sh_oy };
+                const ds = distBalaoForma(ps, b, cc, est.tipo_balao, &nuvem);
+                const sa = std.math.clamp(1.0 - (ds + 1.0) / 5.5, 0, 1) * 0.34 * fill_op;
+                if (sa > 0.004) a_out = sa;
+            }
+            if (forma > 0) {
+                const miolo = std.math.clamp(0.5 - (d + t), 0, 1);
+                const raw_f = std.math.clamp(0.5 - d, 0.0001, 1);
+                const k = miolo / raw_f;
+                const fr = @as(f32, @floatFromInt(brd[0])) * (1 - k) + @as(f32, @floatFromInt(fill[0])) * k;
+                const fg = @as(f32, @floatFromInt(brd[1])) * (1 - k) + @as(f32, @floatFromInt(fill[1])) * k;
+                const fb = @as(f32, @floatFromInt(brd[2])) * (1 - k) + @as(f32, @floatFromInt(fill[2])) * k;
+                const na = forma + a_out * (1 - forma);
+                if (na > 0) {
+                    r_out = (fr * forma + r_out * a_out * (1 - forma)) / na;
+                    g_out = (fg * forma + g_out * a_out * (1 - forma)) / na;
+                    b_out = (fb * forma + b_out * a_out * (1 - forma)) / na;
+                    a_out = na;
+                }
+            }
+            if (a_out <= 0.002) continue;
+            const o = px[(y * w + x) * 4 ..][0..4];
+            const a_old: f32 = @as(f32, @floatFromInt(o[3])) / 255;
+            const a_new = a_out + a_old * (1 - a_out);
+            if (a_new <= 0) continue;
+            const cols = [3]f32{ r_out, g_out, b_out };
+            for (0..3) |k| {
+                const old: f32 = @floatFromInt(o[k]);
+                o[k] = @intFromFloat(std.math.clamp(@round((cols[k] * a_out + old * a_old * (1 - a_out)) / a_new), 0, 255));
+            }
+            o[3] = @intFromFloat(std.math.clamp(@round(a_new * 255), 0, 255));
         }
-        if (a_out <= 0.002) continue;
-        const o = px[(y * w + x) * 4 ..][0..4];
-        const a_old: f32 = @as(f32, @floatFromInt(o[3])) / 255;
-        const a_new = a_out + a_old * (1 - a_out);
-        if (a_new <= 0) continue;
-        const cols = [3]f32{ r_out, g_out, b_out };
-        for (0..3) |k| {
-            const old: f32 = @floatFromInt(o[k]);
-            o[k] = @intFromFloat(std.math.clamp(@round((cols[k] * a_out + old * a_old * (1 - a_out)) / a_new), 0, 255));
-        }
-        o[3] = @intFromFloat(std.math.clamp(@round(a_new * 255), 0, 255));
-    };
+    }
 }
 
 // --- O balão de recorte no topo (estilo clássico de meme do Discord) -----------------------
@@ -644,8 +787,10 @@ pub fn recorte(w: u32, h: u32, texto: []const u8, ponta: Ponto, escala: f32, m: 
     };
 }
 
-/// Desenha o recorte no topo do GIF com borda inferior e cauda curva suaves.
+/// Desenha o recorte no topo (ou na base se `est.barra_embaixo`) do GIF com borda e cauda curva suaves.
 pub fn pintarRecorte(px: []u8, w: u32, h: u32, rc: *const Recorte, est: Estilo) void {
+    const fill_op: f32 = @as(f32, @floatFromInt(@min(est.opacidade_fundo, 100))) / 100.0;
+    if (fill_op <= 0.005) return;
     const wf: f32 = @floatFromInt(w);
     const hf: f32 = @floatFromInt(h);
     const fill = Estilo.rgb(est.cor_fundo);
@@ -654,23 +799,32 @@ pub fn pintarRecorte(px: []u8, w: u32, h: u32, rc: *const Recorte, est: Estilo) 
     const half_w = @max(wf * 0.5, 1);
     const max_y = @min(hf, @ceil(@max(rc.arco_h, rc.cauda.p2.y) + rc.cauda.raio_base + 8));
     const iy1: usize = @intFromFloat(std.math.clamp(max_y, 0, hf));
+    const fill_a: u8 = @intFromFloat(std.math.clamp(@round(fill_op * 255.0), 0, 255));
+    const fast_top_y = rc.canto_h - t - 2.0;
     const blend_k: f32 = 8.0;
     for (0..iy1) |y| {
         const py = @as(f32, @floatFromInt(y)) + 0.5;
+        const out_y = if (est.barra_embaixo) h - 1 - y else y;
+        if (py < fast_top_y) {
+            for (0..w) |x| {
+                px[(out_y * w + x) * 4 ..][0..4].* = .{ fill[0], fill[1], fill[2], fill_a };
+            }
+            continue;
+        }
         for (0..w) |x| {
             const px_f = @as(f32, @floatFromInt(x)) + 0.5;
             const u = (px_f - half_w) / half_w;
             const curva_y = rc.arco_h - (rc.arco_h - rc.canto_h) * (u * u);
-            // Aproximação da distância até a parábola do arco (corrige inclinação para borda uniforme).
             const slope = -2.0 * (rc.arco_h - rc.canto_h) * u / half_w;
             const d_arco = (py - curva_y) / @sqrt(1.0 + slope * slope);
             const d_cauda = distCaudaCurva(.{ .x = px_f, .y = py }, rc.cauda);
             const d = smin(d_arco, d_cauda, blend_k);
-            const forma = std.math.clamp(0.5 - d, 0, 1);
-            if (forma <= 0) continue;
+            const raw_f = std.math.clamp(0.5 - d, 0, 1);
+            if (raw_f <= 0) continue;
+            const forma = raw_f * fill_op;
             const miolo = std.math.clamp(0.5 - (d + t), 0, 1);
-            const k = miolo / forma;
-            const o = px[(y * w + x) * 4 ..][0..4];
+            const k = miolo / raw_f;
+            const o = px[(out_y * w + x) * 4 ..][0..4];
             for (0..3) |ci| {
                 const v = @as(f32, @floatFromInt(brd[ci])) * (1 - k) + @as(f32, @floatFromInt(fill[ci])) * k;
                 o[ci] = @intFromFloat(std.math.clamp(@round(v), 0, 255));
@@ -682,44 +836,122 @@ pub fn pintarRecorte(px: []u8, w: u32, h: u32, rc: *const Recorte, est: Estilo) 
 
 /// Preto por cima de `px` (RGBA w×h) na cobertura `alfa` (um byte por pixel): as letras.
 pub fn pintarTexto(px: []u8, alfa: []const u8) void {
-    pintarTextoCor(px, alfa, 0, 0, .{ 0, 0, 0 }, .{ 0, 0, 0 }, 0);
+    pintarTextoCorEx(px, alfa, 0, 0, .{ 0, 0, 0 }, .{ 0, 0, 0 }, 0, false);
 }
 
-/// Letras coloridas em `px` (RGBA w×h) com contorno circular opcional (`contorno` em pixels, 0..6).
+/// Letras coloridas em `px` (RGBA w×h) com contorno circular opcional (`contorno` em pixels, 0..8).
 pub fn pintarTextoCor(px: []u8, alfa: []const u8, w: u32, h: u32, cor: [3]u8, cor_borda: [3]u8, contorno: u8) void {
+    pintarTextoCorEx(px, alfa, w, h, cor, cor_borda, contorno, false);
+}
+
+/// Letras coloridas com contorno circular opcional e sombra projetada opcional.
+pub fn pintarTextoCorEx(px: []u8, alfa: []const u8, w: u32, h: u32, cor: [3]u8, cor_borda: [3]u8, contorno: u8, sombra: bool) void {
+    if (sombra and w > 2 and h > 2) {
+        const ox: usize = 2;
+        const oy: usize = 3;
+        for (0..h - oy) |y| {
+            for (0..w - ox) |x| {
+                const a = alfa[y * w + x];
+                if (a == 0) continue;
+                const sa: u8 = @intCast((@as(u32, a) * 145) / 255);
+                comporPixel(px[((y + oy) * w + (x + ox)) * 4 ..][0..4], .{ 0, 0, 0 }, sa);
+            }
+        }
+    }
     if (contorno > 0 and w > 0 and h > 0) {
-        const rad: i32 = @min(@as(i32, contorno), 6);
+        const rad: i32 = @min(@as(i32, contorno), 8);
         const r2 = rad * rad;
         const wi: i32 = @intCast(w);
         const hi: i32 = @intCast(h);
-        // Passada do contorno: máximo da cobertura num disco de raio `rad`.
-        for (0..h) |uy| {
-            const y: i32 = @intCast(uy);
-            for (0..w) |ux| {
-                const idx = uy * w + ux;
-                if (alfa[idx] == 255) continue;
-                const x: i32 = @intCast(ux);
-                var best: u8 = 0;
-                var dy: i32 = -rad;
-                while (dy <= rad) : (dy += 1) {
-                    const ny = y + dy;
-                    if (ny < 0 or ny >= hi) continue;
-                    const row = @as(usize, @intCast(ny)) * w;
-                    var dx: i32 = -rad;
-                    while (dx <= rad) : (dx += 1) {
-                        if (dx * dx + dy * dy > r2) continue;
-                        const nx = x + dx;
-                        if (nx < 0 or nx >= wi) continue;
-                        const a = alfa[row + @as(usize, @intCast(nx))];
-                        if (a > best) {
-                            best = a;
-                            if (best == 255) break;
-                        }
+        // Faixa horizontal ativa por linha (pula toda área vazia sem texto — ~30-60x mais rápido).
+        const max_rows = 2048;
+        const use_spans = h <= max_rows;
+        var row_x0: [max_rows]u32 = undefined;
+        var row_x1: [max_rows]u32 = undefined;
+        var gy0: usize = h;
+        var gy1: usize = 0;
+        if (use_spans) {
+            for (0..h) |uy| {
+                const row = uy * w;
+                var rx0: u32 = w;
+                var rx1: u32 = 0;
+                for (0..w) |ux| {
+                    if (alfa[row + ux] != 0) {
+                        const ux32: u32 = @intCast(ux);
+                        if (ux32 < rx0) rx0 = ux32;
+                        rx1 = ux32 + 1;
                     }
-                    if (best == 255) break;
                 }
-                if (best == 0) continue;
-                comporPixel(px[idx * 4 ..][0..4], cor_borda, best);
+                row_x0[uy] = rx0;
+                row_x1[uy] = rx1;
+                if (rx1 > 0) {
+                    if (uy < gy0) gy0 = uy;
+                    gy1 = uy + 1;
+                }
+            }
+        } else {
+            gy0 = 0;
+            gy1 = h;
+        }
+        if (gy0 < gy1) {
+            // Metade da largura horizontal do disco para cada |dy|.
+            var half_dx: [9]i32 = @splat(0);
+            for (0..@as(usize, @intCast(rad + 1))) |ady| {
+                const dy_i: i32 = @intCast(ady);
+                var dx: i32 = rad;
+                while (dx > 0 and dx * dx + dy_i * dy_i > r2) dx -= 1;
+                half_dx[ady] = dx;
+            }
+            const y_ini: usize = if (gy0 > @as(usize, @intCast(rad))) gy0 - @as(usize, @intCast(rad)) else 0;
+            const y_fim: usize = @min(h, gy1 + @as(usize, @intCast(rad)));
+            for (y_ini..y_fim) |uy| {
+                const y: i32 = @intCast(uy);
+                var span_x0: usize = 0;
+                var span_x1: usize = w;
+                if (use_spans) {
+                    var mx0: u32 = w;
+                    var mx1: u32 = 0;
+                    const ny_lo: usize = if (uy > @as(usize, @intCast(rad))) uy - @as(usize, @intCast(rad)) else 0;
+                    const ny_hi: usize = @min(h, uy + @as(usize, @intCast(rad)) + 1);
+                    for (ny_lo..ny_hi) |ny| {
+                        if (row_x1[ny] == 0) continue;
+                        if (row_x0[ny] < mx0) mx0 = row_x0[ny];
+                        if (row_x1[ny] > mx1) mx1 = row_x1[ny];
+                    }
+                    if (mx1 == 0) continue;
+                    span_x0 = if (mx0 > @as(u32, @intCast(rad))) mx0 - @as(u32, @intCast(rad)) else 0;
+                    span_x1 = @min(w, @as(usize, mx1) + @as(usize, @intCast(rad)));
+                }
+                for (span_x0..span_x1) |ux| {
+                    const idx = uy * w + ux;
+                    if (alfa[idx] == 255) continue;
+                    const x: i32 = @intCast(ux);
+                    var best: u8 = 0;
+                    var dy: i32 = -rad;
+                    while (dy <= rad) : (dy += 1) {
+                        const ny = y + dy;
+                        if (ny < 0 or ny >= hi) continue;
+                        const uny: usize = @intCast(ny);
+                        const hdx = half_dx[@intCast(@abs(dy))];
+                        if (use_spans) {
+                            if (row_x1[uny] == 0) continue;
+                            if (x + hdx < @as(i32, @intCast(row_x0[uny])) or x - hdx >= @as(i32, @intCast(row_x1[uny]))) continue;
+                        }
+                        const row = uny * w;
+                        const nx_lo: usize = @intCast(@max(0, x - hdx));
+                        const nx_hi: usize = @intCast(@min(wi - 1, x + hdx));
+                        for (nx_lo..nx_hi + 1) |nx| {
+                            const a = alfa[row + nx];
+                            if (a > best) {
+                                best = a;
+                                if (best == 255) break;
+                            }
+                        }
+                        if (best == 255) break;
+                    }
+                    if (best == 0) continue;
+                    comporPixel(px[idx * 4 ..][0..4], cor_borda, best);
+                }
             }
         }
     }
@@ -758,8 +990,12 @@ pub fn compor(out: []u8, quadro: []const u8, w: u32, h: u32, barra_px: []const u
     comporEx(out, quadro, w, h, barra_px, barra_h, false, camada, false);
 }
 
-/// Versão completa: permite barra embaixo (`barra_embaixo`) e espelhar o quadro (`espelhar`).
+/// Versão completa: permite barra embaixo (`barra_embaixo`), espelhar H/V, filtro de cor e tremor.
 pub fn comporEx(out: []u8, quadro: []const u8, w: u32, h: u32, barra_px: []const u8, barra_h: u32, barra_embaixo: bool, camada: ?[]const u8, espelhar: bool) void {
+    comporQuadro(out, quadro, w, h, barra_px, barra_h, barra_embaixo, camada, .{ .espelhar = espelhar }, 0);
+}
+
+pub fn comporQuadro(out: []u8, quadro: []const u8, w: u32, h: u32, barra_px: []const u8, barra_h: u32, barra_embaixo: bool, camada: ?[]const u8, est: Estilo, frame_idx: u32) void {
     const n_barra = @as(usize, w) * barra_h * 4;
     const n = @as(usize, w) * h;
     const dst = if (barra_embaixo) out[0 .. n * 4] else out[n_barra..][0 .. n * 4];
@@ -769,17 +1005,42 @@ pub fn comporEx(out: []u8, quadro: []const u8, w: u32, h: u32, barra_px: []const
         else
             @memcpy(out[0..n_barra], barra_px[0..n_barra]);
     }
+    // Tremor determinístico por quadro (no filtro Triggered, já entra um tremor forte automático).
+    const shake_pct: u32 = @max(@as(u32, est.tremor), if (est.filtro == .triggered) @as(u32, 48) else 0);
+    var jx: i32 = 0;
+    var jy: i32 = 0;
+    if (shake_pct > 0) {
+        const amp: i32 = @max(1, @as(i32, @intCast(@min(w, h) * shake_pct / 1800)));
+        const h1 = (frame_idx *% 2654435761) ^ 0x9E3779B9;
+        const h2 = (frame_idx *% 2246822519) ^ 0x85EBCA6B;
+        jx = @as(i32, @intCast(h1 % @as(u32, @intCast(amp * 2 + 1)))) - amp;
+        jy = @as(i32, @intCast(h2 % @as(u32, @intCast(amp * 2 + 1)))) - amp;
+    }
+    const wi: i32 = @intCast(w);
+    const hi: i32 = @intCast(h);
     for (0..h) |y| {
-        const row = y * w;
+        const sy_raw: i32 = @as(i32, @intCast(if (est.espelhar_v) h - 1 - y else y)) + jy;
+        const sy: usize = @intCast(std.math.clamp(sy_raw, 0, hi - 1));
+        const srow = sy * w;
+        const drow = y * w;
         for (0..w) |x| {
-            const sx = if (espelhar) w - 1 - x else x;
-            const s = quadro[(row + sx) * 4 ..][0..4];
-            const o = dst[(row + x) * 4 ..][0..4];
+            const sx_raw: i32 = @as(i32, @intCast(if (est.espelhar) w - 1 - x else x)) + jx;
+            const sx: usize = @intCast(std.math.clamp(sx_raw, 0, wi - 1));
+            const s = quadro[(srow + sx) * 4 ..][0..4];
+            const o = dst[(drow + x) * 4 ..][0..4];
             const a: u32 = s[3];
-            for (0..3) |k| o[k] = @intCast((@as(u32, s[k]) * a + 255 * (255 - a) + 127) / 255);
+            var rgb: [3]u8 = .{
+                @intCast((@as(u32, s[0]) * a + 255 * (255 - a) + 127) / 255),
+                @intCast((@as(u32, s[1]) * a + 255 * (255 - a) + 127) / 255),
+                @intCast((@as(u32, s[2]) * a + 255 * (255 - a) + 127) / 255),
+            };
+            if (est.filtro != .nenhum) rgb = filtrarPixel(rgb, est.filtro);
+            o[0] = rgb[0];
+            o[1] = rgb[1];
+            o[2] = rgb[2];
             o[3] = 255;
             if (camada) |cm| {
-                const l = cm[(row + x) * 4 ..][0..4];
+                const l = cm[(drow + x) * 4 ..][0..4];
                 const la: u32 = l[3];
                 if (la == 0) continue;
                 for (0..3) |k| o[k] = @intCast((@as(u32, l[k]) * la + @as(u32, o[k]) * (255 - la) + 127) / 255);
@@ -788,12 +1049,93 @@ pub fn comporEx(out: []u8, quadro: []const u8, w: u32, h: u32, barra_px: []const
     }
 }
 
+/// Aplica um filtro de cor meme em um pixel RGB.
+pub fn filtrarPixel(rgb: [3]u8, f: FiltroCor) [3]u8 {
+    const r: f32 = @floatFromInt(rgb[0]);
+    const g: f32 = @floatFromInt(rgb[1]);
+    const b: f32 = @floatFromInt(rgb[2]);
+    return switch (f) {
+        .nenhum => rgb,
+        .pb => blk: {
+            const l: u8 = @intFromFloat(std.math.clamp(r * 0.299 + g * 0.587 + b * 0.114, 0, 255));
+            break :blk .{ l, l, l };
+        },
+        .inverter => .{ 255 - rgb[0], 255 - rgb[1], 255 - rgb[2] },
+        .sepia => .{
+            @intFromFloat(std.math.clamp(r * 0.393 + g * 0.769 + b * 0.189, 0, 255)),
+            @intFromFloat(std.math.clamp(r * 0.349 + g * 0.686 + b * 0.168, 0, 255)),
+            @intFromFloat(std.math.clamp(r * 0.272 + g * 0.534 + b * 0.131, 0, 255)),
+        },
+        .deepfry => blk: {
+            // Alto contraste + supersaturação quente + posterização leve de meme frito.
+            const lum = r * 0.299 + g * 0.587 + b * 0.114;
+            const sr = lum + (r - lum) * 2.45;
+            const sg = lum + (g - lum) * 2.15;
+            const sb = lum + (b - lum) * 1.85;
+            const cr = std.math.clamp((sr - 128.0) * 1.65 + 138.0, 0, 255);
+            const cg = std.math.clamp((sg - 128.0) * 1.55 + 124.0, 0, 255);
+            const cb = std.math.clamp((sb - 128.0) * 1.50 + 106.0, 0, 255);
+            break :blk .{
+                @as(u8, @intFromFloat(cr)) & 0xF0,
+                @as(u8, @intFromFloat(cg)) & 0xF0,
+                @as(u8, @intFromFloat(cb)) & 0xF0,
+            };
+        },
+        .triggered => .{
+            @intFromFloat(std.math.clamp(r * 1.35 + 68.0, 0, 255)),
+            @intFromFloat(std.math.clamp(g * 0.52, 0, 255)),
+            @intFromFloat(std.math.clamp(b * 0.48, 0, 255)),
+        },
+    };
+}
+
 /// Ajusta o atraso de um quadro pela velocidade escolhida (mínimo 20 ms, o teto prático dos GIFs).
 pub fn escalarAtraso(ms: u32, velocidade: f32) u32 {
     const v = std.math.clamp(velocidade, 0.25, 4.0);
     const scaled: u32 = @intFromFloat(@round(@as(f32, @floatFromInt(@max(ms, 20))) / v));
     return std.math.clamp(scaled, 20, 65_535);
 }
+
+/// Cadenciador de quadros com erro fracionário acumulado: mantém 30 fps sem deriva e,
+/// em velocidades altas (2x–4x) em que o atraso cairia abaixo do piso de 20 ms dos GIFs,
+/// descarta quadros intermediários suavemente somando o tempo no quadro mantido.
+pub const Ritmo = struct {
+    velocidade: f32 = 1.0,
+    acc_ms: f32 = 0,
+    tem_pend: bool = false,
+
+    /// Decide o que fazer quando chega um novo quadro de `ms`:
+    /// - `.acumular`: o quadro pendente ainda está abaixo do piso de 20 ms; descarta o novo e soma o tempo.
+    /// - `.emitir`: emite o quadro pendente com o atraso devolvido (em ms) e guarda o novo como pendente.
+    /// - `.guardar`: primeiro quadro — apenas guarda como pendente.
+    pub const Acao = union(enum) { guardar, acumular, emitir: u32 };
+
+    pub fn proximo(r: *Ritmo, ms: u32) Acao {
+        const v = std.math.clamp(r.velocidade, 0.25, 4.0);
+        const dt = @as(f32, @floatFromInt(@max(ms, 20))) / v;
+        if (!r.tem_pend) {
+            r.tem_pend = true;
+            r.acc_ms = dt;
+            return .guardar;
+        }
+        if (r.acc_ms < 18.0) {
+            r.acc_ms += dt;
+            return .acumular;
+        }
+        const cs: u32 = @intFromFloat(std.math.clamp(@round(r.acc_ms / 10.0), 2.0, 65535.0));
+        const emit_ms = cs * 10;
+        r.acc_ms = (r.acc_ms - @as(f32, @floatFromInt(emit_ms))) + dt;
+        return .{ .emitir = emit_ms };
+    }
+
+    /// Fecha o último quadro pendente, se houver.
+    pub fn fechar(r: *Ritmo) ?u32 {
+        if (!r.tem_pend) return null;
+        r.tem_pend = false;
+        const cs: u32 = @intFromFloat(std.math.clamp(@round(r.acc_ms / 10.0), 2.0, 65535.0));
+        return cs * 10;
+    }
+};
 
 // --- O tamanho do GIF que sai -----------------------------------------------------------
 
@@ -1179,4 +1521,49 @@ test "legenda gif: recorte do topo, contorno nas letras, maiúsculas, espelhar e
     try std.testing.expectEqual(@as(u32, 50), escalarAtraso(100, 2.0));
     try std.testing.expectEqual(@as(u32, 200), escalarAtraso(100, 0.5));
     try std.testing.expectEqual(@as(u32, 20), escalarAtraso(20, 3.0));
+
+    // Hex parsing e filtros de cor.
+    try std.testing.expectEqual(@as(?u32, 0xFF5500), parseHex("#ff5500"));
+    try std.testing.expectEqual(@as(?u32, 0xFF5500), parseHex("f50"));
+    try std.testing.expectEqual(@as(?u32, null), parseHex("zzzzzz"));
+    try std.testing.expectEqualSlices(u8, &.{ 255, 0, 255 }, &filtrarPixel(.{ 0, 255, 0 }, .inverter));
+    const pb = filtrarPixel(.{ 100, 100, 100 }, .pb);
+    try std.testing.expectEqual(pb[0], pb[1]);
+    const tr = filtrarPixel(.{ 100, 100, 100 }, .triggered);
+    try std.testing.expect(tr[0] > tr[1] and tr[0] > tr[2]);
+
+    // Cadenciador (Ritmo): 30 quadros de 33 ms em 1x (~990 ms) e 4x (~250 ms, sem travar no piso de 20 ms).
+    var r1: Ritmo = .{ .velocidade = 1.0 };
+    var tot1: u32 = 0;
+    var n1: u32 = 0;
+    for (0..30) |_| switch (r1.proximo(33)) {
+        .emitir => |ms| {
+            tot1 += ms;
+            n1 += 1;
+        },
+        else => {},
+    };
+    if (r1.fechar()) |ms| {
+        tot1 += ms;
+        n1 += 1;
+    }
+    try std.testing.expectEqual(@as(u32, 30), n1);
+    try std.testing.expect(tot1 >= 970 and tot1 <= 1010);
+
+    var r4: Ritmo = .{ .velocidade = 4.0 };
+    var tot4: u32 = 0;
+    var n4: u32 = 0;
+    for (0..30) |_| switch (r4.proximo(33)) {
+        .emitir => |ms| {
+            tot4 += ms;
+            n4 += 1;
+        },
+        else => {},
+    };
+    if (r4.fechar()) |ms| {
+        tot4 += ms;
+        n4 += 1;
+    }
+    try std.testing.expect(n4 >= 10 and n4 <= 15);
+    try std.testing.expect(tot4 >= 220 and tot4 <= 290);
 }

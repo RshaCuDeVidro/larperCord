@@ -129,11 +129,12 @@ The official client is a whole browser dressed up as an app. On the same PC:
   (`#123`, `#2024`) aren't colors.
 - **A tidier message box** (optional): the microphone, send options, GIF and emoji go behind one button
   at the end of the box, shown with a click or while the mouse is over the box.
-- **Caption a GIF**: **Aa** on a GIF in the picker opens a live preview with four modes (**Meme** top/bottom
-  bar, **Cutout** top speech bubble with curved tail, **Bubble** draggable comic speech bubble, and **Top/Bottom**
-  Impact-style text with outline), plus a **Customize** panel (presets, size, alignment, CAPS, stroke, colors,
-  0.5×–3× speed, Reverse, Boomerang, and Flip H), and sends the result as a real animated GIF (shrunk to fit
-  10 MB when needed).
+- **Caption a GIF**: **Aa** on a GIF in the picker opens a two-column studio with live preview and a 3-tab
+  inspector (**Style**, **Text**, **Effects**): four layouts (**Meme** bar, **Cutout** curved arc, **Bubble**
+  in Comic / Thought / Shout / Pill shapes, and **Top/Bottom** Impact), 6 presets, custom `#RRGGBB` colors,
+  5 font families, line height / padding / opacity / stroke sliders, and GIF effects (0.5×–4× speed, Reverse,
+  Boomerang, Flip H/V, Deep Fry / B&W / Invert / Sepia / Triggered filters, and Shake), sent as a real animated
+  GIF (shrunk to fit 10 MB when needed).
 - **What changed in an edit**: on a message the app saw before it was edited, "(edited)" shows the changes
   word by word (removed in red, added in green), with the last 3 versions kept in memory.
 - **Talk time in calls**: how long each person talked, with bars, when you leave a call and from the call

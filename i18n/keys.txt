@@ -315,6 +315,7 @@ Alert words
 alerts
 Alerts & Filters
 Aligned stems
+ALIGNMENT
 All
 All actions
 All caught up!
@@ -469,6 +470,7 @@ avatar removed
 Avatars
 Average / p95
 A–Z
+B&W
 Back
 Back to chat
 Back to chat (Esc)
@@ -541,6 +543,7 @@ Both new passwords match
 Bots can't be added as friends.
 Bots only
 Bots, apps and connected accounts in the server. Removing a bot also kicks it, along with its webhooks.
+Bottom
 Bottom bar
 Bottom text
 Bow
@@ -550,6 +553,8 @@ Brazil
 Browse Channels
 Browse Channels…
 Bubble
+Bubble shadow
+BUBBLE SHAPE
 Bubbles
 Buck teeth
 Built with
@@ -597,6 +602,7 @@ Cancelled
 Cap
 Captain Hook
 Captcha requests
+Caption bar
 Caption GIF
 Caption GIFs
 Caption the GIF
@@ -760,10 +766,12 @@ collapsed message
 Colophon
 Color
 Color & emoji
+COLOR FILTER
 Color swatches
 Colorful backdrop
 COLORS
 Colors
+Comic
 Command
 command
 command (help lists them all)
@@ -1111,6 +1119,7 @@ Current password
 current password
 Current version
 Cursor
+Curved arc
 Custom
 Custom block message (optional)
 Custom colors take priority over the accent color.
@@ -1158,6 +1167,7 @@ Decline
 Decorates messages
 decoration saved
 Decorations
+Deep Fry
 Default
 Default Channels
 Default channels and questions
@@ -1495,6 +1505,7 @@ Edit your last message (empty box)
 Editing message  ·  Esc to cancel  ·  Enter to save
 Edit…
 Effect
+Effects
 Elements
 Ellipse
 EMAIL
@@ -1640,6 +1651,7 @@ File without a manifest: it works with the old API (messages, commands, sending 
 File: {s}
 Files
 Fill
+Fill opacity
 Fill the shape
 Filter
 Filter by name or path
@@ -1661,8 +1673,10 @@ Flagged by Discord as sensitive. Click to show.
 Flash taskbar
 Flash the window
 Flat
+FLIP
 Flip H
 Flip horizontally
+Flip V
 Flip vertically
 Floating
 Floppy
@@ -1693,6 +1707,7 @@ Follow system
 Follow the system
 Follow theme
 Followed Channels
+FONT
 Font
 Font scaling
 font-script: a code like "ja", "zh" or "ko"
@@ -1782,7 +1797,6 @@ Germany
 Get to know larperCord
 Getting the saved messages from your Discord account…
 Getting your channels ready
-GIF EFFECTS
 GIFs
 Gift
 Give it a name and an icon. You can always change them later.
@@ -1916,6 +1930,8 @@ Images in memory
 Images live in video memory, outside the count above; with the software renderer, they are part of SDL.
 Images the chat already downloaded are read by this computer's Tesseract, while the app is idle and outside calls, one at a time and slowly, and the text goes into local search: "error 500" finds the screenshot. Nothing is downloaded again for this, and the text stays in this account's cache, cleared along with it. Spoilers and sensitive content are left out.
 Images, profile pictures and attachments only download when you click. Good on bad networks.
+Impact
+Impact text
 Import pack…
 Important updates people can follow in their own servers (Community servers only)
 in
@@ -2033,6 +2049,7 @@ invalid token
 Invalid verification level.
 invalid voice endpoint
 invalid voice UDP address
+Invert
 Invisible
 Invite Channel
 Invite link
@@ -2169,6 +2186,7 @@ Latency
 Laughing
 Lava
 Layer
+LAYOUT
 Layout
 Leaf Crown
 Learns the background noise and sets the threshold by itself.
@@ -2212,6 +2230,7 @@ limit of {d} messages set to self-destruct
 limit of {d} reminders
 limit of {d} saved messages
 limit of {d} scheduled messages
+Line height
 Line: 16.7 ms (60 per second). Light bar: the frame came out the same and wasn't drawn.
 Link
 link
@@ -2424,6 +2443,7 @@ Moderation
 Moderators (kick, ban, delete messages, manage channels and roles) must have two-factor authentication on their account.
 Mon
 Monday
+Mono
 Monocle
 Monthly on the {s} {s}
 More
@@ -2433,6 +2453,7 @@ More than one person goes by "{s}": pick in the list. Click to remove the filter
 More than one person goes by "{s}": pick one in the list
 More tweaks
 Most members
+MOTION
 Motion
 mouse button {d}
 mouse wheel: zoom
@@ -2502,6 +2523,7 @@ Needs "Timeout Members" (and Discord only allows it on keyword and mention rules
 Needs a payment method saved on the account.
 Needs a phone number on the account. Adding a phone isn't available here: use the official app or website.
 Needs Close to tray on: without the icon, the window is the only way back.
+Neon
 Nerd
 Network
 Network log: recent requests ({d})
@@ -2950,6 +2972,7 @@ Owner: {s}
 pack "{s}": {d} sounds changed
 pack "{s}": {d} sounds changed, {d} files refused
 pack exported, but {d} sound file(s) weren't in the folder
+Padding
 Page {d} of {d}
 Palette, actions first
 Panel
@@ -3017,6 +3040,7 @@ Pick the screen in the system dialog…
 Pick up to 2 colors
 Pick what shows in your channel list in {s}.
 Piece
+Pill
 Pin Message
 Pin Messages
 Pin to favorites
@@ -3041,6 +3065,7 @@ Play or pause the audio under the mouse
 Play or pause the fullscreen video
 Play video
 Play voice message
+PLAYBACK
 Playing
 Playing 
 playing here needs FFmpeg
@@ -3068,6 +3093,7 @@ Popups and menus
 Port
 Portal
 Portugal
+POSITION
 Position
 Possible spam
 Post
@@ -3397,6 +3423,7 @@ Sad
 Safety Notifications Channel
 Safety Setup
 Sand garden
+Sans
 Santa hat
 Sat
 Saturday
@@ -3572,6 +3599,8 @@ Sensitive content
 Sensitive Media
 SENSITIVITY
 sent something that isn't LSP
+Sepia
+Serif
 Server
 server
 Server avatar and banner
@@ -3633,6 +3662,7 @@ settings
 Settings: {s}
 Sexual Content
 Shadow
+Shake
 Share my activity
 Share my activity (Rich Presence)
 Share sound
@@ -3644,6 +3674,7 @@ Short sounds anyone in one of the server's calls can play for everyone.
 SHORTCUT
 Shortcut
 Shortcuts work while the window is focused. For a system shortcut, use larpercord ctl sound-play <name>.
+Shout
 Show
 show
 Show All Channels
@@ -3706,7 +3737,6 @@ Sits on top of the message box and reacts to what you do.
 Sits on top of the message box and reacts to what you do. You can grab and throw it, pet it, poke it, and right-click it for more.
 Size
 Size (points)
-Size {d}%
 Skip back or forward 5 s in the audio under the mouse
 Skip back or forward 5 s in the fullscreen video
 Sky
@@ -3777,7 +3807,9 @@ Sparkly
 Speak
 Speakers
 speaking
+Speech, cloud…
 speech-dispatcher voice, through its own output.
+SPEED
 Speed
 Speed / Pitch & Loop
 Spellcheck
@@ -3847,8 +3879,9 @@ Streamer Mode
 Streaming
 Streaming 
 Strikethrough
-Stroke {d}px
+Stroke
 Structured data (IDs, times, attachments, replies), for programs.
+Style
 Submit
 Submit Report
 Subtle scanlines over everything.
@@ -4294,6 +4327,7 @@ This theme has a place for the image and picks its fit under "Theme"; "Dim" only
 This thread is locked.
 This version of Windows has no spell checker (it needs Windows 8 or newer).
 This zip's list is too big to show here.
+Thought
 Thread name
 Thread Notifications…
 Thread options
@@ -4374,6 +4408,7 @@ Too many tries: wait a little.
 Too short.
 Too small.
 Toothy grin
+Top
 Top / bottom of the conversation
 Top bar
 Top hat
@@ -4403,6 +4438,7 @@ Trending
 Tricks
 Trigger
 Trigger fired
+Triggered
 Triggers
 Trim: {s} – {s} ({s})
 True
@@ -4446,6 +4482,7 @@ Type to see suggestions
 Typing and bangs may get through, other voices stay and yours may get a bit muffled.
 Typing bubble
 Typing in the channel list
+TYPOGRAPHY
 Ultraviolet
 Unarchive Thread
 unavailable

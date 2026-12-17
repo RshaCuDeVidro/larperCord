@@ -168,9 +168,16 @@ pub const Escritor = struct {
         // Transparência só quando algum pixel do retângulo não mudou.
         var transp = false;
         var tem_prot = false;
+        var prot_cinza = true;
         for (y0..y1) |y| for (x0..x1) |x| {
             const p = y * w + x;
-            if (e.mudou[p] == 0) transp = true else if (protegido(prot, x, y, w)) tem_prot = true;
+            if (e.mudou[p] == 0) {
+                transp = true;
+            } else if (protegido(prot, x, y, w)) {
+                tem_prot = true;
+                const s = px[p * 4 ..][0..3];
+                if (s[0] != s[1] or s[1] != s[2]) prot_cinza = false;
+            }
         };
         const cap: usize = 256 - @as(usize, @intFromBool(transp));
         var paleta: [256][3]u8 = undefined;
@@ -196,21 +203,45 @@ pub const Escritor = struct {
             @memcpy(paleta[0..n_cores], cores_exatas.lista[0..n_cores]);
         } else {
             if (tem_prot) {
-                for (0..cinzas) |k| {
-                    const v: u8 = @intCast(k * 255 / (cinzas - 1));
-                    paleta[k] = .{ v, v, v };
+                if (prot_cinza) {
+                    for (0..cinzas) |k| {
+                        const v: u8 = @intCast(k * 255 / (cinzas - 1));
+                        paleta[k] = .{ v, v, v };
+                    }
+                    n_cores = cinzas;
+                } else {
+                    // Legenda colorida: reserva até 32 cores reais dela antes do restante do quadro.
+                    const prot_cap = @min(@as(usize, 32), cap / 2);
+                    var prot_ex: CoresExatas = .{};
+                    const coube = blk: {
+                        for (y0..y1) |y| for (x0..x1) |x| {
+                            const p = y * w + x;
+                            if (e.mudou[p] == 0 or !protegido(prot, x, y, w)) continue;
+                            const s = px[p * 4 ..][0..3];
+                            if (prot_ex.indice(s.*) == null) {
+                                if (prot_ex.n >= prot_cap) break :blk false;
+                                prot_ex.por(s.*);
+                            }
+                        };
+                        break :blk true;
+                    };
+                    if (coube and prot_ex.n > 0) {
+                        n_cores = prot_ex.n;
+                        @memcpy(paleta[0..n_cores], prot_ex.lista[0..n_cores]);
+                    } else {
+                        n_cores = e.medianaFiltro(px, prot, x0, y0, x1, y1, true, paleta[0..prot_cap]);
+                    }
                 }
-                n_cores = cinzas;
             }
             base_cinza = 0;
-            n_cores += e.medianaDe(px, prot, x0, y0, x1, y1, paleta[n_cores..cap]);
+            n_cores += e.medianaFiltro(px, prot, x0, y0, x1, y1, false, paleta[n_cores..cap]);
             if (n_cores == 0) {
                 paleta[0] = .{ 0, 0, 0 };
                 n_cores = 1;
             }
             @memset(e.mapa, sem_indice);
         }
-        const t_idx: u8 = @intCast(n_cores);
+        const t_idx: u8 = if (transp) @intCast(n_cores) else 0;
         // Os índices do retângulo.
         const idx = e.indices[0 .. rw * rh];
         for (y0..y1, 0..) |y, ry| for (x0..x1, 0..) |x, rx| {
@@ -224,9 +255,14 @@ pub const Escritor = struct {
             if (exato) {
                 o.* = @intCast(cores_exatas.indice(s.*).?);
             } else if (tem_prot and protegido(prot, x, y, w)) {
-                // Luminância na escala de cinza.
-                const lum = (@as(u32, s[0]) * 77 + @as(u32, s[1]) * 150 + @as(u32, s[2]) * 29) >> 8;
-                o.* = @intCast(base_cinza + (lum * (cinzas - 1) + 127) / 255);
+                if (prot_cinza) {
+                    // Luminância na escala de cinza.
+                    const lum = (@as(u32, s[0]) * 77 + @as(u32, s[1]) * 150 + @as(u32, s[2]) * 29) >> 8;
+                    o.* = @intCast(base_cinza + (lum * (cinzas - 1) + 127) / 255);
+                } else {
+                    // Cor exata/mais próxima sem pontilhado para manter texto e bordas nítidos.
+                    o.* = e.maisPerto(s.*, paleta[0..n_cores]);
+                }
             } else {
                 var cor = s.*;
                 if (e.opts.pontilhar) cor = pontilhado(cor, x, y);
@@ -268,8 +304,9 @@ pub const Escritor = struct {
         return e.out.toOwnedSlice(e.gpa);
     }
 
-    /// O corte pela mediana dos pixels que mudaram (fora os protegidos): até `out.len` cores.
-    fn medianaDe(e: *Escritor, px: []const u8, prot: Protecao, x0: usize, y0: usize, x1: usize, y1: usize, out: [][3]u8) usize {
+    /// O corte pela mediana dos pixels que mudaram (protegidos se `somente_prot`, ou os demais): até `out.len` cores.
+    fn medianaFiltro(e: *Escritor, px: []const u8, prot: Protecao, x0: usize, y0: usize, x1: usize, y1: usize, somente_prot: bool, out: [][3]u8) usize {
+        if (out.len == 0) return 0;
         const w: usize = e.w;
         for (e.usadas.items) |b| {
             e.contagem[b] = 0;
@@ -278,7 +315,8 @@ pub const Escritor = struct {
         e.usadas.clearRetainingCapacity();
         for (y0..y1) |y| for (x0..x1) |x| {
             const p = y * w + x;
-            if (e.mudou[p] == 0 or protegido(prot, x, y, w)) continue;
+            if (e.mudou[p] == 0) continue;
+            if (protegido(prot, x, y, w) != somente_prot) continue;
             const s = px[p * 4 ..][0..3];
             const b = caixa5(s.*);
             if (e.contagem[b] == 0) e.usadas.append(e.gpa, b) catch continue;
@@ -889,4 +927,58 @@ test "gif escrita: centésimos e pontilhado ordenado" {
         try std.testing.expect(v[1] <= espalhar / 2 and v[2] >= 255 - espalhar / 2);
     };
     try std.testing.expect(lo < 128 and hi > 128 and hi - lo <= espalhar);
+}
+
+test "gif escrita: 256 cores sem transparência (ex. primeiro quadro ou reverso) não estoura u8" {
+    const gpa = std.testing.allocator;
+    // Quadro com > 256 cores distintas e todos os pixels mudando entre quadros (como reverso/tremor).
+    const Q = struct {
+        fn f1(x: usize, y: usize) [3]u8 {
+            return .{ @intCast((x * 7) & 255), @intCast((y * 11) & 255), @intCast(((x + y) * 5) & 255) };
+        }
+        fn f2(x: usize, y: usize) [3]u8 {
+            return .{ @intCast((x * 7 + 80) & 255), @intCast((y * 11 + 40) & 255), @intCast(((x * 3 + y) * 9) & 255) };
+        }
+    };
+    const fa = try T.quadroCor(gpa, 96, 64, Q.f1);
+    defer gpa.free(fa);
+    const fb = try T.quadroCor(gpa, 96, 64, Q.f2);
+    defer gpa.free(fb);
+    var e = try Escritor.init(gpa, 96, 64, .{});
+    defer e.deinit();
+    try e.quadro(fa, 40, .nenhuma);
+    try e.quadro(fb, 40, .nenhuma);
+    try e.quadro(fa, 40, .nenhuma);
+    const gif = try e.fim();
+    defer gpa.free(gif);
+    var l = try stb.ler(gpa, gif);
+    defer l.deinit(gpa);
+    try std.testing.expectEqual(@as(usize, 3), l.quadros.items.len);
+    try std.testing.expectEqualSlices(u32, &.{ 40, 40, 40 }, l.tempos.items);
+}
+
+test "gif escrita: legenda colorida protegida mantém as cores reais sem virar cinza" {
+    const gpa = std.testing.allocator;
+    const Q = struct {
+        fn a(x: usize, y: usize) [3]u8 {
+            // Barra de 10 linhas roxa com texto amarelo.
+            if (y < 10) return if (x % 6 < 2) .{ 255, 230, 0 } else .{ 88, 101, 242 };
+            return .{ @intCast((x * 13 + y * 5) & 255), @intCast((x * 7) & 255), @intCast((y * 9) & 255) };
+        }
+    };
+    const fa = try T.quadroCor(gpa, 120, 60, Q.a);
+    defer gpa.free(fa);
+    var e = try Escritor.init(gpa, 120, 60, .{});
+    defer e.deinit();
+    try e.quadro(fa, 50, .{ .linhas = 10 });
+    const gif = try e.fim();
+    defer gpa.free(gif);
+    var l = try stb.ler(gpa, gif);
+    defer l.deinit(gpa);
+    const q = l.quadros.items[0];
+    // Amarelo e roxo saem exatos na legenda.
+    const py = q[(5 * 120 + 0) * 4 ..][0..3];
+    const pb = q[(5 * 120 + 3) * 4 ..][0..3];
+    try std.testing.expectEqualSlices(u8, &.{ 255, 230, 0 }, py);
+    try std.testing.expectEqualSlices(u8, &.{ 88, 101, 242 }, pb);
 }

@@ -131,11 +131,12 @@ O cliente oficial é um navegador inteiro disfarçado de app. No mesmo PC:
   issue e ano (`#123`, `#2024`) não são cor.
 - **Uma caixa de mensagem mais limpa** (opcional): o microfone, as opções de envio, o GIF e o emoji ficam
   atrás de um botão só no fim da caixa, que mostra a fileira com um clique ou com o mouse em cima da caixa.
-- **Legenda nos GIFs**: o **Aa** num GIF do seletor abre uma prévia ao vivo em quatro modos (**Barra** em
-  cima ou embaixo, **Recorte** de balão clássico no topo com cauda curva, **Balão** arrastável com cauda curva
-  e **Topo/Base** estilo Impact com contorno), mais o painel **Personalizar** (presets, tamanho, alinhamento,
-  CAPS, contorno, cores, velocidade 0.5×–3×, Reverso, Vai-volta e Espelhar), e manda um GIF animado de verdade
-  (menor para caber em 10 MB, se precisar).
+- **Legenda nos GIFs**: o **Aa** num GIF do seletor abre um estúdio em duas colunas com prévia ao vivo e
+  inspetor em 3 abas (**Estilo**, **Texto**, **Efeitos**): quatro formatos (**Barra**, **Recorte** com cauda
+  curva, **Balão** HQ / Nuvem / Grito / Pílula e **Topo/Base** Impact), 6 presets, cores `#RRGGBB`, 5 fontes,
+  controles de entrelinha/margem/opacidade/contorno e efeitos (velocidade 0.5×–4×, Reverso, Vai-volta, Espelhar
+  H/V, filtros Frito / P&B / Inverter / Sépia / Pistola e Tremor), mandando um GIF animado de verdade (menor
+  para caber em 10 MB, se precisar).
 - **O que mudou na edição**: numa mensagem que o app viu antes de ser editada, o "(editado)" mostra as
   mudanças palavra por palavra (o que saiu em vermelho, o que entrou em verde), com as 3 últimas versões na
   memória.
