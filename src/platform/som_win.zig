@@ -4,14 +4,16 @@
 //! para a fila do som da tela (core/tela_audio.zig), sob a trava dela, em f32 de quantos
 //! canais e da frequência que vier; net/tela_envia.zig e a conexão não mudam.
 //!
-//! Do Windows build 20348 em diante, primeiro o loopback de processos
-//! (ActivateAudioInterfaceAsync com "VAD\Process_Loopback"): hoje, tudo menos a árvore do
-//! larperCord (a call que o app toca não volta para a call pela transmissão); o alvo (o pid e
-//! incluir ou excluir a árvore dele) fica como parâmetro, para escolher um programa só. Pede
-//! float de 32 bits a 48 kHz estéreo e, recusado, PCM de 16 bits, num cliente novo (um
-//! IAudioClient que recusou o Initialize não aceita outro). Qualquer passo dele que falhe
-//! (ativação, Initialize, SetEventHandle, GetService, Start) leva ao loopback da saída padrão
-//! inteira, no formato da mistura (aí a call vai junto; a documentação avisa).
+//! Do Windows build 20348 em diante, o loopback de processos (ActivateAudioInterfaceAsync
+//! com "VAD\Process_Loopback"): compartilhando uma janela, só a árvore do programa dela (o
+//! pid do GetWindowThreadProcessId; num app da loja, o da janela de dentro da moldura do
+//! ApplicationFrameHost); numa tela inteira, ou se o do programa não abrir, tudo menos a
+//! árvore do larperCord (a call que o app toca não volta para a call pela transmissão). A
+//! ordem é de core/som_app.zig `tentativasWindows`. Pede float de 32 bits a 48 kHz estéreo
+//! e, recusado, PCM de 16 bits, num cliente novo (um IAudioClient que recusou o Initialize
+//! não aceita outro). Qualquer passo dele que falhe (ativação, Initialize, SetEventHandle,
+//! GetService, Start) leva ao próximo, e por fim ao loopback da saída padrão inteira, no
+//! formato da mistura (aí a call vai junto; a documentação avisa). Antes do 20348 só há ele.
 //!
 //! As interfaces COM são só os números das funções nas tabelas (audioclient.h,
 //! mmdeviceapi.h), declarados à mão; o mmdevapi carrega na hora. Cada passo que recusa diz
@@ -23,6 +25,7 @@
 const std = @import("std");
 const tela_audio = @import("../core/tela_audio.zig");
 const tela_som = @import("../core/tela_som.zig");
+const som_app = @import("../core/som_app.zig");
 const Motivo = tela_som.Motivo;
 
 const HRESULT = i32;
@@ -53,6 +56,7 @@ const WAIT_OBJECT_0: u32 = 0;
 const WAIT_FAILED: u32 = 0xFFFF_FFFF;
 const INFINITE: u32 = 0xFFFF_FFFF;
 const THREAD_PRIORITY_HIGHEST: i32 = 2;
+const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
 /// O buffer pedido ao WASAPI: 50 ms (em unidades de 100 ns).
 const buffer_100ns: i64 = 500_000;
 /// A espera máxima pelo evento: drena também quando ela acaba, então nem um evento que não
@@ -72,6 +76,11 @@ extern "kernel32" fn WaitForMultipleObjects(n: u32, hs: [*]const ?*anyopaque, to
 extern "kernel32" fn GetCurrentThread() callconv(.winapi) ?*anyopaque;
 extern "kernel32" fn SetThreadPriority(t: ?*anyopaque, prioridade: i32) callconv(.winapi) i32;
 extern "kernel32" fn GetLastError() callconv(.winapi) u32;
+extern "kernel32" fn OpenProcess(acesso: u32, herda: i32, pid: u32) callconv(.winapi) ?*anyopaque;
+extern "kernel32" fn QueryFullProcessImageNameW(h: ?*anyopaque, flags: u32, nome: [*]u16, tam: *u32) callconv(.winapi) i32;
+extern "user32" fn GetWindowThreadProcessId(h: ?*anyopaque, pid: ?*u32) callconv(.winapi) u32;
+extern "user32" fn EnumChildWindows(pai: ?*anyopaque, cb: *const fn (?*anyopaque, isize) callconv(.winapi) i32, lp: isize) callconv(.winapi) i32;
+extern "user32" fn GetWindowTextW(h: ?*anyopaque, buf: [*]u16, n: i32) callconv(.winapi) i32;
 extern "ole32" fn CoInitializeEx(reserved: ?*anyopaque, flags: u32) callconv(.winapi) HRESULT;
 extern "ole32" fn CoUninitialize() callconv(.winapi) void;
 extern "ole32" fn CoCreateInstance(clsid: *const Guid, outer: ?*anyopaque, ctx: u32, iid: *const Guid, out: *?*Com) callconv(.winapi) HRESULT;
@@ -110,17 +119,86 @@ fn build() u32 {
     return std.mem.readInt(u32, info[12..16], .little);
 }
 
+var build_cache: std.atomic.Value(u32) = .init(0);
+
+/// O build, lido uma vez (o painel pergunta a cada quadro).
+pub fn buildWindows() u32 {
+    const b = build_cache.load(.acquire);
+    if (b != 0) return b;
+    const novo = build();
+    build_cache.store(novo, .release);
+    return novo;
+}
+
+pub fn pidNosso() u32 {
+    return GetCurrentProcessId();
+}
+
 /// De quem é o som do loopback de processos: só a árvore de `pid` (`incluir`) ou tudo menos
 /// ela (AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS).
-pub const Alvo = struct {
+const Processos = struct {
     pid: u32,
     incluir: bool = false,
-
-    /// Hoje: tudo menos o larperCord (e o que ele abriu).
-    pub fn semNos() Alvo {
-        return .{ .pid = GetCurrentProcessId() };
-    }
 };
+
+/// O programa da janela compartilhada: o pid (a raiz da árvore que vai) e o nome que o painel
+/// mostra (o executável sem o ".exe"; sem ele, o título da janela).
+pub const App = struct { pid: u32, nome: tela_som.Nome };
+
+/// O programa dono da janela `hwnd` (null: 0, ou a janela já não existe). Num app da loja a
+/// janela de cima é do ApplicationFrameHost, que não toca nada: vale o processo da janela de
+/// dentro dela.
+pub fn appDaJanela(hwnd: usize) ?App {
+    if (hwnd == 0) return null;
+    const h: ?*anyopaque = @ptrFromInt(hwnd);
+    var pid: u32 = 0;
+    _ = GetWindowThreadProcessId(h, &pid);
+    if (pid == 0) return null;
+    var nome = nomeDoProcesso(pid);
+    if (som_app.ehMolduraDaLoja(nome.slice())) {
+        var busca: Filha = .{ .moldura = pid };
+        _ = EnumChildWindows(h, umaFilha, @bitCast(@intFromPtr(&busca)));
+        if (busca.pid != 0) {
+            pid = busca.pid;
+            nome = nomeDoProcesso(pid);
+        }
+    }
+    if (nome.n == 0) nome = tituloDaJanela(h);
+    return .{ .pid = pid, .nome = nome };
+}
+
+const Filha = struct { moldura: u32, pid: u32 = 0 };
+
+fn umaFilha(h: ?*anyopaque, lp: isize) callconv(.winapi) i32 {
+    const b: *Filha = @ptrFromInt(@as(usize, @bitCast(lp)));
+    var pid: u32 = 0;
+    _ = GetWindowThreadProcessId(h, &pid);
+    if (pid == 0 or pid == b.moldura) return 1;
+    b.pid = pid;
+    return 0;
+}
+
+/// O executável do processo sem a pasta e sem o ".exe" (vazio: não deu para abrir, como o
+/// de um jogo rodando como administrador).
+fn nomeDoProcesso(pid: u32) tela_som.Nome {
+    const h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) orelse return .{};
+    defer _ = CloseHandle(h);
+    var buf: [520]u16 = undefined;
+    var n: u32 = buf.len;
+    if (QueryFullProcessImageNameW(h, 0, &buf, &n) == 0) return .{};
+    var u: [1560]u8 = undefined;
+    const len = std.unicode.utf16LeToUtf8(&u, buf[0..@min(n, buf.len)]) catch return .{};
+    return .de(som_app.nomeDoExe(u[0..len]));
+}
+
+fn tituloDaJanela(h: ?*anyopaque) tela_som.Nome {
+    var buf: [128]u16 = undefined;
+    const n = GetWindowTextW(h, &buf, buf.len);
+    if (n <= 0) return .{};
+    var u: [384]u8 = undefined;
+    const len = std.unicode.utf16LeToUtf8(&u, buf[0..@intCast(n)]) catch return .{};
+    return .de(u[0..len]);
+}
 
 // --- A ativação do loopback de processos ---------------------------------------------
 
@@ -169,7 +247,7 @@ const Ativa = *const fn ([*:0]const u16, *const Guid, *const anyopaque, *Espera,
 
 /// Um IAudioClient novo do loopback de processos de `alvo` (null: não deu, e o porquê em
 /// `motivo`). Espera a ativação num evento, no máximo `ativacao_ms`.
-fn ativaProcessos(alvo: Alvo, motivo: *Motivo) ?*Com {
+fn ativaProcessos(alvo: Processos, motivo: *Motivo) ?*Com {
     const mm = LoadLibraryW(w("mmdevapi.dll")) orelse {
         motivo.* = .de(.carregar_mmdevapi, tela_som.deWin32(GetLastError()));
         return null;
@@ -232,7 +310,6 @@ const Aberto = struct {
     hz: u32,
     float: bool,
     bits: u16,
-    processos: bool,
 };
 
 fn initialize(cli: *Com, flags: u32, fmt: *const WaveFormat) HRESULT {
@@ -264,12 +341,7 @@ fn liga(cli: *Com, ev: *anyopaque, motivo: *Motivo) ?*Com {
 
 /// O loopback de processos (build 20348 em diante): float e, recusado, PCM de 16 bits, cada
 /// um num cliente novo. null: algum passo falhou (o porquê em `motivo`).
-fn abreProcessos(alvo: Alvo, ev: *anyopaque, motivo: *Motivo) ?Aberto {
-    const b = build();
-    if (b < 20348) {
-        motivo.* = .de(.windows_antigo, @intCast(b));
-        return null;
-    }
+fn abreProcessos(alvo: Processos, ev: *anyopaque, motivo: *Motivo) ?Aberto {
     const flags = AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
     for (tela_som.pedidos) |p| {
         const cli = ativaProcessos(alvo, motivo) orelse return null;
@@ -280,14 +352,14 @@ fn abreProcessos(alvo: Alvo, ev: *anyopaque, motivo: *Motivo) ?Aberto {
             release(cli);
             motivo.* = .comDetalhe(.initialize, hr, if (p.float) "float32" else "PCM16");
             var mb: [160]u8 = undefined;
-            std.log.info("tela: o loopback de processos recusou {s}", .{motivo.texto(&mb)});
+            std.log.info("tela: o loopback de processos ({s} {d}) recusou {s}", .{ if (alvo.incluir) "só o pid" else "menos o pid", alvo.pid, motivo.texto(&mb) });
             continue;
         }
         const cap = liga(cli, ev, motivo) orelse {
             release(cli);
             return null;
         };
-        return .{ .cli = cli, .cap = cap, .canais = p.canais, .hz = p.hz, .float = p.float, .bits = p.bits, .processos = true };
+        return .{ .cli = cli, .cap = cap, .canais = p.canais, .hz = p.hz, .float = p.float, .bits = p.bits };
     }
     return null;
 }
@@ -341,7 +413,7 @@ fn abreSaida(ev: *anyopaque, motivo: *Motivo) ?Aberto {
         release(cli);
         return null;
     };
-    return .{ .cli = cli.?, .cap = cap, .canais = wv.canais, .hz = wv.hz, .float = wv.float, .bits = wv.bits, .processos = false };
+    return .{ .cli = cli.?, .cap = cap, .canais = wv.canais, .hz = wv.hz, .float = wv.float, .bits = wv.bits };
 }
 
 // --- A captura ---------------------------------------------------------------------------
@@ -358,7 +430,8 @@ pub const Som = struct {
     trava: *tela_audio.Trava,
     /// Do sistema até o pacote, para o registro (core/tela_som.zig `Contagem`).
     cont: *tela_som.Contagem,
-    alvo: Alvo,
+    /// O programa da janela compartilhada (null: uma tela inteira).
+    app: ?App,
     thread: ?std.Thread = null,
     /// Acorda a thread para sair (manual).
     parar_ev: ?*anyopaque = null,
@@ -373,17 +446,14 @@ pub const Som = struct {
     entregue: bool = false,
     tmp: [4096]f32 = undefined,
 
-    /// Tudo menos o larperCord (`Alvo.semNos`).
-    pub fn abre(gpa: std.mem.Allocator, fila: *tela_audio.Fila, trava: *tela_audio.Trava, cont: *tela_som.Contagem, ab: *tela_som.Abertura) !*Som {
-        return abreAlvo(gpa, fila, trava, cont, ab, Alvo.semNos());
-    }
-
-    /// Abre a thread da captura e espera ela abrir o cliente. Na falha, o passo e o HRESULT
-    /// em `ab.motivo`; abrindo, como em `ab.modo`; e, se o de processos não deu, o porquê em
-    /// `ab.antes`.
-    pub fn abreAlvo(gpa: std.mem.Allocator, fila: *tela_audio.Fila, trava: *tela_audio.Trava, cont: *tela_som.Contagem, ab: *tela_som.Abertura, alvo: Alvo) !*Som {
+    /// Abre a thread da captura e espera ela abrir o cliente: com `app` (a janela
+    /// compartilhada), só o som dele; sem, tudo menos o larperCord; e a saída inteira por
+    /// último. Na falha, o passo e o HRESULT em `ab.motivo`; abrindo, como em `ab.modo`; o
+    /// porquê de o de um programa só não ter aberto em `ab.antes_app`, e o de tudo menos o
+    /// larperCord em `ab.antes`.
+    pub fn abre(gpa: std.mem.Allocator, fila: *tela_audio.Fila, trava: *tela_audio.Trava, cont: *tela_som.Contagem, ab: *tela_som.Abertura, app: ?App) !*Som {
         const s = gpa.create(Som) catch return falha(ab, .memoria, 0);
-        s.* = .{ .gpa = gpa, .fila = fila, .trava = trava, .cont = cont, .alvo = alvo };
+        s.* = .{ .gpa = gpa, .fila = fila, .trava = trava, .cont = cont, .app = app };
         s.parar_ev = CreateEventW(null, 1, 0, null);
         s.pronto_ev = CreateEventW(null, 1, 0, null);
         if (s.parar_ev == null or s.pronto_ev == null) {
@@ -427,8 +497,9 @@ pub const Som = struct {
         return s.queda;
     }
 
-    /// A thread da captura: o COM dela, o cliente (o de processos, senão a saída padrão), e
-    /// a espera pelo evento até mandarem parar ou o WASAPI falhar.
+    /// A thread da captura: o COM dela, o cliente (o do programa da janela, o de tudo menos
+    /// o larperCord, a saída padrão), e a espera pelo evento até mandarem parar ou o WASAPI
+    /// falhar.
     fn run(s: *Som) void {
         const co = CoInitializeEx(null, COINIT_MULTITHREADED);
         defer if (co >= 0) CoUninitialize();
@@ -444,14 +515,30 @@ pub const Som = struct {
             return;
         };
         defer _ = CloseHandle(ev);
-        const a = abreProcessos(s.alvo, ev, &ab.antes) orelse abreSaida(ev, &ab.motivo) orelse {
+        const b = buildWindows();
+        const nosso = GetCurrentProcessId();
+        if (b < som_app.build_processos) ab.antes = .de(.windows_antigo, @intCast(b));
+        var aberto: ?Aberto = null;
+        var tipo: tela_som.Modo.Tipo = .nenhum;
+        for (som_app.tentativasWindows(b, if (s.app) |x| x.pid else 0, nosso)) |tent| {
+            aberto = switch (tent) {
+                .so_app => abreProcessos(.{ .pid = s.app.?.pid, .incluir = true }, ev, &ab.antes_app),
+                .menos_nos => abreProcessos(.{ .pid = nosso }, ev, &ab.antes),
+                .saida_inteira => abreSaida(ev, &ab.motivo),
+            };
+            if (aberto != null) {
+                tipo = tent.tipo();
+                break;
+            }
+        }
+        const a = aberto orelse {
             s.ab = ab;
             _ = SetEvent(s.pronto_ev);
             return;
         };
         defer release(a.cli);
         defer release(a.cap);
-        ab.modo = .{ .tipo = if (a.processos) .processos else .saida_padrao, .hz = a.hz, .canais = a.canais, .float = a.float, .bits = a.bits };
+        ab.modo = .{ .tipo = tipo, .hz = a.hz, .canais = a.canais, .float = a.float, .bits = a.bits, .app = if (tipo == .processo_app) s.app.?.nome else .{} };
         s.ab = ab;
         s.abriu = true;
         _ = SetEvent(s.pronto_ev);

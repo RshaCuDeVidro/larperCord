@@ -2,7 +2,8 @@
 //! (a escolha é do próprio sistema) e o PipeWire; no Windows, a lista de monitores e
 //! janelas daqui, a Duplicação do DXGI (monitor) e o Windows Graphics Capture (janela), com
 //! o caminho pela placa de vídeo no monitor (platform/tela_win.zig). E o som que vai junto
-//! (o monitor da saída no PipeWire, o loopback do WASAPI).
+//! (o monitor da saída no PipeWire, o loopback do WASAPI), ou o de um programa só: no Windows
+//! o da janela compartilhada, no Linux o escolhido no painel (`listaApps`, core/som_app.zig).
 //!
 //! E a tela de teste (core/tela_formato.zig) com o tom de teste: com `so_teste` ligado (a
 //! demonstração, o QA, os prints, a janela fora da tela) nenhuma tela, janela, portal,
@@ -12,6 +13,7 @@ const builtin = @import("builtin");
 const tf = @import("../core/tela_formato.zig");
 const tela_audio = @import("../core/tela_audio.zig");
 const tela_som = @import("../core/tela_som.zig");
+const som_app = @import("../core/som_app.zig");
 
 const linux = builtin.os.tag == .linux;
 const windows = builtin.os.tag == .windows;
@@ -28,6 +30,9 @@ pub const tem_tela = linux or windows;
 pub const escolha_do_sistema = linux;
 /// O som da tela existe neste sistema.
 pub const tem_som = linux or windows;
+/// O painel deixa escolher o programa cujo som vai (Linux: o portal não diz de quem é a
+/// janela). No Windows o programa é o da janela compartilhada, sem escolha.
+pub const som_por_app = linux;
 
 /// O tamanho da tela de teste.
 pub const teste_w = 1280;
@@ -226,6 +231,69 @@ pub const Captura = struct {
     }
 };
 
+/// De quem é o som que vai junto: a janela compartilhada (Windows) e o programa escolhido
+/// (Linux).
+pub const AlvoSom = som_app.Alvo;
+
+/// O que o painel de começar diz que vai no som (no ar, vale o que abriu de verdade).
+pub const Previsto = struct {
+    tipo: tela_som.Modo.Tipo = .nenhum,
+    app: tela_som.Nome = .{},
+};
+
+/// O som que vai com `origem` (Windows: pelo build e pelo programa da janela) ou com o
+/// programa `app` escolhido (Linux). Na thread da interface: só pergunta, não abre nada.
+pub fn somPrevisto(origem: Item, app: []const u8) Previsto {
+    if (so_teste.load(.acquire) or origem.tipo == .teste) return .{ .tipo = .teste };
+    if (comptime windows) {
+        const a = if (origem.tipo == .janela) som_win.appDaJanela(@intCast(origem.id)) else null;
+        const tipo = som_app.previstoWindows(som_win.buildWindows(), if (a) |x| x.pid else 0, som_win.pidNosso());
+        return .{ .tipo = tipo, .app = if (tipo == .processo_app) a.?.nome else .{} };
+    }
+    if (app.len > 0) return .{ .tipo = .pipewire_app, .app = .de(app) };
+    return .{ .tipo = .pipewire };
+}
+
+// --- Os programas tocando som (Linux, a escolha do painel) --------------------------------
+
+var apps: if (linux) ?*pw.Apps else void = if (linux) null else {};
+var apps_uso_ms: i64 = 0;
+var apps_falhou_ms: i64 = 0;
+
+/// Os programas com stream de saída de som agora, sem o larperCord, para a escolha do painel.
+/// A primeira chamada liga a observação do registro do PipeWire, que segue enquanto o painel
+/// pede (`appsSolta`). Nunca com `so_teste`. Só na thread da interface.
+pub fn listaApps(out: *som_app.Lista, agora_ms: i64) void {
+    out.n = 0;
+    if (comptime !linux) return;
+    if (so_teste.load(.acquire)) return;
+    apps_uso_ms = agora_ms;
+    if (apps == null) {
+        // Sem PipeWire: tenta de novo daqui a 5 s, não a cada quadro.
+        if (apps_falhou_ms != 0 and agora_ms - apps_falhou_ms < 5000) return;
+        apps = pw.Apps.abre(std.heap.c_allocator) catch {
+            apps_falhou_ms = agora_ms;
+            std.log.info("tela: a lista dos programas tocando som não abriu (sem PipeWire?)", .{});
+            return;
+        };
+    }
+    apps.?.lista(out);
+}
+
+/// A cada quadro: a observação que o painel não pede há 3 s fecha (o painel fechou, ou a
+/// escolha sumiu).
+pub fn appsSolta(agora_ms: i64) void {
+    if (comptime !linux) return;
+    if (apps == null or agora_ms - apps_uso_ms < 3000) return;
+    appsFecha();
+}
+
+pub fn appsFecha() void {
+    if (comptime !linux) return;
+    if (apps) |a| a.fecha();
+    apps = null;
+}
+
 /// O som que vai junto com a tela.
 pub const Som = struct {
     gpa: std.mem.Allocator,
@@ -239,9 +307,9 @@ pub const Som = struct {
     pw_som: if (linux) ?*pw.Som else void = if (linux) null else {},
     win_som: if (windows) ?*som_win.Som else void = if (windows) null else {},
 
-    /// Abre a captura do som. Na falha, o passo e o código em `ab.motivo`; abrindo, como
-    /// em `ab.modo` (core/tela_som.zig).
-    pub fn abre(gpa: std.mem.Allocator, fila: *tela_audio.Fila, trava: *tela_audio.Trava, cont: *tela_som.Contagem, ab: *tela_som.Abertura) Erro!Som {
+    /// Abre a captura do som de `alvo`. Na falha, o passo e o código em `ab.motivo`;
+    /// abrindo, como em `ab.modo` (core/tela_som.zig).
+    pub fn abre(gpa: std.mem.Allocator, fila: *tela_audio.Fila, trava: *tela_audio.Trava, cont: *tela_som.Contagem, ab: *tela_som.Abertura, alvo: AlvoSom) Erro!Som {
         var s: Som = .{ .gpa = gpa, .fila = fila, .trava = trava, .cont = cont };
         if (so_teste.load(.acquire)) {
             s.teste = true;
@@ -249,12 +317,29 @@ pub const Som = struct {
             return s;
         }
         if (comptime linux) {
-            s.pw_som = pw.Som.abre(gpa, fila, trava, cont, ab) catch return error.SemPipewire;
+            s.pw_som = (if (alvo.app.len > 0) pw.Som.abreApp(gpa, fila, trava, cont, ab, alvo.app) else pw.Som.abre(gpa, fila, trava, cont, ab)) catch return error.SemPipewire;
             return s;
         } else if (comptime windows) {
-            s.win_som = som_win.Som.abre(gpa, fila, trava, cont, ab) catch return error.Falhou;
+            // O programa da janela agora (a janela pode ter fechado e aberto outra no meio).
+            const app = if (alvo.janela != 0) som_win.appDaJanela(@intCast(alvo.janela)) else null;
+            if (alvo.janela != 0 and app == null) std.log.info("tela: a janela compartilhada não disse de qual programa é: vai tudo menos o larperCord", .{});
+            s.win_som = som_win.Som.abre(gpa, fila, trava, cont, ab, app) catch return error.Falhou;
             return s;
         } else return error.SemSuporte;
+    }
+
+    /// Linux, com um programa escolhido: se ele toca, parou ou não tem stream agora (null:
+    /// todo o som, ou outro sistema).
+    pub fn appEstado(s: *const Som) ?som_app.AppEstado {
+        if (comptime linux) if (s.pw_som) |x| return x.appEstado();
+        return null;
+    }
+
+    /// Linux, com um programa escolhido, para o registro: os streams dele, quantos tocam, as
+    /// ligações feitas e as recusadas.
+    pub fn contasApp(s: *const Som) ?[4]u32 {
+        if (comptime linux) if (s.pw_som) |x| return x.contasApp();
+        return null;
     }
 
     pub fn fecha(s: *Som) void {

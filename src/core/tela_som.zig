@@ -44,6 +44,8 @@ pub const Passo = enum(u8) {
     thread_start,
     stream_erro,
     desconectou,
+    /// Linux, o som de um programa só: o registro do PipeWire (onde aparecem os streams).
+    registro,
     // Os dois.
     memoria,
     thread,
@@ -83,6 +85,7 @@ pub const Passo = enum(u8) {
             .thread_start => "pw_thread_loop_start",
             .stream_erro => "PipeWire stream error",
             .desconectou => "PipeWire stream unconnected",
+            .registro => "pw_core_get_registry",
             .memoria => "out of memory",
             .thread => "capture thread",
         };
@@ -249,6 +252,27 @@ pub const Motivo = struct {
     }
 };
 
+/// Um nome curto em memória fixa (o do programa cujo som vai junto): passa entre as threads
+/// por cópia, como o `Motivo`. Cortado em 63 bytes sem partir um caractere no meio.
+pub const Nome = struct {
+    b: [63]u8 = @splat(0),
+    n: u8 = 0,
+
+    pub fn de(s: []const u8) Nome {
+        var x: Nome = .{};
+        var n = @min(s.len, x.b.len);
+        // Sem deixar um pedaço de UTF-8 no fim.
+        while (n > 0 and n < s.len and s[n] & 0xC0 == 0x80) n -= 1;
+        @memcpy(x.b[0..n], s[0..n]);
+        x.n = @intCast(n);
+        return x;
+    }
+
+    pub fn slice(x: *const Nome) []const u8 {
+        return x.b[0..x.n];
+    }
+};
+
 /// Como o som abriu.
 pub const Modo = struct {
     tipo: Tipo = .nenhum,
@@ -256,15 +280,21 @@ pub const Modo = struct {
     canais: u16 = 0,
     float: bool = false,
     bits: u16 = 0,
+    /// O programa, nos dois tipos de um programa só (`processo_app`, `pipewire_app`).
+    app: Nome = .{},
 
     pub const Tipo = enum(u8) {
         nenhum,
         /// Windows 20348+: tudo menos a árvore do larperCord (a call não volta).
         processos,
+        /// Windows 20348+, uma janela compartilhada: só a árvore do programa dela.
+        processo_app,
         /// Windows mais antigo (ou o de processos não abriu): a saída padrão inteira.
         saida_padrao,
         /// Linux: o monitor da saída padrão pelo PipeWire.
         pipewire,
+        /// Linux: só os streams de saída do programa escolhido, ligados no nosso.
+        pipewire_app,
         /// Demonstração e QA: o tom de teste.
         teste,
     };
@@ -272,24 +302,29 @@ pub const Modo = struct {
     /// Para o registro: "o loopback de processos sem o larperCord, 48000 Hz, 2 canais, float de 32 bits".
     pub fn texto(m: *const Modo, buf: []u8) []const u8 {
         var w = std.Io.Writer.fixed(buf);
-        w.writeAll(switch (m.tipo) {
-            .nenhum => "nenhum",
-            .processos => "o loopback de processos sem o larperCord",
-            .saida_padrao => "o loopback da saída padrão inteira (a call vai junto)",
-            .pipewire => "o monitor da saída padrão pelo PipeWire",
-            .teste => "o tom de teste",
-        }) catch {};
+        switch (m.tipo) {
+            .nenhum => w.writeAll("nenhum") catch {},
+            .processos => w.writeAll("o loopback de processos sem o larperCord") catch {},
+            .processo_app => w.print("o loopback de processos só de {s} (e dos processos abertos por ele)", .{m.app.slice()}) catch {},
+            .saida_padrao => w.writeAll("o loopback da saída padrão inteira (a call vai junto)") catch {},
+            .pipewire => w.writeAll("o monitor da saída padrão pelo PipeWire") catch {},
+            .pipewire_app => w.print("os streams de saída de {s} pelo PipeWire", .{m.app.slice()}) catch {},
+            .teste => w.writeAll("o tom de teste") catch {},
+        }
         if (m.hz != 0) w.print(", {d} Hz, {d} canais, {s} de {d} bits", .{ m.hz, m.canais, if (m.float) "float" else "PCM", m.bits }) catch {};
         return w.buffered();
     }
 };
 
 /// O que a abertura conta: como abriu (`modo`) ou onde parou (`motivo`); e, no Windows, por
-/// que o loopback de processos não abriu, quando foi para a saída padrão inteira (`antes`).
+/// que o loopback de processos não abriu, quando foi para a saída padrão inteira (`antes`),
+/// e por que o de um programa só (a janela compartilhada) não abriu, quando foi para o de
+/// tudo menos o larperCord (`antes_app`).
 pub const Abertura = struct {
     modo: Modo = .{},
     motivo: Motivo = .{},
     antes: Motivo = .{},
+    antes_app: Motivo = .{},
 };
 
 /// O som da tela visto da interface.
@@ -503,6 +538,23 @@ test "som da tela: como abriu, para o registro" {
     const s: Modo = .{ .tipo = .saida_padrao, .hz = 44100, .canais = 6, .bits = 16 };
     try t.expectEqualStrings("o loopback da saída padrão inteira (a call vai junto), 44100 Hz, 6 canais, PCM de 16 bits", s.texto(&b));
     try t.expectEqualStrings("o tom de teste", (Modo{ .tipo = .teste }).texto(&b));
+    const app: Modo = .{ .tipo = .processo_app, .hz = 48000, .canais = 2, .float = true, .bits = 32, .app = .de("chrome") };
+    try t.expectEqualStrings("o loopback de processos só de chrome (e dos processos abertos por ele), 48000 Hz, 2 canais, float de 32 bits", app.texto(&b));
+    const pw: Modo = .{ .tipo = .pipewire_app, .hz = 48000, .canais = 2, .bits = 16, .app = .de("Spotify") };
+    try t.expectEqualStrings("os streams de saída de Spotify pelo PipeWire, 48000 Hz, 2 canais, PCM de 16 bits", pw.texto(&b));
+}
+
+test "som da tela: o nome do programa cabe em 63 bytes sem partir um caractere" {
+    try t.expectEqualStrings("Spotify", Nome.de("Spotify").slice());
+    try t.expectEqualStrings("", Nome.de("").slice());
+    // 62 'a' e um "é" (2 bytes): o "é" não cabe inteiro e sai.
+    const a62: [62]u8 = @splat('a');
+    const longo: [64]u8 = a62 ++ "é".*;
+    try t.expectEqualStrings(&a62, Nome.de(&longo).slice());
+    const cabe: [63]u8 = a62[0..61].* ++ "é".*;
+    try t.expectEqualStrings(&cabe, Nome.de(&cabe).slice());
+    const b100: [100]u8 = @splat('b');
+    try t.expectEqual(@as(u8, 63), Nome.de(&b100).n);
 }
 
 test "som da tela: abrir de novo no máximo a cada 2 s e desistir depois de 3 falhas seguidas" {

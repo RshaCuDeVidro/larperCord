@@ -17,11 +17,14 @@
 //! (e quando pedem um quadro-chave), para quem chega ver alguma coisa.
 //!
 //! O som (com "compartilhar o som"): a captura de platform/tela.zig põe na fila de
-//! core/tela_audio.zig, e a conexão tira 20 ms por vez (`pegaSom`). Quando não abre, o
-//! porquê (o passo e o código, core/tela_som.zig) vai para o registro de depuração e para o
-//! painel (`somEstado`, `somMotivo`); quando para no meio (a saída padrão trocou), fecha e
-//! abre de novo, no máximo a cada 2 s, e desiste depois de 3 falhas seguidas. A cada 5 s,
-//! com o registro ligado, os contadores do som, do sistema até o pacote (`contaSom`).
+//! core/tela_audio.zig, e a conexão tira 20 ms por vez (`pegaSom`). De quem é o som: no
+//! Windows, o programa da janela compartilhada; no Linux, o programa escolhido no painel
+//! (`Opcoes.som_app`); como abriu vai para o painel (`somModo`), e no Linux, com um programa,
+//! se ele está tocando (`somApp`). Quando não abre, o porquê (o passo e o código,
+//! core/tela_som.zig) vai para o registro de depuração e para o painel (`somEstado`,
+//! `somMotivo`); quando para no meio (a saída padrão trocou), fecha e abre de novo, no máximo
+//! a cada 2 s, e desiste depois de 3 falhas seguidas. A cada 5 s, com o registro ligado, os
+//! contadores do som, do sistema até o pacote (`contaSom`).
 //!
 //! A conexão (net/video_envia.zig, a fonte `tela`) pede o codec, um quadro-chave e a taxa,
 //! e pega os quadros numerados (como os da câmera, net/camera_envia.zig). Nada daqui olha a
@@ -38,6 +41,7 @@ const fmt = @import("../core/camera_formato.zig");
 const tf = @import("../core/tela_formato.zig");
 const tela_audio = @import("../core/tela_audio.zig");
 const tela_som = @import("../core/tela_som.zig");
+const som_app = @import("../core/som_app.zig");
 const envio = @import("../core/video_envio.zig");
 const tela = @import("../platform/tela.zig");
 const ffmpeg = @import("../platform/ffmpeg.zig");
@@ -81,6 +85,12 @@ pub const Opcoes = struct {
     /// Com `auto`, a resolução de verdade sai na thread (`placaAbre`): 1080p com a placa.
     qualidade: tf.Qualidade = .{},
     som: bool = false,
+    /// O som de um programa só (Configurações → Recursos). Desligado, como na 0.8.3: no
+    /// Windows 11 tudo menos o larperCord mesmo numa janela, e no Linux todo o som.
+    som_por_app: bool = true,
+    /// Linux: o programa cujo som vai (o application.name escolhido no painel); vazio, todo
+    /// o som. No Windows o programa sai da janela compartilhada (`origem`).
+    som_app: tela_som.Nome = .{},
     /// Codificar com: automático, só a placa, só o processador (a escolha do painel de
     /// compartilhar; a da câmera é outra).
     codificar: codificador.Modo = .auto,
@@ -132,6 +142,10 @@ const Estado = struct {
     /// O som visto da interface, e o porquê quando ele não está saindo (sob `som_trava`).
     som_estado: Atomic(tela_som.Estado) = .init(.desligado),
     som_motivo: tela_som.Motivo = .{},
+    /// Como o som abriu (sob `som_trava`), e, no Linux com um programa, se ele está tocando
+    /// (0: nada a dizer; senão, o `som_app.AppEstado` + 1).
+    som_modo: tela_som.Modo = .{},
+    som_app_estado: Atomic(u8) = .init(0),
     /// Do sistema até o pacote, para o registro (somam a captura, esta thread e a de voz).
     som_cont: tela_som.Contagem = .{},
     /// Pediram a miniatura: o próximo quadro sai reduzido em `mini_px` (sob `mutex`).
@@ -168,7 +182,9 @@ pub fn liga(o: Opcoes) void {
     e.som.limpa();
     e.som.perdidas = 0;
     e.som_motivo = .{};
+    e.som_modo = .{};
     e.som_trava.unlock();
+    e.som_app_estado.store(0, .release);
     _ = e.som_cont.tira();
     e.situacao.store(.escolhendo, .release);
     e.thread = c.SDL_CreateThread(threadMain, "tela", null);
@@ -243,6 +259,21 @@ pub fn somMotivo(buf: []u8) []const u8 {
 /// Um contador do som para o registro (core/tela_som.zig `Campo`), de qualquer thread.
 pub fn contaSom(campo: tela_som.Campo) void {
     e.som_cont.um(campo);
+}
+
+/// Como o som abriu (o tipo e, de um programa só, o nome dele): o painel diz o que está indo.
+/// `tipo == .nenhum`: não abriu (ou não foi pedido).
+pub fn somModo() tela_som.Modo {
+    e.som_trava.lock();
+    defer e.som_trava.unlock();
+    return e.som_modo;
+}
+
+/// Linux, com um programa escolhido: se ele está tocando, parou ou não tem stream (null:
+/// nada a dizer).
+pub fn somApp() ?som_app.AppEstado {
+    const v = e.som_app_estado.load(.acquire);
+    return if (v == 0) null else @enumFromInt(v - 1);
 }
 
 fn guardaMotivo(m: tela_som.Motivo) void {
@@ -469,6 +500,9 @@ const Trabalho = struct {
     reabre: tela_som.Reabre = .{},
     som_modo: tela_som.Modo = .{},
     som_perdidas: u64 = 0,
+    /// Quando o som abriu, e o estado do programa escolhido que o registro já anotou.
+    som_aberto_ms: i64 = 0,
+    app_visto: ?som_app.AppEstado = null,
 
     fn deinit(t: *Trabalho) void {
         if (t.cod) |*x| x.fecha();
@@ -547,6 +581,7 @@ const Trabalho = struct {
             const agora = nowMs();
             t.agora = agora;
             if (t.som) |*s| if (s.poll(agora)) |m| t.somParou(m, agora);
+            t.olhaApp(agora);
             if (t.som == null and e.som_estado.load(.acquire) == .reabrindo) t.reabreSom(agora);
             if (t.cap.?.acabou()) return t.falha(.acabou);
             if (e.pausada.load(.acquire)) {
@@ -585,19 +620,49 @@ const Trabalho = struct {
         var ab: tela_som.Abertura = .{};
         var b1: [192]u8 = undefined;
         var b2: [192]u8 = undefined;
-        const r = tela.Som.abre(alloc, &e.som, &e.som_trava, &e.som_cont, &ab);
+        // Desligado em Configurações → Recursos: nem a janela nem o programa (como na 0.8.3).
+        const alvo = som_app.alvo(t.o.som_por_app, if (t.o.origem.tipo == .janela) t.o.origem.id else 0, t.o.som_app.slice());
+        const r = tela.Som.abre(alloc, &e.som, &e.som_trava, &e.som_cont, &ab, alvo);
+        if (ab.antes_app.algum()) std.log.info("tela: o som só do programa da janela não abriu ({s}): vai tudo menos o larperCord", .{ab.antes_app.texto(&b1)});
         if (ab.antes.algum()) std.log.info("tela: o loopback de processos não abriu ({s}): vai a saída padrão inteira, com a call junto", .{ab.antes.texto(&b1)});
         const s = r catch {
             std.log.warn("tela: o som {s}não abriu: {s}", .{ if (de_novo) "de novo " else "", ab.motivo.texto(&b2) });
             guardaMotivo(ab.motivo);
+            e.som_trava.lock();
+            e.som_modo = .{};
+            e.som_trava.unlock();
             return false;
         };
         t.som = s;
         t.som_modo = ab.modo;
+        t.som_aberto_ms = nowMs();
+        t.app_visto = null;
+        e.som_app_estado.store(0, .release);
+        e.som_trava.lock();
+        e.som_modo = ab.modo;
+        e.som_trava.unlock();
         std.log.info("tela: som aberto{s}: {s}", .{ if (de_novo) " de novo" else "", ab.modo.texto(&b2) });
         e.som_ativo.store(true, .release);
         e.som_estado.store(.ativo, .release);
         return true;
+    }
+
+    /// Linux, com um programa escolhido: se ele está tocando vai para o painel, e cada mudança
+    /// para o registro. No primeiro segundo e meio o registro do PipeWire ainda está
+    /// mostrando os streams: nada a dizer ainda.
+    fn olhaApp(t: *Trabalho, agora: i64) void {
+        const s = if (t.som) |*x| x else return;
+        const st = s.appEstado() orelse return;
+        if (agora - t.som_aberto_ms < 1500) return;
+        e.som_app_estado.store(@intFromEnum(st) + 1, .release);
+        if (t.app_visto) |v| if (v == st) return;
+        t.app_visto = st;
+        const nome = t.som_modo.app.slice();
+        switch (st) {
+            .tocando => std.log.info("tela: {s} está tocando: o som dele vai", .{nome}),
+            .quieto => std.log.info("tela: {s} parou de tocar (os streams dele estão parados)", .{nome}),
+            .sumiu => std.log.info("tela: {s} não tem stream de saída agora: vai quando ele tocar de novo", .{nome}),
+        }
     }
 
     /// O som parou no meio (a saída padrão trocou, o PipeWire caiu): fecha, e abre de novo
@@ -607,9 +672,11 @@ const Trabalho = struct {
         if (t.som) |*s| s.fecha();
         t.som = null;
         e.som_ativo.store(false, .release);
+        e.som_app_estado.store(0, .release);
         e.som_trava.lock();
         e.som.limpa();
         e.som_motivo = m;
+        e.som_modo = .{};
         e.som_trava.unlock();
         t.reabre.parou(agora);
         if (t.reabre.desistiu) {
@@ -644,6 +711,7 @@ const Trabalho = struct {
         t.som_perdidas = perdidas;
         if (!registra or !t.o.som) return;
         var b: [192]u8 = undefined;
+        if (t.som) |*so| if (so.contasApp()) |ca| std.log.info("tela: som de {s}: {d} streams de saída, {d} tocando, {d} ligações na nossa entrada, {d} recusadas", .{ t.som_modo.app.slice(), ca[0], ca[1], ca[2], ca[3] });
         const estado = e.som_estado.load(.acquire);
         const como = if (estado == .ativo) t.som_modo.texto(&b) else somMotivo(&b);
         std.log.info("tela: som ({s}: {s}): do sistema {d} quadros em {d} pacotes ({d} em silêncio), {d} amostras perdidas com a fila cheia, {d} de 20 ms tirados pela conexão; saíram {d} pacotes; não saíram: sem captura {d}, fila vazia {d}, sem Opus {d}, sem transporte ou DAVE pronto {d}, opus_encode {d}, DAVE {d}, grande demais {d}, sendto {d}", .{
