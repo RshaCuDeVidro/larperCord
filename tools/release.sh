@@ -35,6 +35,10 @@ for f in larpercord-windows-x86_64.zip larpercord-windows-x86_64.exe SDL3.dll li
     gh attestation verify "$out/win/$f" --repo "$repo" --source-ref refs/heads/main --source-digest "$commit"
     cp "$out/win/$f" "$out/"
 done
+# O atualizador da 0.8.4 em diante não usa a API do GitHub: acha a tag pelo redirecionamento
+# de /releases/latest e monta o endereço de cada arquivo com ela e com o nome
+# (/releases/download/v$ver/<nome>, src/core/version.zig assetUrl). A tag continua v$ver e os
+# nomes continuam estes, só com letras, números, ponto, _ e -.
 assets=(larpercord-linux-x86_64 larpercord-windows-x86_64.zip larpercord-windows-x86_64.exe SDL3.dll libcurl-x64.dll libcrypto-3-x64.dll)
 # A primeira linha diz a versão, dentro do que a assinatura cobre: o atualizador da 0.8.1 em
 # diante só instala se ela for a da tag e mais nova que a dele (src/core/version.zig

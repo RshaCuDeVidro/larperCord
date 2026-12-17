@@ -1,5 +1,6 @@
 //! A versão do app e o que dá para decidir sem rede sobre uma atualização:
-//! comparar versões, ler o SHA256SUMS e conferir a assinatura dele (e a versão escrita
+//! comparar versões, achar a última no endereço do github.com e o endereço de cada
+//! arquivo dela, ler o SHA256SUMS e conferir a assinatura dele (e a versão escrita
 //! dentro dele, desde a 0.8.1).
 const std = @import("std");
 
@@ -8,6 +9,66 @@ pub const number = "0.8.4";
 /// Chave pública das versões publicadas. A privada não está no repositório:
 /// uma atualização que não foi assinada com ela não é instalada.
 pub const release_key_hex = "44f1bace054778757bc3f1eceb750bbfa9491b98f9c049063df080f971c3b229";
+
+/// Onde as versões são publicadas. A atualização só pede endereços do github.com, sem a API
+/// (api.github.com): sem login, ela aceita 60 pedidos por hora por IP, e atrás de um IP
+/// dividido por muita gente (CGNAT, faculdade, VPN) a verificação dava 403.
+pub const repo_url = "https://github.com/RshaCuDeVidro/larperCord";
+/// Responde com um redirecionamento para a página da última versão
+/// (`.../releases/tag/v0.8.4`): a tag sai do Location, sem abrir a página.
+pub const latest_url = repo_url ++ "/releases/latest";
+
+/// A tag mais longa que a atualização aceita (e guarda: net/updater.zig `Status`).
+pub const max_tag = 32;
+
+/// Para onde o `releases/latest` mandou.
+pub const Destino = union(enum) {
+    /// A tag da última versão publicada.
+    tag: []const u8,
+    /// O repositório mudou de nome ou de dono (o GitHub manda com um 301 para o
+    /// `releases/latest` do endereço novo): o mesmo pedido, lá.
+    outro: []const u8,
+    /// Nenhuma versão publicada (o GitHub manda para a lista de releases) ou um endereço que
+    /// não é o de uma versão.
+    nenhum,
+};
+
+/// Lê o Location da resposta do `releases/latest`. Só um endereço https do github.com, com
+/// cada pedaço sem nada para codificar: a tag vira parte do endereço dos arquivos.
+pub fn destino(location: []const u8) Destino {
+    const host = "https://github.com/";
+    if (!std.mem.startsWith(u8, location, host)) return .nenhum;
+    const fim = std.mem.indexOfAny(u8, location, "?#") orelse location.len;
+    var partes = std.mem.splitScalar(u8, location[host.len..fim], '/');
+    const dono = partes.next() orelse return .nenhum;
+    const repo = partes.next() orelse return .nenhum;
+    if (!nomeSeguro(dono, 100) or !nomeSeguro(repo, 100)) return .nenhum;
+    if (!std.mem.eql(u8, partes.next() orelse return .nenhum, "releases")) return .nenhum;
+    const tipo = partes.next() orelse return .nenhum;
+    if (std.mem.eql(u8, tipo, "latest")) {
+        return if (partes.next() == null) .{ .outro = location[0..fim] } else .nenhum;
+    }
+    if (!std.mem.eql(u8, tipo, "tag")) return .nenhum;
+    const tag = partes.next() orelse return .nenhum;
+    if (partes.next() != null or !nomeSeguro(tag, max_tag)) return .nenhum;
+    return .{ .tag = tag };
+}
+
+/// Um pedaço de endereço que vai como está: letras, números, `.`, `_` e `-`, começando com
+/// letra ou número (nada de `.` nem `..`).
+fn nomeSeguro(s: []const u8, max: usize) bool {
+    if (s.len == 0 or s.len > max or !std.ascii.isAlphanumeric(s[0])) return false;
+    for (s) |ch| if (!(std.ascii.isAlphanumeric(ch) or ch == '.' or ch == '_' or ch == '-')) return false;
+    return true;
+}
+
+/// O endereço do arquivo `asset` da versão `tag`, o mesmo que a API dava em
+/// `browser_download_url` (o GitHub redireciona para onde o arquivo está guardado).
+/// null: tag vazia ou com algo que não vai num endereço.
+pub fn assetUrl(buf: []u8, tag: []const u8, asset: []const u8) ?[:0]const u8 {
+    if (!nomeSeguro(tag, max_tag) or !nomeSeguro(asset, 128)) return null;
+    return std.fmt.bufPrintSentinel(buf, repo_url ++ "/releases/download/{s}/{s}", .{ tag, asset }, 0) catch null;
+}
 
 const Triple = struct { major: u32, minor: u32, patch: u32 };
 
@@ -156,4 +217,63 @@ test "assinatura: só a chave certa e o texto certo" {
     const other_hex = std.fmt.bufPrint(&ob, "{x}", .{&other.public_key.toBytes()}) catch unreachable;
     try t.expect(!signatureOk(msg, sig_hex, other_hex));
     try t.expect(!signatureOk(msg, "zz", key_hex));
+}
+
+test "sem a API: a tag no Location do releases/latest" {
+    const t = std.testing;
+    // O que o github.com responde (302) desde sempre, aqui com a 0.8.3.
+    const d = destino("https://github.com/RshaCuDeVidro/larperCord/releases/tag/v0.8.3");
+    try t.expectEqualStrings("v0.8.3", d.tag);
+    // Uma release de antes desta (sem nada novo nela) é só uma versão que não é mais nova.
+    try t.expect(!newer(d.tag, "0.8.4"));
+    try t.expect(newer(destino("https://github.com/RshaCuDeVidro/larperCord/releases/tag/v0.8.5").tag, "0.8.4"));
+    // O GitHub repete o dono e o repositório como foram pedidos (maiúsculas ou não).
+    try t.expectEqualStrings("v0.8.3", destino("https://github.com/rshacudevidro/larpercord/releases/tag/v0.8.3").tag);
+    try t.expectEqualStrings("v0.9.0", destino("https://github.com/RshaCuDeVidro/larperCord/releases/tag/v0.9.0?x=1#y").tag);
+    // Repositório com outro nome: o mesmo pedido no endereço novo.
+    const o = destino("https://github.com/outro-dono/larperCord/releases/latest");
+    try t.expectEqualStrings("https://github.com/outro-dono/larperCord/releases/latest", o.outro);
+    // Nenhuma versão publicada: o GitHub manda para a lista.
+    try t.expect(destino("https://github.com/RshaCuDeVidro/larperCord/releases") == .nenhum);
+    const ruins = [_][]const u8{
+        "",
+        "/RshaCuDeVidro/larperCord/releases/tag/v0.8.3",
+        "http://github.com/RshaCuDeVidro/larperCord/releases/tag/v0.8.3",
+        "https://github.com.example/RshaCuDeVidro/larperCord/releases/tag/v0.8.3",
+        "https://example.com/RshaCuDeVidro/larperCord/releases/tag/v0.8.3",
+        "https://github.com/login?return_to=%2FRshaCuDeVidro%2FlarperCord%2Freleases%2Flatest",
+        "https://github.com/RshaCuDeVidro/larperCord/releases/tag/",
+        "https://github.com/RshaCuDeVidro/larperCord/releases/tag/v0.8.3/",
+        "https://github.com/RshaCuDeVidro/larperCord/releases/tag/v0.8.3/../x",
+        "https://github.com/RshaCuDeVidro/larperCord/releases/tag/..",
+        "https://github.com/RshaCuDeVidro/larperCord/releases/tag/v1%2F2",
+        "https://github.com/RshaCuDeVidro/larperCord/releases/latest/x",
+        "https://github.com/RshaCuDeVidro/larperCord/tags/v0.8.3",
+        "https://github.com/../larperCord/releases/tag/v0.8.3",
+        "https://github.com/RshaCuDeVidro/larperCord/releases/tag/v0.8.4-aaaaaaaaaaaaaaaaaaaaaaaaax",
+    };
+    for (ruins) |r| try t.expect(destino(r) == .nenhum);
+    // Uma tag do tamanho máximo passa; uma a mais (acima), não.
+    try t.expectEqual(@as(usize, max_tag), destino("https://github.com/a/b/releases/tag/v0.8.4-aaaaaaaaaaaaaaaaaaaaaaaaa").tag.len);
+}
+
+test "sem a API: o endereço de cada arquivo da versão" {
+    const t = std.testing;
+    const at = @import("atualizacao.zig");
+    var b: [256]u8 = undefined;
+    // O mesmo que a API dava em browser_download_url para a 0.8.3.
+    try t.expectEqualStrings("https://github.com/RshaCuDeVidro/larperCord/releases/download/v0.8.3/SHA256SUMS", assetUrl(&b, "v0.8.3", "SHA256SUMS").?);
+    try t.expectEqualStrings("https://github.com/RshaCuDeVidro/larperCord/releases/download/v0.8.3/larpercord-windows-x86_64.exe", assetUrl(&b, "v0.8.3", "larpercord-windows-x86_64.exe").?);
+    // Todo arquivo que a atualização baixa, em qualquer sistema, tem um endereço.
+    for ([_][]const at.File{ at.files_linux, at.files_windows, at.files_windows_single }) |lista| {
+        for (lista) |f| try t.expect(assetUrl(&b, "v0.8.4", f.asset) != null);
+    }
+    try t.expect(assetUrl(&b, "v0.8.4", "SHA256SUMS.sig") != null);
+    // Sem verificação antes (nenhuma tag), nada é baixado.
+    try t.expect(assetUrl(&b, "", "SHA256SUMS") == null);
+    try t.expect(assetUrl(&b, "v0.8/../x", "SHA256SUMS") == null);
+    try t.expect(assetUrl(&b, "v0.8.4", "../SHA256SUMS") == null);
+    try t.expect(assetUrl(&b, "v0.8.4", "a b") == null);
+    var curto: [40]u8 = undefined;
+    try t.expect(assetUrl(&curto, "v0.8.4", "SHA256SUMS") == null);
 }
