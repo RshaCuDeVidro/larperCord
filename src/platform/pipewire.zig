@@ -11,17 +11,28 @@
 //!  - `Som`: o monitor da saída padrão (stream.capture.sink), em S16 48 kHz estéreo (o
 //!    PipeWire converte), para a fila do som da tela (core/tela_audio.zig). Cada passo que
 //!    recusa diz qual foi e com que erro (core/tela_som.zig `Motivo`), e o erro do stream (ou
-//!    o stream desconectado no meio) chega à thread da tela por `confere`.
+//!    o stream desconectado no meio) chega à thread da tela por `confere`. Com um programa
+//!    escolhido (`abreApp`), o stream não se liga sozinho em nada (node.autoconnect=false):
+//!    o `Grafo` acompanha o registro e liga cada porta de saída dos streams desse programa
+//!    (Stream/Output/Audio, pelo application.name ou o executável) na nossa entrada, como
+//!    aparecerem, e conta quantos existem e quantos tocam (core/som_app.zig `appEstado`);
+//!  - `Apps`: só o `Grafo`, sem captura, enquanto o painel mostra a escolha do programa: os
+//!    programas com stream de saída agora, sem o larperCord.
 //!
 //! Os campos das estruturas (spa_buffer, spa_data, spa_chunk, spa_meta, pw_buffer,
-//! spa_hook, pw_stream_events) e os números foram conferidos nos cabeçalhos do PipeWire 1.6;
-//! os pods vêm de core/pw_pod.zig.
+//! spa_hook, pw_stream_events, spa_interface, spa_dict, pw_core_methods,
+//! pw_registry_methods, pw_registry_events, pw_node_events, pw_node_info) e os números foram
+//! conferidos nos cabeçalhos do PipeWire 1.6; os pods vêm de core/pw_pod.zig. As chamadas do
+//! core e do registro (pw_core_get_registry, pw_registry_bind, pw_core_create_object) são
+//! inline nos cabeçalhos até o 1.2: aqui vão pela tabela de funções da spa_interface, como
+//! as macros fazem, e funcionam em qualquer 0.3/1.x.
 const std = @import("std");
 const builtin = @import("builtin");
 const pod = @import("../core/pw_pod.zig");
 const tf = @import("../core/tela_formato.zig");
 const tela_audio = @import("../core/tela_audio.zig");
 const tela_som = @import("../core/tela_som.zig");
+const som_app = @import("../core/som_app.zig");
 
 pub const SpaChunk = extern struct { offset: u32, size: u32, stride: i32, flags: i32 };
 pub const SpaData = extern struct { type: u32, flags: u32, fd: i64, mapoffset: u32, maxsize: u32, data: ?*anyopaque, chunk: ?*SpaChunk };
@@ -63,6 +74,7 @@ const flag_map_buffers: u32 = 4;
 const direcao_entrada: u32 = 0;
 const estado_erro: c_int = -1;
 const estado_desconectado: c_int = 0;
+const estado_pausado: c_int = 2;
 const estado_tocando: c_int = 3;
 const id_qualquer: u32 = 0xFFFF_FFFF;
 
@@ -101,6 +113,7 @@ pub const Context = opaque {};
 pub const Core = opaque {};
 pub const Props = opaque {};
 pub const Stream = opaque {};
+pub const Proxy = opaque {};
 
 const Fns = struct {
     pw_init: *const fn (?*c_int, ?*anyopaque) callconv(.c) void,
@@ -126,6 +139,9 @@ const Fns = struct {
     pw_stream_dequeue_buffer: *const fn (*Stream) callconv(.c) ?*PwBuffer,
     pw_stream_queue_buffer: *const fn (*Stream, *PwBuffer) callconv(.c) c_int,
     pw_stream_get_node_id: *const fn (*Stream) callconv(.c) u32,
+    pw_proxy_add_object_listener: *const fn (*Proxy, *SpaHook, *const anyopaque, ?*anyopaque) callconv(.c) void,
+    pw_proxy_destroy: *const fn (*Proxy) callconv(.c) void,
+    pw_properties_free: *const fn (*Props) callconv(.c) void,
 };
 
 var fns: Fns = undefined;
@@ -334,7 +350,353 @@ pub const Video = struct {
     }
 };
 
-// --- O som da saída padrão ------------------------------------------------------------
+// --- O grafo: os streams de saída dos programas e as portas -------------------------
+
+/// spa_interface: o tipo, a versão e a tabela de funções com o dado dela. Todo proxy (o
+/// core, o registro, um nó) começa com uma; as macros pw_core_* e pw_registry_* chamam por
+/// ela.
+const SpaInterface = extern struct { tipo: ?[*:0]const u8, versao: u32, funcs: ?*const anyopaque, data: ?*anyopaque };
+const SpaDictItem = extern struct { key: ?[*:0]const u8, value: ?[*:0]const u8 };
+const SpaDict = extern struct { flags: u32, n_items: u32, items: ?[*]const SpaDictItem };
+pub const Registry = opaque {};
+
+const CoreMethods = extern struct {
+    version: u32,
+    add_listener: ?*const anyopaque,
+    hello: ?*const anyopaque,
+    sync: ?*const anyopaque,
+    pong: ?*const anyopaque,
+    erro: ?*const anyopaque,
+    get_registry: ?*const fn (?*anyopaque, u32, usize) callconv(.c) ?*Registry,
+    create_object: ?*const fn (?*anyopaque, [*:0]const u8, [*:0]const u8, u32, ?*const SpaDict, usize) callconv(.c) ?*Proxy,
+    destroy: ?*const anyopaque,
+};
+const RegistryMethods = extern struct {
+    version: u32,
+    add_listener: ?*const fn (?*anyopaque, *SpaHook, *const RegistryEvents, ?*anyopaque) callconv(.c) c_int,
+    bind: ?*const fn (?*anyopaque, u32, [*:0]const u8, u32, usize) callconv(.c) ?*Proxy,
+    destroy: ?*const anyopaque,
+};
+const RegistryEvents = extern struct {
+    version: u32 = 0,
+    global: ?*const fn (Cb, u32, u32, ?[*:0]const u8, u32, ?*const SpaDict) callconv(.c) void = null,
+    global_remove: ?*const fn (Cb, u32) callconv(.c) void = null,
+};
+const NodeEvents = extern struct {
+    version: u32 = 0,
+    info: ?*const fn (Cb, ?*const NodeInfo) callconv(.c) void = null,
+    param: ?*const anyopaque = null,
+};
+const NodeInfo = extern struct {
+    id: u32,
+    max_input_ports: u32,
+    max_output_ports: u32,
+    change_mask: u64,
+    n_input_ports: u32,
+    n_output_ports: u32,
+    state: c_int,
+    erro: ?[*:0]const u8,
+    props: ?*const SpaDict,
+    params: ?*anyopaque,
+    n_params: u32,
+};
+
+comptime {
+    std.debug.assert(@sizeOf(SpaInterface) == 32 and @offsetOf(SpaInterface, "funcs") == 16 and @offsetOf(SpaInterface, "data") == 24);
+    std.debug.assert(@offsetOf(CoreMethods, "get_registry") == 48 and @offsetOf(CoreMethods, "create_object") == 56 and @sizeOf(CoreMethods) == 72);
+    std.debug.assert(@offsetOf(RegistryMethods, "add_listener") == 8 and @offsetOf(RegistryMethods, "bind") == 16);
+    std.debug.assert(@sizeOf(RegistryEvents) == 24 and @offsetOf(RegistryEvents, "global") == 8 and @offsetOf(RegistryEvents, "global_remove") == 16);
+    std.debug.assert(@sizeOf(NodeEvents) == 24 and @offsetOf(NodeEvents, "info") == 8);
+    std.debug.assert(@sizeOf(NodeInfo) == 72 and @offsetOf(NodeInfo, "change_mask") == 16 and @offsetOf(NodeInfo, "state") == 32 and @offsetOf(NodeInfo, "props") == 48);
+    std.debug.assert(@sizeOf(SpaDict) == 16 and @offsetOf(SpaDict, "items") == 8 and @sizeOf(SpaDictItem) == 16);
+}
+
+const tipo_no = "PipeWire:Interface:Node";
+const tipo_porta = "PipeWire:Interface:Port";
+const tipo_ligacao = "PipeWire:Interface:Link";
+/// PW_VERSION_REGISTRY, PW_VERSION_NODE, PW_VERSION_LINK.
+const versao_registro: u32 = 3;
+const versao_no: u32 = 3;
+const versao_ligacao: u32 = 3;
+/// PW_NODE_CHANGE_MASK_STATE e _PROPS; PW_NODE_STATE_RUNNING.
+const mudou_estado: u64 = 1 << 2;
+const mudou_props: u64 = 1 << 3;
+const no_rodando: c_int = 3;
+
+/// A tabela de funções `M` de um proxy (o core, o registro) e o dado que ela recebe.
+fn metodos(comptime M: type, obj: anytype) ?struct { m: *const M, data: ?*anyopaque } {
+    const it: *const SpaInterface = @ptrCast(@alignCast(obj));
+    const f = it.funcs orelse return null;
+    return .{ .m = @ptrCast(@alignCast(f)), .data = it.data };
+}
+
+/// As propriedades de um spa_dict em `out` (as que não cabem ficam de fora).
+fn paresDe(d: *const SpaDict, out: []som_app.Par) []som_app.Par {
+    const items = d.items orelse return out[0..0];
+    var n: usize = 0;
+    for (items[0..d.n_items]) |it| {
+        if (n == out.len) break;
+        const k = it.key orelse continue;
+        const v = it.value orelse continue;
+        out[n] = .{ .k = std.mem.span(k), .v = std.mem.span(v) };
+        n += 1;
+    }
+    return out[0..n];
+}
+
+fn pidNosso() u32 {
+    if (comptime builtin.os.tag != .linux) return 0;
+    return @intCast(std.os.linux.getpid());
+}
+
+const max_nos = 64;
+const max_portas = 2048;
+const max_ligacoes = 64;
+
+/// Um stream de saída de som (Stream/Output/Audio), com o proxy dele: as propriedades
+/// completas (o pid e o executável) e o estado só chegam assim.
+const NoGrafo = struct {
+    grafo: *Grafo = undefined,
+    usado: bool = false,
+    id: u32 = 0,
+    proxy: ?*Proxy = null,
+    hook: SpaHook = .{},
+    /// Já veio a info com as propriedades.
+    lido: bool = false,
+    no: som_app.No = .{},
+    tocando: bool = false,
+};
+
+const PortaGrafo = struct { id: u32, p: som_app.Porta };
+const Ligacao = struct { saida: u32, entrada: u32, proxy: *Proxy };
+
+/// O que o registro do PipeWire mostra, na thread da loop: os streams de saída de som e, com
+/// um programa escolhido (`app`), as portas e as ligações das portas dele na nossa entrada.
+/// Fica no heap, dentro de quem usa: os ganchos não podem mudar de lugar.
+pub const Grafo = struct {
+    f: *const Fns,
+    core: *Core,
+    registry: ?*Registry = null,
+    hook: SpaHook = .{},
+    ev_reg: RegistryEvents = .{},
+    ev_no: NodeEvents = .{},
+    pid_nosso: u32,
+    /// O programa escolhido e o nosso nó; vazio: só a lista (`Apps`), sem portas.
+    app: tela_som.Nome = .{},
+    meu_no: u32 = id_qualquer,
+    nos: [max_nos]NoGrafo = @splat(.{}),
+    portas: [max_portas]PortaGrafo = undefined,
+    n_portas: usize = 0,
+    ligacoes: [max_ligacoes]Ligacao = undefined,
+    n_ligacoes: usize = 0,
+    /// Para as outras threads: os streams do programa, quantos tocam e as ligações feitas.
+    n_app: std.atomic.Value(u32) = .init(0),
+    n_tocando: std.atomic.Value(u32) = .init(0),
+    n_lig: std.atomic.Value(u32) = .init(0),
+    /// Ligações que o PipeWire nem aceitou criar.
+    recusas: std.atomic.Value(u32) = .init(0),
+
+    /// Pede o registro e passa a ouvir (com a trava da loop). false: o core não deu.
+    fn liga(g: *Grafo) bool {
+        g.ev_reg = .{ .global = global, .global_remove = globalSaiu };
+        g.ev_no = .{ .info = infoNo };
+        const cm = metodos(CoreMethods, g.core) orelse return false;
+        const get = cm.m.get_registry orelse return false;
+        g.registry = get(cm.data, versao_registro, 0) orelse return false;
+        const rm = metodos(RegistryMethods, g.registry.?) orelse return false;
+        const add = rm.m.add_listener orelse return false;
+        _ = add(rm.data, &g.hook, &g.ev_reg, g);
+        return true;
+    }
+
+    fn global(data: Cb, id: u32, _: u32, tipo: ?[*:0]const u8, _: u32, props: ?*const SpaDict) callconv(.c) void {
+        const g: *Grafo = @ptrCast(@alignCast(data.?));
+        const tz = tipo orelse return;
+        const d = props orelse return;
+        const qual = std.mem.span(tz);
+        var buf: [48]som_app.Par = undefined;
+        const ps = paresDe(d, &buf);
+        if (std.mem.eql(u8, qual, tipo_no)) {
+            if (som_app.ehSaidaDeSom(ps)) g.novoNo(id);
+        } else if (std.mem.eql(u8, qual, tipo_porta)) {
+            // A lista não liga nada: as portas nem interessam.
+            if (g.app.n == 0 or g.n_portas == max_portas) return;
+            const p = som_app.lePorta(ps) orelse return;
+            g.portas[g.n_portas] = .{ .id = id, .p = p };
+            g.n_portas += 1;
+            g.religa();
+        }
+    }
+
+    fn novoNo(g: *Grafo, id: u32) void {
+        const slot = for (&g.nos) |*n| {
+            if (!n.usado) break n;
+        } else return;
+        const reg = g.registry orelse return;
+        const rm = metodos(RegistryMethods, reg) orelse return;
+        const bind = rm.m.bind orelse return;
+        const proxy = bind(rm.data, id, tipo_no, versao_no, 0) orelse return;
+        slot.* = .{ .grafo = g, .usado = true, .id = id, .proxy = proxy };
+        g.f.pw_proxy_add_object_listener(proxy, &slot.hook, &g.ev_no, slot);
+    }
+
+    fn infoNo(data: Cb, info: ?*const NodeInfo) callconv(.c) void {
+        const n: *NoGrafo = @ptrCast(@alignCast(data.?));
+        const i = info orelse return;
+        if (i.change_mask & mudou_props != 0) {
+            if (i.props) |d| {
+                var buf: [96]som_app.Par = undefined;
+                n.no = som_app.leNo(paresDe(d, &buf));
+                n.lido = true;
+            }
+        }
+        if (i.change_mask & mudou_estado != 0) n.tocando = i.state == no_rodando;
+        n.grafo.mudou();
+    }
+
+    fn globalSaiu(data: Cb, id: u32) callconv(.c) void {
+        const g: *Grafo = @ptrCast(@alignCast(data.?));
+        for (&g.nos) |*n| {
+            if (!n.usado or n.id != id) continue;
+            if (n.proxy) |p| g.f.pw_proxy_destroy(p);
+            n.* = .{};
+            g.mudou();
+            return;
+        }
+        var i: usize = 0;
+        while (i < g.n_portas) {
+            if (g.portas[i].id == id) {
+                g.portas[i] = g.portas[g.n_portas - 1];
+                g.n_portas -= 1;
+            } else i += 1;
+        }
+        // As ligações de uma porta que sumiu: o PipeWire já desfez; o proxy vai embora.
+        i = 0;
+        while (i < g.n_ligacoes) {
+            const l = g.ligacoes[i];
+            if (g.temPorta(l.saida) and g.temPorta(l.entrada)) {
+                i += 1;
+                continue;
+            }
+            g.f.pw_proxy_destroy(l.proxy);
+            g.ligacoes[i] = g.ligacoes[g.n_ligacoes - 1];
+            g.n_ligacoes -= 1;
+        }
+        g.n_lig.store(@intCast(g.n_ligacoes), .release);
+    }
+
+    fn temPorta(g: *const Grafo, id: u32) bool {
+        for (g.portas[0..g.n_portas]) |p| if (p.id == id) return true;
+        return false;
+    }
+
+    /// O stream é do programa escolhido (e não do larperCord).
+    fn ehDoApp(g: *const Grafo, n: *const NoGrafo) bool {
+        if (!n.usado or !n.lido or !n.no.saida) return false;
+        if (n.no.pid != 0 and n.no.pid == g.pid_nosso) return false;
+        return som_app.doApp(&n.no, g.app.slice());
+    }
+
+    fn noDoApp(g: *const Grafo, id: u32) bool {
+        for (&g.nos) |*n| if (n.usado and n.id == id) return g.ehDoApp(n);
+        return false;
+    }
+
+    /// Um stream apareceu, mudou ou sumiu: as contas para as outras threads, e as ligações.
+    fn mudou(g: *Grafo) void {
+        if (g.app.n == 0) return;
+        var nos: u32 = 0;
+        var tocando: u32 = 0;
+        for (&g.nos) |*n| {
+            if (!g.ehDoApp(n)) continue;
+            nos += 1;
+            if (n.tocando) tocando += 1;
+        }
+        g.n_app.store(nos, .release);
+        g.n_tocando.store(tocando, .release);
+        g.religa();
+    }
+
+    /// Liga cada porta de saída dos streams do programa na porta de entrada nossa do mesmo
+    /// lado (as que já estão ligadas ficam).
+    fn religa(g: *Grafo) void {
+        if (g.app.n == 0 or g.meu_no == id_qualquer) return;
+        for (g.portas[0..g.n_portas]) |*o| {
+            if (!o.p.saida or o.p.canal == .nenhum or !g.noDoApp(o.p.no)) continue;
+            for (g.portas[0..g.n_portas]) |*in| {
+                if (in.p.saida or in.p.no != g.meu_no) continue;
+                if (som_app.liga(o.p.canal, in.p.canal)) g.ligaPortas(o, in);
+            }
+        }
+    }
+
+    fn ligaPortas(g: *Grafo, o: *const PortaGrafo, in: *const PortaGrafo) void {
+        for (g.ligacoes[0..g.n_ligacoes]) |l| if (l.saida == o.id and l.entrada == in.id) return;
+        if (g.n_ligacoes == max_ligacoes) return;
+        var pb: [192]u8 = undefined;
+        // object.linger=false: a ligação some com a nossa conexão.
+        const txt = std.fmt.bufPrintSentinel(&pb, "link.output.node={d} link.output.port={d} link.input.node={d} link.input.port={d} object.linger=false", .{ o.p.no, o.id, in.p.no, in.id }, 0) catch return;
+        const props = g.f.pw_properties_new_string(txt) orelse {
+            _ = g.recusas.fetchAdd(1, .monotonic);
+            return;
+        };
+        // O pw_properties começa com o spa_dict; o create_object manda na hora.
+        defer g.f.pw_properties_free(props);
+        const cm = metodos(CoreMethods, g.core) orelse return;
+        const cria = cm.m.create_object orelse return;
+        const proxy = cria(cm.data, "link-factory", tipo_ligacao, versao_ligacao, @ptrCast(@alignCast(props)), 0) orelse {
+            _ = g.recusas.fetchAdd(1, .monotonic);
+            return;
+        };
+        g.ligacoes[g.n_ligacoes] = .{ .saida = o.id, .entrada = in.id, .proxy = proxy };
+        g.n_ligacoes += 1;
+        g.n_lig.store(@intCast(g.n_ligacoes), .release);
+    }
+
+    /// Os programas com stream de saída agora (com a trava da loop).
+    fn lista(g: *const Grafo, out: *som_app.Lista) void {
+        for (&g.nos) |*n| if (n.usado and n.lido) out.poe(&n.no, n.tocando, g.pid_nosso);
+    }
+};
+
+/// Os programas tocando som, enquanto o painel mostra a escolha (só o registro, sem captura).
+pub const Apps = struct {
+    gpa: std.mem.Allocator,
+    b: Base,
+    grafo: Grafo,
+
+    pub fn abre(gpa: std.mem.Allocator) !*Apps {
+        const f = api() orelse return error.SemPipewire;
+        const a = try gpa.create(Apps);
+        errdefer gpa.destroy(a);
+        a.* = .{ .gpa = gpa, .b = undefined, .grafo = undefined };
+        a.b = try Base.abre(f, "larper-som-apps");
+        errdefer a.b.fecha(null);
+        f.pw_thread_loop_lock(a.b.tl);
+        defer f.pw_thread_loop_unlock(a.b.tl);
+        a.b.core = f.pw_context_connect(a.b.ctx, null, 0) orelse return error.SemPipewire;
+        a.grafo = .{ .f = f, .core = a.b.core.?, .pid_nosso = pidNosso() };
+        if (!a.grafo.liga()) return error.SemPipewire;
+        if (f.pw_thread_loop_start(a.b.tl) < 0) return error.SemPipewire;
+        return a;
+    }
+
+    pub fn fecha(a: *Apps) void {
+        // Desconectar o core leva junto o registro e os nós.
+        a.b.fecha(null);
+        a.gpa.destroy(a);
+    }
+
+    /// Os programas de agora, em ordem alfabética.
+    pub fn lista(a: *Apps, out: *som_app.Lista) void {
+        a.b.f.pw_thread_loop_lock(a.b.tl);
+        a.grafo.lista(out);
+        a.b.f.pw_thread_loop_unlock(a.b.tl);
+        out.ordena();
+    }
+};
+
+// --- O som da saída padrão (ou de um programa só) ---------------------------------
 
 /// O -errno de agora (o pw_* que devolveu null deixou o porquê nele).
 fn errnoNeg() i32 {
@@ -369,28 +731,57 @@ pub const Som = struct {
     /// A situação que a thread da tela já viu (só ela mexe).
     vista: Situacao = .abrindo,
     param: [256]u8 align(8) = undefined,
+    /// Com um programa escolhido: o grafo que liga os streams dele no nosso (no heap, à
+    /// parte: os ganchos dele não podem mudar de lugar).
+    grafo: ?*Grafo = null,
 
     /// O monitor da saída padrão, na conexão normal com o PipeWire da sessão. Na falha, o
     /// passo e o erro em `ab.motivo`.
     pub fn abre(gpa: std.mem.Allocator, fila: *tela_audio.Fila, trava: *tela_audio.Trava, cont: *tela_som.Contagem, ab: *tela_som.Abertura) !*Som {
+        return abreCom(gpa, fila, trava, cont, ab, "");
+    }
+
+    /// Só o som do programa `app` (o application.name ou o executável dos streams de saída
+    /// dele): um stream nosso que não se liga em nada sozinho, e o grafo liga as portas dele
+    /// na nossa entrada, as de agora e as que aparecerem. Sem o monitor de reserva: a pessoa
+    /// escolheu um programa, e todo o som não vai no lugar dele sem ela saber.
+    pub fn abreApp(gpa: std.mem.Allocator, fila: *tela_audio.Fila, trava: *tela_audio.Trava, cont: *tela_som.Contagem, ab: *tela_som.Abertura, app: []const u8) !*Som {
+        return abreCom(gpa, fila, trava, cont, ab, app);
+    }
+
+    fn abreCom(gpa: std.mem.Allocator, fila: *tela_audio.Fila, trava: *tela_audio.Trava, cont: *tela_som.Contagem, ab: *tela_som.Abertura, app: []const u8) !*Som {
+        const so_app = app.len > 0;
         // O que pedimos (o PipeWire converte o resto); o que ele combinou vai para o registro.
-        ab.modo = .{ .tipo = .pipewire, .hz = 48000, .canais = 2, .bits = 16 };
+        ab.modo = .{ .tipo = if (so_app) .pipewire_app else .pipewire, .hz = 48000, .canais = 2, .bits = 16, .app = .de(app) };
         const f = api() orelse return falhaSom(ab, .carregar_pipewire, 0, lib_motivo[0..lib_motivo_len]);
         const s = gpa.create(Som) catch return falhaSom(ab, .memoria, 0, "");
         errdefer gpa.destroy(s);
+        const g: ?*Grafo = if (so_app) (gpa.create(Grafo) catch return falhaSom(ab, .memoria, 0, "")) else null;
+        errdefer if (g) |x| gpa.destroy(x);
         const base = Base.abre(f, "larper-som-tela") catch return falhaSom(ab, .loop, errnoNeg(), "");
-        s.* = .{ .gpa = gpa, .b = base, .fila = fila, .trava = trava, .cont = cont };
+        s.* = .{ .gpa = gpa, .b = base, .fila = fila, .trava = trava, .cont = cont, .grafo = g };
         errdefer s.b.fecha(s.stream);
         s.events = .{ .state_changed = estado, .param_changed = mudouParam, .process = processa };
         f.pw_thread_loop_lock(s.b.tl);
         defer f.pw_thread_loop_unlock(s.b.tl);
         s.b.core = f.pw_context_connect(s.b.ctx, null, 0) orelse return falhaSom(ab, .conectar, errnoNeg(), "");
-        const props = f.pw_properties_new_string("media.type=Audio media.category=Capture media.role=Music stream.capture.sink=true node.latency=480/48000") orelse return falhaSom(ab, .propriedades, errnoNeg(), "");
+        if (g) |x| {
+            x.* = .{ .f = f, .core = s.b.core.?, .pid_nosso = pidNosso(), .app = .de(app) };
+            if (!x.liga()) return falhaSom(ab, .registro, errnoNeg(), "");
+        }
+        // Com um programa, o gerenciador da sessão não liga o nosso stream em nada.
+        const props_txt = if (so_app)
+            "media.type=Audio media.category=Capture media.role=Music node.autoconnect=false node.latency=480/48000"
+        else
+            "media.type=Audio media.category=Capture media.role=Music stream.capture.sink=true node.latency=480/48000";
+        const props = f.pw_properties_new_string(props_txt) orelse return falhaSom(ab, .propriedades, errnoNeg(), "");
         s.stream = f.pw_stream_new(s.b.core.?, "larperCord (som da tela)", props) orelse return falhaSom(ab, .stream_new, errnoNeg(), "");
         f.pw_stream_add_listener(s.stream.?, &s.hook, &s.events, s);
+        // O formato diz os lados (FL, FR): as nossas portas de entrada saem com eles.
         const p = pod.formatoAudio(&s.param) orelse return falhaSom(ab, .pod, 0, "");
         const lista = [_]*const anyopaque{p.ptr};
-        const rc = f.pw_stream_connect(s.stream.?, direcao_entrada, id_qualquer, flag_autoconnect | flag_map_buffers, &lista, 1);
+        const flags = if (so_app) flag_map_buffers else flag_autoconnect | flag_map_buffers;
+        const rc = f.pw_stream_connect(s.stream.?, direcao_entrada, id_qualquer, flags, &lista, 1);
         if (rc < 0) return falhaSom(ab, .stream_connect, rc, "");
         const rt = f.pw_thread_loop_start(s.b.tl);
         if (rt < 0) return falhaSom(ab, .thread_start, rt, "");
@@ -398,8 +789,24 @@ pub const Som = struct {
     }
 
     pub fn fecha(s: *Som) void {
+        // Desconectar o core leva junto o registro, os nós e as ligações.
         s.b.fecha(s.stream);
+        if (s.grafo) |g| s.gpa.destroy(g);
         s.gpa.destroy(s);
+    }
+
+    /// Com um programa escolhido: se algum stream dele toca, está parado ou nenhum existe
+    /// (null: todo o som).
+    pub fn appEstado(s: *const Som) ?som_app.AppEstado {
+        const g = s.grafo orelse return null;
+        return som_app.appEstado(g.n_app.load(.acquire), g.n_tocando.load(.acquire));
+    }
+
+    /// Para o registro: os streams do programa, quantos tocam, as ligações feitas e as
+    /// recusadas.
+    pub fn contasApp(s: *const Som) ?[4]u32 {
+        const g = s.grafo orelse return null;
+        return .{ g.n_app.load(.acquire), g.n_tocando.load(.acquire), g.n_lig.load(.acquire), g.recusas.load(.acquire) };
     }
 
     /// Na thread da tela, a cada volta: o formato combinado e o nó no registro quando chegam,
@@ -438,6 +845,14 @@ pub const Som = struct {
         if (novo == estado_tocando) {
             if (s.stream) |st| s.no.store(s.b.f.pw_stream_get_node_id(st), .release);
             s.situacao.store(.tocando, .release);
+        }
+        // Com um programa: o nosso nó existe (pausado até a primeira ligação): agora dá para
+        // ligar as portas dele nas nossas.
+        if (novo == estado_pausado or novo == estado_tocando) {
+            if (s.grafo) |g| if (g.meu_no == id_qualquer) {
+                if (s.stream) |st| g.meu_no = s.b.f.pw_stream_get_node_id(st);
+                g.religa();
+            };
         }
         // O PipeWire caiu (ou o nó sumiu de vez) com o som tocando.
         if (novo == estado_desconectado and s.situacao.load(.acquire) == .tocando) s.situacao.store(.acabou, .release);

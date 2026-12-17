@@ -2,9 +2,13 @@
 //! (apagado com o porquê quando não dá), o painel que ele abre (a fonte: no Linux a escolha é
 //! do sistema, no Windows a lista de monitores e janelas daqui; a resolução e os qps; com o
 //! que codificar (automático, só a placa de vídeo, só o processador); a qualidade
-//! automática; o cursor; compartilhar o som; Transmitir), e, no ar: "Você está ao vivo",
-//! quantos assistem, a qualidade e o codificador em uso, o porquê quando o som pedido não
-//! abriu ou parou (o passo e o código, técnicos), pausar e voltar, parar; e a nossa
+//! automática; o cursor; compartilhar o som e de quem: no Linux a escolha entre todo o som e
+//! um programa tocando agora, no Windows a linha que diz o que vai, pela janela escolhida;
+//! Transmitir), e, no ar: "Você está ao vivo", quantos assistem, a qualidade e o codificador
+//! em uso, o som que está indo de verdade ("Som de Spotify", "Todo o som menos o
+//! larperCord", "Todo o som, com a call junto"; no Linux, o programa que parou de tocar) ou
+//! o porquê quando o som pedido não abriu ou parou (o passo e o código, técnicos), pausar e
+//! voltar, parar; e a nossa
 //! transmissão em foco no lugar da grade (com Voltar à grade), desenhada por
 //! ui/video_chamada.zig.
 //!
@@ -22,6 +26,8 @@ const ffmpeg = @import("../platform/ffmpeg.zig");
 const tela = @import("../platform/tela.zig");
 const tf = @import("../core/tela_formato.zig");
 const tr = @import("../core/transmissao.zig");
+const tela_som = @import("../core/tela_som.zig");
+const som_app = @import("../core/som_app.zig");
 const tela_envia = @import("../net/tela_envia.zig");
 const video_chamada = @import("video_chamada.zig");
 const inbox = @import("inbox.zig");
@@ -55,6 +61,92 @@ fn atualizaLista(now: i64) void {
     escolha_idx = 0;
     if (antes) |a| for (lista[0..n_lista], 0..) |it, i| if (it.tipo == a.tipo and it.id == a.id) {
         escolha_idx = i;
+    };
+}
+
+// --- De quem é o som ---------------------------------------------------------------------
+
+/// Linux: os programas tocando som agora (a escolha), lidos a cada segundo com o painel
+/// aberto, o escolhido (vazio: todo o som; fica até o app fechar, mesmo quando o programa
+/// some da lista) e a rolagem da lista.
+var apps: som_app.Lista = .{};
+var apps_ms: i64 = 0;
+var app_escolhido: tela_som.Nome = .{};
+var apps_rolagem: usize = 0;
+const linha_app_h: f32 = 26;
+const max_linhas_app = 4;
+
+/// Windows: o que vai no som com a fonte escolhida, refeito quando ela muda (e a cada 2 s).
+var previsto: tela.Previsto = .{};
+var previsto_ms: i64 = 0;
+var previsto_fonte: tela.Item = .{};
+
+/// O programa cujo som vai (Linux; vazio: todo o som, e no Windows sempre vazio).
+pub fn appEscolhido() []const u8 {
+    return if (tela.som_por_app) app_escolhido.slice() else "";
+}
+
+fn atualizaApps(now: i64) void {
+    if (apps_ms != 0 and now - apps_ms < 1000) return;
+    apps_ms = now;
+    tela.listaApps(&apps, now);
+}
+
+/// O escolhido não está tocando agora: ele aparece no fim da lista, para continuar escolhido.
+fn escolhidoFora() bool {
+    if (app_escolhido.n == 0) return false;
+    for (apps.slice()) |*a| if (std.ascii.eqlIgnoreCase(a.nome.slice(), app_escolhido.slice())) return false;
+    return true;
+}
+
+/// As linhas da escolha: todo o som, os programas e o escolhido que não está na lista.
+fn linhasApps() usize {
+    return 1 + apps.n + @intFromBool(escolhidoFora());
+}
+
+fn alturaApps() f32 {
+    const vis = @min(linhasApps(), max_linhas_app);
+    const sem_ninguem: f32 = if (apps.n == 0) 20 else 0;
+    return 20 + @as(f32, @floatFromInt(vis)) * linha_app_h + 4 + 4 + sem_ninguem + 8;
+}
+
+fn atualizaPrevisto(now: i64) void {
+    const it = escolhida();
+    if (previsto_ms != 0 and now - previsto_ms < 2000 and it.tipo == previsto_fonte.tipo and it.id == previsto_fonte.id) return;
+    previsto_ms = now;
+    previsto_fonte = it;
+    previsto = tela.somPrevisto(it, "");
+}
+
+/// Onde a escolha do som aparece no painel de começar: no Linux a lista, no Windows a linha
+/// do que vai.
+const MostraSom = enum { nada, escolha, previsto };
+
+fn mostraSom(s: *const @import("settings_state.zig").Settings) MostraSom {
+    if (!s.tela_som or !(tela.tem_som or tela.so_teste.load(.acquire))) return .nada;
+    // Desligado em Configurações → Recursos: o painel da 0.8.3, sem escolha nem linha.
+    if (!s.tela_som_app) return .nada;
+    return if (tela.som_por_app) .escolha else .previsto;
+}
+
+/// Uma linha sobre o som e o tom dela: o que vai (`info`), o programa que parou (`aviso`),
+/// o som que não abriu ou parou (`erro`), o som abrindo de novo (`fraco`).
+const Linha = struct {
+    texto: []const u8,
+    tom: enum { info, aviso, erro, fraco },
+};
+
+/// A frase do som que vai (ou que vai ir, no painel de começar): "Som de Spotify", "Todo o
+/// som menos o larperCord", "Todo o som, com a call junto"… (null: nada a dizer).
+fn textoDoSom(buf: []u8, tipo: tela_som.Modo.Tipo, app: []const u8, estado: ?som_app.AppEstado) ?Linha {
+    return switch (som_app.rotulo(tipo, estado)) {
+        .nenhum => null,
+        .som_do_app => .{ .texto = i18n.fmt(buf, "Som de {s}", "Sound of {s}", .{app}), .tom = .info },
+        .app_quieto => .{ .texto = i18n.fmt(buf, "{s} está em silêncio: nenhum som indo agora", "{s} is silent: no sound is going out right now", .{app}), .tom = .aviso },
+        .app_sumiu => .{ .texto = i18n.fmt(buf, "{s} não está tocando som agora: volta quando ele tocar", "{s} isn't playing sound right now: it comes back when it plays", .{app}), .tom = .aviso },
+        .tudo_menos_nos => .{ .texto = i18n.tr("Todo o som menos o larperCord", "All sound except larperCord"), .tom = .info },
+        .tudo_com_call => .{ .texto = i18n.tr("Todo o som, com a call junto", "All sound, the call included"), .tom = .info },
+        .tom_teste => .{ .texto = i18n.tr("O tom de teste", "The test tone"), .tom = .info },
     };
 }
 
@@ -161,8 +253,17 @@ pub fn draw(ctx: *d.Ctx, x: f32, y: f32) void {
     // abriu (quando aparece).
     var sb: [320]u8 = undefined;
     const som = if (vivo) linhaSom(&sb) else null;
-    const som_h: f32 = if (som) |t| inbox.wrapText(null, ctx.ui.get(.regular), 12.5, 0, 0, wd - 32, t, 2, ctx.col(.danger)) + 10 else 0;
-    const h: f32 = if (vivo) 196 + som_h else if (app_tela.escolhendo()) 214 else (if (escolher_lista) @as(f32, 378) else 318) + 36 + 122 + nota_h;
+    const som_h: f32 = if (som) |t| inbox.wrapText(null, ctx.ui.get(.regular), 12.5, 0, 0, wd - 32, t.texto, 2, ctx.col(.danger)) + 10 else 0;
+    // A escolha do som (Linux) ou a linha do que vai (Windows), embaixo de "Compartilhar o som".
+    const escolha_som_h: f32 = if (vivo or app_tela.escolhendo()) 0 else switch (mostraSom(&ctx.st.settings)) {
+        .nada => 0,
+        .escolha => blk: {
+            atualizaApps(ctx.now_ms);
+            break :blk alturaApps();
+        },
+        .previsto => 16,
+    };
+    const h: f32 = if (vivo) 196 + som_h else if (app_tela.escolhendo()) 214 else (if (escolher_lista) @as(f32, 378) else 318) + 36 + 122 + nota_h + escolha_som_h;
     const r = popup.lugar(ctx, x, y, wd, h, .{});
     const dl = popup.beginWindow("##tela-envio", r);
     defer c.ImGui_End();
@@ -313,8 +414,14 @@ fn painelComecar(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, escolher_lista: bool
     }
     yy += 32;
     if (tela.tem_som or tela.so_teste.load(.acquire)) {
-        const dica = if (@import("builtin").os.tag == .windows)
+        const windows = @import("builtin").os.tag == .windows;
+        // Sem o som de um programa só (Configurações → Recursos), as dicas da 0.8.3.
+        const dica = if (windows and s.tela_som_app)
+            i18n.tr("Manda o som junto com a tela: de uma janela, só o som do programa dela; de uma tela inteira, tudo menos o larperCord. No Windows mais antigo que o build 20348 vai todo o som, inclusive a call.", "Sends sound with the screen: for a window, only that app's sound; for a whole screen, everything except larperCord. On Windows older than build 20348 all sound goes, including the call.")
+        else if (windows)
             i18n.tr("Manda o som do computador junto com a tela, sem o som do larperCord (no Windows mais antigo que o build 20348, vai tudo, inclusive a call).", "Sends your computer's sound with the screen, without larperCord's own sound (on Windows older than build 20348, everything goes, including the call).")
+        else if (s.tela_som_app)
+            i18n.tr("Manda o som junto com a tela: todo o som da saída padrão, inclusive a call, ou só o de um programa, escolhido embaixo.", "Sends sound with the screen: everything on your default sound output, including the call, or only one app's, picked below.")
         else
             i18n.tr("Manda junto o que toca na saída de som padrão, inclusive a call: use fones ou deixe desligado se a call vai voltar para quem assiste.", "Sends what plays on your default sound output along with the screen, including the call: leave it off if the call would echo back to viewers.");
         if (caixaMarcar(ctx, dl, id_base + 5, .{ .x = px, .y = yy, .w = pw, .h = 24 }, s.tela_som, i18n.tr("Compartilhar o som", "Share sound"), dica, "screen-sound")) {
@@ -322,6 +429,11 @@ fn painelComecar(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, escolher_lista: bool
             ctx.act(.save_settings);
         }
         yy += 32;
+        switch (mostraSom(s)) {
+            .nada => {},
+            .escolha => yy = escolhaApp(ctx, dl, px, pw, yy),
+            .previsto => yy = linhaPrevista(ctx, dl, px, pw, yy),
+        }
     }
     const porque = motivo(ctx.st);
     const sem_fonte = escolher_lista and n_lista == 0;
@@ -347,6 +459,76 @@ fn caixaMarcar(ctx: *d.Ctx, dl: *c.ImDrawList, id: usize, sr: d.Rect, on: bool, 
     _ = d.textClipped(dl, ctx.ui.get(.medium), 13.5, sr.x + 28, d.centerY(sr, 13.5), ctx.col(.text), label, sr.w - 28);
     d.tip(ctx, sr, dica, sh.hovered);
     return sh.clicked;
+}
+
+/// Linux: de quem é o som, todo ou o de um programa tocando agora (a lista rola com a roda
+/// quando passa de 4 linhas). Devolve o y embaixo dela (a altura é a de `alturaApps`).
+fn escolhaApp(ctx: *d.Ctx, dl: *c.ImDrawList, px: f32, pw: f32, y0: f32) f32 {
+    var yy = y0;
+    rotuloSecao(ctx, dl, px, yy, i18n.tr("SOM DE", "SOUND FROM"));
+    yy += 20;
+    const total = linhasApps();
+    const vis = @min(total, max_linhas_app);
+    const area: d.Rect = .{ .x = px, .y = yy, .w = pw, .h = @as(f32, @floatFromInt(vis)) * linha_app_h + 4 };
+    d.rect(dl, area, ctx.col(.rail).mix(ctx.col(.elevated), 0.2), ctx.th.radius);
+    if (total > vis) {
+        const roda = ctx.wheelBelow(area);
+        if (roda < 0 and apps_rolagem + vis < total) apps_rolagem += 1;
+        if (roda > 0 and apps_rolagem > 0) apps_rolagem -= 1;
+    }
+    apps_rolagem = @min(apps_rolagem, total - vis);
+    c.ImDrawList_PushClipRect(dl, d.v(area.x, area.y), d.v(area.right(), area.bottom()), true);
+    for (0..vis) |k| {
+        const i = apps_rolagem + k;
+        const rr: d.Rect = .{ .x = area.x + 2, .y = area.y + 2 + @as(f32, @floatFromInt(k)) * linha_app_h, .w = area.w - 4, .h = linha_app_h - 1 };
+        const hb = d.hit(ctx, id_base + 0x60 + i, rr);
+        qa.mark(rr, "screen-sound-app:{d}", .{i});
+        // 0: todo o som; depois os programas; no fim, o escolhido que não está tocando.
+        var nb: [160]u8 = undefined;
+        var nome: []const u8 = "";
+        var linha: []const u8 = undefined;
+        var tocando = true;
+        if (i == 0) {
+            linha = i18n.tr("Todo o som (com a call)", "All sound (call included)");
+        } else if (i <= apps.n) {
+            const a = &apps.slice()[i - 1];
+            nome = a.nome.slice();
+            tocando = a.tocando;
+        } else {
+            nome = app_escolhido.slice();
+            tocando = false;
+        }
+        if (i > 0) linha = if (tocando) nome else i18n.fmt(&nb, "{s} · sem tocar agora", "{s} · not playing right now", .{nome});
+        const sel = if (i == 0) app_escolhido.n == 0 else std.ascii.eqlIgnoreCase(app_escolhido.slice(), nome);
+        if (sel) d.rect(dl, rr, ctx.col(.accent).alpha(0.25), ctx.th.radius) else if (hb.hovered) d.rect(dl, rr, ctx.col(.hover), ctx.th.radius);
+        _ = d.textClipped(dl, ctx.ui.get(if (sel) .semibold else .regular), 13, rr.x + 8, d.centerY(rr, 13), if (sel) ctx.col(.text) else ctx.col(.muted), linha, rr.w - 16);
+        const dica = if (i == 0)
+            i18n.tr("O que toca na saída de som padrão, inclusive a call.", "Everything playing on your default sound output, including the call.")
+        else
+            i18n.tr("Só o som deste programa vai junto com a tela. Se ele parar de tocar, o painel avisa.", "Only this app's sound goes with the screen. If it stops playing, the panel says so.");
+        d.tip(ctx, rr, dica, hb.hovered);
+        if (hb.clicked and !sel) app_escolhido = if (i == 0) .{} else .de(nome);
+    }
+    c.ImDrawList_PopClipRect(dl);
+    yy += area.h + 4;
+    if (apps.n == 0) {
+        _ = d.textClipped(dl, ctx.ui.get(.regular), 12.5, px, yy, ctx.col(.faint), i18n.tr("Nenhum outro programa está tocando som agora.", "No other app is playing sound right now."), pw);
+        yy += 20;
+    }
+    return yy + 4 + 8;
+}
+
+/// Windows: a linha embaixo de "Compartilhar o som" com o que vai, pela fonte escolhida e
+/// pelo build ("Som de Spotify", "Todo o som menos o larperCord", "Todo o som, com a call
+/// junto"). No ar, o painel diz o que abriu de verdade.
+fn linhaPrevista(ctx: *d.Ctx, dl: *c.ImDrawList, px: f32, pw: f32, y0: f32) f32 {
+    atualizaPrevisto(ctx.now_ms);
+    var b: [192]u8 = undefined;
+    const l = textoDoSom(&b, previsto.tipo, previsto.app.slice(), null) orelse return y0 + 16;
+    const lr: d.Rect = .{ .x = px + 28, .y = y0 - 8, .w = pw - 28, .h = 18 };
+    qa.mark(lr, "screen-sound-preview", .{});
+    _ = d.textClipped(dl, ctx.ui.get(.regular), 12.5, lr.x, lr.y + 1, ctx.col(.muted), l.texto, lr.w);
+    return y0 + 16;
 }
 
 /// Um botão de uma fileira de escolhas (a resolução, os qps).
@@ -392,21 +574,26 @@ fn painelEscolhendo(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, y0: f32) void {
     if (botaoTexto(ctx, dl, id_base + 7, cr, i18n.tr("Cancelar", "Cancel"), .comum, true, "screen-cancel")) ctx.act(.{ .tela = .encerrar });
 }
 
-/// O som foi pedido e não está saindo: a linha com o porquê (null: nada a dizer). O porquê
-/// é técnico (o passo e o código, iguais em todo idioma); a frase em volta, traduzida.
-fn linhaSom(buf: []u8) ?[]const u8 {
+/// O som pedido: saindo, o que está indo de verdade (e, no Linux com um programa, se ele
+/// parou de tocar); sem sair, a linha com o porquê (null: nada a dizer). O porquê é técnico
+/// (o passo e o código, iguais em todo idioma); a frase em volta, traduzida.
+fn linhaSom(buf: []u8) ?Linha {
     if (!tela_envia.opcoes().som) return null;
     var mb: [192]u8 = undefined;
     const m = tela_envia.somMotivo(&mb);
     return switch (tela_envia.somEstado()) {
-        .nao_abriu => i18n.fmt(buf, "O som não abriu: {s}", "Sound didn't open: {s}", .{m}),
-        .reabrindo => i18n.fmt(buf, "O som parou, abrindo de novo: {s}", "Sound stopped, reopening: {s}", .{m}),
-        .parou => i18n.fmt(buf, "O som parou: {s}", "Sound stopped: {s}", .{m}),
-        .desligado, .ativo => null,
+        .nao_abriu => .{ .texto = i18n.fmt(buf, "O som não abriu: {s}", "Sound didn't open: {s}", .{m}), .tom = .erro },
+        .reabrindo => .{ .texto = i18n.fmt(buf, "O som parou, abrindo de novo: {s}", "Sound stopped, reopening: {s}", .{m}), .tom = .fraco },
+        .parou => .{ .texto = i18n.fmt(buf, "O som parou: {s}", "Sound stopped: {s}", .{m}), .tom = .erro },
+        .ativo => blk: {
+            const modo = tela_envia.somModo();
+            break :blk textoDoSom(buf, modo.tipo, modo.app.slice(), tela_envia.somApp());
+        },
+        .desligado => null,
     };
 }
 
-fn painelNoAr(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, n: *const tr.Nossa, som: ?[]const u8, som_h: f32) void {
+fn painelNoAr(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, n: *const tr.Nossa, som: ?Linha, som_h: f32) void {
     const px = r.x + 16;
     const pw = r.w - 32;
     if (n.situacao == .acabou) {
@@ -447,13 +634,18 @@ fn painelNoAr(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, n: *const tr.Nossa, som
     const rr: d.Rect = .{ .x = px, .y = r.y + 46, .w = pw, .h = 20 };
     _ = d.textClipped(dl, ctx.ui.get(.regular), 13, px, r.y + 48, ctx.col(.muted), resumo, pw);
     if (enc.len > 0) d.tip(ctx, rr, if (tela_envia.naPlaca()) i18n.tr("Codificando na placa de vídeo.", "Encoding on the graphics card.") else i18n.tr("Codificando no processador.", "Encoding on the CPU."), ctx.hovering(rr));
-    // O som pedido que não abriu ou parou: o porquê, embaixo do resumo.
+    // O som, embaixo do resumo: o que está indo, ou o porquê de não estar.
     if (som) |t| {
-        const sh = inbox.wrapText(dl, ctx.ui.get(.regular), 12.5, px, r.y + 70, pw, t, 2, if (tela_envia.somEstado() == .reabrindo) ctx.col(.muted) else ctx.col(.danger));
+        const cor = switch (t.tom) {
+            .info, .fraco => ctx.col(.muted),
+            .aviso => ctx.col(.idle),
+            .erro => ctx.col(.danger),
+        };
+        const sh = inbox.wrapText(dl, ctx.ui.get(.regular), 12.5, px, r.y + 70, pw, t.texto, 2, cor);
         const som_r: d.Rect = .{ .x = px, .y = r.y + 70, .w = pw, .h = sh };
-        qa.mark(som_r, "screen-sound-problem", .{});
+        qa.mark(som_r, "{s}", .{if (t.tom == .erro or t.tom == .fraco) "screen-sound-problem" else "screen-sound-source"});
         // Duas linhas não bastam para uma mensagem longa do PipeWire: inteira na dica.
-        d.tip(ctx, som_r, t, ctx.hovering(som_r));
+        d.tip(ctx, som_r, t.texto, ctx.hovering(som_r));
     }
     if (!ctx.st.tela_foco) {
         const vr: d.Rect = .{ .x = px, .y = r.y + 76 + som_h, .w = pw, .h = 30 };

@@ -438,6 +438,11 @@ pub const Settings = struct {
     tela_res: u8 = 0,
     tela_qps: u8 = 30,
     tela_som: bool = false,
+    /// O som de um programa só (Configurações → Recursos): no Windows 11 a janela
+    /// compartilhada manda só o som do programa dela, no Linux o painel deixa escolher um
+    /// programa. Desligado, como na 0.8.3: tudo menos o larperCord no Windows 11, a saída
+    /// inteira no Windows 10, todo o som no Linux, e sem a escolha.
+    tela_som_app: bool = true,
     tela_token: Text = .{},
     /// Codificar a tela com (platform/codificador.zig `Modo`): 0 = automático (a placa de
     /// vídeo e, se ela não abrir, o processador), 1 = só a placa, 2 = só o processador. A

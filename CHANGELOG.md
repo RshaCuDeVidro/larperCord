@@ -2,6 +2,9 @@
 
 ## 0.8.4
 
+**Highlights**
+- Screen sharing with **Share sound** can send one app's sound instead of the whole computer. On Windows 11 (build 20348 and later), sharing a window sends only the sound of that window's app and the processes it started (for a Store app, the app inside the frame); a whole screen still sends everything except larperCord, and when Windows refuses the per-app capture it falls back to that, with the reason in the debug log. On Linux, where the system's picker doesn't say whose window it is, the panel offers **All sound** or one of the apps playing right now (PipeWire's output streams), and only that app's streams go into the capture: it keeps playing on your speakers and nothing else goes along. When it stops playing or closes its sound, the panel says so instead of going quiet, and its sound comes back when it plays again. While live, the panel says what is going out: "Sound of Spotify", "All sound except larperCord" or "All sound, the call included" (Windows 10 has no per-app capture and sends the whole default output, call included, and the panel says that too). Settings → Features → **One app's sound when streaming** turns it off, and the sound goes as in 0.8.3.
+
 **Fixes**
 - Signing in with e-mail and password no longer logs you out a few seconds later. Discord's sign-in page, which the login window shows, brings Discord's own app with it, and after you signed in it could connect to Discord with the new token before the window closed. Discord renews a fresh token on its first connection, so the page got the renewed one and the token larperCord kept died seconds later. The login window no longer lets the page connect to Discord's gateway. Signing in with the QR code wasn't affected (#62).
 - The debug log (Settings → Advanced) starts every line with the seconds since the app opened, and says how you signed in (pasted token, e-mail, QR code or a saved account), never the token itself.

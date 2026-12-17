@@ -322,6 +322,9 @@ ALL FRIENDS — {d}
 All members
 All Messages
 All roles
+All sound (call included)
+All sound except larperCord
+All sound, the call included
 All users
 All your friends are already here.
 Allocated / free not returned
@@ -1519,6 +1522,7 @@ everyone hears it; you turned sounds off in Settings → Voice
 everyone in the call hears it
 Everything else (images, avatars) only comes from Discord's servers.
 everything marked as read
+Everything playing on your default sound output, including the call.
 Exempt Channel…
 Exempt Role…
 Exemptions
@@ -2534,6 +2538,7 @@ No mutual servers.
 No name
 no new images to read in the loaded messages
 No one's around right now.
+No other app is playing sound right now.
 No permission to search here
 No permission to write to the app's folder. Update with the install script.
 no pings
@@ -2694,6 +2699,7 @@ On: starts when you type a block in this language.
 On: the plugin deletes messages right away, without asking, but only right after your own click, keybind or command (up to 1 at a time and 5 a minute).
 On: {d} min left. What arrives in channels shows as unread at the end.
 Onboarding
+One app's sound when streaming
 One color per part, in hex (#RRGGBB). Changing a color leaves the palette.
 One item can only be answered in the official app.
 one line per change (status, unread, call)
@@ -2724,6 +2730,7 @@ Only the graphics card: if it doesn't open, the stream stops with a notice.
 Only the messages that were on this computer: nothing was requested from Discord to export.
 Only the name changes: the tabs stay the same.
 Only the server owner can change this.
+Only this app's sound goes with the screen. If it stops playing, the panel says so.
 Only this file
 Only turn on if you trust the program below. If the plugin changes the command, it goes back to off.
 Only what this app saw, on this computer.
@@ -3396,6 +3403,8 @@ Sending too fast: Discord asks for {s} before the next one.
 Sending your changes to your Discord account…
 Sending…
 Sends credentials (Authorization, X-API-Key) to {s}. Only approve if you trust it with that account.
+Sends sound with the screen: everything on your default sound output, including the call, or only one app's, picked below.
+Sends sound with the screen: for a window, only that app's sound; for a whole screen, everything except larperCord. On Windows older than build 20348 all sound goes, including the call.
 Sends what plays on your default sound output along with the screen, including the call: leave it off if the call would echo back to viewers.
 Sends when you ask
 Sends your camera as H.264 through the graphics card (NVENC on NVIDIA; VA-API on Intel and AMD on Linux; Media Foundation on Windows); otherwise on the CPU through FFmpeg (libopenh264, libx264 or, as VP8, libvpx).
@@ -3577,7 +3586,9 @@ Sound
 sound changed: {s}
 Sound didn't open: {s}
 Sound effects
+SOUND FROM
 Sound name
+Sound of {s}
 sound pack exported: {s}
 Sound stopped, reopening: {s}
 Sound stopped: {s}
@@ -3989,6 +4000,7 @@ The system asks which screen or window to share.
 The system is asking for less motion right now: animations are stopped.
 The system leaves animations on.
 the system stopped sharing the screen
+The test tone
 the text changed: right-click the word again
 The text is a regular expression (case-insensitive), instead of whole words.
 The theme's animated backgrounds (stars, rain, waves…).
@@ -4578,6 +4590,7 @@ with a link, image, file, video…
 With a server emoji (kept while the emoji field is empty).
 With a server emoji (kept while the field is empty).
 With FFmpeg, videos play in the app. Without it, they open in the browser.
+With Share sound, only one app's: the shared window's on Windows 11, the one you pick on Linux. Off, all sound goes.
 With Tesseract installed, local search finds the text in screenshots the chat already downloaded. Read only here, while idle.
 With text selected in the box, a bar appears above it: bold, italic, underline, strikethrough, spoiler, code, code block, quote and link. The same button removes it.
 With text selected in the box: bold, italic, underline, strikethrough, spoiler, code, quote and link.
@@ -4870,11 +4883,13 @@ Zoom
 {s} installed. Restart to use it.
 {s} is already "{s}"
 {s} is online
+{s} is silent: no sound is going out right now
 {s} is there, but the system couldn't load it: {s}
 {s} is thinking
 {s} is timed out
 {s} is typing
 {s} isn't answering right now. Try again in a bit.
+{s} isn't playing sound right now: it comes back when it plays
 {s} kicked {s}
 {s} left
 {s} member since
@@ -4918,6 +4933,7 @@ Zoom
 {s} · added by {s}{s}
 {s} · created by {s}
 {s} · needs Nitro outside its server
+{s} · not playing right now
 {s} · only what this app saw while it was open
 {s} · saver
 {s} · sent as an attached image

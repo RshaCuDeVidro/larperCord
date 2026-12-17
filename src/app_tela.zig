@@ -55,6 +55,10 @@ fn comeca(app: *App) void {
         // O automático decide na thread, com o codificador (1080p com a placa, senão 720p).
         .qualidade = tf.daConfig(s.tela_res, s.tela_qps, false),
         .som = s.tela_som and tela.tem_som,
+        // O som de um programa só (Configurações → Recursos): no Windows o da janela, no
+        // Linux o escolhido no painel (vazio: todo o som). Desligado, como na 0.8.3.
+        .som_por_app = s.tela_som_app,
+        .som_app = if (s.tela_som_app) .de(tela_ui.appEscolhido()) else .{},
         .codificar = @import("platform/codificador.zig").Modo.de(s.tela_codificar),
         .auto_q = s.tela_auto,
         .cursor = s.tela_cursor,
@@ -112,6 +116,9 @@ pub fn manter(app: *App) void {
     // Antes de tudo (a lista do painel também lê): QA, demonstração e janela fora da tela
     // nunca chegam perto de uma tela de verdade.
     tela.so_teste.store(soTeste(app), .release);
+    // A lista dos programas tocando som (a escolha do painel, no Linux) fecha quando o
+    // painel para de pedir.
+    tela.appsSolta(nowMs());
     if (fase == .nada) return;
     const s = tela_envia.situacao();
     var tb: [256]u8 = undefined;
@@ -164,5 +171,6 @@ pub fn saiuDaCall() void {
 
 pub fn shutdown() void {
     tela_envia.desliga();
+    tela.appsFecha();
     fase = .nada;
 }
