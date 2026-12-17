@@ -5,6 +5,7 @@
 **Fixes**
 - Signing in with e-mail and password no longer logs you out a few seconds later. Discord's sign-in page, which the login window shows, brings Discord's own app with it, and after you signed in it could connect to Discord with the new token before the window closed. Discord renews a fresh token on its first connection, so the page got the renewed one and the token larperCord kept died seconds later. The login window no longer lets the page connect to Discord's gateway. Signing in with the QR code wasn't affected (#62).
 - The debug log (Settings → Advanced) starts every line with the seconds since the app opened, and says how you signed in (pasted token, e-mail, QR code or a saved account), never the token itself.
+- Checking for updates no longer fails for people who share an IP address with many others (mobile carriers, universities, VPNs). The app asked GitHub's API, which answers only 60 requests per hour per IP without a login, so behind a shared IP the check was refused and the app couldn't update. It now reads the latest version from the project's releases address on github.com, which has no such limit, and downloads the same files from the same places as before, still checked against the signed list. Versions before 0.8.4 still ask the API: if updating to 0.8.4 fails, download it from the releases page.
 
 ## 0.8.3
 
