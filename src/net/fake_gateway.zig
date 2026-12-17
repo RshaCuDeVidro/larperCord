@@ -1871,7 +1871,9 @@ pub const Gateway = struct {
         total = online + offline + hidden;
         const ops = try alloc.alloc(types.MemberOp, 1);
         ops[0] = .{ .kind = .sync, .index = 0, .end = 99, .items = try alloc.dupe(types.MemberItem, items.items) };
-        g.emit(.{ .member_list = .{ .guild = gid, .list_id = gid, .online = online, .total = total, .ops = ops } });
+        // A lista de um canal que todo mundo vê: o Discord chama de "everyone" (o `id` que
+        // net/discord.zig passa pelo Wyhash), e o `member_count` dela é o do servidor.
+        g.emit(.{ .member_list = .{ .guild = gid, .list_id = std.hash.Wyhash.hash(0, "everyone"), .online = online, .total = total, .ops = ops } });
     }
 
     /// O cargo de alguém num servidor da demonstração (null = não é membro de lá).

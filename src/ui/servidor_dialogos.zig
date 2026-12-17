@@ -139,6 +139,7 @@ pub fn draw(ctx: *d.Ctx, kind: Tipo, id: Id) void {
         .explorar_canais => @import("explorar_canais.zig").dialogo(ctx, id),
         .apagar_servidor => apagarServidor(ctx, id),
         .transferir => transferir(ctx, id),
+        .membros_cargo => @import("membros_cargo.zig").dialogo(ctx, id),
     }
 }
 

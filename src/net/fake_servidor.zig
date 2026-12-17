@@ -575,13 +575,18 @@ fn membrosDemo(g: anytype, req: u32, guild: Id, b: *const servidor.membros.Busca
             const passou = if (b.ordem == .recentes) a.ms < c.entrou_ms else a.ms > c.entrou_ms;
             if (!passou) continue;
         }
-        if (veio == servidor.membros.pagina) break;
+        if (veio == std.math.clamp(b.limite, 1, 1000)) break;
         const cargos = alloc.alloc(Id, if (a.m.rank < 2) 2 else 1) catch continue;
         if (a.m.rank < 2) {
             cargos[0] = role_ids[a.m.rank];
             cargos[1] = role_ids[2];
         } else cargos[0] = role_ids[2];
-        out.append(alloc, .{ .id = a.m.id, .entrou_ms = a.ms, .cargos = cargos }) catch alloc.free(cargos);
+        // O nome de usuário, como o perfil da demonstração (net/fake_gateway.zig demoProfile).
+        const usuario = std.fmt.allocPrint(alloc, "{s}_{d}", .{ a.m.nome, a.m.id % 100 }) catch "";
+        out.append(alloc, .{ .id = a.m.id, .entrou_ms = a.ms, .cargos = cargos, .usuario = usuario }) catch {
+            alloc.free(cargos);
+            if (usuario.len > 0) alloc.free(usuario);
+        };
         veio += 1;
     }
     emit(g, .{ .membros = .{ .req = req, .guild = guild, .ok = true, .list = out.toOwnedSlice(alloc) catch &.{}, .veio = veio, .total = @intCast(total) } });

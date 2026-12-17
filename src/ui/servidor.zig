@@ -336,6 +336,8 @@ pub const id_apagar_canal: u8 = 174;
 /// 235…247 (popup.choose manda para `escolheuMais`, antes dos plugins, que são 200 + i).
 pub const id_mover_categoria: u8 = 235;
 pub const id_explorar_canais: u8 = 236;
+/// "Membros por cargo" no menu do servidor (ui/membros_cargo.zig); o 237 é das DMs.
+pub const id_membros_cargo: u8 = 238;
 
 /// Menu do servidor: as configurações, criar canal ou categoria e "Explorar canais".
 pub fn guildItems(ctx: *d.Ctx, gid: Id, out: []popup.Item) usize {
@@ -401,6 +403,7 @@ pub fn escolheuMais(ctx: *d.Ctx, id: Id, item: u8) void {
     switch (item) {
         id_mover_categoria => @import("canais_mover.zig").abrirMenu(ctx, id),
         id_explorar_canais => @import("explorar_canais.zig").abrir(ctx, id),
+        id_membros_cargo => @import("membros_cargo.zig").abrir(ctx, id, 0),
         else => {},
     }
 }
@@ -436,7 +439,8 @@ pub fn delivered(st: *State, store: *Store, e: sv.Event, now_ms: i64) ?Id {
             if (!geral_ui.deliver(e)) sv.freeEvent(ca, e);
         },
         .membros => {
-            if (!membros_ui.deliver(e)) sv.freeEvent(ca, e);
+            // A aba Membros e os membros de um cargo pedem pela mesma busca.
+            if (!membros_ui.deliver(e) and !@import("membros_cargo.zig").deliver(e)) sv.freeEvent(ca, e);
         },
         .widget, .vanity, .modelos => {
             if (!widget_ui.deliver(e)) sv.freeEvent(ca, e);

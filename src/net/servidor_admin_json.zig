@@ -130,6 +130,9 @@ pub fn membros(gpa: std.mem.Allocator, v: Value) !Pagina {
         if (j.str(j.get(mv, "nick"))) |n| if (n.len > 0) {
             m.apelido = try gpa.dupe(u8, n);
         };
+        if (j.str(j.get(u, "username"))) |n| if (n.len > 0) {
+            m.usuario = try gpa.dupe(u8, n);
+        };
         const rl = j.array(j.get(mv, "roles"));
         var cargos: std.ArrayList(Id) = .empty;
         errdefer cargos.deinit(gpa);
@@ -405,11 +408,13 @@ test "servidor admin json: membros e poda" {
     const a = p.list[0];
     try t.expectEqual(@as(Id, 7), a.id);
     try t.expectEqualStrings("Aninha", a.apelido);
+    try t.expectEqualStrings("ana", a.usuario);
     try t.expectEqualSlices(Id, &.{ 20, 21 }, a.cargos);
     try t.expectEqual(@as(i64, 1_800_000_000_000), a.entrou_ms);
     try t.expectEqual(@as(i64, 1_800_086_400), a.castigo_s);
     try t.expectEqual(@as(u8, 2), a.origem);
     try t.expect(p.list[1].pendente and p.list[1].apelido.len == 0 and p.list[1].cargos.len == 0);
+    try t.expectEqualStrings("bia", p.list[1].usuario);
     try t.expectEqual(@as(?u32, 4), poda(try parse(arena.allocator(), "{\"pruned\":4}")));
     try t.expect(poda(try parse(arena.allocator(), "{\"pruned\":null}")) == null);
 }

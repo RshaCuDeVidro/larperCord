@@ -2585,6 +2585,7 @@ No requests yet. They show up here while the Inspector is open.
 No results
 No role below yours
 no role grants it, no overwrite allows it
+No role with that name.
 No rules yet.
 No running process matches that.
 No saved messages yet.
@@ -2624,13 +2625,16 @@ Nobody exempt: the rule applies to every role and channel.
 Nobody found (yet).
 Nobody gets a notification (like @silent)
 Nobody has talked yet.
+Nobody has this role.
 Nobody here.
 Nobody ignored.
 Nobody is banned from this server.
 Nobody is speaking yet
 Nobody matches: nothing to prune.
+Nobody the app knows has this role.
 Nobody this app saw used that name.
 Nobody with that name or role.
+Nobody with that name.
 Noise gate
 Noise suppression
 None
@@ -2904,6 +2908,7 @@ People and servers
 People together in a call
 People who always notify
 People who can pin messages do it from the message menu.
+People with many roles may be missing: the app only keeps each person's {d} highest roles.
 Performance
 Permissions
 Permissions not synced with category: {s}
@@ -3261,6 +3266,8 @@ Role colors
 Role icon
 role icon saved
 Role icons come with Boost Level 2 (the ROLE_ICONS feature). This server is at level {d}.
+Role Members
+Role members
 Role name
 Role overwrites in this channel (combined: allow beats deny)
 role saved
@@ -3384,6 +3391,7 @@ Search more posts
 Search MyInstants
 Search on this computer: {d} messages, {s} on disk, {s} in memory.
 Search PATH again
+Search roles
 Search Settings (while they're open)
 Search SoundButtonsWorld
 Search sounds
@@ -3551,7 +3559,9 @@ Show the password
 Show them while hovering the box
 Show threads
 Show what changed in edits
+Showing the {d} members the app has seen; Discord doesn't send the full list to regular accounts in big servers.
 Showing what's on this computer.
+Showing {d} of {d}
 Shows "Delivered ✓✓" under your last message.
 Shows above the box how formatted text will look.
 Shows errors while you type a ```zig block in the message box, using an LSP server.
@@ -4153,6 +4163,7 @@ This role is at or above your highest role: you can only look.
 This search got too long.
 This server didn't show onboarding questions to this account.
 This server has no onboarding questions right now.
+This server has no roles.
 This server has no rules to answer right now.
 This server is at level {d}.
 This server requires two-factor authentication for moderation.
@@ -4622,6 +4633,7 @@ Whistle
 WHO (ALL TOGETHER IN THE SAME CALL)
 WHO (EMPTY: ANYONE)
 Who can send you a friend request
+Who has each role, from the server menu or by clicking a role mention. With Manage Server, the full list from Discord.
 Who joined and left each voice channel, when and for how long ("Call history" in the channel's menu). Only what the app saw while it was open; anyone still in the call when it closed is marked. One file per month; months older than 90 days are removed.
 WHO USED TO BE CALLED…
 Whole
