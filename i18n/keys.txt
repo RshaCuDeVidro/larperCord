@@ -1288,6 +1288,7 @@ Discord needs you to do something on your account before continuing.
 Discord only accepts a banner from Nitro accounts. If it refuses, its reason shows here.
 Discord only accepts a server avatar, banner and about me from Nitro accounts. If it refuses, its reason shows here.
 Discord only accepts reactions from people who can speak in the call
+Discord only searched {s} (one server at a time); the rest is from this computer.
 Discord refused
 Discord refused it after the check
 Discord refused the connection (code {d}).
@@ -1547,6 +1548,7 @@ everyone in the call hears it
 Everything else (images, avatars) only comes from Discord's servers.
 everything marked as read
 Everything playing on your default sound output, including the call.
+Everywhere on this computer. Discord searches one server at a time: only {s}.
 Exempt Channel…
 Exempt Role…
 Exemptions
@@ -1938,6 +1940,7 @@ In {s}{s}
 In-app notice
 In-app notices
 In-app notices and desktop notifications
+in:
 Inactive Channel
 Inactive channel
 Inactive Timeout
@@ -2340,6 +2343,7 @@ message pinned
 Message Requests
 Message requests
 message saved ✓ ({s} shows them)
+Message search asks Discord on its own after a second without typing. Off, only Enter asks.
 message too long to edit here
 message unpinned
 Message {s}{s}
@@ -2393,6 +2397,8 @@ Monthly on the {s} {s}
 More
 more
 More options in Animations
+More than one person goes by "{s}": pick in the list. Click to remove the filter.
+More than one person goes by "{s}": pick one in the list
 More tweaks
 Motion
 mouse button {d}
@@ -2924,6 +2930,8 @@ Paste your token here
 Pause
 Pause Activity
 Pause invites indefinitely
+Pause or press Enter to search Discord.
+Pause or press Enter to search the whole history on Discord.
 Paused until {s}.
 Payload
 Pen
@@ -3416,7 +3424,9 @@ Search channel or server
 Search channels
 Search Direct Messages
 Search Discord
+Search Discord as you type
 Search emoji
+Search everywhere (servers and DMs)
 Search features
 Search friends to add
 Search GIFs
@@ -4674,6 +4684,7 @@ Where do I find my token?
 Where the memory goes
 Where the rules live: shown to newcomers and on top of the list for whoever hasn't read them.
 Where will it be?
+WHICH "{s}"?
 While the window is focused, like Discord. When off, a GIF plays while you hover it.
 Whistle
 White
@@ -5092,6 +5103,7 @@ Zoom out
 {s}: {s}. See Settings
 {s}: {s}; trying again
 {s}; trying again ({d}/3)
+· you
 — (demo)
 “{s}”
 “{s}” added to your dictionary
@@ -5104,6 +5116,7 @@ Zoom out
 ↑ Sent
 ↑↓ pick  ·  Enter open  ·  Esc close
 ↑↓ pick  ·  Enter search Discord  ·  Esc close
+↑↓ pick  ·  pause or Enter: search Discord  ·  Esc close
 ↓ Received
 ↩ reply
 − closer · + farther apart

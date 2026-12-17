@@ -586,22 +586,39 @@ pub fn contains(id: Id) bool {
     return ix.contains(id);
 }
 
+/// Onde e de quem procurar, além da consulta (a interface resolve).
+pub const Scope = struct {
+    /// Só este servidor (0 = só as DMs e os grupos); null = em todo lugar.
+    guild: ?Id = null,
+    /// Só esta conversa (0 = qualquer uma).
+    channel: Id = 0,
+    /// Quem escreveu, pelo ID: a pessoa do "de:" (ou as empatadas). null = pelo nome em
+    /// `q.from()`, como o índice guardou (quem o app não carregou).
+    from: ?[]const Id = null,
+    /// Quem foi mencionado, pelo ID. null = quem o app carregou com um nome que casa.
+    mentions: ?[]const Id = null,
+};
+
 /// Procura no índice: quantas casaram, e as `limit` mais novas (ou mais antigas) em `out`.
-/// Só conversas que o app conhece (canais de texto e o chat dos de voz; e o "em:"); "menciona:" vale para quem o app já
-/// carregou com esse nome.
-pub fn find(store: *const Store, q: *const sq.Query, raw: []const u8, oldest: bool, limit: usize, out: *std.ArrayList(bi.Hit)) usize {
+/// Só conversas que o app conhece (canais de texto e o chat dos de voz; e o "em:"), no
+/// lugar de `scope` (um servidor, uma conversa ou todos).
+pub fn find(store: *const Store, q: *const sq.Query, raw: []const u8, oldest: bool, limit: usize, scope: Scope, out: *std.ArrayList(bi.Hit)) usize {
     out.clearRetainingCapacity();
     const ix = target() orelse return 0;
     var ok: std.ArrayList(bool) = .empty;
     defer ok.deinit(alloc);
     ok.ensureTotalCapacity(alloc, ix.channels.items.len) catch return 0;
+    // Um teste por canal do índice (não por mensagem): o servidor de cada um vem do Store.
     for (ix.channels.items) |ch| {
         const cs = store.channel(ch);
-        ok.appendAssumeCapacity(if (cs) |x| x.info.hasChat() and (q.in_len == 0 or sq.containsFold(x.info.name, q.in())) else false);
+        ok.appendAssumeCapacity(if (cs) |x| x.info.hasChat() and
+            (scope.channel == 0 or ch == scope.channel) and
+            (scope.guild == null or x.info.guild == scope.guild.?) and
+            (q.in_len == 0 or sq.containsFold(x.info.name, q.in())) else false);
     }
     var who: std.ArrayList(Id) = .empty;
     defer who.deinit(alloc);
-    if (q.mentions_len > 0) {
+    if (q.mentions_len > 0 and scope.mentions == null) {
         var it = store.users.valueIterator();
         while (it.next()) |u| if (sq.userScore(u.name, q.mentions()) > 0) who.append(alloc, u.id) catch {};
     }
@@ -617,8 +634,9 @@ pub fn find(store: *const Store, q: *const sq.Query, raw: []const u8, oldest: bo
     const total = ix.search(alloc, .{
         .terms = terms[0..q.n_terms],
         .prefix_last = sq.typingLast(raw),
-        .from = q.from(),
-        .mentions = if (q.mentions_len > 0) who.items else null,
+        .from = if (scope.from == null) q.from() else "",
+        .from_ids = if (q.from_len > 0) scope.from else null,
+        .mentions = if (q.mentions_len == 0) null else scope.mentions orelse who.items,
         .flags = flags,
         .min_id = q.min_id,
         .max_id = q.max_id,

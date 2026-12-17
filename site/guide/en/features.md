@@ -95,7 +95,7 @@ Buttons and select menus talk to the bot, with a loading indicator and "This int
 ## Finding things
 
 - **Command palette** (`Ctrl+K`, or `Ctrl+Shift+P` for actions first): fuzzy search over channels, DMs, servers, themes, status, settings pages and every toggle.
-- **Search** (`Ctrl+F`): answers on every keystroke from a local index of the messages already on your computer (the ones in memory and in the message cache), with no internet. Enter also asks Discord, which has the whole history, and its results join the local ones, each message once. Results jump to the message.
+- **Search** (`Ctrl+F`): answers on every keystroke from a local index of the messages already on your computer (the ones in memory and in the message cache), with no internet. In a server it searches only that server, shown as an "in:" chip in the box; remove the chip (its × or Backspace on an empty box) to search every server and your DMs. Enter also asks Discord, which has the whole history, and so does a one-second pause while typing (Settings → Features → "Search Discord as you type"); its results join the local ones, each message once. Discord searches one server at a time, and the panel says so when you search everywhere. `from:` and `mentions:` are a person, not a name: when two people share a name, the suggestions show both (with "you", "BOT" or their @username) and nothing goes to Discord until you pick one. Results jump to the message.
 
 | Filter | Finds |
 |---|---|

@@ -2692,6 +2692,9 @@ const ops = [_]Op{
     .{ .expect = .{ .name = "o histórico de verdade substitui o cache sem pular a rolagem", .check = cacheReplaced, .timeout_ms = 4000 } },
 
     s("busca local"),
+    // Os passos daqui contam com a lista deste computador (a busca enquanto digita tem a
+    // parte dela em qa_busca.zig).
+    .{ .run = @import("qa_busca.zig").autoOff },
     ctrl(c.ImGuiKey_F),
     expect("Ctrl+F abre a busca", searchOpen),
     .{ .shot = "48-busca-vazia" },

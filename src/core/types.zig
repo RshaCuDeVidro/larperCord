@@ -13,6 +13,9 @@ pub const ChannelKind = enum { text, voice, category, forum };
 pub const User = struct {
     id: Id,
     name: []const u8,
+    /// O nome de usuário (o @), quando o Discord mandou (null = não veio). O de uma conta
+    /// de gente é único; o de bot não (bots ainda têm o #1234).
+    username: ?[]const u8 = null,
     /// Índice da cor do cargo (o tema decide a cor de cada índice).
     role: u8 = 0,
     status: Status = .offline,

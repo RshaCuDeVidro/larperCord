@@ -4,9 +4,16 @@
 //! A cada tecla, procura no índice das mensagens que o app tem, na memória e no cache em
 //! disco (net/busca_local.zig, core/busca_indice.zig): a resposta vem na hora, sem falar
 //! com o Discord, então funciona offline. A última palavra vale como começo de palavra
-//! enquanto é digitada. O Enter pergunta ao Discord, que tem o histórico inteiro, e o que
-//! ele achou entra junto com o que já estava aqui (cada mensagem uma vez); só o Enter, a
-//! troca de página e a de ordem saem para a rede. Sem conexão, nem tenta.
+//! enquanto é digitada. Num servidor, só nele (a etiqueta "em: servidor" na caixa; tirada,
+//! em todo lugar); do lado das DMs, nesta conversa ou em todas as DMs.
+//! O Enter pergunta ao Discord, que tem o histórico inteiro, e o que ele achou entra junto
+//! com o que já estava aqui (cada mensagem uma vez). Com "Buscar no Discord enquanto digita"
+//! (Configurações → Recursos), a pergunta sai sozinha depois de um segundo parado, se a
+//! consulta mudou desde a última; a troca de página e a de ordem também saem para a rede.
+//! Sem conexão, nem tenta.
+//! O "de:" e o "menciona:" são uma pessoa, pelo ID: a escolhida na lista ou a única que o
+//! nome escolhe. Dois com o mesmo nome (o dono e o bot dele, os dois "Rsha"): a lista
+//! pergunta qual, e nada vai ao Discord até escolher.
 //! Filtros: ver core/search_query.zig.
 //! Clicar num resultado abre a conversa e pula até a mensagem, com o painel aberto.
 const std = @import("std");
@@ -103,6 +110,57 @@ var local_hits: std.ArrayList(bi.Hit) = .empty;
 pub var offline = false;
 /// Numa DM ou num grupo: "Todas as DMs" escolhido em vez de só esta conversa.
 pub var dm_todas = false;
+/// Num servidor: a etiqueta dele saiu da caixa (o × ou Backspace com a caixa vazia) e a
+/// busca daqui é em todo lugar, até reabrir o painel ou trocar de servidor. O Discord
+/// continua buscando um servidor por vez (a linha de situação diz).
+pub var everywhere = false;
+var everywhere_guild: Id = 0;
+/// Onde a lista daqui que está na tela procurou (mudou de conversa ou de servidor: refaz).
+var shown_place: Place = .{};
+
+/// O texto mudou há pouco (para buscar no Discord sozinho depois de `sq.auto_ms`); 0 = nada
+/// esperando.
+var edited_ms: i64 = 0;
+/// O último pedido que saiu (a busca enquanto digita não repete a mesma pergunta).
+var sent_key: u64 = 0;
+/// O pedido a caminho (mesmo o que não vale mais: a rede faz um de cada vez).
+var inflight: struct { req: u32 = 0, key: u64 = 0, at_ms: i64 = 0 } = .{};
+/// A última resposta do Discord: voltar à mesma pergunta (um espaço no fim, desfazer o que
+/// digitou) mostra ela de novo sem perguntar; tirar a etiqueta do servidor junta de novo.
+var kept: ?struct { hits: []ev.SearchHit, total: u32, key: u64, offset: u32 } = null;
+
+/// Onde procurar neste computador: um servidor (0 = as DMs), uma conversa ou todo lugar.
+pub const Place = struct { guild: ?Id = null, channel: Id = 0 };
+
+/// Quem é o "de:" (ou o "menciona:") da consulta: a pessoa escolhida na lista, ou a única
+/// que o nome escolhe. Empatadas no topo, ninguém: a interface pergunta qual.
+pub const Who = struct {
+    /// A pessoa (0 = ninguém, ou empate).
+    id: Id = 0,
+    /// Escolhida na lista (não só pelo nome).
+    picked: bool = false,
+    /// Quantas o nome escolhe (0 = ninguém que o app conhece; mais de 1 = empate).
+    n: usize = 0,
+    ids: [sq.max_tied]Id = undefined,
+
+    pub fn tied(x: *const Who) bool {
+        return x.id == 0 and x.n > 1;
+    }
+    pub fn top(x: *const Who) []const Id {
+        return x.ids[0..@min(x.n, sq.max_tied)];
+    }
+};
+pub var who_from: Who = .{};
+pub var who_mentions: Who = .{};
+/// O Store e o servidor de quando `who_*` foi resolvido (mudou: resolve de novo).
+var who_users: usize = 0;
+var who_guild: Id = 0;
+
+/// A pessoa escolhida nas sugestões para o filtro, com o valor como ficou no texto: enquanto
+/// o texto disser o mesmo, é ela, mesmo com outra pessoa do mesmo nome.
+const Picked = struct { id: Id = 0, val: [64]u8 = undefined, len: u8 = 0 };
+var picked_from: Picked = .{};
+var picked_mentions: Picked = .{};
 
 /// Do lado das mensagens diretas (uma DM, um grupo ou a tela dos amigos).
 pub fn dmLado(ctx: *const d.Ctx) bool {
@@ -121,6 +179,44 @@ pub fn semConversa(ctx: *const d.Ctx) bool {
 /// app oficial na tela das mensagens diretas.
 pub fn dmTodas(ctx: *const d.Ctx) bool {
     return dmLado(ctx) and (semConversa(ctx) or dm_todas);
+}
+
+/// O servidor da conversa aberta (0 = do lado das DMs).
+pub fn serverHere(ctx: *const d.Ctx) Id {
+    if (dmLado(ctx)) return 0;
+    if (ctx.st.activeChannel()) |ch| if (ctx.store.channel(ch)) |cs| return cs.info.guild;
+    return ctx.st.guild;
+}
+
+/// A etiqueta do servidor na caixa: o servidor (0 = sem etiqueta: as DMs, ou em todo lugar).
+pub fn scopeChip(ctx: *const d.Ctx) Id {
+    return if (everywhere) 0 else serverHere(ctx);
+}
+
+/// Onde a busca daqui procura agora.
+fn localPlace(ctx: *const d.Ctx) Place {
+    if (dmLado(ctx)) {
+        if (dmTodas(ctx)) return .{ .guild = 0 };
+        return .{ .guild = 0, .channel = ctx.st.activeChannel() orelse 0 };
+    }
+    if (everywhere) return .{};
+    return .{ .guild = serverHere(ctx) };
+}
+
+/// Tirou a etiqueta do servidor: em todo lugar neste computador. A resposta do Discord que
+/// está na tela fica (ele busca um servidor por vez) e o que está aqui entra de novo junto.
+pub fn searchEverywhere(ctx: *d.Ctx) void {
+    refocusEnd();
+    if (everywhere or dmLado(ctx)) return;
+    everywhere = true;
+    everywhere_guild = serverHere(ctx);
+    placeChanged(ctx, true);
+}
+
+fn placeChanged(ctx: *d.Ctx, remerge: bool) void {
+    if (source == .local) return rebuild(ctx, false);
+    if (remerge and server == .done) if (kept) |k| loadHits(ctx, k.hits);
+    shown_place = localPlace(ctx);
 }
 
 /// "Esta conversa" ou "Todas as DMs": com a lista do Discord na tela, busca de novo já.
@@ -148,8 +244,24 @@ fn refocus() void {
     focus = false;
 }
 
+/// A caixa de volta, com o cursor no fim (sem o texto todo selecionado, que a próxima
+/// tecla apagaria).
+fn refocusEnd() void {
+    refocus();
+    cursor_end = true;
+}
+
 pub fn start() void {
     open = true;
+    everywhere = false;
+    picked_from = .{};
+    picked_mentions = .{};
+    who_from = .{};
+    who_mentions = .{};
+    edited_ms = 0;
+    sent_key = 0;
+    inflight = .{};
+    dropKept();
     gen +%= 1;
     appearing = true;
     focus = false;
@@ -188,6 +300,8 @@ pub fn close() void {
     input_active = false;
     if (delivered) |r| freeHits(r.hits);
     delivered = null;
+    dropKept();
+    edited_ms = 0;
     results.clearAndFree(alloc);
     local_hits.clearAndFree(alloc);
     _ = res_arena.reset(.free_all);
@@ -216,9 +330,11 @@ fn rebuild(ctx: *d.Ctx, keep: bool) void {
     const q = sq.Query.parse(text());
     view_query = q;
     shown_gen = busca.generation();
+    shown_place = localPlace(ctx);
+    resolve(ctx, &q);
     // "Fixada", prévia de link, figurinha: só o Discord tem como saber.
     if (q.empty() or q.serverOnly()) return;
-    found = busca.find(ctx.store, &q, text(), false, max_results, &local_hits);
+    found = busca.find(ctx.store, &q, text(), false, max_results, localScope(ctx, &q), &local_hits);
     const ix = busca.current() orelse return;
     const ra = res_arena.allocator();
     for (local_hits.items) |h| {
@@ -226,6 +342,101 @@ fn rebuild(ctx: *d.Ctx, keep: bool) void {
         results.append(alloc, r) catch return;
     }
     if (selected >= results.items.len) selected = 0;
+}
+
+/// Onde e de quem, para a busca daqui: as mesmas pessoas do pedido ao Discord (o ID, não
+/// o nome), para as duas contas falarem da mesma pessoa.
+fn localScope(ctx: *const d.Ctx, q: *const sq.Query) busca.Scope {
+    const pl = localPlace(ctx);
+    return .{
+        .guild = pl.guild,
+        .channel = pl.channel,
+        .from = if (q.from_len > 0) idsOf(&who_from) else null,
+        .mentions = if (q.mentions_len > 0) idsOf(&who_mentions) else null,
+    };
+}
+
+/// A pessoa (ou as empatadas, que a lista pergunta); null = ninguém que o app conhece
+/// (vale o nome que o índice guardou) ou gente demais com o nome.
+fn idsOf(x: *const Who) ?[]const Id {
+    if (x.id != 0) return @as(*const [1]Id, &x.id)[0..];
+    if (x.n > 0 and x.n <= sq.max_tied) return x.top();
+    return null;
+}
+
+// --- Quem é o "de:" e o "menciona:" ---------------------------------------------------
+
+/// Uma pessoa do Store como a busca compara (`guild`: o servidor aberto, 0 = nenhum).
+pub fn person(ctx: *const d.Ctx, guild: Id, u: *const types.User) sq.Person {
+    const nick: []const u8 = if (ctx.store.face(guild, u.id)) |f| f.nick orelse "" else "";
+    return .{
+        .id = u.id,
+        .name = u.name,
+        .nick = nick,
+        .username = ctx.store.usernameOf(u.id) orelse "",
+        .bot = u.bot,
+        .member = guild != 0 and ctx.store.members.contains(.{ guild, u.id }),
+    };
+}
+
+fn resolveOne(ctx: *const d.Ctx, p: *Picked, needle: []const u8) Who {
+    if (needle.len == 0) {
+        // O filtro saiu do texto: a escolha vai junto (digitar de novo pergunta de novo).
+        p.* = .{};
+        return .{};
+    }
+    var out: Who = .{};
+    if (p.id != 0 and std.mem.eql(u8, p.val[0..p.len], needle)) {
+        out = .{ .id = p.id, .picked = true, .n = 1 };
+        out.ids[0] = p.id;
+        return out;
+    }
+    const guild = serverHere(ctx);
+    var r: sq.Pick = .{ .needle = needle };
+    var it = ctx.store.users.valueIterator();
+    while (it.next()) |u| {
+        // Webhook não é uma conta: o Discord não busca pelo autor dele.
+        if (u.webhook) continue;
+        r.offer(person(ctx, guild, u));
+    }
+    out.n = r.n;
+    for (r.top(), 0..) |id, i| out.ids[i] = id;
+    if (r.one()) |id| out.id = id;
+    return out;
+}
+
+/// Resolve o "de:" e o "menciona:" de `q` (com o Store e o servidor de agora).
+fn resolve(ctx: *const d.Ctx, q: *const sq.Query) void {
+    who_from = resolveOne(ctx, &picked_from, q.from());
+    who_mentions = resolveOne(ctx, &picked_mentions, q.mentions());
+    who_users = ctx.store.users.count();
+    who_guild = serverHere(ctx);
+}
+
+/// A pessoa escolhida nas sugestões para o filtro, com o valor que entrou no texto.
+pub fn pick(f: sq.Filter, id: Id, val: []const u8) void {
+    const p = switch (f) {
+        .from => &picked_from,
+        .mentions => &picked_mentions,
+        else => return,
+    };
+    p.id = id;
+    p.len = @intCast(sq.foldInto(&p.val, std.mem.trimStart(u8, val, "@")).len);
+}
+
+/// O filtro com nome de mais de uma pessoa (o "de:" primeiro), que a lista pergunta.
+pub fn tiedFilter() ?sq.Filter {
+    if (who_from.tied()) return .from;
+    if (who_mentions.tied()) return .mentions;
+    return null;
+}
+
+pub fn whoOf(f: sq.Filter) ?*const Who {
+    return switch (f) {
+        .from => &who_from,
+        .mentions => &who_mentions,
+        else => null,
+    };
 }
 
 /// Um resultado do índice: o texto guardado nele, o nome de agora se o app conhece a pessoa.
@@ -381,7 +592,7 @@ pub fn frame(ctx: *d.Ctx) void {
     if (!built) sq.tz_offset_s = w.utcOffset(sq.now_s);
     takeDelivered(ctx);
     if (server == .indexing) {
-        if (ctx.now_ms >= retry_at_ms) sendRequest(ctx) else anim.at(retry_at_ms);
+        if (ctx.now_ms >= retry_at_ms) send(ctx, .retry) else anim.at(retry_at_ms);
     }
     if (!built) {
         built = true;
@@ -389,12 +600,42 @@ pub fn frame(ctx: *d.Ctx) void {
         busca.startLoad(true);
         rebuild(ctx, false);
     }
+    // Outro servidor: a etiqueta dele volta (a busca daqui é nele de novo).
+    if (everywhere and serverHere(ctx) != everywhere_guild) everywhere = false;
     const arrived = busca.poll();
     scanning = busca.loading();
     // Lendo numa thread: confere de novo daqui a pouco, sem esperar evento.
     if (scanning) anim.at(ctx.now_ms + 50);
-    // O disco chegou, ou chegou, mudou ou saiu mensagem: a lista daqui acompanha.
-    if (source == .local and (arrived or busca.generation() != shown_gen)) rebuild(ctx, true);
+    // O disco chegou, ou chegou, mudou ou saiu mensagem, ou outra conversa ou servidor: a
+    // lista daqui acompanha.
+    const place_moved = !std.meta.eql(localPlace(ctx), shown_place);
+    // Gente nova no Store (ou outro servidor): quem é o "de:" pode ter mudado.
+    const people_moved = (view_query.from_len > 0 or view_query.mentions_len > 0) and
+        (ctx.store.users.count() != who_users or serverHere(ctx) != who_guild);
+    if (source == .local and (arrived or place_moved or people_moved or busca.generation() != shown_gen)) {
+        rebuild(ctx, !place_moved);
+    } else if (place_moved) {
+        shown_place = localPlace(ctx);
+    } else if (people_moved) resolve(ctx, &view_query);
+    autoAsk(ctx);
+}
+
+/// Buscar no Discord enquanto digita: depois de `sq.auto_ms` parado, se a consulta já vale
+/// uma pergunta, não espera escolher entre duas pessoas e mudou desde a última que saiu.
+fn autoAsk(ctx: *d.Ctx) void {
+    if (edited_ms == 0) return;
+    if (!ctx.st.settings.search_discord_typing or source != .local or server != .idle or arrow_moved) {
+        edited_ms = 0;
+        return;
+    }
+    const due = edited_ms + sq.auto_ms;
+    if (ctx.now_ms < due) return anim.at(due);
+    // A resposta de uma pergunta velha ainda vem (a rede faz uma de cada vez): espera ela,
+    // que acorda a tela quando chega.
+    if (inflight.req != 0 and ctx.now_ms - inflight.at_ms < 15_000) return anim.at(inflight.at_ms + 15_000);
+    edited_ms = 0;
+    if (ctx.store.connection == .offline or ctx.store.connection == .failed) return;
+    send(ctx, .auto);
 }
 
 pub fn openingKey() usize {
@@ -457,25 +698,55 @@ pub fn inputField(ctx: *d.Ctx, x: f32, y: f32, width: f32) void {
     c.ImGui_PushIDInt(gen);
     defer c.ImGui_PopID();
     const flags = c.ImGuiInputTextFlags_CallbackAlways | c.ImGuiInputTextFlags_CallbackCompletion;
+    // Backspace com a caixa já vazia tira a etiqueta do servidor (o que apagou a última
+    // letra não conta: a caixa ainda tinha texto antes dele).
+    const was_empty = text().len == 0;
     const edited = c.ImGui_InputTextWithHintEx("##sq", i18n.trZ("Buscar mensagens…", "Search messages…").ptr, &query, query.len, flags, inputCallback, null);
     was_active = input_active;
     input_active = c.ImGui_IsItemActive();
     if (edited) onEdited(ctx);
+    if (was_empty and input_active and c.ImGui_IsKeyPressed(c.ImGuiKey_Backspace) and scopeChip(ctx) != 0) searchEverywhere(ctx);
 }
 
-/// O texto mudou: volta para o que está neste computador, e o Discord fica para o Enter.
+/// O texto mudou: volta para o que está neste computador, e o Discord fica para o Enter (ou
+/// para daqui a pouco, buscando enquanto digita).
 fn onEdited(ctx: *d.Ctx) void {
-    source = .local;
-    server = .idle;
     offset = 0;
-    total = 0;
     problem_len = 0;
     offline = false;
     arrow_moved = false;
     // Uma resposta que ainda vinha a caminho não vale mais.
     req_id +%= 1;
     view.scroll_y = 0;
+    edited_ms = ctx.now_ms;
+    const q = sq.Query.parse(text());
+    resolve(ctx, &q);
     sugg.rebuild(ctx);
+    // A mesma pergunta de antes (um espaço no fim, ou voltou ao que era): a resposta dela.
+    const k = keyNow(ctx, &q);
+    if (k != 0 and inflight.req != 0 and k == inflight.key) {
+        req_id = inflight.req;
+        source = .server;
+        server = .loading;
+        edited_ms = 0;
+        view_query = q;
+        clearResults();
+        selected = 0;
+        return;
+    }
+    if (k != 0) if (kept) |kp| if (kp.key == k and kp.offset == 0) {
+        source = .server;
+        server = .done;
+        total = kp.total;
+        edited_ms = 0;
+        view_query = q;
+        selected = 0;
+        loadHits(ctx, kp.hits);
+        return;
+    };
+    source = .local;
+    server = .idle;
+    total = 0;
     rebuild(ctx, false);
 }
 
@@ -535,7 +806,7 @@ pub fn keys(ctx: *d.Ctx) void {
     }
     if (tab_pressed) {
         tab_pressed = false;
-        if (with_sugg) sugg.accept(ctx, sugg.selected orelse 0);
+        if (with_sugg) if (sugg.selected orelse (if (sugg.no_default) null else @as(?usize, 0))) |i| sugg.accept(ctx, i);
         return;
     }
     if (c.ImGui_IsKeyPressed(c.ImGuiKey_Enter) or c.ImGui_IsKeyPressed(c.ImGuiKey_KeypadEnter)) {
@@ -558,38 +829,22 @@ pub fn choose(ctx: *d.Ctx, r: Result) void {
 
 pub fn askServer(ctx: *d.Ctx) void {
     offset = 0;
-    sendRequest(ctx);
+    send(ctx, .enter);
 }
 
 pub fn changeSort(ctx: *d.Ctx, to: sq.Sort) void {
     sort = to;
     offset = 0;
-    sendRequest(ctx);
+    send(ctx, .enter);
 }
 
 pub fn changePage(ctx: *d.Ctx, to: u32) void {
     offset = to;
-    sendRequest(ctx);
+    send(ctx, .enter);
 }
 
 fn setProblem(comptime pt: []const u8, comptime en: []const u8, args: anytype) void {
     problem_len = i18n.fmt(&problem_buf, pt, en, args).len;
-}
-
-fn findUser(ctx: *d.Ctx, guild: Id, needle: []const u8) ?Id {
-    var best: ?Id = null;
-    var best_score: u8 = 0;
-    var it = ctx.store.users.valueIterator();
-    while (it.next()) |u| {
-        const score = sq.userScore(u.name, needle);
-        if (score == 0) continue;
-        const total_score = score + @as(u8, @intFromBool(ctx.store.members.contains(.{ guild, u.id })));
-        if (total_score > best_score) {
-            best = u.id;
-            best_score = total_score;
-        }
-    }
-    return best;
 }
 
 fn findChannel(ctx: *d.Ctx, guild: Id, needle: []const u8) ?Id {
@@ -609,15 +864,107 @@ fn findChannel(ctx: *d.Ctx, guild: Id, needle: []const u8) ?Id {
     return best;
 }
 
-/// Pede a página atual. O Discord busca no servidor inteiro; em conversa direta, nela.
-fn sendRequest(ctx: *d.Ctx) void {
-    problem_len = 0;
+/// Quem pediu: o Enter (e os botões), a busca enquanto digita, ou o Discord ainda indexando.
+const How = enum { enter, auto, retry };
+
+/// O pedido pronto, com a chave da pergunta (o mesmo texto de antes não sai de novo).
+const Prepared = struct { r: ev.SearchRequest, key: u64 };
+
+fn keyOf(r: *const ev.SearchRequest) u64 {
+    var h = std.hash.Wyhash.init(0x5ea4c4);
+    h.update(std.mem.asBytes(&r.guild));
+    h.update(std.mem.asBytes(&r.channel));
+    h.update(r.params);
+    return h.final() | 1;
+}
+
+/// A pergunta que o texto de agora faria (a página 0, na ordem de agora); 0 = nenhuma.
+fn keyNow(ctx: *d.Ctx, q: *const sq.Query) u64 {
+    const saved = offset;
+    defer offset = saved;
+    offset = 0;
+    const p = prepare(ctx, q, false) orelse return 0;
+    defer alloc.free(p.r.params);
+    return p.key;
+}
+
+/// O pedido da página atual, sem mandar. `loud`: explica o que não deixa (o Enter); calado,
+/// só não monta (a busca enquanto digita, e a conferência de "é a mesma pergunta?").
+fn prepare(ctx: *d.Ctx, q: *const sq.Query, loud: bool) ?Prepared {
+    if (q.invalid_len > 0) {
+        if (loud) setProblem("Não entendi este filtro: {s}. Datas como 2026-11-06 ou 06/11/2026.", "I didn't understand this filter: {s}. Dates look like 2026-11-06 or 06/11/2026.", .{q.invalid()});
+        return null;
+    }
+    if (q.empty()) return null;
+    resolve(ctx, q);
+    // Duas pessoas com o nome: a lista pergunta qual (a linha de situação diz), nada sai.
+    if (who_from.tied() or who_mentions.tied()) return null;
+    var ids: sq.ApiIds = .{};
+    if (q.from_len > 0) ids.author = if (who_from.id != 0) who_from.id else {
+        if (loud) setProblem("Não achei \"{s}\" entre as pessoas que o app já carregou.", "Couldn't find \"{s}\" among the people the app has loaded.", .{q.from()});
+        return null;
+    };
+    if (q.mentions_len > 0) ids.mentions = if (who_mentions.id != 0) who_mentions.id else {
+        if (loud) setProblem("Não achei \"{s}\" entre as pessoas que o app já carregou.", "Couldn't find \"{s}\" among the people the app has loaded.", .{q.mentions()});
+        return null;
+    };
+    // Do lado das DMs, sem conversa aberta ou com "Todas as DMs": em todas as DMs e grupos,
+    // os mesmos filtros (menos o de canal), num corpo JSON.
+    if (dmTodas(ctx)) {
+        if (q.in_len > 0) {
+            if (loud) setProblem("O filtro de canal só vale dentro de um servidor.", "The channel filter only works inside a server.", .{});
+            return null;
+        }
+        var b: std.ArrayList(u8) = .empty;
+        defer b.deinit(alloc);
+        sq.tabsBody(&b, alloc, q, ids, sort, offset) catch return null;
+        const owned = alloc.dupe(u8, b.items) catch return null;
+        const r: ev.SearchRequest = .{ .req = 0, .guild = 0, .channel = 0, .params = owned };
+        return .{ .r = r, .key = keyOf(&r) };
+    }
+    // O Discord busca no servidor inteiro (um por vez); em conversa direta, nela.
+    const ch = ctx.st.activeChannel() orelse {
+        if (loud) setProblem("Abra um servidor ou uma conversa para buscar no Discord.", "Open a server or a conversation to search Discord.", .{});
+        return null;
+    };
+    const cs = ctx.store.channel(ch) orelse {
+        if (loud) setProblem("Abra um servidor ou uma conversa para buscar no Discord.", "Open a server or a conversation to search Discord.", .{});
+        return null;
+    };
+    const guild = cs.info.guild;
+    if (q.in_len > 0) {
+        if (guild == 0) {
+            if (loud) setProblem("O filtro de canal só vale dentro de um servidor.", "The channel filter only works inside a server.", .{});
+            return null;
+        }
+        ids.channel = findChannel(ctx, guild, q.in()) orelse {
+            if (loud) setProblem("Não achei o canal \"{s}\" neste servidor.", "Couldn't find channel \"{s}\" in this server.", .{q.in()});
+            return null;
+        };
+    }
+    var buf: [1024]u8 = undefined;
+    const params = sq.apiParams(&buf, q, ids, sort, offset) orelse {
+        if (loud) setProblem("Essa busca ficou longa demais.", "This search got too long.", .{});
+        return null;
+    };
+    const owned = alloc.dupe(u8, params) catch return null;
+    const r: ev.SearchRequest = .{ .req = 0, .guild = guild, .channel = ch, .params = owned };
+    return .{ .r = r, .key = keyOf(&r) };
+}
+
+/// Pede a página atual ao Discord.
+fn send(ctx: *d.Ctx, how: How) void {
+    if (how != .auto) problem_len = 0;
     const src = text();
     const q = sq.Query.parse(src);
-    if (q.invalid_len > 0) return setProblem("Não entendi este filtro: {s}. Datas como 2026-11-06 ou 06/11/2026.", "I didn't understand this filter: {s}. Dates look like 2026-11-06 or 06/11/2026.", .{q.invalid()});
+    if (how == .auto and !sq.autoReady(&q)) return;
+    if (q.invalid_len > 0) {
+        if (how != .auto) setProblem("Não entendi este filtro: {s}. Datas como 2026-11-06 ou 06/11/2026.", "I didn't understand this filter: {s}. Dates look like 2026-11-06 or 06/11/2026.", .{q.invalid()});
+        return;
+    }
     if (q.empty()) return;
     // Sem conexão: nem tenta. Fica o que está neste computador, com o aviso.
-    if (ctx.store.connection == .offline or ctx.store.connection == .failed) {
+    if (how != .auto and (ctx.store.connection == .offline or ctx.store.connection == .failed)) {
         remember(src);
         req_id +%= 1;
         source = .local;
@@ -627,43 +974,26 @@ fn sendRequest(ctx: *d.Ctx) void {
         return;
     }
     offline = false;
-    // Do lado das DMs, sem conversa aberta ou com "Todas as DMs": em todas as DMs e grupos.
-    if (dmTodas(ctx)) return sendAllDms(ctx, src, q);
-    const ch = ctx.st.activeChannel() orelse return setProblem("Abra um servidor ou uma conversa para buscar no Discord.", "Open a server or a conversation to search Discord.", .{});
-    const cs = ctx.store.channel(ch) orelse return setProblem("Abra um servidor ou uma conversa para buscar no Discord.", "Open a server or a conversation to search Discord.", .{});
-    const guild = cs.info.guild;
-    var ids: sq.ApiIds = .{};
-    if (q.from_len > 0) ids.author = findUser(ctx, guild, q.from()) orelse return setProblem("Não achei \"{s}\" entre as pessoas que o app já carregou.", "Couldn't find \"{s}\" among the people the app has loaded.", .{q.from()});
-    if (q.mentions_len > 0) ids.mentions = findUser(ctx, guild, q.mentions()) orelse return setProblem("Não achei \"{s}\" entre as pessoas que o app já carregou.", "Couldn't find \"{s}\" among the people the app has loaded.", .{q.mentions()});
-    if (q.in_len > 0) {
-        if (guild == 0) return setProblem("O filtro de canal só vale dentro de um servidor.", "The channel filter only works inside a server.", .{});
-        ids.channel = findChannel(ctx, guild, q.in()) orelse return setProblem("Não achei o canal \"{s}\" neste servidor.", "Couldn't find channel \"{s}\" in this server.", .{q.in()});
-    }
-    var buf: [1024]u8 = undefined;
-    const params = sq.apiParams(&buf, &q, ids, sort, offset) orelse return setProblem("Essa busca ficou longa demais.", "This search got too long.", .{});
-    const owned = alloc.dupe(u8, params) catch return;
-    sent(ctx, src, q, .{ .req = 0, .guild = guild, .channel = ch, .params = owned });
-}
-
-/// Em todas as DMs e grupos: os mesmos filtros (menos o de canal), num corpo JSON.
-fn sendAllDms(ctx: *d.Ctx, src: []const u8, q: sq.Query) void {
-    var ids: sq.ApiIds = .{};
-    if (q.from_len > 0) ids.author = findUser(ctx, 0, q.from()) orelse return setProblem("Não achei \"{s}\" entre as pessoas que o app já carregou.", "Couldn't find \"{s}\" among the people the app has loaded.", .{q.from()});
-    if (q.mentions_len > 0) ids.mentions = findUser(ctx, 0, q.mentions()) orelse return setProblem("Não achei \"{s}\" entre as pessoas que o app já carregou.", "Couldn't find \"{s}\" among the people the app has loaded.", .{q.mentions()});
-    if (q.in_len > 0) return setProblem("O filtro de canal só vale dentro de um servidor.", "The channel filter only works inside a server.", .{});
-    var b: std.ArrayList(u8) = .empty;
-    defer b.deinit(alloc);
-    sq.tabsBody(&b, alloc, &q, ids, sort, offset) catch return;
-    const owned = alloc.dupe(u8, b.items) catch return;
-    sent(ctx, src, q, .{ .req = 0, .guild = 0, .channel = 0, .params = owned });
+    const p = prepare(ctx, &q, how != .auto) orelse {
+        // O Enter num nome de duas pessoas: a caixa continua com o foco (o ImGui solta ela no
+        // Enter), e a lista que pergunta qual continua aberta.
+        if (how == .enter and tiedFilter() != null) refocusEnd();
+        return;
+    };
+    // Enquanto digita, a mesma pergunta não sai de novo.
+    if (how == .auto and p.key == sent_key) return alloc.free(p.r.params);
+    sent(ctx, src, q, p, how);
 }
 
 /// O pedido sai (o `req` é o daqui) e a tela passa a esperar o Discord.
-fn sent(ctx: *d.Ctx, src: []const u8, q: sq.Query, r: ev.SearchRequest) void {
+fn sent(ctx: *d.Ctx, src: []const u8, q: sq.Query, p: Prepared, how: How) void {
     req_id +%= 1;
-    var rq = r;
+    var rq = p.r;
     rq.req = req_id;
     ctx.act(.{ .search_messages = rq });
+    inflight = .{ .req = req_id, .key = p.key, .at_ms = ctx.now_ms };
+    sent_key = p.key;
+    edited_ms = 0;
     // Tentando de novo porque o Discord ainda indexava: a tela continua explicando isso.
     if (server == .indexing) {
         retry_at_ms = ctx.now_ms + 60_000;
@@ -673,7 +1003,8 @@ fn sent(ctx: *d.Ctx, src: []const u8, q: sq.Query, r: ev.SearchRequest) void {
     }
     source = .server;
     view_query = q;
-    remember(src);
+    // As últimas buscas: as pedidas (a que saiu sozinha enquanto digitava não entra).
+    if (how == .enter) remember(src);
     clearResults();
     selected = 0;
     arrow_moved = false;
@@ -715,15 +1046,25 @@ pub fn deliver(r: ev.SearchResults) void {
     delivered = r;
 }
 
+fn dropKept() void {
+    if (kept) |k| freeHits(k.hits);
+    kept = null;
+}
+
 fn takeDelivered(ctx: *d.Ctx) void {
     const r = delivered orelse return;
     delivered = null;
-    defer freeHits(r.hits);
+    const key = inflight.key;
+    if (r.req == inflight.req) inflight = .{};
+    if (r.req != req_id or r.status != .ok) freeHits(r.hits);
     if (r.req != req_id) return;
     switch (r.status) {
         .ok => {
             server = .done;
             total = r.total;
+            // Fica guardada: a mesma pergunta de novo, ou a etiqueta do servidor tirada.
+            dropKept();
+            kept = .{ .hits = r.hits, .total = r.total, .key = key, .offset = offset };
             loadHits(ctx, r.hits);
         },
         .indexing => {
@@ -761,8 +1102,10 @@ fn loadHits(ctx: *d.Ctx, server_hits: []const ev.SearchHit) void {
     const ra = res_arena.allocator();
     const term = firstTerm(&view_query);
     local_hits.clearRetainingCapacity();
-    if (offset == 0 and !view_query.serverOnly()) found = busca.find(ctx.store, &view_query, text(), sort == .oldest, max_results, &local_hits);
+    found = 0;
+    if (offset == 0 and !view_query.serverOnly()) found = busca.find(ctx.store, &view_query, text(), sort == .oldest, max_results, localScope(ctx, &view_query), &local_hits);
     shown_gen = busca.generation();
+    shown_place = localPlace(ctx);
     const ix = busca.current();
     var local_ids: std.ArrayList(Id) = .empty;
     defer local_ids.deinit(alloc);

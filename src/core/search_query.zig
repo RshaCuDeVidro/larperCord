@@ -65,6 +65,16 @@ pub fn nextToken(src: []const u8, pos: *usize) ?Token {
     return .{ .key = key, .val = val, .start = start, .end = i };
 }
 
+/// O último `f` da consulta com valor (é o que vale), com onde ele está no texto.
+pub fn findFilter(src: []const u8, f: Filter) ?Token {
+    var i: usize = 0;
+    var found: ?Token = null;
+    while (nextToken(src, &i)) |t| {
+        if (t.val.len > 0 and filterOf(t.key) == f) found = t;
+    }
+    return found;
+}
+
 /// O que está sendo digitado no fim da consulta. Terminou em espaço: começa no fim, vazio.
 pub fn lastToken(src: []const u8) Token {
     var i: usize = 0;
@@ -381,6 +391,92 @@ pub fn userScore(name: []const u8, needle: []const u8) u8 {
     return if (std.mem.eql(u8, f, needle)) 6 else if (std.mem.startsWith(u8, f, needle)) 4 else if (std.mem.indexOf(u8, f, needle) != null) 2 else 0;
 }
 
+// --- Quem é o "de:" e o "menciona:" -------------------------------------------------------
+
+/// Uma pessoa que pode ser a do filtro (a interface monta pelo que o Store conhece).
+pub const Person = struct {
+    id: u64,
+    /// O nome que aparece (o global; ou o de usuário, de quem não tem).
+    name: []const u8,
+    /// O apelido no servidor aberto ("" = sem).
+    nick: []const u8 = "",
+    /// O @ ("" = o app não sabe).
+    username: []const u8 = "",
+    bot: bool = false,
+    /// Membro do servidor aberto.
+    member: bool = false,
+};
+
+fn tier(s: []const u8, needle: []const u8) u16 {
+    if (s.len == 0) return 0;
+    var b: [64]u8 = undefined;
+    const f = foldInto(&b, s);
+    return if (std.mem.eql(u8, f, needle)) 30 else if (std.mem.startsWith(u8, f, needle)) 20 else if (std.mem.indexOf(u8, f, needle) != null) 10 else 0;
+}
+
+/// Pontos de uma pessoa para o que foi digitado (`needle` já dobrado), em níveis: o @
+/// exato de uma conta de gente (único no Discord; o de bot não é, ele ainda tem o #1234),
+/// depois o nome ou o apelido exato, o começo de um deles e um pedaço. Membro do servidor
+/// aberto ganha de quem não é, dentro do mesmo nível. 0 = não serve.
+pub fn personScore(p: Person, needle: []const u8) u16 {
+    if (needle.len == 0) return 0;
+    const shown = @max(tier(p.name, needle), tier(p.nick, needle));
+    const handle = tier(p.username, needle);
+    const best = @max(shown, if (handle == 30 and !p.bot) 40 else handle);
+    if (best == 0) return 0;
+    return best + @intFromBool(p.member);
+}
+
+pub const max_tied = 8;
+
+/// Quem o nome digitado escolhe, pessoa por pessoa (`offer`), sem depender da ordem: o
+/// topo empatado não escolhe ninguém (a interface pergunta qual), nunca o primeiro achado.
+pub const Pick = struct {
+    needle: []const u8,
+    best: u16 = 0,
+    /// Quantas ficaram no topo (as primeiras `max_tied` em `ids`).
+    n: usize = 0,
+    ids: [max_tied]u64 = undefined,
+
+    pub fn offer(r: *Pick, p: Person) void {
+        const s = personScore(p, r.needle);
+        if (s == 0 or s < r.best) return;
+        if (s > r.best) {
+            r.best = s;
+            r.n = 0;
+        }
+        if (r.n < max_tied) r.ids[r.n] = p.id;
+        r.n += 1;
+    }
+
+    /// A pessoa, quando só uma ficou no topo.
+    pub fn one(r: *const Pick) ?u64 {
+        return if (r.n == 1) r.ids[0] else null;
+    }
+
+    pub fn tied(r: *const Pick) bool {
+        return r.n > 1;
+    }
+
+    /// As do topo (até `max_tied`).
+    pub fn top(r: *const Pick) []const u64 {
+        return r.ids[0..@min(r.n, max_tied)];
+    }
+};
+
+/// Buscar no Discord enquanto digita: quanto tempo parado antes de perguntar.
+pub const auto_ms: i64 = 1000;
+
+/// A consulta vale uma pergunta ao Discord sozinha: 2 letras de texto, ou um filtro (o
+/// "de:" e o "menciona:" a interface ainda confere se a pessoa está resolvida).
+pub fn autoReady(q: *const Query) bool {
+    if (q.invalid_len > 0 or q.empty()) return false;
+    const letters = std.unicode.utf8CountCodepoints(std.mem.trim(u8, q.content(), " \"")) catch q.content_len;
+    if (letters >= 2) return true;
+    return q.from_len > 0 or q.mentions_len > 0 or q.in_len > 0 or q.has_link or q.has_image or q.has_file or q.has_video or
+        q.has_sound or q.has_embed or q.has_sticker or q.pinned != null or q.min_id != 0 or q.max_id != 0;
+}
+
 // --- Comparar textos --------------------------------------------------------------------
 
 /// Próximo caractere já "dobrado": minúsculo e sem acento (latinos comuns).
@@ -560,6 +656,62 @@ test "o que está sendo digitado" {
     try std.testing.expectEqual(@as(u8, 4), userScore("Ana Clara", "an"));
     try std.testing.expectEqual(@as(u8, 2), userScore("Mariana", "ana"));
     try std.testing.expectEqual(@as(u8, 0), userScore("Bia", "ana"));
+    const f = findFilter("zig from:Rsha has:link", .from).?;
+    try std.testing.expectEqualStrings("Rsha", f.val);
+    try std.testing.expectEqual(@as(usize, 4), f.start);
+    try std.testing.expectEqual(@as(usize, 13), f.end);
+    try std.testing.expect(findFilter("zig from:", .from) == null);
+}
+
+fn pickOf(needle: []const u8, people: []const Person) Pick {
+    var r: Pick = .{ .needle = needle };
+    for (people) |p| r.offer(p);
+    return r;
+}
+
+test "de: com nomes iguais não chuta (a ordem não decide)" {
+    // O dono e o bot dele, os dois "Rsha" no servidor: nenhum ganha, em qualquer ordem.
+    const dono: Person = .{ .id = 1, .name = "Rsha", .username = "rshacudevidro", .member = true };
+    const bot: Person = .{ .id = 2, .name = "Rsha", .username = "Rsha", .bot = true, .member = true };
+    for ([_][2]Person{ .{ dono, bot }, .{ bot, dono } }) |par| {
+        const r = pickOf("rsha", &par);
+        try std.testing.expect(r.tied() and r.one() == null);
+        try std.testing.expectEqual(@as(usize, 2), r.top().len);
+    }
+    // O @ exato de uma conta de gente é único: ganha do nome (o @ do bot não conta assim).
+    try std.testing.expectEqual(@as(?u64, 1), pickOf("rshacudevidro", &.{ bot, dono }).one());
+    const homonimo: Person = .{ .id = 3, .name = "kaio", .username = "rsha", .member = false };
+    try std.testing.expectEqual(@as(?u64, 3), pickOf("rsha", &.{ dono, bot, homonimo }).one());
+    try std.testing.expectEqual(@as(?u64, 3), pickOf("rsha", &.{ homonimo, bot, dono }).one());
+    // Membro do servidor aberto ganha de quem não é, no mesmo nível.
+    const fora: Person = .{ .id = 4, .name = "Ana" };
+    const dentro: Person = .{ .id = 5, .name = "ana", .member = true };
+    try std.testing.expectEqual(@as(?u64, 5), pickOf("ana", &.{ fora, dentro }).one());
+    try std.testing.expectEqual(@as(?u64, 5), pickOf("ana", &.{ dentro, fora }).one());
+    // O nome exato ganha do começo de outro, mesmo de quem é membro; o apelido vale como nome.
+    const anabel: Person = .{ .id = 6, .name = "anabel", .member = true };
+    try std.testing.expectEqual(@as(?u64, 4), pickOf("ana", &.{ anabel, fora }).one());
+    const apelido: Person = .{ .id = 7, .name = "joão", .nick = "Ana", .member = true };
+    try std.testing.expect(pickOf("ana", &.{ apelido, dentro }).tied());
+    // Só o começo de dois: pergunta; ninguém: nada.
+    try std.testing.expect(pickOf("an", &.{ anabel, dentro }).tied());
+    const ninguem = pickOf("zz", &.{ dono, bot });
+    try std.testing.expect(ninguem.n == 0 and ninguem.one() == null and !ninguem.tied());
+    try std.testing.expectEqual(@as(u16, 0), personScore(dono, ""));
+}
+
+test "buscar no Discord enquanto digita: o que já vale uma pergunta" {
+    try std.testing.expect(!autoReady(&Query.parseAt("z", 0)));
+    try std.testing.expect(autoReady(&Query.parseAt("zi", 0)));
+    // Letras, não bytes: um ideograma só ainda é pouco; dois já valem.
+    try std.testing.expect(!autoReady(&Query.parseAt("語", 0)));
+    try std.testing.expect(autoReady(&Query.parseAt("日本", 0)));
+    try std.testing.expect(autoReady(&Query.parseAt("from:ana", 0)));
+    try std.testing.expect(autoReady(&Query.parseAt("has:link", 0)));
+    try std.testing.expect(autoReady(&Query.parseAt("a pinned:true", 0)));
+    try std.testing.expect(!autoReady(&Query.parseAt("from:", 0)));
+    try std.testing.expect(!autoReady(&Query.parseAt("zig before:logo", 0)));
+    try std.testing.expect(!autoReady(&Query.parseAt("   ", 0)));
 }
 
 test "a última palavra está sendo digitada" {
