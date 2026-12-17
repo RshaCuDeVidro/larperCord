@@ -175,7 +175,7 @@ fn textura(ctx: *d.Ctx, r: *Recorte) ?*c.SDL_Texture {
 /// Pronto: o quadrado, reduzido, vira um PNG na pasta temporária e vai para a conta.
 fn concluir(ctx: *d.Ctx, r: *Recorte) void {
     const q = r.ret();
-    const corte = ie.recortar(alloc, r.px, r.w, q, &.{}) catch return semMemoria(ctx);
+    const corte = ie.recortar(alloc, r.px, r.w, r.h, 1, q, &.{}) catch return semMemoria(ctx);
     defer alloc.free(corte);
     const lado = @min(q.w, lado_saida);
     const out = if (lado == q.w) corte else blk: {

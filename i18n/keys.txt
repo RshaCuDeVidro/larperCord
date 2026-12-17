@@ -258,6 +258,7 @@ ACTIVITY
 Activity
 Activity Alerts
 Acts on messages
+Actual size
 Add
 Add a connection
 Add a note
@@ -408,6 +409,7 @@ Archived private threads
 Archived Threads
 Argentina
 Armenian
+Arrow
 as soon as it's back
 ASCII logo
 Ask again next time
@@ -505,6 +507,7 @@ Bigger view
 Binary
 Binder holes
 Bitrate
+Black
 Black bar
 Block
 Block member from interacting
@@ -695,6 +698,7 @@ Click again to disable
 Click again to log out all the others
 Click again to remove
 Click again: the old codes stop working
+Click an annotation to pick it; drag to move it, Delete removes it, double-click a text to edit it.
 Click to add a note
 Click to change
 click to change
@@ -711,6 +715,7 @@ Click to see message
 Click to see the other versions
 Click to show the spoiler
 Click to watch
+Click where the text goes and type; Enter finishes, Shift+Enter starts a new line. Drag a text to move it.
 Click: the first color. Right-click: the second.
 Climbs onto the member list, sits on the last message, hangs from the header, peeks out from behind the channel list. When you switch channels, it jumps along.
 Close
@@ -1072,8 +1077,8 @@ Creating the link…
 Creating…
 CREW
 Crop
-Crop and hide parts of the image
 Crop avatar
+Crop, hide parts, draw and write on the image
 Crown
 CRT effect
 Crystal
@@ -1381,12 +1386,18 @@ Downloading FFmpeg: {d}%
 Downloading {s}… {d}%
 Downloads again the images of the loaded messages in the open conversation, at a size good for reading, even with the option off. Pauses during a call.
 Downloads from their site, which sees your IP (the official app does too). Off: still preview via Discord.
+Drag from the start to the tip; hold Shift for 45° angles.
 Drag over the image to read just that part · Esc leaves
 Drag over the image to read the text in just that part, with this computer's Tesseract (T)
 Drag over what you want to hide: it turns into a black bar.
+Drag over what you want to hide: it turns into a heavy blur, for good.
 Drag over what you want to hide: it turns into big blocks, for good.
+Drag over what you want to highlight.
 Drag the edge between panels to resize the channel list, the member list and split view. Double-click an edge to go back to the theme's default.
 Drag to crop; the corners and edges adjust it.
+Drag to draw freehand.
+Drag to draw; hold Shift for a circle.
+Drag to draw; hold Shift for a square.
 Drag to move; scroll to zoom.
 Drag to resize. Double-click to reset.
 Draw lists
@@ -1459,6 +1470,7 @@ Editing message  ·  Esc to cancel  ·  Enter to save
 Edit…
 Effect
 Elements
+Ellipse
 EMAIL
 email changed: confirm it from the link Discord sent to the new address
 EMAIL CODE
@@ -1563,6 +1575,8 @@ Exporting: messages {d} of {d}
 Export…
 External control
 External control (larpercord ctl)
+Extra large text
+Extra thick
 Eye height
 Eye patch
 Eye position
@@ -1598,6 +1612,7 @@ File without a manifest: it works with the old API (messages, commands, sending 
 File: {s}
 Files
 Fill
+Fill the shape
 Filter
 Filter by name or path
 Filter direct messages that may be spam
@@ -1612,11 +1627,14 @@ Find text inside images
 First seen on {s}
 First, Discord sends a code to your current email, to check it's yours.
 Fit
+Fit to screen (Ctrl+0). The mouse wheel zooms; the middle button, or Space and drag, moves the view.
 Fixed rules applied to the text as you send; the plugin doesn't see what you write
 Flagged by Discord as sensitive. Click to show.
 Flash taskbar
 Flash the window
 Flat
+Flip horizontally
+Flip vertically
 Floating
 Floppy
 Flower crown
@@ -1810,6 +1828,7 @@ hides to the tray (without a tray, minimizes)
 Hides your email and username in settings.
 High
 Highest
+Highlighter
 hint
 History
 Hit area
@@ -2065,6 +2084,7 @@ Kitty :3
 Label
 Language
 Lao
+Large text
 larper.attach: channel not found
 larper.attach: no channel open
 larper.attach: no permission to attach files in this channel
@@ -2268,6 +2288,7 @@ Measuring…
 Media
 Media: the content isn't recorded (see the size and type in the headers).
 Medium
+Medium text
 Member
 Member list
 Member Profile Names
@@ -2823,10 +2844,12 @@ or
 Or paste an emoji
 Or paste the token of another account.
 Or type: 18:30, 9pm, 2h, tomorrow 9:00, 12/25 2pm
+Orange
 Orbit system
 Origin
 Original message could not be loaded
 Original message was deleted
+Other color (RRGGBB code)
 Other files
 Others see "typing…" while you write.
 Others see the game or app you're using.
@@ -2839,6 +2862,7 @@ out of memory opening the sound
 out of memory playing "{s}"
 Out of memory.
 Outgoing Friend Request
+Outlined text
 Output
 OUTPUT DEVICE
 Output device and volume
@@ -2888,6 +2912,7 @@ Pause Activity
 Pause invites indefinitely
 Paused until {s}.
 Payload
+Pen
 Pending
 pending
 PENDING — {d}
@@ -3106,10 +3131,13 @@ Recording is off.
 recording too short: nothing was sent
 Records only while the Inspector is open (click to always record)
 Rect
+Rectangle
+Red
 Red margin
 Redeem
 Redeemed! Enjoy.
 Redeeming…
+Redo (Ctrl+Shift+Z)
 Reduce motion
 Reduces steady noise: fans, hiss, air conditioning. Delays your mic by 20 ms.
 Refresh
@@ -3263,6 +3291,8 @@ ROLES
 Roles
 roles updated
 Roll call
+Rotate left
+Rotate right
 Round
 Roundness
 Royalty
@@ -3401,6 +3431,7 @@ See who voted
 See why
 Sees incoming and loaded messages, in any channel
 Segoe UI, Consolas, Segoe UI Emoji (Windows fonts)
+Select
 Select an element on screen ({s})
 Select an element to inspect
 Select one answer
@@ -3595,6 +3626,7 @@ Slowmode: you can send again in {s}.
 Slowmode: {s}
 Slowmode: {s} · you're exempt
 Slurs
+Small text
 Smaller GIFs (Ctrl + mouse wheel)
 Smaller view (Esc)
 Smile
@@ -3797,6 +3829,7 @@ Text size
 text too long (name 32, pronouns 40, about me 190)
 text too long (nickname 32, pronouns 40, about me 190)
 Text weight
+Text with a shadow
 Text with Discord's formatting, good for notes.
 Text-to-speech
 Texture
@@ -4090,6 +4123,8 @@ They can talk in {s} again right away.
 They can't message, join voice or react until they change their profile.
 They'll leave {s} and can't come back, even with an invite, until the ban is revoked.
 They'll leave {s} but can come back with an invite.
+Thick
+Thin
 This account is already in the maximum number of servers.
 this channel doesn't allow embedded links: the emoji can't go as an image
 this channel doesn't allow emoji from other servers
@@ -4321,6 +4356,7 @@ Underground terminal: fossil black, acid phosphor, ultraviolet and scanlines.
 Underline
 Underline links
 Undo
+Undo (Ctrl+Z)
 Uneven eyes
 Unfollow
 Unignore
@@ -4609,6 +4645,7 @@ Where the rules live: shown to newcomers and on top of the list for whoever hasn
 Where will it be?
 While the window is focused, like Discord. When off, a GIF plays while you hover it.
 Whistle
+White
 WHO (ALL TOGETHER IN THE SAME CALL)
 WHO (EMPTY: ANYONE)
 Who can send you a friend request
@@ -4677,6 +4714,7 @@ Writes in the box
 wrong arguments (see larpercord ctl help)
 wrong or missing key
 wrote too much
+Yellow
 Yes
 yes
 Yesterday
@@ -4774,6 +4812,8 @@ your token stays on this computer and is only ever sent to Discord
 your-server
 Zip64 (over 4 GB or 65535 files): the app doesn't read that format.
 Zoom
+Zoom in
+Zoom out
 {0s} {2d:0>2}/{1d:0>2}
 {1d:0>2}/{0d:0>2} {2s}
 {1d:0>2}/{0d:0>2}/{2d} {3s}

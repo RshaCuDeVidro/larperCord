@@ -2,13 +2,18 @@
 //! só nossa) com o Editar; o editor corta e esconde pedaços com arrastos de verdade, as
 //! alças mexem no corte, Ctrl+Z desfaz, Enter grava, e o PNG que entra no lugar é
 //! conferido pixel a pixel contra o original (o pedaço escondido mudou, o resto não). Um
-//! PNG com o Exif girado abre de pé; Recomeçar e Esc não mudam nada. Depois, o que sobe
+//! PNG com o Exif girado abre de pé; Recomeçar e Esc não mudam nada. Uma seta desenhada
+//! (pela tecla A), desfeita e refeita, entra nos pixels do PNG que sai, e só em volta da
+//! linha dela. Um texto escrito, um pedaço desfocado e um giro para a direita: o PNG sai
+//! deitado, com as letras e o borrão nos lugares deles e o resto igual ao de antes, girado.
+//! Depois, o que sobe
 //! para o Discord (net/envio_limpo.zig, pelo gateway de mentira): sem o GPS e com a mesma
 //! imagem com a opção ligada, o arquivo como está com ela desligada, e o arquivo da pessoa
 //! nunca muda.
 //!
 //! `QA_SUITE=imagem` roda tudo; `QA_SUITE=imagem-tema` roda o editor em outro tema, em
-//! outro idioma e com a interface em 125% (tools/qa.sh: papel claro, japonês).
+//! outro idioma, com a interface em 125% e numa janela estreita (tools/qa.sh: papel
+//! claro, japonês).
 const std = @import("std");
 const c = @import("c");
 const App = @import("app.zig").App;
@@ -20,6 +25,7 @@ const types = @import("core/types.zig");
 const sys = @import("platform/sys.zig");
 const editor = @import("ui/editor_imagem.zig");
 const ie = @import("core/imagem_edicao.zig");
+const an = @import("core/anotacao.zig");
 const png_escrita = @import("core/png_escrita.zig");
 
 const alloc = std.heap.c_allocator;
@@ -55,9 +61,17 @@ const print_h = 200;
 /// Um "print" opaco em que cada pixel tem uma cor própria (nada de áreas lisas: um
 /// pixel do pedaço escondido que não mudasse seria acaso).
 fn printPixels() ![]u8 {
-    const px = try alloc.alloc(u8, print_w * print_h * 4);
-    for (0..print_h) |y| for (0..print_w) |x| {
-        px[(y * print_w + x) * 4 ..][0..4].* = .{ @intCast(x * 255 / print_w), @intCast(y * 255 / print_h), @intCast((x * 7 + y * 13) % 256), 255 };
+    return pixelsDe(print_w, print_h);
+}
+
+fn pixelDe(w: usize, h: usize, x: usize, y: usize) [4]u8 {
+    return .{ @intCast(x * 255 / w), @intCast(y * 255 / h), @intCast((x * 7 + y * 13) % 256), 255 };
+}
+
+fn pixelsDe(w: usize, h: usize) ![]u8 {
+    const px = try alloc.alloc(u8, w * h * 4);
+    for (0..h) |y| for (0..w) |x| {
+        px[(y * w + x) * 4 ..][0..4].* = pixelDe(w, h, x, y);
     };
     return px;
 }
@@ -220,6 +234,232 @@ fn guardarCaminho(app: *App) void {
 fn fechouSemMudar(app: *App) bool {
     const ups = app.st.uploads.items;
     return app.st.popup == .none and editor.visto() == null and ups.len == 1 and std.mem.eql(u8, ups[0].path, antes_path[0..antes_path_len]);
+}
+
+// --- Uma seta, desfeita e refeita ----------------------------------------------------
+
+fn ferramentaSeta(_: *App) bool {
+    const v = editor.visto() orelse return false;
+    return v.ferramenta == .seta;
+}
+
+/// A seta do arrasto de (0,20; 0,50) a (0,80; 0,50): da esquerda para a direita, na
+/// altura do meio, e nada para refazer.
+fn umaSeta(_: *App) bool {
+    const v = editor.visto() orelse return false;
+    if (v.objs.len != 1 or v.refazer) return false;
+    const o = v.objs[0];
+    const w: f32 = @floatFromInt(v.w);
+    const h: f32 = @floatFromInt(v.h);
+    return o.tipo == .seta and @abs(o.a.x - w * 0.2) < 3 and @abs(o.b.x - w * 0.8) < 3 and @abs(o.a.y - h * 0.5) < 3 and @abs(o.b.y - o.a.y) < 1;
+}
+
+fn setaDesfeita(_: *App) bool {
+    const v = editor.visto() orelse return false;
+    return v.objs.len == 0 and v.refazer;
+}
+
+var antes_seta: []u8 = &.{};
+var seta_w: u32 = 0;
+var seta_h: u32 = 0;
+var seta: an.Objeto = .{ .tipo = .seta };
+
+/// Os pixels do PNG da bandeja (e a seta, com o editor aberto), antes do Enter: o arquivo
+/// de antes é apagado.
+fn guardarSeta(app: *App) void {
+    guardarCaminho(app);
+    if (editor.visto()) |v| if (v.objs.len > 0) {
+        seta = v.objs[0];
+    };
+    if (antes_seta.len > 0) alloc.free(antes_seta);
+    antes_seta = &.{};
+    const img = abrirArquivo(app.st.uploads.items[0].path) orelse return;
+    defer img.deinit();
+    seta_w = img.w;
+    seta_h = img.h;
+    antes_seta = alloc.dupe(u8, img.px[0 .. @as(usize, img.w) * img.h * 4]) catch &.{};
+}
+
+fn trocouSeta(app: *App) bool {
+    const ups = app.st.uploads.items;
+    return app.st.popup == .none and ups.len == 1 and !std.mem.eql(u8, ups[0].path, antes_path[0..antes_path_len]) and
+        ups[0].width == seta_w and ups[0].height == seta_h;
+}
+
+/// No PNG que entrou: a linha da seta (longe da ponta) é vermelha, a cor que o editor
+/// abre escolhida; longe da seta, cada pixel é o de antes; e algo mudou.
+fn confereSeta(app: *App) bool {
+    if (app.st.uploads.items.len != 1 or antes_seta.len == 0) return false;
+    const img = abrirArquivo(app.st.uploads.items[0].path) orelse return false;
+    defer img.deinit();
+    if (img.w != seta_w or img.h != seta_h) return false;
+    const linha: usize = @intFromFloat(@floor(seta.a.y));
+    const x0: usize = @intFromFloat(seta.a.x + (seta.b.x - seta.a.x) * 0.1);
+    const x1: usize = @intFromFloat(seta.a.x + (seta.b.x - seta.a.x) * 0.6);
+    var vermelhos: usize = 0;
+    for (x0..x1) |x| {
+        if (std.mem.eql(u8, img.px[(linha * img.w + x) * 4 ..][0..4], &[4]u8{ 0xE5, 0x39, 0x35, 255 })) vermelhos += 1;
+    }
+    const margem = seta.esp * 5 + 4;
+    var mudou_longe: usize = 0;
+    var mudou: usize = 0;
+    for (0..img.h) |y| for (0..img.w) |x| {
+        const i = (y * img.w + x) * 4;
+        const igual = std.mem.eql(u8, img.px[i..][0..4], antes_seta[i..][0..4]);
+        if (igual) continue;
+        mudou += 1;
+        const fy = @as(f32, @floatFromInt(y)) + 0.5;
+        const fx = @as(f32, @floatFromInt(x)) + 0.5;
+        if (@abs(fy - seta.a.y) > margem or fx < seta.a.x - margem or fx > seta.b.x + margem) mudou_longe += 1;
+    };
+    if (vermelhos != x1 - x0 or mudou_longe != 0 or mudou == 0) {
+        std.log.warn("seta: {d}/{d} vermelhos na linha {d}, {d} mudaram ({d} longe dela)", .{ vermelhos, x1 - x0, linha, mudou, mudou_longe });
+        return false;
+    }
+    return true;
+}
+
+// --- Texto, desfoque e giro ------------------------------------------------------------
+
+fn semNada(app: *App) bool {
+    const v = editor.visto() orelse return false;
+    return app.st.popup == .editar_imagem and v.objs.len == 0 and v.areas.len == 0 and v.w == seta_w and v.h == seta_h;
+}
+fn ferramentaTexto(_: *App) bool {
+    const v = editor.visto() orelse return false;
+    return v.ferramenta == .texto;
+}
+fn escrevendo(_: *App) bool {
+    const v = editor.visto() orelse return false;
+    return v.escrevendo and qa.find("editor-texto") != null;
+}
+fn umTexto(_: *App) bool {
+    const v = editor.visto() orelse return false;
+    if (v.objs.len != 1 or v.escrevendo) return false;
+    const o = v.objs[0];
+    return o.tipo == .texto and std.mem.eql(u8, o.texto, "Oi") and o.caixa.x > 4 and o.caixa.y > 4;
+}
+fn umDesfoque(_: *App) bool {
+    const v = editor.visto() orelse return false;
+    return v.areas.len == 1 and v.areas[0].modo == .desfoque and v.areas[0].bloco >= 4;
+}
+fn girou(_: *App) bool {
+    const v = editor.visto() orelse return false;
+    return v.w == seta_h and v.h == seta_w and v.corte.eql(.{ .w = seta_h, .h = seta_w });
+}
+
+/// O texto e o pedaço desfocado já girados (o PNG de antes está em `antes_seta`).
+var texto_giro: an.Objeto = .{ .tipo = .texto };
+var desfoque_giro: ie.Ret = .{};
+fn guardarGiro(app: *App) void {
+    guardarCaminho(app);
+    const v = editor.visto() orelse return;
+    if (v.objs.len > 0) texto_giro = v.objs[0];
+    if (v.areas.len > 0) desfoque_giro = v.areas[0].r;
+}
+
+fn trocouGirada(app: *App) bool {
+    const ups = app.st.uploads.items;
+    return app.st.popup == .none and ups.len == 1 and !std.mem.eql(u8, ups[0].path, antes_path[0..antes_path_len]) and
+        ups[0].width == seta_h and ups[0].height == seta_w;
+}
+
+/// O PNG que saiu é o de antes girado para a direita, menos no texto (letras desenhadas
+/// ali) e no pedaço desfocado (quase tudo mudou).
+fn confereGiro(app: *App) bool {
+    if (app.st.uploads.items.len != 1 or antes_seta.len == 0) return false;
+    const img = abrirArquivo(app.st.uploads.items[0].path) orelse return false;
+    defer img.deinit();
+    if (img.w != seta_h or img.h != seta_w) return false;
+    const t = texto_giro;
+    const m: f32 = 4;
+    var no_texto: usize = 0;
+    var mudou_texto: usize = 0;
+    var no_borrao: usize = 0;
+    var mudou_borrao: usize = 0;
+    var mudou_fora: usize = 0;
+    for (0..img.h) |y| for (0..img.w) |x| {
+        // Girar para a direita: o pixel (x, y) vem de (y, altura - 1 - x) da imagem de antes.
+        const sx = y;
+        const sy = seta_h - 1 - x;
+        const novo = img.px[(y * img.w + x) * 4 ..][0..4];
+        const velho = antes_seta[(sy * seta_w + sx) * 4 ..][0..4];
+        const igual = std.mem.eql(u8, novo, velho);
+        const fx = @as(f32, @floatFromInt(x)) + 0.5;
+        const fy = @as(f32, @floatFromInt(y)) + 0.5;
+        const b = desfoque_giro;
+        if (x >= b.x and x < b.right() and y >= b.y and y < b.bottom()) {
+            no_borrao += 1;
+            if (!igual) mudou_borrao += 1;
+        } else if (fx >= t.a.x - m and fx <= t.a.x + t.caixa.x + m and fy >= t.a.y - m and fy <= t.a.y + t.caixa.y + m) {
+            no_texto += 1;
+            if (!igual) mudou_texto += 1;
+        } else if (!igual) mudou_fora += 1;
+    };
+    if (mudou_fora != 0 or no_borrao == 0 or mudou_borrao * 10 < no_borrao * 9 or mudou_texto * 6 < no_texto) {
+        std.log.warn("giro: {d} mudaram fora, borrão {d}/{d}, texto {d}/{d}", .{ mudou_fora, mudou_borrao, no_borrao, mudou_texto, no_texto });
+        return false;
+    }
+    return true;
+}
+
+/// Uma cópia do PNG que saiu em qa-out/, para ver as letras no tamanho do arquivo.
+fn copiarEditada(app: *App) void {
+    var size: usize = 0;
+    const data = c.SDL_LoadFile(app.st.uploads.items[0].path.ptr, &size) orelse return;
+    defer c.SDL_free(data);
+    _ = c.SDL_SaveFile("qa-out/imagem-editada-texto.png", data, size);
+}
+
+// --- Um print maior que a tela, com zoom -------------------------------------------------
+
+const grande_w = 1600;
+const grande_h = 1000;
+
+fn copiarGrande(_: *App) void {
+    const px = pixelsDe(grande_w, grande_h) catch return;
+    defer alloc.free(px);
+    if (clip_png.len > 0) alloc.free(clip_png);
+    clip_png = png_escrita.codificar(alloc, px, grande_w, grande_h, grande_w * 4) catch return;
+    var mimes = [_][*c]const u8{"image/png"};
+    _ = c.SDL_SetClipboardData(clipData, null, null, &mimes, 1);
+}
+fn grandeNaBandeja(app: *App) bool {
+    const ups = app.st.uploads.items;
+    return ups.len == 1 and ups[0].width == grande_w and ups[0].height == grande_h and qa.find("upload-edit:0") != null;
+}
+fn grandeAberto(app: *App) bool {
+    const v = editor.visto() orelse return false;
+    return app.st.popup == .editar_imagem and v.w == grande_w and v.lupa_px.len == 0;
+}
+/// Em tamanho real, a lupa está na tela com os pixels da imagem inteira (não os da
+/// prévia reduzida): cada um igual ao do print no mesmo lugar.
+fn lupaPronta(_: *App) bool {
+    const v = editor.visto() orelse return false;
+    if (v.lupa_px.len == 0 or v.lupa_w != v.lupa_r.w or v.zoom <= 1) return false;
+    const lh = v.lupa_px.len / 4 / v.lupa_w;
+    var y: usize = 0;
+    while (y < lh) : (y += 37) {
+        var x: usize = 0;
+        while (x < v.lupa_w) : (x += 41) {
+            const p = v.lupa_px[(y * v.lupa_w + x) * 4 ..][0..4];
+            if (!std.mem.eql(u8, p, &pixelDe(grande_w, grande_h, v.lupa_r.x + x, v.lupa_r.y + y))) return false;
+        }
+    }
+    return true;
+}
+
+// --- Janela estreita -----------------------------------------------------------------
+
+/// Na janela estreita os grupos descem de linha e nada passa do painel.
+fn estreitaCabe(_: *App) bool {
+    const p = qa.find("editor-painel") orelse return false;
+    const marcas = [_][]const u8{ "editor:Pronto", "editor:Cancelar", "editor:Desfazer", "editor:Tarja preta", "editor:Espelhar na vertical", "editor:Ajustar", "editor-cor:7", "editor-nivel:3", "editor-imagem" };
+    for (marcas) |k| {
+        const r = qa.find(k) orelse return false;
+        if (r.x < p.x - 0.5 or r.right() > p.right() + 0.5) return false;
+    }
+    return true;
 }
 
 // --- O que sobe para o Discord ------------------------------------------------------
@@ -433,6 +673,49 @@ pub const ops = caminho ++ [_]Op{
     key(c.ImGuiKey_Escape),
     expect("Esc fecha sem mudar o arquivo da bandeja", fechouSemMudar),
 
+    s("editor: seta, desfazer e refazer"),
+    run(guardarCaminho),
+    click("upload-edit:0"),
+    expect("editar de novo abre o PNG editado", segundaVez),
+    key(c.ImGuiKey_A),
+    expect("a tecla A escolhe a seta", ferramentaSeta),
+    arrasta(0.20, 0.50, 0.80, 0.50),
+    expect("arrastar com a seta põe uma seta", umaSeta),
+    ctrl(c.ImGuiKey_Z),
+    expect("Ctrl+Z tira a seta, e dá para refazer", setaDesfeita),
+    .{ .key = .{ .key = c.ImGuiKey_Z, .ctrl = true, .shift = true } },
+    expect("Ctrl+Shift+Z põe a seta de volta", umaSeta),
+    .{ .wait = 200 },
+    .{ .shot = "imagem-editor-seta" },
+    run(guardarSeta),
+    key(c.ImGuiKey_Enter),
+    expect("Enter grava o PNG com a seta", trocouSeta),
+    expect("a seta está nos pixels: vermelha na linha, e longe dela tudo igual", confereSeta),
+
+    s("editor: texto, desfoque e girar"),
+    run(guardarSeta),
+    click("upload-edit:0"),
+    expect("editar de novo abre o PNG com a seta, sem nada por cima", semNada),
+    key(c.ImGuiKey_T),
+    expect("a tecla T escolhe o texto", ferramentaTexto),
+    .{ .click = .{ .at = .{ .key = "editor-imagem", .fx = 0.15, .fy = 0.25 } } },
+    expect("o clique abre o campo do texto, com o teclado nele", escrevendo),
+    .{ .text = "Oi" },
+    key(c.ImGuiKey_Enter),
+    expect("Enter põe o texto escrito", umTexto),
+    key(c.ImGuiKey_B),
+    arrasta(0.55, 0.55, 0.90, 0.85),
+    expect("com Desfocar, arrastar esconde o pedaço com um borrão", umDesfoque),
+    click("editor:Girar à direita"),
+    expect("girar à direita troca a largura e a altura, com o corte junto", girou),
+    .{ .wait = 300 },
+    .{ .shot = "imagem-editor-texto" },
+    run(guardarGiro),
+    key(c.ImGuiKey_Enter),
+    expect("Enter grava o PNG deitado", trocouGirada),
+    expect("o PNG é o de antes girado, com as letras e o borrão só nos lugares deles", confereGiro),
+    run(copiarEditada),
+
     s("envio: o PNG editado sobe como está"),
     run(guardarEditado),
     run(contarEnvios),
@@ -471,6 +754,21 @@ pub const ops = caminho ++ [_]Op{
     key(c.ImGuiKey_Escape),
     expect("fecha as configurações", fechada),
 
+    s("editor: print grande com zoom"),
+    click("composer"),
+    run(copiarGrande),
+    ctrl(c.ImGuiKey_V),
+    expect("um print de 1600 × 1000 entra na bandeja", grandeNaBandeja),
+    click("upload-edit:0"),
+    expect("o editor abre com a prévia menor que a imagem, sem lupa", grandeAberto),
+    ctrl(c.ImGuiKey_1),
+    .{ .wait = 400 },
+    expect("Ctrl+1 (tamanho real) mostra a lupa com os pixels de verdade", lupaPronta),
+    .{ .shot = "imagem-editor-lupa" },
+    key(c.ImGuiKey_Escape),
+    run(tirarDaBandeja),
+    expect("tirar da bandeja", bandejaVazia),
+
     s("editor: foto girada pelo Exif"),
     run(anexarGirada),
     expect("o PNG com orientação entra com o Editar", giradaNaBandeja),
@@ -491,6 +789,13 @@ pub const ops_tema = [_]Op{
 } ++ caminho ++ [_]Op{
     .{ .wait = 300 },
     .{ .shot = "imagem-editor-escondido" },
+    s("imagem: janela estreita"),
+    .{ .resize = .{ 560, 640 } },
+    .{ .wait = 400 },
+    expect("numa janela estreita os botões descem de linha e cabem no painel", estreitaCabe),
+    .{ .shot = "imagem-editor-estreita" },
+    .{ .resize = .{ 1280, 800 } },
+    .{ .wait = 400 },
 } ++ fim_caminho ++ [_]Op{
     run(tirarDaBandeja),
     expect("tirar da bandeja", bandejaVazia),
