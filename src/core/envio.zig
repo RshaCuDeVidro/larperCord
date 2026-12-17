@@ -19,6 +19,9 @@ pub const SendOpts = struct {
     /// O `/tts` da caixa: vai com `tts: true` e quem permite ouve em voz alta. Só vale
     /// para esta mensagem (não é uma opção do menu da caixa).
     tts: bool = false,
+    /// A resposta vai mesmo se a mensagem respondida sumiu (`fail_if_not_exists: false`):
+    /// a mensagem agendada (core/agendadas.zig), que sai horas depois, não falha por isso.
+    reply_soft: bool = false,
 
     pub fn isDefault(o: SendOpts) bool {
         return !o.silent and !o.no_embeds and !o.no_pings and o.ping_reply;

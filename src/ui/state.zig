@@ -64,6 +64,9 @@ pub const Popup = union(enum) {
     saved,
     /// "Me lembrar…" de uma mensagem, ou editar o lembrete `edit` (ui/lembretes.zig).
     lembrete: struct { message: Id, edit: u32 = 0 },
+    /// "Enviar depois…": agendar o texto da caixa, ou editar (e reagendar) a agendada
+    /// `edit` (ui/agendadas.zig).
+    agendar: struct { edit: u32 = 0 },
     /// Mensagens fixadas de um canal.
     pins: struct { channel: Id },
     /// Threads de um canal de texto, ativas ou arquivadas (ui/forum.zig).
@@ -389,6 +392,8 @@ pub const State = struct {
     lembretes: @import("../core/lembretes.zig").List = .{},
     /// Mensagens nossas marcadas para se apagar (ui/autodestruir.zig lê e grava o arquivo).
     autodestruir: @import("../core/autodestruir.zig").Lista = .{},
+    /// Mensagens agendadas da conta (ui/agendadas.zig lê e grava o arquivo).
+    agendadas: @import("../core/agendadas.zig").Lista = .{},
     /// Tempo de fala da call em que estamos (app_tempo_fala.zig), e o da última que
     /// acabou, para o resumo (`tempo_fala_resumo`: o cartão está na tela).
     tempo_fala: @import("../core/tempo_fala.zig").Contagem = .{},

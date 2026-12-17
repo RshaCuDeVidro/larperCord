@@ -308,6 +308,11 @@ pub fn frame(ctx: *d.Ctx, placed: *std.ArrayList(layout.Placed), previews: []con
     sc = insp.scope("reminder", ctx.win, null, 0, false);
     @import("lembretes.zig").notice(ctx);
     insp.endScope(sc, 0);
+    // Mensagem agendada que atrasou (o app estava fechado) ou foi recusada: o aviso fica
+    // até a pessoa escolher (ui/agendadas.zig).
+    sc = insp.scope("scheduled", ctx.win, null, 0, false);
+    @import("agendadas.zig").notice(ctx);
+    insp.endScope(sc, 0);
     // Saiu da call: o resumo do tempo de fala fica até o X (ui/tempo_fala.zig).
     sc = insp.scope("talk-summary", ctx.win, null, 0, false);
     @import("tempo_fala.zig").card(ctx);

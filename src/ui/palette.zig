@@ -28,6 +28,11 @@ fn inTabSet(ctx: *d.Ctx) bool {
     return ctx.st.conjuntos.active != null;
 }
 
+/// "Enviar depois" ligado em Configurações → Recursos (ui/agendadas.zig).
+fn sendLaterOn(ctx: *d.Ctx) bool {
+    return ctx.st.settings.send_later;
+}
+
 /// A conversa aberta aceita enquete (Store.canSendPoll).
 fn pollHere(ctx: *d.Ctx) bool {
     const ch = ctx.st.activeChannel() orelse return false;
@@ -64,6 +69,7 @@ const commands = [_]Command{
     .{ .pt = "Caixa de entrada (menções e não lidas)", .en = "Inbox (mentions and unreads)", .run = simple(.toggle_inbox) },
     .{ .pt = "Mensagens salvas", .en = "Saved messages", .run = simple(.toggle_saved) },
     .{ .pt = "Lembretes", .en = "Reminders", .run = simple(.{ .lembrete = .toggle_list }) },
+    .{ .pt = "Mensagens agendadas", .en = "Scheduled messages", .run = simple(.{ .agendada = .abrir_lista }), .when = sendLaterOn },
     .{ .pt = "Status: Online", .en = "Status: Online", .run = status(.online) },
     .{ .pt = "Status: Ausente", .en = "Status: Idle", .run = status(.idle) },
     .{ .pt = "Status: Não perturbe", .en = "Status: Do Not Disturb", .run = status(.dnd) },
@@ -203,6 +209,7 @@ const toggle_names = [_]struct { field: []const u8, pt: []const u8, en: []const 
     .{ .field = "image_search", .pt = "Procurar imagens na web", .en = "Search images on the web" },
     .{ .field = "zip_peek", .pt = "Ver dentro de .zip", .en = "Look inside .zip files" },
     .{ .field = "self_destruct", .pt = "Mensagens que se apagam", .en = "Self-destructing messages" },
+    .{ .field = "send_later", .pt = "Enviar depois", .en = "Send later" },
     .{ .field = "edit_diff", .pt = "Ver o que mudou na edição", .en = "Show what changed in edits" },
     .{ .field = "talk_time", .pt = "Tempo de fala nas calls", .en = "Talk time in calls" },
     .{ .field = "profile_history", .pt = "Histórico de nomes", .en = "Name history" },

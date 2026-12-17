@@ -138,8 +138,9 @@ pub const Event = union(enum) {
     /// `atts_full`: `attachments` é a lista inteira (o Discord mandou o campo, mesmo vazio);
     /// sem ela, uma lista só com imagens de links junta com os arquivos que já havia.
     message_update: struct { channel: Id, id: Id, content: ?[]const u8, raw: ?[]const u8 = null, embeds: ?[]types.Embed = null, attachments: ?[]types.Attachment = null, atts_full: bool = false, local: bool = false, pinned: ?bool = null, flags: ?u32 = null, mentions: ?struct { me: bool = false, everyone: bool = false, roles: []const Id = &.{} } = null },
-    /// O Discord não aceitou (ou não recebeu) uma mensagem nossa.
-    send_failed: struct { channel: Id, nonce: u64 },
+    /// O Discord não aceitou (ou não recebeu) uma mensagem nossa. `status`: o HTTP da
+    /// recusa (0 = sem resposta, ou nem chegou a pedir); `code`: o do corpo do erro (0 = sem).
+    send_failed: struct { channel: Id, nonce: u64, status: u16 = 0, code: u32 = 0 },
     /// Quanto de cada arquivo de um envio já subiu (core/subida.zig).
     upload_progress: @import("subida.zig").Progresso,
     /// O envio cancelado parou antes de a mensagem ser pedida (e o que tinha subido foi
@@ -903,6 +904,9 @@ pub const Action = union(enum) {
     lembrete: @import("lembretes.zig").Action,
     /// Mensagens que se apagam sozinhas: marcar e cancelar (app_autodestruir.zig).
     autodestruir: @import("autodestruir.zig").Action,
+    /// Mensagens agendadas: agendar o texto da caixa, editar, reagendar, enviar agora,
+    /// cancelar e a lista (app_agendadas.zig).
+    agendada: @import("agendadas.zig").Action,
     /// "Cor do servidor": destaque enquanto o servidor está aberto; null limpa.
     set_guild_color: struct { guild: Id, rgb: ?u32 },
     /// Várias contas: troca (desconecta e entra na outra), volta à tela de

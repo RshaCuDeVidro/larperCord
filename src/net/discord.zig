@@ -4014,7 +4014,8 @@ pub const Gateway = struct {
         if (resp.status >= 300) {
             // Os arquivos que subiram não vão ser usados ("Reenviar" sobe de novo).
             g.apagarSubidos(&up);
-            g.emit(failed);
+            // Com o motivo: a mensagem agendada diz por que não saiu (core/agendadas.zig).
+            g.emit(.{ .send_failed = .{ .channel = m.channel, .nonce = m.nonce, .status = @intCast(std.math.clamp(resp.status, 0, 999)), .code = codigoErro(&resp) } });
         }
         // Modo lento (ou o limite do canal): nada de esperar e tentar sozinho.
         // A mensagem fica como "não enviada" e a caixa mostra quanto falta.
@@ -4023,6 +4024,16 @@ pub const Gateway = struct {
         if (resp.status >= 300) return g.noticeHttp(i18n.tr("não foi possível enviar", "couldn't send"), &resp);
         // A imagem colada (ou editada) era um arquivo temporário nosso: já foi.
         for (m.files) |f| if (types.isPastedFile(f)) temporarios.apagar(f);
+    }
+
+    /// O `code` do corpo de um erro do Discord (50013 "Missing Permissions", 10003
+    /// "Unknown Channel"…); 0 = sem corpo, ou sem o campo.
+    fn codigoErro(resp: *const Response) u32 {
+        if (resp.status < 400 or resp.body.items.len == 0) return 0;
+        var arena = std.heap.ArenaAllocator.init(alloc);
+        defer arena.deinit();
+        const root = std.json.parseFromSliceLeaky(Value, arena.allocator(), resp.body.items, .{}) catch return 0;
+        return @intCast(std.math.clamp(j.int(j.get(root, "code")) orelse 0, 0, std.math.maxInt(u32)));
     }
 
     /// O Discord recusou pelo tamanho: 413, ou o erro 40005 ("Request entity too large").

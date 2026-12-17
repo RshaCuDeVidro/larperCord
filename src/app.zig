@@ -63,6 +63,7 @@ const leitura = @import("core/leitura.zig");
 const saved_ui = @import("ui/saved.zig");
 const app_conjuntos = @import("app_conjuntos.zig");
 const app_lembretes = @import("app_lembretes.zig");
+const app_agendadas = @import("app_agendadas.zig");
 const app_pastas = @import("app_pastas.zig");
 const app_dividir = @import("app_dividir.zig");
 const app_autodestruir = @import("app_autodestruir.zig");
@@ -909,6 +910,7 @@ pub const App = struct {
         app.images.deinit();
         app.st.saved.deinit(app.gpa);
         app.st.lembretes.deinit(app.gpa);
+        app.st.agendadas.deinit(app.gpa);
         app.st.autodestruir.deinit(app.gpa);
         app.st.conjuntos.deinit(app.gpa);
         app.store.deinit();
@@ -1221,6 +1223,7 @@ pub const App = struct {
         app_salvas.reset();
         app_lembretes.reset(app);
         app_autodestruir.reset(app);
+        app_agendadas.reset(app);
         // A call da conta anterior não vira resumo na próxima.
         app.st.tempo_fala = .{};
         app.st.tempo_fala_resumo = false;
@@ -3271,9 +3274,10 @@ pub const App = struct {
                 st.popup = if (st.popup == .saved) .none else .saved;
                 if (st.popup == .none) st.focus_input = true;
                 // Abrindo com lembrete vencido: já na aba dele (é o que o número no botão mostra).
-                if (st.popup == .saved) saved_ui.tab = if (app_lembretes.dueNow(app) > 0) .lembretes else .salvas;
+                if (st.popup == .saved) saved_ui.tab = if (app_lembretes.dueNow(app) > 0) .lembretes else if (app.st.settings.send_later and app.st.agendadas.contagem(0).decidir > 0) .agendadas else .salvas;
             },
             .lembrete => |la| app_lembretes.handle(app, la),
+            .agendada => |aa| app_agendadas.handle(app, aa),
             .autodestruir => |ad| app_autodestruir.handle(app, ad),
             .fetch_mentions => if (app.store.mentions_state != .loading) {
                 app.store.mentions_state = .loading;
@@ -3436,6 +3440,7 @@ pub const App = struct {
             app.afterEvent(e);
             app_chamada.onEvent(app, e);
             app_autodestruir.onEvent(app, e);
+            app_agendadas.onEvent(app, e);
             app_tempo_fala.onEvent(app, e);
             if (e == .thread_open) app.openChannel(e.thread_open, false);
         }
@@ -3867,6 +3872,8 @@ pub const App = struct {
         app_lembretes.load(app);
         // E as que se apagam sozinhas (a que venceu com o app fechado sai agora, conectado).
         app_autodestruir.load(app);
+        // E as agendadas (a que venceu com o app fechado pergunta, não sai calada).
+        app_agendadas.load(app);
         app.plugins.setAccount(app.store.me);
         // O status escolhido já foi no IDENTIFY; falta a nossa própria linha, que veio online.
         if (app.st.settings.my_status != 0) if (app.store.users.getPtr(app.store.me)) |me| {
@@ -3929,6 +3936,7 @@ pub const App = struct {
         // Os lembretes já da abertura: o que venceu com o app fechado não espera o READY.
         app_lembretes.load(app);
         app_autodestruir.load(app);
+        app_agendadas.load(app);
         app.firstView();
         return true;
     }
@@ -4333,7 +4341,7 @@ pub const App = struct {
             // (app_lembretes.zig).
             const pip_due = app_flutuante.proximo(app, t_wait);
             const sleep_due = @min(due, pip_due);
-            const clock_due = @min(@min(@min(anim.clock_wake_ms, app_lembretes.wakeAt()), app_autodestruir.wakeAt(app)), app_salvas.wakeAt(app));
+            const clock_due = @min(@min(@min(@min(anim.clock_wake_ms, app_lembretes.wakeAt()), app_autodestruir.wakeAt(app)), app_salvas.wakeAt(app)), app_agendadas.wakeAt(app));
             const nap = anim.napFor(if (sleep_due == std.math.maxInt(i64)) null else sleep_due -| t_wait, if (clock_due == std.math.maxInt(i64)) null else clock_due -| t_wait);
             due = @min(due, clock_due);
             const wait = @min(due, pip_due) -| t_wait;
@@ -4613,6 +4621,8 @@ pub const App = struct {
             app_dividir.pump(app);
             // Venceu uma que se apaga sozinha: sai o DELETE (na bandeja também).
             app_autodestruir.pump(app);
+            // Chegou a hora de uma agendada (conectado): sai, ou fica atrasada e pergunta.
+            if (app_agendadas.pump(app)) pending = @max(pending, 2);
             // As salvas da conta: a lista, e o próximo que muda aqui indo para o Discord.
             app_salvas.pump(app);
             // Saiu da call (por qualquer caminho): o resumo do tempo de fala.
@@ -5235,6 +5245,7 @@ pub const App = struct {
         app_pastas.pump(app);
         app_dividir.pump(app);
         app_autodestruir.pump(app);
+        if (app_agendadas.pump(app)) wl.pending = @max(wl.pending, 2);
         app_salvas.pump(app);
         app_tempo_fala.sync(app);
         app_historicos.sync(app);
@@ -5244,7 +5255,7 @@ pub const App = struct {
         if (app.images.pump()) wl.bg_dirty = true;
         if (gif_clips.pump(&app.images, &app.store)) wl.bg_dirty = true;
         if (app.pumpStickerImages()) wl.bg_dirty = true;
-        const due = @min(@min(@min(app.images.next_frame_ms, anim.next_wake_ms), @min(@min(app.sub_wait.due(), app_pastas.due()), app_dividir.due())), @min(@min(anim.clock_wake_ms, app_autodestruir.wakeAt(app)), app_salvas.wakeAt(app)));
+        const due = @min(@min(@min(app.images.next_frame_ms, anim.next_wake_ms), @min(@min(app.sub_wait.due(), app_pastas.due()), app_dividir.due())), @min(@min(@min(anim.clock_wake_ms, app_autodestruir.wakeAt(app)), app_salvas.wakeAt(app)), app_agendadas.wakeAt(app)));
         if (wl.pending == 0 and !wl.bg_dirty and !wl.was_active and !app.login.visible() and now_ms < due and wl.shot == null) return true;
         wl.bg_dirty = false;
         anim.now_ms = now_ms;
