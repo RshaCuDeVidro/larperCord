@@ -1526,6 +1526,8 @@ pub const App = struct {
         if (set.font_mono.len > 0) _ = app.fonts.installedFamily(set.font_mono.slice()) catch {};
         _ = app.fonts.family(th.font_ui) catch app.fonts.family("Inter") catch app.fonts.builtin();
         _ = app.fonts.family(th.font_mono) catch app.fonts.family("monospace") catch app.fonts.builtin();
+        // Os logotipos das contas ligadas: depois das famílias (a primeira do atlas é a padrão).
+        app.fonts.carregarLogos();
         // Fontes pedidas por componentes (`font="Liberation Serif"`).
         if (th.layout) |lay| app.loadNodeFonts(lay);
         // O fontconfig guarda o cache de todas as fontes do sistema (~MBs);

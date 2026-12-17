@@ -23,6 +23,8 @@ const parts = @import("parts.zig");
 const enfeites = @import("enfeites.zig");
 const markdown = @import("../core/markdown.zig");
 const cargo_icone = @import("cargo_icone.zig");
+const logos_conexoes = @import("logos_conexoes.zig");
+const seg = @import("../core/seguranca.zig");
 const pt = @import("../core/perfil_tema.zig");
 const Token = @import("../theme/theme.zig").Token;
 const Id = types.Id;
@@ -749,22 +751,6 @@ fn roles(col: *Col, uid: Id, gid: Id) void {
     col.y += 30;
 }
 
-/// Cor e letra de cada serviço (não temos os logotipos).
-fn connectionLook(kind: []const u8) struct { color: u32, letter: []const u8 } {
-    const table = [_]struct { k: []const u8, c: u32, l: []const u8 }{
-        .{ .k = "github", .c = 0x24292e, .l = "G" },      .{ .k = "steam", .c = 0x1b2838, .l = "S" },
-        .{ .k = "spotify", .c = 0x1db954, .l = "♫" },     .{ .k = "youtube", .c = 0xff0000, .l = "▶" },
-        .{ .k = "twitch", .c = 0x9146ff, .l = "T" },      .{ .k = "reddit", .c = 0xff4500, .l = "R" },
-        .{ .k = "twitter", .c = 0x111111, .l = "X" },     .{ .k = "xbox", .c = 0x107c10, .l = "X" },
-        .{ .k = "playstation", .c = 0x003791, .l = "P" }, .{ .k = "battlenet", .c = 0x148eff, .l = "B" },
-        .{ .k = "epicgames", .c = 0x313131, .l = "E" },   .{ .k = "riotgames", .c = 0xd13639, .l = "R" },
-        .{ .k = "tiktok", .c = 0x111111, .l = "♪" },      .{ .k = "instagram", .c = 0xe1306c, .l = "I" },
-        .{ .k = "bluesky", .c = 0x0085ff, .l = "B" },     .{ .k = "domain", .c = 0x4e5d94, .l = "@" },
-    };
-    for (table) |t| if (std.mem.eql(u8, t.k, kind)) return .{ .color = t.c, .letter = t.l };
-    return .{ .color = 0x4e5d94, .letter = "•" };
-}
-
 fn connections(col: *Col, pf: ?types.Profile) void {
     const p = pf orelse return;
     if (p.connections.len == 0) return;
@@ -778,14 +764,11 @@ fn connections(col: *Col, pf: ?types.Profile) void {
         if (col.dl) |dl| {
             if (cn.url.len > 0) qa.mark(r, "profile-conn:{s}", .{cn.kind});
             d.rect(dl, r.inset(-4, 0), cor(ctx, .hover).alpha(anim.to(anim.id("pf-hover", col.ids + 20000 + i), if (hb.hovered) 1 else 0, 22)), 5);
-            const look = connectionLook(cn.kind);
-            const ir: d.Rect = .{ .x = r.x, .y = r.y + 3, .w = 22, .h = 22 };
-            d.rect(dl, ir, d.Rgba.hex(look.color), 6);
-            const lf = ctx.ui.get(.bold);
-            d.text(dl, lf, 12, ir.x + (ir.w - d.width(lf, 12, look.letter)) / 2, d.centerY(ir, 12), d.Rgba.white, look.letter);
+            // O logotipo do serviço (ui/logos_conexoes.zig) e, na dica, o nome dele.
+            logos_conexoes.desenhar(ctx, dl, cn.kind, .{ .x = r.x, .y = r.y + 3, .w = 22, .h = 22 });
             _ = d.textClipped(dl, font, 13.5, r.x + 30, d.centerY(r, 13.5), cor(ctx, .text), cn.name, col.w - 52);
             if (cn.url.len > 0) d.text(dl, font, 12, r.x + 34 + @min(tw, col.w - 56), d.centerY(r, 12), cor(ctx, .muted), "↗");
-            d.tip(ctx, r, cn.kind, hb.hovered);
+            d.tip(ctx, r, seg.nomeTipo(cn.kind), hb.hovered);
         }
         if (hb.clicked) att.openUrl(cn.url);
         col.y += 30;

@@ -4,6 +4,7 @@
 
 **Highlights**
 - Send later: schedule a message from the box's send options (in 30 minutes, in 1 hour, tomorrow at 9:00, or a time you pick or type, like `18:30` or `2h`). Discord doesn't schedule messages for users, so larperCord sends it on time while it's open and connected. One whose time passed with the app closed or offline asks before going out (send now, another time or cancel), and one Discord refuses stays in the list with the reason. A strip above the box shows the channel's scheduled messages and a Scheduled tab next to saved messages lists them all; Settings → Features turns it off.
+- Connected accounts on profiles and in Settings → Connections show each service's real logo (GitHub, Steam, Spotify, Twitch, X, YouTube and 18 more) instead of a colored square with a letter. The logos come from Simple Icons, built into the app as a tiny font, so they stay sharp at any interface size and read the same in every theme.
 
 **Fixes**
 - Signing in with e-mail and password no longer logs you out a few seconds later. Discord's sign-in page, which the login window shows, brings Discord's own app with it, and after you signed in it could connect to Discord with the new token before the window closed. Discord renews a fresh token on its first connection, so the page got the renewed one and the token larperCord kept died seconds later. The login window no longer lets the page connect to Discord's gateway. Signing in with the QR code wasn't affected (#62).

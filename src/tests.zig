@@ -220,6 +220,7 @@ test {
     _ = @import("ui/quebra_linha.zig");
     _ = @import("ui/font_blocks.zig");
     _ = @import("ui/font_names.zig");
+    _ = @import("ui/logos_conexoes.zig");
     _ = @import("ui/settings_state.zig");
     _ = @import("ui/recursos_lista.zig");
     _ = @import("core/dividir.zig");

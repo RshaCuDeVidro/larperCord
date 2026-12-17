@@ -378,6 +378,8 @@ pub fn build(b: *std.Build) void {
     mod.addAnonymousImport("icon_classico_64", .{ .root_source_file = b.path("assets/icon-classico-64.png") });
     mod.addAnonymousImport("icon_classico_32", .{ .root_source_file = b.path("assets/icon-classico-32.png") });
     mod.addAnonymousImport("icon_classico_128", .{ .root_source_file = b.path("assets/icon-classico-128.png") });
+    // Os logotipos das contas ligadas (tools/gen_logos_conexoes.py).
+    mod.addAnonymousImport("logos_conexoes", .{ .root_source_file = b.path("third_party/simple-icons/logos-conexoes.ttf") });
 
     mod.addIncludePath(imgui_dir);
     mod.addIncludePath(imgui_dir.path(b, "backends"));
@@ -642,6 +644,8 @@ pub fn build(b: *std.Build) void {
     // O esquema dos temas: o teste compara o JSON guardado com as tabelas e varre o código
     // de src/theme e src/ui atrás de propriedades que o esquema não tem.
     test_mod.addAnonymousImport("theme_schema_json", .{ .root_source_file = b.path("docs/assets/site/theme-schema.json") });
+    // A tabela dos logotipos das contas ligadas confere a fonte (src/ui/logos_conexoes.zig).
+    test_mod.addAnonymousImport("logos_conexoes", .{ .root_source_file = b.path("third_party/simple-icons/logos-conexoes.ttf") });
     const repo_paths = b.addOptions();
     repo_paths.addOption([]const u8, "src", b.root.joinString(b.allocator, "src") catch @panic("OOM"));
     test_mod.addOptions("repo_paths", repo_paths);
@@ -929,6 +933,7 @@ fn webModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.buil
     m.addAnonymousImport("icon_classico_64", .{ .root_source_file = b.path("assets/icon-classico-64.png") });
     m.addAnonymousImport("icon_classico_32", .{ .root_source_file = b.path("assets/icon-classico-32.png") });
     m.addAnonymousImport("icon_classico_128", .{ .root_source_file = b.path("assets/icon-classico-128.png") });
+    m.addAnonymousImport("logos_conexoes", .{ .root_source_file = b.path("third_party/simple-icons/logos-conexoes.ttf") });
     for ([_][]const u8{ "third_party/imgui", "third_party/imgui/backends", "third_party/dcimgui", "third_party/dcimgui/backends", "third_party/stb", "third_party/libdave/includes" }) |p| m.addIncludePath(b.path(p));
     m.addCMacro("IMGUI_ENABLE_FREETYPE", "1");
     m.addCMacro("IMGUI_USE_WCHAR32", "1");
