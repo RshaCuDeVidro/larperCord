@@ -481,6 +481,14 @@ extern "C" void larper_glifo_fim(void) {
 #include <math.h>
 
 #define LARPER_TT_FACES 16
+#define LARPER_TT_CACHE 512
+
+struct LarperTTAdv {
+    int face;
+    unsigned gid;
+    int px_key;
+    float adv;
+};
 
 struct LarperTT {
     FT_Library lib;
@@ -488,6 +496,8 @@ struct LarperTT {
     bool engrossar[LARPER_TT_FACES];
     int n;
     float px;
+    int px_key;
+    LarperTTAdv cache[LARPER_TT_CACHE];
 };
 
 extern "C" void* larper_tt_novo() {
@@ -497,6 +507,7 @@ extern "C" void* larper_tt_novo() {
         free(t);
         return NULL;
     }
+    for (int i = 0; i < LARPER_TT_CACHE; i++) t->cache[i].face = -1;
     return t;
 }
 
@@ -526,14 +537,17 @@ extern "C" int larper_tt_face(void* p, const void* data, long size, int index, b
     t->faces[t->n] = face;
     t->engrossar[t->n] = eng;
     t->px = 0;
+    t->px_key = 0;
     return t->n++;
 }
 
 extern "C" void larper_tt_tamanho(void* p, float px) {
     LarperTT* t = (LarperTT*)p;
-    if (t->px == px) return;
-    for (int i = 0; i < t->n; i++) FT_Set_Char_Size(t->faces[i], 0, (FT_F26Dot6)(px * 64.0f + 0.5f), 72, 72);
+    const int key = (int)(px * 64.0f + 0.5f);
+    if (t->px_key == key && t->px > 0) return;
+    for (int i = 0; i < t->n; i++) FT_Set_Char_Size(t->faces[i], 0, (FT_F26Dot6)key, 72, 72);
     t->px = px;
+    t->px_key = key;
 }
 
 // A primeira face que tem a letra `cp` (e o número da letra nela), ou -1.
@@ -550,15 +564,27 @@ extern "C" int larper_tt_letra(void* p, unsigned cp, unsigned* gid) {
 }
 
 static float larper_tt_forca(const LarperTT* t) {
-    return t->px * 0.035f;
+    // Em letras pequenas, o negrito forte borra os traços; suaviza abaixo de 20 px.
+    if (t->px < 14.0f) return t->px * 0.015f;
+    if (t->px < 22.0f) return t->px * 0.024f;
+    return t->px * 0.032f;
 }
 
-// O avanço da letra no tamanho atual, em pixels (com o negrito de mentira, se for o caso).
+// O avanço da letra no tamanho atual, em pixels (com cache para não recarregar o glifo).
 extern "C" float larper_tt_avanco(void* p, int f, unsigned gid) {
     LarperTT* t = (LarperTT*)p;
+    const unsigned h = ((unsigned)f * 2654435761u ^ gid * 40503u ^ (unsigned)t->px_key) & (LARPER_TT_CACHE - 1);
+    LarperTTAdv* e = &t->cache[h];
+    if (e->face == f && e->gid == gid && e->px_key == t->px_key) return e->adv;
     FT_Face face = t->faces[f];
-    if (FT_Load_Glyph(face, gid, FT_LOAD_NO_HINTING | FT_LOAD_NO_BITMAP) != 0) return 0;
-    return (float)face->glyph->advance.x / 64.0f + (t->engrossar[f] ? larper_tt_forca(t) : 0);
+    const FT_Int32 flags = (t->px < 22.0f ? (FT_LOAD_TARGET_LIGHT | FT_LOAD_NO_BITMAP) : (FT_LOAD_NO_HINTING | FT_LOAD_NO_BITMAP));
+    if (FT_Load_Glyph(face, gid, flags) != 0) return 0;
+    const float adv = (float)face->glyph->advance.x / 64.0f + (t->engrossar[f] ? larper_tt_forca(t) : 0);
+    e->face = f;
+    e->gid = gid;
+    e->px_key = t->px_key;
+    e->adv = adv;
+    return adv;
 }
 
 extern "C" float larper_tt_kern(void* p, int f, unsigned a, unsigned b) {
@@ -588,7 +614,8 @@ extern "C" void larper_tt_linha(void* p, float* asc, float* desc) {
 extern "C" bool larper_tt_desenha(void* p, int f, unsigned gid, float x, float base, unsigned char* alfa, int w, int h) {
     LarperTT* t = (LarperTT*)p;
     FT_Face face = t->faces[f];
-    if (FT_Load_Glyph(face, gid, FT_LOAD_NO_HINTING | FT_LOAD_NO_BITMAP) != 0) return false;
+    const FT_Int32 flags = (t->px < 22.0f ? (FT_LOAD_TARGET_LIGHT | FT_LOAD_NO_BITMAP) : (FT_LOAD_NO_HINTING | FT_LOAD_NO_BITMAP));
+    if (FT_Load_Glyph(face, gid, flags) != 0) return false;
     FT_GlyphSlot slot = face->glyph;
     if (slot->format != FT_GLYPH_FORMAT_OUTLINE) return false;
     if (t->engrossar[f]) FT_Outline_Embolden(&slot->outline, (FT_Pos)(larper_tt_forca(t) * 64.0f));

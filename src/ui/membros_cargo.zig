@@ -18,6 +18,8 @@ const qa = @import("qa.zig");
 const w = @import("widgets.zig");
 const i18n = @import("i18n.zig");
 const anim = @import("anim.zig");
+const icons = @import("icons.zig");
+const dropdown = @import("dropdown.zig");
 const popup = @import("popup.zig");
 const inbox = @import("inbox.zig");
 const forum = @import("forum.zig");
@@ -60,8 +62,14 @@ var cortado = false;
 var ids_tmp: std.ArrayList(Id) = .empty;
 var visiveis: std.ArrayList(u32) = .empty;
 var visiveis_q: mc.Consulta = .{};
+var visiveis_filtro: mc.FiltroMembros = .{};
 var visiveis_rev: u32 = std.math.maxInt(u32);
 var linhas_rev: u32 = 0;
+
+var filtro_cargos: mc.FiltroCargos = .{};
+var filtro_membros: mc.FiltroMembros = .{};
+var ordem_aplicada: mc.OrdemCargos = .hierarquia;
+var dd_ordem: u8 = 0;
 
 /// A busca de membros do Discord (com "Gerenciar servidor") do cargo aberto.
 const Remoto = struct {
@@ -108,6 +116,10 @@ fn limpar() void {
     cortado = false;
     guild = 0;
     cargo = 0;
+    filtro_cargos = .{};
+    filtro_membros = .{};
+    visiveis_filtro = .{};
+    ordem_aplicada = .hierarquia;
 }
 
 // --- Abrir --------------------------------------------------------------------------------
@@ -148,10 +160,12 @@ fn podeBuscar(ctx: *d.Ctx) bool {
 fn escolher(ctx: *d.Ctx, role: Id) void {
     cargo = role;
     @memset(&busca_buf, 0);
+    filtro_membros = .{};
     focar = true;
     topo = true;
     linhas_de = .{};
     remoto.limpar();
+    dropdown.close();
     if (role != 0 and podeBuscar(ctx)) {
         remoto.cargo = role;
         pedir(ctx, null);
@@ -216,15 +230,20 @@ fn totalServidor(ctx: *d.Ctx) u32 {
 
 fn contar(ctx: *d.Ctx) void {
     const n = ctx.store.members.count();
-    if (contagem_de.guild == guild and contagem_de.n == n and ctx.now_ms - contagem_de.ms < refaz_ms) return;
+    const mudou_ordem = ordem_aplicada != filtro_cargos.ordem;
+    if (!mudou_ordem and contagem_de.guild == guild and contagem_de.n == n and ctx.now_ms - contagem_de.ms < refaz_ms) return;
     contagem_de = .{ .guild = guild, .n = n, .ms = ctx.now_ms };
+    ordem_aplicada = filtro_cargos.ordem;
     conhecidos = mc.contar(ca, &ctx.store.members, guild, eu(ctx), &contagem) catch conhecidos;
-    // Os cargos do servidor, de cima para baixo.
-    var lst: std.ArrayList(types.Role) = .empty;
+    // Os cargos do servidor na ordem escolhida pelo filtro.
+    var lst: std.ArrayList(mc.CargoLinha) = .empty;
     defer lst.deinit(ca);
     var it = ctx.store.roles.valueIterator();
-    while (it.next()) |r| if (r.guild == guild and r.id != guild) lst.append(ca, r.*) catch {};
-    std.mem.sort(types.Role, lst.items, {}, sv.ordemCargos);
+    while (it.next()) |r| if (r.guild == guild and r.id != guild) {
+        const cnt = totais.get(r.id) orelse contagem.get(r.id) orelse 0;
+        lst.append(ca, mc.CargoLinha.de(r.*, cnt)) catch {};
+    };
+    mc.ordenarCargos(lst.items, filtro_cargos.ordem);
     cargos_ids.clearRetainingCapacity();
     for (lst.items) |r| cargos_ids.append(ca, r.id) catch {};
 }
@@ -268,17 +287,23 @@ fn montar(ctx: *d.Ctx) void {
     linhas_rev +%= 1;
 }
 
-/// As linhas que a busca deixa (refeito quando a busca ou a lista mudam).
+/// As linhas que a busca e os filtros deixam (refeito quando a busca, os filtros ou a lista mudam).
 fn filtrar(ctx: *d.Ctx, q: *const mc.Consulta) void {
-    if (visiveis_rev == linhas_rev and std.mem.eql(u8, visiveis_q.texto(), q.texto())) return;
+    if (visiveis_rev == linhas_rev and std.meta.eql(visiveis_filtro, filtro_membros) and std.mem.eql(u8, visiveis_q.texto(), q.texto())) return;
     visiveis_rev = linhas_rev;
     visiveis_q = q.*;
+    visiveis_filtro = filtro_membros;
     visiveis.clearRetainingCapacity();
     var idb: [24]u8 = undefined;
     for (linhas.items, 0..) |l, i| {
+        const u = ctx.store.user(l.id);
+        if (filtro_membros.ativo()) {
+            const st = if (u) |x| x.status else types.Status.offline;
+            const bot = if (u) |x| x.bot else false;
+            if (!filtro_membros.passa(st, bot)) continue;
+        }
         if (!q.vazia()) {
             const nm = nomesDe(ctx, l.id, &idb);
-            const u = ctx.store.user(l.id);
             if (!mc.combina(q, &.{ nm.nome, nm.sub, if (u) |x| x.name else "" })) continue;
         }
         visiveis.append(ca, @intCast(i)) catch {};
@@ -367,8 +392,73 @@ fn aviso(ctx: *d.Ctx, dl: *c.ImDrawList, x: f32, y: f32, iw: f32, comp: mc.Compl
     return h + 8;
 }
 
+/// Chip compacto de filtro (liga/desliga).
+fn chip(ctx: *d.Ctx, dl: *c.ImDrawList, id: usize, x: f32, y: f32, max_w: f32, label: []const u8, on: bool, mark: []const u8) struct { clicked: bool, w: f32 } {
+    const f = ctx.ui.get(.medium);
+    const cw = @min(d.width(f, 12, label) + 20, max_w);
+    if (cw < 24) return .{ .clicked = false, .w = 0 };
+    const r: d.Rect = .{ .x = x, .y = y, .w = cw, .h = 26 };
+    const hb = d.hit(ctx, id, r);
+    qa.mark(r, "{s}", .{mark});
+    d.rect(dl, r, if (on) ctx.col(.accent).alpha(0.2) else if (hb.hovered) ctx.col(.hover) else ctx.col(.rail).alpha(0.55), 13);
+    d.border(dl, r, if (on) ctx.col(.accent) else ctx.col(.border), 13, 1);
+    _ = d.textClipped(dl, f, 12, r.x + 10, d.centerY(r, 12), if (on) ctx.col(.text) else ctx.col(.muted), label, r.w - 20);
+    return .{ .clicked = hb.clicked, .w = cw };
+}
+
+fn ordemTexto(ord: mc.OrdemCargos) []const u8 {
+    return switch (ord) {
+        .hierarquia => i18n.tr("Hierarquia", "Hierarchy"),
+        .membros => i18n.tr("Mais membros", "Most members"),
+        .nome => i18n.tr("A–Z", "A–Z"),
+    };
+}
+
 fn listaCargos(ctx: *d.Ctx, dl: *c.ImDrawList, x: f32, y0: f32, iw: f32, bottom: f32, q: *const mc.Consulta) void {
     var y = y0;
+    // Barra de filtros e ordenação.
+    const ord_lbl = ordemTexto(filtro_cargos.ordem);
+    const ord_w = @min(d.width(ctx.ui.get(.medium), 12, ord_lbl) + 32, iw * 0.42);
+    const or_r: d.Rect = .{ .x = x + iw - ord_w, .y = y, .w = ord_w, .h = 26 };
+    const key = @intFromPtr(&dd_ordem);
+    const open = dropdown.isOpen(key);
+    const oh = d.hit(ctx, 0x6f08, or_r);
+    qa.mark(or_r, "membros-cargo-ordem", .{});
+    d.rect(dl, or_r, if (open or filtro_cargos.ordem != .hierarquia) ctx.col(.accent).alpha(0.16) else if (oh.hovered) ctx.col(.hover) else ctx.col(.rail).alpha(0.55), 13);
+    d.border(dl, or_r, if (open or filtro_cargos.ordem != .hierarquia) ctx.col(.accent) else ctx.col(.border), 13, 1);
+    _ = d.textClipped(dl, ctx.ui.get(.medium), 12, or_r.x + 10, d.centerY(or_r, 12), ctx.col(.text), ord_lbl, or_r.w - 26);
+    icons.chevron(dl, or_r.right() - 12, or_r.y + or_r.h / 2, ctx.col(.muted).u(), if (open) 1 else 0);
+    if (oh.clicked) dropdown.toggle(key);
+    if (dropdown.begin(ctx, key, or_r, @max(or_r.w, 150), 3 * 28)) |dd_c| {
+        var dd = dd_c;
+        defer dd.end();
+        const opcoes = [_]mc.OrdemCargos{ .hierarquia, .membros, .nome };
+        for (opcoes) |op| {
+            const row = dd.row(28, filtro_cargos.ordem == op);
+            _ = d.textClipped(dd.dl, ctx.ui.get(.medium), 13, row.rect.x + 10, d.centerY(row.rect, 13), ctx.col(.text), ordemTexto(op), row.rect.w - 20);
+            if (row.hit.clicked) {
+                filtro_cargos.ordem = op;
+                topo = true;
+                dropdown.close();
+            }
+        }
+    }
+
+    var fx = x;
+    const room = or_r.x - 8;
+    const c1 = chip(ctx, dl, 0x6f06, fx, y, @max(room - fx, 0), i18n.tr("Com membros", "Non-empty"), filtro_cargos.esconder_vazios, "membros-cargo-filtro-vazios");
+    if (c1.clicked) {
+        filtro_cargos.esconder_vazios = !filtro_cargos.esconder_vazios;
+        topo = true;
+    }
+    fx += c1.w + 6;
+    const c2 = chip(ctx, dl, 0x6f07, fx, y, @max(room - fx, 0), i18n.tr("Sem bots", "Hide bots"), filtro_cargos.esconder_bots, "membros-cargo-filtro-bots");
+    if (c2.clicked) {
+        filtro_cargos.esconder_bots = !filtro_cargos.esconder_bots;
+        topo = true;
+    }
+    y += 34;
+
     y += aviso(ctx, dl, x, y, iw, if (mc.completude(conhecidos, totalServidor(ctx), false) == .completo) .completo else .parcial, conhecidos);
     const lr: d.Rect = .{ .x = x - 4, .y = y, .w = iw + 8, .h = bottom - y };
     const ldl = d.beginRegion(ctx, "##membros-cargo-cargos", lr, 0);
@@ -382,6 +472,8 @@ fn listaCargos(ctx: *d.Ctx, dl: *c.ImDrawList, x: f32, y0: f32, iw: f32, bottom:
     var nb: [16]u8 = undefined;
     for (cargos_ids.items, 0..) |rid, i| {
         const role = ctx.store.roles.get(rid) orelse continue;
+        const n = totais.get(rid) orelse contagem.get(rid) orelse 0;
+        if (!filtro_cargos.passa(role, n)) continue;
         if (!mc.combina(q, &.{role.name})) continue;
         mostrados += 1;
         const rr: d.Rect = .{ .x = x, .y = ly, .w = iw, .h = 36 };
@@ -391,7 +483,6 @@ fn listaCargos(ctx: *d.Ctx, dl: *c.ImDrawList, x: f32, y0: f32, iw: f32, bottom:
         qa.mark(rr, "membros-cargo:{d}", .{rid});
         if (hb.hovered) d.rect(ldl, rr, ctx.col(.hover), ctx.th.radius);
         w.roleDot(ctx, ldl, rr.x + 16, rr.y + rr.h / 2, 5, role, ctx.col(.muted));
-        const n = totais.get(rid) orelse contagem.get(rid) orelse 0;
         const nt = std.fmt.bufPrint(&nb, "{d}", .{n}) catch "";
         const nw = d.width(ctx.ui.get(.medium), 13.5, nt);
         _ = d.textClipped(ldl, ctx.ui.get(.medium), 14.5, rr.x + 30, d.centerY(rr, 14.5), ctx.col(.text), role.name, rr.w - 30 - nw - 40);
@@ -400,7 +491,13 @@ fn listaCargos(ctx: *d.Ctx, dl: *c.ImDrawList, x: f32, y0: f32, iw: f32, bottom:
         if (hb.clicked) escolher(ctx, rid);
     }
     if (mostrados == 0) {
-        _ = d.textClipped(ldl, ctx.ui.get(.regular), 14, x + 4, ly + 6, ctx.col(.muted), if (cargos_ids.items.len == 0) i18n.tr("Este servidor não tem cargos.", "This server has no roles.") else i18n.tr("Nenhum cargo com esse nome.", "No role with that name."), iw - 8);
+        const msg = if (cargos_ids.items.len == 0)
+            i18n.tr("Este servidor não tem cargos.", "This server has no roles.")
+        else if (filtro_cargos.ativo() and q.vazia())
+            i18n.tr("Nenhum cargo com esses filtros.", "No roles match these filters.")
+        else
+            i18n.tr("Nenhum cargo com esse nome.", "No role with that name.");
+        _ = d.textClipped(ldl, ctx.ui.get(.regular), 14, x + 4, ly + 6, ctx.col(.muted), msg, iw - 8);
         ly += 30;
     }
     d.endRegion(ctx, ly + 4, lr.x);
@@ -447,6 +544,35 @@ fn listaMembros(ctx: *d.Ctx, dl: *c.ImDrawList, x: f32, y0: f32, iw: f32, bottom
         return;
     }
     montar(ctx);
+    // Filtros de membros: presença e bots.
+    {
+        var fx = x;
+        const fim = x + iw;
+        const c1 = chip(ctx, dl, 0x6f09, fx, y, @max(fim - fx, 0), i18n.tr("Online", "Online"), filtro_membros.presenca == .online, "membros-cargo-filtro-online");
+        if (c1.clicked) {
+            filtro_membros.presenca = if (filtro_membros.presenca == .online) .todos else .online;
+            topo = true;
+        }
+        fx += c1.w + 6;
+        const c2 = chip(ctx, dl, 0x6f0a, fx, y, @max(fim - fx, 0), i18n.tr("Offline", "Offline"), filtro_membros.presenca == .offline, "membros-cargo-filtro-offline");
+        if (c2.clicked) {
+            filtro_membros.presenca = if (filtro_membros.presenca == .offline) .todos else .offline;
+            topo = true;
+        }
+        fx += c2.w + 6;
+        const c3 = chip(ctx, dl, 0x6f0b, fx, y, @max(fim - fx, 0), i18n.tr("Sem bots", "Hide bots"), filtro_membros.tipo == .humanos, "membros-cargo-filtro-humanos");
+        if (c3.clicked) {
+            filtro_membros.tipo = if (filtro_membros.tipo == .humanos) .todos else .humanos;
+            topo = true;
+        }
+        fx += c3.w + 6;
+        const c4 = chip(ctx, dl, 0x6f0c, fx, y, @max(fim - fx, 0), i18n.tr("Só bots", "Bots only"), filtro_membros.tipo == .bots, "membros-cargo-filtro-so-bots");
+        if (c4.clicked) {
+            filtro_membros.tipo = if (filtro_membros.tipo == .bots) .todos else .bots;
+            topo = true;
+        }
+        y += 34;
+    }
     filtrar(ctx, q);
     if (!rem) {
         const comp = mc.completude(conhecidos, totalServidor(ctx), cortado);
@@ -480,6 +606,12 @@ fn listaMembros(ctx: *d.Ctx, dl: *c.ImDrawList, x: f32, y0: f32, iw: f32, bottom
         const u = ctx.store.user(uid);
         const nm = nomesDe(ctx, uid, &idb);
         w.avatarIn(ctx, ldl, guild, rr.x + 24, rr.y + rr.h / 2, 32, uid, .circle, null, 1);
+        if (u) |usr| if (usr.status != .offline) {
+            const dx = rr.x + 35;
+            const dy = rr.y + rr.h / 2 + 11;
+            d.circle(ldl, dx, dy, 6.2, ctx.col(.elevated));
+            d.circle(ldl, dx, dy, 4.4, w.statusColor(ctx, usr.status));
+        };
         const room = rr.w - 56 - w.botTagSpace(ctx, u, false);
         const ny = if (nm.sub.len > 0) rr.y + 4 else d.centerY(rr, 15);
         const nw = w.nameText(ctx, ldl, ctx.ui.get(.semibold), 15, rr.x + 48, ny, w.nameColor(ctx, guild, uid), guild, uid, nm.nome, room);
@@ -496,7 +628,7 @@ fn listaMembros(ctx: *d.Ctx, dl: *c.ImDrawList, x: f32, y0: f32, iw: f32, bottom
     }
     if (visiveis.items.len == 0) {
         const t = if (linhas.items.len > 0)
-            i18n.tr("Ninguém com esse nome.", "Nobody with that name.")
+            (if (filtro_membros.ativo() and q.vazia()) i18n.tr("Ninguém com esses filtros.", "Nobody matches these filters.") else i18n.tr("Ninguém com esse nome.", "Nobody with that name."))
         else if (rem)
             i18n.tr("Ninguém tem este cargo.", "Nobody has this role.")
         else

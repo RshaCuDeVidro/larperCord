@@ -160,14 +160,17 @@ const Letras = struct {
 
 // --- A legenda desenhada --------------------------------------------------------------------
 
-/// A legenda pronta para juntar com cada quadro: no meme, a barra (w × barra, opaca); no
-/// balão, a camada do tamanho do GIF (alfa direto) e quais pixels ela cobre inteiros.
+/// A legenda pronta para juntar com cada quadro: no meme, a barra (w × barra, opaca); nos
+/// outros modos, a camada do tamanho do GIF (alfa direto) e quais pixels ela cobre.
 const Camada = struct {
     px: []u8,
     w: u32,
     h: u32,
     barra: u32,
+    barra_embaixo: bool = false,
     mascara: []u8 = &.{},
+    /// Caixa do balão normalizada (x, y, w, h em 0..1) para arrastar o próprio balão.
+    caixa_norm: [4]f32 = .{ 0, 0, 0, 0 },
 
     fn deinit(cm: Camada) void {
         alloc.free(cm.px);
@@ -175,38 +178,88 @@ const Camada = struct {
     }
 };
 
-/// A legenda para um GIF w×h. `ponta`: para onde o balão aponta, de 0 a 1 em cada eixo.
-/// null: sem fonte, sem memória ou sem texto.
-fn fazerCamada(fs: *const Fontes, modo: lc.Modo, texto: []const u8, w: u32, h: u32, ponta: [2]f32) ?Camada {
-    const l = Letras.abrir(fs) orelse return null;
-    defer l.fechar();
+fn aplicarTexto(buf: *[lc.max_texto * 2 + 4]u8, src: []const u8, maiusculas: bool) []const u8 {
+    if (!maiusculas) return src;
+    return lc.paraMaiusculas(buf, src);
+}
+
+/// A legenda para um GIF w×h usando `l` já aberto (evita reabrir o FreeType a cada tecla).
+fn fazerCamadaCom(l: Letras, modo: lc.Modo, texto_raw: []const u8, baixo_raw: []const u8, w: u32, h: u32, ponta: [2]f32, balao_pos: ?[2]f32, est: lc.Estilo) ?Camada {
     const m = l.medidor();
+    var tb1: [lc.max_texto * 2 + 4]u8 = undefined;
+    var tb2: [lc.max_texto * 2 + 4]u8 = undefined;
+    const texto = aplicarTexto(&tb1, texto_raw, est.maiusculas);
+    const baixo = aplicarTexto(&tb2, baixo_raw, est.maiusculas);
+    const cor_txt = lc.Estilo.rgb(est.cor_texto);
+    const cor_bg = lc.Estilo.rgb(est.cor_fundo);
+    const cor_brd = lc.Estilo.rgb(est.cor_borda);
+    const wf: f32 = @floatFromInt(w);
+    const hf: f32 = @floatFromInt(h);
+
     switch (modo) {
         .meme => {
-            const b = lc.barra(w, h, texto, m);
+            const b = lc.barraComEscala(w, h, texto, est.escala_fonte, m);
             if (b.altura == 0 or lc.maisLarga(texto, &b.ajuste, m) <= 0) return null;
             const n = @as(usize, w) * b.altura;
             const px = alloc.alloc(u8, n * 4) catch return null;
-            @memset(px, 255);
+            for (0..n) |i| {
+                px[i * 4 + 0] = cor_bg[0];
+                px[i * 4 + 1] = cor_bg[1];
+                px[i * 4 + 2] = cor_bg[2];
+                px[i * 4 + 3] = 255;
+            }
             const alfa = alloc.alloc(u8, n) catch {
                 alloc.free(px);
                 return null;
             };
             defer alloc.free(alfa);
             @memset(alfa, 0);
+            const margem = @max(4, wf * 0.05);
             const a = &b.ajuste;
             for (a.quebra.slice(), 0..) |ln, i| {
                 const t = texto[ln.ini..ln.fim];
                 const lw = Letras.largura(l.tt, t, a.px);
                 const topo = b.topo + @as(f32, @floatFromInt(i)) * b.linha_h;
-                l.linha(t, a.px, (@as(f32, @floatFromInt(w)) - lw) / 2, l.baseDaLinha(topo, b.linha_h, a.px), alfa, w, b.altura);
+                const lx = lc.alinharX(margem, wf - 2 * margem, lw, est.alinhamento);
+                l.linha(t, a.px, lx, l.baseDaLinha(topo, b.linha_h, a.px), alfa, w, b.altura);
             }
-            lc.pintarTexto(px, alfa);
-            return .{ .px = px, .w = w, .h = b.altura, .barra = b.altura };
+            lc.pintarTextoCor(px, alfa, w, b.altura, cor_txt, cor_brd, est.contorno);
+            return .{ .px = px, .w = w, .h = b.altura, .barra = b.altura, .barra_embaixo = est.barra_embaixo };
+        },
+        .recorte => {
+            const alvo: lc.Ponto = .{ .x = ponta[0] * wf, .y = ponta[1] * hf };
+            const rc = lc.recorte(w, h, texto, alvo, est.escala_fonte, m);
+            const n = @as(usize, w) * h;
+            const px = alloc.alloc(u8, n * 4) catch return null;
+            @memset(px, 0);
+            lc.pintarRecorte(px, w, h, &rc, est);
+            if (rc.ajuste.quebra.n > 0) {
+                const alfa = alloc.alloc(u8, n) catch {
+                    alloc.free(px);
+                    return null;
+                };
+                defer alloc.free(alfa);
+                @memset(alfa, 0);
+                const a = &rc.ajuste;
+                for (a.quebra.slice(), 0..) |ln, i| {
+                    const t = texto[ln.ini..ln.fim];
+                    const lw = Letras.largura(l.tt, t, a.px);
+                    const topo = rc.topo + @as(f32, @floatFromInt(i)) * rc.linha_h;
+                    const lx = lc.alinharX(rc.margem_x, wf - 2 * rc.margem_x, lw, est.alinhamento);
+                    l.linha(t, a.px, lx, l.baseDaLinha(topo, rc.linha_h, a.px), alfa, w, h);
+                }
+                lc.pintarTextoCor(px, alfa, w, h, cor_txt, cor_brd, est.contorno);
+            }
+            const mascara = alloc.alloc(u8, n) catch {
+                alloc.free(px);
+                return null;
+            };
+            for (mascara, 0..) |*o, i| o.* = @intFromBool(px[i * 4 + 3] == 255);
+            return .{ .px = px, .w = w, .h = h, .barra = 0, .mascara = mascara };
         },
         .balao => {
-            const alvo: lc.Ponto = .{ .x = ponta[0] * @as(f32, @floatFromInt(w)), .y = ponta[1] * @as(f32, @floatFromInt(h)) };
-            const b = lc.balao(w, h, texto, alvo, m);
+            const alvo: lc.Ponto = .{ .x = ponta[0] * wf, .y = ponta[1] * hf };
+            const b = lc.balaoEx(w, h, texto, alvo, balao_pos, est.escala_fonte, m);
             if (b.ajuste.quebra.n == 0 or lc.maisLarga(texto, &b.ajuste, m) <= 0) return null;
             const n = @as(usize, w) * h;
             const px = alloc.alloc(u8, n * 4) catch return null;
@@ -217,20 +270,88 @@ fn fazerCamada(fs: *const Fontes, modo: lc.Modo, texto: []const u8, w: u32, h: u
             };
             defer alloc.free(alfa);
             @memset(alfa, 0);
-            lc.pintarBalao(px, w, h, &b);
+            lc.pintarBalaoEstilo(px, w, h, &b, est);
             const a = &b.ajuste;
+            const pad_x = @max(8, (wf - 2 * @max(5, wf * 0.04)) * 0.065);
             for (a.quebra.slice(), 0..) |ln, i| {
                 const t = texto[ln.ini..ln.fim];
                 const lw = Letras.largura(l.tt, t, a.px);
                 const topo = b.topo + @as(f32, @floatFromInt(i)) * b.linha_h;
-                l.linha(t, a.px, b.caixa.cx() - lw / 2, l.baseDaLinha(topo, b.linha_h, a.px), alfa, w, h);
+                const lx = lc.alinharX(b.caixa.x + pad_x, @max(b.caixa.w - 2 * pad_x, 1), lw, est.alinhamento);
+                l.linha(t, a.px, lx, l.baseDaLinha(topo, b.linha_h, a.px), alfa, w, h);
             }
-            lc.pintarTexto(px, alfa);
+            lc.pintarTextoCor(px, alfa, w, h, cor_txt, cor_brd, est.contorno);
             const mascara = alloc.alloc(u8, n) catch {
                 alloc.free(px);
                 return null;
             };
             for (mascara, 0..) |*o, i| o.* = @intFromBool(px[i * 4 + 3] == 255);
+            return .{
+                .px = px,
+                .w = w,
+                .h = h,
+                .barra = 0,
+                .mascara = mascara,
+                .caixa_norm = .{ b.caixa.x / wf, b.caixa.y / hf, b.caixa.w / wf, b.caixa.h / hf },
+            };
+        },
+        .impact => {
+            if (texto.len == 0 and baixo.len == 0) return null;
+            const n = @as(usize, w) * h;
+            const px = alloc.alloc(u8, n * 4) catch return null;
+            @memset(px, 0);
+            const alfa = alloc.alloc(u8, n) catch {
+                alloc.free(px);
+                return null;
+            };
+            defer alloc.free(alfa);
+            @memset(alfa, 0);
+            const margem = @max(8, wf * 0.05);
+            const max_w = wf - 2 * margem;
+            const k = std.math.clamp(est.escala_fonte, 0.5, 2.0);
+            const px_max = std.math.clamp(wf / 8.0 * k, 14, 110);
+            const px_min = @min(px_max, @max(11, wf / 24.0 * @min(k, 1.0)));
+            const max_h = @max(hf * 0.34, px_min * lc.entrelinha_barra * 2);
+            var desenhou = false;
+            if (texto.len > 0) {
+                const a = lc.ajustar(texto, max_w, max_h, px_min, px_max, lc.entrelinha_barra, m);
+                if (a.quebra.n > 0 and lc.maisLarga(texto, &a, m) > 0) {
+                    desenhou = true;
+                    const lh = a.px * lc.entrelinha_barra;
+                    const y0 = @max(6, hf * 0.035);
+                    for (a.quebra.slice(), 0..) |ln, i| {
+                        const t = texto[ln.ini..ln.fim];
+                        const lw = Letras.largura(l.tt, t, a.px);
+                        const lx = lc.alinharX(margem, max_w, lw, est.alinhamento);
+                        l.linha(t, a.px, lx, l.baseDaLinha(y0 + @as(f32, @floatFromInt(i)) * lh, lh, a.px), alfa, w, h);
+                    }
+                }
+            }
+            if (baixo.len > 0) {
+                const a = lc.ajustar(baixo, max_w, max_h, px_min, px_max, lc.entrelinha_barra, m);
+                if (a.quebra.n > 0 and lc.maisLarga(baixo, &a, m) > 0) {
+                    desenhou = true;
+                    const lh = a.px * lc.entrelinha_barra;
+                    const y0 = @max(6, hf - @max(6, hf * 0.035) - a.altura);
+                    for (a.quebra.slice(), 0..) |ln, i| {
+                        const t = baixo[ln.ini..ln.fim];
+                        const lw = Letras.largura(l.tt, t, a.px);
+                        const lx = lc.alinharX(margem, max_w, lw, est.alinhamento);
+                        l.linha(t, a.px, lx, l.baseDaLinha(y0 + @as(f32, @floatFromInt(i)) * lh, lh, a.px), alfa, w, h);
+                    }
+                }
+            }
+            if (!desenhou) {
+                alloc.free(px);
+                return null;
+            }
+            const borda_px: u8 = if (est.contorno == 0) 0 else @min(@max(est.contorno, 1), 6);
+            lc.pintarTextoCor(px, alfa, w, h, cor_txt, cor_brd, borda_px);
+            const mascara = alloc.alloc(u8, n) catch {
+                alloc.free(px);
+                return null;
+            };
+            for (mascara, 0..) |*o, i| o.* = @intFromBool(px[i * 4 + 3] > 200);
             return .{ .px = px, .w = w, .h = h, .barra = 0, .mascara = mascara };
         },
     }
@@ -375,7 +496,10 @@ const Fazer = struct {
     url: []u8,
     modo: lc.Modo,
     texto: []u8,
+    texto_baixo: []u8,
     ponta: [2]f32,
+    balao_pos: ?[2]f32,
+    estilo: lc.Estilo,
     fontes: Fontes,
     base: [2]u32,
     total: u32,
@@ -446,6 +570,7 @@ fn freeJob() void {
         .abrir => |a| alloc.free(a.url),
         .fazer => |f| {
             alloc.free(f.texto);
+            alloc.free(f.texto_baixo);
             alloc.free(f.url);
         },
     }
@@ -554,6 +679,9 @@ const Passada = struct {
     h: u32,
     saltos: lc.Saltos,
     total: u32,
+    estilo: lc.Estilo,
+    /// Máscara para a barra embaixo (quando `camada.barra > 0 and camada.barra_embaixo`).
+    mascara_baixo: []const u8 = &.{},
     /// O quadro que entrou e ainda espera o tempo dos que ficaram de fora.
     pend: []u8,
     pend_ms: u32 = 0,
@@ -565,12 +693,16 @@ const Passada = struct {
     falhou: bool = false,
 
     fn protecao(p: *const Passada) ge.Protecao {
-        return if (p.camada.barra > 0) .{ .linhas = p.camada.barra } else .{ .mascara = p.camada.mascara };
+        if (p.camada.barra > 0) {
+            return if (p.camada.barra_embaixo) .{ .mascara = p.mascara_baixo } else .{ .linhas = p.camada.barra };
+        }
+        return .{ .mascara = p.camada.mascara };
     }
 
     fn escreve(p: *Passada) bool {
         if (!p.tem_pend) return true;
-        p.esc.quadro(p.pend, p.pend_ms, p.protecao()) catch {
+        const dms = lc.escalarAtraso(p.pend_ms, p.estilo.velocidade);
+        p.esc.quadro(p.pend, dms, p.protecao()) catch {
             p.falhou = true;
             return false;
         };
@@ -595,15 +727,96 @@ const Passada = struct {
         }
         if (!p.escreve()) return false;
         reduzir(rgba, sw, sh, p.reduzido, p.w, p.h);
-        lc.compor(p.pend, p.reduzido, p.w, p.h, if (p.camada.barra > 0) p.camada.px else &.{}, p.camada.barra, if (p.camada.barra > 0) null else p.camada.px);
+        lc.comporEx(
+            p.pend,
+            p.reduzido,
+            p.w,
+            p.h,
+            if (p.camada.barra > 0) p.camada.px else &.{},
+            p.camada.barra,
+            p.camada.barra_embaixo,
+            if (p.camada.barra > 0) null else p.camada.px,
+            p.estilo.espelhar,
+        );
         p.pend_ms = ms;
         p.tem_pend = true;
         return true;
     }
 };
 
+/// Um quadro guardado em memória para Reverso / Ida-e-volta.
+const QuadroGuardado = struct {
+    px: []u8,
+    ms: u32,
+};
+
+/// Coleta os quadros já compostos para poder escrever de trás para frente (ou ida e volta).
+const Coletor = struct {
+    camada: *const Camada,
+    w: u32,
+    h: u32,
+    out_h: u32,
+    saltos: lc.Saltos,
+    total: u32,
+    estilo: lc.Estilo,
+    reduzido: []u8,
+    lista: std.ArrayList(QuadroGuardado) = .empty,
+    bytes_mem: usize = 0,
+    vistos: u32 = 0,
+    ms: u64 = 0,
+    falhou: bool = false,
+
+    /// Teto de memória dos quadros guardados (~72 MB) para não pesar em GIFs gigantes.
+    const max_mem: usize = 72 * 1024 * 1024;
+
+    fn deinit(co: *Coletor) void {
+        for (co.lista.items) |q| alloc.free(q.px);
+        co.lista.deinit(alloc);
+    }
+
+    fn f(ctx: *anyopaque, rgba: []const u8, sw: usize, sh: usize, ms: u32) bool {
+        const co: *Coletor = @ptrCast(@alignCast(ctx));
+        if (stopping.load(.acquire)) return false;
+        if (co.vistos >= co.total or co.ms >= lc.duracao_max_ms) return false;
+        co.vistos += 1;
+        co.ms += ms;
+        progresso.store(@intCast(@min(450, @as(u64, co.vistos) * 450 / @max(co.total, 1))), .release);
+        if (!co.saltos.entra()) {
+            if (co.lista.items.len > 0) co.lista.items[co.lista.items.len - 1].ms +|= ms;
+            return true;
+        }
+        const sz = @as(usize, co.w) * co.out_h * 4;
+        if (co.bytes_mem + sz > max_mem) return false;
+        const buf = alloc.alloc(u8, sz) catch {
+            co.falhou = true;
+            return false;
+        };
+        reduzir(rgba, sw, sh, co.reduzido, co.w, co.h);
+        lc.comporEx(
+            buf,
+            co.reduzido,
+            co.w,
+            co.h,
+            if (co.camada.barra > 0) co.camada.px else &.{},
+            co.camada.barra,
+            co.camada.barra_embaixo,
+            if (co.camada.barra > 0) null else co.camada.px,
+            co.estilo.espelhar,
+        );
+        co.lista.append(alloc, .{ .px = buf, .ms = ms }) catch {
+            alloc.free(buf);
+            co.falhou = true;
+            return false;
+        };
+        co.bytes_mem += sz;
+        return true;
+    }
+};
+
 /// Faz o GIF com a legenda, diminuindo até caber no limite, e grava na pasta temporária.
 fn fazerGif(fz: *const Fazer) Feito {
+    const letras = Letras.abrir(&fz.fontes) orelse return .{};
+    defer letras.fechar();
     var plano: lc.Plano = .{};
     var tentativa: u32 = 0;
     while (tentativa < 8 and !stopping.load(.acquire)) : (tentativa += 1) {
@@ -612,33 +825,119 @@ fn fazerGif(fz: *const Fazer) Feito {
         const dims = lc.escalar(fz.base, plano.escala);
         const w = dims[0];
         const h = dims[1];
-        const camada = fazerCamada(&fz.fontes, fz.modo, fz.texto, w, h, fz.ponta) orelse return .{};
+        const camada = fazerCamadaCom(letras, fz.modo, fz.texto, fz.texto_baixo, w, h, fz.ponta, fz.balao_pos, fz.estilo) orelse return .{};
         defer camada.deinit();
         const out_h = h + camada.barra;
         if (w > 65535 or out_h > 65535) return .{};
         var esc = ge.Escritor.init(alloc, @intCast(w), @intCast(out_h), .{ .tolerancia = if (fz.gif) 0 else 3 }) catch return .{};
         defer esc.deinit();
-        const pend = alloc.alloc(u8, @as(usize, w) * out_h * 4) catch return .{};
-        defer alloc.free(pend);
         const red = alloc.alloc(u8, @as(usize, w) * h * 4) catch return .{};
         defer alloc.free(red);
-        var p: Passada = .{
-            .esc = &esc,
-            .camada = &camada,
-            .w = w,
-            .h = h,
-            .saltos = .{ .passo = plano.passo },
-            .total = fz.total,
-            .pend = pend,
-            .reduzido = red,
-        };
-        _ = porQuadros(fonte.items, fz.url, fonte_video, .{ .ctx = &p, .f = Passada.f });
-        if (stopping.load(.acquire) or p.falhou) return .{};
-        if (!p.passou) _ = p.escreve();
-        if (p.falhou) return .{};
+        var masc_baixo: []u8 = &.{};
+        defer if (masc_baixo.len > 0) alloc.free(masc_baixo);
+        if (camada.barra > 0 and camada.barra_embaixo) {
+            masc_baixo = alloc.alloc(u8, @as(usize, w) * out_h) catch return .{};
+            const n_img = @as(usize, w) * h;
+            @memset(masc_baixo[0..n_img], 0);
+            @memset(masc_baixo[n_img..], 1);
+        }
+        const prot: ge.Protecao = if (camada.barra > 0)
+            (if (camada.barra_embaixo) .{ .mascara = masc_baixo } else .{ .linhas = camada.barra })
+        else
+            .{ .mascara = camada.mascara };
+
+        var passou = false;
+        var vistos: u32 = 0;
+        var total_est: u32 = fz.total;
+
+        if (fz.estilo.reproducao == .normal) {
+            const pend = alloc.alloc(u8, @as(usize, w) * out_h * 4) catch return .{};
+            defer alloc.free(pend);
+            var p: Passada = .{
+                .esc = &esc,
+                .camada = &camada,
+                .w = w,
+                .h = h,
+                .saltos = .{ .passo = plano.passo },
+                .total = fz.total,
+                .estilo = fz.estilo,
+                .mascara_baixo = masc_baixo,
+                .pend = pend,
+                .reduzido = red,
+            };
+            _ = porQuadros(fonte.items, fz.url, fonte_video, .{ .ctx = &p, .f = Passada.f });
+            if (stopping.load(.acquire) or p.falhou) return .{};
+            if (!p.passou) _ = p.escreve();
+            if (p.falhou) return .{};
+            passou = p.passou;
+            vistos = p.vistos;
+        } else {
+            var co: Coletor = .{
+                .camada = &camada,
+                .w = w,
+                .h = h,
+                .out_h = out_h,
+                .saltos = .{ .passo = plano.passo },
+                .total = fz.total,
+                .estilo = fz.estilo,
+                .reduzido = red,
+            };
+            defer co.deinit();
+            _ = porQuadros(fonte.items, fz.url, fonte_video, .{ .ctx = &co, .f = Coletor.f });
+            if (stopping.load(.acquire) or co.falhou) return .{};
+            const n = co.lista.items.len;
+            if (n == 0) return .{};
+            const total_out: usize = if (fz.estilo.reproducao == .vai_volta and n > 2) n * 2 - 2 else n;
+            total_est = @intCast(total_out);
+            var escritos: usize = 0;
+            if (fz.estilo.reproducao == .reverso) {
+                var i = n;
+                while (i > 0) {
+                    i -= 1;
+                    if (stopping.load(.acquire)) return .{};
+                    const q = co.lista.items[i];
+                    esc.quadro(q.px, lc.escalarAtraso(q.ms, fz.estilo.velocidade), prot) catch return .{};
+                    escritos += 1;
+                    progresso.store(@intCast(450 + @min(550, escritos * 550 / @max(total_out, 1))), .release);
+                    if (esc.tamanho() > limite) {
+                        passou = true;
+                        break;
+                    }
+                }
+            } else {
+                // Vai-e-volta: 0..n-1 e depois n-2..1.
+                for (co.lista.items) |q| {
+                    if (stopping.load(.acquire)) return .{};
+                    esc.quadro(q.px, lc.escalarAtraso(q.ms, fz.estilo.velocidade), prot) catch return .{};
+                    escritos += 1;
+                    progresso.store(@intCast(450 + @min(550, escritos * 550 / @max(total_out, 1))), .release);
+                    if (esc.tamanho() > limite) {
+                        passou = true;
+                        break;
+                    }
+                }
+                if (!passou and n > 2) {
+                    var i = n - 1;
+                    while (i > 1) {
+                        i -= 1;
+                        if (stopping.load(.acquire)) return .{};
+                        const q = co.lista.items[i];
+                        esc.quadro(q.px, lc.escalarAtraso(q.ms, fz.estilo.velocidade), prot) catch return .{};
+                        escritos += 1;
+                        progresso.store(@intCast(450 + @min(550, escritos * 550 / @max(total_out, 1))), .release);
+                        if (esc.tamanho() > limite) {
+                            passou = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            vistos = @intCast(escritos);
+        }
+
         var bytes: u64 = esc.tamanho();
-        if (p.passou) bytes = lc.estimar(bytes, p.vistos, fz.total);
-        if (!p.passou and esc.quadros > 0) {
+        if (passou) bytes = lc.estimar(bytes, vistos, total_est);
+        if (!passou and esc.quadros > 0) {
             const gif = esc.fim() catch return .{};
             defer alloc.free(gif);
             if (gif.len <= limite) return gravar(fz, gif, w, out_h, plano);
@@ -697,8 +996,18 @@ const Dialogo = struct {
     primeiro_tex: ?*c.SDL_Texture = null,
     modo: lc.Modo = .meme,
     texto: [lc.max_texto + 1]u8 = @splat(0),
-    ponta: [2]f32 = .{ 0.3, 0.85 },
+    texto_baixo: [lc.max_texto + 1]u8 = @splat(0),
+    ponta: [2]f32 = .{ 0.35, 0.72 },
+    /// Posição manual do balão (centro normalizado 0..1); null = automático no topo.
+    balao_pos: ?[2]f32 = null,
+    /// Arrastando a caixa do balão (true) ou a ponta da cauda (false).
+    arrastando_caixa: bool = false,
+    estilo: lc.Estilo = lc.Estilo.padrao(.meme),
+    personalizar: bool = false,
     fontes: Fontes = .{},
+    /// Biblioteca do FreeType mantida aberta enquanto o diálogo existe (evita travar ao digitar).
+    tt_cache: ?Letras = null,
+    tt_cache_n: usize = 0,
     camada: ?Camada = null,
     camada_sig: u64 = 0,
     camada_tex: ?*c.SDL_Texture = null,
@@ -748,6 +1057,7 @@ pub fn fechar() void {
     if (g.primeiro_tex) |t| c.SDL_DestroyTexture(t);
     if (g.camada_tex) |t| c.SDL_DestroyTexture(t);
     if (g.camada) |cm| cm.deinit();
+    if (g.tt_cache) |l| l.fechar();
     if (g.aberto.primeiro) |p| alloc.free(p);
     alloc.free(g.titulo);
     alloc.free(g.mostra);
@@ -900,14 +1210,39 @@ fn textoDe(g: *const Dialogo) []const u8 {
     return std.mem.trim(u8, std.mem.sliceTo(&g.texto, 0), " \t\r\n");
 }
 
-/// A legenda da prévia, refeita quando o texto, o jeito, a ponta ou o tamanho mudam.
+fn textoBaixoDe(g: *const Dialogo) []const u8 {
+    return std.mem.trim(u8, std.mem.sliceTo(&g.texto_baixo, 0), " \t\r\n");
+}
+
+fn letrasCache(g: *Dialogo) ?Letras {
+    if (g.tt_cache) |l| {
+        if (g.tt_cache_n == g.fontes.n) return l;
+        l.fechar();
+        g.tt_cache = null;
+    }
+    const l = Letras.abrir(&g.fontes) orelse return null;
+    g.tt_cache = l;
+    g.tt_cache_n = g.fontes.n;
+    return l;
+}
+
+/// A legenda da prévia, refeita quando o texto, o jeito, a ponta, o estilo ou o tamanho mudam.
 fn atualizarCamada(ctx: *d.Ctx, g: *Dialogo) void {
     const base = baseDe(g);
     const texto = textoDe(g);
+    const baixo = if (g.modo == .impact) textoBaixoDe(g) else "";
     var hs = std.hash.Wyhash.init(@intFromEnum(g.modo));
     hs.update(texto);
+    hs.update(&.{0});
+    hs.update(baixo);
     hs.update(std.mem.asBytes(&base));
-    if (g.modo == .balao) hs.update(std.mem.asBytes(&g.ponta));
+    if (g.modo == .balao or g.modo == .recorte) hs.update(std.mem.asBytes(&g.ponta));
+    if (g.modo == .balao) {
+        const tem_pos: u8 = if (g.balao_pos != null) 1 else 0;
+        hs.update(&.{tem_pos});
+        if (g.balao_pos) |bp| hs.update(std.mem.asBytes(&bp));
+    }
+    hs.update(std.mem.asBytes(&g.estilo));
     const sig = hs.final() | 1;
     if (sig == g.camada_sig and (g.camada == null or g.camada_tex != null)) return;
     const outra = sig != g.camada_sig;
@@ -915,11 +1250,21 @@ fn atualizarCamada(ctx: *d.Ctx, g: *Dialogo) void {
     if (outra) {
         if (g.camada) |cm| cm.deinit();
         g.sem_letras = false;
-        if (texto.len > 0 and !g.sem_fonte) completarFontes(ctx, g, texto);
-        g.camada = if (texto.len == 0 or g.sem_fonte) null else fazerCamada(&g.fontes, g.modo, texto, base[0], base[1], g.ponta);
-        if (texto.len > 0 and g.camada == null and !g.sem_fonte) {
-            if (Letras.abrir(&g.fontes)) |l| {
-                l.fechar();
+        const precisa_texto = g.modo != .recorte;
+        const tem_algum = texto.len > 0 or baixo.len > 0;
+        if (tem_algum and !g.sem_fonte) {
+            if (texto.len > 0) completarFontes(ctx, g, texto);
+            if (baixo.len > 0) completarFontes(ctx, g, baixo);
+        }
+        g.camada = if ((precisa_texto and !tem_algum) or g.sem_fonte) null else blk: {
+            const l = letrasCache(g) orelse {
+                g.sem_fonte = true;
+                break :blk null;
+            };
+            break :blk fazerCamadaCom(l, g.modo, texto, baixo, base[0], base[1], g.ponta, g.balao_pos, g.estilo);
+        };
+        if (precisa_texto and tem_algum and g.camada == null and !g.sem_fonte) {
+            if (letrasCache(g) != null) {
                 g.sem_letras = true;
             } else g.sem_fonte = true;
         }
@@ -949,8 +1294,7 @@ fn atualizarCamada(ctx: *d.Ctx, g: *Dialogo) void {
 /// algumas por vez (o fontconfig ordena todas as fontes a cada pergunta).
 fn completarFontes(ctx: *d.Ctx, g: *Dialogo, texto: []const u8) void {
     if (g.fontes.n >= max_fontes or g.n_procuradas >= g.procuradas.len) return;
-    const l = Letras.abrir(&g.fontes) orelse return;
-    defer l.fechar();
+    const l = letrasCache(g) orelse return;
     var novas: usize = 0;
     var it = std.unicode.Utf8View.initUnchecked(texto).iterator();
     while (it.nextCodepoint()) |cp| {
@@ -970,6 +1314,7 @@ fn completarFontes(ctx: *d.Ctx, g: *Dialogo, texto: []const u8) void {
         g.fontes.lista[g.fontes.n] = fl;
         g.fontes.n += 1;
         _ = larper_tt_face(l.tt, fl.data.ptr, @intCast(fl.data.len), fl.index, fl.engrossar);
+        g.tt_cache_n = g.fontes.n;
     }
 }
 
@@ -986,19 +1331,49 @@ fn imagem(dl: *c.ImDrawList, t: *c.SDL_Texture, r: d.Rect) void {
     c.ImDrawList_AddImage(dl, ref, d.v(r.x, r.y), d.v(r.right(), r.bottom()));
 }
 
+fn imagemEspelhada(dl: *c.ImDrawList, ref: c.ImTextureRef, r: d.Rect, espelhar: bool) void {
+    if (espelhar)
+        c.ImDrawList_AddImageEx(dl, ref, d.v(r.x, r.y), d.v(r.right(), r.bottom()), d.v(1, 0), d.v(0, 1), 0xFFFFFFFF)
+    else
+        c.ImDrawList_AddImage(dl, ref, d.v(r.x, r.y), d.v(r.right(), r.bottom()));
+}
+
+/// Troca de modo mantendo os efeitos do GIF (velocidade, reprodução, espelhar) e usando
+/// as cores e opções padrão do modo novo.
+fn trocarModo(g: *Dialogo, novo: lc.Modo) void {
+    if (g.modo == novo) return;
+    const vel = g.estilo.velocidade;
+    const rep = g.estilo.reproducao;
+    const esp = g.estilo.espelhar;
+    g.modo = novo;
+    g.estilo = lc.Estilo.padrao(novo);
+    g.estilo.velocidade = vel;
+    g.estilo.reproducao = rep;
+    g.estilo.espelhar = esp;
+    g.balao_pos = null;
+}
+
 /// Começa a fazer o GIF (Enviar).
 fn enviar(ctx: *d.Ctx, g: *Dialogo) void {
     if (thread != null or !g.aberto.ok) return;
     const texto = alloc.dupe(u8, textoDe(g)) catch return;
+    const texto_baixo = alloc.dupe(u8, if (g.modo == .impact) textoBaixoDe(g) else "") catch {
+        alloc.free(texto);
+        return;
+    };
     const url = alloc.dupe(u8, g.fonte_url) catch {
         alloc.free(texto);
+        alloc.free(texto_baixo);
         return;
     };
     var fz: Fazer = .{
         .url = url,
         .modo = g.modo,
         .texto = texto,
+        .texto_baixo = texto_baixo,
         .ponta = g.ponta,
+        .balao_pos = g.balao_pos,
+        .estilo = g.estilo,
         .fontes = g.fontes,
         .base = g.aberto.base,
         .total = g.aberto.total,
@@ -1013,6 +1388,7 @@ fn enviar(ctx: *d.Ctx, g: *Dialogo) void {
     g.erro_fazer = false;
     if (!start(.{ .fazer = fz })) {
         alloc.free(texto);
+        alloc.free(texto_baixo);
         alloc.free(url);
         g.erro_fazer = true;
         return;
@@ -1026,6 +1402,8 @@ const id_previa: usize = 0x7C10;
 const id_enviar: usize = 0x7C11;
 const id_cancelar: usize = 0x7C12;
 const id_previas: usize = 0x7C13;
+const id_pers: usize = 0x7C14;
+const id_painel: usize = 0x7C20;
 
 fn segmento(ctx: *d.Ctx, dl: *c.ImDrawList, id: usize, r: d.Rect, label: []const u8, on: bool) bool {
     const hb = d.hit(ctx, id, r);
@@ -1068,6 +1446,183 @@ fn estado(buf: []u8, g: *const Dialogo) ?struct { texto: []const u8, ruim: bool 
     };
 }
 
+fn chipPequeno(ctx: *d.Ctx, dl: *c.ImDrawList, id: usize, r: d.Rect, label: []const u8, on: bool, enabled: bool) bool {
+    const hb = d.hit(ctx, id, r);
+    const rad: f32 = 6;
+    if (on) {
+        d.rect(dl, r, ctx.col(.accent).alpha(0.22), rad);
+        d.border(dl, r, ctx.col(.accent), rad, 1);
+    } else {
+        d.rect(dl, r, if (hb.hovered and enabled) ctx.col(.hover) else ctx.col(.rail).alpha(0.55), rad);
+        d.border(dl, r, ctx.col(.border), rad, 1);
+    }
+    const f = ctx.ui.get(.medium);
+    _ = d.textClipped(dl, f, 11.5, r.x + @max(4, (r.w - d.width(f, 11.5, label)) / 2), d.centerY(r, 11.5), if (on) ctx.col(.text) else ctx.col(.muted), label, r.w - 8);
+    return enabled and hb.clicked;
+}
+
+fn sliderInline(ctx: *d.Ctx, dl: *c.ImDrawList, id: usize, tr: d.Rect, val: *f32, min_v: f32, max_v: f32, enabled: bool) void {
+    const hr: d.Rect = .{ .x = tr.x - 6, .y = tr.y - 9, .w = tr.w + 12, .h = tr.h + 18 };
+    const hb = d.hit(ctx, id, hr);
+    if (enabled and hb.held) {
+        const k = std.math.clamp((ctx.mouse.x - tr.x) / @max(tr.w, 1), 0, 1);
+        val.* = min_v + k * (max_v - min_v);
+    }
+    const k = std.math.clamp((val.* - min_v) / @max(max_v - min_v, 0.001), 0, 1);
+    d.rect(dl, tr, ctx.col(.rail).mix(ctx.col(.text), 0.12), 2);
+    d.rect(dl, .{ .x = tr.x, .y = tr.y, .w = tr.w * k, .h = tr.h }, ctx.col(.accent), 2);
+    const kx = tr.x + tr.w * k;
+    d.circle(dl, kx, tr.y + tr.h / 2, if (hb.hovered or hb.held) 6.5 else 5.5, d.Rgba.white);
+    c.ImDrawList_AddCircleEx(dl, d.v(kx, tr.y + tr.h / 2), if (hb.hovered or hb.held) 6.5 else 5.5, ctx.col(.border).u(), 0, 1, 0);
+}
+
+const paleta_cores = [_]u32{ 0xFFFFFF, 0x000000, 0xFFE600, 0xFF4D6D, 0x5865F2, 0x2ECC71, 0xFF8C00, 0x313338 };
+
+fn linhaCores(ctx: *d.Ctx, dl: *c.ImDrawList, base_id: usize, x: f32, y: f32, w: f32, label: []const u8, cor: *u32, enabled: bool) f32 {
+    const f = ctx.ui.get(.medium);
+    _ = d.textClipped(dl, f, 11.5, x, y + 2, ctx.col(.muted), label, 72);
+    const sx0 = x + 68;
+    const sw: f32 = 17;
+    const gap: f32 = 5;
+    for (paleta_cores, 0..) |hex, i| {
+        const sx = sx0 + @as(f32, @floatFromInt(i)) * (sw + gap);
+        if (sx + sw > x + w) break;
+        const sr: d.Rect = .{ .x = sx, .y = y, .w = sw, .h = sw };
+        const hb = d.hit(ctx, base_id + i, sr);
+        d.rect(dl, sr, d.Rgba.hex(hex), 4);
+        const on = cor.* == hex;
+        d.border(dl, sr, if (on) ctx.col(.accent) else ctx.col(.border), 4, if (on) 2 else 1);
+        if (enabled and hb.clicked) cor.* = hex;
+    }
+    return 24;
+}
+
+/// Painel lateral "Personalizar": presets, tipografia, cores e efeitos do GIF.
+fn painelPersonalizar(ctx: *d.Ctx, dl: *c.ImDrawList, g: *Dialogo, area: d.Rect) void {
+    const enabled = g.fase != .fazendo;
+    const fam = ctx.ui;
+    const x = area.x;
+    const w = area.w;
+    var y = area.y;
+
+    // Presets rápidos de visual.
+    d.text(dl, fam.get(.semibold), 11.5, x, y, ctx.col(.muted), i18n.tr("ESTILO RÁPIDO", "QUICK STYLE"));
+    y += 18;
+    const Pres = struct { pt: []const u8, en: []const u8, txt: u32, bg: u32, brd: u32, cont: u8 };
+    const presets = [_]Pres{
+        .{ .pt = "Clássico", .en = "Classic", .txt = 0x000000, .bg = 0xFFFFFF, .brd = 0x18181F, .cont = 0 },
+        .{ .pt = "Escuro", .en = "Dark", .txt = 0xFFFFFF, .bg = 0x1A1B20, .brd = 0x3A3C46, .cont = 0 },
+        .{ .pt = "Roxo", .en = "Blurple", .txt = 0xFFFFFF, .bg = 0x313338, .brd = 0x5865F2, .cont = 0 },
+        .{ .pt = "Meme", .en = "Bold", .txt = 0xFFE600, .bg = 0x000000, .brd = 0x000000, .cont = 3 },
+    };
+    const pw4 = (w - 12) / 4;
+    for (presets, 0..) |pr, i| {
+        const r: d.Rect = .{ .x = x + @as(f32, @floatFromInt(i)) * (pw4 + 4), .y = y, .w = pw4, .h = 24 };
+        const on = g.estilo.cor_texto == pr.txt and g.estilo.cor_fundo == pr.bg and g.estilo.cor_borda == pr.brd;
+        if (chipPequeno(ctx, dl, id_painel + i, r, i18n.tr(pr.pt, pr.en), on, enabled)) {
+            g.estilo.cor_texto = pr.txt;
+            g.estilo.cor_fundo = pr.bg;
+            g.estilo.cor_borda = pr.brd;
+            if (g.modo == .impact) g.estilo.contorno = @max(pr.cont, 2) else g.estilo.contorno = pr.cont;
+        }
+    }
+    y += 34;
+
+    // Tipografia: tamanho, alinhamento, maiúsculas, contorno e posição.
+    d.text(dl, fam.get(.semibold), 11.5, x, y, ctx.col(.muted), i18n.tr("TEXTO", "TEXT"));
+    y += 18;
+    var tb: [32]u8 = undefined;
+    const pct: u32 = @intFromFloat(@round(g.estilo.escala_fonte * 100));
+    const sz_lbl = i18n.fmt(&tb, "Tamanho {d}%", "Size {d}%", .{pct});
+    d.text(dl, fam.get(.medium), 11.5, x, y, ctx.col(.text), sz_lbl);
+    sliderInline(ctx, dl, id_painel + 10, .{ .x = x + 92, .y = y + 6, .w = w - 96, .h = 4 }, &g.estilo.escala_fonte, 0.5, 2.0, enabled);
+    y += 24;
+
+    const al_lbl = [_]struct { a: lc.Alinhamento, pt: []const u8, en: []const u8 }{
+        .{ .a = .esquerda, .pt = "Esq", .en = "Left" },
+        .{ .a = .centro, .pt = "Centro", .en = "Center" },
+        .{ .a = .direita, .pt = "Dir", .en = "Right" },
+    };
+    const aw = (w - 16) / 4;
+    for (al_lbl, 0..) |al, i| {
+        const r: d.Rect = .{ .x = x + @as(f32, @floatFromInt(i)) * (aw + 4), .y = y, .w = aw, .h = 24 };
+        if (chipPequeno(ctx, dl, id_painel + 12 + i, r, i18n.tr(al.pt, al.en), g.estilo.alinhamento == al.a, enabled)) g.estilo.alinhamento = al.a;
+    }
+    const caps_r: d.Rect = .{ .x = x + 3 * (aw + 4), .y = y, .w = w - 3 * (aw + 4), .h = 24 };
+    if (chipPequeno(ctx, dl, id_painel + 15, caps_r, "CAPS", g.estilo.maiusculas, enabled)) g.estilo.maiusculas = !g.estilo.maiusculas;
+    y += 30;
+
+    var cb: [32]u8 = undefined;
+    const ct_lbl = i18n.fmt(&cb, "Contorno {d}px", "Stroke {d}px", .{g.estilo.contorno});
+    d.text(dl, fam.get(.medium), 11.5, x, y, ctx.col(.text), ct_lbl);
+    var cf: f32 = @floatFromInt(g.estilo.contorno);
+    sliderInline(ctx, dl, id_painel + 16, .{ .x = x + 92, .y = y + 6, .w = w - 96, .h = 4 }, &cf, 0, 6, enabled);
+    g.estilo.contorno = @intFromFloat(@round(std.math.clamp(cf, 0, 6)));
+    y += 24;
+
+    if (g.modo == .meme) {
+        const hw = (w - 6) / 2;
+        if (chipPequeno(ctx, dl, id_painel + 17, .{ .x = x, .y = y, .w = hw, .h = 24 }, i18n.tr("Barra em cima", "Top bar"), !g.estilo.barra_embaixo, enabled)) g.estilo.barra_embaixo = false;
+        if (chipPequeno(ctx, dl, id_painel + 18, .{ .x = x + hw + 6, .y = y, .w = hw, .h = 24 }, i18n.tr("Barra embaixo", "Bottom bar"), g.estilo.barra_embaixo, enabled)) g.estilo.barra_embaixo = true;
+        y += 30;
+    } else if (g.modo == .balao) {
+        const hw = (w - 6) / 2;
+        if (chipPequeno(ctx, dl, id_painel + 17, .{ .x = x, .y = y, .w = hw, .h = 24 }, i18n.tr("Sombra", "Shadow"), g.estilo.sombra, enabled)) g.estilo.sombra = !g.estilo.sombra;
+        if (chipPequeno(ctx, dl, id_painel + 18, .{ .x = x + hw + 6, .y = y, .w = hw, .h = 24 }, i18n.tr("Centralizar", "Reset pos"), false, enabled and g.balao_pos != null)) g.balao_pos = null;
+        y += 30;
+    }
+    y += 4;
+
+    // Cores.
+    d.text(dl, fam.get(.semibold), 11.5, x, y, ctx.col(.muted), i18n.tr("CORES", "COLORS"));
+    y += 18;
+    y += linhaCores(ctx, dl, id_painel + 20, x, y, w, i18n.tr("Texto", "Text"), &g.estilo.cor_texto, enabled);
+    if (g.modo != .impact) {
+        y += linhaCores(ctx, dl, id_painel + 30, x, y, w, i18n.tr("Fundo", "Fill"), &g.estilo.cor_fundo, enabled);
+    }
+    if (g.modo != .meme or g.estilo.contorno > 0) {
+        y += linhaCores(ctx, dl, id_painel + 40, x, y, w, i18n.tr("Borda", "Outline"), &g.estilo.cor_borda, enabled);
+    }
+    y += 8;
+
+    // Efeitos do GIF (velocidade, reverso/ida-e-volta, espelhar).
+    d.text(dl, fam.get(.semibold), 11.5, x, y, ctx.col(.muted), i18n.tr("EFEITOS DO GIF", "GIF EFFECTS"));
+    y += 18;
+    const vels = [_]struct { v: f32, lbl: []const u8 }{
+        .{ .v = 0.5, .lbl = "0.5x" },
+        .{ .v = 1.0, .lbl = "1x" },
+        .{ .v = 1.5, .lbl = "1.5x" },
+        .{ .v = 2.0, .lbl = "2x" },
+        .{ .v = 3.0, .lbl = "3x" },
+    };
+    const vw5 = (w - 16) / 5;
+    for (vels, 0..) |vl, i| {
+        const r: d.Rect = .{ .x = x + @as(f32, @floatFromInt(i)) * (vw5 + 4), .y = y, .w = vw5, .h = 24 };
+        if (chipPequeno(ctx, dl, id_painel + 50 + i, r, vl.lbl, @abs(g.estilo.velocidade - vl.v) < 0.05, enabled)) g.estilo.velocidade = vl.v;
+    }
+    y += 30;
+
+    const reps = [_]struct { r: lc.Reproducao, pt: []const u8, en: []const u8 }{
+        .{ .r = .normal, .pt = "Normal", .en = "Normal" },
+        .{ .r = .reverso, .pt = "Reverso", .en = "Reverse" },
+        .{ .r = .vai_volta, .pt = "Vai-volta", .en = "Boomerang" },
+    };
+    const rw3 = (w - 8) / 3;
+    for (reps, 0..) |rp, i| {
+        const r: d.Rect = .{ .x = x + @as(f32, @floatFromInt(i)) * (rw3 + 4), .y = y, .w = rw3, .h = 24 };
+        if (chipPequeno(ctx, dl, id_painel + 56 + i, r, i18n.tr(rp.pt, rp.en), g.estilo.reproducao == rp.r, enabled)) g.estilo.reproducao = rp.r;
+    }
+    y += 30;
+
+    const hw = (w - 6) / 2;
+    if (chipPequeno(ctx, dl, id_painel + 60, .{ .x = x, .y = y, .w = hw, .h = 24 }, i18n.tr("Espelhar", "Flip H"), g.estilo.espelhar, enabled)) g.estilo.espelhar = !g.estilo.espelhar;
+    if (chipPequeno(ctx, dl, id_painel + 61, .{ .x = x + hw + 6, .y = y, .w = hw, .h = 24 }, i18n.tr("Redefinir", "Reset"), false, enabled)) {
+        g.estilo = lc.Estilo.padrao(g.modo);
+        g.balao_pos = null;
+        g.ponta = .{ 0.35, 0.72 };
+    }
+}
+
 pub fn draw(ctx: *d.Ctx) void {
     const g: *Dialogo = if (dlg) |*x| x else return popup.close(ctx);
     if (!ctx.st.settings.gif_caption) return cancelar(ctx);
@@ -1084,10 +1639,13 @@ pub fn draw(ctx: *d.Ctx) void {
 
     const base = baseDe(g);
     const barra: u32 = if (g.camada) |cm| cm.barra else 0;
+    const barra_embaixo = if (g.camada) |cm| cm.barra_embaixo else false;
     const bw: f32 = @floatFromInt(base[0]);
     const bh: f32 = @floatFromInt(base[1] + barra);
-    const wd_want: f32 = 540;
-    const iw_want = wd_want - 36;
+    const side_w: f32 = if (g.personalizar) 276 else 0;
+    const left_w: f32 = 540;
+    const wd_want: f32 = left_w + side_w;
+    const iw_want = left_w - 36;
     // A prévia cabe em até 340 de altura (menos numa janela baixa).
     const prev_max_h = std.math.clamp(ctx.win.h - 300, 120, 340);
     const k = @min(iw_want / bw, prev_max_h / bh);
@@ -1096,9 +1654,10 @@ pub fn draw(ctx: *d.Ctx) void {
     var sb: [200]u8 = undefined;
     const est = estado(&sb, g);
     const est_h: f32 = if (est) |e| inbox.wrapText(null, fam.get(.regular), 12.5, 0, 0, iw_want, e.texto, 4, ctx.col(.faint)) + 8 else 0;
-    const dica_h: f32 = if (g.modo == .balao) 20 else 0;
+    const dica_h: f32 = if (g.modo == .balao or g.modo == .recorte) 20 else 0;
     const previas_h: f32 = if (g.fase == .sem_previas) 64 else 0;
-    const h: f32 = 50 + 38 + 44 + ph + 10 + dica_h + previas_h + est_h + 62;
+    const min_side_h: f32 = if (g.personalizar) 495 else 0;
+    const h: f32 = @max(50 + 38 + 44 + ph + 10 + dica_h + previas_h + est_h + 62, min_side_h);
     const r = forum.dialogRect(ctx, wd_want, h);
     const dl = popup.beginWindow("##legenda-gif", r);
     defer c.ImGui_End();
@@ -1106,43 +1665,65 @@ pub fn draw(ctx: *d.Ctx) void {
     inbox.panelFrame(ctx, dl, r);
     qa.mark(r, "gif-caption-dialog", .{});
     const x = r.x + 18;
-    const iw = r.w - 36;
+    const iw = if (g.personalizar) @max(r.w - side_w - 36, 260) else r.w - 36;
     _ = d.textClipped(dl, fam.get(.bold), 17, x, r.y + 16, ctx.col(.text), i18n.tr("Legenda no GIF", "Caption GIF"), iw);
     var y = r.y + 50;
 
-    // O jeito: a barra do meme ou o balão.
+    // Os 4 modos: Barra, Recorte (balão clássico do topo), Balão e Impact.
     const modos = [_]struct { m: lc.Modo, pt: []const u8, en: []const u8 }{
-        .{ .m = .meme, .pt = "Barra de meme", .en = "Meme caption" },
-        .{ .m = .balao, .pt = "Balão de fala", .en = "Speech bubble" },
+        .{ .m = .meme, .pt = "Barra", .en = "Meme" },
+        .{ .m = .recorte, .pt = "Recorte", .en = "Cutout" },
+        .{ .m = .balao, .pt = "Balão", .en = "Bubble" },
+        .{ .m = .impact, .pt = "Topo/Base", .en = "Top/Bottom" },
     };
-    const seg_w = @min(180, (iw - 6) / 2);
-    const fundo: d.Rect = .{ .x = x - 3, .y = y - 3, .w = seg_w * 2 + 6, .h = 34 };
+    const seg_w = (iw - 6) / @as(f32, @floatFromInt(modos.len));
+    const fundo: d.Rect = .{ .x = x - 3, .y = y - 3, .w = iw, .h = 34 };
     d.rect(dl, fundo, ctx.col(.rail).mix(ctx.col(.surface), 0.35), @max(ctx.th.radius, 2) + 2);
     for (modos, 0..) |m, i| {
         const sr: d.Rect = .{ .x = x + @as(f32, @floatFromInt(i)) * seg_w, .y = y, .w = seg_w, .h = 28 };
         qa.mark(sr, "gif-caption-mode:{s}", .{@tagName(m.m)});
-        if (segmento(ctx, dl, id_modo + i, sr, i18n.tr(m.pt, m.en), g.modo == m.m) and g.fase != .fazendo) g.modo = m.m;
+        if (segmento(ctx, dl, id_modo + i, sr, i18n.tr(m.pt, m.en), g.modo == m.m) and g.fase != .fazendo) trocarModo(g, m.m);
     }
     y += 38;
 
-    // O texto.
-    const ir: d.Rect = .{ .x = x, .y = y, .w = iw, .h = 36 };
-    qa.mark(ir, "gif-caption-text", .{});
-    if (popup.appearing) c.ImGui_SetKeyboardFocusHere();
-    const enter = forum.textInput(ctx, dl, ir, "##legenda-gif-texto", i18n.trZ("Escreva a legenda", "Write the caption").ptr, &g.texto, c.ImGuiInputTextFlags_EnterReturnsTrue);
+    // O texto (no Impact, duas caixas lado a lado: cima e baixo).
+    var enter = false;
+    if (g.modo == .impact) {
+        const hw = (iw - 8) / 2;
+        const ir1: d.Rect = .{ .x = x, .y = y, .w = hw, .h = 36 };
+        const ir2: d.Rect = .{ .x = x + hw + 8, .y = y, .w = hw, .h = 36 };
+        qa.mark(ir1, "gif-caption-text", .{});
+        qa.mark(ir2, "gif-caption-text-bottom", .{});
+        if (popup.appearing) c.ImGui_SetKeyboardFocusHere();
+        if (forum.textInput(ctx, dl, ir1, "##legenda-gif-texto", i18n.trZ("Texto de cima", "Top text").ptr, &g.texto, c.ImGuiInputTextFlags_EnterReturnsTrue)) enter = true;
+        if (forum.textInput(ctx, dl, ir2, "##legenda-gif-baixo", i18n.trZ("Texto de baixo", "Bottom text").ptr, &g.texto_baixo, c.ImGuiInputTextFlags_EnterReturnsTrue)) enter = true;
+    } else {
+        const ir: d.Rect = .{ .x = x, .y = y, .w = iw, .h = 36 };
+        qa.mark(ir, "gif-caption-text", .{});
+        if (popup.appearing) c.ImGui_SetKeyboardFocusHere();
+        const hint = if (g.modo == .recorte)
+            i18n.trZ("Texto opcional no recorte", "Optional text in cutout")
+        else
+            i18n.trZ("Escreva a legenda", "Write the caption");
+        enter = forum.textInput(ctx, dl, ir, "##legenda-gif-texto", hint.ptr, &g.texto, c.ImGuiInputTextFlags_EnterReturnsTrue);
+    }
     y += 44;
 
     // A prévia: o GIF animado do seletor (ou o primeiro quadro) com a legenda por cima.
-    const pr: d.Rect = .{ .x = r.x + (r.w - pw) / 2, .y = y, .w = pw, .h = ph };
+    const pr_x = x + (iw - pw) / 2;
+    const pr: d.Rect = .{ .x = pr_x, .y = y, .w = pw, .h = ph };
     const bar_h = @as(f32, @floatFromInt(barra)) * k;
-    const img: d.Rect = .{ .x = pr.x, .y = pr.y + bar_h, .w = pw, .h = ph - bar_h };
+    const img: d.Rect = if (barra > 0 and barra_embaixo)
+        .{ .x = pr.x, .y = pr.y, .w = pw, .h = ph - bar_h }
+    else
+        .{ .x = pr.x, .y = pr.y + bar_h, .w = pw, .h = ph - bar_h };
     qa.mark(img, "gif-caption-preview", .{});
     d.rect(dl, pr, ctx.col(.rail), 0);
     var desenhou = false;
     const pode_ver = g.mostra.len > 0 and (ctx.st.settings.gif_hosts or !externo(g.mostra));
     if (pode_ver) switch (ctx.images.getEx(g.mostra, img.w * scale, img.h * scale, ctx.st.window_focused)) {
         .ready => |t| {
-            c.ImDrawList_AddImage(dl, t.ref, d.v(img.x, img.y), d.v(img.right(), img.bottom()));
+            imagemEspelhada(dl, t.ref, img, g.estilo.espelhar);
             desenhou = true;
         },
         else => {},
@@ -1153,7 +1734,8 @@ pub fn draw(ctx: *d.Ctx) void {
             if (g.primeiro_tex) |t| _ = c.SDL_UpdateTexture(t, null, p.ptr, @intCast(g.aberto.base[0] * 4));
         }
         if (g.primeiro_tex) |t| {
-            imagem(dl, t, img);
+            const ref: c.ImTextureRef = .{ ._TexData = null, ._TexID = @intFromPtr(t) };
+            imagemEspelhada(dl, ref, img, g.estilo.espelhar);
             desenhou = true;
         }
     };
@@ -1161,22 +1743,51 @@ pub fn draw(ctx: *d.Ctx) void {
         const f = fam.get(.medium);
         _ = d.textClipped(dl, f, 12, img.x + 8, d.centerY(img, 12), ctx.col(.muted), g.titulo, img.w - 16);
     }
-    if (g.camada_tex) |t| imagem(dl, t, if (barra > 0) .{ .x = pr.x, .y = pr.y, .w = pw, .h = bar_h } else img);
-    // No balão, o clique (ou o arrasto) na imagem escolhe para onde a ponta aponta.
-    if (g.modo == .balao and g.fase != .fazendo) {
+    if (g.camada_tex) |t| {
+        const dst_r: d.Rect = if (barra > 0)
+            (if (barra_embaixo) .{ .x = pr.x, .y = pr.bottom() - bar_h, .w = pw, .h = bar_h } else .{ .x = pr.x, .y = pr.y, .w = pw, .h = bar_h })
+        else
+            img;
+        imagem(dl, t, dst_r);
+    }
+    // No balão ou recorte: clique/arrasto move a ponta (e no balão, arrastar dentro da caixa move o balão).
+    if ((g.modo == .balao or g.modo == .recorte) and g.fase != .fazendo) {
         const hb = d.hit(ctx, id_previa, img);
-        if (hb.held or hb.clicked) {
-            g.ponta = .{
-                std.math.clamp((ctx.mouse.x - img.x) / @max(img.w, 1), 0, 1),
-                std.math.clamp((ctx.mouse.y - img.y) / @max(img.h, 1), 0, 1),
+        const mx = std.math.clamp((ctx.mouse.x - img.x) / @max(img.w, 1), 0, 1);
+        const my = std.math.clamp((ctx.mouse.y - img.y) / @max(img.h, 1), 0, 1);
+        if (hb.hovered and c.ImGui_IsMouseClicked(0)) {
+            g.arrastando_caixa = false;
+            if (g.modo == .balao) if (g.camada) |cm| {
+                const c0 = cm.caixa_norm;
+                if (c0[2] > 0 and mx >= c0[0] and mx <= c0[0] + c0[2] and my >= c0[1] and my <= c0[1] + c0[3]) {
+                    g.arrastando_caixa = true;
+                }
             };
         }
+        if (hb.held or hb.clicked) {
+            if (g.arrastando_caixa and g.modo == .balao) {
+                g.balao_pos = .{ mx, my };
+            } else {
+                g.ponta = .{ mx, my };
+            }
+        }
+        if (!c.ImGui_IsMouseDown(0)) g.arrastando_caixa = false;
         if (hb.hovered) c.ImGui_SetMouseCursor(c.ImGuiMouseCursor_Hand);
     }
     y += ph + 10;
     if (g.modo == .balao) {
-        _ = d.textClipped(dl, fam.get(.regular), 12.5, x, y, ctx.col(.faint), i18n.tr("Clique no GIF onde a ponta do balão deve apontar.", "Click the GIF where the bubble's tail should point."), iw);
+        _ = d.textClipped(dl, fam.get(.regular), 12.5, x, y, ctx.col(.faint), i18n.tr("Arraste o balão para mover ou clique no GIF para apontar a cauda.", "Drag the bubble to move it, or click the GIF to aim the tail."), iw);
         y += dica_h;
+    } else if (g.modo == .recorte) {
+        _ = d.textClipped(dl, fam.get(.regular), 12.5, x, y, ctx.col(.faint), i18n.tr("Clique no GIF para apontar a cauda do recorte (o texto é opcional).", "Click the GIF to aim the cutout's tail (text is optional)."), iw);
+        y += dica_h;
+    }
+
+    // Painel lateral de personalização, quando aberto.
+    if (g.personalizar) {
+        const sx = x + iw + 18;
+        d.line(dl, sx - 9, r.y + 16, sx - 9, r.bottom() - 62, ctx.col(.border), 1);
+        painelPersonalizar(ctx, dl, g, .{ .x = sx, .y = r.y + 18, .w = r.right() - 18 - sx, .h = r.bottom() - 74 - (r.y + 18) });
     }
 
     // Sem a opção dos GIFs de fora: o porquê e o botão de ligar.
@@ -1209,8 +1820,15 @@ pub fn draw(ctx: *d.Ctx) void {
         qa.mark(.{ .x = x, .y = y, .w = iw, .h = 16 }, "gif-caption-status:{s}", .{@tagName(g.fase)});
     }
 
-    // Enviar (faz o GIF e manda) e Cancelar (para e volta ao seletor).
-    const pode = g.fase == .pronto and g.aberto.ok and textoDe(g).len > 0 and g.camada != null and ctx.st.activeChannel() != null;
+    // Rodapé: Personalizar à esquerda; Cancelar e Enviar à direita.
+    const pers_l = i18n.tr("Personalizar", "Customize");
+    const pers_w = d.width(fam.get(.medium), 13, pers_l) + 24;
+    const pers_r: d.Rect = .{ .x = x, .y = r.bottom() - 47, .w = pers_w, .h = 28 };
+    qa.mark(pers_r, "gif-caption-customize", .{});
+    if (chipPequeno(ctx, dl, id_pers, pers_r, pers_l, g.personalizar, true)) g.personalizar = !g.personalizar;
+
+    const tem_conteudo = g.modo == .recorte or textoDe(g).len > 0 or (g.modo == .impact and textoBaixoDe(g).len > 0);
+    const pode = g.fase == .pronto and g.aberto.ok and tem_conteudo and g.camada != null and ctx.st.activeChannel() != null;
     const lbl = i18n.tr("Enviar", "Send");
     const bwd = d.width(fam.get(.semibold), 13.5, lbl) + 36;
     const br: d.Rect = .{ .x = r.right() - 18 - bwd, .y = r.bottom() - 50, .w = bwd, .h = 34 };

@@ -426,7 +426,7 @@ const Worker = struct {
     /// começou a misturar.
     board_parada: ?mesa.Parada = null,
     board_mon: ?*c.SDL_AudioStream = null,
-    board_mask: u64 = 0,
+    board_mask: mesa.Mask = .zero,
     /// Os sons da mesa de sons do Discord que chegaram na call (net/sons_audio.zig): na
     /// saída, somados com a call, nunca no microfone.
     sons_saida: sons_audio.Saida = .{},
@@ -611,7 +611,7 @@ const Worker = struct {
         w.board.deinit();
         if (w.board_mon) |st| c.SDL_DestroyAudioStream(st);
         w.board_mon = null;
-        if (call) mesa_audio.call_playing.store(0, .monotonic);
+        if (call) mesa_audio.call_playing.store(.zero, .monotonic);
         w.sons_saida.deinit();
         if (call) sons_audio.limpar();
         if (w.demo) |*dm| dm.deinit();
@@ -1682,7 +1682,7 @@ const Worker = struct {
                 alloc.free(cl.pcm);
                 continue;
             }
-            w.board.start(cl.pcm, cl.gain, cl.slot, cl.overlap);
+            w.board.startEx(cl.pcm, cl.gain, cl.slot, cl.overlap, cl.rate, cl.loop);
             _ = mesa_audio.played_call.fetchAdd(1, .monotonic);
         }
     }
@@ -1719,7 +1719,7 @@ const Worker = struct {
 
     fn publishBoard(w: *Worker) void {
         const mask = w.board.playingMask();
-        if (mask == w.board_mask) return;
+        if (mask.eql(w.board_mask)) return;
         w.board_mask = mask;
         mesa_audio.call_playing.store(mask, .monotonic);
     }

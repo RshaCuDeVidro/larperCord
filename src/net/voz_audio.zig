@@ -804,7 +804,7 @@ const Helper = struct {
         if (h.board) |s| c.SDL_DestroyAudioStream(s);
         h.board = null;
         h.board_mix.stopAll();
-        mesa_audio.local_playing.store(0, .monotonic);
+        mesa_audio.local_playing.store(.zero, .monotonic);
         if (!mesa_audio.previaPendente()) mesa_audio.previa_estado.store(0, .release);
         h.out.close();
     }
@@ -962,15 +962,15 @@ const Helper = struct {
         if (!calling) mesa_audio.dropCall();
         for (list[0..n]) |*r| {
             const pcm = decodeBoard(r) orelse continue;
-            if (calling) {
-                if (!mesa_audio.toCall(.{ .pcm = pcm, .gain = r.gain, .slot = r.slot, .overlap = r.overlap, .at_ms = now })) alloc.free(pcm);
+            if (calling and !r.local_only) {
+                if (!mesa_audio.toCall(.{ .pcm = pcm, .gain = r.gain, .rate = r.rate, .loop = r.loop, .slot = r.slot, .overlap = r.overlap, .at_ms = now })) alloc.free(pcm);
             } else {
-                h.board_mix.start(pcm, r.gain, r.slot, r.overlap);
+                h.board_mix.startEx(pcm, r.gain, r.slot, r.overlap, r.rate, r.loop);
                 _ = mesa_audio.played_local.fetchAdd(1, .monotonic);
             }
         }
         if (!h.board_mix.active()) {
-            mesa_audio.local_playing.store(0, .monotonic);
+            mesa_audio.local_playing.store(.zero, .monotonic);
             // O fim que já estava na fila toca até acabar.
             if (h.board) |s| if (c.SDL_GetAudioStreamQueued(s) <= 0) {
                 c.SDL_DestroyAudioStream(s);
@@ -1023,8 +1023,7 @@ const Helper = struct {
     }
 
     fn notePrevia(h: *const Helper) void {
-        const bit = @as(u64, 1) << @intCast(mesa_audio.previa_slot);
-        if (h.board_mix.playingMask() & bit != 0) {
+        if (h.board_mix.playingMask().has(mesa_audio.previa_slot)) {
             mesa_audio.previa_estado.store(2, .release);
         } else if (!mesa_audio.previaPendente()) mesa_audio.previa_estado.store(0, .release);
     }
@@ -1141,29 +1140,41 @@ pub const OpusDec = struct {
 /// Um som da mesa, lido e decodificado. null: não abriu (o aviso fica em `mesa_audio.failed`).
 /// A duração vai para a interface, que guarda no som (o cartão dele mostra).
 fn decodeBoard(r: *const mesa_audio.Req) ?[]i16 {
-    const bytes = mesa_audio.readFile(r.path()) catch |e| {
-        mesa_audio.noteFailure(r.slot, e);
-        return null;
+    const owned_bytes: ?[]u8 = r.bytes;
+    var sdl_bytes: ?[]const u8 = null;
+    defer {
+        if (owned_bytes) |b| alloc.free(b);
+        if (sdl_bytes) |b| c.SDL_free(@constCast(b.ptr));
+    }
+    const bytes: []const u8 = if (owned_bytes) |b| b else blk: {
+        const b = mesa_audio.readFile(r.path()) catch |e| {
+            mesa_audio.noteFailure(r.slot, e);
+            return null;
+        };
+        sdl_bytes = b;
+        break :blk b;
     };
-    defer c.SDL_free(@constCast(bytes.ptr));
-    const pcm = mesa.decodeBytes(alloc, bytes, mesa.max_ms, OpusDec) catch |e| {
+    const pcm_full = mesa.decodeBytes(alloc, bytes, mesa.max_ms, OpusDec) catch |e| {
         mesa_audio.noteFailure(r.slot, e);
         return null;
     };
     if (r.slot < mesa_audio.duracao.len) {
-        const ms = pcm.len / mesa.channels * 1000 / mesa.rate;
+        const ms = pcm_full.len / mesa.channels * 1000 / mesa.rate;
         mesa_audio.duracao[r.slot].store(@intCast(@max(ms, 1)), .release);
     }
-    return pcm;
+    return mesa.trimPcm(alloc, pcm_full, r.trim_start_ms, r.trim_end_ms) catch |e| {
+        alloc.free(pcm_full);
+        mesa_audio.noteFailure(r.slot, e);
+        return null;
+    };
 }
 
 /// Os sons de `m` não têm onde tocar (a saída de som não abriu): a prévia e o primeiro som
 /// da lista ganham o aviso.
 fn semSaida(m: *const mesa.Mixer) void {
     const mask = m.playingMask();
-    if (mask & (@as(u64, 1) << @intCast(mesa_audio.previa_slot)) != 0) mesa_audio.previa_falhou.store(mesa_audio.falha_saida, .release);
-    const lista = mask & ~(@as(u64, 1) << @intCast(mesa_audio.previa_slot));
-    if (lista != 0) mesa_audio.noteCode(@intCast(@ctz(lista)), mesa_audio.falha_saida);
+    if (mask.has(mesa_audio.previa_slot)) mesa_audio.previa_falhou.store(mesa_audio.falha_saida, .release);
+    if (mask.without(mesa_audio.previa_slot).firstSet()) |slot| mesa_audio.noteCode(slot, mesa_audio.falha_saida);
 }
 
 /// A mesa de som pediu um som: sobe a thread, se não está de pé (só a thread da interface).
@@ -1312,6 +1323,7 @@ fn helperMain(_: ?*anyopaque) callconv(.c) c_int {
             // pediu fica sabendo por quê.
             var drop: [mesa_audio.max_reqs]mesa_audio.Req = undefined;
             const nd = mesa_audio.takeRequests(&drop);
+            for (drop[0..nd]) |r| if (r.bytes) |b| alloc.free(b);
             if (no_audio and nd > 0) mesa_audio.noteCode(drop[0].slot, mesa_audio.falha_saida);
             if (mesa_audio.takePrevia()) |p| {
                 alloc.free(p.bytes);

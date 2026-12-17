@@ -279,7 +279,7 @@ Add Friend
 Add Friend Nickname
 ADD FRIENDS
 Add Member
-Add one with Add sound… and it plays in the call with one click.
+Add one with Add sound… or drop an audio file here.
 Add Option
 Add Question
 Add Reaction
@@ -468,6 +468,7 @@ Avatar Decoration
 avatar removed
 Avatars
 Average / p95
+A–Z
 Back
 Back to chat
 Back to chat (Esc)
@@ -524,11 +525,13 @@ Blocks messages with the words or expressions you choose (up to 6 rules).
 Block…
 Blue
 Blur
+Blurple
 Blush
 Body (bottom)
 Body (top)
 Body width
 Bold
+Boomerang
 Boost level {d} · {d} boosts
 Boot
 BOT
@@ -536,13 +539,17 @@ Bot
 Bot or app
 Both new passwords match
 Bots can't be added as friends.
+Bots only
 Bots, apps and connected accounts in the server. Removing a bot also kicks it, along with its webhooks.
+Bottom bar
+Bottom text
 Bow
 Bow tie
 Braille
 Brazil
 Browse Channels
 Browse Channels…
+Bubble
 Bubbles
 Buck teeth
 Built with
@@ -704,7 +711,7 @@ Click again to log out all the others
 Click again to remove
 Click again: the old codes stop working
 Click an annotation to pick it; drag to move it, Delete removes it, double-click a text to edit it.
-Click the GIF where the bubble's tail should point.
+Click the GIF to aim the cutout's tail (text is optional).
 Click to add a note
 Click to change
 click to change
@@ -752,8 +759,10 @@ Collapse threads
 collapsed message
 Colophon
 Color
+Color & emoji
 Color swatches
 Colorful backdrop
+COLORS
 Colors
 Command
 command
@@ -884,6 +893,7 @@ Couldn't download FFmpeg. Check your connection and try again.
 couldn't download the audio
 couldn't download the image
 Couldn't download the image.
+couldn't download the sound
 couldn't download the sound: no connection to the site
 couldn't download the video
 couldn't edit
@@ -1112,6 +1122,7 @@ Customize
 Customize Your Server
 Custom…
 Cutie
+Cutout
 Cuts between paragraphs, sentences or words and sends them in order, waiting out slowmode
 Cuts lows below 90 Hz: wind, fans, mains hum.
 Cyclops
@@ -1404,6 +1415,7 @@ Drag over what you want to hide: it turns into a black bar.
 Drag over what you want to hide: it turns into a heavy blur, for good.
 Drag over what you want to hide: it turns into big blocks, for good.
 Drag over what you want to highlight.
+Drag the bubble to move it, or click the GIF to aim the tail.
 Drag the edge between panels to resize the channel list, the member list and split view. Double-click an edge to go back to the theme's default.
 Drag to crop; the corners and edges adjust it.
 Drag to draw freehand.
@@ -1424,6 +1436,7 @@ During a raid: nobody new joins with an invite, or non-friends can't DM people h
 E.g. 21:30 instead of 9:30 PM.
 E.g. \\bcs2?\\b
 E.g. kaio and juan together
+e.g. Memes
 E.g. notify-send "{title}" "{text}"
 E.g. spoiler, a topic
 E.g. your name, a project, "good morning"
@@ -1472,6 +1485,8 @@ Edit Server Profile
 Edit Server Profile…
 Edit Server…
 Edit Sound
+Edit sound
+Edit sound…
 Edit sticker
 Edit Thread
 Edit Thread…
@@ -1646,6 +1661,7 @@ Flagged by Discord as sensitive. Click to show.
 Flash taskbar
 Flash the window
 Flat
+Flip H
 Flip horizontally
 Flip vertically
 Floating
@@ -1738,6 +1754,7 @@ From the file
 From the Shop
 from {s}
 from {s} · {s}
+Full
 Full fit
 Fullscreen
 Fullscreen (F)
@@ -1765,6 +1782,7 @@ Germany
 Get to know larperCord
 Getting the saved messages from your Discord account…
 Getting your channels ready
+GIF EFFECTS
 GIFs
 Gift
 Give it a name and an icon. You can always change them later.
@@ -1831,6 +1849,7 @@ Hidden category
 Hidden channel
 Hide
 Hide after inactivity
+Hide bots
 Hide for 1 Hour
 Hide help
 Hide Member List
@@ -1842,6 +1861,7 @@ Hide the message box icons
 Hide the password
 hides to the tray (without a tray, minimizes)
 Hides your email and username in settings.
+Hierarchy
 High
 Highest
 Highlighter
@@ -2165,6 +2185,7 @@ Leave this channel's call
 Leave Thread
 Leave “{s}”
 Leaving larperCord
+Left
 left tab set “{s}”
 Left while the app was disconnected: the leave time is when it noticed.
 Less memory costs a little network and CPU: what left is fetched again when it comes back on screen, and big GIFs skip frames.
@@ -2256,6 +2277,7 @@ Looking for the system voice…
 Looking on this computer…
 Looking up mutual servers…
 Looking up where it's from…
+Loop
 Low
 low
 Lower Hand
@@ -2319,7 +2341,7 @@ Members without "Mention @everyone, @here, and All Roles" will still be able to 
 Members without roles
 MEMBERS — {d}
 Membership Permissions
-Meme caption
+Meme
 Memes
 Memory limits
 MENTION
@@ -2410,6 +2432,7 @@ More options in Animations
 More than one person goes by "{s}": pick in the list. Click to remove the filter.
 More than one person goes by "{s}": pick one in the list
 More tweaks
+Most members
 Motion
 mouse button {d}
 mouse wheel: zoom
@@ -2597,6 +2620,7 @@ No limit
 No link previews
 No longer bundled with the app: {s}. They keep working; archiving only moves them out of the folder, nothing is deleted.
 no longer ignoring {s}
+No matching sounds.
 No media is scanned.
 No message requests.
 No messages · created {s}
@@ -2627,6 +2651,7 @@ No results
 No role below yours
 no role grants it, no overwrite allows it
 No role with that name.
+No roles match these filters.
 No rules yet.
 No running process matches that.
 No saved messages yet.
@@ -2673,6 +2698,7 @@ Nobody here.
 Nobody ignored.
 Nobody is banned from this server.
 Nobody is speaking yet
+Nobody matches these filters.
 Nobody matches: nothing to prune.
 Nobody the app knows has this role.
 Nobody this app saw used that name.
@@ -2680,6 +2706,7 @@ Nobody with that name or role.
 Nobody with that name.
 Noise gate
 Noise suppression
+Non-empty
 None
 none
 None of this conversation's messages are on this computer yet.
@@ -2872,6 +2899,7 @@ Opens links
 Opens {s} in your browser with the image's address
 Option (up to 50 characters)
 Optional
+Optional text in cutout
 Options
 or
 Or paste an emoji
@@ -2895,6 +2923,7 @@ out of memory opening the sound
 out of memory playing "{s}"
 Out of memory.
 Outgoing Friend Request
+Outline
 Outlined text
 Output
 OUTPUT DEVICE
@@ -2990,12 +3019,14 @@ Pick what shows in your channel list in {s}.
 Piece
 Pin Message
 Pin Messages
+Pin to favorites
 Pin to Top
 PINNED
 pinned
 Pinned messages
 pinned or not
 Pirate
+Pitch / Speed
 Pixel
 pixel, steam deck
 Pixelate
@@ -3004,6 +3035,7 @@ Platform icons
 Play
 Play a sample
 Play audio
+Play directly in the call
 Play Discord soundboard sounds
 Play or pause the audio under the mouse
 Play or pause the fullscreen video
@@ -3049,12 +3081,14 @@ Press a key or a mouse button… (Esc cancels)
 Press Enter to search Discord.
 Press Enter to search the whole history on Discord.
 Press F12 and go to the Network tab.
+press keys…
 press the keys…
 Press the keys… (Esc cancels)
 presses or releases (for shortcuts without a key release)
 presses push to talk (until ptt-up)
 PREVIEW
 Preview
+Preview (only you)
 Previews are hosted by the GIF site (KLIPY or Tenor), which sees your IP.
 Previous image (←)
 PREVIOUS NAMES
@@ -3104,6 +3138,7 @@ quarantines
 QUESTION
 Question {d}
 Questions
+QUICK STYLE
 Quit
 Quote
 Radar backdrop
@@ -3227,6 +3262,7 @@ Remove role
 Remove rumble (high-pass)
 Remove SMS codes
 Remove SMS…
+Remove sound
 Remove spoiler
 Remove Style
 Remove Super Reaction
@@ -3284,6 +3320,7 @@ Resend Verification Email
 Reset
 Reset Nickname
 Reset panel sizes
+Reset pos
 Reset theme
 Reset to default
 RESOLUTION
@@ -3303,9 +3340,11 @@ Retro
 Reused connection: no DNS, connect or TLS this time.
 Reveal
 Reveals ||hidden|| text without clicking.
+Reverse
 Revoke
 Revoking…
 Rich Presence: couldn't open discord-ipc (is the official Discord using all of them?)
+Right
 right button
 Right eye
 Right now they open in {s}. The button switches them to larperCord.
@@ -3461,6 +3500,7 @@ Search sounds
 Search stickers
 Search the web
 Search this list…
+Search your sounds…
 Search {s}
 Searching Discord…
 searching the server…
@@ -3592,6 +3632,7 @@ Settings
 settings
 Settings: {s}
 Sexual Content
+Shadow
 Share my activity
 Share my activity (Rich Presence)
 Share sound
@@ -3601,6 +3642,7 @@ Ship console: graphite, mint, system numbering and servers in the bottom strip.
 Short cues when you join, leave, mute, deafen and when someone joins or leaves. The ringtone follows its own choice below.
 Short sounds anyone in one of the server's calls can play for everyone.
 SHORTCUT
+Shortcut
 Shortcuts work while the window is focused. For a system shortcut, use larpercord ctl sound-play <name>.
 Show
 show
@@ -3664,6 +3706,7 @@ Sits on top of the message box and reacts to what you do.
 Sits on top of the message box and reacts to what you do. You can grab and throw it, pet it, poke it, and right-click it for more.
 Size
 Size (points)
+Size {d}%
 Skip back or forward 5 s in the audio under the mouse
 Skip back or forward 5 s in the fullscreen video
 Sky
@@ -3734,9 +3777,9 @@ Sparkly
 Speak
 Speakers
 speaking
-Speech bubble
 speech-dispatcher voice, through its own output.
 Speed
+Speed / Pitch & Loop
 Spellcheck
 Split long messages
 Spoiler
@@ -3786,6 +3829,7 @@ Stop Preview
 Stop Reading
 Stop Streaming
 Stop test
+Stop this sound
 Stop using the file
 Stop Watching
 stopped by an error
@@ -3803,6 +3847,7 @@ Streamer Mode
 Streaming
 Streaming 
 Strikethrough
+Stroke {d}px
 Structured data (IDs, times, attachments, replies), for programs.
 Submit
 Submit Report
@@ -4333,6 +4378,8 @@ Top / bottom of the conversation
 Top bar
 Top hat
 Top telemetry
+Top text
+Top/Bottom
 Topic
 Topographic map
 Total
@@ -4357,6 +4404,7 @@ Tricks
 Trigger
 Trigger fired
 Triggers
+Trim: {s} – {s} ({s})
 True
 Trust {s} links from now on
 Try Again
@@ -4419,6 +4467,7 @@ Underline links
 Undo
 Undo (Ctrl+Z)
 Uneven eyes
+Unfavorite
 Unfollow
 Unignore
 United Kingdom
@@ -4605,6 +4654,7 @@ Volume you hear
 volume {d}%
 volume {d}% · uploaded by {s}
 Volume: call {d}%, for you {d}%
+Volume: {d}%
 Vote
 votes unknown
 Voting…
@@ -5133,6 +5183,7 @@ Zoom out
 “{s}”: one channel is no longer available and was left out
 “{s}”: {d} channels are no longer available and were left out
 ‹  Previous
+← Back
 ← Rules
 ↑ Sent
 ↑↓ pick  ·  Enter open  ·  Esc close
@@ -5162,6 +5213,7 @@ Zoom out
 ● connected
 ● demo
 ◐  Idle
+★ Favorites
 ⚡ {d}.{d:0>2} ms/frame
 ✕ failed
 🍓 You picked: **{s}**

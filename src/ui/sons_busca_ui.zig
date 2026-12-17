@@ -62,6 +62,8 @@ var previa: core.Previa = .{};
 var ultimo_url: [core.url_max]u8 = undefined;
 var ultimo_len: usize = 0;
 var ultimo_som: []u8 = &.{};
+/// Quando != 0, o download de prévia com este `gen` vai direto para a call em vez de só prévia local.
+var tocar_call_gen: u32 = 0;
 
 var adds: [max_adds][core.url_max]u8 = undefined;
 var adds_len: [max_adds]usize = @splat(0);
@@ -301,6 +303,8 @@ fn tratar(ctx: *d.Ctx, r: *rede.Resultado) void {
         },
         .previa => {
             if (r.pedido.gen != rede.gen_previa.load(.acquire)) return;
+            const para_call = tocar_call_gen != 0 and r.pedido.gen == tocar_call_gen;
+            if (para_call) tocar_call_gen = 0;
             if (r.falha) |f| {
                 if (previa.naoChegou(r.pedido.gen, @intFromEnum(f))) avisoSom(ctx, f);
                 return;
@@ -308,7 +312,10 @@ fn tratar(ctx: *d.Ctx, r: *rede.Resultado) void {
             if (!previa.chegou(r.pedido.gen)) return;
             guardarUltimo(r.pedido.url(), r.som);
             r.som = &.{};
-            tocar(ultimo_som);
+            if (para_call) {
+                previa.parar();
+                tocarNaCallBytes(ctx, ultimo_som);
+            } else tocar(ultimo_som);
         },
         .adicionar => {
             soltarAdd(r.pedido.url());
@@ -390,6 +397,46 @@ fn tocar(bytes: []const u8) void {
     voz_audio.wakeBoard();
 }
 
+/// Toca o som direto para dentro do microfone na call sem precisar salvar na lista.
+fn tocarNaCallBytes(ctx: *d.Ctx, bytes: []const u8) void {
+    if (bytes.len == 0) return;
+    const f = ctx.store.voiceFlags(ctx.store.me);
+    if (mesa_ui.blocked(ctx.st, f.deaf or f.serverMuted())) {
+        return ctx.st.showToast(ctx.now_ms, true, "você está mudo: o som não sairia", "you're muted: the sound wouldn't go out", .{});
+    }
+    const copia = ca.dupe(u8, bytes) catch return;
+    mesa_audio.liberarLugar(mesa_audio.busca_call_slot);
+    if (!mesa_audio.request(.{
+        .bytes = copia,
+        .gain = 1,
+        .rate = mesa_ui.fxRate(),
+        .loop = mesa_ui.fxLoop(),
+        .slot = mesa_audio.busca_call_slot,
+        .overlap = ctx.st.settings.soundboard_overlap,
+    })) {
+        ca.free(copia);
+        return ctx.st.showToast(ctx.now_ms, true, "sons demais na fila", "too many sounds queued", .{});
+    }
+    voz_audio.wakeBoard();
+}
+
+fn tocarNaCall(ctx: *d.Ctx, it: *const core.Item) void {
+    if (ehUltimo(it.audio)) {
+        tocarNaCallBytes(ctx, ultimo_som);
+        return;
+    }
+    pararPrevia();
+    const gen = rede.gen_previa.fetchAdd(1, .acq_rel) + 1;
+    var p: rede.Pedido = .{ .tarefa = .previa, .gen = gen, .falso = falso(ctx) };
+    if (!p.setUrl(it.audio) or !previa.pedir(it.audio, gen)) return;
+    tocar_call_gen = gen;
+    if (!rede.pedir(p)) {
+        tocar_call_gen = 0;
+        previa.falhar(@intFromEnum(rede.Falha.rede));
+        return ctx.st.showToast(ctx.now_ms, true, "não deu para baixar o som", "couldn't download the sound", .{});
+    }
+}
+
 fn tocarPrevia(ctx: *d.Ctx, it: *const core.Item) void {
     // O mesmo som de novo (carregando ou tocando): para. Vermelho: tenta de novo.
     switch (estadoPrevia(it)) {
@@ -411,6 +458,7 @@ fn tocarPrevia(ctx: *d.Ctx, it: *const core.Item) void {
 }
 
 fn pararPrevia() void {
+    tocar_call_gen = 0;
     if (!previa.ativa() and mesa_audio.previa_estado.load(.acquire) == 0) return;
     mesa_audio.pararPrevia();
     _ = rede.gen_previa.fetchAdd(1, .acq_rel);
@@ -702,7 +750,7 @@ fn tile(ctx: *d.Ctx, dl: *c.ImDrawList, it: *const core.Item, i: usize, tr: d.Re
     const ar: d.Rect = .{ .x = tr.right() - 34, .y = tr.y + (tr.h - 26) / 2, .w = 26, .h = 26 };
     const ah = d.hit(ctx, base + 1, ar);
     qa.mark(ar, "sons-busca-adicionar:{d}", .{i});
-    const feito = adicionados.contains(it.audio);
+    const feito = adicionados.contains(it.audio) or mesa_ui.hasSoundNamed(it.nome);
     const indo = adicionando(it.audio);
     d.rect(dl, ar, if (feito) ctx.col(.online).alpha(0.22) else if (ah.hovered and !indo) ctx.col(.accent) else ctx.col(.hover), 7);
     const acx = ar.x + ar.w / 2;
@@ -716,8 +764,23 @@ fn tile(ctx: *d.Ctx, dl: *c.ImDrawList, it: *const core.Item, i: usize, tr: d.Re
     d.tip(ctx, ar, if (feito) i18n.tr("Já está na mesa", "Already on the soundboard") else i18n.tr("Pôr na mesa de som", "Add to the soundboard"), ah.hovered);
     if (ah.clicked and !feito and !indo) adicionar(ctx, it);
 
+    // Numa call: botãozinho de microfone para tocar direto na call sem precisar salvar.
+    const vf = ctx.store.voiceFlags(ctx.store.me);
+    const pode_call = ctx.st.voice != null and ctx.st.settings.voice_soundboard and !mesa_ui.blocked(ctx.st, vf.deaf or vf.serverMuted());
+    var right_edge = ar.x - 6;
+    if (pode_call) {
+        const cr: d.Rect = .{ .x = ar.x - 30, .y = ar.y, .w = 26, .h = 26 };
+        const ch = d.hit(ctx, base + 2, cr);
+        qa.mark(cr, "sons-busca-call:{d}", .{i});
+        d.rect(dl, cr, if (ch.hovered) ctx.col(.accent) else ctx.col(.hover), 7);
+        icons.mic(dl, cr.x + cr.w / 2, cr.y + cr.h / 2, (if (ch.hovered) ctx.col(.accent_text) else ctx.col(.muted)).u());
+        d.tip(ctx, cr, i18n.tr("Tocar direto na call", "Play directly in the call"), ch.hovered);
+        if (ch.clicked) tocarNaCall(ctx, it);
+        right_edge = cr.x - 6;
+    }
+
     const nx = cx + rad + 9;
-    const nr: d.Rect = .{ .x = nx, .y = tr.y, .w = @max(ar.x - 6 - nx, 10), .h = tr.h };
+    const nr: d.Rect = .{ .x = nx, .y = tr.y, .w = @max(right_edge - nx, 10), .h = tr.h };
     const lw = d.textClipped(dl, ctx.ui.get(.semibold), 12.5, nx, d.centerY(tr, 12.5), ctx.col(.text), it.nome, nr.w);
     if (lw >= nr.w - 1) d.tip(ctx, nr, it.nome, ctx.hovering(nr));
 }

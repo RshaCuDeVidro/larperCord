@@ -17,12 +17,19 @@ const Atomic = std.atomic.Value;
 
 pub const max_reqs = 8;
 
-/// Tocar o arquivo `path` (já o caminho inteiro) com o ganho, o lugar na lista e se
-/// toca por cima do que já está tocando.
+/// Tocar o arquivo `path` (ou `bytes` já na memória, para tocar direto de Buscar sons na
+/// call) com o ganho, o lugar na lista, se toca por cima, velocidade/pitch, loop e recorte.
 pub const Req = struct {
     path_buf: [600]u8 = undefined,
     path_len: usize = 0,
+    /// Bytes já em memória (c_allocator; a thread dos sons solta). Quando != null, ignora `path`.
+    bytes: ?[]u8 = null,
     gain: f32 = 1,
+    rate: f32 = 1,
+    loop: bool = false,
+    local_only: bool = false,
+    trim_start_ms: u32 = 0,
+    trim_end_ms: u32 = 0,
     slot: u8 = 0,
     overlap: bool = false,
 
@@ -43,9 +50,34 @@ pub const Req = struct {
 pub const Clip = struct {
     pcm: []i16,
     gain: f32,
+    rate: f32 = 1,
+    loop: bool = false,
     slot: u8,
     overlap: bool,
     at_ms: i64,
+};
+
+/// Máscara atômica de 128 bits (dois `Atomic(u64)`), sem depender de atômico de 128 bits.
+pub const AtomicMask = struct {
+    lo: Atomic(u64) = .init(0),
+    hi: Atomic(u64) = .init(0),
+
+    pub fn load(a: *const AtomicMask, comptime order: std.builtin.AtomicOrder) mesa.Mask {
+        return .{ .lo = a.lo.load(order), .hi = a.hi.load(order) };
+    }
+
+    pub fn store(a: *AtomicMask, m: mesa.Mask, comptime order: std.builtin.AtomicOrder) void {
+        a.lo.store(m.lo, order);
+        a.hi.store(m.hi, order);
+    }
+
+    pub fn setBit(a: *AtomicMask, slot: usize) void {
+        if (slot < 64) _ = a.lo.fetchOr(@as(u64, 1) << @intCast(slot), .acq_rel) else if (slot < 128) _ = a.hi.fetchOr(@as(u64, 1) << @intCast(slot - 64), .acq_rel);
+    }
+
+    pub fn clearBit(a: *AtomicMask, slot: usize) void {
+        if (slot < 64) _ = a.lo.fetchAnd(~(@as(u64, 1) << @intCast(slot)), .acq_rel) else if (slot < 128) _ = a.hi.fetchAnd(~(@as(u64, 1) << @intCast(slot - 64)), .acq_rel);
+    }
 };
 
 var lock: c.SDL_SpinLock = 0;
@@ -57,8 +89,8 @@ var n_clips: usize = 0;
 /// Sobe a cada "Parar tudo": quem mistura confere e para.
 pub var stop_gen: Atomic(u32) = .init(0);
 /// O que está tocando agora, um bit por lugar na lista: na call e fora dela.
-pub var call_playing: Atomic(u64) = .init(0);
-pub var local_playing: Atomic(u64) = .init(0);
+pub var call_playing: AtomicMask = .{};
+pub var local_playing: AtomicMask = .{};
 /// "Tocar também para mim" (Configurações → Voz), aplicado pela interface a cada quadro.
 pub var monitor: Atomic(bool) = .init(true);
 /// O último som que não abriu: o lugar na lista + 1 (0 = nenhum) e o motivo, para o aviso.
@@ -72,21 +104,21 @@ pub var ganho_mic: Atomic(f32) = .init(1);
 pub var ganho_ouvir: Atomic(f32) = .init(1);
 /// Quanto de cada som já tocou, em milésimos, pelo lugar dele (a prévia em `previa_slot`):
 /// quem mistura escreve enquanto o som toca; a interface só lê com o bit em `playingMask`.
-pub var progresso: [64]Atomic(u16) = @splat(.init(0));
+pub var progresso: [mesa.max_slots]Atomic(u16) = @splat(.init(0));
 /// A duração (ms) que a thread dos sons acabou de descobrir, pelo lugar na lista (0 =
 /// nada novo). A interface guarda no som (core/mesa_som.zig `Sound.ms`) e zera.
 pub var duracao: [mesa.max_sounds]Atomic(u32) = @splat(.init(0));
 /// Os sons que a pessoa mandou parar, um bit por lugar (o botão de tocar vira parar):
 /// quem mistura para o que toca nesses lugares a cada passo. O bit sai quando o som é
 /// pedido de novo (`liberarLugar`, antes do pedido), então o novo toca.
-pub var parar_lugares: Atomic(u64) = .init(0);
+pub var parar_lugares: AtomicMask = .{};
 
 pub fn pararLugar(slot: usize) void {
-    if (slot < 64) _ = parar_lugares.fetchOr(@as(u64, 1) << @intCast(slot), .acq_rel);
+    parar_lugares.setBit(slot);
 }
 
 pub fn liberarLugar(slot: usize) void {
-    if (slot < 64) _ = parar_lugares.fetchAnd(~(@as(u64, 1) << @intCast(slot)), .acq_rel);
+    parar_lugares.clearBit(slot);
 }
 
 /// O motivo em `failed` e `previa_falhou` quando não há saída de som para tocar.
@@ -98,9 +130,15 @@ pub fn ganhos() mesa.Ganhos {
 
 /// Quem mistura publica o andamento de cada som que está tocando.
 pub fn publicarProgresso(m: *const mesa.Mixer) void {
-    var mask = m.playingMask();
-    while (mask != 0) : (mask &= mask - 1) {
-        const slot: u8 = @intCast(@ctz(mask));
+    var lo = m.playingMask().lo;
+    while (lo != 0) : (lo &= lo - 1) {
+        const slot: u8 = @intCast(@ctz(lo));
+        const k = m.progresso(slot) orelse continue;
+        progresso[slot].store(@intFromFloat(std.math.clamp(k, 0, 1) * 1000), .monotonic);
+    }
+    var hi = m.playingMask().hi;
+    while (hi != 0) : (hi &= hi - 1) {
+        const slot: u8 = @intCast(64 + @ctz(hi));
         const k = m.progresso(slot) orelse continue;
         progresso[slot].store(@intFromFloat(std.math.clamp(k, 0, 1) * 1000), .monotonic);
     }
@@ -108,7 +146,7 @@ pub fn publicarProgresso(m: *const mesa.Mixer) void {
 
 /// Quanto do som no lugar `slot` já tocou (0 a 1), se está tocando.
 pub fn progressoDe(slot: usize) ?f32 {
-    if (slot >= progresso.len or playingMask() & (@as(u64, 1) << @intCast(slot)) == 0) return null;
+    if (slot >= progresso.len or !playingMask().has(slot)) return null;
     return @as(f32, @floatFromInt(progresso[slot].load(.monotonic))) / 1000;
 }
 
@@ -130,6 +168,7 @@ pub fn request(r: Req) bool {
 /// Parar tudo: o que tocava e o que ainda ia tocar.
 pub fn stopAll() void {
     c.SDL_LockSpinlock(&lock);
+    for (reqs[0..n_reqs]) |r| if (r.bytes) |b| alloc.free(b);
     @atomicStore(usize, &n_reqs, 0, .release);
     for (clips[0..n_clips]) |cl| alloc.free(cl.pcm);
     n_clips = 0;
@@ -178,15 +217,17 @@ pub fn dropCall() void {
 }
 
 /// Tocando agora, na call ou só para você.
-pub fn playingMask() u64 {
-    return call_playing.load(.monotonic) | local_playing.load(.monotonic);
+pub fn playingMask() mesa.Mask {
+    return call_playing.load(.monotonic).orWith(local_playing.load(.monotonic));
 }
 
 // --- A prévia de Buscar sons ------------------------------------------------------------
 
 /// O lugar da prévia no mixer de fora da call (longe dos `mesa.max_sounds` da lista). Ela
 /// toca sempre só para você, também numa call: nunca vai para a thread de voz.
-pub const previa_slot: u8 = 63;
+pub const previa_slot: u8 = 127;
+/// O lugar de um som tocado direto de "Buscar sons" para a call sem salvar na lista.
+pub const busca_call_slot: u8 = 126;
 /// O arquivo inteiro esperando a thread dos sons (uma prévia por vez: a nova solta a velha).
 var previa_bytes: ?[]u8 = null;
 var previa_tem: Atomic(bool) = .init(false);

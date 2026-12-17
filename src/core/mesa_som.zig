@@ -25,8 +25,9 @@ pub const rate: u32 = 48_000;
 pub const channels = 2;
 /// Um quadro da call: 20 ms, intercalado.
 pub const frame_len = 960 * channels;
-/// Sons na lista.
-pub const max_sounds = 48;
+/// Sons na lista (lugares 0..119; 126 = tocar direto da busca, 127 = prévia).
+pub const max_sounds = 120;
+pub const max_slots = 128;
 /// Teto do arquivo e da duração (decodificado: 60 s ocupam uns 11 MB enquanto tocam).
 pub const max_bytes: usize = 10 << 20;
 pub const max_ms: u32 = 60_000;
@@ -34,6 +35,54 @@ pub const max_ms: u32 = 60_000;
 pub const max_voices = 8;
 pub const name_max = 64;
 pub const file_max = 96;
+pub const emoji_max = 16;
+pub const cat_max = 24;
+
+/// Máscara de 128 lugares (0..127), portátil em 64 bits e no Windows.
+pub const Mask = struct {
+    lo: u64 = 0,
+    hi: u64 = 0,
+
+    pub const zero: Mask = .{};
+
+    pub fn any(m: Mask) bool {
+        return (m.lo | m.hi) != 0;
+    }
+
+    pub fn eql(a: Mask, b: Mask) bool {
+        return a.lo == b.lo and a.hi == b.hi;
+    }
+
+    pub fn orWith(a: Mask, b: Mask) Mask {
+        return .{ .lo = a.lo | b.lo, .hi = a.hi | b.hi };
+    }
+
+    pub fn has(m: Mask, slot: usize) bool {
+        if (slot < 64) return (m.lo & (@as(u64, 1) << @intCast(slot))) != 0;
+        if (slot < 128) return (m.hi & (@as(u64, 1) << @intCast(slot - 64))) != 0;
+        return false;
+    }
+
+    pub fn set(m: *Mask, slot: usize) void {
+        if (slot < 64) m.lo |= @as(u64, 1) << @intCast(slot) else if (slot < 128) m.hi |= @as(u64, 1) << @intCast(slot - 64);
+    }
+
+    pub fn clear(m: *Mask, slot: usize) void {
+        if (slot < 64) m.lo &= ~(@as(u64, 1) << @intCast(slot)) else if (slot < 128) m.hi &= ~(@as(u64, 1) << @intCast(slot - 64));
+    }
+
+    pub fn without(m: Mask, slot: usize) Mask {
+        var r = m;
+        r.clear(slot);
+        return r;
+    }
+
+    pub fn firstSet(m: Mask) ?u8 {
+        if (m.lo != 0) return @intCast(@ctz(m.lo));
+        if (m.hi != 0) return @intCast(64 + @ctz(m.hi));
+        return null;
+    }
+};
 
 // --- A lista -------------------------------------------------------------------------
 
@@ -46,8 +95,21 @@ pub const Sound = struct {
     volume: u8 = 100,
     /// Atalho dentro da janela (com Ctrl ou Alt, ou uma tecla F: ver `comb.usable`).
     key: ?comb.Combinacao = null,
-    /// A duração, em ms (0: ainda não se sabe; quem toca descobre e a interface guarda).
+    /// A duração total, em ms (0: ainda não se sabe; quem toca descobre e a interface guarda).
     ms: u32 = 0,
+    /// Fixado nos favoritos (sobe na lista e aparece na aba Favoritos).
+    favorite: bool = false,
+    /// Cor de destaque 0xRRGGBB (0 = padrão do tema).
+    color: u32 = 0,
+    /// Emoji opcional na frente do nome.
+    emoji_buf: [emoji_max]u8 = undefined,
+    emoji_len: u8 = 0,
+    /// Categoria/pasta opcional (para filtrar nas abas).
+    cat_buf: [cat_max]u8 = undefined,
+    cat_len: u8 = 0,
+    /// Recorte (ms): início e fim (0 no fim = até o final do som).
+    trim_start_ms: u32 = 0,
+    trim_end_ms: u32 = 0,
 
     pub fn name(s: *const Sound) []const u8 {
         return s.name_buf[0..s.name_len];
@@ -55,6 +117,14 @@ pub const Sound = struct {
 
     pub fn file(s: *const Sound) []const u8 {
         return s.file_buf[0..s.file_len];
+    }
+
+    pub fn emoji(s: *const Sound) []const u8 {
+        return s.emoji_buf[0..s.emoji_len];
+    }
+
+    pub fn cat(s: *const Sound) []const u8 {
+        return s.cat_buf[0..s.cat_len];
     }
 
     pub fn setName(s: *Sound, v: []const u8) void {
@@ -68,6 +138,27 @@ pub const Sound = struct {
         const n = cut(v, file_max);
         @memcpy(s.file_buf[0..n], v[0..n]);
         s.file_len = @intCast(n);
+    }
+
+    pub fn setEmoji(s: *Sound, v: []const u8) void {
+        const trimmed = std.mem.trim(u8, v, " \t\r\n");
+        const n = cut(trimmed, emoji_max);
+        @memcpy(s.emoji_buf[0..n], trimmed[0..n]);
+        s.emoji_len = @intCast(n);
+    }
+
+    pub fn setCat(s: *Sound, v: []const u8) void {
+        const trimmed = std.mem.trim(u8, v, " \t\r\n");
+        const n = cut(trimmed, cat_max);
+        @memcpy(s.cat_buf[0..n], trimmed[0..n]);
+        s.cat_len = @intCast(n);
+    }
+
+    /// Duração efetiva considerando o recorte (em ms).
+    pub fn effectiveMs(s: *const Sound) u32 {
+        if (s.ms == 0) return 0;
+        const end = if (s.trim_end_ms > s.trim_start_ms and s.trim_end_ms <= s.ms) s.trim_end_ms else s.ms;
+        return if (end > s.trim_start_ms) end - s.trim_start_ms else s.ms;
     }
 
     /// O ganho que vai para o mixer.
@@ -124,6 +215,19 @@ pub const Config = struct {
         c.dirty = true;
     }
 
+    /// Move o som `from` para a posição `to` (drag-and-drop na grade).
+    pub fn moveTo(c: *Config, from: usize, to: usize) void {
+        if (from >= c.n or to >= c.n or from == to) return;
+        const item = c.sounds[from];
+        if (from < to) {
+            std.mem.copyForwards(Sound, c.sounds[from..to], c.sounds[from + 1 .. to + 1]);
+        } else {
+            std.mem.copyBackwards(Sound, c.sounds[to + 1 .. from + 1], c.sounds[to..from]);
+        }
+        c.sounds[to] = item;
+        c.dirty = true;
+    }
+
     /// O som pelo nome, para o `larpercord ctl sound-play`: o nome inteiro (sem
     /// diferença de maiúsculas) ou, se nenhum é igual, o único que começa assim.
     pub fn find(c: *const Config, query: []const u8) ?usize {
@@ -165,6 +269,18 @@ pub const Config = struct {
             try quoted(out, gpa, s.file());
             try out.print(gpa, " volume={d}", .{s.volume});
             if (s.ms > 0) try out.print(gpa, " ms={d}", .{s.ms});
+            if (s.favorite) try out.appendSlice(gpa, " fav=true");
+            if (s.color != 0) try out.print(gpa, " color={d}", .{s.color & 0xFFFFFF});
+            if (s.emoji_len > 0) {
+                try out.appendSlice(gpa, " emoji=");
+                try quoted(out, gpa, s.emoji());
+            }
+            if (s.cat_len > 0) {
+                try out.appendSlice(gpa, " cat=");
+                try quoted(out, gpa, s.cat());
+            }
+            if (s.trim_start_ms > 0) try out.print(gpa, " trim_start={d}", .{s.trim_start_ms});
+            if (s.trim_end_ms > 0) try out.print(gpa, " trim_end={d}", .{s.trim_end_ms});
             if (s.key) |k| {
                 var kb: [32]u8 = undefined;
                 try out.appendSlice(gpa, " key=");
@@ -186,6 +302,16 @@ pub const Config = struct {
         const s = &c.sounds[i];
         if (n.num("volume")) |v| s.volume = @intFromFloat(std.math.clamp(@round(v), 0, 200));
         if (n.num("ms")) |v| s.ms = @intFromFloat(std.math.clamp(@round(v), 0, max_ms));
+        if (n.flag("fav")) |b| s.favorite = b;
+        if (n.num("color")) |v| s.color = @as(u32, @intFromFloat(std.math.clamp(@round(v), 0, 0xFFFFFF))) & 0xFFFFFF;
+        if (n.str("emoji")) |e| s.setEmoji(e);
+        if (n.str("cat")) |ct| s.setCat(ct);
+        if (n.num("trim_start")) |v| s.trim_start_ms = @intFromFloat(std.math.clamp(@round(v), 0, max_ms));
+        if (n.num("trim_end")) |v| s.trim_end_ms = @intFromFloat(std.math.clamp(@round(v), 0, max_ms));
+        if (s.trim_end_ms > 0 and s.trim_end_ms <= s.trim_start_ms) {
+            s.trim_start_ms = 0;
+            s.trim_end_ms = 0;
+        }
         if (n.str("key")) |k| if (comb.Combinacao.parse(k)) |cb| if (cb.usable() and c.keyOwner(cb, i) == null) {
             s.key = cb;
         };
@@ -425,12 +551,33 @@ pub fn pct(v: u8) f32 {
     return @as(f32, @floatFromInt(@min(v, 100))) / 100;
 }
 
-/// Um som tocando: o PCM (48 kHz estéreo, do mixer, que solta no fim), onde está e o
-/// ganho. `slot` é o lugar dele na lista quando começou (a interface acende o botão).
+/// Recorta um buffer PCM (48 kHz estéreo) entre `start_ms` e `end_ms` (0 = até o fim).
+/// Se não recorta nada, devolve o mesmo buffer; senão aloca o trecho e libera `pcm`.
+pub fn trimPcm(gpa: std.mem.Allocator, pcm: []i16, start_ms: u32, end_ms: u32) Error![]i16 {
+    if (start_ms == 0 and end_ms == 0) return pcm;
+    const total_frames = pcm.len / channels;
+    if (total_frames == 0) return pcm;
+    const f0 = @min(@as(usize, start_ms) * rate / 1000, total_frames);
+    const f1_raw = if (end_ms > 0) @min(@as(usize, end_ms) * rate / 1000, total_frames) else total_frames;
+    const f1 = if (f1_raw > f0) f1_raw else total_frames;
+    if (f0 == 0 and f1 == total_frames) return pcm;
+    if (f1 <= f0) return pcm;
+    const out = try gpa.alloc(i16, (f1 - f0) * channels);
+    @memcpy(out, pcm[f0 * channels .. f1 * channels]);
+    gpa.free(pcm);
+    return out;
+}
+
+/// Um som tocando: o PCM (48 kHz estéreo, do mixer, que solta no fim), onde está, o
+/// ganho, a velocidade/pitch (`rate`, 0.5..2.0) e se repete em loop.
 pub const Voice = struct {
     pcm: []i16,
     pos: usize = 0,
+    /// Posição em quadros estéreo quando `rate != 1.0`.
+    pos_f: f64 = 0,
     gain: f32 = 1,
+    rate: f32 = 1,
+    loop: bool = false,
     slot: u8 = 0,
     seq: u32 = 0,
 };
@@ -450,6 +597,11 @@ pub const Mixer = struct {
 
     /// Começa a tocar `pcm` (o mixer fica com ele). Sem `overlap`, o que tocava para.
     pub fn start(m: *Mixer, pcm: []i16, gain: f32, slot: u8, overlap: bool) void {
+        m.startEx(pcm, gain, slot, overlap, 1.0, false);
+    }
+
+    /// Versão completa com velocidade/pitch (`rate`, 0.5 a 2.0) e repetição (`loop`).
+    pub fn startEx(m: *Mixer, pcm: []i16, gain: f32, slot: u8, overlap: bool, rate_in: f32, loop: bool) void {
         if (!overlap) m.stopAll();
         if (pcm.len < channels) {
             m.gpa.free(pcm);
@@ -469,7 +621,14 @@ pub const Mixer = struct {
             break :blk oldest;
         };
         m.seq +%= 1;
-        m.voices[i] = .{ .pcm = pcm, .gain = std.math.clamp(gain, 0, 2), .slot = slot, .seq = m.seq };
+        m.voices[i] = .{
+            .pcm = pcm,
+            .gain = std.math.clamp(gain, 0, 2),
+            .rate = std.math.clamp(rate_in, 0.5, 2.0),
+            .loop = loop,
+            .slot = slot,
+            .seq = m.seq,
+        };
     }
 
     fn drop(m: *Mixer, i: usize) void {
@@ -498,6 +657,11 @@ pub const Mixer = struct {
         };
         const b = best orelse return null;
         if (b.pcm.len == 0) return 1;
+        if (@abs(b.rate - 1.0) > 0.001) {
+            const total_f: f64 = @floatFromInt(b.pcm.len / channels);
+            if (total_f <= 0) return 1;
+            return @floatCast(std.math.clamp(b.pos_f / total_f, 0, 1));
+        }
         return @as(f32, @floatFromInt(b.pos)) / @as(f32, @floatFromInt(b.pcm.len));
     }
 
@@ -507,9 +671,9 @@ pub const Mixer = struct {
     }
 
     /// Para o que toca nos lugares com o bit ligado em `mask` (o botão de parar de um som).
-    pub fn stopMask(m: *Mixer, mask: u64) void {
-        if (mask == 0) return;
-        for (0..max_voices) |i| if (m.voices[i]) |v| if (v.slot < 64 and mask & (@as(u64, 1) << @intCast(v.slot)) != 0) m.drop(i);
+    pub fn stopMask(m: *Mixer, mask: Mask) void {
+        if (!mask.any()) return;
+        for (0..max_voices) |i| if (m.voices[i]) |v| if (mask.has(v.slot)) m.drop(i);
     }
 
     pub fn active(m: *const Mixer) bool {
@@ -518,27 +682,65 @@ pub const Mixer = struct {
     }
 
     /// Um bit por som tocando (o lugar dele na lista).
-    pub fn playingMask(m: *const Mixer) u64 {
-        var mask: u64 = 0;
-        for (m.voices) |v| if (v) |x| if (x.slot < 64) {
-            mask |= @as(u64, 1) << @intCast(x.slot);
-        };
+    pub fn playingMask(m: *const Mixer) Mask {
+        var mask: Mask = .{};
+        for (m.voices) |v| if (v) |x| mask.set(x.slot);
         return mask;
     }
 
     /// Soma o próximo pedaço de cada voz em `out` (zerado antes) e anda; quem acabou
-    /// sai. false: nada tocando (e `out` em silêncio).
+    /// sai (a menos que esteja em loop). false: nada tocando (e `out` em silêncio).
     pub fn render(m: *Mixer, out: []f32) bool {
         @memset(out, 0);
         var any = false;
         for (0..max_voices) |i| {
             const v = &(m.voices[i] orelse continue);
             any = true;
-            const left = v.pcm.len - v.pos;
-            const k = @min(left, out.len);
-            for (out[0..k], v.pcm[v.pos..][0..k]) |*o, x| o.* += @as(f32, @floatFromInt(x)) * v.gain;
-            v.pos += k;
-            if (v.pos >= v.pcm.len) m.drop(i);
+            if (@abs(v.rate - 1.0) <= 0.001) {
+                var off: usize = 0;
+                while (off < out.len) {
+                    const left = v.pcm.len - v.pos;
+                    const k = @min(left, out.len - off);
+                    for (out[off..][0..k], v.pcm[v.pos..][0..k]) |*o, x| o.* += @as(f32, @floatFromInt(x)) * v.gain;
+                    v.pos += k;
+                    off += k;
+                    if (v.pos >= v.pcm.len) {
+                        if (v.loop) {
+                            v.pos = 0;
+                        } else {
+                            m.drop(i);
+                            break;
+                        }
+                    }
+                }
+            } else {
+                const n_frames = v.pcm.len / channels;
+                const out_frames = out.len / channels;
+                const step: f64 = v.rate;
+                var done = false;
+                for (0..out_frames) |f| {
+                    var idx: usize = @intFromFloat(v.pos_f);
+                    if (idx >= n_frames) {
+                        if (v.loop) {
+                            v.pos_f = @mod(v.pos_f, @as(f64, @floatFromInt(n_frames)));
+                            idx = @intFromFloat(v.pos_f);
+                        } else {
+                            done = true;
+                            break;
+                        }
+                    }
+                    const frac: f32 = @floatCast(v.pos_f - @as(f64, @floatFromInt(idx)));
+                    const next = if (idx + 1 < n_frames) idx + 1 else if (v.loop) 0 else idx;
+                    const l0: f32 = @floatFromInt(v.pcm[idx * 2]);
+                    const r0: f32 = @floatFromInt(v.pcm[idx * 2 + 1]);
+                    const l1: f32 = @floatFromInt(v.pcm[next * 2]);
+                    const r1: f32 = @floatFromInt(v.pcm[next * 2 + 1]);
+                    out[f * 2] += (l0 + (l1 - l0) * frac) * v.gain;
+                    out[f * 2 + 1] += (r0 + (r1 - r0) * frac) * v.gain;
+                    v.pos_f += step;
+                }
+                if (done or (!v.loop and v.pos_f >= @as(f64, @floatFromInt(n_frames)))) m.drop(i);
+            }
         }
         return any;
     }
@@ -660,17 +862,17 @@ test "mesa de som: um por vez ou por cima, o mais velho sai quando lota, parar t
     m.start(try clip(gpa, 4800, 100), 1, 3, false);
     m.start(try clip(gpa, 4800, 100), 1, 5, false);
     // Sem "por cima": só o último.
-    try t.expectEqual(@as(u64, 1 << 5), m.playingMask());
+    try t.expect(m.playingMask().eql(.{ .lo = 1 << 5 }));
     m.start(try clip(gpa, 4800, 100), 1, 7, true);
-    try t.expectEqual(@as(u64, (1 << 5) | (1 << 7)), m.playingMask());
+    try t.expect(m.playingMask().eql(.{ .lo = (1 << 5) | (1 << 7) }));
     var pcm: [frame_len]i16 = @splat(0);
     _ = m.mixFrame(&pcm, true, false, null, .{});
     try t.expectEqual(@as(i16, 200), pcm[0]);
     // Lotado: o primeiro a entrar sai.
     for (0..max_voices) |i| m.start(try clip(gpa, 4800, 1), 1, @intCast(10 + i), true);
-    try t.expect(m.playingMask() & (1 << 5) == 0);
-    try t.expect(m.playingMask() & (1 << 7) == 0);
-    try t.expect(m.playingMask() & (1 << 10) != 0);
+    try t.expect(!m.playingMask().has(5));
+    try t.expect(!m.playingMask().has(7));
+    try t.expect(m.playingMask().has(10));
     m.stopAll();
     try t.expect(!m.active());
     var quiet: [4]f32 = @splat(1);
@@ -683,19 +885,19 @@ test "mesa de som: parar um lugar só (a prévia) deixa os outros sons tocando" 
     var m = Mixer.init(gpa);
     defer m.deinit();
     m.start(try clip(gpa, 4, 1000), 1, 2, false);
-    m.start(try clip(gpa, 4, 500), 1, 63, true);
-    try t.expectEqual(@as(u64, (1 << 2) | (1 << 63)), m.playingMask());
-    m.stopSlot(63);
-    try t.expectEqual(@as(u64, 1 << 2), m.playingMask());
+    m.start(try clip(gpa, 4, 500), 1, 127, true);
+    try t.expect(m.playingMask().has(2) and m.playingMask().has(127));
+    m.stopSlot(127);
+    try t.expect(m.playingMask().eql(.{ .lo = 1 << 2 }));
     // Um lugar que não toca: nada muda.
     m.stopSlot(5);
-    try t.expectEqual(@as(u64, 1 << 2), m.playingMask());
+    try t.expect(m.playingMask().eql(.{ .lo = 1 << 2 }));
     // Pelos bits: só os marcados param.
     m.start(try clip(gpa, 4, 300), 1, 9, true);
-    m.stopMask(1 << 9 | 1 << 40);
-    try t.expectEqual(@as(u64, 1 << 2), m.playingMask());
-    m.stopMask(0);
-    try t.expectEqual(@as(u64, 1 << 2), m.playingMask());
+    m.stopMask(.{ .lo = (1 << 9) | (1 << 40) });
+    try t.expect(m.playingMask().eql(.{ .lo = 1 << 2 }));
+    m.stopMask(.zero);
+    try t.expect(m.playingMask().eql(.{ .lo = 1 << 2 }));
     var out: [8]f32 = undefined;
     try t.expect(m.render(&out));
     try t.expectEqual(@as(f32, 1000), out[0]);
@@ -737,13 +939,75 @@ test "mesa de som: o Parar tudo de antes não corta o primeiro som de uma thread
     try t.expect(!m.parar(&p, 3));
     m.start(try clip(gpa, 4800, 100), 1, 4, false);
     try t.expect(!m.parar(&p, 3));
-    try t.expectEqual(@as(u64, 1 << 4), m.playingMask());
+    try t.expect(m.playingMask().eql(.{ .lo = 1 << 4 }));
     // Um "Parar tudo" agora: para o que tocava; o som pedido depois dele toca.
     try t.expect(m.parar(&p, 4));
     try t.expect(!m.active());
     m.start(try clip(gpa, 4800, 100), 1, 5, false);
     try t.expect(!m.parar(&p, 4));
-    try t.expectEqual(@as(u64, 1 << 5), m.playingMask());
+    try t.expect(m.playingMask().eql(.{ .lo = 1 << 5 }));
+}
+
+test "mesa de som: loop, velocidade/pitch, recorte, moveTo e metadados no KDL" {
+    const gpa = t.allocator;
+    // Recorte de PCM: 1 segundo (48000 quadros) cortado de 200ms a 700ms -> 500ms (24000 quadros).
+    const full_pcm = try clip(gpa, 48_000, 1234);
+    const cut_pcm = try trimPcm(gpa, full_pcm, 200, 700);
+    defer gpa.free(cut_pcm);
+    try t.expectEqual(@as(usize, 24_000 * channels), cut_pcm.len);
+
+    // Loop: não acaba sozinho depois de passar do fim.
+    var m = Mixer.init(gpa);
+    defer m.deinit();
+    m.startEx(try clip(gpa, 100, 1000), 1, 80, false, 1.0, true);
+    var out: [frame_len]f32 = undefined;
+    try t.expect(m.render(&out));
+    try t.expect(m.active());
+    try t.expect(m.playingMask().has(80));
+    for (out) |x| try t.expectEqual(@as(f32, 1000), x);
+
+    // Velocidade 2x: 960 quadros de som acabam em meio quadro de saída (480 quadros).
+    m.stopAll();
+    m.startEx(try clip(gpa, 960, 500), 1, 81, false, 2.0, false);
+    try t.expect(m.render(&out));
+    try t.expect(!m.active());
+    try t.expectEqual(@as(f32, 500), out[0]);
+    try t.expectEqual(@as(f32, 0), out[frame_len - 1]);
+
+    // moveTo e ida-e-volta dos campos novos no KDL.
+    var cfg: Config = .{};
+    const idx0 = cfg.add("Um", "um.mp3").?;
+    _ = cfg.add("Dois", "dois.mp3").?;
+    _ = cfg.add("Tres", "tres.mp3").?;
+    cfg.sounds[idx0].favorite = true;
+    cfg.sounds[idx0].color = 0xFF5588;
+    cfg.sounds[idx0].setEmoji("🔥");
+    cfg.sounds[idx0].setCat("Memes");
+    cfg.sounds[idx0].ms = 5000;
+    cfg.sounds[idx0].trim_start_ms = 500;
+    cfg.sounds[idx0].trim_end_ms = 2500;
+    try t.expectEqual(@as(u32, 2000), cfg.sounds[idx0].effectiveMs());
+    cfg.moveTo(0, 2);
+    try t.expectEqualStrings("Dois", cfg.sounds[0].name());
+    try t.expectEqualStrings("Tres", cfg.sounds[1].name());
+    try t.expectEqualStrings("Um", cfg.sounds[2].name());
+
+    var buf: std.ArrayList(u8) = .empty;
+    defer buf.deinit(gpa);
+    try cfg.write(&buf, gpa);
+    var arena = std.heap.ArenaAllocator.init(gpa);
+    defer arena.deinit();
+    const nodes = try kdl.parse(arena.allocator(), buf.items, null);
+    var cfg2: Config = .{};
+    for (nodes) |*n| _ = cfg2.applyNode(n);
+    try t.expectEqual(@as(usize, 3), cfg2.n);
+    const s2 = &cfg2.sounds[2];
+    try t.expect(s2.favorite);
+    try t.expectEqual(@as(u32, 0xFF5588), s2.color);
+    try t.expectEqualStrings("🔥", s2.emoji());
+    try t.expectEqualStrings("Memes", s2.cat());
+    try t.expectEqual(@as(u32, 500), s2.trim_start_ms);
+    try t.expectEqual(@as(u32, 2500), s2.trim_end_ms);
 }
 
 test "mesa de som: o volume para o microfone e o do ouvir também são separados" {

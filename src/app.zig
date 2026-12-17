@@ -4664,7 +4664,12 @@ pub const App = struct {
                     // A tela cheia do vídeo acompanha a da janela (saiu por fora, ele sai junto).
                     if (e.type == c.SDL_EVENT_WINDOW_ENTER_FULLSCREEN or e.type == c.SDL_EVENT_WINDOW_LEAVE_FULLSCREEN)
                         @import("ui/video.zig").janelaEvento(e.type == c.SDL_EVENT_WINDOW_ENTER_FULLSCREEN);
-                    if (e.type == c.SDL_EVENT_DROP_FILE and app.store.ready and app.st.activeChannel() != null) {
+                    if (e.type == c.SDL_EVENT_DROP_FILE and app.st.popup == .mesa_som) {
+                        if (e.drop.data) |p| {
+                            const path = std.mem.span(p);
+                            if (path.len > 0) _ = @import("ui/mesa_som.zig").importFile(&app.st, now(), path);
+                        }
+                    } else if (e.type == c.SDL_EVENT_DROP_FILE and app.store.ready and app.st.activeChannel() != null) {
                         // Solta em cima do mascote, uma imagem vira um quadro na mão dele (e vai
                         // para a bandeja do mesmo jeito). O ponto vem em pixels da janela.
                         const before = app.st.uploads.items.len;

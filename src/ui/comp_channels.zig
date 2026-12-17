@@ -1223,7 +1223,7 @@ fn voicePanel(ctx: *d.Ctx, fam: *d.Family, r: d.Rect, vc: Id, tty: bool) void {
         qa.mark(sr, "voice-soundboard", .{});
         const sk = anim.to(anim.id("voice-soundboard", 0), if (sh.hovered) 1 else 0, 24);
         d.rect(ctx.dl, sr, ctx.col(.hover).alpha(sk * 1.5), ctx.th.radius);
-        const playing = @import("../net/mesa_audio.zig").playingMask() != 0;
+        const playing = @import("../net/mesa_audio.zig").playingMask().any();
         const sink = if (playing) ctx.col(.online) else ctx.col(.muted).mix(ctx.col(.text), sk);
         for (0..4) |pi| {
             const qx = sr.x + 4 + @as(f32, @floatFromInt(pi % 2)) * 8;

@@ -35,9 +35,19 @@ var ids: std.ArrayList(Id) = .empty;
 var ids_rev: u32 = 0;
 var ids_guild: Id = 0;
 
+/// Arraste de um cargo na lista para reordenar (como o arraste de call em ui/arrastar_voz.zig).
+const DragCargo = struct {
+    id: Id,
+    start: c.ImVec2,
+    active: bool = false,
+};
+var drag: ?DragCargo = null;
+const drag_limiar: f32 = 6;
+
 pub fn limpar() void {
     ids.clearAndFree(ca);
     ids_guild = 0;
+    drag = null;
     sel = 0;
     form_de = 0;
     save_req = 0;
@@ -242,30 +252,145 @@ pub fn pagina(ctx: *d.Ctx, dl: *c.ImDrawList, area: d.Rect) void {
         ctx.act(.{ .servidor = .{ .criar_cargo = .{ .req = criar_req, .guild = ui.guild, .e = .{ .nome = ca.dupe(u8, i18n.tr("novo cargo", "new role")) catch null } } } });
     }
     const lr: d.Rect = .{ .x = area.x - 6, .y = cr.bottom() + 10, .w = list_w + 12, .h = area.bottom() - cr.bottom() - 20 };
+
+    // Atualiza o estado do arraste de cargo (limiar de 6 px, Esc cancela).
+    if (mover_req != 0) drag = null;
+    if (drag) |*dg| {
+        if (!dg.active and !c.ImGui_IsMouseDown(0)) {
+            drag = null;
+        } else {
+            if (!dg.active) {
+                const dx = ctx.mouse.x - dg.start.x;
+                const dy = ctx.mouse.y - dg.start.y;
+                if (dx * dx + dy * dy >= drag_limiar * drag_limiar) {
+                    dg.active = true;
+                    dropdown.close();
+                }
+            }
+            if (dg.active and c.ImGui_IsKeyPressed(c.ImGuiKey_Escape)) drag = null;
+        }
+    }
+    const arrastando = if (drag) |dg| dg.active else false;
+
+    // Descobre a faixa editável (fora o @everyone e abaixo do cargo mais alto da pessoa).
+    var n_mov: usize = 0;
+    var livre: usize = 0;
+    var drag_de: ?usize = null;
+    for (ids_) |rid| {
+        if (rid == ui.guild) continue;
+        const rr = store.roles.get(rid) orelse continue;
+        if (drag) |dg| if (dg.id == rid) {
+            drag_de = n_mov;
+        };
+        if (!eu.dono and !sv.podeEditarCargo(eu, rr.position, rr.id)) livre = n_mov + 1;
+        n_mov += 1;
+    }
+    if (arrastando and drag_de == null) drag = null;
+
     const ldl = d.beginRegion(ctx, "##sv-cargos-lista", lr, 0);
     ctx.dl = ldl;
     const o = c.ImGui_GetCursorScreenPos();
     var y = o.y;
+    var alvo_pos: ?usize = null;
+    var drop_y: f32 = 0;
+    var mov_idx: usize = 0;
     for (ids_, 0..) |rid, i| {
         const row: d.Rect = .{ .x = lr.x + 6, .y = y, .w = list_w, .h = 32 };
         y += 34;
-        if (row.bottom() < lr.y or row.y > lr.bottom()) continue;
         const r = store.roles.get(rid) orelse continue;
+        const e_everyone = rid == ui.guild;
+        const idx_aqui = mov_idx;
+        if (!e_everyone) mov_idx += 1;
+
+        // Calcula onde o cargo arrastado cairia se soltasse agora (só dentro da faixa livre).
+        if (arrastando and !e_everyone and idx_aqui >= livre and ctx.hovering(lr)) {
+            const meio = row.y + row.h * 0.5;
+            if (ctx.mouse.y < meio and alvo_pos == null) {
+                alvo_pos = idx_aqui;
+                drop_y = row.y - 1;
+            } else if (idx_aqui + 1 == n_mov and alvo_pos == null) {
+                alvo_pos = n_mov;
+                drop_y = row.bottom() + 1;
+            }
+        }
+
+        if (row.bottom() < lr.y or row.y > lr.bottom()) continue;
+        const editavel = sv.podeEditarCargo(eu, r.position, r.id);
+        const pode_arrastar = !e_everyone and editavel and mover_req == 0 and n_mov > livre + 1;
         const hb = d.hit(ctx, 0x5d10 + i, row);
         qa.mark(row, "sv-cargo:{d}", .{rid});
-        if (hb.clicked and rid != sel) {
+        if (pode_arrastar and hb.hovered and c.ImGui_IsMouseClicked(0)) {
+            drag = .{ .id = rid, .start = ctx.mouse };
+        }
+        if (hb.clicked and !arrastando and rid != sel) {
             sel = rid;
             dropdown.close();
         }
-        if (rid == sel) d.rect(ldl, row, ctx.col(.selected), ctx.th.radius) else if (hb.hovered) d.rect(ldl, row, ctx.col(.hover), ctx.th.radius);
-        w.roleDot(ctx, ldl, row.x + 14, row.y + row.h / 2, 5, r, ctx.col(.muted));
-        const editavel = sv.podeEditarCargo(eu, r.position, r.id);
-        const nw = row.w - 36 - (if (editavel) @as(f32, 0) else 18);
-        _ = d.textClipped(ldl, fam.get(.medium), 14, row.x + 28, d.centerY(row, 14), if (rid == sel) ctx.col(.text) else ctx.col(.muted), r.name, nw);
-        if (!editavel) icons.lock(ldl, row.right() - 14, row.y + row.h / 2 - 2, ctx.col(.faint).u());
+        const sendo_arrastado = arrastando and drag != null and drag.?.id == rid;
+        if (sendo_arrastado) {
+            d.rect(ldl, row, ctx.col(.selected).alpha(0.35), ctx.th.radius);
+            d.border(ldl, row, ctx.col(.accent).alpha(0.55), ctx.th.radius, 1);
+        } else if (rid == sel) {
+            d.rect(ldl, row, ctx.col(.selected), ctx.th.radius);
+        } else if (hb.hovered and !arrastando) {
+            d.rect(ldl, row, ctx.col(.hover), ctx.th.radius);
+        }
+        const fade: f32 = if (sendo_arrastado) 0.45 else 1.0;
+        w.roleDot(ctx, ldl, row.x + 14, row.y + row.h / 2, 5, r, ctx.col(.muted).alpha(fade));
+        const nw = row.w - 36 - (if (!editavel or (pode_arrastar and hb.hovered)) @as(f32, 18) else 0);
+        _ = d.textClipped(ldl, fam.get(.medium), 14, row.x + 28, d.centerY(row, 14), (if (rid == sel) ctx.col(.text) else ctx.col(.muted)).alpha(fade), r.name, nw);
+        if (!editavel) {
+            icons.lock(ldl, row.right() - 14, row.y + row.h / 2 - 2, ctx.col(.faint).u());
+        } else if (pode_arrastar and (hb.hovered or sendo_arrastado)) {
+            // Seis pontinhos discretos indicando que dá para pegar e arrastar.
+            gripDots(ldl, row.right() - 14, row.y + row.h / 2, ctx.col(.faint));
+        }
+    }
+
+    // Linha de encaixe entre os cargos + rolagem suave nas bordas durante o arraste.
+    if (arrastando) {
+        if (alvo_pos) |ap| {
+            const de = drag_de orelse 0;
+            const destino = if (ap > de) ap - 1 else ap;
+            if (destino != de) {
+                const lx0 = lr.x + 8;
+                const lx1 = lr.x + 6 + list_w - 2;
+                d.line(ldl, lx0, drop_y, lx1, drop_y, ctx.col(.accent), 2.2);
+                d.circle(ldl, lx0, drop_y, 3.2, ctx.col(.accent));
+                d.circle(ldl, lx1, drop_y, 3.2, ctx.col(.accent));
+            }
+        }
+        if (ctx.mouse.x >= lr.x and ctx.mouse.x <= lr.right()) {
+            const sy = c.ImGui_GetScrollY();
+            if (ctx.mouse.y < lr.y + 24 and sy > 0) {
+                c.ImGui_SetScrollY(@max(0, sy - 6));
+                anim.every(16);
+            } else if (ctx.mouse.y > lr.bottom() - 24) {
+                c.ImGui_SetScrollY(sy + 6);
+                anim.every(16);
+            }
+        }
     }
     d.endRegion(ctx, y + 4, lr.x);
     ctx.dl = dl;
+
+    // Fim do arraste ou desenho do fantasma seguindo o mouse.
+    if (drag) |dg| if (dg.active) {
+        if (!c.ImGui_IsMouseDown(0)) {
+            if (alvo_pos) |ap| {
+                const de = drag_de orelse 0;
+                const destino = if (ap > de) ap - 1 else ap;
+                if (destino != de and destino >= livre and destino < n_mov) {
+                    moverPara(ctx, eu, dg.id, destino);
+                    sel = dg.id;
+                }
+            }
+            drag = null;
+        } else {
+            c.ImGui_SetMouseCursor(c.ImGuiMouseCursor_Hand);
+            if (store.roles.get(dg.id)) |dr| fantasmaCargo(ctx, dr);
+        }
+    };
 
     // O editor do cargo escolhido.
     const r = store.roles.get(sel) orelse return;
@@ -317,28 +442,65 @@ fn salvar(ctx: *d.Ctx, r: types.Role) void {
     ctx.act(.{ .servidor = .{ .editar_cargo = .{ .req = save_req, .guild = ui.guild, .role = r.id, .e = e } } });
 }
 
-/// Move o cargo um degrau (para cima: -1).
-fn mover(ctx: *d.Ctx, eu: sv.Eu, rid: Id, passo: i32) void {
+fn gripDots(dl: *c.ImDrawList, cx: f32, cy: f32, col: d.Rgba) void {
+    const dx = [_]f32{ -2.2, 2.2 };
+    const dy = [_]f32{ -4.0, 0.0, 4.0 };
+    for (dx) |ox| for (dy) |oy| d.circle(dl, cx + ox, cy + oy, 1.2, col);
+}
+
+fn fantasmaCargo(ctx: *d.Ctx, r: types.Role) void {
+    const fg = ctx.fg;
+    const font = ctx.ui.get(.semibold);
+    const tw = @min(d.width(font, 14, r.name), 180);
+    const rect: d.Rect = .{ .x = ctx.mouse.x + 12, .y = ctx.mouse.y - 16, .w = tw + 40, .h = 34 };
+    d.shadow(fg, rect, 8, 8, ctx.col(.shadow).alpha(0.75));
+    d.rect(fg, rect, ctx.col(.elevated), 8);
+    d.border(fg, rect, ctx.col(.accent), 8, 1.2);
+    w.roleDot(ctx, fg, rect.x + 16, rect.y + rect.h / 2, 5, r, ctx.col(.muted));
+    _ = d.textClipped(fg, font, 14, rect.x + 28, d.centerY(rect, 14), ctx.col(.text), r.name, tw + 4);
+    qa.markTop(rect, "sv-cargo-drag", .{});
+}
+
+/// Move o cargo `rid` para a posição `para` na lista (sem o @everyone).
+fn moverPara(ctx: *d.Ctx, eu: sv.Eu, rid: Id, para: usize) void {
     var pos: [sv.max_cargos + 8]sv.Pos = undefined;
     var n: usize = 0;
     var de: usize = 0;
     var livre: usize = 0;
+    var achou = false;
     for (lista(ctx.store)) |id| {
         if (id == ui.guild or n == pos.len) continue;
         const r = ctx.store.roles.get(id) orelse continue;
-        if (id == rid) de = n;
+        if (id == rid) {
+            de = n;
+            achou = true;
+        }
         if (!eu.dono and !sv.podeEditarCargo(eu, r.position, r.id)) livre = n + 1;
         pos[n] = .{ .id = id, .pos = r.position };
         n += 1;
     }
-    const para_i = @as(i64, @intCast(de)) + passo;
-    if (para_i < 0 or para_i >= n) return;
+    if (!achou or para >= n) return;
     var out: [sv.max_cargos + 8]sv.Pos = undefined;
-    const mudou = sv.reordenar(pos[0..n], de, @intCast(para_i), livre, &out) orelse return;
+    const mudou = sv.reordenar(pos[0..n], de, para, livre, &out) orelse return;
     if (mudou.len == 0) return;
     const owned = ca.dupe(sv.Pos, mudou) catch return;
     mover_req = ui.novoReq();
     ctx.act(.{ .servidor = .{ .posicoes = .{ .req = mover_req, .guild = ui.guild, .lista = owned } } });
+}
+
+/// Move o cargo um degrau (para cima: -1).
+fn mover(ctx: *d.Ctx, eu: sv.Eu, rid: Id, passo: i32) void {
+    var n: usize = 0;
+    var de: usize = 0;
+    for (lista(ctx.store)) |id| {
+        if (id == ui.guild) continue;
+        if (ctx.store.roles.get(id) == null) continue;
+        if (id == rid) de = n;
+        n += 1;
+    }
+    const para_i = @as(i64, @intCast(de)) + passo;
+    if (para_i < 0 or para_i >= n) return;
+    moverPara(ctx, eu, rid, @intCast(para_i));
 }
 
 fn editor(p: *ui.Pg, eu: sv.Eu, r: types.Role, editavel: bool) void {

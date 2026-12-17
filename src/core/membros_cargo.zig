@@ -174,6 +174,94 @@ pub fn combina(q: *const Consulta, nomes: []const []const u8) bool {
     return false;
 }
 
+// --- Filtros e ordenação -----------------------------------------------------------------
+
+/// Ordem da lista de cargos: a hierarquia do servidor, quem tem mais membros primeiro ou
+/// ordem alfabética (sem acento nem maiúsculas).
+pub const OrdemCargos = enum { hierarquia, membros, nome };
+
+pub const FiltroCargos = struct {
+    esconder_vazios: bool = false,
+    esconder_bots: bool = false,
+    ordem: OrdemCargos = .hierarquia,
+
+    pub fn ativo(f: FiltroCargos) bool {
+        return f.esconder_vazios or f.esconder_bots;
+    }
+
+    pub fn passa(f: FiltroCargos, role: types.Role, count: u32) bool {
+        if (f.esconder_vazios and count == 0) return false;
+        if (f.esconder_bots and role.managed) return false;
+        return true;
+    }
+};
+
+/// Um cargo pronto para ordenar em qualquer um dos critérios.
+pub const CargoLinha = struct {
+    id: Id,
+    position: i32,
+    count: u32,
+    chave: [max_chave]u8 = undefined,
+    n: u8 = 0,
+
+    pub fn de(r: types.Role, count: u32) CargoLinha {
+        var l: CargoLinha = .{ .id = r.id, .position = r.position, .count = count };
+        l.n = @intCast(dobrar(&l.chave, null, r.name).len);
+        return l;
+    }
+
+    pub fn texto(l: *const CargoLinha) []const u8 {
+        return l.chave[0..l.n];
+    }
+};
+
+fn menorHierarquia(a: CargoLinha, b: CargoLinha) bool {
+    if (a.position != b.position) return a.position > b.position;
+    return a.id < b.id;
+}
+
+fn menorCargo(ord: OrdemCargos, a: CargoLinha, b: CargoLinha) bool {
+    return switch (ord) {
+        .hierarquia => menorHierarquia(a, b),
+        .membros => if (a.count != b.count) a.count > b.count else menorHierarquia(a, b),
+        .nome => switch (std.mem.order(u8, a.texto(), b.texto())) {
+            .lt => true,
+            .gt => false,
+            .eq => menorHierarquia(a, b),
+        },
+    };
+}
+
+pub fn ordenarCargos(ls: []CargoLinha, ord: OrdemCargos) void {
+    std.mem.sort(CargoLinha, ls, ord, menorCargo);
+}
+
+pub const PresencaFiltro = enum { todos, online, offline };
+pub const TipoMembroFiltro = enum { todos, humanos, bots };
+
+pub const FiltroMembros = struct {
+    presenca: PresencaFiltro = .todos,
+    tipo: TipoMembroFiltro = .todos,
+
+    pub fn ativo(f: FiltroMembros) bool {
+        return f.presenca != .todos or f.tipo != .todos;
+    }
+
+    pub fn passa(f: FiltroMembros, status: types.Status, bot: bool) bool {
+        switch (f.presenca) {
+            .todos => {},
+            .online => if (status == .offline) return false,
+            .offline => if (status != .offline) return false,
+        }
+        switch (f.tipo) {
+            .todos => {},
+            .humanos => if (bot) return false,
+            .bots => if (!bot) return false,
+        }
+        return true;
+    }
+};
+
 // --- A busca do Discord (com "Gerenciar servidor") ---------------------------------------
 
 /// Quantos por página: menos pedidos que as 50 da aba Membros, e uma resposta que ainda
@@ -337,4 +425,48 @@ test "membros por cargo: a busca do Discord filtrada pelo cargo" {
     try t.expect(continuaSozinho(250, true));
     try t.expect(!continuaSozinho(max_sozinho, true));
     try t.expect(!continuaSozinho(10, false));
+}
+
+test "membros por cargo: filtros e ordenação de cargos e membros" {
+    const r_owner: types.Role = .{ .id = 1, .guild = 5, .name = "Owner", .position = 10 };
+    const r_bot: types.Role = .{ .id = 2, .guild = 5, .name = "carl-bot", .position = 8, .managed = true };
+    const r_admin: types.Role = .{ .id = 3, .guild = 5, .name = "Admin", .position = 5 };
+    const r_vazio: types.Role = .{ .id = 4, .guild = 5, .name = "Ágil", .position = 2 };
+
+    const fc: FiltroCargos = .{ .esconder_vazios = true, .esconder_bots = true };
+    try t.expect(fc.ativo());
+    try t.expect(fc.passa(r_owner, 1));
+    try t.expect(!fc.passa(r_bot, 1));
+    try t.expect(!fc.passa(r_vazio, 0));
+    try t.expect(!(FiltroCargos{}).ativo());
+
+    var ls = [_]CargoLinha{
+        CargoLinha.de(r_vazio, 0),
+        CargoLinha.de(r_admin, 8),
+        CargoLinha.de(r_owner, 1),
+        CargoLinha.de(r_bot, 1),
+    };
+    ordenarCargos(&ls, .hierarquia);
+    try t.expectEqualSlices(Id, &.{ 1, 2, 3, 4 }, &.{ ls[0].id, ls[1].id, ls[2].id, ls[3].id });
+
+    ordenarCargos(&ls, .membros);
+    // Admin (8) primeiro, depois Owner (1, pos 10), carl-bot (1, pos 8), Ágil (0).
+    try t.expectEqualSlices(Id, &.{ 3, 1, 2, 4 }, &.{ ls[0].id, ls[1].id, ls[2].id, ls[3].id });
+
+    ordenarCargos(&ls, .nome);
+    // Admin, Ágil (dobra para agil), carl-bot, Owner.
+    try t.expectEqualSlices(Id, &.{ 3, 4, 2, 1 }, &.{ ls[0].id, ls[1].id, ls[2].id, ls[3].id });
+
+    const fm_on: FiltroMembros = .{ .presenca = .online, .tipo = .humanos };
+    try t.expect(fm_on.ativo());
+    try t.expect(fm_on.passa(.online, false));
+    try t.expect(fm_on.passa(.idle, false));
+    try t.expect(fm_on.passa(.dnd, false));
+    try t.expect(!fm_on.passa(.offline, false));
+    try t.expect(!fm_on.passa(.online, true));
+
+    const fm_off_bot: FiltroMembros = .{ .presenca = .offline, .tipo = .bots };
+    try t.expect(fm_off_bot.passa(.offline, true));
+    try t.expect(!fm_off_bot.passa(.online, true));
+    try t.expect(!fm_off_bot.passa(.offline, false));
 }

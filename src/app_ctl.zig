@@ -712,7 +712,7 @@ fn sounds(_: *App, _: *const proto.Args, out: *Out) Error!void {
             var kb: [32]u8 = undefined;
             try jsonx.writeString(l, alloc, k.format(&kb));
         } else try l.appendSlice(alloc, "null");
-        const on = i < 64 and playing & (@as(u64, 1) << @intCast(i)) != 0;
+        const on = playing.has(i);
         try l.print(alloc, ",\"playing\":{s}}}", .{jsonBool(on)});
     }
     try l.append(alloc, ']');
