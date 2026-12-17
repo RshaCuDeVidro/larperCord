@@ -166,7 +166,7 @@ pub const ops = [_]Op{
 
     s("entrada: boas-vindas"),
     click("guild-header"),
-    click("menu:Boas-vindas do servidor…"),
+    R.subMenu("Mais", "Boas-vindas do servidor…"),
     expect("abrir as boas-vindas busca as perguntas uma vez", onbOpen),
     .{ .wait = 150 },
     .{ .shot = "entrada-boas-vindas" },

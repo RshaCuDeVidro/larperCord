@@ -342,16 +342,16 @@ pub fn guildItems(ctx: *d.Ctx, gid: Id, out: []popup.Item) usize {
     var n: usize = 0;
     if (out.len < 4) return 0;
     if (@import("explorar_canais.zig").disponivel(ctx, gid)) {
-        out[n] = .{ .label = "Explorar canais…", .en = "Browse Channels…", .id = id_explorar_canais };
+        out[n] = .{ .label = "Explorar canais…", .en = "Browse Channels…", .id = id_explorar_canais, .grupo = .mais };
         n += 1;
     }
     if (temAlgo(ctx.store, gid)) {
-        out[n] = .{ .label = "Configurações do servidor…", .en = "Server Settings…", .id = id_config };
+        out[n] = .{ .label = "Configurações do servidor…", .en = "Server Settings…", .id = id_config, .grupo = .gerenciar };
         n += 1;
     }
     if (euEm(ctx.store, gid).tem(bit.manage_channels)) {
-        out[n] = .{ .label = "Criar canal…", .en = "Create Channel…", .id = id_criar_canal };
-        out[n + 1] = .{ .label = "Criar categoria…", .en = "Create Category…", .id = id_criar_categoria };
+        out[n] = .{ .label = "Criar canal…", .en = "Create Channel…", .id = id_criar_canal, .grupo = .gerenciar };
+        out[n + 1] = .{ .label = "Criar categoria…", .en = "Create Category…", .id = id_criar_categoria, .grupo = .gerenciar };
         n += 2;
     }
     return n;
@@ -366,19 +366,19 @@ pub fn channelItems(ctx: *d.Ctx, ch: Id, out: []popup.Item) usize {
     const cat = cs.info.kind == .category;
     var n: usize = 0;
     if (cat and e.tem(bit.manage_channels)) {
-        out[n] = .{ .label = "Criar canal…", .en = "Create Channel…", .id = id_criar_canal };
+        out[n] = .{ .label = "Criar canal…", .en = "Create Channel…", .id = id_criar_canal, .grupo = .gerenciar };
         n += 1;
     }
     if (e.tem(bit.manage_channels) or e.tem(bit.manage_roles)) {
-        out[n] = if (cat) .{ .label = "Editar categoria…", .en = "Edit Category…", .id = id_editar_canal, .sep = n == 0 } else .{ .label = "Editar canal…", .en = "Edit Channel…", .id = id_editar_canal, .sep = true };
+        out[n] = if (cat) .{ .label = "Editar categoria…", .en = "Edit Category…", .id = id_editar_canal, .sep = n == 0, .grupo = .gerenciar } else .{ .label = "Editar canal…", .en = "Edit Channel…", .id = id_editar_canal, .sep = true, .grupo = .gerenciar };
         n += 1;
     }
     if (n < out.len and @import("canais_mover.zig").podeMover(ctx, &cs.info)) {
-        out[n] = .{ .label = "Mover para a categoria…", .en = "Move to Category…", .id = id_mover_categoria, .sep = n == 0 };
+        out[n] = .{ .label = "Mover para a categoria…", .en = "Move to Category…", .id = id_mover_categoria, .sep = n == 0, .grupo = .gerenciar };
         n += 1;
     }
     if (e.tem(bit.manage_channels) and n < out.len) {
-        out[n] = if (cat) .{ .label = "Excluir categoria…", .en = "Delete Category…", .id = id_apagar_canal, .danger = true } else .{ .label = "Excluir canal…", .en = "Delete Channel…", .id = id_apagar_canal, .danger = true };
+        out[n] = if (cat) .{ .label = "Excluir categoria…", .en = "Delete Category…", .id = id_apagar_canal, .danger = true, .grupo = .gerenciar } else .{ .label = "Excluir canal…", .en = "Delete Channel…", .id = id_apagar_canal, .danger = true, .grupo = .gerenciar };
         n += 1;
     }
     return n;

@@ -96,6 +96,9 @@ QA_SUITE=partes QA_PREFIX=claro-ja- run "partes (claro, japonês)" $bin --qa --t
 QA_SUITE=idioma QA_PREFIX=ja-125- run "idioma (japonês, 125%)" $bin --qa --theme classico --lang ja
 # Inspetor (F12): elementos, escolher na tela, comandos, rede, gateway, eventos, fechar.
 QA_SUITE=inspetor run "inspetor" $bin --qa --theme classico
+# Submenus dos menus de contexto (a geral já passa por eles no classico): o mesmo roteiro no
+# tema terminal, em japonês e com a interface em 125%.
+QA_SUITE=submenus QA_PREFIX=terminal-ja-125- run "submenus (terminal, japonês, 125%)" $bin --qa --theme terminal --lang ja
 # Arrastar alguém da call para outro canal de voz (e soltar fora não mover).
 QA_SUITE=arrastar run "arrastar para mover" $bin --qa --theme classico
 # Notificações que respondem: um dbus-daemon particular e o servidor de mentira do próprio

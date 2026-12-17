@@ -202,7 +202,7 @@ fn titleJa(app: *App) bool {
 }
 
 fn menuJa(app: *App) bool {
-    return app.st.popup == .menu and qa.find("menu:ターゲット") != null and qa.find("menu:Marcar alvo") == null;
+    return app.st.popup == .menu and qa.find("menu-has:ターゲット") != null and qa.find("menu-has:Marcar alvo") == null;
 }
 
 fn targetMarked(app: *App) bool {
@@ -578,7 +578,7 @@ pub const ops = [_]Op{
     key(c.ImGuiKey_Escape),
     run(setPt),
     rmsg,
-    click("menu:Marcar alvo"),
+    R.subMenu("Plugins", "Marcar alvo"),
     expect("em português o menu volta, e o clique é um gesto do plugin", targetMarked),
 } ++ cmd("/qa-put") ++ [_]Op{
     s("plugins 0.7: HTTP"),

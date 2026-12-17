@@ -128,7 +128,7 @@ fn benchOpen(app: *App) bool {
     return active(app, bench) and has("header-thread");
 }
 fn fullMenu(app: *App) bool {
-    return app.st.popup == .menu and has("menu:Editar thread…") and has("menu:Arquivar thread") and has("menu:Trancar thread");
+    return app.st.popup == .menu and has("menu-has:Editar thread…") and has("menu-has:Arquivar thread") and has("menu-has:Trancar thread");
 }
 fn editOpen(app: *App) bool {
     return app.st.popup == .edit_thread and has("thread-edit-name") and has("thread-edit-dur:4320") and has("thread-edit-save") and
@@ -149,7 +149,7 @@ fn locked(app: *App) bool {
     return (info(app, bench) orelse return false).locked and lastBody("{\"locked\":true}");
 }
 fn unlockOffered(app: *App) bool {
-    return app.st.popup == .menu and has("menu:Destrancar thread");
+    return app.st.popup == .menu and has("menu-has:Destrancar thread");
 }
 fn unlocked(app: *App) bool {
     return !(info(app, bench) orelse return false).locked and lastBody("{\"locked\":false}");
@@ -162,13 +162,13 @@ fn archived(app: *App) bool {
 }
 fn unarchiveOffered(app: *App) bool {
     // Arquivada: nada de trancar; editar e desarquivar sim.
-    return app.st.popup == .menu and has("menu:Desarquivar thread") and has("menu:Editar thread…") and !has("menu:Trancar thread") and !has("menu:Arquivar thread");
+    return app.st.popup == .menu and has("menu-has:Desarquivar thread") and has("menu-has:Editar thread…") and !has("menu-has:Trancar thread") and !has("menu-has:Arquivar thread");
 }
 fn unarchived(app: *App) bool {
     return !(info(app, bench) orelse return false).archived and lastBody("{\"archived\":false}");
 }
 fn headerMenu(app: *App) bool {
-    return app.st.popup == .menu and app.st.popup.menu.id == bench and has("menu:Editar thread…");
+    return app.st.popup == .menu and app.st.popup.menu.id == bench and has("menu-has:Editar thread…");
 }
 fn nothingSent(_: *App) bool {
     return gw.sent_threads.edits.load(.acquire) == edits0;
@@ -263,7 +263,7 @@ fn geralOpen(app: *App) bool {
     return active(app, geral1);
 }
 fn bareMenu(app: *App) bool {
-    return app.st.popup == .menu and has("menu:Entrar na thread") and !has("menu:Editar thread…") and !has("menu:Arquivar thread") and !has("menu:Desarquivar thread") and !has("menu:Trancar thread");
+    return app.st.popup == .menu and has("menu:Entrar na thread") and !has("menu-has:Editar thread…") and !has("menu-has:Arquivar thread") and !has("menu-has:Desarquivar thread") and !has("menu-has:Trancar thread");
 }
 fn geralThreadOpen(app: *App) bool {
     return active(app, geral_t) and has("header-thread");
@@ -280,7 +280,7 @@ fn mineListed(_: *App) bool {
 }
 fn ownerMenu(app: *App) bool {
     // Dona: edita e arquiva; trancar pede gerenciar threads.
-    return app.st.popup == .menu and has("menu:Editar thread…") and has("menu:Arquivar thread") and !has("menu:Trancar thread");
+    return app.st.popup == .menu and has("menu-has:Editar thread…") and has("menu-has:Arquivar thread") and !has("menu-has:Trancar thread");
 }
 fn ownerDialog(app: *App) bool {
     // Fora de fórum, sem tags.
@@ -313,7 +313,7 @@ pub const ops = [_]Op{
     expectT("a thread abre e o título vira botão", benchOpen),
     rclickD(tBench),
     expect("com gerenciar threads: editar, arquivar e trancar", fullMenu),
-    click("menu:Editar thread…"),
+    R.subMenu("Gerenciar", "Editar thread…"),
     expect("\"Editar thread\" abre com nome e auto-arquivar", editOpen),
     .{ .wait = 200 },
     .{ .shot = "76-editar-thread" },
@@ -326,18 +326,18 @@ pub const ops = [_]Op{
     click("thread-edit-save"),
     expectT("renomear e auto-arquivar: um PATCH só com o que mudou", renamed),
     rclickD(tBench),
-    click("menu:Trancar thread"),
+    R.subMenu("Gerenciar", "Trancar thread"),
     expectT("trancar manda locked e a thread fica trancada", locked),
     rclickD(tBench),
     expect("trancada: o menu oferece destrancar", unlockOffered),
-    click("menu:Destrancar thread"),
+    R.subMenu("Gerenciar", "Destrancar thread"),
     expectT("destrancar", unlocked),
     rclickD(tBench),
-    click("menu:Arquivar thread"),
+    R.subMenu("Gerenciar", "Arquivar thread"),
     expectT("arquivar manda archived e a aberta continua à vista", archived),
     rclickD(tBench),
     expect("arquivada: desarquivar e editar, sem trancar", unarchiveOffered),
-    click("menu:Desarquivar thread"),
+    R.subMenu("Gerenciar", "Desarquivar thread"),
     expectT("desarquivar", unarchived),
     click("header-thread"),
     expect("o título no cabeçalho abre o menu da thread", headerMenu),
@@ -348,7 +348,7 @@ pub const ops = [_]Op{
     click("channel:505031"),
     expectT("o fórum abre", forumOpen),
     rclickD(tPost),
-    click("menu:Editar thread…"),
+    R.subMenu("Gerenciar", "Editar thread…"),
     expect("no fórum, o popup mostra as tags", tagsShown),
     click("thread-edit-tag:2"),
     .{ .wait = 100 },
@@ -359,7 +359,7 @@ pub const ops = [_]Op{
     s("threads: privadas"),
     click("channel:505010"),
     rclick("channel:505010"),
-    click("menu:Threads arquivadas"),
+    R.subMenu("Threads", "Threads arquivadas"),
     click("forum-tab:private"),
     expectT("aba das privadas: só ao abrir, pelo caminho de quem gerencia", privateTab),
     expect("as linhas são privadas e arquivadas", privateRows),
@@ -394,14 +394,14 @@ pub const ops = [_]Op{
     expectT("thread nossa no mesmo canal", mineListed),
     rclickD(tMine),
     expect("dona: editar e arquivar, mas não trancar", ownerMenu),
-    click("menu:Editar thread…"),
+    R.subMenu("Gerenciar", "Editar thread…"),
     expect("o popup abre, sem tags fora de fórum", ownerDialog),
     click("thread-edit-cancel"),
     expect("cancelar fecha sem mandar nada", nothingSent),
     .{ .run = dropMine },
     expectT("a nossa some", mineGone),
     rclick("channel:507005"),
-    click("menu:Threads arquivadas"),
+    R.subMenu("Threads", "Threads arquivadas"),
     click("forum-tab:private"),
     expectT("sem gerenciar threads: as privadas vêm pelo caminho das nossas", joinedPath),
     key(c.ImGuiKey_Escape),

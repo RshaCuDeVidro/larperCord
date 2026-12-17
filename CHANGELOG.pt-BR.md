@@ -2,6 +2,9 @@
 
 ## 0.8.4
 
+**Destaques**
+- Menus do botão direito com submenus: os menus da mensagem, da pessoa, do canal e do servidor deixam em cima o que mais se usa e juntam o resto em submenus que abrem com o mouse em cima ou com um clique (Reagir ▸, Guardar ▸, Copiar ▸, Mais ▸, Plugins ▸ e, nas pessoas, também Notificações ▸, Amizade ▸, Voz ▸ e Moderação ▸). Configurações → Recursos → "Menus com submenus" volta a lista única.
+
 **Correções**
 - Entrar com e-mail e senha não desloga mais uns segundos depois. A página de entrada do Discord, que a janelinha de entrada mostra, traz junto o app do próprio Discord, e depois que você entrava ela podia conectar no Discord com o token novo antes de a janelinha fechar. O Discord renova um token recém-criado na primeira conexão, então a página ficava com o renovado e o token que o larperCord guardou morria segundos depois. A janelinha de entrada não deixa mais a página conectar no gateway do Discord. Entrar pelo QR code não tinha o problema (#62).
 - O registro de depuração (Configurações → Avançado) começa cada linha com os segundos desde que o app abriu e diz como você entrou (token colado, e-mail, QR code ou conta guardada), nunca o token.

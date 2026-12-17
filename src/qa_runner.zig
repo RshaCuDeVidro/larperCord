@@ -75,7 +75,25 @@ pub const Op = union(enum) {
     /// Clica em todo elemento da tela cujo nome começa com um dos prefixos
     /// e confere que cada clique muda alguma coisa (botão morto = falha).
     sweep: []const []const u8,
+    /// Um item de um submenu dos menus de contexto (ui/submenu.zig): clica na linha do
+    /// grupo (`group`, a marca "menu-grupo:…") e depois no item. Sem a linha do grupo (o
+    /// grupo de um item só mostra o próprio item; os submenus desligados), clica direto
+    /// no item.
+    sub_click: struct { group: Key, item: Target },
+    /// Leva o mouse até o alvo em linha reta, um pedaço por quadro, sem apertar nada (a
+    /// diagonal até um submenu).
+    glide: struct { to: Target, steps: u8 = 6 },
 };
+
+/// O item `item` do submenu `grupo` (os rótulos em português, como as marcas "menu:…").
+pub fn subMenu(comptime grupo: []const u8, comptime item: []const u8) Op {
+    return .{ .sub_click = .{ .group = "menu-grupo:" ++ grupo, .item = .{ .mark = "menu:" ++ item } } };
+}
+
+/// O mesmo, com o item calculado na hora.
+pub fn subMenuDyn(comptime grupo: []const u8, f: *const fn (app: *App, buf: []u8) []const u8) Op {
+    return .{ .sub_click = .{ .group = "menu-grupo:" ++ grupo, .item = .{ .dyn = f } } };
+}
 
 // --- Ajudantes para os cenários ---------------------------------------------
 
@@ -613,6 +631,17 @@ fn unreacted(app: *App) bool {
 }
 fn menuOpen(app: *App) bool {
     return app.st.popup == .menu;
+}
+/// O submenu aberto ao lado do menu (sem cobrir ele) e dentro da janela.
+fn submenuBeside(app: *App) bool {
+    const m = qa.find("popup-menu") orelse return false;
+    const sr = qa.find("popup-submenu") orelse return false;
+    const io = app.io.*;
+    const na_janela = sr.x >= 0 and sr.y >= 0 and sr.right() <= io.DisplaySize.x and sr.bottom() <= io.DisplaySize.y;
+    return app.st.popup == .menu and na_janela and (sr.x >= m.right() - 0.5 or sr.right() <= m.x + 0.5);
+}
+fn menuNoSubmenu(app: *App) bool {
+    return app.st.popup == .menu and qa.find("popup-submenu") == null;
 }
 fn rememberCount(app: *App) void {
     const cs = active(app) orelse return;
@@ -2174,6 +2203,7 @@ const ops = [_]Op{
     .{ .rclick = .{ .dyn = tHoverOther } },
     click("menu:Copiar texto"),
     expect("copiar texto pelo menu", toastCopied),
+} ++ @import("qa_submenus.zig").ops ++ [_]Op{
 
     s("seleção de texto"),
     .{ .run = clearToast },
@@ -2211,7 +2241,7 @@ const ops = [_]Op{
     s("editar servidor e grupo"),
     click("guild:500000"),
     .{ .rclick = .{ .mark = "guild-header" } },
-    click("menu:Editar servidor…"),
+    subMenu("Gerenciar", "Editar servidor…"),
     expect("o menu abre a edição do servidor", editDialogOpen),
     .{ .wait = 200 },
     .{ .shot = "06a-editar-servidor" },
@@ -2222,13 +2252,13 @@ const ops = [_]Op{
     click("edit-save"),
     .{ .expect = .{ .name = "salvar troca o nome do servidor", .check = guildRenamed, .timeout_ms = 3000 } },
     .{ .rclick = .{ .mark = "guild-header" } },
-    click("menu:Editar servidor…"),
+    subMenu("Gerenciar", "Editar servidor…"),
     .{ .run = qaPickIcon },
     .{ .wait = 150 },
     click("edit-save"),
     .{ .expect = .{ .name = "salvar troca o ícone do servidor", .check = guildIconChanged, .timeout_ms = 3000 } },
     .{ .rclick = .{ .mark = "guild-header" } },
-    click("menu:Editar servidor…"),
+    subMenu("Gerenciar", "Editar servidor…"),
     .{ .wait = 150 },
     click("edit-remove:icon"),
     click("edit-name"),
@@ -2353,11 +2383,11 @@ const ops = [_]Op{
     expect("clicar em quem está na call abre o perfil", profileOpen),
     key(c.ImGuiKey_Escape),
     .{ .rclick = .{ .mark = "voice-member:500014:1001" } },
-    click("menu:Mover para…"),
+    subMenu("Voz", "Mover para…"),
     click("menu:Jogando"),
     expect("botão direito → Mover para… muda a pessoa de call", movedToGaming),
     .{ .rclick = .{ .mark = "member:1001" } },
-    click("menu:Desconectar da call"),
+    subMenu("Voz", "Desconectar da call"),
     expect("Desconectar da call tira a pessoa da call", disconnected1001),
     .{ .rclick = .{ .mark = "channel:500014" } },
     click("menu:Sair da call"),
@@ -2742,7 +2772,7 @@ const ops = [_]Op{
     click("channel:500005"),
     .{ .run = rememberOther },
     .{ .rclick = .{ .dyn = tHoverSaved } },
-    click("menu:Salvar mensagem"),
+    subMenu("Guardar", "Salvar mensagem"),
     expect("salvar pelo menu do botão direito", oneSaved),
     .{ .key = .{ .key = c.ImGuiKey_S, .ctrl = true, .shift = true } },
     expect("Ctrl+Shift+S abre as salvas", savedOpen),
@@ -2768,10 +2798,10 @@ const ops = [_]Op{
     key(c.ImGuiKey_Escape),
     expect("Esc fecha as salvas", popupClosed),
     .{ .rclick = .{ .dyn = tHoverSaved } },
-    click("menu:Salvar mensagem"),
+    subMenu("Guardar", "Salvar mensagem"),
     expect("salvar de novo", oneSaved),
     .{ .rclick = .{ .dyn = tHoverSaved } },
-    click("menu:Remover dos salvos"),
+    subMenu("Guardar", "Remover dos salvos"),
     expect("o menu de uma salva oferece remover", noneSaved),
     s("tela dividida"),
     click("guild:500000"),
@@ -3121,6 +3151,11 @@ const ops_theme = [_]Op{
     .{ .rclick = .{ .dyn = tHoverMine } },
     expect("menu do botão direito", menuOpen),
     .{ .shot = "tema-menu" },
+    click("menu-grupo:Mais"),
+    expect("o submenu abre ao lado do menu, dentro da janela", submenuBeside),
+    .{ .shot = "tema-submenu" },
+    key(c.ImGuiKey_Escape),
+    expect("Esc fecha só o submenu", menuNoSubmenu),
     click("menu:Excluir mensagem"),
     expect("excluir pelo menu", deleted),
     .{ .run = clearToast },
@@ -3402,6 +3437,8 @@ const ops_fontes = [_]Op{
 };
 
 const ops_partes = [_]Op{expect("carrega e mostra a conversa", ready)} ++ @import("qa_partes.zig").ops;
+/// Os submenus dos menus de contexto em 125% (tools/qa.sh roda no terminal, em japonês).
+const ops_submenus = [_]Op{expect("carrega e mostra a conversa", ready)} ++ @import("qa_submenus.zig").ops_suite;
 const ops_lembretes = [_]Op{expect("carrega e mostra a conversa", ready)} ++ @import("qa_lembretes.zig").ops;
 const ops_lembretes_a = [_]Op{expect("carrega e mostra a conversa", ready)} ++ @import("qa_lembretes.zig").ops_a;
 const ops_lembretes_b = [_]Op{expect("carrega e mostra a conversa", ready)} ++ @import("qa_lembretes.zig").ops_b;
@@ -3429,6 +3466,7 @@ const ops_conta_grande = if (@import("net/enderecos.zig").pode_trocar) @import("
 const suites = [_]struct { []const u8, []const Op }{
     .{ "tema", &ops_theme },
     .{ "partes", &ops_partes },
+    .{ "submenus", &ops_submenus },
     .{ "login", &ops_login },
     .{ "voice", &ops_voice },
     .{ "leitura", &ops_leitura },
@@ -3558,6 +3596,11 @@ pub const Runner = struct {
     mouse_set: bool = false,
     settle: u32 = 0,
     dclick_time: [2]f32 = .{ 0, 0 },
+    /// O `sub_click` em andamento (ver `subClickOp`) e as falhas quando ele começou.
+    sub_stage: u8 = 0,
+    sub_fail0: usize = 0,
+    /// De onde o `glide` saiu.
+    glide_from: [2]f32 = .{ 0, 0 },
 
     fn now() i64 {
         return gw.nowMs();
@@ -3896,30 +3939,36 @@ pub const Runner = struct {
 
     /// Clique em 3 quadros: posiciona, aperta, solta.
     fn clickOp(r: *Runner, app: *App, t: Target, button: c_int, ctrl_held: bool, double: bool) void {
+        if (r.clickStep(app, t, button, ctrl_held, double)) r.next();
+    }
+
+    /// O clique de `clickOp`, sem passar ao próximo passo: true quando acabou (ou desistiu,
+    /// com a falha anotada).
+    fn clickStep(r: *Runner, app: *App, t: Target, button: c_int, ctrl_held: bool, double: bool) bool {
         // Só procura o elemento antes de clicar: depois do clique ele pode
         // sumir de propósito (um menu que fecha, um botão que troca de tela).
         if (r.settle > 0) {
             r.settle -= 1;
-            return;
+            return false;
         }
         if (r.sub == 0) {
             var buf: [64]u8 = undefined;
-            if (targetName(app, t, &buf).len == 0) return r.next();
+            if (targetName(app, t, &buf).len == 0) return true;
             const p = resolve(app, t, &buf) orelse {
                 if (now() - r.step_ms > slowed(1500)) {
                     r.record(false, "elemento não encontrado: {s}", .{targetName(app, t, &buf)});
-                    r.next();
+                    return true;
                 }
-                return;
+                return false;
             };
             if (r.scrollTo(app, p, targetName(app, t, &buf))) {
                 if (now() - r.step_ms > slowed(4000)) {
                     r.record(false, "não consegui rolar até {s} (y={d:.0})", .{ targetName(app, t, &buf), p[1] });
-                    r.next();
+                    return true;
                 }
-                return;
+                return false;
             }
-            if (!r.targetStill(p)) return;
+            if (!r.targetStill(p)) return false;
             r.target_pos = p;
             if (c.SDL_getenv("QA_DEBUG") != null) {
                 std.debug.print("[clique] {s} em {d:.0},{d:.0}\n", .{ targetName(app, t, &buf), p[0], p[1] });
@@ -3952,10 +4001,37 @@ pub const Runner = struct {
                     evIo(app).*.MouseDoubleClickTime = r.dclick_time[0];
                     evIo(app).*.MouseSingleClickDelay = r.dclick_time[1];
                 }
-                return r.next();
+                return true;
             },
         }
         r.sub += 1;
+        return false;
+    }
+
+    /// `sub_click`: 0 procura a linha do grupo (ou o item solto), 1 clica no grupo, 2 no item.
+    fn subClickOp(r: *Runner, app: *App, group: Key, item: Target) void {
+        if (r.sub_stage == 0) {
+            var buf: [64]u8 = undefined;
+            if (qa.find(group) != null) {
+                r.sub_stage = 1;
+            } else if (resolve(app, item, &buf) != null or now() - r.step_ms > slowed(1500)) {
+                // Sem o grupo: o item direto (sumido, com o "não encontrado" de sempre).
+                r.sub_stage = 2;
+            } else return;
+            r.sub = 0;
+            r.sub_fail0 = r.fail;
+        }
+        const t: Target = if (r.sub_stage == 1) .{ .mark = group } else item;
+        if (!r.clickStep(app, t, 0, false, false)) return;
+        if (r.sub_stage == 1 and r.fail == r.sub_fail0) {
+            // O submenu abre neste clique; o item aparece no quadro seguinte.
+            r.sub_stage = 2;
+            r.sub = 0;
+            r.step_ms = now();
+            return;
+        }
+        r.sub_stage = 0;
+        r.next();
     }
 
     /// Avança o roteiro um quadro. Retorna false quando terminou.
@@ -4121,6 +4197,28 @@ pub const Runner = struct {
                 r.next();
             },
             .sweep => |prefixes| r.sweepOp(app, prefixes),
+            .sub_click => |sc| r.subClickOp(app, sc.group, sc.item),
+            .glide => |gl| {
+                if (r.sub == 0) {
+                    var buf: [64]u8 = undefined;
+                    const p = resolve(app, gl.to, &buf) orelse {
+                        if (now() - r.step_ms > slowed(1500)) {
+                            r.record(false, "elemento não encontrado: {s}", .{targetName(app, gl.to, &buf)});
+                            r.next();
+                        }
+                        return true;
+                    };
+                    r.target_pos = p;
+                    r.glide_from = r.mouse;
+                }
+                const steps: u32 = @max(gl.steps, 1);
+                r.sub += 1;
+                const k = @as(f32, @floatFromInt(@min(r.sub, steps))) / @as(f32, @floatFromInt(steps));
+                const a = r.glide_from;
+                const z = r.target_pos;
+                r.pos(app, .{ a[0] + (z[0] - a[0]) * k, a[1] + (z[1] - a[1]) * k });
+                if (r.sub >= steps) r.next();
+            },
         }
         return true;
     }

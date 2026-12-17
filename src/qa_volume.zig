@@ -2,7 +2,8 @@
 //! o mixer): só aparece para os outros da call em que estamos, arrastar muda o
 //! mesmo valor do mixer sem fechar o menu, e "Silenciar para mim" (no menu e no
 //! mixer) corta o som sem mexer no volume guardado: tirar o silêncio volta para ele,
-//! e voltar à call com ela silenciada já entra sem o som dela.
+//! e voltar à call com ela silenciada já entra sem o som dela. Com os submenus (o padrão),
+//! o volume e o silenciar ficam em Voz ▸: o roteiro abre o grupo antes de mexer neles.
 //! Na demonstração, a call da madrugada (500014) tem 1001, 1005 e 1003; o 1002
 //! está no canal "Jogando" (500015).
 const std = @import("std");
@@ -40,6 +41,8 @@ fn shot(name: []const u8) Op {
     return .{ .shot = name };
 }
 const esc: Op = .{ .key = .{ .key = c.ImGuiKey_Escape } };
+/// Abre o submenu Voz do menu aberto (o volume e o silenciar moram nele).
+const voz: Op = click("menu-grupo:Voz");
 /// Um ponto do controle de volume do menu (frações da área de arrastar).
 fn slider(fx: f32) R.Target {
     return .{ .at = .{ .key = "menu-volume:1001", .fx = fx, .fy = 0.5 } };
@@ -87,7 +90,7 @@ fn hasVolumeRows() bool {
     return qa.find("menu:Volume do usuário") != null and qa.find("menu:Silenciar para mim") != null and qa.find("menu-volume:1001") != null;
 }
 fn noVolumeRows() bool {
-    return qa.find("menu:Volume do usuário") == null and qa.find("menu:Silenciar para mim") == null;
+    return qa.find("menu-has:Volume do usuário") == null and qa.find("menu-has:Silenciar para mim") == null;
 }
 /// O número ao lado do controle (`prefix`: o do menu ou o do mixer) é o volume guardado.
 fn shows(app: *App, comptime prefix: []const u8) bool {
@@ -180,6 +183,7 @@ pub const fora = [_]Op{
 pub const na_call = [_]Op{
     s("volume no menu"),
     rclick("voice-member:500014:1001"),
+    voz,
     expect("botão direito em quem está na call: Volume do usuário (100%) e Silenciar para mim", friendVolumeNormal),
     .{ .drag = .{ .from = slider(0.5), .to = slider(1.7) } },
     expect("arrastar até fora do menu: 200% e o menu continua aberto", draggedOutside),
@@ -188,6 +192,8 @@ pub const na_call = [_]Op{
     run(to57),
     expect("em 57%: o número do menu e o motor de voz", menuAt57),
     shot("voz-menu-volume"),
+    // O primeiro Esc fecha o submenu, o segundo o menu.
+    esc,
     esc,
     expect("Esc fecha o menu", closed),
     click("voice-mixer"),
@@ -199,26 +205,31 @@ pub const na_call = [_]Op{
     click("voice-mixer-close"),
     expect("fechar o mixer", closed),
     rclick("voice-member:500014:1001"),
-    click("menu:Silenciar para mim"),
+    R.subMenu("Voz", "Silenciar para mim"),
     expect("Silenciar para mim: sem som, e os 57% ficam guardados", mutedKept),
     rclick("voice-member:500014:1001"),
+    voz,
     expect("silenciada: o visto em Silenciar para mim, e o controle mostra 57%", mutedChecked),
     expect("o volume e o silêncio vão e voltam pelo settings.kdl", persists),
     shot("voz-menu-volume-mudo"),
     click("menu:Silenciar para mim"),
     expect("tirar o silêncio pelo menu volta para 57%", unmutedKept),
     rclick("voice-member:500014:1001"),
+    voz,
     expect("sem o visto, e o controle em 57%", unmutedMenu),
     click("menu:Silenciar para mim"),
     expect("silenciar de novo", mutedKept),
     rclick("voice-member:500014:1001"),
+    voz,
     .{ .drag = .{ .from = slider(0.75), .to = slider(0.76) } },
     expect("mexer no volume silenciada muda o volume, mas continua sem som", draggedWhileMuted),
     run(keep),
     click("menu:Silenciar para mim"),
     expect("tirar o silêncio pelo menu volta para o volume guardado", unmutedKept),
     rclick("member:1001"),
+    voz,
     expect("na lista de membros, em call: o volume também", friendVolume),
+    esc,
     esc,
     // Na lista de membros: na de canais, a nossa linha da call fica embaixo da faixa
     // "Voz conectada" e o canal "Jogando" passa da tela.
@@ -230,7 +241,7 @@ pub const na_call = [_]Op{
     esc,
     // Desliga com ela silenciada: a volta à call (depois) já entra sem o som dela.
     rclick("voice-member:500014:1001"),
-    click("menu:Silenciar para mim"),
+    R.subMenu("Voz", "Silenciar para mim"),
     expect("silenciar antes de desligar", mutedKept),
 };
 
@@ -243,6 +254,7 @@ pub const depois = [_]Op{
     click("channel:500014"),
     expect("de volta à call: o motor de voz já recebe zero dela, e o volume guardado fica", rejoinedMuted),
     rclick("voice-member:500014:1001"),
+    voz,
     expect("o visto continua em Silenciar para mim", mutedChecked),
     click("menu:Silenciar para mim"),
     expect("tirar o silêncio volta para o volume guardado", unmutedKept),

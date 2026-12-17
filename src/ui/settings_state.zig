@@ -208,6 +208,9 @@ pub const Settings = struct {
     profile_history: bool = true,
     /// Quem entrou e saiu de cada canal de voz com o app aberto (core/historico_calls.zig).
     call_history: bool = true,
+    /// Os menus do botão direito (mensagem, pessoa, canal e servidor) juntam o que se usa
+    /// menos em submenus (ui/submenu.zig); desligado, cada um é a lista de sempre.
+    menu_submenus: bool = true,
 
     // Chat
     show_spoilers: bool = false,

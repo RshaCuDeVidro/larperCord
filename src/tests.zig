@@ -228,6 +228,7 @@ test {
     _ = @import("ui/guild_color.zig");
     _ = @import("ui/device_pick.zig");
     _ = @import("ui/popup_lugar.zig");
+    _ = @import("ui/submenu.zig");
     _ = @import("net/jsonx.zig");
     _ = @import("core/interaction.zig");
     _ = @import("net/web_client.zig");

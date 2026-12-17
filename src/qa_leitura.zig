@@ -332,7 +332,7 @@ fn closePopup(app: *App) void {
     app.st.popup = .none;
 }
 fn noPinInOtherGuild(_: *App) bool {
-    return qa.find("menu:Fixar mensagem") == null and qa.find("menu:Responder") != null;
+    return qa.find("menu-has:Fixar mensagem") == null and qa.find("menu:Responder") != null;
 }
 fn menuOnOtherGuild(app: *App) void {
     const a = active(app);
@@ -532,7 +532,7 @@ pub const ops = [_]Op{
 
     s("marcar como não lida"),
     .{ .run = pickUnread },
-    click("menu:Marcar como não lida"),
+    R.subMenu("Mais", "Marcar como não lida"),
     expect("ack manual na mensagem anterior, canal não lido e com a linha", markedUnread),
     .{ .shot = "53-marcada-nao-lida" },
     .{ .wait = 400 },
@@ -569,7 +569,7 @@ pub const ops = [_]Op{
     click("present-bar"),
     .{ .expect = .{ .name = "voltar ao presente", .check = backToPresent, .timeout_ms = 3000 } },
     .{ .run = pinMenu },
-    click("menu:Fixar mensagem"),
+    R.subMenu("Guardar", "Fixar mensagem"),
     expect("Fixar pelo menu da mensagem", pinned),
     click("header-pins"),
     .{ .expect = .{ .name = "a nova aparece no painel", .check = pinListed, .timeout_ms = 3000 } },

@@ -156,7 +156,7 @@ fn emptyList(app: *App) bool {
     return list(app).items.items.len == 0 and app_lembretes.wakeAt() == std.math.maxInt(i64);
 }
 fn menuOffers(_: *App) bool {
-    return qa.find("menu:Me lembrar…") != null;
+    return qa.find("menu-has:Me lembrar…") != null;
 }
 fn editorOpen(app: *App) bool {
     return switch (app.st.popup) {
@@ -183,7 +183,7 @@ fn sleepsUntilDue(app: *App) bool {
     return app_lembretes.wakeAt() == r.due_ms - ui.qa_skew_ms;
 }
 fn menuEdits(_: *App) bool {
-    return qa.find("menu:Editar lembrete…") != null and qa.find("menu:Me lembrar…") == null;
+    return qa.find("menu-has:Editar lembrete…") != null and qa.find("menu-has:Me lembrar…") == null;
 }
 fn noBadge(_: *App) bool {
     return qa.find("header-saved-badge:1") == null and qa.find("header-saved-badge:2") == null;
@@ -386,7 +386,7 @@ pub const ops = [_]Op{
     expect("três mensagens de outras pessoas na tela", messagesOnScreen),
     rdyn(tMsg0),
     expect("o menu da mensagem tem \"Me lembrar…\"", menuOffers),
-    click("menu:Me lembrar…"),
+    R.subMenu("Guardar", "Me lembrar…"),
     expect("abre a janelinha com as escolhas prontas", editorOpen),
     .{ .shot = "lembrete-editor" },
     click("remind-note"),
@@ -459,7 +459,7 @@ pub const ops = [_]Op{
     expect("e ele volta para os próximos", reopenedListed),
     key(c.ImGuiKey_Escape),
     rdyn(tMsg0),
-    click("menu:Editar lembrete…"),
+    R.subMenu("Guardar", "Editar lembrete…"),
     expect("o menu abre o mesmo lembrete", editorEditing),
     run(noteDue),
     run(pickPast),
@@ -475,10 +475,10 @@ pub const ops = [_]Op{
 
     s("lembretes: vários de uma vez"),
     rdyn(tMsg1),
-    click("menu:Me lembrar…"),
+    R.subMenu("Guardar", "Me lembrar…"),
     click("remind-preset:20min"),
     rdyn(tMsg2),
-    click("menu:Me lembrar…"),
+    R.subMenu("Guardar", "Me lembrar…"),
     click("remind-preset:1h"),
     expect("dois lembretes", twoCreated),
     run(skipBoth),
@@ -531,15 +531,15 @@ pub const ops_a = [_]Op{
     run(toBottom),
     expect("três mensagens de outras pessoas na tela", messagesOnScreen),
     rdyn(tMsg0),
-    click("menu:Me lembrar…"),
+    R.subMenu("Guardar", "Me lembrar…"),
     click("remind-note"),
     .{ .text = "venceu com o app fechado" },
     click("remind-preset:20min"),
     rdyn(tMsg1),
-    click("menu:Me lembrar…"),
+    R.subMenu("Guardar", "Me lembrar…"),
     click("remind-preset:amanha"),
     rdyn(tMsg2),
-    click("menu:Me lembrar…"),
+    R.subMenu("Guardar", "Me lembrar…"),
     click("remind-preset:3h"),
     expect("três lembretes, com a anotação", threeCreated),
     run(doneThird),

@@ -207,6 +207,7 @@ const toggle_names = [_]struct { field: []const u8, pt: []const u8, en: []const 
     .{ .field = "talk_time", .pt = "Tempo de fala nas calls", .en = "Talk time in calls" },
     .{ .field = "profile_history", .pt = "Histórico de nomes", .en = "Name history" },
     .{ .field = "call_history", .pt = "Histórico das calls", .en = "Call history" },
+    .{ .field = "menu_submenus", .pt = "Menus com submenus", .en = "Menus with submenus" },
     .{ .field = "voice_echo", .pt = "Cancelamento de eco", .en = "Echo cancellation" },
     .{ .field = "open_at_unread", .pt = "Abrir na primeira não lida", .en = "Open at the first unread" },
     .{ .field = "send_typing", .pt = "Enviar indicador de digitação", .en = "Send typing indicator" },

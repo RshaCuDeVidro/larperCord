@@ -232,9 +232,9 @@ const id_delete: u8 = 3;
 /// "Adicionar à pasta…" e, se ele está numa, "Remover da pasta" (menu do servidor).
 pub fn guildItems(ctx: *const d.Ctx, gid: Id, out: []Item) usize {
     if (out.len < 2) return 0;
-    out[0] = .{ .label = "Adicionar à pasta…", .en = "Add to Folder…", .id = id_add, .sep = true };
+    out[0] = .{ .label = "Adicionar à pasta…", .en = "Add to Folder…", .id = id_add, .sep = true, .grupo = .mais };
     if (ctx.store.folderOf(gid) == 0) return 1;
-    out[1] = .{ .label = "Remover da pasta", .en = "Remove from Folder", .id = id_remove };
+    out[1] = .{ .label = "Remover da pasta", .en = "Remove from Folder", .id = id_remove, .grupo = .mais };
     return 2;
 }
 

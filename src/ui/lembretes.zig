@@ -532,7 +532,11 @@ pub fn list(ctx: *d.Ctx, dl: *c.ImDrawList, body: d.Rect, y0: f32) f32 {
     if (items.len == 0) {
         mascote.inApp(ctx, dl, body.x + body.w / 2, y + 58, 78, .sleep, .saved, 8);
         const t1 = i18n.tr("Nenhum lembrete.", "No reminders.");
-        const t2 = i18n.tr("Botão direito numa mensagem → Me lembrar…", "Right-click a message → Remind Me…");
+        // O caminho no menu, com ou sem os submenus (ui/submenu.zig).
+        const t2 = if (ctx.st.settings.menu_submenus)
+            i18n.tr("Botão direito numa mensagem → Guardar → Me lembrar…", "Right-click a message → Save → Remind Me…")
+        else
+            i18n.tr("Botão direito numa mensagem → Me lembrar…", "Right-click a message → Remind Me…");
         const w1 = d.width(fam.get(.bold), 16, t1);
         const w2 = d.width(fam.get(.regular), 13.5, t2);
         d.text(dl, fam.get(.bold), 16, body.x + (body.w - w1) / 2, y + 112, ctx.col(.text), t1);

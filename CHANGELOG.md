@@ -2,6 +2,9 @@
 
 ## 0.8.4
 
+**Highlights**
+- Right-click menus with submenus: the message, user, channel and server menus keep the most used actions on top and group the rest in submenus that open on hover or with a click (React ▸, Save ▸, Copy ▸, More ▸, Plugins ▸, and for people also Notifications ▸, Friendship ▸, Voice ▸ and Moderation ▸). Settings → Features → "Menus with submenus" brings back the single list.
+
 **Fixes**
 - Signing in with e-mail and password no longer logs you out a few seconds later. Discord's sign-in page, which the login window shows, brings Discord's own app with it, and after you signed in it could connect to Discord with the new token before the window closed. Discord renews a fresh token on its first connection, so the page got the renewed one and the token larperCord kept died seconds later. The login window no longer lets the page connect to Discord's gateway. Signing in with the QR code wasn't affected (#62).
 - The debug log (Settings → Advanced) starts every line with the seconds since the app opened, and says how you signed in (pasted token, e-mail, QR code or a saved account), never the token itself.

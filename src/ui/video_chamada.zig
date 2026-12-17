@@ -411,8 +411,8 @@ pub fn parar(ctx: *d.Ctx) void {
 
 /// "Assistir transmissão" ou "Parar de assistir" no menu de alguém da call.
 pub fn itemMenu(ctx: *const d.Ctx, uid: Id) ?popup.Item {
-    if (ctx.store.tr.de(uid)) return .{ .label = "Parar de assistir", .en = "Stop Watching", .id = id_parar, .sep = true };
-    if (podeAssistir(ctx, uid)) return .{ .label = "Assistir transmissão", .en = "Watch Stream", .id = id_assistir, .sep = true };
+    if (ctx.store.tr.de(uid)) return .{ .label = "Parar de assistir", .en = "Stop Watching", .id = id_parar, .sep = true, .grupo = .voz };
+    if (podeAssistir(ctx, uid)) return .{ .label = "Assistir transmissão", .en = "Watch Stream", .id = id_assistir, .sep = true, .grupo = .voz };
     return null;
 }
 

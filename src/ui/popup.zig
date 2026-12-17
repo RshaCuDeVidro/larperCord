@@ -343,7 +343,10 @@ pub fn draw(ctx: *d.Ctx) void {
     const editing_note = ctx.st.popup == .saved and saved_ui.isEditing();
     // Esc na vista grande do seletor de GIFs volta à pequena (ui/gif_picker.zig).
     const esc = c.ImGui_IsKeyPressed(c.ImGuiKey_Escape) and !editing_note and !@import("dropdown.zig").ownsEsc() and !@import("gif_picker.zig").ownsEsc(ctx);
-    if (outside or esc) return close(ctx);
+    // Com um submenu aberto, o Esc fecha só ele (o menu fica).
+    if (esc and !outside and submenuAberto(ctx)) {
+        fecharSubmenu();
+    } else if (outside or esc) return close(ctx);
 
     const saved = ctx.dl;
     defer ctx.dl = saved;
@@ -417,8 +420,11 @@ pub fn draw(ctx: *d.Ctx) void {
 
 /// `label` (português) também é a marca do QA; `en` é o texto em inglês.
 /// `on`: marcado (a opção que vale agora). `raw`: um nome escrito pela pessoa,
-/// mostrado como está (não passa pela tradução).
-pub const Item = struct { label: []const u8, en: []const u8, id: u8, danger: bool = false, sep: bool = false, on: bool = false, raw: bool = false };
+/// mostrado como está (não passa pela tradução). `grupo`: o submenu onde o item fica com
+/// "Menus com submenus" ligado (ui/submenu.zig); desligado, ele não muda nada.
+pub const Item = struct { label: []const u8, en: []const u8, id: u8, danger: bool = false, sep: bool = false, on: bool = false, raw: bool = false, grupo: Grupo = .nenhum };
+const submenu = @import("submenu.zig");
+pub const Grupo = submenu.Grupo;
 const conta_menu = @import("conta_menu.zig");
 
 /// Texto do botão de confirmar a exclusão (leva o nome da thread).
@@ -615,7 +621,7 @@ fn pluginItems(items: *[32]Item, n: *usize, kind: state.MenuKind) void {
             if (n.* < items.len and i < 32) {
                 // O rótulo no idioma da interface, do jeito que o plugin escreveu.
                 const lbl = m.label.get(engine.uiLang());
-                items[n.*] = .{ .label = lbl, .en = lbl, .id = @intCast(200 + i), .sep = first, .raw = true };
+                items[n.*] = .{ .label = lbl, .en = lbl, .id = @intCast(200 + i), .sep = first, .raw = true, .grupo = .plugins };
                 n.* += 1;
                 first = false;
             }
@@ -649,11 +655,11 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
             }
             add(&items, &n, .{ .label = "Responder", .en = "Reply", .id = 1, .sep = media });
             if (own) add(&items, &n, .{ .label = "Editar mensagem", .en = "Edit Message", .id = 2 });
-            add(&items, &n, .{ .label = "Adicionar reação", .en = "Add Reaction", .id = 3 });
+            add(&items, &n, .{ .label = "Adicionar reação", .en = "Add Reaction", .id = 3, .grupo = .reagir });
             // A super reação: o seletor abre com ela ligada (o Discord confere se pode).
-            if (found.m.msg.id != 0) add(&items, &n, .{ .label = "Adicionar super reação", .en = "Add Super Reaction", .id = id_super_react });
+            if (found.m.msg.id != 0) add(&items, &n, .{ .label = "Adicionar super reação", .en = "Add Super Reaction", .id = id_super_react, .grupo = .reagir });
             // Quem reagiu: buscado só ao abrir (ui/reactors.zig).
-            if (found.m.n_reactions > 0 and found.m.msg.id != 0) add(&items, &n, .{ .label = "Ver reações", .en = "View Reactions", .id = 15 });
+            if (found.m.n_reactions > 0 and found.m.msg.id != 0) add(&items, &n, .{ .label = "Ver reações", .en = "View Reactions", .id = 15, .grupo = .reagir });
             if (found.m.msg.id != 0 and found.m.msg.system == .none) add(&items, &n, .{ .label = "Encaminhar", .en = "Forward", .id = 14 });
             // "Copiar texto" é só o texto da mensagem (o dos cartões dos links não vai junto):
             // sem texto (só anexos ou cartões), não aparece. A seleção copia o que pegou.
@@ -661,18 +667,18 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
                 add(&items, &n, .{ .label = "Copiar seleção", .en = "Copy Selection", .id = 4 })
             else if (found.m.msg.content.len > 0)
                 add(&items, &n, .{ .label = "Copiar texto", .en = "Copy Text", .id = 4 });
-            add(&items, &n, .{ .label = "Copiar link da mensagem", .en = "Copy Message Link", .id = 5 });
+            add(&items, &n, .{ .label = "Copiar link da mensagem", .en = "Copy Message Link", .id = 5, .grupo = .copiar });
             // Salvas: neste computador e na conta do Discord (ui/saved.zig, app_salvas.zig).
             if (found.m.msg.id != 0) {
                 if (ctx.st.saved.find(id) != null)
-                    add(&items, &n, .{ .label = "Remover dos salvos", .en = "Remove from Saved", .id = 10 })
+                    add(&items, &n, .{ .label = "Remover dos salvos", .en = "Remove from Saved", .id = 10, .grupo = .guardar })
                 else
-                    add(&items, &n, .{ .label = "Salvar mensagem", .en = "Save Message", .id = 10 });
+                    add(&items, &n, .{ .label = "Salvar mensagem", .en = "Save Message", .id = 10, .grupo = .guardar });
                 // Lembrete: também na conta, como a salva com hora (ui/lembretes.zig).
                 add(&items, &n, if (ctx.st.lembretes.pendingFor(id) != null)
-                    .{ .label = "Editar lembrete…", .en = "Edit Reminder…", .id = 16 }
+                    .{ .label = "Editar lembrete…", .en = "Edit Reminder…", .id = 16, .grupo = .guardar }
                 else
-                    .{ .label = "Me lembrar…", .en = "Remind Me…", .id = 16 });
+                    .{ .label = "Me lembrar…", .en = "Remind Me…", .id = 16, .grupo = .guardar });
             }
             // Thread: abre a que já existe ou cria uma, se o pai deixa.
             if (found.m.msg.id != 0) {
@@ -681,26 +687,26 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
                 else if (ctx.store.canCreateThread(&found.cs.info))
                     add(&items, &n, .{ .label = "Criar thread", .en = "Create Thread", .id = 11 });
             }
-            add(&items, &n, .{ .label = "Marcar como não lida", .en = "Mark Unread", .id = 7 });
+            add(&items, &n, .{ .label = "Marcar como não lida", .en = "Mark Unread", .id = 7, .grupo = .mais });
             // Fixar pede "Fixar mensagens" (ou "Gerenciar mensagens") no canal (numa DM, qualquer um).
             if (found.m.msg.id != 0 and found.m.msg.system == .none and types.perm.canPin(ctx.store.channelPermissions(&found.cs.info)))
-                add(&items, &n, if (found.m.msg.pinned) .{ .label = "Desafixar mensagem", .en = "Unpin Message", .id = 13 } else .{ .label = "Fixar mensagem", .en = "Pin Message", .id = 13 });
+                add(&items, &n, if (found.m.msg.pinned) .{ .label = "Desafixar mensagem", .en = "Unpin Message", .id = 13, .grupo = .guardar } else .{ .label = "Fixar mensagem", .en = "Pin Message", .id = 13, .grupo = .guardar });
             // Canal de anúncios: publicar nos servidores que seguem (uma vez por mensagem).
-            if (ctx.store.canCrosspost(&found.cs.info, &found.m.msg)) add(&items, &n, .{ .label = "Publicar", .en = "Publish", .id = id_publish });
+            if (ctx.store.canCrosspost(&found.cs.info, &found.m.msg)) add(&items, &n, .{ .label = "Publicar", .en = "Publish", .id = id_publish, .grupo = .mais });
             // A enquete que criamos, ainda aberta: acabar agora (o Discord só deixa quem criou).
             if (own) if (ctx.store.polls.get(id)) |p| if (!p.ended(@divTrunc(ctx.now_ms, 1000)))
-                add(&items, &n, .{ .label = "Encerrar enquete agora", .en = "End Poll Now", .id = id_end_poll });
+                add(&items, &n, .{ .label = "Encerrar enquete agora", .en = "End Poll Now", .id = id_end_poll, .grupo = .mais });
             // Os comandos de mensagem dos bots (o primeiro menu aberto num lugar pede a lista).
             if (found.m.msg.id != 0 and found.m.msg.system == .none) {
                 var ab: [max_apps]*const ix.Command = undefined;
-                if (appsOf(ctx, found.cs.info.id, 3, &ab).len > 0) add(&items, &n, .{ .label = "Apps…", .en = "Apps…", .id = id_apps });
+                if (appsOf(ctx, found.cs.info.id, 3, &ab).len > 0) add(&items, &n, .{ .label = "Apps…", .en = "Apps…", .id = id_apps, .grupo = .mais });
             }
             // Texto em voz alta (Configurações → Acessibilidade): parar, se já está lendo.
             if (ctx.st.settings.tts and found.m.msg.content.len > 0) add(&items, &n, if (@import("../platform/fala.zig").ocupado())
-                .{ .label = "Parar de ler", .en = "Stop Reading", .id = id_read_aloud }
+                .{ .label = "Parar de ler", .en = "Stop Reading", .id = id_read_aloud, .grupo = .mais }
             else
-                .{ .label = "Ler em voz alta", .en = "Read Aloud", .id = id_read_aloud });
-            if (dev) add(&items, &n, .{ .label = "Copiar ID da mensagem", .en = "Copy Message ID", .id = 8 });
+                .{ .label = "Ler em voz alta", .en = "Read Aloud", .id = id_read_aloud, .grupo = .mais });
+            if (dev) add(&items, &n, .{ .label = "Copiar ID da mensagem", .en = "Copy Message ID", .id = 8, .grupo = .copiar });
             // Dos outros também, para quem pode gerenciar mensagens no servidor.
             const mod = found.m.msg.id != 0 and ctx.store.can(found.cs.info.guild, types.perm.manage_messages);
             // Tirar os cartões dos links, e o arquivo sob o botão direito (ui/extras.zig).
@@ -709,8 +715,8 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
             n += @import("autodestruir.zig").messageItems(ctx, id, own, items[n..]);
             // Denunciar ao Discord: só a dos outros (o Discord não aceita a nossa).
             if (!own and found.m.msg.id != 0 and found.m.msg.author != 0 and found.m.msg.author != ctx.store.me and found.m.msg.system == .none)
-                add(&items, &n, .{ .label = "Denunciar mensagem…", .en = "Report Message…", .id = id_report, .danger = true, .sep = true });
-            if (own or mod) add(&items, &n, .{ .label = "Excluir mensagem", .en = "Delete Message", .id = 9, .danger = true, .sep = true });
+                add(&items, &n, .{ .label = "Denunciar mensagem…", .en = "Report Message…", .id = id_report, .danger = true, .sep = true, .grupo = .fim });
+            if (own or mod) add(&items, &n, .{ .label = "Excluir mensagem", .en = "Delete Message", .id = 9, .danger = true, .sep = true, .grupo = .fim });
         },
         .user => {
             // A DM com a pessoa: lida ou não lida, como no menu da conversa no Discord. "Marcar
@@ -728,22 +734,22 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
             if (id != ctx.store.me and !hook) add(&items, &n, .{ .label = "Mensagem", .en = "Message", .id = 22 });
             // O apelido que só a gente vê, num amigo (ui/extras.zig).
             if (ctx.store.relationship(id) == .friend) add(&items, &n, if (ctx.store.friendNick(id) != null)
-                .{ .label = "Editar apelido do amigo", .en = "Edit Friend Nickname", .id = @import("extras.zig").id_apelido }
+                .{ .label = "Editar apelido do amigo", .en = "Edit Friend Nickname", .id = @import("extras.zig").id_apelido, .grupo = .amizade }
             else
-                .{ .label = "Adicionar apelido do amigo", .en = "Add Friend Nickname", .id = @import("extras.zig").id_apelido });
+                .{ .label = "Adicionar apelido do amigo", .en = "Add Friend Nickname", .id = @import("extras.zig").id_apelido, .grupo = .amizade });
             // Na lista de DMs: fixar a conversa com a pessoa no topo (só neste computador).
             if (locais_menu.userItem(ctx, dmWith(ctx, id))) |it| add(&items, &n, it);
             // Na call com a gente: o volume dela e o silenciar só para nós. São os do
             // mixer (os mesmos valores, gravados nas configurações).
             const voice_items = inMyCall(ctx, id);
             if (voice_items) {
-                add(&items, &n, .{ .label = "Volume do usuário", .en = "User Volume", .id = id_volume, .sep = true });
-                add(&items, &n, .{ .label = "Silenciar para mim", .en = "Mute for Me", .id = id_mute_local, .on = ctx.st.volumes.isMuted(id) });
+                add(&items, &n, .{ .label = "Volume do usuário", .en = "User Volume", .id = id_volume, .sep = true, .grupo = .voz });
+                add(&items, &n, .{ .label = "Silenciar para mim", .en = "Mute for Me", .id = id_mute_local, .on = ctx.st.volumes.isMuted(id), .grupo = .voz });
             }
             // AO VIVO na call com a gente: assistir à transmissão, ou parar (ui/video_chamada.zig).
             if (@import("video_chamada.zig").itemMenu(ctx, id)) |it| add(&items, &n, it);
             // O dono do servidor aberto passa a posse para alguém dele (ui/servidor_dialogos.zig).
-            if (podeTransferir(ctx, id)) add(&items, &n, .{ .label = "Transferir posse…", .en = "Transfer Ownership…", .id = id_transferir, .danger = true, .sep = true });
+            if (podeTransferir(ctx, id)) add(&items, &n, .{ .label = "Transferir posse…", .en = "Transfer Ownership…", .id = id_transferir, .danger = true, .sep = true, .grupo = .moderacao });
             // Amizade, ignorar e bloquear vão para a conta (ui/conta_menu.zig).
             const conta_at = n;
             n += conta_menu.userItems(ctx, id, items[n..]);
@@ -751,36 +757,36 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
             // As notificações dela: sempre notificar (passa do Não perturbe), não tocar as
             // chamadas (só com uma DM), e um gatilho já com ela (ui/settings_gatilhos.zig).
             if (id != ctx.store.me and !hook) {
-                add(&items, &n, .{ .label = "Sempre notificar", .en = "Always Notify", .id = id_sempre_notificar, .on = ctx.st.gatilhos.sempreNotifica(id), .sep = true });
-                if (dmWith(ctx, id) != null) add(&items, &n, .{ .label = "Não tocar chamadas", .en = "Don't Ring for Calls", .id = id_sem_toque, .on = ctx.st.gatilhos.semToque(id) });
-                add(&items, &n, .{ .label = "Criar gatilho…", .en = "Create Trigger…", .id = id_criar_gatilho });
+                add(&items, &n, .{ .label = "Sempre notificar", .en = "Always Notify", .id = id_sempre_notificar, .on = ctx.st.gatilhos.sempreNotifica(id), .sep = true, .grupo = .notificacoes });
+                if (dmWith(ctx, id) != null) add(&items, &n, .{ .label = "Não tocar chamadas", .en = "Don't Ring for Calls", .id = id_sem_toque, .on = ctx.st.gatilhos.semToque(id), .grupo = .notificacoes });
+                add(&items, &n, .{ .label = "Criar gatilho…", .en = "Create Trigger…", .id = id_criar_gatilho, .grupo = .notificacoes });
             }
             // Na lista de DMs o botão direito abre este menu: exportar a conversa com a pessoa.
-            if (dmWith(ctx, id) != null and exportar_ui.available()) add(&items, &n, .{ .label = "Exportar conversa…", .en = "Export Conversation…", .id = id_export, .sep = true });
+            if (dmWith(ctx, id) != null and exportar_ui.available()) add(&items, &n, .{ .label = "Exportar conversa…", .en = "Export Conversation…", .id = id_export, .sep = true, .grupo = .mais });
             // Tudo o que a pessoa mandou nos servidores em comum (ui/historicos.zig).
-            if (@import("historicos.zig").temMensagens(ctx, id)) add(&items, &n, .{ .label = "Mensagens em todos os servidores", .en = "Messages in All Servers", .id = @import("historicos.zig").id_menu_mensagens, .sep = true });
+            if (@import("historicos.zig").temMensagens(ctx, id)) add(&items, &n, .{ .label = "Mensagens em todos os servidores", .en = "Messages in All Servers", .id = @import("historicos.zig").id_menu_mensagens, .sep = true, .grupo = .mais });
             // Os comandos de pessoa dos bots, na conversa aberta.
             {
                 var ab: [max_apps]*const ix.Command = undefined;
-                if (appsOf(ctx, ctx.st.activeChannel() orelse 0, 2, &ab).len > 0) add(&items, &n, .{ .label = "Apps…", .en = "Apps…", .id = id_apps, .sep = true });
+                if (appsOf(ctx, ctx.st.activeChannel() orelse 0, 2, &ab).len > 0) add(&items, &n, .{ .label = "Apps…", .en = "Apps…", .id = id_apps, .sep = true, .grupo = .mais });
             }
-            add(&items, &n, .{ .label = "Copiar nome de usuário", .en = "Copy Username", .id = 24, .sep = true });
-            if (dev and !hook) add(&items, &n, .{ .label = "Copiar ID do usuário", .en = "Copy User ID", .id = 25 });
+            add(&items, &n, .{ .label = "Copiar nome de usuário", .en = "Copy Username", .id = 24, .sep = true, .grupo = .copiar });
+            if (dev and !hook) add(&items, &n, .{ .label = "Copiar ID do usuário", .en = "Copy User ID", .id = 25, .grupo = .copiar });
             if (movable(ctx, id) != null) {
                 var tb: [24]Id = undefined;
-                if (voiceTargets(ctx, id, &tb).len > 0) add(&items, &n, .{ .label = "Mover para…", .en = "Move To…", .id = 28, .sep = true });
-                add(&items, &n, .{ .label = "Desconectar da call", .en = "Disconnect", .id = 29, .danger = true, .sep = voiceTargets(ctx, id, &tb).len == 0 });
+                if (voiceTargets(ctx, id, &tb).len > 0) add(&items, &n, .{ .label = "Mover para…", .en = "Move To…", .id = 28, .sep = true, .grupo = .voz });
+                add(&items, &n, .{ .label = "Desconectar da call", .en = "Disconnect", .id = 29, .danger = true, .sep = voiceTargets(ctx, id, &tb).len == 0, .grupo = .voz });
             }
             // Num palco do servidor: convidar para falar ou mandar para a plateia (ui/palco.zig).
             if (palcoOutro(ctx, id)) |po| add(&items, &n, if (po.convidar)
-                .{ .label = "Convidar para falar", .en = "Invite to Speak", .id = id_palco_convidar, .sep = true }
+                .{ .label = "Convidar para falar", .en = "Invite to Speak", .id = id_palco_convidar, .sep = true, .grupo = .moderacao }
             else
-                .{ .label = "Mandar para a plateia", .en = "Move to Audience", .id = id_palco_plateia, .sep = true });
+                .{ .label = "Mandar para a plateia", .en = "Move to Audience", .id = id_palco_plateia, .sep = true, .grupo = .moderacao });
             // Num servidor: por que ela vê (ou não) um canal (ui/permissoes_ver.zig).
-            if (@import("permissoes_ver.zig").disponivel(ctx, ctx.st.guild, id)) add(&items, &n, .{ .label = "Explicar permissões…", .en = "Explain Permissions…", .id = @import("permissoes_ver.zig").id_menu, .sep = true });
+            if (@import("permissoes_ver.zig").disponivel(ctx, ctx.st.guild, id)) add(&items, &n, .{ .label = "Explicar permissões…", .en = "Explain Permissions…", .id = @import("permissoes_ver.zig").id_menu, .sep = true, .grupo = .mais });
             // Moderação: só o que dá para fazer com essa pessoa (ui/moderacao.zig).
             var mb: [5]@import("moderacao.zig").Entrada = undefined;
-            for (@import("moderacao.zig").entradas(ctx, id, &mb), 0..) |e, i| add(&items, &n, .{ .label = e.label, .en = e.en, .id = e.id, .danger = e.danger, .sep = i == 0 });
+            for (@import("moderacao.zig").entradas(ctx, id, &mb), 0..) |e, i| add(&items, &n, .{ .label = e.label, .en = e.en, .id = e.id, .danger = e.danger, .sep = i == 0, .grupo = .moderacao });
         },
         .channel => {
             add(&items, &n, .{ .label = "Marcar como lido", .en = "Mark As Read", .id = 40 });
@@ -790,14 +796,14 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
             // Canal de voz (ou de palco): o chat dele, sem entrar na call.
             if (ctx.store.channel(id)) |vcs| if (vcs.info.kind == .voice and ctx.store.canAccess(&vcs.info)) add(&items, &n, .{ .label = "Abrir chat", .en = "Open Chat", .id = id_open_chat });
             // Quem entrou e saiu deste canal de voz (ui/historicos.zig).
-            if (@import("historicos.zig").temCalls(ctx, id)) add(&items, &n, .{ .label = "Histórico da call", .en = "Call History", .id = @import("historicos.zig").id_menu_calls });
+            if (@import("historicos.zig").temCalls(ctx, id)) add(&items, &n, .{ .label = "Histórico da call", .en = "Call History", .id = @import("historicos.zig").id_menu_calls, .grupo = .mais });
             add(&items, &n, .{ .label = "Abrir em nova aba", .en = "Open in New Tab", .id = 41 });
             // Tela dividida: o canal ao lado do que está aberto (até 3).
             if (mosaic.canOpenBeside(ctx, id)) add(&items, &n, .{ .label = "Abrir ao lado", .en = "Open to the Side", .id = 45 });
             if (floats(ctx, id)) add(&items, &n, .{ .label = "Abrir em janela flutuante", .en = "Open in Floating Window", .id = id_pip });
             n += conta_menu.channelItems(ctx, id, items[n..]);
             // Um gatilho com este canal: muita gente nele (voz) ou uma mensagem nele.
-            if (ctx.store.channel(id)) |gcs| if (gcs.info.thread == null and (gcs.info.kind == .voice or gcs.info.hasChat())) add(&items, &n, .{ .label = "Criar gatilho…", .en = "Create Trigger…", .id = id_criar_gatilho });
+            if (ctx.store.channel(id)) |gcs| if (gcs.info.thread == null and (gcs.info.kind == .voice or gcs.info.hasChat())) add(&items, &n, .{ .label = "Criar gatilho…", .en = "Create Trigger…", .id = id_criar_gatilho, .grupo = .notificacoes });
             // Thread: entrar, sair e as arquivadas do mesmo canal pai. Num canal
             // de texto: as threads dele (a lista de canais só mostra algumas).
             if (ctx.store.channel(id)) |tcs| if (tcs.info.thread) |t| {
@@ -805,44 +811,44 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
                     .{ .label = "Sair da thread", .en = "Leave Thread", .id = 47, .sep = true }
                 else
                     .{ .label = "Entrar na thread", .en = "Join Thread", .id = 47, .sep = true });
-                if (tcs.info.parent != null) add(&items, &n, .{ .label = "Threads arquivadas", .en = "Archived Threads", .id = 48 });
+                if (tcs.info.parent != null) add(&items, &n, .{ .label = "Threads arquivadas", .en = "Archived Threads", .id = 48, .grupo = .threads });
                 // Editar, arquivar e trancar: só o que dá (ui/thread_settings.zig).
                 const te = thread_settings.menuEntries(ctx, &tcs.info);
-                for (te.slice()) |e| add(&items, &n, .{ .label = e.label, .en = e.en, .id = e.id });
+                for (te.slice()) |e| add(&items, &n, .{ .label = e.label, .en = e.en, .id = e.id, .grupo = .gerenciar });
                 // Apagar pede a permissão de gerenciar threads, mesmo para quem criou.
                 if (ctx.store.channelPermissions(&tcs.info) & types.perm.manage_threads != 0)
-                    add(&items, &n, .{ .label = "Excluir thread…", .en = "Delete Thread…", .id = 50, .danger = true });
+                    add(&items, &n, .{ .label = "Excluir thread…", .en = "Delete Thread…", .id = 50, .danger = true, .grupo = .gerenciar });
             } else if (tcs.info.kind == .text and tcs.info.guild != 0) {
-                add(&items, &n, .{ .label = "Ver threads", .en = "View Threads", .id = 49, .sep = true });
-                add(&items, &n, .{ .label = "Threads arquivadas", .en = "Archived Threads", .id = 48 });
+                add(&items, &n, .{ .label = "Ver threads", .en = "View Threads", .id = 49, .sep = true, .grupo = .threads });
+                add(&items, &n, .{ .label = "Threads arquivadas", .en = "Archived Threads", .id = 48, .grupo = .threads });
             };
             // Canal de anúncios: seguir num canal nosso, se algum servidor deixa.
-            if (ctx.store.channel(id)) |ncs| if (ncs.info.news and ncs.info.thread == null and ctx.store.hasFollowTarget(id)) add(&items, &n, .{ .label = "Seguir canal…", .en = "Follow Channel…", .id = id_follow, .sep = true });
+            if (ctx.store.channel(id)) |ncs| if (ncs.info.news and ncs.info.thread == null and ctx.store.hasFollowTarget(id)) add(&items, &n, .{ .label = "Seguir canal…", .en = "Follow Channel…", .id = id_follow, .sep = true, .grupo = .mais });
             if (ctx.store.channel(id)) |ics| if (@import("invites.zig").canInvite(ctx, &ics.info)) add(&items, &n, .{ .label = "Convidar pessoas…", .en = "Invite People…", .id = 56, .sep = true });
             // Exportar: só conversa de texto (o que já está no computador; nada é pedido ao Discord).
-            if (ctx.store.channel(id)) |ecs| if (ecs.info.hasChat() and exportar_ui.available()) add(&items, &n, .{ .label = "Exportar conversa…", .en = "Export Conversation…", .id = id_export, .sep = true });
+            if (ctx.store.channel(id)) |ecs| if (ecs.info.hasChat() and exportar_ui.available()) add(&items, &n, .{ .label = "Exportar conversa…", .en = "Export Conversation…", .id = id_export, .sep = true, .grupo = .mais });
             if (locais_menu.channelItem(ctx, id)) |it| add(&items, &n, it);
             if (ctx.store.channel(id)) |gcs| if (gcs.info.group) {
                 add(&items, &n, .{ .label = "Editar grupo…", .en = "Edit Group…", .id = 53, .sep = true });
                 add(&items, &n, .{ .label = "Pessoas do grupo…", .en = "Group Members…", .id = 57 });
-                if (gcs.info.icon != null) add(&items, &n, .{ .label = "Ver ícone", .en = "View Icon", .id = 54 });
+                if (gcs.info.icon != null) add(&items, &n, .{ .label = "Ver ícone", .en = "View Icon", .id = 54, .grupo = .mais });
             };
             // Palco (começar, o tema, encerrar) e o status do canal de voz (ui/palco.zig,
             // ui/status_voz.zig): só para quem pode.
             if (ctx.store.channel(id)) |scs| if (scs.info.stage and @import("../core/palco.zig").moderador(ctx.store.channelPermissions(&scs.info))) add(&items, &n, if (ctx.store.ve.palcoDe(id) != null)
-                .{ .label = "Palco ao vivo…", .en = "Live Stage…", .id = id_palco, .sep = true }
+                .{ .label = "Palco ao vivo…", .en = "Live Stage…", .id = id_palco, .sep = true, .grupo = .gerenciar }
             else
-                .{ .label = "Começar palco…", .en = "Start Stage…", .id = id_palco, .sep = true });
-            if (@import("status_voz.zig").pode(ctx, id)) add(&items, &n, .{ .label = "Definir status do canal…", .en = "Set Channel Status…", .id = @import("status_voz.zig").id_menu, .sep = true });
+                .{ .label = "Começar palco…", .en = "Start Stage…", .id = id_palco, .sep = true, .grupo = .gerenciar });
+            if (@import("status_voz.zig").pode(ctx, id)) add(&items, &n, .{ .label = "Definir status do canal…", .en = "Set Channel Status…", .id = @import("status_voz.zig").id_menu, .sep = true, .grupo = .gerenciar });
             // Editar e excluir o canal (ui/servidor.zig).
             n += @import("servidor.zig").channelItems(ctx, id, items[n..]);
-            add(&items, &n, .{ .label = "Copiar link", .en = "Copy Link", .id = 43, .sep = true });
+            add(&items, &n, .{ .label = "Copiar link", .en = "Copy Link", .id = 43, .sep = true, .grupo = .copiar });
             // Canal de voz em que estamos (mesmo que o app tenha perdido a
             // conexão e o Discord ainda nos mostre lá).
             if (ctx.store.channel(id)) |vcs| if (vcs.info.kind == .voice and ((ctx.st.voice != null and ctx.st.voice.? == id) or ctx.store.voiceChannelOf(ctx.store.me, vcs.info.guild) == id))
-                add(&items, &n, .{ .label = "Sair da call", .en = "Leave Call", .id = 46, .danger = true, .sep = true });
-            if (dev) add(&items, &n, .{ .label = "Copiar ID do canal", .en = "Copy Channel ID", .id = 44 });
-            if (ctx.store.channel(id)) |gcs| if (gcs.info.group) add(&items, &n, .{ .label = "Sair do grupo", .en = "Leave Group", .id = 58, .danger = true, .sep = true });
+                add(&items, &n, .{ .label = "Sair da call", .en = "Leave Call", .id = 46, .danger = true, .sep = true, .grupo = .fim });
+            if (dev) add(&items, &n, .{ .label = "Copiar ID do canal", .en = "Copy Channel ID", .id = 44, .grupo = .copiar });
+            if (ctx.store.channel(id)) |gcs| if (gcs.info.group) add(&items, &n, .{ .label = "Sair do grupo", .en = "Leave Group", .id = 58, .danger = true, .sep = true, .grupo = .fim });
         },
         .category => {
             // Criar canal dentro dela, editar e excluir (ui/servidor.zig).
@@ -946,17 +952,17 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
         .guild => {
             add(&items, &n, .{ .label = "Marcar como lido", .en = "Mark As Read", .id = 60 });
             if (@import("invites.zig").channelFor(ctx, id) != null) add(&items, &n, .{ .label = "Convidar pessoas…", .en = "Invite People…", .id = 69 });
-            if (ctx.store.can(id, types.perm.manage_guild)) add(&items, &n, .{ .label = "Editar servidor…", .en = "Edit Server…", .id = 64 });
-            add(&items, &n, .{ .label = "Editar perfil do servidor…", .en = "Edit Server Profile…", .id = id_server_profile });
+            if (ctx.store.can(id, types.perm.manage_guild)) add(&items, &n, .{ .label = "Editar servidor…", .en = "Edit Server…", .id = 64, .grupo = .gerenciar });
+            add(&items, &n, .{ .label = "Editar perfil do servidor…", .en = "Edit Server Profile…", .id = id_server_profile, .grupo = .mais });
             // Configurações do servidor, criar canal e categoria (ui/servidor.zig).
             n += @import("servidor.zig").guildItems(ctx, id, items[n..]);
             // Um evento marcado, para quem pode criar algum tipo (ui/eventos.zig).
-            if (@import("eventos.zig").podeCriarAlgum(ctx, id)) add(&items, &n, .{ .label = "Criar evento…", .en = "Create Event…", .id = @import("eventos.zig").id_menu });
-            if (ctx.store.isPending(id)) add(&items, &n, .{ .label = "Regras do servidor…", .en = "Server Rules…", .id = 94 });
-            if (ctx.store.guild(id)) |vg| if (vg.onboarding) add(&items, &n, .{ .label = "Boas-vindas do servidor…", .en = "Server Onboarding…", .id = 93 });
+            if (@import("eventos.zig").podeCriarAlgum(ctx, id)) add(&items, &n, .{ .label = "Criar evento…", .en = "Create Event…", .id = @import("eventos.zig").id_menu, .grupo = .gerenciar });
+            if (ctx.store.isPending(id)) add(&items, &n, .{ .label = "Regras do servidor…", .en = "Server Rules…", .id = 94, .grupo = .mais });
+            if (ctx.store.guild(id)) |vg| if (vg.onboarding) add(&items, &n, .{ .label = "Boas-vindas do servidor…", .en = "Server Onboarding…", .id = 93, .grupo = .mais });
             if (ctx.store.guild(id)) |vg| {
-                if (vg.icon != null) add(&items, &n, .{ .label = "Ver ícone", .en = "View Icon", .id = 65 });
-                if (vg.banner != null) add(&items, &n, .{ .label = "Ver banner", .en = "View Banner", .id = 66 });
+                if (vg.icon != null) add(&items, &n, .{ .label = "Ver ícone", .en = "View Icon", .id = 65, .grupo = .mais });
+                if (vg.banner != null) add(&items, &n, .{ .label = "Ver banner", .en = "View Banner", .id = 66, .grupo = .mais });
             }
             n += conta_menu.guildItems(ctx, id, items[n..]);
             // "Permitir mensagens diretas" dos membros deste servidor (a privacidade da conta).
@@ -964,29 +970,29 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
             // Só neste computador, como no app oficial (core/locais.zig).
             add(&items, &n, locais_menu.guildItem(ctx, id));
             n += pastas_ui.guildItems(ctx, id, items[n..]);
-            if (@import("moderacao.zig").podeVerBans(ctx, id)) add(&items, &n, .{ .label = "Banimentos", .en = "Bans", .id = @import("moderacao.zig").id_bans });
-            if (dev) add(&items, &n, .{ .label = "Copiar ID do servidor", .en = "Copy Server ID", .id = 63 });
+            if (@import("moderacao.zig").podeVerBans(ctx, id)) add(&items, &n, .{ .label = "Banimentos", .en = "Bans", .id = @import("moderacao.zig").id_bans, .grupo = .gerenciar });
+            if (dev) add(&items, &n, .{ .label = "Copiar ID do servidor", .en = "Copy Server ID", .id = 63, .grupo = .copiar });
             // Quem é dono não pode sair: precisa passar o servidor antes.
-            if (ctx.store.guild(id)) |vg| if (vg.owner != ctx.store.me) add(&items, &n, .{ .label = "Sair do servidor", .en = "Leave Server", .id = 67, .danger = true, .sep = true });
+            if (ctx.store.guild(id)) |vg| if (vg.owner != ctx.store.me) add(&items, &n, .{ .label = "Sair do servidor", .en = "Leave Server", .id = 67, .danger = true, .sep = true, .grupo = .fim });
         },
     }
 
     pluginItems(&items, &n, kind);
 
-    const row_h: f32 = 32;
+    // Com os submenus (Configurações → Recursos), o menu de cima sai dos grupos dos itens
+    // (ui/submenu.zig); sem, é a lista de sempre, na mesma ordem e com os mesmos separadores.
+    const grouped = agrupa(ctx, kind);
+    subComeco(ctx);
+    var rows: [32]submenu.Linha = undefined;
+    const nrows = if (grouped) submenu.montar(items[0..n], &rows) else submenu.plano(items[0..n], &rows);
+
     const quick_h: f32 = if (kind == .message) 46 else 0;
     // "Cor do servidor": uma fileira de cores no fim do menu do servidor.
     const colors_h: f32 = if (kind == .guild and ctx.store.guild(id) != null) 62 else 0;
-    var seps: f32 = 0;
-    for (items[0..n]) |it| {
-        if (it.sep) seps += 9;
-        // O volume é uma linha mais alta (o nome em cima, o controle embaixo).
-        if (kind == .user and it.id == id_volume) seps += volume_row_h - row_h;
-    }
     const mw: f32 = 220;
     // Menu do usuário: as contas embaixo (o menu cresce para cima).
     const acc_h: f32 = if (kind == .status) accounts_menu.height(ctx) else 0;
-    const mh = quick_h + @as(f32, @floatFromInt(n)) * row_h + seps + colors_h + 12 + acc_h;
+    const mh = quick_h + rowsHeight(kind, items[0..n], rows[0..nrows]) + colors_h + 12 + acc_h;
     // Janela baixa (ou a interface grande): o menu para na altura da janela e os
     // itens rolam por dentro (as reações rápidas ficam paradas em cima).
     const max_h = @max(ctx.win.h - 16, quick_h + 3 * row_h + 12);
@@ -1025,33 +1031,35 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
         yy = c.ImGui_GetCursorScreenPos().y;
     }
     var picked: ?u8 = null;
-    for (items[0..n], 0..) |it, i| {
-        if (it.sep) {
+    // O que o mouse fez nas linhas de cima, para o submenu (ui/submenu.zig `passo`), e onde
+    // ficou a linha de cada grupo.
+    var sobre: submenu.Sobre = .nada;
+    var clicou: Grupo = .nenhum;
+    var linhas_grupo: [@typeInfo(Grupo).@"enum".field_names.len]?d.Rect = @splat(null);
+    // A caminho do submenu, as linhas por onde o mouse passa não acendem.
+    const quieta = grouped and sub.mirando(ctx.now_ms);
+    for (rows[0..nrows], 0..) |ln, i| {
+        if (ln.sep) {
             d.line(idl, r.x + 10, yy + 4, r.right() - 10, yy + 4, ctx.col(.border), 1);
             yy += 9;
         }
-        if (kind == .user and it.id == id_volume) {
+        const ir: d.Rect = .{ .x = r.x + 6, .y = yy, .w = r.w - 12, .h = row_h - 2 };
+        if (ln.ehGrupo()) {
+            const hb = grupoRow(ctx, idl, ln.grupo, items[0..n], ir, i, sub.aberto == ln.grupo, quieta);
+            if (hb.hovered) sobre = .{ .grupo = ln.grupo };
+            if (hb.clicked) clicou = ln.grupo;
+            linhas_grupo[@intFromEnum(ln.grupo)] = ir;
+            yy += row_h;
+            continue;
+        }
+        const it = items[ln.item];
+        if (isVolume(kind, it)) {
             volumeRow(ctx, idl, .{ .x = r.x + 6, .y = yy, .w = r.w - 12, .h = volume_row_h - 2 }, id, it);
             yy += volume_row_h;
             continue;
         }
-        const ir: d.Rect = .{ .x = r.x + 6, .y = yy, .w = r.w - 12, .h = row_h - 2 };
-        const hb = d.hit(ctx, i, ir);
-        qa.mark(ir, "menu:{s}", .{it.label});
-        const base = if (it.danger) ctx.col(.danger) else ctx.col(.accent);
-        if (hb.hovered) d.rect(idl, ir, base, @max(moldura.raio(ctx, .menu) - 3, 0));
-        const tc = if (hb.hovered) (if (it.danger) d.Rgba.white else ctx.col(.accent_text)) else if (it.danger) ctx.col(.danger) else ctx.col(.text).mix(ctx.col(.muted), 0.15);
-        _ = d.textClipped(idl, fam.get(.medium), 14, ir.x + 10, d.centerY(ir, 14), tc, if (it.raw) it.label else i18n.tr(it.label, it.en), ir.w - (if (it.on) @as(f32, 40) else 18));
-        // Status: o visto no de agora e o submenu do prazo (ui/status_menu.zig).
-        if (kind == .status) status_menu.row(ctx, idl, ir, it, hb.hovered, tc);
-        if (it.on) {
-            // A opção que vale agora: um visto à direita.
-            const cx = ir.right() - 18;
-            const cy = ir.y + ir.h / 2;
-            d.line(idl, cx - 5, cy, cx - 1.5, cy + 4, tc, 2);
-            d.line(idl, cx - 1.5, cy + 4, cx + 5.5, cy - 4.5, tc, 2);
-            qa.mark(ir, "menu-on:{s}", .{it.label});
-        }
+        const hb = itemRow(ctx, idl, kind, it, ir, i, quieta);
+        if (hb.hovered) sobre = .item;
         // A escolha roda depois de fechar a região (ela pode abrir outro popup).
         if (hb.clicked) {
             picked = it.id;
@@ -1072,6 +1080,235 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
     if (chosen_account) return close(ctx);
     // O submenu do prazo, fora da região que rola (ele é uma janela à parte).
     if (kind == .status and status_menu.drawSub(ctx, r)) close(ctx);
+    if (!grouped) return;
+    // O submenu aberto: as teclas, o mouse deste quadro e a janela dele, também fora da
+    // região que rola.
+    if (sub.aberto != .nenhum and c.ImGui_IsKeyPressed(c.ImGuiKey_LeftArrow)) sub.fecharTecla();
+    if (sobre == .grupo and (c.ImGui_IsKeyPressed(c.ImGuiKey_RightArrow) or c.ImGui_IsKeyPressed(c.ImGuiKey_Enter) or c.ImGui_IsKeyPressed(c.ImGuiKey_KeypadEnter))) clicou = sobre.grupo;
+    sub.passo(.{
+        .agora = ctx.now_ms,
+        .mouse = .{ ctx.mouse.x, ctx.mouse.y },
+        .sobre = sobre,
+        .clicou = clicou,
+        .segurando = c.ImGui_IsMouseDown(0),
+        .sub = sub_rect,
+        .direita = sub_direita,
+    });
+    if (sub.acordar(ctx.now_ms)) |t| anim.at(t);
+    if (sub.aberto == .nenhum) {
+        sub_rect = null;
+        sub_visto = .nenhum;
+        return;
+    }
+    // O grupo que sumiu do menu (o menu mudou com ele aberto) fecha.
+    const linha = linhas_grupo[@intFromEnum(sub.aberto)] orelse {
+        sub.fechar();
+        sub_rect = null;
+        sub_visto = .nenhum;
+        return;
+    };
+    if (drawSub(ctx, kind, id, items[0..n], r, linha)) |escolha| return choose(ctx, kind, id, escolha.item, escolha.r);
+}
+
+const row_h: f32 = 32;
+
+/// A linha do volume (o nome em cima, o controle embaixo) é mais alta.
+fn isVolume(kind: state.MenuKind, it: Item) bool {
+    return kind == .user and it.id == id_volume;
+}
+
+/// A altura das linhas, com os separadores.
+fn rowsHeight(kind: state.MenuKind, items: []const Item, rows: []const submenu.Linha) f32 {
+    var h: f32 = 0;
+    for (rows) |ln| {
+        if (ln.sep) h += 9;
+        h += if (!ln.ehGrupo() and isVolume(kind, items[ln.item])) volume_row_h else row_h;
+    }
+    return h;
+}
+
+fn itemLabel(it: Item) []const u8 {
+    return if (it.raw) it.label else i18n.tr(it.label, it.en);
+}
+
+/// Uma linha de item, no menu de cima ou no submenu. `quieta`: o mouse está a caminho do
+/// submenu e a linha não acende.
+fn itemRow(ctx: *d.Ctx, dl: *c.ImDrawList, kind: state.MenuKind, it: Item, ir: d.Rect, hit_id: usize, quieta: bool) d.Hit {
+    const hb = d.hit(ctx, hit_id, ir);
+    qa.mark(ir, "menu:{s}", .{it.label});
+    qa.mark(ir, "menu-has:{s}", .{it.label});
+    const lit = hb.hovered and !quieta;
+    const base = if (it.danger) ctx.col(.danger) else ctx.col(.accent);
+    if (lit) d.rect(dl, ir, base, @max(moldura.raio(ctx, .menu) - 3, 0));
+    const tc = if (lit) (if (it.danger) d.Rgba.white else ctx.col(.accent_text)) else if (it.danger) ctx.col(.danger) else ctx.col(.text).mix(ctx.col(.muted), 0.15);
+    _ = d.textClipped(dl, ctx.ui.get(.medium), 14, ir.x + 10, d.centerY(ir, 14), tc, itemLabel(it), ir.w - (if (it.on) @as(f32, 40) else 18));
+    // Status: o visto no de agora e o submenu do prazo (ui/status_menu.zig).
+    if (kind == .status) status_menu.row(ctx, dl, ir, it, hb.hovered, tc);
+    if (it.on) {
+        // A opção que vale agora: um visto à direita.
+        const cx = ir.right() - 18;
+        const cy = ir.y + ir.h / 2;
+        d.line(dl, cx - 5, cy, cx - 1.5, cy + 4, tc, 2);
+        d.line(dl, cx - 1.5, cy + 4, cx + 5.5, cy - 4.5, tc, 2);
+        qa.mark(ir, "menu-on:{s}", .{it.label});
+    }
+    return hb;
+}
+
+/// A linha de um grupo: o nome e o ▸. Acesa com o mouse em cima; com o submenu aberto,
+/// de leve.
+fn grupoRow(ctx: *d.Ctx, dl: *c.ImDrawList, g: Grupo, items: []const Item, ir: d.Rect, hit_id: usize, aberto: bool, quieta: bool) d.Hit {
+    const nm = submenu.nome(g);
+    const hb = d.hit(ctx, hit_id, ir);
+    qa.mark(ir, "menu:{s}", .{nm.pt});
+    qa.mark(ir, "menu-grupo:{s}", .{nm.pt});
+    if (aberto) qa.mark(ir, "menu-grupo-aberto:{s}", .{nm.pt});
+    // O que tem dentro, para o QA conferir sem abrir.
+    if (qa.on()) for (items) |it| if (it.grupo == g) qa.mark(ir, "menu-has:{s}", .{it.label});
+    const lit = hb.hovered and !quieta;
+    const rad = @max(moldura.raio(ctx, .menu) - 3, 0);
+    if (lit) d.rect(dl, ir, ctx.col(.accent), rad) else if (aberto) d.rect(dl, ir, ctx.col(.hover), rad);
+    const tc = if (lit) ctx.col(.accent_text) else ctx.col(.text).mix(ctx.col(.muted), 0.15);
+    _ = d.textClipped(dl, ctx.ui.get(.medium), 14, ir.x + 10, d.centerY(ir, 14), tc, i18n.tr(nm.pt, nm.en), ir.w - 34);
+    const cx = ir.right() - 14;
+    const cy = ir.y + ir.h / 2;
+    c.ImDrawList_AddTriangleFilled(dl, d.v(cx - 3, cy - 4.5), d.v(cx + 3.5, cy), d.v(cx - 3, cy + 4.5), tc.u());
+    return hb;
+}
+
+// --- Submenu ----------------------------------------------------------------------------
+// O submenu aberto (ui/submenu.zig decide quando abre e fecha): uma janela ao lado do menu,
+// com as linhas desenhadas como as dele. O clique num item dele roda o mesmo `choose`.
+
+var sub: submenu.Estado = .{};
+/// Onde o submenu ficou no quadro anterior (null: fechado) e de que lado do menu.
+var sub_rect: ?d.Rect = null;
+var sub_direita = true;
+/// O grupo desenhado no quadro anterior e quando ele apareceu (a entrada curta).
+var sub_visto: Grupo = .nenhum;
+var sub_t0: i64 = 0;
+/// O menu do quadro anterior: um menu novo (ou o mesmo reaberto) começa sem submenu.
+var sub_frame: c_int = -10;
+var sub_key: u64 = 0;
+
+/// Com os submenus ligados, só os menus longos ganham grupos.
+fn agrupa(ctx: *const d.Ctx, kind: state.MenuKind) bool {
+    if (!ctx.st.settings.menu_submenus) return false;
+    return switch (kind) {
+        .message, .user, .channel, .guild => true,
+        else => false,
+    };
+}
+
+fn subComeco(ctx: *d.Ctx) void {
+    const f = c.ImGui_GetFrameCount();
+    const k = popupKey(ctx.st.popup);
+    if (f > sub_frame + 1 or k != sub_key) {
+        sub = .{};
+        sub_rect = null;
+        sub_visto = .nenhum;
+    }
+    sub_frame = f;
+    sub_key = k;
+}
+
+/// Há um submenu aberto no menu de agora (o Esc fecha só ele).
+pub fn submenuAberto(ctx: *const d.Ctx) bool {
+    return ctx.st.popup == .menu and sub.aberto != .nenhum and c.ImGui_GetFrameCount() <= sub_frame + 1 and popupKey(ctx.st.popup) == sub_key;
+}
+
+/// Fecha o submenu (pelo teclado) e deixa o menu aberto.
+pub fn fecharSubmenu() void {
+    sub.fecharTecla();
+}
+
+/// O submenu de `sub.aberto` ao lado da `linha` dele no menu `menu_r`. Devolve o item
+/// clicado e o retângulo do submenu (de onde abre o que o item abrir).
+fn drawSub(ctx: *d.Ctx, kind: state.MenuKind, id: Id, items: []const Item, menu_r: d.Rect, linha: d.Rect) ?struct { item: u8, r: d.Rect } {
+    const g = sub.aberto;
+    var rows: [32]submenu.Linha = undefined;
+    const nr = submenu.doGrupo(items, g, &rows);
+    if (nr == 0) {
+        sub.fechar();
+        sub_rect = null;
+        sub_visto = .nenhum;
+        return null;
+    }
+    // Largo o bastante para o rótulo maior (em qualquer idioma), entre 180 e 320.
+    const font = ctx.ui.get(.medium);
+    var maxw: f32 = 0;
+    var tem_on = false;
+    for (rows[0..nr]) |ln| {
+        const it = items[ln.item];
+        maxw = @max(maxw, d.width(font, 14, itemLabel(it)));
+        tem_on = tem_on or it.on;
+    }
+    const sw = std.math.clamp(maxw + 34 + (if (tem_on) @as(f32, 22) else 0), 180, 320);
+    const sh = rowsHeight(kind, items, rows[0..nr]) + 12;
+    const lg = submenu.lugar(menu_r, linha, sw, sh, ctx.win);
+    const r = lg.r;
+    sub_rect = r;
+    sub_direita = lg.direita;
+    if (sub_visto != g) {
+        sub_visto = g;
+        sub_t0 = ctx.now_ms;
+    }
+    const dl = beginWindow("##submenu", r);
+    defer c.ImGui_End();
+    // Por cima do menu, mesmo depois de um clique nele.
+    d.windowToFront();
+    const saved = ctx.dl;
+    defer ctx.dl = saved;
+    ctx.dl = dl;
+    const v0 = dl.*.VtxBuffer.Size;
+    moldura.caixa(ctx, dl, r, .menu);
+    const nm = submenu.nome(g);
+    qa.mark(r, "popup-submenu", .{});
+    qa.mark(r, "submenu:{s}", .{nm.pt});
+    var yy = r.y + 6;
+    var idl = dl;
+    var v1: c_int = 0;
+    const scrolls = sh > r.h;
+    if (scrolls) {
+        idl = d.beginRegion(ctx, "##submenu-items", .{ .x = r.x, .y = yy, .w = r.w, .h = r.bottom() - 6 - yy }, 0);
+        track(idl);
+        v1 = idl.*.VtxBuffer.Size;
+        ctx.dl = idl;
+        yy = c.ImGui_GetCursorScreenPos().y;
+    }
+    var escolha: ?u8 = null;
+    for (rows[0..nr], 0..) |ln, i| {
+        if (ln.sep) {
+            d.line(idl, r.x + 10, yy + 4, r.right() - 10, yy + 4, ctx.col(.border), 1);
+            yy += 9;
+        }
+        const it = items[ln.item];
+        if (isVolume(kind, it)) {
+            volumeRow(ctx, idl, .{ .x = r.x + 6, .y = yy, .w = r.w - 12, .h = volume_row_h - 2 }, id, it);
+            yy += volume_row_h;
+            continue;
+        }
+        const ir: d.Rect = .{ .x = r.x + 6, .y = yy, .w = r.w - 12, .h = row_h - 2 };
+        if (itemRow(ctx, idl, kind, it, ir, i, false).clicked) {
+            escolha = it.id;
+            break;
+        }
+        yy += row_h;
+    }
+    if (scrolls) {
+        d.endRegion(ctx, yy, r.x);
+        ctx.dl = dl;
+    }
+    // A entrada: aparece deslizando um tico, do lado do menu.
+    const k = anim.g(.popups).since(sub_t0, 90);
+    if (k < 1) {
+        const dx = (if (lg.direita) @as(f32, -6) else 6) * (1 - k);
+        const o = d.v(if (lg.direita) r.x else r.right(), linha.y + linha.h / 2);
+        d.transformVertsXY(dl, v0, o, 0.98 + 0.02 * k, dx, 0, k);
+        if (scrolls) d.transformVertsXY(idl, v1, o, 0.98 + 0.02 * k, dx, 0, k);
+    }
+    if (escolha) |item| return .{ .item = item, .r = r };
+    return null;
 }
 
 /// Fileira "Cor do servidor": a primeira bolinha volta para a cor de sempre,

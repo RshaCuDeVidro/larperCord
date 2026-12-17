@@ -133,21 +133,21 @@ pub fn userItems(ctx: *d.Ctx, id: Id, out: []Item) usize {
     if (!u.bot and rel == .none) {
         const fs = ctx.st.conta.friends.get(id);
         if (fs == null or (fs.? != .sending and fs.? != .sent))
-            l.add(.{ .label = "Adicionar amigo", .en = "Add Friend", .id = add_friend });
+            l.add(.{ .label = "Adicionar amigo", .en = "Add Friend", .id = add_friend, .grupo = .amizade });
     }
     const dm = dmWith(ctx, id);
     if (dm != 0) l.add(if (ctx.st.conta.channelMuted(0, dm, ctx.now_ms))
-        .{ .label = "Reativar conversa", .en = "Unmute Conversation", .id = dm_mute }
+        .{ .label = "Reativar conversa", .en = "Unmute Conversation", .id = dm_mute, .grupo = .notificacoes }
     else
-        .{ .label = "Silenciar conversa", .en = "Mute Conversation", .id = dm_mute });
+        .{ .label = "Silenciar conversa", .en = "Mute Conversation", .id = dm_mute, .grupo = .notificacoes });
     l.add(if (ctx.st.filtros.isIgnored(id))
-        .{ .label = "Deixar de ignorar", .en = "Unignore", .id = ignore }
+        .{ .label = "Deixar de ignorar", .en = "Unignore", .id = ignore, .grupo = .amizade }
     else
-        .{ .label = "Ignorar", .en = "Ignore", .id = ignore });
+        .{ .label = "Ignorar", .en = "Ignore", .id = ignore, .grupo = .amizade });
     l.add(if (rel == .blocked)
-        .{ .label = "Desbloquear", .en = "Unblock", .id = unblock }
+        .{ .label = "Desbloquear", .en = "Unblock", .id = unblock, .grupo = .amizade }
     else
-        .{ .label = "Bloquear…", .en = "Block…", .id = block, .danger = true });
+        .{ .label = "Bloquear…", .en = "Block…", .id = block, .danger = true, .grupo = .amizade });
     return l.n;
 }
 
@@ -155,10 +155,10 @@ pub fn userItems(ctx: *d.Ctx, id: Id, out: []Item) usize {
 pub fn guildItems(ctx: *d.Ctx, id: Id, out: []Item) usize {
     var l: List = .{ .items = out };
     l.add(if (ctx.st.conta.guildMuted(id, ctx.now_ms))
-        .{ .label = "Reativar servidor", .en = "Unmute Server", .id = guild_mute, .sep = true }
+        .{ .label = "Reativar servidor", .en = "Unmute Server", .id = guild_mute, .sep = true, .grupo = .notificacoes }
     else
-        .{ .label = "Silenciar servidor", .en = "Mute Server", .id = guild_mute, .sep = true });
-    l.add(.{ .label = "Notificações…", .en = "Notifications…", .id = guild_notif });
+        .{ .label = "Silenciar servidor", .en = "Mute Server", .id = guild_mute, .sep = true, .grupo = .notificacoes });
+    l.add(.{ .label = "Notificações…", .en = "Notifications…", .id = guild_notif, .grupo = .notificacoes });
     return l.n;
 }
 
@@ -170,17 +170,17 @@ pub fn channelItems(ctx: *d.Ctx, id: Id, out: []Item) usize {
     if (cs.info.thread) |t| {
         if (!t.joined) return 0;
         l.add(if (t.muted)
-            .{ .label = "Reativar thread", .en = "Unmute Thread", .id = channel_mute }
+            .{ .label = "Reativar thread", .en = "Unmute Thread", .id = channel_mute, .grupo = .notificacoes }
         else
-            .{ .label = "Silenciar thread", .en = "Mute Thread", .id = channel_mute });
-        l.add(.{ .label = "Notificações da thread…", .en = "Thread Notifications…", .id = channel_notif });
+            .{ .label = "Silenciar thread", .en = "Mute Thread", .id = channel_mute, .grupo = .notificacoes });
+        l.add(.{ .label = "Notificações da thread…", .en = "Thread Notifications…", .id = channel_notif, .grupo = .notificacoes });
         return l.n;
     }
     l.add(if (ctx.st.conta.channelMuted(cs.info.guild, id, ctx.now_ms))
-        .{ .label = "Reativar notificações", .en = "Unmute Channel", .id = channel_mute }
+        .{ .label = "Reativar notificações", .en = "Unmute Channel", .id = channel_mute, .grupo = .notificacoes }
     else
-        .{ .label = "Silenciar canal", .en = "Mute Channel", .id = channel_mute });
-    l.add(.{ .label = "Notificações do canal…", .en = "Channel Notifications…", .id = channel_notif });
+        .{ .label = "Silenciar canal", .en = "Mute Channel", .id = channel_mute, .grupo = .notificacoes });
+    l.add(.{ .label = "Notificações do canal…", .en = "Channel Notifications…", .id = channel_notif, .grupo = .notificacoes });
     return l.n;
 }
 

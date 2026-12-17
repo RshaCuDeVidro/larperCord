@@ -132,7 +132,7 @@ pub fn page(p: anytype) void {
 pub fn guildItems(ctx: *d.Ctx, gid: Id, out: []popup.Item) usize {
     const s = &ctx.st.seguranca;
     if (ctx.store.demo or !s.priv.lida or out.len == 0) return 0;
-    out[0] = .{ .label = "Permitir mensagens diretas", .en = "Allow Direct Messages", .id = id_dms, .on = s.priv.dmsDe(gid) };
+    out[0] = .{ .label = "Permitir mensagens diretas", .en = "Allow Direct Messages", .id = id_dms, .on = s.priv.dmsDe(gid), .grupo = .mais };
     return 1;
 }
 
