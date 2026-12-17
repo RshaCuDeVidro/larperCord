@@ -511,7 +511,9 @@ options()
 
 An entry on the right-click menu. `where` is `"message"` (the function receives `msg`, as in
 `larper.on`, for the message you clicked) or `"user"` (it receives `{ id, name }`). `label` is a string
-or a table of languages, like `{ pt = "…", en = "…", ja = "…" }`. Up to 4 per plugin. Options:
+or a table of languages, like `{ pt = "…", en = "…", ja = "…" }`. Up to 4 per plugin. With "Menus with
+submenus" on (Settings → Features, on by default), the plugins' entries go together in the Plugins ▸
+submenu when the menu has more than one. Options:
 
 | Option | What it does |
 |---|---|

@@ -22,9 +22,9 @@ fn pinnable(ctx: *const d.Ctx, ch: Id) bool {
 
 fn pinItem(ctx: *const d.Ctx, ch: Id, sep: bool) Item {
     return if (ctx.st.locais.isPinned(ctx.store.me, ch))
-        .{ .label = "Desafixar", .en = "Unpin", .id = id_pin_dm, .sep = sep }
+        .{ .label = "Desafixar", .en = "Unpin", .id = id_pin_dm, .sep = sep, .grupo = .mais }
     else
-        .{ .label = "Fixar no topo", .en = "Pin to Top", .id = id_pin_dm, .sep = sep };
+        .{ .label = "Fixar no topo", .en = "Pin to Top", .id = id_pin_dm, .sep = sep, .grupo = .mais };
 }
 
 /// No menu de alguém, nas mensagens diretas (a lista de DMs abre este menu): a DM com
@@ -45,7 +45,7 @@ pub fn channelItem(ctx: *const d.Ctx, ch: Id) ?Item {
 
 /// No menu do servidor, com o visto quando ligado.
 pub fn guildItem(ctx: *const d.Ctx, guild: Id) Item {
-    return .{ .label = "Esconder canais silenciados", .en = "Hide Muted Channels", .id = id_hide_muted, .on = ctx.st.locais.hidesMuted(guild) };
+    return .{ .label = "Esconder canais silenciados", .en = "Hide Muted Channels", .id = id_hide_muted, .on = ctx.st.locais.hidesMuted(guild), .grupo = .notificacoes };
 }
 
 /// `dm`: a conversa do menu (a DM da pessoa, no menu de alguém). true = era nossa.

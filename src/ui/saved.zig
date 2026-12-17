@@ -200,7 +200,11 @@ pub fn draw(ctx: *d.Ctx) void {
         mascote.inApp(ctx, bdl, body.x + body.w / 2, y + 58, 78, .sleep, .saved, 8);
         y += 42;
         const t1 = i18n.tr("Nenhuma mensagem salva ainda.", "No saved messages yet.");
-        const t2 = i18n.tr("Botão direito numa mensagem → Salvar mensagem.", "Right-click a message → Save Message.");
+        // O caminho no menu, com ou sem os submenus (ui/submenu.zig).
+        const t2 = if (ctx.st.settings.menu_submenus)
+            i18n.tr("Botão direito numa mensagem → Guardar → Salvar mensagem.", "Right-click a message → Save → Save Message.")
+        else
+            i18n.tr("Botão direito numa mensagem → Salvar mensagem.", "Right-click a message → Save Message.");
         const w1 = d.width(fam.get(.bold), 16, t1);
         const w2 = d.width(fam.get(.regular), 13.5, t2);
         d.text(bdl, fam.get(.bold), 16, body.x + (body.w - w1) / 2, y + 70, ctx.col(.text), t1);

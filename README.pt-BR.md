@@ -94,7 +94,8 @@ O cliente oficial é um navegador inteiro disfarçado de app. No mesmo PC:
   com Atender e Recusar, um toque (mudo no Não perturbe ou numa conversa silenciada), a notificação do
   sistema e a barra de tarefas piscando, mesmo da bandeja. Botão direito no microfone ou no fone troca o
   dispositivo no meio da call; `Ctrl+Shift+M` muta e `Ctrl+Shift+D` ensurdece.
-- **Interações do Discord**: menu do botão direito em mensagens, usuários, canais e servidores;
+- **Interações do Discord**: menu do botão direito em mensagens, usuários, canais e servidores, com o que
+  se usa menos em submenus (Reagir ▸, Guardar ▸, Copiar ▸, Mais ▸; Configurações → Recursos desliga);
   barra de ações ao passar o mouse; **responder** (com a "curvinha" e clique para pular até a
   original); **editar** (`↑` na caixa vazia edita a última); **excluir**; **reações**;
   **seleção de texto** com o mouse entre várias mensagens + `Ctrl+C`; **cartão de perfil** com
@@ -190,12 +191,12 @@ O cliente oficial é um navegador inteiro disfarçado de app. No mesmo PC:
 - Clicar em `@alguém` abre o perfil, em `#canal` abre o canal; o horário mostra a data completa ao passar o mouse.
 - **Caixa de entrada** (`Ctrl+I`): DMs e menções não lidas de todos os servidores, por canal, com
   prévia, ir até a mensagem e "marcar tudo como lido"; aba com as menções recentes do Discord.
-- **Mensagens salvas com anotação** (`Ctrl+Shift+S`, botão direito → Salvar mensagem): guardadas no
+- **Mensagens salvas com anotação** (`Ctrl+Shift+S`, botão direito → Guardar → Salvar mensagem): guardadas no
   seu computador em `~/.config/larpercord/saved-<conta>.json` (`%APPDATA%\larpercord\saved-<conta>.json`
   no Windows), funcionando sem conexão, e junto da sua conta do Discord, como o "Salvar para depois"
   do app oficial: a salva no celular aparece aqui, e o contrário também. As anotações ficam só no seu
   computador. Configurações → Recursos → "Salvas na conta do Discord" desliga a sincronização.
-- **Lembretes de mensagens** (botão direito → Me lembrar…): em 20 minutos, 1 hora, 3 horas, amanhã
+- **Lembretes de mensagens** (botão direito → Guardar → Me lembrar…): em 20 minutos, 1 hora, 3 horas, amanhã
   às 9:00, semana que vem ou na data e hora que você escolher, com uma anotação opcional. Na hora,
   um aviso fica na tela (ir até a mensagem, adiar 10 minutos, concluir), o mascote do canto leva o
   bilhete, e com a janela sem foco ou na bandeja sai uma notificação do sistema (fora do "Não
@@ -255,7 +256,7 @@ O cliente oficial é um navegador inteiro disfarçado de app. No mesmo PC:
   Windows; teto de 50 MB, e Apagar cache leva). O seletor é um mosaico com cada GIF no formato dele, tem
   zoom de 2 a 6 colunas (**−**/**+** ou Ctrl + roda do mouse) e uma vista grande que ocupa quase a janela
   inteira (o Esc volta).
-- **Exportar e salvar**: botão direito numa conversa → Exportar conversa… grava em HTML (uma página só, que
+- **Exportar e salvar**: botão direito numa conversa → Mais → Exportar conversa… grava em HTML (uma página só, que
   abre sem internet), Markdown ou JSON com o que já está no computador, sem pedir nada ao Discord. Botão
   direito numa imagem, vídeo ou arquivo → Salvar… ou Salvar em Downloads guarda o arquivo original.
 - **Proxy** (HTTP, HTTPS, SOCKS5, SOCKS5h; Tor em `socks5h://127.0.0.1:9050`), com campos separados para

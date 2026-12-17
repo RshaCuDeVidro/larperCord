@@ -163,7 +163,7 @@ fn faceMenu(app: *App, uid: Id, volume: bool) bool {
         else => return false,
     };
     if (m.kind != .user or m.id != uid or qa.find("menu:Perfil") == null) return false;
-    return (qa.find("menu:Volume do usuário") != null) == volume and (qa.find("menu:Silenciar para mim") != null) == volume;
+    return (qa.find("menu-has:Volume do usuário") != null) == volume and (qa.find("menu-has:Silenciar para mim") != null) == volume;
 }
 fn peerFaceMenu(app: *App) bool {
     return faceMenu(app, gw.dmRecipient(dm0) orelse return false, true);

@@ -99,12 +99,12 @@ pub fn messageItems(ctx: *d.Ctx, id: Id, own: bool, items: []popup.Item) usize {
     if (items.len == 0) return 0;
     const ja_marcada = ctx.st.autodestruir.find(id) != null;
     items[n] = if (ja_marcada)
-        .{ .label = "Mudar o prazo para apagar…", .en = "Change Self-Destruct Time…", .id = id_apagar_depois, .sep = true }
+        .{ .label = "Mudar o prazo para apagar…", .en = "Change Self-Destruct Time…", .id = id_apagar_depois, .sep = true, .grupo = .mais }
     else
-        .{ .label = "Apagar depois de…", .en = "Delete After…", .id = id_apagar_depois, .sep = true };
+        .{ .label = "Apagar depois de…", .en = "Delete After…", .id = id_apagar_depois, .sep = true, .grupo = .mais };
     n += 1;
     if (ja_marcada and n < items.len) {
-        items[n] = .{ .label = "Cancelar autodestruição", .en = "Cancel Self-Destruct", .id = id_cancelar };
+        items[n] = .{ .label = "Cancelar autodestruição", .en = "Cancel Self-Destruct", .id = id_cancelar, .grupo = .mais };
         n += 1;
     }
     return n;

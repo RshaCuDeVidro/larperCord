@@ -504,7 +504,9 @@ opcoes()
 
 Uma entrada no menu do botão direito. `onde` é `"message"` (a função recebe `msg`, como em `larper.on`,
 da mensagem clicada) ou `"user"` (recebe `{ id, name }`). `rótulo` é um texto ou uma tabela de
-idiomas, como `{ pt = "…", en = "…", ja = "…" }`. Até 4 por plugin. Opções:
+idiomas, como `{ pt = "…", en = "…", ja = "…" }`. Até 4 por plugin. Com "Menus com submenus" ligado
+(Configurações → Recursos, ligado de começo), as entradas dos plugins ficam juntas no submenu Plugins ▸
+quando o menu tem mais de uma. Opções:
 
 | Opção | O que faz |
 |---|---|

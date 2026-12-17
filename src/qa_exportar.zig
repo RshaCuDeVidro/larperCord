@@ -201,7 +201,7 @@ fn goMedia(app: *App) void {
 }
 
 fn menuExport(_: *App) bool {
-    return qa.find("menu:Exportar conversa…") != null;
+    return qa.find("menu-has:Exportar conversa…") != null;
 }
 
 /// O número da marca "export-info:N" da janela aberta.
@@ -509,7 +509,7 @@ pub const ops = [_]Op{
     // Pelo cabeçalho: o botão direito no nome da conversa.
     rclick("header-title"),
     expect("o botão direito no nome da conversa tem \"Exportar conversa…\"", menuExport),
-    click("menu:Exportar conversa…"),
+    R.subMenu("Mais", "Exportar conversa…"),
     expect("a janela diz quantas mensagens há neste computador", dialogCounts),
     .{ .shot = "exportar-janela" },
     .{ .expect = .{ .name = "a rede fica parada antes de exportar", .check = quiet, .timeout_ms = 8000 } },
@@ -525,7 +525,7 @@ pub const ops = [_]Op{
     // Pela lista de canais, em Markdown.
     rclick("channel:500008"),
     expect("o botão direito no canal tem \"Exportar conversa…\"", menuExport),
-    click("menu:Exportar conversa…"),
+    R.subMenu("Mais", "Exportar conversa…"),
     expect("abre a janela de novo", dialogCounts),
     click("export-format:markdown"),
     .{ .run = answer("conversa.md") },
@@ -533,7 +533,7 @@ pub const ops = [_]Op{
     expect("o nome sugerido vem em .md", suggested(".md")),
     expect("Markdown: título, dias, autores e anexos", mdOk),
     rclick("header-title"),
-    click("menu:Exportar conversa…"),
+    R.subMenu("Mais", "Exportar conversa…"),
     expect("abre a janela outra vez", dialogCounts),
     click("export-format:json"),
     .{ .run = answer("conversa.json") },
@@ -550,7 +550,7 @@ pub const ops = [_]Op{
     .{ .expect = .{ .name = "a rede para de novo", .check = quiet, .timeout_ms = 8000 } },
     .{ .run = snap },
     rclick("header-title"),
-    click("menu:Exportar conversa…"),
+    R.subMenu("Mais", "Exportar conversa…"),
     expect("a janela conta as novas", dialogCounts),
     click("export-format:html"),
     click("export-media"),
@@ -565,7 +565,7 @@ pub const ops = [_]Op{
     s("cancelar a exportação"),
     .{ .run = slowLocal },
     rclick("header-title"),
-    click("menu:Exportar conversa…"),
+    R.subMenu("Mais", "Exportar conversa…"),
     expect("a janela abre (com a mídia ainda ligada)", dialogCounts),
     .{ .run = answer("cancelada.html") },
     click("export-go"),

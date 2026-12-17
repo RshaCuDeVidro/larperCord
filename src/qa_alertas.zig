@@ -283,7 +283,7 @@ pub const ops = [_]Op{
     .{ .wait = 400 },
     .{ .rclick = .{ .dyn = tAna } },
     expect("botão direito no nome abre o menu da pessoa", userMenu),
-    click("menu:Ignorar"),
+    R.subMenu("Amizade", "Ignorar"),
     expect("Ignorar pelo menu", anaIgnored),
     expect("as mensagens de quem foi ignorado ficam recolhidas", anaCollapsed),
     .{ .shot = "42-ignorado" },

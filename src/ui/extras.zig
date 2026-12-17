@@ -48,11 +48,11 @@ pub fn messageItems(m: *const types.Message, own: bool, manage: bool, x: f32, y:
     var n: usize = 0;
     if (m.id == 0 or m.system != .none) return 0;
     if (n < items.len and extras.podeTirarCartoes(own, manage, extras.temCartoes(m), m.flags)) {
-        items[n] = .{ .label = "Remover embeds", .en = "Remove Embeds", .id = id_sem_cartoes };
+        items[n] = .{ .label = "Remover embeds", .en = "Remove Embeds", .id = id_sem_cartoes, .grupo = .mais };
         n += 1;
     }
     if (n < items.len and arquivoDoMenu(m.id, x, y) != 0 and extras.podeTirarArquivo(own, extras.arquivos(m), m.content.len)) {
-        items[n] = .{ .label = "Remover anexo", .en = "Remove Attachment", .id = id_tirar_arquivo, .danger = true };
+        items[n] = .{ .label = "Remover anexo", .en = "Remove Attachment", .id = id_tirar_arquivo, .danger = true, .grupo = .fim };
         n += 1;
     }
     return n;

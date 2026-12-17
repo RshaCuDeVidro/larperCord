@@ -70,18 +70,18 @@ fn menuOpen(app: *App) bool {
     return app.st.popup == .menu and qa.find("menu:Perfil") != null;
 }
 fn modItemsAbaixo(app: *App) bool {
-    return menuOpen(app) and qa.find("menu:Expulsar…") != null and qa.find("menu:Banir…") != null and qa.find("menu:Castigar…") != null;
+    return menuOpen(app) and qa.find("menu-has:Expulsar…") != null and qa.find("menu-has:Banir…") != null and qa.find("menu-has:Castigar…") != null;
 }
 /// O cargo não deixa: nada de expulsar, banir nem castigar.
 fn semCastigos(app: *App) bool {
-    return menuOpen(app) and qa.find("menu:Expulsar…") == null and qa.find("menu:Banir…") == null and qa.find("menu:Castigar…") == null;
+    return menuOpen(app) and qa.find("menu-has:Expulsar…") == null and qa.find("menu-has:Banir…") == null and qa.find("menu-has:Castigar…") == null;
 }
 /// Silenciar e ensurdecer no servidor (ou tirar) não olham cargo: aparecem para quem
 /// está na call do servidor, seja quem for.
 fn vozSemCargo(app: *App, user: Id) bool {
     if (app.store.voiceChannelOf(user, moderado) == 0) return false;
-    const mudo = qa.find("menu:Silenciar no servidor") != null or qa.find("menu:Tirar silêncio do servidor") != null;
-    const surdo = qa.find("menu:Ensurdecer no servidor") != null or qa.find("menu:Tirar surdez do servidor") != null;
+    const mudo = qa.find("menu-has:Silenciar no servidor") != null or qa.find("menu-has:Tirar silêncio do servidor") != null;
+    const surdo = qa.find("menu-has:Ensurdecer no servidor") != null or qa.find("menu-has:Tirar surdez do servidor") != null;
     return semCastigos(app) and mudo and surdo;
 }
 fn donoSoVoz(app: *App) bool {
@@ -96,7 +96,7 @@ fn mutouDono(app: *App) bool {
     return reqIs(want) and app.store.voiceFlags(1001).mute;
 }
 fn vozItems(app: *App) bool {
-    return menuOpen(app) and qa.find("menu:Silenciar no servidor") != null and qa.find("menu:Ensurdecer no servidor") != null;
+    return menuOpen(app) and qa.find("menu-has:Silenciar no servidor") != null and qa.find("menu-has:Ensurdecer no servidor") != null;
 }
 fn mutou(app: *App) bool {
     var b: [96]u8 = undefined;
@@ -104,12 +104,20 @@ fn mutou(app: *App) bool {
     return reqIs(want) and app.store.voiceFlags(1005).mute;
 }
 fn desmutarAparece(app: *App) bool {
-    return menuOpen(app) and qa.find("menu:Tirar silêncio do servidor") != null;
+    return menuOpen(app) and qa.find("menu-has:Tirar silêncio do servidor") != null;
 }
 fn desmutou(app: *App) bool {
     var b: [96]u8 = undefined;
     const want = std.fmt.bufPrint(&b, "PATCH /guilds/{d}/members/1005\n{{\"mute\":false}}\n", .{moderado}) catch return false;
     return reqIs(want) and !app.store.voiceFlags(1005).mute;
+}
+/// Os menus sem submenus (o de quem está na call, com a moderação, volta a ser o mais
+/// comprido que há) e de volta com eles.
+fn menusPlanos(app: *App) void {
+    app.st.settings.menu_submenus = false;
+}
+fn menusAgrupados(app: *App) void {
+    app.st.settings.menu_submenus = true;
 }
 /// O menu de quem está na call, com a moderação (o mais comprido que há), aberto
 /// direto: numa janela baixa a lista de membros nem mostra essa pessoa.
@@ -157,10 +165,10 @@ fn menuScrolled(app: *App) bool {
     return vis.h >= full.h - 0.5;
 }
 fn bansNoMenu(app: *App) bool {
-    return app.st.popup == .menu and qa.find("menu:Banimentos") != null;
+    return app.st.popup == .menu and qa.find("menu-has:Banimentos") != null;
 }
 fn semBansNoMenu(app: *App) bool {
-    return app.st.popup == .menu and qa.find("menu:Marcar como lido") != null and qa.find("menu:Banimentos") == null;
+    return app.st.popup == .menu and qa.find("menu:Marcar como lido") != null and qa.find("menu-has:Banimentos") == null;
 }
 
 fn cartao(app: *App) bool {
@@ -196,7 +204,7 @@ fn castigou(app: *App) bool {
         app.st.popup == .none and qa.find("timeout-badge") != null;
 }
 fn removerAparece(app: *App) bool {
-    return menuOpen(app) and qa.find("menu:Remover castigo…") != null and qa.find("menu:Castigar…") == null;
+    return menuOpen(app) and qa.find("menu-has:Remover castigo…") != null and qa.find("menu-has:Castigar…") == null;
 }
 fn descastigou(app: *App) bool {
     var b: [96]u8 = undefined;
@@ -248,7 +256,9 @@ pub const ops = [_]Op{
     expect("no servidor em que somos da Moderação, a lista de membros carrega", listaModerado),
     rclick("member:1002"),
     expect("alguém de cargo abaixo: expulsar, banir e castigar aparecem", modItemsAbaixo),
+    click("menu-grupo:Moderação"),
     .{ .shot = "moderacao-menu" },
+    esc,
     esc,
     rclick("member:1001"),
     expect("o dono, na call: nada de expulsar, banir nem castigar, mas silenciar e ensurdecer no servidor sim", donoSoVoz),
@@ -257,28 +267,30 @@ pub const ops = [_]Op{
     expect("mesmo cargo que o nosso, na call: só silenciar e ensurdecer no servidor", mesmoCargoSoVoz),
     esc,
     rclick("voice-member:502014:1001"),
-    click("menu:Silenciar no servidor"),
+    R.subMenu("Moderação", "Silenciar no servidor"),
     expect("silenciar o dono manda PATCH {\"mute\":true} (como no app do celular)", mutouDono),
     rclick("voice-member:502014:1005"),
     expect("na call, abaixo de nós: silenciar e ensurdecer no servidor", vozItems),
-    click("menu:Silenciar no servidor"),
+    R.subMenu("Moderação", "Silenciar no servidor"),
     expect("silenciar manda PATCH {\"mute\":true} e o ícone da call muda", mutou),
     rclick("voice-member:502014:1005"),
     expect("silenciada: o menu oferece tirar o silêncio", desmutarAparece),
-    click("menu:Tirar silêncio do servidor"),
+    R.subMenu("Moderação", "Tirar silêncio do servidor"),
     expect("tirar o silêncio manda {\"mute\":false}", desmutou),
     rclick("voice-member:502014:1003"),
     expect("na call, com o mesmo cargo: silenciar e ensurdecer no servidor aparecem", mesmoCargoSoVoz),
     esc,
     .{ .resize = .{ 1280, 380 } },
     .{ .wait = 300 },
+    run(menusPlanos),
     run(openLongMenu),
-    expect("janela baixa: o menu comprido para na altura da janela", menuFits),
+    expect("janela baixa: o menu comprido (sem submenus) para na altura da janela", menuFits),
     .{ .shot = "moderacao-menu-janela-baixa" },
     .{ .hover = .{ .mark = "popup-menu" } },
     run(wheelDown),
     expect("e os itens rolam até o último", menuScrolled),
     esc,
+    run(menusAgrupados),
     .{ .resize = .{ 1280, 800 } },
     .{ .wait = 300 },
     rclick("guild-header"),
@@ -297,13 +309,13 @@ pub const ops = [_]Op{
     expect("o ⋯ do cartão abre o menu com a moderação", modItemsAbaixo),
     esc,
     rclick("member:1007"),
-    click("menu:Expulsar…"),
+    R.subMenu("Moderação", "Expulsar…"),
     expect("expulsar pede confirmação, com o campo de motivo", dialogo),
     run(noteMods),
     click("mod-cancel"),
     expect("cancelar não manda nada e a pessoa fica", cancelou),
     rclick("member:1002"),
-    click("menu:Expulsar…"),
+    R.subMenu("Moderação", "Expulsar…"),
     expect("o diálogo abre de novo", dialogo),
     .{ .text = "flood no #geral" },
     .{ .wait = 100 },
@@ -313,7 +325,7 @@ pub const ops = [_]Op{
 
     s("moderação: o Discord recusa"),
     rclick("member:1012"),
-    click("menu:Expulsar…"),
+    R.subMenu("Moderação", "Expulsar…"),
     click("mod-confirm"),
     expect("sem permissão (50013): o diálogo explica e a pessoa fica", recusou),
     .{ .shot = "moderacao-erro" },
@@ -322,7 +334,7 @@ pub const ops = [_]Op{
 
     s("moderação: castigo"),
     rclick("member:1007"),
-    click("menu:Castigar…"),
+    R.subMenu("Moderação", "Castigar…"),
     expect("castigar abre o diálogo", dialogo),
     click("mod-castigo:3600"),
     click("mod-confirm"),
@@ -330,14 +342,14 @@ pub const ops = [_]Op{
     .{ .shot = "moderacao-castigo" },
     rclick("member:1007"),
     expect("de castigo: o menu oferece remover", removerAparece),
-    click("menu:Remover castigo…"),
+    R.subMenu("Moderação", "Remover castigo…"),
     expect("remover abre o diálogo", dialogo),
     click("mod-confirm"),
     expect("remover manda null e o reloginho some", descastigou),
 
     s("moderação: banir e revogar"),
     rclick("member:1004"),
-    click("menu:Banir…"),
+    R.subMenu("Moderação", "Banir…"),
     expect("banir abre o diálogo", dialogo),
     click("mod-apagar:86400"),
     click("mod-motivo"),
@@ -345,7 +357,7 @@ pub const ops = [_]Op{
     click("mod-confirm"),
     expect("manda PUT com as mensagens a apagar e o motivo, e a pessoa sai", baniu),
     rclick("guild:500000"),
-    click("menu:Banimentos"),
+    R.subMenu("Gerenciar", "Banimentos"),
     expect("a lista de banimentos mostra quem já estava e quem acabou de ser banido", bansAbertos),
     .{ .wait = 150 },
     .{ .shot = "moderacao-banimentos" },

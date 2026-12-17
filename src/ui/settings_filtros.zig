@@ -89,7 +89,11 @@ pub fn page(ctx: *d.Ctx, dl: *c.ImDrawList, x: f32, y: *f32, wd: f32) void {
 
     p.heading(i18n.tr("Pessoas ignoradas", "Ignored people"));
     p.note(i18n.tr("Ignorar não bloqueia: vale na conta, como no app oficial, e as mensagens ficam recolhidas.", "Ignoring isn't blocking: it's saved to your account, like in the official app, and messages are collapsed."));
-    p.note(i18n.tr("Botão direito numa pessoa → Ignorar. Quem foi ignorado antes fica só neste computador.", "Right-click someone → Ignore. People ignored before stay on this computer only."));
+    // O caminho no menu, com ou sem os submenus (ui/submenu.zig).
+    p.note(if (ctx.st.settings.menu_submenus)
+        i18n.tr("Botão direito numa pessoa → Amizade → Ignorar. Quem foi ignorado antes fica só neste computador.", "Right-click someone → Friendship → Ignore. People ignored before stay on this computer only.")
+    else
+        i18n.tr("Botão direito numa pessoa → Ignorar. Quem foi ignorado antes fica só neste computador.", "Right-click someone → Ignore. People ignored before stay on this computer only."));
     ignoredList(&p);
     p.divider();
 

@@ -92,7 +92,8 @@ The official client is a whole browser dressed up as an app. On the same PC:
   Accept and Decline, a ringtone (silent in Do Not Disturb or a muted conversation), a system notification
   and a taskbar flash, even from the tray. Right-click the mic or headphone button to switch devices
   mid-call; `Ctrl+Shift+M` mutes and `Ctrl+Shift+D` deafens.
-- **Discord interactions**: right-click menus on messages, users, channels and servers;
+- **Discord interactions**: right-click menus on messages, users, channels and servers, with the less used
+  items in submenus (React ▸, Save ▸, Copy ▸, More ▸; Settings → Features turns them off);
   a hover action bar; **replies** (with the little curve and a click that jumps to the
   original); **edit** (`↑` in the empty box edits your last one); **delete**; **reactions**;
   mouse **text selection** across several messages + `Ctrl+C`; a **profile card** with
@@ -184,12 +185,12 @@ The official client is a whole browser dressed up as an app. On the same PC:
 - Clicking `@someone` opens the profile, `#channel` opens the channel; the timestamp shows the full date on hover.
 - **Inbox** (`Ctrl+I`): unread DMs and mentions from every server, by channel, with
   previews, jump to the message and "mark all as read"; a tab with Discord's recent mentions.
-- **Saved messages with notes** (`Ctrl+Shift+S`, right-click → Save message): kept on your
+- **Saved messages with notes** (`Ctrl+Shift+S`, right-click → Save → Save Message): kept on your
   computer in `~/.config/larpercord/saved-<account>.json` (`%APPDATA%\larpercord\saved-<account>.json`
   on Windows), so they work offline, and synced with your Discord account like "Save for later" in
   the official app: one saved on your phone shows up here, and the other way around. Notes stay on
   your computer. Settings → Features → "Saved messages on your Discord account" turns the sync off.
-- **Message reminders** (right-click → Remind Me…): in 20 minutes, 1 hour, 3 hours, tomorrow at
+- **Message reminders** (right-click → Save → Remind Me…): in 20 minutes, 1 hour, 3 hours, tomorrow at
   9:00, next week or a date and time you pick, with an optional note. When it's due a notice stays
   on screen (jump, snooze 10 minutes, done), the corner mascot brings it, and with the window
   unfocused or in the tray a desktop notification goes out (not on Do Not Disturb). One that came
@@ -246,7 +247,7 @@ The official client is a whole browser dressed up as an app. On the same PC:
   on Windows; 50 MB cap, removed by Clear cache). The picker is a mosaic with each GIF in its real shape,
   zooms from 2 to 6 columns (**−**/**+** or Ctrl + mouse wheel) and has a bigger view over most of the
   window (Esc goes back).
-- **Export and save**: right-click a conversation → Export Conversation… writes it as HTML (one page that opens
+- **Export and save**: right-click a conversation → More → Export Conversation… writes it as HTML (one page that opens
   offline), Markdown or JSON from what's already on your computer, with nothing requested from Discord.
   Right-click an image, video or file → Save… or Save to Downloads keeps the original file.
 - **Proxy** (HTTP, HTTPS, SOCKS5, SOCKS5h; Tor at `socks5h://127.0.0.1:9050`), with separate fields for

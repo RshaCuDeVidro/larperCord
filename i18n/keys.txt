@@ -1695,6 +1695,7 @@ Friends of friends
 Friends playing
 Friends playing the same game
 FRIENDS SINCE
+Friendship
 FROM
 From
 from
@@ -2234,6 +2235,7 @@ Mac-style desktop: wallpaper, floating window with traffic lights, translucent s
 Make a selection
 Make the interface bigger or smaller
 Makes everything bigger, not just the text. Applies when you let go of the mouse.
+Manage
 Manage Channels
 Manage Events
 Manage Expressions
@@ -2300,6 +2302,7 @@ mentions someone
 Mentions: {d} · unread DMs: {d} · unread channels: {d}
 MENU TIMES
 Menus
+Menus with submenus
 meow!
 Message
 Message @{s}
@@ -2360,6 +2363,7 @@ Missing permissions: their role may be above yours.
 Mixed: each sound with what was chosen for it (the rows below and the Voice page).
 Mobile
 Mode
+Moderation
 Moderators (kick, ban, delete messages, manage channels and roles) must have two-factor authentication on their account.
 Mon
 Monday
@@ -3063,6 +3067,7 @@ Random look
 Rate limit
 Rating
 Raw
+React
 React in the call
 React with a Super Reaction
 Reaction
@@ -3256,6 +3261,10 @@ Right eye
 Right now they open in {s}. The button switches them to larperCord.
 Right-click a message → Remind Me…
 Right-click a message → Save Message.
+Right-click a message → Save → Remind Me…
+Right-click a message → Save → Save Message.
+Right-click menus tuck the less used items into submenus: React, Save, Copy, More… Off, each menu is a single list.
+Right-click someone → Friendship → Ignore. People ignored before stay on this computer only.
 Right-click someone → Ignore. People ignored before stay on this computer only.
 Right-click: who reacted
 ringing…
@@ -4182,6 +4191,7 @@ Thread name
 Thread Notifications…
 Thread options
 Thread stacks
+Threads
 Threads in {s}{s}
 Throw the recording away  (Esc)
 Thu
