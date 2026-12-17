@@ -2028,6 +2028,15 @@ pub const Gateway = struct {
             }
             g.emit(.{ .voice_state = .{ .channel = chan, .user = user, .flags = voiceFlagsOf(d), .guild = j.id(j.get(d, "guild_id")) orelse 0 } });
             if (user == g.me) {
+                // O registro de depuração: para onde o Discord diz que fomos, de onde, se foi
+                // pedido nosso (op 4) ou alguém nos moveu, e se a sessão de voz mudou (o id
+                // dela não vai para o registro).
+                if (debug_log.isOn()) {
+                    const sid_novo = if (j.str(j.get(d, "session_id"))) |sid| !std.mem.eql(u8, sid, g.voice_session[0..g.voice_session_len]) else false;
+                    const pedido = if (g.voice_unconfirmed) |v| std.meta.eql(v.channel, chan) else false;
+                    const como = if (pedido) "pedido nosso (op 4)" else if (chan == null) "saída sem op 4 nosso" else if (g.voice_channel != 0 and chan.? != g.voice_channel) "movidos por alguém" else "sem op 4 nosso";
+                    std.log.info("voz: nosso estado de voz: canal {d} (antes {d}), {s}, sessão de voz {s}, conexão de voz {s}", .{ chan orelse 0, g.voice_channel, como, if (sid_novo) "nova" else "a mesma", if (g.voice != null) "aberta" else "fechada" });
+                }
                 if (g.voice_unconfirmed) |v| {
                     const vf = voiceFlagsOf(d);
                     if (v.confirmedBy(chan, vf.self_mute, vf.self_deaf)) g.voice_unconfirmed = null;
@@ -2071,6 +2080,7 @@ pub const Gateway = struct {
             return;
         }
         if (std.mem.eql(u8, t, "VOICE_SERVER_UPDATE")) {
+            if (debug_log.isOn()) std.log.info("voz: VOICE_SERVER_UPDATE (servidor {s}, estamos no canal {d})", .{ if (j.str(j.get(d, "endpoint")) != null) "novo" else "nenhum ainda", g.voice_channel });
             if (g.voice_channel == 0) return;
             const gid = j.id(j.get(d, "guild_id")) orelse g.voice_guild;
             // Call de DM/grupo: vem sem servidor e com o canal da conversa.
@@ -6039,7 +6049,16 @@ pub const Gateway = struct {
                 var resp = g.request("POST", path, body) orelse return;
                 resp.body.deinit(alloc);
             },
-            .demo_call, .demo_message => {},
+            .demo_call, .demo_message, .demo_voz => {},
+            // Quem está na nossa call só pela conexão de voz (um canal que não podemos ver): o
+            // membro vem no op 8, pela fila de sempre (um por servidor a cada 30 s, sem repetir
+            // quem já foi pedido ou já tem membro).
+            .ask_member => |am| {
+                if (g.members_ask.full()) return;
+                const r = g.members_ask.page(alloc, am.guild, &.{am.user}) orelse return;
+                if (debug_log.isOn()) std.log.info("voz: {d} está na call só pela conexão de voz; pedindo o membro (op 8)", .{am.user});
+                g.queueMembers(r);
+            },
             .shutdown => {},
         }
     }

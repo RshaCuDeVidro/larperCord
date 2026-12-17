@@ -416,6 +416,10 @@ pub const Store = struct {
     arrival_next: u8 = 0,
     /// Mudo/surdo de quem está em alguma call.
     voice_flags: std.AutoHashMapUnmanaged(Id, event.VoiceFlags) = .empty,
+    /// Quem está na lista da nossa call só porque a conexão de voz disse (`voice_peer`), sem
+    /// o estado de voz do gateway (um canal que não podemos ver): a pessoa e o canal. O
+    /// estado de voz dela que chegar vale mais; sair da call ou mudar de canal esquece.
+    voz_conexao: std.AutoHashMapUnmanaged(Id, Id) = .empty,
     /// Amigos desde (ms), das relações.
     friend_since: std.AutoHashMapUnmanaged(Id, i64) = .empty,
     /// O apelido que demos a cada amigo (só nosso; textos com o c_allocator).
@@ -553,6 +557,7 @@ pub const Store = struct {
         s.activities.deinit(s.gpa);
         s.speaking.deinit(s.gpa);
         s.voice_flags.deinit(s.gpa);
+        s.voz_conexao.deinit(s.gpa);
         s.friend_since.deinit(s.gpa);
         s.clearFriendNicks();
         s.friend_nicks.deinit(s.gpa);
@@ -744,6 +749,91 @@ pub const Store = struct {
             if (found == 0) found = cs.*.info.id;
         }
         return found;
+    }
+
+    /// A conexão de voz da nossa call disse quem está nela (`voice_peer`, net/voice.zig). Só
+    /// entra na lista quem o gateway não pôs nela (num canal que não podemos ver, ele não
+    /// manda o estado de voz de ninguém), uma vez, sem mudo nem surdo inventados, e só na
+    /// call em que o gateway diz que estamos. Quem o gateway deixou noutro canal do mesmo
+    /// servidor (foi para o canal escondido sem o Discord avisar) sai de lá: ninguém está em
+    /// duas calls do mesmo servidor, e a conexão de voz é o que está acontecendo agora. `user`
+    /// 0 sem `present`: a conexão recomeçou.
+    fn voicePeer(s: *Store, canal: Id, quem: Id, present: bool) !void {
+        if (quem == 0) {
+            if (!present) s.esqueceConexao();
+            return;
+        }
+        if (!present) {
+            const kv = s.voz_conexao.fetchRemove(quem) orelse return;
+            if (s.channel(kv.value)) |cs| tiraDaLista(&cs.voice_members, quem);
+            _ = s.speaking.remove(quem);
+            return;
+        }
+        if (quem == s.me or s.me == 0 or s.voz_conexao.contains(quem)) return;
+        const cs = s.channel(canal) orelse return;
+        if (std.mem.indexOfScalar(Id, cs.voice_members.items, s.me) == null) return;
+        // Já na nossa call pelo gateway: vale o estado dele (e as flags).
+        if (std.mem.indexOfScalar(Id, cs.voice_members.items, quem) != null) return;
+        const onde = s.voiceChannelOf(quem, cs.info.guild);
+        if (onde != 0) if (s.channel(onde)) |outro| if (outro.info.guild == cs.info.guild) tiraDaLista(&outro.voice_members, quem);
+        try s.voz_conexao.put(s.gpa, quem, canal);
+        try cs.voice_members.append(s.gpa, quem);
+    }
+
+    fn tiraDaLista(list: *std.ArrayList(Id), quem: Id) void {
+        if (std.mem.indexOfScalar(Id, list.items, quem)) |i| _ = list.orderedRemove(i);
+    }
+
+    /// Tira da lista quem só a conexão de voz conhecia (saímos da call, mudamos de canal,
+    /// a conexão acabou ou recomeçou).
+    fn esqueceConexao(s: *Store) void {
+        var it = s.voz_conexao.iterator();
+        while (it.next()) |e| {
+            if (s.channel(e.value_ptr.*)) |cs| tiraDaLista(&cs.voice_members, e.key_ptr.*);
+            _ = s.speaking.remove(e.key_ptr.*);
+        }
+        s.voz_conexao.clearRetainingCapacity();
+    }
+
+    /// O mesmo, só quem está em `channel` (o canal saiu, a call da DM acabou).
+    fn esqueceConexaoEm(s: *Store, canal: Id) void {
+        var tirar: [16]Id = undefined;
+        while (true) {
+            var n: usize = 0;
+            var it = s.voz_conexao.iterator();
+            while (it.next()) |e| if (e.value_ptr.* == canal and n < tirar.len) {
+                tirar[n] = e.key_ptr.*;
+                n += 1;
+            };
+            if (n == 0) return;
+            for (tirar[0..n]) |u| {
+                _ = s.voz_conexao.remove(u);
+                if (s.channel(canal)) |cs| tiraDaLista(&cs.voice_members, u);
+            }
+        }
+    }
+
+    /// O GUILD_CREATE refez as listas dos canais dele: quem só a conexão de voz conhecia volta
+    /// para a nossa call, e quem veio no retrato do servidor passa a ser do gateway.
+    fn refazConexao(s: *Store, channels: []const types.Channel) !void {
+        var it = s.voz_conexao.iterator();
+        var do_gateway: [16]Id = undefined;
+        var n: usize = 0;
+        while (it.next()) |e| {
+            const ch = e.value_ptr.*;
+            for (channels) |c| {
+                if (c.id != ch) continue;
+                const u = e.key_ptr.*;
+                if (s.voiceChannelOf(u, 0) != 0) {
+                    if (n < do_gateway.len) {
+                        do_gateway[n] = u;
+                        n += 1;
+                    }
+                } else if (s.channel(ch)) |cs| try cs.voice_members.append(s.gpa, u);
+                break;
+            }
+        }
+        for (do_gateway[0..n]) |u| _ = s.voz_conexao.remove(u);
     }
 
     /// Mudo/surdo de quem está numa call (o que o último VOICE_STATE disse).
@@ -1504,7 +1594,7 @@ pub const Store = struct {
     pub fn apply(s: *Store, ev: Event, now_ms: i64) !void {
         // O que chega o tempo todo e não aparece na caixa de entrada não conta.
         switch (ev) {
-            .typing_start, .presence_update, .member_face, .voice_state, .voice_member_flags, .voice_speaking, .voice_ping, .voice_audio, .voice_status, .call, .channel_info, .voice_start, .latency, .status, .net_fail, .notice, .member_list, .profile, .relationship, .note, .app_icon, .profile_effect, .colecionaveis, .pins, .pins_changed, .invite, .read, .thread_members, .thread_joined, .thread_open, .threads_page, .conta, .seguranca, .member_search, .servidor, .voz_eventos, .transmissao, .ban_live, .acao_conta, .extras => {},
+            .typing_start, .presence_update, .member_face, .voice_state, .voice_member_flags, .voice_peer, .voice_speaking, .voice_ping, .voice_audio, .voice_status, .call, .channel_info, .voice_start, .latency, .status, .net_fail, .notice, .member_list, .profile, .relationship, .note, .app_icon, .profile_effect, .colecionaveis, .pins, .pins_changed, .invite, .read, .thread_members, .thread_joined, .thread_open, .threads_page, .conta, .seguranca, .member_search, .servidor, .voz_eventos, .transmissao, .ban_live, .acao_conta, .extras => {},
             else => s.rev +%= 1,
         }
         if (ev == .presence_update or ev == .relationship or ev == .ready) s.people_rev +%= 1;
@@ -1568,6 +1658,8 @@ pub const Store = struct {
                     cs.*.voice_start_s = 0;
                 }
                 s.voice_flags.clearRetainingCapacity();
+                // A call volta com outra conexão de voz, que conta de novo quem está nela.
+                s.voz_conexao.clearRetainingCapacity();
                 // O começo das calls também: cada servidor pede de novo ao aparecer.
                 s.info_asked.clearRetainingCapacity();
                 for (r.voice) |pair| {
@@ -1705,6 +1797,15 @@ pub const Store = struct {
                 }
             },
             .voice_state => |v| {
+                // O gateway mandou o estado de voz dessa pessoa: vale ele, não o que a
+                // conexão de voz disse (o lugar na lista fica, as flags passam a valer).
+                _ = s.voz_conexao.remove(v.user);
+                // Saímos da call ou mudamos de canal: quem só a conexão de voz conhecia
+                // era da call de antes.
+                if (v.user == s.me and s.me != 0 and s.voz_conexao.count() > 0) {
+                    const antes = s.voiceChannelOf(s.me, 0);
+                    if (antes == 0 or v.channel == null or v.channel.? != antes) s.esqueceConexao();
+                }
                 var it = s.channels.valueIterator();
                 var stayed = false;
                 while (it.next()) |cs| {
@@ -1724,10 +1825,14 @@ pub const Store = struct {
                 } else try s.voice_flags.put(s.gpa, v.user, v.flags);
             },
             .voice_member_flags => |v| try s.voice_flags.put(s.gpa, v.user, v.flags),
+            .voice_peer => |p| try s.voicePeer(p.channel, p.user, p.present),
             .voice_ping, .voice_audio => {},
             // A call da DM acabou: ninguém mais está nela (por garantia, se
             // algum VOICE_STATE_UPDATE de saída se perdeu).
-            .call => |cl| if (cl.ended) if (s.channel(cl.channel)) |cs| cs.voice_members.clearRetainingCapacity(),
+            .call => |cl| if (cl.ended) if (s.channel(cl.channel)) |cs| {
+                cs.voice_members.clearRetainingCapacity();
+                s.esqueceConexaoEm(cl.channel);
+            },
             .channel_info => |ci| {
                 defer ev_alloc.free(ci.starts);
                 s.info_asked.put(s.gpa, ci.guild, true) catch {};
@@ -1748,7 +1853,11 @@ pub const Store = struct {
                 } else _ = s.speaking.remove(v.user);
             },
             .voice_status => |v| {
-                if (v.status == .disconnected) s.speaking.clearRetainingCapacity();
+                if (v.status == .disconnected) {
+                    s.speaking.clearRetainingCapacity();
+                    // A conexão de voz acabou: o que só ela sabia não vale mais.
+                    s.esqueceConexao();
+                }
             },
             .latency => |l| s.latency_ms = l,
             .status => |st| {
@@ -1824,8 +1933,12 @@ pub const Store = struct {
                         }
                     }
                 }
+                // Quem só a conexão de voz conhecia continua na nossa call (o retrato do
+                // servidor não traz essa gente); quem veio nele passa a ser do gateway.
+                if (gc.channels.len > 0) try s.refazConexao(gc.channels);
             },
             .guild_delete => |id| {
+                for (s.channelsOf(id)) |ch| s.esqueceConexaoEm(ch);
                 s.removeGuild(id);
                 _ = s.info_asked.remove(id);
                 s.forgetFaces(id);
@@ -1844,7 +1957,10 @@ pub const Store = struct {
                 if (s.channel(ch.id)) |cs| if (dm_order.isDm(&cs.info) and (before == null or dm_order.activity(&cs.info) > before.?)) s.raiseDm(ch.id);
             },
             .dm_message => |dm| try s.noteDmMessage(dm.channel, dm.author, dm.group),
-            .channel_delete => |id| s.removeChannel(id),
+            .channel_delete => |id| {
+                s.esqueceConexaoEm(id);
+                s.removeChannel(id);
+            },
             .recipient => |r| try s.recipientChange(r.channel, r.user, r.add),
             .read => |r| s.applyAck(r.channel, r.message, r.manual),
             .read_states => |rs| {
@@ -3980,6 +4096,92 @@ test "começo das calls: pedido uma vez por servidor e sessão, retrato e atuali
     // O servidor sumiu e voltou (GUILD_DELETE, GUILD_CREATE): pede de novo.
     try s.apply(.{ .guild_delete = 1 }, 0);
     try std.testing.expect(!s.info_asked.contains(1));
+}
+
+test "voz: quem só a conexão de voz conhece entra na lista da nossa call" {
+    const gpa = std.testing.allocator;
+    var s: Store = .{ .gpa = gpa };
+    defer s.deinit();
+    const ca = std.heap.c_allocator;
+    const chans = try ca.alloc(types.Channel, 3);
+    chans[0] = .{ .id = 10, .guild = 1, .name = try ca.dupe(u8, "oculto"), .topic = try ca.dupe(u8, ""), .kind = .voice, .hidden = true };
+    chans[1] = .{ .id = 11, .guild = 1, .name = try ca.dupe(u8, "b"), .topic = try ca.dupe(u8, ""), .kind = .voice };
+    chans[2] = .{ .id = 20, .guild = 2, .name = try ca.dupe(u8, "c"), .topic = try ca.dupe(u8, ""), .kind = .voice };
+    try s.apply(.{ .ready = .{ .me = 1, .users = try ca.alloc(types.User, 0), .guilds = try ca.alloc(types.Guild, 0), .channels = chans, .voice = try ca.alloc([2]Id, 0) } }, 0);
+    // Antes de o gateway nos pôr na call, a conexão não põe ninguém.
+    try s.apply(.{ .voice_peer = .{ .channel = 10, .user = 5, .present = true } }, 0);
+    try std.testing.expectEqual(@as(usize, 0), s.channel(10).?.voice_members.items.len);
+    try s.apply(.{ .voice_state = .{ .channel = 10, .user = 1 } }, 0);
+    // O 6 já está na nossa call pelo gateway: não aparece duas vezes. O 3 o gateway deixou
+    // noutro canal do servidor: vem para a nossa. O 4 está numa call de outro servidor (um
+    // bot): fica lá também.
+    try s.apply(.{ .voice_state = .{ .channel = 10, .user = 6, .flags = .{ .mute = true } } }, 0);
+    try s.apply(.{ .voice_state = .{ .channel = 11, .user = 3 } }, 0);
+    try s.apply(.{ .voice_state = .{ .channel = 20, .user = 4 } }, 0);
+    for ([_]Id{ 5, 6, 7, 1, 5, 3, 4 }) |u| try s.apply(.{ .voice_peer = .{ .channel = 10, .user = u, .present = true } }, 0);
+    try std.testing.expectEqualSlices(Id, &.{ 1, 6, 5, 7, 3, 4 }, s.channel(10).?.voice_members.items);
+    try std.testing.expectEqual(@as(usize, 0), s.channel(11).?.voice_members.items.len);
+    try std.testing.expectEqualSlices(Id, &.{4}, s.channel(20).?.voice_members.items);
+    try std.testing.expect(!s.voz_conexao.contains(6) and s.voiceFlags(6).serverMuted());
+    // Sem flags inventadas; o anel de quem fala vale.
+    try std.testing.expect(!s.voiceFlags(5).muted());
+    try s.apply(.{ .voice_speaking = .{ .user = 5, .speaking = true } }, 0);
+    try std.testing.expect(s.isSpeaking(5, 10));
+    // Op 13: saiu.
+    try s.apply(.{ .voice_peer = .{ .channel = 10, .user = 5, .present = false } }, 0);
+    try std.testing.expectEqualSlices(Id, &.{ 1, 6, 7, 3, 4 }, s.channel(10).?.voice_members.items);
+    try std.testing.expect(!s.isSpeaking(5, 10));
+    // O gateway mandou o estado do 7: fica no mesmo lugar, com as flags dele, e o op 13
+    // da conexão não tira mais.
+    try s.apply(.{ .voice_state = .{ .channel = 10, .user = 7, .flags = .{ .self_mute = true } } }, 0);
+    try std.testing.expect(s.voiceFlags(7).self_mute and !s.voz_conexao.contains(7));
+    try s.apply(.{ .voice_peer = .{ .channel = 10, .user = 7, .present = false } }, 0);
+    try std.testing.expectEqualSlices(Id, &.{ 1, 6, 7, 3, 4 }, s.channel(10).?.voice_members.items);
+    // Mudo/surdo nosso não muda nada; mudar de canal esquece quem só a conexão conhecia.
+    try s.apply(.{ .voice_state = .{ .channel = 10, .user = 1, .flags = .{ .self_mute = true } } }, 0);
+    try std.testing.expectEqualSlices(Id, &.{ 1, 6, 7, 3, 4 }, s.channel(10).?.voice_members.items);
+    try s.apply(.{ .voice_state = .{ .channel = 11, .user = 1 } }, 0);
+    try std.testing.expectEqualSlices(Id, &.{ 6, 7 }, s.channel(10).?.voice_members.items);
+    try std.testing.expectEqualSlices(Id, &.{1}, s.channel(11).?.voice_members.items);
+    try std.testing.expectEqualSlices(Id, &.{4}, s.channel(20).?.voice_members.items);
+    // A conexão recomeçou (user 0) ou acabou: esquece também.
+    try s.apply(.{ .voice_peer = .{ .channel = 11, .user = 9, .present = true } }, 0);
+    try std.testing.expectEqualSlices(Id, &.{ 1, 9 }, s.channel(11).?.voice_members.items);
+    try s.apply(.{ .voice_peer = .{ .channel = 11, .user = 0, .present = false } }, 0);
+    try std.testing.expectEqualSlices(Id, &.{1}, s.channel(11).?.voice_members.items);
+    try s.apply(.{ .voice_peer = .{ .channel = 11, .user = 9, .present = true } }, 0);
+    try s.apply(.{ .voice_status = .{ .status = .disconnected, .channel = 11 } }, 0);
+    try std.testing.expectEqualSlices(Id, &.{1}, s.channel(11).?.voice_members.items);
+    // Sair da call esquece.
+    try s.apply(.{ .voice_peer = .{ .channel = 11, .user = 9, .present = true } }, 0);
+    try s.apply(.{ .voice_state = .{ .channel = null, .user = 1 } }, 0);
+    try std.testing.expectEqual(@as(usize, 0), s.channel(11).?.voice_members.items.len);
+    try std.testing.expectEqual(@as(usize, 0), s.voz_conexao.count());
+}
+
+test "voz: o GUILD_CREATE refaz a lista sem perder quem só a conexão de voz conhece" {
+    const gpa = std.testing.allocator;
+    var s: Store = .{ .gpa = gpa };
+    defer s.deinit();
+    const ca = std.heap.c_allocator;
+    const chans = try ca.alloc(types.Channel, 1);
+    chans[0] = .{ .id = 10, .guild = 1, .name = try ca.dupe(u8, "a"), .topic = try ca.dupe(u8, ""), .kind = .voice };
+    try s.apply(.{ .ready = .{ .me = 1, .users = try ca.alloc(types.User, 0), .guilds = try ca.alloc(types.Guild, 0), .channels = chans, .voice = try ca.alloc([2]Id, 0) } }, 0);
+    try s.apply(.{ .voice_state = .{ .channel = 10, .user = 1 } }, 0);
+    try s.apply(.{ .voice_peer = .{ .channel = 10, .user = 5, .present = true } }, 0);
+    try s.apply(.{ .voice_peer = .{ .channel = 10, .user = 6, .present = true } }, 0);
+    // O servidor voltou: o retrato traz a gente e o 6, não o 5.
+    const gch = try ca.alloc(types.Channel, 1);
+    gch[0] = .{ .id = 10, .guild = 1, .name = try ca.dupe(u8, "a"), .topic = try ca.dupe(u8, ""), .kind = .voice };
+    const gv = try ca.alloc([2]Id, 2);
+    gv[0] = .{ 10, 1 };
+    gv[1] = .{ 10, 6 };
+    try s.apply(.{ .guild_create = .{ .guild = .{ .id = 1, .name = try ca.dupe(u8, "g"), .acronym = try ca.dupe(u8, "g") }, .channels = gch, .voice = gv } }, 0);
+    try std.testing.expectEqualSlices(Id, &.{ 1, 6, 5 }, s.channel(10).?.voice_members.items);
+    try std.testing.expect(s.voz_conexao.contains(5) and !s.voz_conexao.contains(6));
+    // O canal saiu: nada fica apontando para ele.
+    try s.apply(.{ .channel_delete = 10 }, 0);
+    try std.testing.expectEqual(@as(usize, 0), s.voz_conexao.count());
 }
 
 test "call de DM: quem está nela e o fim da call" {

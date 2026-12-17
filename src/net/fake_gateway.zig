@@ -1272,6 +1272,13 @@ pub const Gateway = struct {
                     if (ch == g.ringing_me) g.ringing_me = 0;
                     g.emit(.{ .call = .{ .channel = ch } });
                 },
+                .demo_voz => |dv| try g.demoVoz(dv),
+                .ask_member => |am| {
+                    var r = g.members_ask.page(alloc, am.guild, &.{am.user}) orelse continue;
+                    if (!g.member_out.pushMembers(&r, monoMs())) g.members_ask.unmark(&r);
+                    sent.member_queued.store(g.member_out.members_n, .release);
+                    try g.flushMembers();
+                },
                 .demo_message => |dm| {
                     const r = g.rng.random();
                     const user = dmRecipient(dm.channel) orelse (if (dm.channel == group_id) g.groupCaller() else null) orelse users[1 + r.uintLessThan(usize, 7)].id;
@@ -1997,6 +2004,13 @@ pub const Gateway = struct {
         if (gi >= guilds.len) return;
         const role_ids = [_]Id{ r.guild + 901, r.guild + 902, r.guild + 903 };
         for (r.slice()) |uid| {
+            // Quem está na call do canal que não podemos ver e o app nunca viu: a pessoa
+            // vem na resposta, como no GUILD_MEMBERS_CHUNK de verdade.
+            if (uid == visitante_voz) {
+                g.emit(.{ .user_upsert = .{ .id = uid, .name = try alloc.dupe(u8, "visitante"), .role = 3, .avatar = try std.fmt.allocPrint(alloc, "demo:av:{d}", .{uid}) } });
+                g.emit(.{ .member_face = .{ .guild = r.guild, .user = uid, .face = .{ .nick = try alloc.dupe(u8, pick("Visitante da call", "Call visitor")) } } });
+                continue;
+            }
             const rank = g.demoRank(gi, uid) orelse continue;
             g.emit(.{ .member_info = .{ .guild = r.guild, .user = uid, .info = g.infoFor(r.guild, uid, role_ids, rank) } });
             for (large_faces) |f| if (gi == large_guild and f.user == uid) g.emit(.{ .member_face = .{ .guild = r.guild, .user = uid, .face = .{ .nick = try alloc.dupe(u8, f.nick) } } });
@@ -2165,6 +2179,38 @@ pub const Gateway = struct {
         if (ch == channelId(@intCast(gi), 13)) return t0 - 60134 - gi * 34079;
         if (ch == channelId(@intCast(gi), 14)) return t0 - 2272 - gi * 389;
         return 0;
+    }
+
+    /// O QA (`demo_voz`): alguém nos move de canal, como o Discord manda (o nosso
+    /// VOICE_STATE_UPDATE com o canal novo, sem op 4 nosso; a conexão de voz segue, agora no
+    /// canal novo), e/ou o servidor de voz da call manda um op, que passa pela thread de voz
+    /// local como o de verdade (net/voice.zig `demoOp`).
+    fn demoVoz(g: *Gateway, dv: @FieldType(ev.Command, "demo_voz")) !void {
+        if (dv.movido != 0) if (g.voice_channel != null) {
+            g.voice_channel = dv.movido;
+            if (g.voice) |vc| vc.channel.store(dv.movido, .release);
+            g.emit(.{ .voice_state = .{ .channel = dv.movido, .user = me_id, .flags = .{ .self_mute = g.voice_mute, .self_deaf = g.voice_deaf }, .guild = guildOfChannel(dv.movido) } });
+        };
+        if (dv.op == 0) return;
+        const vc = g.voice orelse return;
+        var b: [256]u8 = undefined;
+        var w: std.Io.Writer = .fixed(&b);
+        const primeiro = dv.users[0];
+        switch (dv.op) {
+            11 => {
+                try w.writeAll("{\"op\":11,\"d\":{\"user_ids\":[");
+                var first = true;
+                for (dv.users) |u| if (u != 0) {
+                    try w.print("{s}\"{d}\"", .{ if (first) "" else ",", u });
+                    first = false;
+                };
+                try w.writeAll("]}}");
+            },
+            13, 18, 20 => try w.print("{{\"op\":{d},\"d\":{{\"user_id\":\"{d}\"}}}}", .{ dv.op, primeiro }),
+            5 => try w.print("{{\"op\":5,\"d\":{{\"user_id\":\"{d}\",\"ssrc\":{d},\"speaking\":1}}}}", .{ primeiro, 7000 + (primeiro % 1000) }),
+            else => return,
+        }
+        vc.demoOp(w.buffered());
     }
 
     /// Saímos da call de uma DM da demonstração: o outro lado sai junto e a
@@ -2738,6 +2784,9 @@ pub const demo_faces = [_]struct { user: Id, nick: ?[]const u8 = null, avatar: b
 };
 /// Quem está com a câmera ligada na demonstração (nas calls do canal 13 de cada servidor).
 pub const demo_camera: Id = 1005;
+/// Alguém que a demonstração não manda no READY: só aparece na call de um canal que não
+/// podemos ver, pela conexão de voz, e o nome vem no op 8 (o QA `voz-lista`).
+pub const visitante_voz: Id = 1077;
 /// A foto do servidor é a "demo:av:N" de outro N: outra cor, outro desenho.
 pub const demo_face_avatar: Id = 90_000;
 

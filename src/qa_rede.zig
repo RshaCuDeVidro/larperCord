@@ -318,6 +318,43 @@ fn botNaCall(comptime uid: Id) *const fn (*App) bool {
     }.f;
 }
 
+/// Na call de `ch` para o app e na lista embaixo dele (a voz não conecta: o Discord de
+/// mentira não tem servidor de voz), e em nenhuma outra linha.
+fn naCall(comptime ch: Id) *const fn (*App) bool {
+    return struct {
+        fn f(app: *App) bool {
+            if (app.st.voice != ch) return false;
+            const cs = app.store.channel(ch) orelse return false;
+            if (std.mem.indexOfScalar(Id, cs.voice_members.items, me) == null) return false;
+            if (qa.find(ctl("voice-member:{d}:{d}", .{ ch, me })) == null) return false;
+            inline for (.{ voz, oculto_voz, oculto_vazio }) |outro| if (outro != ch and qa.find(ctl("voice-member:{d}:{d}", .{ outro, me })) != null) return false;
+            return true;
+        }
+    }.f;
+}
+
+/// Movidos para um canal de voz que o Discord esconde de nós, com "Mostrar canais ocultos"
+/// desligado (a lista não tinha o canal): ele aparece, oculto (cadeado, "Canal oculto"), com
+/// a gente embaixo. Na 0.8.3, a gente sumia da lista e a voz conectava.
+fn movidoOculto(app: *App) bool {
+    if (!naCall(oculto_vazio)(app)) return false;
+    const cs = app.store.channel(oculto_vazio) orelse return false;
+    const i18n = @import("ui/i18n.zig");
+    if (!cs.info.hidden or !std.mem.eql(u8, cs.info.name, i18n.tr("Canal oculto", "Hidden channel"))) return false;
+    return qa.find(ctl("channel:{d}", .{oculto_vazio})) != null and qa.find(ctl("locked:{d}", .{oculto_vazio})) != null;
+}
+
+/// De volta em #voz: o canal escondido, vazio e sem a gente, sai da lista.
+fn voltouVoz(app: *App) bool {
+    return naCall(voz)(app) and qa.find(ctl("channel:{d}", .{oculto_vazio})) == null;
+}
+
+fn foraDaCall(app: *App) bool {
+    if (app.st.voice != null) return false;
+    const cs = app.store.channel(voz) orelse return false;
+    return std.mem.indexOfScalar(Id, cs.voice_members.items, me) == null and qa.find(ctl("voice-member:{d}:{d}", .{ voz, me })) == null;
+}
+
 fn naEntrada(app: *App) bool {
     const err = app.login.err_buf[0..app.login.err_len];
     return app.net == .none and app.login.phase == .form and std.mem.indexOf(u8, err, "4004") != null;
@@ -352,6 +389,22 @@ pub const ops = [_]Op{
     manda("outro bot entra na call (VOICE_STATE_UPDATE com o membro e a pessoa)", ctl("/ctl/voz?user={d}", .{bot2})),
     expectT("ele aparece embaixo de #voz na hora", botNaCall(bot2), 3000),
     expect("e não vai op 8 por ele (o evento já trouxe a pessoa)", pergunta(ctl("/ctl/check/op8?user={d}&times=0", .{bot2}))),
+
+    // Alguém nos move para um canal de voz que o Discord esconde de nós (sem "Mostrar canais
+    // ocultos", ele nem está na lista): a voz conectava e a gente sumia da lista de canais.
+    s("rede: movido para um canal escondido"),
+    click(ctl("channel:{d}", .{voz})),
+    expectT("clicar em #voz manda o op 4 com o canal", pergunta(ctl("/ctl/check/op4?channel={d}&times=1", .{voz})), 3000),
+    expectT("o nosso VOICE_STATE_UPDATE chega e a gente aparece embaixo de #voz", naCall(voz), 3000),
+    manda("alguém nos move para o canal de voz escondido (o nosso VOICE_STATE_UPDATE, sem op 4 nosso)", ctl("/ctl/movido?channel={d}", .{oculto_vazio})),
+    expectT("o canal escondido aparece na lista (cadeado, \"Canal oculto\") com a gente embaixo; #voz fica sem a gente", movidoOculto, 3000),
+    expect("nenhum op 4 para o canal escondido (quem moveu foi o Discord)", pergunta(ctl("/ctl/check/op4?channel={d}&times=0", .{oculto_vazio}))),
+    manda("movidos de volta para #voz", ctl("/ctl/movido?channel={d}", .{voz})),
+    expectT("a gente volta para #voz, e o canal escondido, vazio, sai da lista", voltouVoz, 3000),
+    click("hangup"),
+    expectT("sair manda o op 4 sem canal", pergunta("/ctl/check/op4?channel=null&times=1"), 3000),
+    expectT("e a gente sai da lista de #voz", foraDaCall, 3000),
+    click(ctl("channel:{d}", .{geral})),
 
     s("rede: enviar"),
     manda("o eco do envio vai atrasar 800 ms", "/ctl/echo?ms=800"),

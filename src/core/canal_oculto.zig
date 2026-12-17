@@ -11,6 +11,10 @@
 //! (`hidden`), com o nome "Canal oculto" traduzido no lugar do `__hidden__`: a lista de
 //! canais mostra só os que têm gente dentro (os estados de voz apontam para eles), com o
 //! cadeado e quem está lá. Os de texto escondidos nunca entram.
+//!
+//! Alguém pode nos mover para um canal de voz escondido. Com a opção desligada ele não está
+//! na lista: o app põe ele lá ao receber o nosso estado de voz (app.zig, `canalDaNossaCall`),
+//! marcado como oculto, e a lista mostra o canal da nossa call com qualquer opção.
 const std = @import("std");
 
 pub const flag_escondido: i64 = 1 << 17;
@@ -33,9 +37,10 @@ pub fn destino(flags: ?i64, kind_i: i64, ligado: bool) Destino {
     };
 }
 
-/// Um canal de voz oculto aparece na lista? Só com a opção ligada e alguém dentro.
-pub fn aparece(oculto: bool, ligado: bool, pessoas: usize) bool {
-    if (!oculto) return true;
+/// Um canal de voz oculto aparece na lista? Só com a opção ligada e alguém dentro, ou
+/// sendo o da nossa call (`nosso`), com qualquer opção.
+pub fn aparece(oculto: bool, ligado: bool, pessoas: usize, nosso: bool) bool {
+    if (!oculto or nosso) return true;
     return ligado and pessoas > 0;
 }
 
@@ -55,10 +60,13 @@ test "canais ocultos: só os de voz com a opção ligada, e só com gente" {
     try t.expectEqual(Destino.fora, destino(h, 5, true));
     try t.expectEqual(Destino.fora, destino(h, 15, true));
     // Na lista: o oculto vazio some; com alguém, aparece; o normal sempre.
-    try t.expect(!aparece(true, true, 0));
-    try t.expect(aparece(true, true, 2));
-    try t.expect(!aparece(true, false, 2));
-    try t.expect(aparece(false, false, 0));
+    try t.expect(!aparece(true, true, 0, false));
+    try t.expect(aparece(true, true, 2, false));
+    try t.expect(!aparece(true, false, 2, false));
+    try t.expect(aparece(false, false, 0, false));
+    // O da nossa call (alguém nos moveu para ele): aparece com a opção desligada.
+    try t.expect(aparece(true, false, 1, true));
+    try t.expect(aparece(true, false, 0, true));
 }
 
 /// O `flags` de um canal diz que o Discord escondeu ele de você?

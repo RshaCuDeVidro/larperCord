@@ -181,6 +181,9 @@ pub const Voice = struct {
     /// A nossa transmissão voltou da pausa (op 22 no gateway principal): o op 12 e o op 5
     /// saem de novo (a thread confere e apaga).
     reanunciar: std.atomic.Value(bool) = .init(false),
+    /// A demonstração (o QA): o que o servidor de voz de mentira mandou (`demoOp`), esperando
+    /// a thread local, que passa pelo mesmo `onText` da conexão de verdade. Com `volume_mutex`.
+    demo_ops: std.ArrayList([]u8) = .empty,
 
     pub fn init(sink: Sink, guild: Id, channel: Id, user: Id, endpoint: []const u8, token: []const u8, session: []const u8, mute: bool, deaf: bool) Voice {
         var v: Voice = .{ .sink = sink, .guild = guild, .user = user };
@@ -215,7 +218,19 @@ pub const Voice = struct {
         std.crypto.secureZero(u8, &v.session);
         v.volumes.deinit(alloc);
         v.dsp.deinit(alloc);
+        for (v.demo_ops.items) |t| alloc.free(t);
+        v.demo_ops.deinit(alloc);
         if (v.volume_mutex) |m| c.SDL_DestroyMutex(m);
+    }
+
+    /// Só a demonstração: um op do gateway de voz (o JSON inteiro), como se o servidor de voz
+    /// tivesse mandado. A thread local trata no próximo passo.
+    pub fn demoOp(v: *Voice, text: []const u8) void {
+        if (!v.local) return;
+        const cp = alloc.dupe(u8, text) catch return;
+        c.SDL_LockMutex(v.volume_mutex);
+        defer c.SDL_UnlockMutex(v.volume_mutex);
+        v.demo_ops.append(alloc, cp) catch alloc.free(cp);
     }
 
     pub fn setFlags(v: *Voice, mute: bool, deaf: bool) void {
@@ -353,6 +368,10 @@ const Worker = struct {
     /// aqui e entram no DAVE quando ele nasce.
     call_users: std.AutoHashMapUnmanaged(Id, void) = .empty,
     call_ssrcs: std.AutoHashMapUnmanaged(u32, Id) = .empty,
+    /// Quem já foi para a lista da call (`voice_peer`): numa call de um canal que não podemos
+    /// ver, o gateway principal não manda o estado de voz de ninguém, e só esta conexão sabe
+    /// quem está nela.
+    anunciados: std.AutoHashMapUnmanaged(Id, void) = .empty,
     /// O vídeo que chega (null: esta conexão não anunciou vídeo).
     video: ?video_recebe.Recepcao = null,
     /// A conexão abriu sem vídeo porque a câmera dos outros estava desligada.
@@ -499,6 +518,7 @@ const Worker = struct {
         if (w.v.tipo != .call) w.v.status(.connected);
         while (!w.v.stopping.load(.acquire)) {
             const now = nowMs();
+            w.demoOps();
             if (w.v.tipo == .tela_envio) w.ecoTela(now);
             w.applyAudioFlags();
             w.audioPoll(now);
@@ -514,6 +534,19 @@ const Worker = struct {
             c.SDL_Delay(@intCast(std.math.clamp(w.next_frame - nowMs(), 1, frame_ms)));
         }
         return .stopped;
+    }
+
+    /// A demonstração: os ops do servidor de voz de mentira (`Voice.demoOp`).
+    fn demoOps(w: *Worker) void {
+        c.SDL_LockMutex(w.v.volume_mutex);
+        var list = w.v.demo_ops;
+        w.v.demo_ops = .empty;
+        c.SDL_UnlockMutex(w.v.volume_mutex);
+        defer list.deinit(alloc);
+        for (list.items) |t| {
+            w.onText(t);
+            alloc.free(t);
+        }
     }
 
     /// Espera sem travar o pedido de parar.
@@ -613,11 +646,41 @@ const Worker = struct {
         w.ws_in.deinit(alloc);
         w.call_users.deinit(alloc);
         w.call_ssrcs.deinit(alloc);
+        w.anunciados.deinit(alloc);
     }
 
     fn addCallUser(w: *Worker, uid: Id) void {
         w.call_users.put(alloc, uid, {}) catch {};
         if (w.dave) |*dave| dave.addUser(uid);
+        w.anunciaChegou(uid);
+    }
+
+    /// Alguém está na call (op 11, 18, 20 ou 5): vai para a lista de quem está nela, uma vez.
+    /// A conexão de uma transmissão não conta (quem chega nela está assistindo).
+    fn anunciaChegou(w: *Worker, uid: Id) void {
+        if (w.v.tipo != .call or uid == 0 or uid == w.v.user) return;
+        const gop = w.anunciados.getOrPut(alloc, uid) catch return;
+        if (gop.found_existing) return;
+        dbg("na call pela conexão de voz: {d}", .{uid});
+        w.v.emit(.{ .voice_peer = .{ .channel = w.v.channel.load(.acquire), .user = uid, .present = true } });
+    }
+
+    /// Saiu da call (op 13).
+    fn anunciaSaiu(w: *Worker, uid: Id) void {
+        if (!w.anunciados.remove(uid)) return;
+        dbg("saiu da call pela conexão de voz: {d}", .{uid});
+        w.v.emit(.{ .voice_peer = .{ .channel = w.v.channel.load(.acquire), .user = uid, .present = false } });
+    }
+
+    /// Sessão de voz nova (op 2): a lista esquece o que a conexão de antes disse, e quem esta
+    /// já conhece (a mesma conexão aberta de novo, `refazer`) volta para ela; o resto vem no
+    /// op 11 que o servidor manda a quem chega.
+    fn recomecaAnuncios(w: *Worker) void {
+        if (w.v.tipo != .call) return;
+        w.anunciados.clearRetainingCapacity();
+        w.v.emit(.{ .voice_peer = .{ .channel = w.v.channel.load(.acquire), .user = 0, .present = false } });
+        var it = w.call_users.keyIterator();
+        while (it.next()) |u| w.anunciaChegou(u.*);
     }
 
     fn loop(w: *Worker) End {
@@ -1241,7 +1304,10 @@ const Worker = struct {
                 w.hb_acked = true;
                 if (w.hb_sent_ms != 0) w.v.emit(.{ .voice_ping = @intCast(std.math.clamp(nowMs() - w.hb_sent_ms, 1, 60_000)) });
             },
-            2 => w.onReady(d),
+            2 => {
+                w.recomecaAnuncios();
+                w.onReady(d);
+            },
             4 => w.onSession(d),
             9 => {
                 // Resumed: o UDP e a chave continuam valendo.
@@ -1277,6 +1343,7 @@ const Worker = struct {
             18, 20 => if (j.id(j.get(d, "user_id"))) |uid| w.addCallUser(uid),
             13 => if (j.id(j.get(d, "user_id"))) |uid| {
                 _ = w.call_users.remove(uid);
+                w.anunciaSaiu(uid);
                 w.removeSource(uid);
                 if (w.video) |*vr| vr.saiu(uid);
                 if (w.dave) |*dave| dave.removeUser(uid);

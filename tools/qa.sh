@@ -98,6 +98,9 @@ QA_SUITE=idioma QA_PREFIX=ja-125- run "idioma (japonês, 125%)" $bin --qa --them
 QA_SUITE=inspetor run "inspetor" $bin --qa --theme classico
 # Arrastar alguém da call para outro canal de voz (e soltar fora não mover).
 QA_SUITE=arrastar run "arrastar para mover" $bin --qa --theme classico
+# Quem está em cada call: trocar de canal, ser movido, e a call de um canal em que o gateway
+# não manda o estado de voz de ninguém (quem está nela vem da conexão de voz).
+QA_SUITE=voz-lista run "lista da call" $bin --qa --theme classico
 # Notificações que respondem: um dbus-daemon particular e o servidor de mentira do próprio
 # binário (o do KDE, com caixa de texto, e o do GNOME), sem nunca usar a sessão de quem roda.
 QA_SUITE=notificacao run "notificações" $bin --qa --theme classico

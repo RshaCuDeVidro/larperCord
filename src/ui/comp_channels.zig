@@ -272,8 +272,9 @@ pub fn channelList(ctx: *d.Ctx, n: *const kdl.Node, r_in: d.Rect) void {
         const in_voice = ctx.st.voice == id;
         // Thread aberta dentro de uma categoria recolhida: o pai fica à vista.
         if (collapsed_cat and !selected and !in_voice and open_parent != id) continue;
-        // Canal de voz escondido pelo Discord: só com a opção ligada e gente dentro.
-        if (!canal_oculto.aparece(ch.hidden, ctx.st.settings.show_hidden_channels, cs.voice_members.items.len)) continue;
+        // Canal de voz escondido pelo Discord: só com a opção ligada e gente dentro, ou o da
+        // nossa call (alguém nos moveu para ele).
+        if (!canal_oculto.aparece(ch.hidden, ctx.st.settings.show_hidden_channels, cs.voice_members.items.len, in_voice)) continue;
         if (hide_on and hiddenChannel(ctx, ch, active, open_parent)) continue;
         if (escolha and canalFora(ctx, gs_escolha, ch, active, open_parent)) continue;
         const row_h = rowHeight(ctx, variant, cs);
@@ -380,7 +381,7 @@ fn categoriaOcultaAparece(ctx: *const d.Ctx, ids: []const Id, idx: usize, cat: *
         const cs = ctx.store.channel(cid) orelse continue;
         if (cs.info.kind == .category) break;
         if (cs.info.parent != cat.id) continue;
-        if (canal_oculto.aparece(cs.info.hidden, ctx.st.settings.show_hidden_channels, cs.voice_members.items.len)) return true;
+        if (canal_oculto.aparece(cs.info.hidden, ctx.st.settings.show_hidden_channels, cs.voice_members.items.len, ctx.st.voice == cid)) return true;
     }
     return false;
 }

@@ -224,6 +224,12 @@ pub const Event = union(enum) {
     /// Mudo/surdo de quem já estava na call ao conectar (READY, GUILD_CREATE
     /// trazem a lista de membros à parte).
     voice_member_flags: struct { user: Id, flags: VoiceFlags },
+    /// A conexão de voz da nossa call (net/voice.zig: ops 11, 18, 20 e 5 do gateway de voz)
+    /// diz que `user` está nela (`present`), ou que saiu (op 13). O gateway principal não
+    /// manda o estado de voz de quem está num canal que não podemos ver: é por aqui que essa
+    /// gente aparece na lista da call. `user` 0 sem `present`: a conexão recomeçou, esquece
+    /// quem ela tinha dito.
+    voice_peer: struct { channel: Id, user: Id, present: bool },
     /// Estado da nossa conexão de voz (a barra "Voz conectada").
     voice_status: struct { status: VoiceStatus, channel: Id = 0 },
     /// Alguém começou/parou de falar na call (o anel verde).
@@ -504,6 +510,15 @@ pub const Command = union(enum) {
     /// que chegam ao vivo (`mention`: marcando a gente). O QA usa (o som de
     /// mensagem nova); o gateway de verdade ignora.
     demo_message: struct { channel: Id, mention: bool = false },
+    /// Só a demonstração (o QA usa; o gateway de verdade ignora): alguém nos move para o
+    /// canal `movido` (o VOICE_STATE_UPDATE sem um op 4 nosso), e/ou o servidor de voz da
+    /// call manda o op `op` com estes `users` (11: chegaram; 13, 18, 20 e 5: o primeiro
+    /// saiu, mudou as flags, a plataforma, ou anunciou o SSRC).
+    demo_voz: struct { movido: Id = 0, op: u8 = 0, users: [4]Id = @splat(0) },
+    /// Quem a conexão de voz diz que está na nossa call sem o estado de voz do gateway: o
+    /// membro (nome, foto, apelido) vem no op 8, pela mesma fila e com os mesmos limites
+    /// dos autores das páginas (net/member_ask.zig). Nunca em DM ou grupo.
+    ask_member: struct { guild: Id, user: Id },
     /// Pede a lista de membros de um servidor, vista do canal aberto (op 14).
     /// `channel` é sempre um canal de verdade (o pai, se for thread); `thread`
     /// pede também a lista de quem está nela.
