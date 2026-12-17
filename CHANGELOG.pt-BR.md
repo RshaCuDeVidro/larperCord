@@ -5,6 +5,7 @@
 **Correções**
 - Entrar com e-mail e senha não desloga mais uns segundos depois. A página de entrada do Discord, que a janelinha de entrada mostra, traz junto o app do próprio Discord, e depois que você entrava ela podia conectar no Discord com o token novo antes de a janelinha fechar. O Discord renova um token recém-criado na primeira conexão, então a página ficava com o renovado e o token que o larperCord guardou morria segundos depois. A janelinha de entrada não deixa mais a página conectar no gateway do Discord. Entrar pelo QR code não tinha o problema (#62).
 - O registro de depuração (Configurações → Avançado) começa cada linha com os segundos desde que o app abriu e diz como você entrou (token colado, e-mail, QR code ou conta guardada), nunca o token.
+- Silenciar e ensurdecer no servidor seguem a regra do Discord: basta a permissão no canal de voz, sem precisar de um cargo acima. Dá para silenciar e tirar o silêncio do dono do servidor, de quem tem cargo acima do seu e de você mesmo, como nos apps do Discord. Expulsar, banir e castigar continuam pedindo um cargo acima.
 
 ## 0.8.3
 

@@ -5,6 +5,7 @@
 **Fixes**
 - Signing in with e-mail and password no longer logs you out a few seconds later. Discord's sign-in page, which the login window shows, brings Discord's own app with it, and after you signed in it could connect to Discord with the new token before the window closed. Discord renews a fresh token on its first connection, so the page got the renewed one and the token larperCord kept died seconds later. The login window no longer lets the page connect to Discord's gateway. Signing in with the QR code wasn't affected (#62).
 - The debug log (Settings → Advanced) starts every line with the seconds since the app opened, and says how you signed in (pasted token, e-mail, QR code or a saved account), never the token itself.
+- Server Mute and Server Deafen now follow Discord's rule: they only need the permission in the voice channel, not a higher role. You can mute and unmute the server owner, people with roles above yours, and yourself, as in Discord's own apps. Kick, ban and timeout still need a higher role.
 
 ## 0.8.3
 

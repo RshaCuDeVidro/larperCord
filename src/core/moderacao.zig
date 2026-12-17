@@ -44,20 +44,24 @@ fn tem(p: u64, bit: u64) bool {
     return p & (bit | perm.administrator) != 0;
 }
 
-/// Como o Discord decide: o dono age sobre todos menos ele mesmo; os outros
-/// precisam da permissão e de um cargo estritamente acima do cargo mais alto do
-/// alvo. Ninguém age sobre o dono nem sobre si, e administrador não leva castigo.
+/// Como o Discord decide. Expulsar, banir e castigar: o dono age sobre todos menos ele
+/// mesmo; os outros precisam da permissão e de um cargo estritamente acima do cargo mais
+/// alto do alvo; ninguém age sobre o dono nem sobre si, e administrador não leva castigo.
+/// Silenciar e ensurdecer no servidor não olham cargo: basta a permissão no canal de voz
+/// do alvo, e vale no dono, em quem tem cargo acima e em si mesmo (tirar o próprio silêncio).
 pub fn pode(q: Quem) Pode {
-    if (q.alvo == 0 or q.alvo == q.me or q.alvo == q.dono) return .{};
+    if (q.alvo == 0) return .{};
     const dono = q.dono != 0 and q.me == q.dono;
-    if (!dono and q.meu_topo <= q.topo_alvo) return .{};
-    return .{
-        .kick = dono or tem(q.perms, perm.kick_members),
-        .ban = dono or tem(q.perms, perm.ban_members),
-        .timeout = !q.alvo_admin and (dono or tem(q.perms, perm.moderate_members)),
+    var p: Pode = .{
         .mute = if (q.perms_voz) |pv| dono or tem(pv, perm.mute_members) else false,
         .deafen = if (q.perms_voz) |pv| dono or tem(pv, perm.deafen_members) else false,
     };
+    if (q.alvo == q.me or q.alvo == q.dono) return p;
+    if (!dono and q.meu_topo <= q.topo_alvo) return p;
+    p.kick = dono or tem(q.perms, perm.kick_members);
+    p.ban = dono or tem(q.perms, perm.ban_members);
+    p.timeout = !q.alvo_admin and (dono or tem(q.perms, perm.moderate_members));
+    return p;
 }
 
 /// Ver e revogar banimentos: só quem pode banir.
@@ -249,9 +253,11 @@ test "moderação: dono age sobre todos menos ele mesmo" {
     const base: Quem = .{ .me = 1, .alvo = 2, .dono = 1, .perms = 0, .meu_topo = 0, .topo_alvo = 50, .perms_voz = 0 };
     const p = pode(base);
     try t.expect(p.kick and p.ban and p.timeout and p.mute and p.deafen);
+    // Sobre si mesmo: só silenciar e ensurdecer no servidor (e tirar).
     var eu = base;
     eu.alvo = 1;
-    try t.expect(!pode(eu).algo());
+    const pe = pode(eu);
+    try t.expect(!pe.kick and !pe.ban and !pe.timeout and pe.mute and pe.deafen);
     // Fora de call: nada de silenciar/ensurdecer.
     var fora = base;
     fora.perms_voz = null;
@@ -264,13 +270,15 @@ test "moderação: precisa da permissão e de um cargo acima" {
     const base: Quem = .{ .me = 1, .alvo = 2, .dono = 9, .perms = mod, .perms_voz = perm.mute_members, .meu_topo = 5, .topo_alvo = 3 };
     const p = pode(base);
     try t.expect(p.kick and p.ban and p.timeout and p.mute and !p.deafen);
-    // Mesmo nível não basta: precisa estar estritamente acima.
+    // Mesmo nível não basta: precisa estar estritamente acima. Silenciar não olha cargo.
     var igual = base;
     igual.topo_alvo = 5;
-    try t.expect(!pode(igual).algo());
+    const pi = pode(igual);
+    try t.expect(!pi.kick and !pi.ban and !pi.timeout and pi.mute and !pi.deafen);
     var acima = base;
     acima.topo_alvo = 8;
-    try t.expect(!pode(acima).algo());
+    const pc = pode(acima);
+    try t.expect(!pc.kick and !pc.ban and !pc.timeout and pc.mute and !pc.deafen);
     // Sem a permissão, nada daquela ação.
     var so_kick = base;
     so_kick.perms = perm.kick_members;
@@ -288,6 +296,15 @@ test "moderação: ninguém age sobre o dono; administrador não leva castigo" {
     const all = std.math.maxInt(u64);
     const dono: Quem = .{ .me = 1, .alvo = 9, .dono = 9, .perms = all, .meu_topo = 100, .topo_alvo = 0 };
     try t.expect(!pode(dono).algo());
+    // Na call, o dono é silenciado e ensurdecido por quem tem a permissão (como no app do
+    // celular), mas continua fora de expulsar, banir e castigar.
+    var dono_call = dono;
+    dono_call.perms_voz = perm.administrator;
+    const pd = pode(dono_call);
+    try t.expect(pd.mute and pd.deafen and !pd.kick and !pd.ban and !pd.timeout);
+    // Sem a permissão no canal dele, nem isso.
+    dono_call.perms_voz = perm.connect;
+    try t.expect(!pode(dono_call).algo());
     const adm: Quem = .{ .me = 1, .alvo = 2, .dono = 1, .perms = all, .meu_topo = 0, .topo_alvo = 0, .alvo_admin = true };
     const p = pode(adm);
     try t.expect(p.kick and p.ban and !p.timeout);

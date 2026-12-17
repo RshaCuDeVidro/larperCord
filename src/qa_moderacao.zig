@@ -72,9 +72,28 @@ fn menuOpen(app: *App) bool {
 fn modItemsAbaixo(app: *App) bool {
     return menuOpen(app) and qa.find("menu:Expulsar…") != null and qa.find("menu:Banir…") != null and qa.find("menu:Castigar…") != null;
 }
-fn semModItems(app: *App) bool {
-    return menuOpen(app) and qa.find("menu:Expulsar…") == null and qa.find("menu:Banir…") == null and qa.find("menu:Castigar…") == null and
-        qa.find("menu:Silenciar no servidor") == null and qa.find("menu:Tirar silêncio do servidor") == null;
+/// O cargo não deixa: nada de expulsar, banir nem castigar.
+fn semCastigos(app: *App) bool {
+    return menuOpen(app) and qa.find("menu:Expulsar…") == null and qa.find("menu:Banir…") == null and qa.find("menu:Castigar…") == null;
+}
+/// Silenciar e ensurdecer no servidor (ou tirar) não olham cargo: aparecem para quem
+/// está na call do servidor, seja quem for.
+fn vozSemCargo(app: *App, user: Id) bool {
+    if (app.store.voiceChannelOf(user, moderado) == 0) return false;
+    const mudo = qa.find("menu:Silenciar no servidor") != null or qa.find("menu:Tirar silêncio do servidor") != null;
+    const surdo = qa.find("menu:Ensurdecer no servidor") != null or qa.find("menu:Tirar surdez do servidor") != null;
+    return semCastigos(app) and mudo and surdo;
+}
+fn donoSoVoz(app: *App) bool {
+    return vozSemCargo(app, 1001);
+}
+fn mesmoCargoSoVoz(app: *App) bool {
+    return vozSemCargo(app, 1003);
+}
+fn mutouDono(app: *App) bool {
+    var b: [96]u8 = undefined;
+    const want = std.fmt.bufPrint(&b, "PATCH /guilds/{d}/members/1001\n{{\"mute\":true}}\n", .{moderado}) catch return false;
+    return reqIs(want) and app.store.voiceFlags(1001).mute;
 }
 fn vozItems(app: *App) bool {
     return menuOpen(app) and qa.find("menu:Silenciar no servidor") != null and qa.find("menu:Ensurdecer no servidor") != null;
@@ -232,11 +251,14 @@ pub const ops = [_]Op{
     .{ .shot = "moderacao-menu" },
     esc,
     rclick("member:1001"),
-    expect("o dono (cargo acima): nada de moderação", semModItems),
+    expect("o dono, na call: nada de expulsar, banir nem castigar, mas silenciar e ensurdecer no servidor sim", donoSoVoz),
     esc,
     rclick("member:1003"),
-    expect("mesmo cargo que o nosso: nada de moderação", semModItems),
+    expect("mesmo cargo que o nosso, na call: só silenciar e ensurdecer no servidor", mesmoCargoSoVoz),
     esc,
+    rclick("voice-member:502014:1001"),
+    click("menu:Silenciar no servidor"),
+    expect("silenciar o dono manda PATCH {\"mute\":true} (como no app do celular)", mutouDono),
     rclick("voice-member:502014:1005"),
     expect("na call, abaixo de nós: silenciar e ensurdecer no servidor", vozItems),
     click("menu:Silenciar no servidor"),
@@ -246,7 +268,7 @@ pub const ops = [_]Op{
     click("menu:Tirar silêncio do servidor"),
     expect("tirar o silêncio manda {\"mute\":false}", desmutou),
     rclick("voice-member:502014:1003"),
-    expect("na call, com o mesmo cargo: nada de silenciar", semModItems),
+    expect("na call, com o mesmo cargo: silenciar e ensurdecer no servidor aparecem", mesmoCargoSoVoz),
     esc,
     .{ .resize = .{ 1280, 380 } },
     .{ .wait = 300 },
