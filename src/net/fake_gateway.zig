@@ -272,6 +272,7 @@ fn freeGif(it: types.Gif) void {
     alloc.free(it.src);
     alloc.free(it.preview);
     alloc.free(it.title);
+    alloc.free(it.full);
 }
 
 pub const Gateway = struct {

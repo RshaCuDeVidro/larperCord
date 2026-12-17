@@ -502,6 +502,7 @@ pub const App = struct {
         historicos_dados.init(app.win.wake_type, opts.qa);
         // A figurinha como imagem: uma thread só dela, nem a da interface nem a da rede.
         figurinha_imagem.init(app.win.wake_type);
+        @import("ui/legenda_gif.zig").init(app.win.wake_type);
         // Buscar sons da mesa de som: nada roda até a aba abrir.
         @import("net/sons_busca_net.zig").init(app.win.wake_type);
 
@@ -678,6 +679,7 @@ pub const App = struct {
         @import("ui/fx.zig").dropAll();
         @import("ui/editor_imagem.zig").dropTexture();
         @import("ui/recorte_foto.zig").dropTexture();
+        @import("ui/legenda_gif.zig").dropTexture();
         // Windows: o ícone do balão é desta janela (o próximo usa a do ícone da bandeja).
         sys.toastExpire(0, true);
         c.cImGui_ImplSDLRenderer3_Shutdown();
@@ -895,6 +897,9 @@ pub const App = struct {
         // A figurinha sendo preparada para (o arquivo dela mora na pasta temporária, e a
         // thread usa o libcurl).
         figurinha_imagem.deinit();
+        // A legenda de um GIF sendo feita (o arquivo dela mora na pasta temporária, e a
+        // thread usa o libcurl).
+        @import("ui/legenda_gif.zig").shutdown();
         // Buscar sons: os pedidos no ar param antes do curl sair.
         @import("net/sons_busca_net.zig").shutdown();
         temporarios.limparTudo();
@@ -1958,6 +1963,44 @@ pub const App = struct {
     /// A figurinha que só iria com Nitro, pronta como imagem (ui/figurinha_imagem.zig): vai
     /// pelo envio comum de anexos, com a cópia pendente já mostrando a imagem. A thread da
     /// rede só sobe o arquivo. true = mudou alguma coisa na tela.
+    /// O GIF com legenda pronto (ui/legenda_gif.zig): vai pelo envio comum de anexos, no canal
+    /// que estava aberto quando Enviar foi clicado, respondendo se a caixa respondia e com as
+    /// opções de envio dela. Não dando para mandar agora (modo lento, conectando), espera na
+    /// bandeja. Diminuído para caber no limite, o aviso diz o que mudou. true = mudou a tela.
+    fn pumpCaptionGif(app: *App) bool {
+        const legenda = @import("ui/legenda_gif.zig");
+        const st = &app.st;
+        const r = legenda.pump(st) orelse return legenda.mudou();
+        const up: @import("ui/state.zig").Upload = .{ .path = r.path, .size = r.size, .width = r.w, .height = r.h };
+        // Trocou de conta, ou o canal sumiu, enquanto fazia: não vai.
+        if (r.conta != app.store.me or r.canal == 0 or app.store.channel(r.canal) == null) {
+            dropUpload(up);
+            return true;
+        }
+        var opts = st.send_opts;
+        opts.ping_reply = st.reply_ping or st.reply_to == 0;
+        const aqui = st.activeChannel() == r.canal;
+        const reply = if (aqui) st.reply_to else 0;
+        if (app.sendFiles(r.canal, "", reply, &.{up}, if (aqui) opts else .{})) {
+            if (aqui) {
+                st.send_opts = .{};
+                st.reply_to = 0;
+            }
+        } else if (aqui and st.uploads.items.len < 10) {
+            st.uploads.append(app.gpa, up) catch dropUpload(up);
+        } else dropUpload(up);
+        if (r.plano.reduziu()) {
+            const mb = legenda.limite / (1024 * 1024);
+            if (r.plano.passo > 1)
+                st.showToast(now(), false, "Para caber em {d} MB, o GIF saiu em {d}×{d}, com 1 de cada {d} quadros", "To fit in {d} MB, the GIF went out at {d}×{d}, keeping 1 of every {d} frames", .{ mb, r.w, r.h, r.plano.passo })
+            else
+                st.showToast(now(), false, "Para caber em {d} MB, o GIF saiu menor: {d}×{d}", "To fit in {d} MB, the GIF went out smaller: {d}×{d}", .{ mb, r.w, r.h });
+            // Dá tempo de ler.
+            st.toast.until_ms = now() + 6000;
+        }
+        return true;
+    }
+
     fn pumpStickerImages(app: *App) bool {
         var changed = false;
         while (figurinha_imagem.pump()) |r| {
@@ -4657,6 +4700,7 @@ pub const App = struct {
             }
             if (gif_clips.pump(&app.images, &app.store)) bg_dirty = true;
             if (app.pumpStickerImages()) bg_dirty = true;
+            if (app.pumpCaptionGif()) bg_dirty = true;
             // Texto dentro das imagens: o que foi lido e o que as threads de mídia guardaram.
             @import("app_ocr.zig").pump(app);
             if (app.images.takeCopied()) |ok| {
@@ -5269,6 +5313,7 @@ pub const App = struct {
         if (app.images.pump()) wl.bg_dirty = true;
         if (gif_clips.pump(&app.images, &app.store)) wl.bg_dirty = true;
         if (app.pumpStickerImages()) wl.bg_dirty = true;
+        if (app.pumpCaptionGif()) wl.bg_dirty = true;
         const due = @min(@min(@min(app.images.next_frame_ms, anim.next_wake_ms), @min(@min(app.sub_wait.due(), app_pastas.due()), app_dividir.due())), @min(@min(@min(anim.clock_wake_ms, app_autodestruir.wakeAt(app)), app_salvas.wakeAt(app)), app_agendadas.wakeAt(app)));
         if (wl.pending == 0 and !wl.bg_dirty and !wl.was_active and !app.login.visible() and now_ms < due and wl.shot == null) return true;
         wl.bg_dirty = false;

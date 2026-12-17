@@ -169,7 +169,7 @@ fn closeLook(p: state.Popup) fantasma.Look {
 /// Os popups que soltam as próprias texturas ao fechar: saem de uma vez (a cópia
 /// apontaria para elas).
 fn ownsTextures(p: state.Popup) bool {
-    return p == .editar_imagem or p == .recorte_foto;
+    return p == .editar_imagem or p == .recorte_foto or p == .legenda_gif;
 }
 
 var shown_look: fantasma.Look = .{ .dur = 0, .scale = 1, .dy = 0, .corner = false };
@@ -247,6 +247,7 @@ fn popupKey(p: state.Popup) u64 {
         .exportar => |t| 31 +% t.channel *% 31,
         .editar_imagem => |t| 28 +% @as(u64, t.index) *% 31,
         .recorte_foto => 33,
+        .legenda_gif => 229,
         .perfil_servidor => |t| 47 +% t.guild *% 31,
         .folder_settings => |t| 29 +% t.folder *% 31,
         .plugin_confirm => 30 +% @as(u64, @import("plugin_confirm.zig").key()) *% 31,
@@ -347,6 +348,9 @@ pub fn draw(ctx: *d.Ctx) void {
     // Com um submenu aberto, o Esc fecha só ele (o menu fica).
     if (esc and !outside and submenuAberto(ctx)) {
         fecharSubmenu();
+    } else if ((outside or esc) and ctx.st.popup == .legenda_gif) {
+        // Na legenda dos GIFs, Esc e o clique fora voltam ao seletor (o texto não some à toa).
+        return @import("legenda_gif.zig").cancelar(ctx);
     } else if (outside or esc) return close(ctx);
 
     const saved = ctx.dl;
@@ -392,6 +396,7 @@ pub fn draw(ctx: *d.Ctx) void {
         .exportar => |t| exportar_ui.drawDialog(ctx, t.channel),
         .editar_imagem => |t| @import("editor_imagem.zig").draw(ctx, t.index),
         .recorte_foto => @import("recorte_foto.zig").draw(ctx),
+        .legenda_gif => @import("legenda_gif.zig").draw(ctx),
         .perfil_servidor => |t| @import("perfil_servidor.zig").draw(ctx, t.guild),
         .folder_settings => |t| pastas_ui.drawSettings(ctx, t.folder),
         .plugin_confirm => @import("plugin_confirm.zig").draw(ctx),

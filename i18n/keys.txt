@@ -587,6 +587,9 @@ Cancelled
 Cap
 Captain Hook
 Captcha requests
+Caption GIF
+Caption GIFs
+Caption the GIF
 Capturing the first frame…
 Caramel
 Card sheen
@@ -697,6 +700,7 @@ Click again to disable
 Click again to log out all the others
 Click again to remove
 Click again: the old codes stop working
+Click the GIF where the bubble's tail should point.
 Click to add a note
 Click to change
 click to change
@@ -940,6 +944,7 @@ couldn't load who reacted
 couldn't load who voted
 Couldn't load.
 Couldn't make larperCord open discord:// links.
+Couldn't make the GIF.
 couldn't mark as read
 couldn't mark as unread
 Couldn't measure the length here: Discord checks it on upload.
@@ -957,6 +962,7 @@ couldn't open the image
 couldn't open the profile from that link
 couldn't open the voice connection
 couldn't open the zip
+Couldn't open this GIF.
 couldn't paste the image
 couldn't pin
 couldn't play the audio
@@ -1381,6 +1387,7 @@ Download now
 Downloading
 Downloading Discord's game list…
 Downloading FFmpeg: {d}%
+Downloading the GIF…
 Downloading {s}… {d}%
 Downloads again the images of the loaded messages in the open conversation, at a size good for reading, even with the option off. Pauses during a call.
 Downloads from their site, which sees your IP (the official app does too). Off: still preview via Discord.
@@ -1516,6 +1523,7 @@ Errors only
 espeak-ng voice ({d} voices), through the app's audio output.
 Ethiopic
 Even out volume
+Even smaller and with fewer frames, the GIF didn't fit in {d} MB.
 event
 Event name
 Event, op or text
@@ -2235,6 +2243,7 @@ Mac-style desktop: wallpaper, floating window with traffic lights, translucent s
 Make a selection
 Make the interface bigger or smaller
 Makes everything bigger, not just the text. Applies when you let go of the mouse.
+Making the GIF… {d}%
 Manage
 Manage Channels
 Manage Events
@@ -2286,6 +2295,7 @@ Members without "Mention @everyone, @here, and All Roles" will still be able to 
 Members without roles
 MEMBERS — {d}
 Membership Permissions
+Meme caption
 Memes
 Memory limits
 MENTION
@@ -2612,6 +2622,8 @@ no speech engine: install espeak-ng (or speech-dispatcher)
 No stickers here.
 No stickers yet.
 No suggestions
+No system font has the letters in this caption.
+No system font works for the caption.
 No System Messages
 no tab sets saved
 no text found in the image
@@ -2763,6 +2775,7 @@ Only runs if you turn it on under Code diagnostics
 Only the block you're typing goes to it, never other people's messages.
 Only the CPU (libopenh264 or libx264, from FFmpeg): the graphics card isn't even opened.
 Only the executable at this path counts, not another with the same name
+Only the first {d} s of the GIF go in.
 Only the graphics card: if it doesn't open, the stream stops with a notice.
 Only the messages that were on this computer: nothing was requested from Discord to export.
 Only the name changes: the tabs stay the same.
@@ -2864,6 +2877,7 @@ over 10 MB
 Over your account's limit (2000 characters, or 4000 with Nitro): the box offers to send it as several messages, cut between paragraphs, sentences or words without breaking a code block, in order, waiting out slowmode.
 over your account's limit ({d}/{d})
 Over your account's limit: instead of refusing, offers to send it as several messages, cut between paragraphs and sentences.
+Over {d} MB: making it smaller… {d}%
 Overdue reminder
 overdue · was due {s}
 Overlap
@@ -3678,6 +3692,7 @@ Sparkly
 Speak
 Speakers
 speaking
+Speech bubble
 speech-dispatcher voice, through its own output.
 Speed
 Spellcheck
@@ -3868,6 +3883,7 @@ That's already the shortcut for "{s}".
 That's your own username.
 That's {d} sets already: delete one to save another.
 The "Index" title at the top of the right margin.
+The Aa button on each GIF in the picker: a meme caption bar or a speech bubble on top, and the new GIF goes as an attachment.
 The account's email isn't verified yet.
 The account's settings haven't arrived yet.
 The account's unique name (the @). Your friends keep you.
@@ -4138,6 +4154,7 @@ this emoji requires Nitro: it's animated or from another server
 this emoji's server only lets some roles use it
 this FFmpeg has no H.264 or VP8 encoder
 This FFmpeg has no H.264 or VP8 encoder (install libx264 or libvpx).
+This GIF only exists as a video (MP4), and opening video needs FFmpeg, which wasn't found. You can pick it in Settings → Chat → Videos.
 This gift has already been redeemed.
 This gift has expired.
 This gift needs a payment method saved on your account.
@@ -4222,7 +4239,10 @@ Title
 TLS
 tmux + IRC: monospace, channel tree, CRT effect and ASCII logo.
 To
+To caption it, the app downloads the GIF from the GIF site (KLIPY or Tenor), which sees your IP.
 To confirm, type {s}
+To fit in {d} MB, the GIF went out at {d}×{d}, keeping 1 of every {d} frames
+To fit in {d} MB, the GIF went out smaller: {d}×{d}
 To get more, the Shop is in the official app. Decorations and effects need Nitro, except the free ones.
 To include older messages, scroll up in the conversation before exporting. Nothing is requested from Discord to export.
 To report a problem: turn it on, make the problem happen and send the file. Stays on until you turn it off or close the app.
@@ -4702,6 +4722,7 @@ write
 Write a note… (Enter saves, Esc cancels)
 Write at least one answer.
 Write at least one rule to turn screening on.
+Write the caption
 Write the message first
 Write the question.
 Write your post…

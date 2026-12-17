@@ -1016,7 +1016,105 @@ pub const Fonts = struct {
         try f.maps.put(f.gpa, try f.gpa.dupe(u8, path), data);
         return data;
     }
+
+    /// As fontes da legenda dos GIFs (ui/legenda_gif.zig), na ordem em que cada letra é
+    /// procurada: uma condensada e pesada do sistema (Impact, Anton, Oswald… ou a sans
+    /// condensada em negrito), o negrito da família da interface, o negrito padrão do sistema,
+    /// as reservas das outras escritas que já entraram (CJK, árabe, hebraico, as de bloco) e a
+    /// dos símbolos. Os dados ficam mapeados até o app fechar (qualquer thread lê). Só a
+    /// thread da interface chama.
+    pub fn legendaFontes(f: *Fonts, ui_family: []const u8, out: []FonteLegenda) usize {
+        var n: usize = 0;
+        const L = struct {
+            fn por(o: []FonteLegenda, k: *usize, data: []const u8, index: c_int, auto: bool) void {
+                if (k.* >= o.len) return;
+                for (o[0..k.*]) |e| if (e.data.ptr == data.ptr and e.index == index) return;
+                o[k.*] = .{ .data = data, .index = index, .engrossar = auto };
+                k.* += 1;
+            }
+        };
+        if (condensada()) |m| {
+            defer std.heap.c_allocator.free(m.match.path);
+            if (f.mapPath(m.match.path)) |data| L.por(out, &n, data, m.match.index, !m.pesada) else |_| {}
+        }
+        for ([_][]const u8{ ui_family, "sans-serif" }) |name| {
+            const m = (if (std.mem.eql(u8, name, "sans-serif")) resolve(name, 200, 0) else resolveInstalled(name, 200, 0) orelse resolve(name, 200, 0)) orelse continue;
+            defer std.heap.c_allocator.free(m.path);
+            if (f.mapPath(m.path)) |data| L.por(out, &n, data, m.index, true) else |_| {}
+        }
+        for (f.cjk[0..f.cjk_n]) |r| L.por(out, &n, r.data, r.index, true);
+        for (f.extras[0..f.extras_n]) |x| L.por(out, &n, x.data, x.index, true);
+        if (f.symbols) |sy| L.por(out, &n, sy.data, sy.index, true);
+        return n;
+    }
 };
+
+/// Uma fonte do sistema com a letra `cp`, para a legenda dos GIFs (a letra que nenhuma das de
+/// `legendaFontes` tem). Só a thread da interface.
+pub fn legendaFonteDe(f: *Fonts, cp: u32) ?FonteLegenda {
+    const m = f.resolveChar(cp) orelse return null;
+    defer std.heap.c_allocator.free(m.path);
+    const data = f.mapPath(m.path) catch return null;
+    return .{ .data = data, .index = m.index, .engrossar = true };
+}
+
+/// Uma fonte da legenda dos GIFs. `engrossar`: o negrito de mentira entra se a fonte não
+/// for pesada (a reserva do CJK, por exemplo); as de título de um peso só (Impact, Anton)
+/// vão como são.
+pub const FonteLegenda = struct { data: []const u8, index: c_int, engrossar: bool };
+
+/// As fontes de título de um peso só: já são pesadas, mesmo dizendo peso normal.
+const pesadas = [_][]const u8{ "Impact", "Anton", "League Gothic", "Bebas Neue" };
+
+/// A fonte condensada e pesada do sistema para a legenda dos GIFs, se tiver uma.
+fn condensada() ?struct { match: Match, pesada: bool } {
+    if (sys.web) return null;
+    if (sys.windows) {
+        const windir = windowsDir();
+        var pb: [300]u8 = undefined;
+        for ([_]struct { arq: []const u8, pesada: bool }{ .{ .arq = "impact", .pesada = true }, .{ .arq = "arialnb", .pesada = false } }) |cand| {
+            const p = std.fmt.bufPrintSentinel(&pb, "{s}/Fonts/{s}.ttf", .{ windir, cand.arq }, 0) catch continue;
+            if (!sys.exists(p.ptr)) continue;
+            const path = std.heap.c_allocator.dupeSentinel(u8, p, 0) catch return null;
+            return .{ .match = .{ .path = path, .index = 0 }, .pesada = cand.pesada };
+        }
+        return null;
+    }
+    const pat = c.FcPatternCreate() orelse return null;
+    defer c.FcPatternDestroy(pat);
+    const familias = [_][*:0]const u8{ "Impact", "Anton", "Oswald", "League Gothic", "Bebas Neue", "Roboto Condensed", "Liberation Sans Narrow", "Arial Narrow", "Nimbus Sans Narrow", "DejaVu Sans Condensed" };
+    for (familias) |fam| _ = c.FcPatternAddString(pat, c.FC_FAMILY, fam);
+    _ = c.FcPatternAddInteger(pat, c.FC_WEIGHT, c.FC_WEIGHT_BOLD);
+    _ = c.FcPatternAddInteger(pat, c.FC_WIDTH, c.FC_WIDTH_CONDENSED);
+    _ = c.FcPatternAddBool(pat, c.FC_SCALABLE, c.FcTrue);
+    _ = c.FcConfigSubstitute(null, pat, c.FcMatchPattern);
+    c.FcDefaultSubstitute(pat);
+    var result: c.FcResult = undefined;
+    const m = c.FcFontMatch(null, pat, &result) orelse return null;
+    defer c.FcPatternDestroy(m);
+    // Nenhuma das pedidas (em algum dos nomes da família): o fontconfig respondeu com a
+    // sans de sempre, que já vem depois.
+    var pedida = false;
+    var pesada = false;
+    var k: c_int = 0;
+    var fam: [*c]c.FcChar8 = null;
+    while (c.FcPatternGetString(m, c.FC_FAMILY, k, &fam) == c.FcResultMatch) : (k += 1) {
+        const nome = std.mem.span(@as([*:0]const u8, @ptrCast(fam)));
+        for (familias) |pf| {
+            if (std.ascii.eqlIgnoreCase(nome, std.mem.span(pf))) pedida = true;
+        }
+        for (pesadas) |pf| {
+            if (std.ascii.eqlIgnoreCase(nome, pf)) pesada = true;
+        }
+    }
+    if (!pedida) return null;
+    var file: [*c]c.FcChar8 = null;
+    if (c.FcPatternGetString(m, c.FC_FILE, 0, &file) != c.FcResultMatch) return null;
+    var index: c_int = 0;
+    _ = c.FcPatternGetInteger(m, c.FC_INDEX, 0, &index);
+    const path = std.heap.c_allocator.dupeSentinel(u8, std.mem.span(@as([*:0]const u8, @ptrCast(file))), 0) catch return null;
+    return .{ .match = .{ .path = path, .index = index }, .pesada = pesada };
+}
 
 /// Faixas que o emoji colorido deve fornecer mesmo que a fonte do texto tenha
 /// uma versão em preto e branco (❤ ☀ ✨ …).

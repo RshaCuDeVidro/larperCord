@@ -248,6 +248,7 @@ pub fn frame(ctx: *d.Ctx, placed: *std.ArrayList(layout.Placed), previews: []con
     // qualquer desenho deste.
     @import("editor_imagem.zig").varrer(ctx.st);
     @import("recorte_foto.zig").varrer(ctx.st);
+    @import("legenda_gif.zig").varrer(ctx.st);
     sc = insp.scope("popup", ctx.win, null, 0, false);
     if (!popup.in_pip) popup.draw(ctx);
     insp.endScope(sc, 0);
@@ -342,6 +343,7 @@ fn videoFull(ctx: *d.Ctx) void {
     popup.claim(ctx.st, false);
     @import("editor_imagem.zig").varrer(ctx.st);
     @import("recorte_foto.zig").varrer(ctx.st);
+    @import("legenda_gif.zig").varrer(ctx.st);
     var sc = insp.scope("video", ctx.win, null, 0, false);
     if (video.fullscreen()) video.drawFull(ctx) else @import("video_chamada.zig").desenharCheia(ctx);
     insp.endScope(sc, 0);

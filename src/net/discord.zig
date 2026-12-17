@@ -5529,6 +5529,7 @@ pub const Gateway = struct {
                         .src = dupe(f.src),
                         .preview = dupe(f.preview),
                         .title = dupe(f.title),
+                        .full = dupe(f.full),
                         .width = f.width,
                         .height = f.height,
                     };

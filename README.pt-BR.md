@@ -131,6 +131,9 @@ O cliente oficial é um navegador inteiro disfarçado de app. No mesmo PC:
   issue e ano (`#123`, `#2024`) não são cor.
 - **Uma caixa de mensagem mais limpa** (opcional): o microfone, as opções de envio, o GIF e o emoji ficam
   atrás de um botão só no fim da caixa, que mostra a fileira com um clique ou com o mouse em cima da caixa.
+- **Legenda nos GIFs**: o **Aa** num GIF do seletor põe uma barra de meme ou um balão de fala que aponta
+  para onde você clicar, com a prévia ao vivo, e manda um GIF animado de verdade (menor para caber em 10 MB,
+  se precisar).
 - **O que mudou na edição**: numa mensagem que o app viu antes de ser editada, o "(editado)" mostra as
   mudanças palavra por palavra (o que saiu em vermelho, o que entrou em verde), com as 3 últimas versões na
   memória.

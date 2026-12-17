@@ -32,6 +32,8 @@ pub const Fields = struct {
     src: []const u8,
     preview: []const u8,
     title: []const u8,
+    /// O `gif_src` quando é imagem (o GIF ou WebP inteiro), para a legenda nos GIFs.
+    full: []const u8,
     width: u16,
     height: u16,
 };
@@ -48,6 +50,7 @@ pub fn fields(it: Value) ?Fields {
         .src = t.src,
         .preview = t.preview,
         .title = j.str(j.get(it, "title")) orelse "",
+        .full = if (gif_src) |g| (if (kind(g).image) g else "") else "",
         .width = @intCast(std.math.clamp(j.int(j.get(it, "width")) orelse 0, 0, 65535)),
         .height = @intCast(std.math.clamp(j.int(j.get(it, "height")) orelse 0, 0, 65535)),
     };
@@ -127,6 +130,8 @@ test "gif em alta do klipy: o src em mp4 e o preview gigante viram o webp do gif
     try std.testing.expectEqualStrings("Happy Dance", a.title);
     try std.testing.expectEqual(498, a.width);
     try std.testing.expectEqual(280, a.height);
+    // A legenda baixa o WebP inteiro.
+    try std.testing.expectEqualStrings("https://static.klipy.com/ii/935d7ab9d8c6202580a668421940ec81/14/af/eUbp2uNc.webp", a.full);
     // Sem preview e com o gif_src em GIF: anima pelo GIF.
     const b = fields(list[1]).?;
     try std.testing.expectEqualStrings("https://static.klipy.com/ii/a/b/c/y.gif", b.src);
@@ -150,6 +155,8 @@ test "gif da busca: o webp pedido anima e a prévia parada do tenor fica" {
     const a = fields(list[0]).?;
     try std.testing.expectEqualStrings("https://media.tenor.com/6HdySNL-OGEAAAA1/peace-out.webp", a.src);
     try std.testing.expectEqualStrings("https://media.tenor.com/6HdySNL-OGEAAAAD/peace-out.png", a.preview);
+    // O GIF inteiro do Tenor, para a legenda.
+    try std.testing.expectEqualStrings("https://media.tenor.com/6HdySNL-OGEAAAAC/peace-out.gif", a.full);
     // KLIPY com o formato pedido: o WebP pequeno, e o GIF inteiro fica de fora.
     const b = fields(list[1]).?;
     try std.testing.expectEqualStrings("https://static.klipy.com/s/t-tiny.webp?x=1", b.src);

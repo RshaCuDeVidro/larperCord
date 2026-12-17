@@ -19,6 +19,9 @@
 //! A vista grande (o botão ao lado do zoom) é o mesmo seletor ocupando quase a janela
 //! inteira, com GIFs do mesmo tamanho em mais colunas e a busca, a aba e a rolagem de
 //! antes; o botão ou o Esc voltam à pequena. Ela abre sempre pequena.
+//!
+//! O "Aa" no canto de cada GIF (com o mouse em cima, como a estrela) abre a legenda nos GIFs
+//! (ui/legenda_gif.zig); Cancelar lá volta para cá como estava (a busca, a aba e a rolagem).
 const std = @import("std");
 const c = @import("c");
 const d = @import("draw.zig");
@@ -33,6 +36,7 @@ const media_refresh = @import("../core/media_refresh.zig");
 const types = @import("../core/types.zig");
 const store_mod = @import("../core/store.zig");
 const mosaico = @import("../core/gif_mosaico.zig");
+const legenda = @import("legenda_gif.zig");
 
 const pad: f32 = 10;
 const gap: f32 = 6;
@@ -41,6 +45,7 @@ const small_w: f32 = 420;
 /// Ids das áreas clicáveis dos GIFs e das estrelas, dentro da região com rolagem.
 const cell_id: usize = 0x6A1F_0000;
 const star_id: usize = 0x6A1F_8000;
+const caption_id: usize = 0x6A1E_0000;
 /// Os botões ao lado da busca: menos e mais zoom, e a vista grande.
 const zoom_out_id: usize = 8952;
 const zoom_in_id: usize = 8953;
@@ -67,6 +72,16 @@ var lay_sig: u64 = 0;
 var items_sig: u64 = 0;
 /// A vista grande está aberta.
 var expanded = false;
+/// Voltando da legenda: o seletor abre como estava (sem limpar a busca nem a rolagem).
+var manter = false;
+/// O GIF cujo "Aa" foi clicado neste quadro (abre a legenda depois do mosaico).
+var legendar: ?types.Gif = null;
+
+/// Volta ao seletor (Cancelar na legenda), em `x`, `y` como estava.
+pub fn voltar(ctx: *d.Ctx, x: f32, y: f32) void {
+    manter = true;
+    ctx.popup(.{ .gif = .{ .x = x, .y = y } });
+}
 
 /// O Esc é do seletor (volta da vista grande), não do popup (que fecharia).
 pub fn ownsEsc(ctx: *const d.Ctx) bool {
@@ -213,12 +228,31 @@ fn nameOf(g: types.Gif) []const u8 {
     return g.url[start..end];
 }
 
+/// O "Aa" da legenda: no canto de cima à esquerda, do tamanho da estrela (que fica no da
+/// direita).
+fn captionRect(r: d.Rect, star: d.Rect) d.Rect {
+    return .{ .x = r.x + (r.right() - star.right()), .y = star.y, .w = star.w, .h = star.h };
+}
+
+fn drawCaption(ctx: *d.Ctx, dl: *c.ImDrawList, cr: d.Rect, hb: d.Hit) void {
+    const radius = @min(@max(ctx.th.radius, 4), cr.w / 2);
+    d.rect(dl, cr, ctx.col(.overlay).alpha(if (hb.hovered) 1 else 0.88), radius);
+    d.border(dl, cr, ctx.col(.border), radius, 1);
+    const f = ctx.ui.get(.bold);
+    const fs = cr.h * 0.5;
+    const label = "Aa";
+    d.text(dl, f, fs, cr.x + (cr.w - d.width(f, fs, label)) / 2, d.centerY(cr, fs), if (hb.hovered) ctx.col(.accent) else ctx.col(.text), label);
+    d.tip(ctx, cr, i18n.tr("Legendar o GIF", "Caption the GIF"), hb.hovered);
+}
+
 fn drawCell(ctx: *d.Ctx, dl: *c.ImDrawList, g: types.Gif, i: usize, r: d.Rect, favorites: bool) bool {
-    // A estrela (com o mouse em cima) vem antes: a de cima ganha o clique.
+    // A estrela e o "Aa" (com o mouse em cima) vêm antes: o de cima ganha o clique.
     const star_r: ?d.Rect = if (gif_fav.shows(ctx, r)) gif_fav.rect(r) else null;
     const star_hb: ?d.Hit = if (star_r) |sr| d.hit(ctx, star_id + i, sr) else null;
+    const cap_r: ?d.Rect = if (star_r) |sr| (if (ctx.st.settings.gif_caption and legenda.disponivel()) captionRect(r, sr) else null) else null;
+    const cap_hb: ?d.Hit = if (cap_r) |cr| d.hit(ctx, caption_id + i, cr) else null;
     const hb = d.hit(ctx, cell_id + i, r);
-    const hovered = hb.hovered or (if (star_hb) |sh| sh.hovered else false);
+    const hovered = hb.hovered or (if (star_hb) |sh| sh.hovered else false) or (if (cap_hb) |ch| ch.hovered else false);
     qa.mark(r, "gif:{d}", .{i});
     d.rect(dl, r, ctx.col(.elevated), 6);
     const scale = ctx.io.*.DisplayFramebufferScale.x;
@@ -295,6 +329,11 @@ fn drawCell(ctx: *d.Ctx, dl: *c.ImDrawList, g: types.Gif, i: usize, r: d.Rect, f
             gif_fav.toggle(ctx, gif_fav.pickerTarget(&vb, g.url, g.src), g.src, g.width, g.height, on);
         }
     }
+    if (cap_r) |cr| {
+        qa.mark(cr, "gif-caption:{d}", .{i});
+        drawCaption(ctx, dl, cr, cap_hb.?);
+        if (cap_hb.?.clicked) legendar = g;
+    }
     return hb.clicked;
 }
 
@@ -329,7 +368,11 @@ fn centered(ctx: *d.Ctx, dl: *c.ImDrawList, body: d.Rect, y: f32, msg: []const u
 
 pub fn draw(ctx: *d.Ctx, x: f32, y: f32) void {
     const font = ctx.ui.get(.regular);
-    if (popup.appearing) {
+    if (popup.appearing and manter) {
+        // Voltando da legenda: como estava.
+        manter = false;
+        pending_scroll = last_scroll;
+    } else if (popup.appearing) {
         @memset(&query, 0);
         @memset(&searched, 0);
         tab = 0;
@@ -511,4 +554,8 @@ pub fn draw(ctx: *d.Ctx, x: f32, y: f32) void {
     }
     c.ImGui_EndChild();
     if (chosen) |g| send(ctx, g);
+    if (legendar) |g| {
+        legendar = null;
+        legenda.abrir(ctx, g, x, y);
+    }
 }

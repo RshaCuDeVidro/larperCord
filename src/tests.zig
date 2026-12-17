@@ -40,6 +40,8 @@ test {
     _ = @import("core/pastas.zig");
     _ = @import("core/gif_clipe.zig");
     _ = @import("core/gif_quadros.zig");
+    _ = @import("core/gif_escrita.zig");
+    _ = @import("core/legenda_gif.zig");
     _ = @import("core/gif_mosaico.zig");
     _ = @import("core/imagem_mostrada.zig");
     _ = @import("core/imagem_cache.zig");
