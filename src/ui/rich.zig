@@ -833,6 +833,7 @@ fn mentionClick(ctx: *d.Ctx, sp: *const md.Span, r: d.Rect, mouse: c.ImVec2, gui
         .channel => |id| qa.mark(r, "mention-channel:{d}", .{id}),
         .command => |id| qa.mark(r, "mention-command:{d}", .{id}),
         .nav => |v| qa.mark(r, "mention-nav:{t}", .{v}),
+        .role => |id| return roleClick(ctx, id, r, mouse),
         else => return,
     }
     if (!d.sobMouse(r, mouse) or ctx.st.popup != .none) return;
@@ -868,6 +869,21 @@ fn mentionClick(ctx: *d.Ctx, sp: *const md.Span, r: d.Rect, mouse: c.ImVec2, gui
         },
         else => {},
     }
+}
+
+/// `@cargo`: com "Membros por cargo" ligado, o clique abre quem tem o cargo
+/// (ui/membros_cargo.zig). Desligado, nada muda: a menção não reage ao mouse, e o clique
+/// é da mensagem, como sempre. O botão direito continua sendo o menu da mensagem.
+fn roleClick(ctx: *d.Ctx, id: u64, r: d.Rect, mouse: c.ImVec2) void {
+    const mc = @import("membros_cargo.zig");
+    const gid = mc.servidorDaMencao(ctx, id) orelse return;
+    qa.mark(r, "mention-role:{d}", .{id});
+    if (!d.sobMouse(r, mouse) or ctx.st.popup != .none) return;
+    c.ImGui_SetMouseCursor(c.ImGuiMouseCursor_Hand);
+    if (!c.ImGui_IsMouseClicked(0)) return;
+    // A lista de mensagens não começa uma seleção neste clique.
+    ctx.hot = true;
+    mc.abrir(ctx, gid, id);
 }
 
 /// O app abre este lugar do servidor? As boas-vindas só num servidor que tem; explorar

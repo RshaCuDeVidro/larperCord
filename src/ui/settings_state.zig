@@ -200,6 +200,9 @@ pub const Settings = struct {
     /// A última mensagem de alguém no servidor, no perfil (ui/ultima_msg.zig, que pergunta
     /// à busca do Discord quando o perfil abre).
     profile_last_message: bool = true,
+    /// "Membros por cargo" no menu do servidor e o clique numa menção de cargo
+    /// (ui/membros_cargo.zig). Desligado, a entrada some e a menção fica como antes.
+    role_members: bool = true,
     /// Quanto cada um falou na call (core/tempo_fala.zig): o resumo ao sair e o botão na
     /// barra da call. Só na memória.
     talk_time: bool = true,

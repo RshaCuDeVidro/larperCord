@@ -29,6 +29,9 @@ pub const Busca = struct {
     cargo: Id = 0,
     ordem: Ordem = .recentes,
     depois: ?Cursor = null,
+    /// Quantos por página (de 1 a 1000): a aba Membros pede `pagina`; os membros de um
+    /// cargo (core/membros_cargo.zig), mais de uma vez.
+    limite: u16 = pagina,
 
     pub fn texto(b: *const Busca) []const u8 {
         return b.buf[0..b.len];
@@ -63,7 +66,7 @@ pub fn pareceId(s: []const u8) ?Id {
 pub fn corpoBusca(gpa: std.mem.Allocator, b: *const Busca) ![]u8 {
     var out: std.ArrayList(u8) = .empty;
     errdefer out.deinit(gpa);
-    try out.print(gpa, "{{\"limit\":{d},\"sort\":{d}", .{ pagina, @intFromEnum(b.ordem) });
+    try out.print(gpa, "{{\"limit\":{d},\"sort\":{d}", .{ std.math.clamp(b.limite, 1, 1000), @intFromEnum(b.ordem) });
     const tx = b.texto();
     if (tx.len > 0) {
         if (pareceId(tx)) |uid| {
@@ -80,10 +83,12 @@ pub fn corpoBusca(gpa: std.mem.Allocator, b: *const Busca) ![]u8 {
     return out.toOwnedSlice(gpa);
 }
 
-/// Um membro achado. `apelido` e `cargos` com o c_allocator.
+/// Um membro achado. `apelido`, `usuario` e `cargos` com o c_allocator.
 pub const Membro = struct {
     id: Id,
     apelido: []const u8 = "",
+    /// O nome de usuário (o @ dele): o Store não guarda o de todo mundo.
+    usuario: []const u8 = "",
     /// Quando entrou no servidor (ms Unix; 0 = não veio).
     entrou_ms: i64 = 0,
     cargos: []const Id = &.{},
@@ -96,6 +101,7 @@ pub const Membro = struct {
 
     pub fn deinit(m: Membro, gpa: std.mem.Allocator) void {
         if (m.apelido.len > 0) gpa.free(m.apelido);
+        if (m.usuario.len > 0) gpa.free(m.usuario);
         if (m.cargos.len > 0) gpa.free(m.cargos);
     }
 
@@ -111,7 +117,12 @@ pub fn freeMembros(gpa: std.mem.Allocator, list: []Membro) void {
 
 /// A próxima página, se a última veio cheia (e o último tem a data de entrada).
 pub fn proxima(list: []const Membro, veio: usize) ?Cursor {
-    if (veio < pagina or list.len == 0) return null;
+    return proximaDe(list, veio, pagina);
+}
+
+/// O mesmo, com páginas de `limite`.
+pub fn proximaDe(list: []const Membro, veio: usize, limite: u16) ?Cursor {
+    if (veio < limite or list.len == 0) return null;
     const u = list[list.len - 1];
     if (u.entrou_ms == 0) return null;
     return .{ .user = u.id, .entrou_ms = u.entrou_ms };

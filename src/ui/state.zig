@@ -31,6 +31,8 @@ pub const ServidorDialogo = enum(u8) {
     /// (`id` = a pessoa; o servidor é o aberto).
     apagar_servidor,
     transferir,
+    /// Quem tem cada cargo (`id` = o servidor; ui/membros_cargo.zig).
+    membros_cargo,
 };
 
 /// O que o menu rápido de dispositivos mostra (ui/device_menu.zig).

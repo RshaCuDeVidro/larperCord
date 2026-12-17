@@ -966,6 +966,7 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
             // Só neste computador, como no app oficial (core/locais.zig).
             add(&items, &n, locais_menu.guildItem(ctx, id));
             n += pastas_ui.guildItems(ctx, id, items[n..]);
+            if (@import("membros_cargo.zig").disponivel(ctx, id)) add(&items, &n, .{ .label = "Membros por cargo", .en = "Role Members", .id = @import("servidor.zig").id_membros_cargo });
             if (@import("moderacao.zig").podeVerBans(ctx, id)) add(&items, &n, .{ .label = "Banimentos", .en = "Bans", .id = @import("moderacao.zig").id_bans });
             if (dev) add(&items, &n, .{ .label = "Copiar ID do servidor", .en = "Copy Server ID", .id = 63 });
             // Quem é dono não pode sair: precisa passar o servidor antes.
