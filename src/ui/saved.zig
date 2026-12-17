@@ -1,6 +1,7 @@
 //! Tela "Salvas" (Ctrl+Shift+S ou o botão do cabeçalho): as mensagens
 //! salvas pelo menu do botão direito, cada uma com uma anotação editável, e na
-//! outra aba os lembretes (ui/lembretes.zig). Também lê e grava o arquivo das
+//! outra aba os lembretes (ui/lembretes.zig) e na terceira as mensagens agendadas
+//! (ui/agendadas.zig). Também lê e grava o arquivo das
 //! salvas (~/.config/larpercord/saved-<conta>.json, com permissão 600: são
 //! cópias de conversas). As salvas e os lembretes também vão para a conta do Discord
 //! (app_salvas.zig); as anotações ficam só aqui.
@@ -18,6 +19,7 @@ const inbox = @import("inbox.zig");
 const saved = @import("../core/saved.zig");
 const salvas_sync = @import("../core/salvas_sync.zig");
 const lembretes = @import("lembretes.zig");
+const agendadas = @import("agendadas.zig");
 const Id = @import("../core/types.zig").Id;
 const fsutil = @import("../platform/fsutil.zig");
 
@@ -26,8 +28,8 @@ var editing: Id = 0;
 var note_buf: [saved.max_note + 1]u8 = @splat(0);
 var focus_note = false;
 
-/// A aba aberta: as mensagens salvas ou os lembretes.
-pub const Tab = enum { salvas, lembretes };
+/// A aba aberta: as mensagens salvas, os lembretes ou as agendadas.
+pub const Tab = enum { salvas, lembretes, agendadas };
 pub var tab: Tab = .salvas;
 
 /// Editando uma anotação: o Esc cancela a edição em vez de fechar a tela.
@@ -115,6 +117,8 @@ fn subtitulo(ctx: *const d.Ctx) []const u8 {
 pub fn draw(ctx: *d.Ctx) void {
     // Abriu de novo: a edição que ficou pela metade (clicou fora) some.
     if (popup.appearing) editing = 0;
+    // "Enviar depois" desligado (Configurações → Recursos): a aba some.
+    if (tab == .agendadas and !agendadas.ligado(ctx)) tab = .salvas;
     const r = inbox.panelRect(ctx);
     const dl = popup.beginWindow("##saved", r);
     defer c.ImGui_End();
@@ -123,34 +127,54 @@ pub fn draw(ctx: *d.Ctx) void {
     const fam = ctx.ui;
     const list = &ctx.st.saved;
 
-    const title = if (tab == .lembretes) i18n.tr("Lembretes", "Reminders") else i18n.tr("Mensagens salvas", "Saved messages");
+    const title = switch (tab) {
+        .lembretes => i18n.tr("Lembretes", "Reminders"),
+        .agendadas => i18n.tr("Mensagens agendadas", "Scheduled messages"),
+        .salvas => i18n.tr("Mensagens salvas", "Saved messages"),
+    };
     const top = moldura.cabecalho(ctx, dl, r, .{
-        .icone = if (tab == .lembretes) .lembrete else .salvo,
+        .icone = switch (tab) {
+            .lembretes => .lembrete,
+            .agendadas => .agendada,
+            .salvas => .salvo,
+        },
         .titulo = title,
-        .sub = subtitulo(ctx),
+        .sub = if (tab == .agendadas) agendadas.subtitulo() else subtitulo(ctx),
         .fechar = .{ .id = 2899, .marca = "saved-close" },
     });
     if (top.fechou) return popup.close(ctx);
 
-    // Abas: as salvas e os lembretes (com o número dos que venceram).
+    // Abas: as salvas, os lembretes (com o número dos que venceram) e as agendadas (com
+    // as que precisam da pessoa).
     const ty = top.y - 4;
     var tx = r.x + 16;
     const due = lembretes.dueCount(ctx);
-    for ([_]Tab{ .salvas, .lembretes }, 0..) |t, i| {
+    const decidir = agendadas.decidirCount(ctx);
+    const abas = [_]Tab{ .salvas, .lembretes, .agendadas };
+    for (abas[0 .. if (agendadas.ligado(ctx)) abas.len else abas.len - 1], 0..) |t, i| {
         var nb: [64]u8 = undefined;
-        const name = if (t == .salvas) i18n.tr("Salvas", "Saved") else i18n.tr("Lembretes", "Reminders");
-        const n = if (t == .salvas) list.items.items.len else ctx.st.lembretes.items.items.len;
+        const name = switch (t) {
+            .salvas => i18n.tr("Salvas", "Saved"),
+            .lembretes => i18n.tr("Lembretes", "Reminders"),
+            .agendadas => i18n.tr("Agendadas", "Scheduled"),
+        };
+        const n = switch (t) {
+            .salvas => list.items.items.len,
+            .lembretes => ctx.st.lembretes.items.items.len,
+            .agendadas => ctx.st.agendadas.items.items.len,
+        };
         const lbl = if (n > 0) std.fmt.bufPrint(&nb, "{s}  {d}", .{ name, n }) catch name else name;
         const sel = tab == t;
         const lw = d.width(fam.get(.semibold), 14, lbl);
-        const tw = lw + 20 + (if (t == .lembretes and due > 0) @as(f32, 12) else 0);
+        const dot = (t == .lembretes and due > 0) or (t == .agendadas and decidir > 0);
+        const tw = lw + 20 + (if (dot) @as(f32, 12) else 0);
         const tr: d.Rect = .{ .x = tx, .y = ty, .w = tw, .h = 30 };
         const hb = d.hit(ctx, 2900 + i, tr);
         qa.mark(tr, "saved-tab:{s}", .{@tagName(t)});
         if (sel) d.rect(dl, tr, ctx.col(.selected), @max(ctx.th.radius - 2, 4)) else if (hb.hovered) d.rect(dl, tr, ctx.col(.hover), @max(ctx.th.radius - 2, 4));
         d.text(dl, fam.get(.semibold), 14, tr.x + 10, d.centerY(tr, 14), if (sel) ctx.col(.text) else ctx.col(.muted), lbl);
-        // Algum venceu: um pontinho vermelho na aba.
-        if (t == .lembretes and due > 0) d.circle(dl, tr.x + 10 + lw + 8, tr.y + tr.h / 2, 3.5, ctx.col(.danger));
+        // Algum venceu (ou uma agendada precisa da pessoa): um pontinho vermelho na aba.
+        if (dot) d.circle(dl, tr.x + 10 + lw + 8, tr.y + tr.h / 2, 3.5, ctx.col(.danger));
         if (hb.clicked and !sel) {
             tab = t;
             editing = 0;
@@ -166,8 +190,8 @@ pub fn draw(ctx: *d.Ctx) void {
     ctx.dl = bdl;
     const o = c.ImGui_GetCursorScreenPos();
     var y = o.y + 10;
-    if (tab == .lembretes) {
-        const end = lembretes.list(ctx, bdl, body, y);
+    if (tab == .lembretes or tab == .agendadas) {
+        const end = if (tab == .lembretes) lembretes.list(ctx, bdl, body, y) else agendadas.list(ctx, bdl, body, y);
         d.endRegion(ctx, end + 6, body.x);
         ctx.dl = dl;
         return;

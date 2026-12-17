@@ -115,6 +115,14 @@ The official client is a whole browser dressed up as an app. On the same PC:
 - **Messages that delete themselves**: **Delete After…** on your own message (5 minutes to 7 days), or in
   the send options for the next one. An hourglass shows the time left, and the app deletes it on time, even
   from the tray, or as soon as it connects again if it was closed. The list stays on your computer.
+- **Send later**: **Send later…** in the send options (next to GIF) schedules what's in the box: in 30
+  minutes, in 1 hour, tomorrow at 9:00, or a date and time you pick or type (`18:30`, `2h`, `tomorrow
+  9:00`). Discord has no scheduled messages for users, so larperCord sends it on time while it's open
+  and connected; if it was closed or offline then, it asks when you're back (send now, another time or
+  cancel) instead of sending late on its own. A strip above the box shows the channel's scheduled
+  messages, and the Scheduled tab next to saved messages lists them all to edit, send now or cancel. One
+  Discord refuses (no permission, slowmode, a deleted channel) stays there with the reason. Text only,
+  kept per account on your computer; Settings → Features turns it off.
 - **What changed in an edit**: on a message the app saw before it was edited, "(edited)" shows the changes
   word by word (removed in red, added in green), with the last 3 versions kept in memory.
 - **Talk time in calls**: how long each person talked, with bars, when you leave a call and from the call

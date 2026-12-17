@@ -254,6 +254,10 @@ pub const Settings = struct {
     /// "Apagar depois de…" no menu da nossa mensagem e na caixa (core/autodestruir.zig).
     /// Desligado, nada novo é marcado; as já marcadas continuam até a hora.
     self_destruct: bool = true,
+    /// "Enviar depois…" nas opções da caixa (core/agendadas.zig). Desligado, a opção, a faixa
+    /// em cima da caixa e a lista somem, nada sai e o laço não acorda por elas; as que já
+    /// estavam agendadas ficam guardadas no arquivo, pausadas.
+    send_later: bool = true,
     /// O "(editado)" mostra o que mudou, palavra por palavra, nas edições que o app viu
     /// (core/diff_palavras.zig). Desligado, nada é guardado.
     edit_diff: bool = true,

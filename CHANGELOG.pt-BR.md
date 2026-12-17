@@ -2,6 +2,9 @@
 
 ## 0.8.4
 
+**Destaques**
+- Enviar depois: agende uma mensagem pelas opções de envio da caixa (em 30 minutos, em 1 hora, amanhã às 9:00, ou num horário escolhido ou escrito, como `18:30` ou `2h`). O Discord não agenda mensagens de usuário, então quem manda na hora é o larperCord, aberto e conectado. A que passou da hora com o app fechado ou sem conexão pergunta antes de sair (enviar agora, outro horário ou cancelar), e a que o Discord recusar fica na lista com o motivo. Uma faixa em cima da caixa mostra as agendadas do canal e a aba Agendadas, ao lado das salvas, lista todas; Configurações → Recursos desliga.
+
 **Correções**
 - Entrar com e-mail e senha não desloga mais uns segundos depois. A página de entrada do Discord, que a janelinha de entrada mostra, traz junto o app do próprio Discord, e depois que você entrava ela podia conectar no Discord com o token novo antes de a janelinha fechar. O Discord renova um token recém-criado na primeira conexão, então a página ficava com o renovado e o token que o larperCord guardou morria segundos depois. A janelinha de entrada não deixa mais a página conectar no gateway do Discord. Entrar pelo QR code não tinha o problema (#62).
 - O registro de depuração (Configurações → Avançado) começa cada linha com os segundos desde que o app abriu e diz como você entrou (token colado, e-mail, QR code ou conta guardada), nunca o token.

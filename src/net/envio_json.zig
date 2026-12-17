@@ -56,7 +56,7 @@ pub fn messageBody(b: *std.ArrayList(u8), a: std.mem.Allocator, p: MessageParams
     try b.print(a, ",\"nonce\":\"{d}\",\"tts\":{s}", .{ p.nonce, if (p.opts.tts) "true" else "false" });
     const fl = envio.flags(p.opts);
     if (fl != 0) try b.print(a, ",\"flags\":{d}", .{fl});
-    if (p.reply_to != 0) try b.print(a, ",\"message_reference\":{{\"message_id\":\"{d}\"}}", .{p.reply_to});
+    if (p.reply_to != 0) try b.print(a, ",\"message_reference\":{{\"message_id\":\"{d}\"{s}}}", .{ p.reply_to, if (p.opts.reply_soft) ",\"fail_if_not_exists\":false" else "" });
     if (p.opts.no_pings) {
         try b.appendSlice(a, ",\"allowed_mentions\":{\"parse\":[],\"replied_user\":false}");
     } else if (p.reply_to != 0) {
@@ -530,6 +530,9 @@ test "corpo: o /tts vai com tts true" {
 test "corpo: resposta com e sem mencionar o autor" {
     try expectBody("{\"content\":\"oi\",\"nonce\":\"5\",\"tts\":false,\"message_reference\":{\"message_id\":\"9\"},\"allowed_mentions\":{\"parse\":[\"users\",\"roles\",\"everyone\"],\"replied_user\":true}}", .{ .content = "oi", .nonce = 5, .reply_to = 9 });
     try expectBody("{\"content\":\"oi\",\"nonce\":\"5\",\"tts\":false,\"message_reference\":{\"message_id\":\"9\"},\"allowed_mentions\":{\"parse\":[\"users\",\"roles\",\"everyone\"],\"replied_user\":false}}", .{ .content = "oi", .nonce = 5, .reply_to = 9, .opts = .{ .ping_reply = false } });
+    // A agendada: a resposta vai mesmo se a original sumiu.
+    try expectBody("{\"content\":\"oi\",\"nonce\":\"5\",\"tts\":false,\"message_reference\":{\"message_id\":\"9\",\"fail_if_not_exists\":false},\"allowed_mentions\":{\"parse\":[\"users\",\"roles\",\"everyone\"],\"replied_user\":true}}", .{ .content = "oi", .nonce = 5, .reply_to = 9, .opts = .{ .reply_soft = true } });
+    try expectBody("{\"content\":\"oi\",\"nonce\":\"5\",\"tts\":false}", .{ .content = "oi", .nonce = 5, .opts = .{ .reply_soft = true } });
 }
 
 test "corpo: silenciosa, sem prévias e sem menções" {

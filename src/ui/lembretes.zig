@@ -119,8 +119,9 @@ pub fn whenLabel(buf: []u8, at_ms: i64, now_ms: i64) []const u8 {
     return i18n.fmt(buf, "{d:0>2}/{d:0>2} {s}", "{1d:0>2}/{0d:0>2} {2s}", .{ cv.day, cv.month, hm });
 }
 
-/// O dia do "Outro horário": "hoje", "amanhã" ou "qua 19/11".
-fn dayLabel(buf: []u8, day: i64, today: i64) []const u8 {
+/// O dia do "Outro horário": "hoje", "amanhã" ou "qua 19/11" (também o das agendadas,
+/// ui/agendadas.zig).
+pub fn dayLabel(buf: []u8, day: i64, today: i64) []const u8 {
     if (day == today) return i18n.tr("hoje", "today");
     if (day == today + 1) return i18n.tr("amanhã", "tomorrow");
     const cv = core.civilFromDays(day);
@@ -194,7 +195,7 @@ fn submit(ctx: *d.Ctx, message: Id, edit: u32, due_ms: i64) void {
 }
 
 /// Um botão quadrado pequeno com um símbolo ("‹", "›", "−", "+").
-fn stepButton(ctx: *d.Ctx, dl: *c.ImDrawList, id: usize, r: d.Rect, glyph: []const u8, on: bool) bool {
+pub fn stepButton(ctx: *d.Ctx, dl: *c.ImDrawList, id: usize, r: d.Rect, glyph: []const u8, on: bool) bool {
     const hb = d.hit(ctx, id, r);
     const radius = @max(ctx.th.radius, 4);
     d.rect(dl, r, if (hb.hovered and on) ctx.col(.accent) else ctx.col(.rail).mix(ctx.col(.surface), 0.35), radius);
@@ -205,7 +206,7 @@ fn stepButton(ctx: *d.Ctx, dl: *c.ImDrawList, id: usize, r: d.Rect, glyph: []con
 }
 
 /// Um valor no meio dos botões de passo.
-fn stepValue(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, text: []const u8) void {
+pub fn stepValue(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, text: []const u8) void {
     const font = ctx.ui.get(.semibold);
     const tw = d.width(font, 13.5, text);
     d.text(dl, font, 13.5, r.x + (r.w - tw) / 2, d.centerY(r, 13.5), ctx.col(.text), text);
@@ -422,6 +423,14 @@ fn buttons(ctx: *d.Ctx, dl: *c.ImDrawList, x: f32, y: f32, max_w: f32, r: *const
         bx = br.right() + 8;
     }
     return by - y + 28;
+}
+
+/// O aviso de um lembrete vencido está na tela (o das agendadas espera a vez dele).
+pub fn noticeShown(ctx: *const d.Ctx) bool {
+    if (ctx.st.settings.open or listOpen(ctx)) return false;
+    const now = clock(ctx.now_ms);
+    for (ctx.st.lembretes.items.items) |*it| if (it.isDue(now) and it.fired_ms != 0) return true;
+    return false;
 }
 
 /// Quando vence um lembrete, o aviso fica no canto de baixo, à direita, até alguém

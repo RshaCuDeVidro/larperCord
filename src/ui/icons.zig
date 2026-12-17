@@ -245,6 +245,15 @@ pub fn alarm(dl: *c.ImDrawList, cx: f32, cy: f32, col: u32) void {
     line(dl, cx + 4.5, cy + 6.5, cx + 6, cy + 8.5, col, th);
 }
 
+/// Mensagem agendada: um relógio com uma setinha de enviar no canto.
+pub fn clock(dl: *c.ImDrawList, cx: f32, cy: f32, col: u32) void {
+    const th: f32 = 1.7;
+    c.ImDrawList_AddCircleEx(dl, v(cx - 1, cy), 6.8, col, 20, th, 0);
+    line(dl, cx - 1, cy, cx - 1, cy - 3.8, col, th);
+    line(dl, cx - 1, cy, cx + 1.8, cy + 1.6, col, th);
+    c.ImDrawList_AddTriangleFilled(dl, v(cx + 4.5, cy + 3.5), v(cx + 9, cy + 6), v(cx + 4.5, cy + 8.5), col);
+}
+
 /// Fórum: um balão com duas linhas de texto.
 pub fn forum(dl: *c.ImDrawList, cx: f32, cy: f32, col: u32) void {
     const th: f32 = 1.7;

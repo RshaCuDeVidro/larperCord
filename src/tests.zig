@@ -121,6 +121,7 @@ test {
     _ = @import("core/salvas_sync.zig");
     _ = @import("core/lembretes.zig");
     _ = @import("core/autodestruir.zig");
+    _ = @import("core/agendadas.zig");
     _ = @import("core/extras.zig");
     _ = @import("core/presente.zig");
     _ = @import("core/diff_palavras.zig");

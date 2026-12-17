@@ -151,6 +151,18 @@ fn card(p: anytype, r: lista.Recurso, i: usize, name: []const u8, desc: []const 
     // Os prazos do "Apagar depois de…" moram no cartão (ui/autodestruir.zig lê).
     if (std.mem.eql(u8, r.id, "autodestruir") and on) y = prazosAutodestruir(p, x, y, w);
 
+    // Desligado com mensagens agendadas: elas ficam guardadas, pausadas (core/agendadas.zig).
+    if (std.mem.eql(u8, r.id, "mandar-depois") and !on) {
+        const n = ctx.st.agendadas.items.items.len;
+        if (n > 0) {
+            var pb: [260]u8 = undefined;
+            const t = i18n.plural(&pb, n, "{d} mensagem agendada pausada: fica guardada, e ao ligar de novo a que passou da hora pergunta antes de sair.", "{d} mensagens agendadas pausadas: ficam guardadas, e ao ligar de novo as que passaram da hora perguntam antes de sair.", "{d} scheduled message paused: it stays saved, and when you turn this back on it asks first if its time has passed.", "{d} scheduled messages paused: they stay saved, and when you turn this back on the ones whose time passed ask first.", .{n});
+            const th = inbox.wrapText(dl, p.font(.regular), 12.5, x, y, w, t, 3, ctx.col(.idle));
+            qa.mark(.{ .x = x, .y = y, .w = w, .h = th }, "feature-paused:{s}:{d}", .{ r.id, n });
+            y += th + 8;
+        }
+    }
+
     // "Ajustar…": a página onde ficam as outras opções.
     if (r.page) |pg| {
         const label = i18n.tr("Ajustar…", "Adjust…");

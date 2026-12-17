@@ -117,6 +117,14 @@ O cliente oficial é um navegador inteiro disfarçado de app. No mesmo PC:
 - **Mensagens que se apagam sozinhas**: **Apagar depois de…** na sua mensagem (de 5 minutos a 7 dias), ou
   nas opções de envio para a próxima. Uma ampulheta mostra o tempo que falta, e o app apaga na hora, mesmo da
   bandeja, ou assim que conectar de novo se estava fechado. A lista fica no seu computador.
+- **Enviar depois**: **Enviar depois…** nas opções de envio (ao lado do GIF) agenda o que está na caixa:
+  em 30 minutos, em 1 hora, amanhã às 9:00, ou na data e hora que você escolher ou escrever (`18:30`, `2h`,
+  `amanhã 9:00`). O Discord não agenda mensagens de usuário, então quem manda na hora é o larperCord,
+  aberto e conectado; se ele estava fechado ou sem conexão nessa hora, pergunta quando você voltar
+  (enviar agora, outro horário ou cancelar) em vez de mandar atrasado sozinho. Uma faixa em cima da caixa
+  mostra as agendadas do canal, e a aba Agendadas, ao lado das salvas, lista todas para editar, enviar
+  agora ou cancelar. A que o Discord recusar (sem permissão, modo lento, canal apagado) fica lá com o
+  motivo. Só texto, guardadas por conta no seu computador; Configurações → Recursos desliga.
 - **O que mudou na edição**: numa mensagem que o app viu antes de ser editada, o "(editado)" mostra as
   mudanças palavra por palavra (o que saiu em vermelho, o que entrou em verde), com as 3 últimas versões na
   memória.

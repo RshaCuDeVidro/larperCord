@@ -12,6 +12,7 @@ const anim = @import("anim.zig");
 const popup = @import("popup.zig");
 const autodestruir_ui = @import("autodestruir.zig");
 const autodestruir = @import("../core/autodestruir.zig");
+const agendadas_ui = @import("agendadas.zig");
 const Id = @import("../core/types.zig").Id;
 
 /// Na barra "Respondendo a…", encostado à esquerda de `right`. Devolve a
@@ -117,7 +118,9 @@ pub fn drawMenu(ctx: *d.Ctx, x: f32, y: f32) void {
     const timer = st.settings.self_destruct;
     if (!timer) st.send_opts.autodestruir_ms = 0;
     const timer_h: f32 = if (timer) timerHeight(ctx, wd - 12) else 0;
-    const h: f32 = 40 + row_h * rows.len + timer_h + 34;
+    // "Enviar depois…" (ui/agendadas.zig): só sem arquivos na bandeja e fora da edição.
+    const later_h: f32 = if (agendadas_ui.menuShown(ctx)) row_h else 0;
+    const h: f32 = 40 + row_h * rows.len + timer_h + later_h + 34;
     const r = popup.fit(ctx, x - wd, y - h - 8, wd, h);
     const dl = popup.beginWindow("##compose-options", r);
     defer c.ImGui_End();
@@ -149,6 +152,10 @@ pub fn drawMenu(ctx: *d.Ctx, x: f32, y: f32) void {
     if (timer) {
         timerRow(ctx, dl, .{ .x = r.x + 6, .y = yy, .w = r.w - 12, .h = timer_h - 4 });
         yy += timer_h;
+    }
+    if (later_h > 0) {
+        agendadas_ui.menuRow(ctx, dl, .{ .x = r.x + 6, .y = yy, .w = r.w - 12, .h = row_h - 4 });
+        yy += later_h;
     }
     d.line(dl, r.x + 10, yy + 2, r.right() - 10, yy + 2, ctx.col(.border), 1);
     const sempre = timer and st.autodestruir.padrao(st.activeChannel() orelse 0) != null;

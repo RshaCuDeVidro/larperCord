@@ -44,6 +44,7 @@ const i18n = @import("i18n.zig");
 const inbox_ui = @import("inbox.zig");
 const plugins = @import("../plugins/engine.zig");
 const compose_opts = @import("compose_opts.zig");
+const agendadas_ui = @import("agendadas.zig");
 const reactors = @import("reactors.zig");
 const cargo_icone = @import("cargo_icone.zig");
 const enfeites = @import("enfeites.zig");
@@ -471,7 +472,7 @@ pub fn messages(ctx: *d.Ctx, n: *const kdl.Node, r_in: d.Rect) void {
     if (call_grid.guildCall(ctx)) |vcs| return call_grid.page(ctx, n, r_in, vcs);
     // A bandeja de arquivos fica entre a conversa e a caixa de texto.
     var r = r_in;
-    r.h = @max(40, r.h - att.trayHeight(ctx) - md_preview.height(ctx.st) - composer_extra);
+    r.h = @max(40, r.h - att.trayHeight(ctx) - md_preview.height(ctx.st) - composer_extra - strip_extra);
     const ch_id = ctx.st.activeChannel() orelse return;
     // Call na DM ou no grupo aberto, com a gente nela: a grade numa faixa em cima (com
     // a tela dividida também, por cima dos painéis).
@@ -2343,6 +2344,9 @@ fn fmtGlyph(dl: *c.ImDrawList, fam: *d.Family, fs: f32, br: d.Rect, op: formatar
 /// Altura a mais da caixa de texto (as linhas além da primeira). Ela cresce
 /// para cima e a conversa encolhe junto (`messages`).
 pub var composer_extra: f32 = 0;
+/// A faixa das mensagens agendadas do canal em cima da caixa (ui/agendadas.zig), do
+/// último quadro: a conversa acaba acima dela.
+pub var strip_extra: f32 = 0;
 const composer_max_lines = 10;
 
 /// A caixa perto do limite da conta (core/dividir.zig): quanto tem, o limite, se o
@@ -2450,6 +2454,7 @@ pub fn composer(ctx: *d.Ctx, n: *const kdl.Node, r_in: d.Rect) void {
     // Na tela da call, os botões da faixa de voz no lugar da caixa.
     if (call_grid.guildCall(ctx) != null) {
         composer_extra = 0;
+        strip_extra = 0;
         vim.composer_active = false;
         return call_grid.controls(ctx, n, r_in);
     }
@@ -2458,6 +2463,7 @@ pub fn composer(ctx: *d.Ctx, n: *const kdl.Node, r_in: d.Rect) void {
     // Entrou, mas o servidor pede as regras antes: o motivo e o botão delas (ui/entrada.zig).
     if (ctx.store.isPending(cs.info.guild)) {
         composer_extra = 0;
+        strip_extra = 0;
         vim.composer_active = false;
         return @import("entrada.zig").pendingBand(ctx, n, r_in, cs.info.guild);
     }
@@ -2467,6 +2473,7 @@ pub fn composer(ctx: *d.Ctx, n: *const kdl.Node, r_in: d.Rect) void {
     // No lugar da caixa: "Novo post" num fórum, ou o motivo.
     if (cs.info.kind == .forum or limit.reason.blocksInput()) {
         composer_extra = 0;
+        strip_extra = 0;
         vim.composer_active = false;
         if (limit.reason.blocksInput()) return send_limits.band(ctx, n, r_in, limit);
         return forum.composerBand(ctx, n, r_in, cs);
@@ -2485,11 +2492,19 @@ pub fn composer(ctx: *d.Ctx, n: *const kdl.Node, r_in: d.Rect) void {
     const prompt = std.mem.eql(u8, variant, "prompt");
     const pill = std.mem.eql(u8, variant, "pill");
 
+    // As mensagens agendadas neste canal: uma faixa logo acima da caixa (e da barra de
+    // resposta), embaixo dos arquivos (ui/agendadas.zig). Sem nenhuma, nada muda.
+    const strip_h = agendadas_ui.stripHeight(ctx);
+    if (strip_h != strip_extra) {
+        strip_extra = strip_h;
+        anim.active = true;
+    }
+
     // Arquivos que vão junto (acima de tudo que fica preso na caixa).
     const tray_h = att.trayHeight(ctx);
     if (tray_h > 0) {
         const extra: f32 = if (st.reply_to != 0 or st.editing != 0) 32 else 0;
-        att.tray(ctx, dl, .{ .x = r.x + (if (pill) @as(f32, 18) else 0), .y = r.y - extra - tray_h, .w = r.w - (if (pill) @as(f32, 36) else 0), .h = tray_h - (if (extra > 0) @as(f32, 2) else 0) });
+        att.tray(ctx, dl, .{ .x = r.x + (if (pill) @as(f32, 18) else 0), .y = r.y - extra - strip_h - tray_h, .w = r.w - (if (pill) @as(f32, 36) else 0), .h = tray_h - (if (extra > 0) @as(f32, 2) else 0) });
     }
 
     // Barra "Respondendo a…" / "Editando…" presa em cima da caixa.
@@ -2521,6 +2536,11 @@ pub fn composer(ctx: *d.Ctx, n: *const kdl.Node, r_in: d.Rect) void {
         d.line(dl, xr.x + 15, xr.y + 7, xr.x + 7, xr.y + 15, xc, 1.6);
         if (hb.clicked) ctx.act(.cancel_compose);
         top = bar.y;
+    }
+    if (strip_h > 0) {
+        const inset: f32 = if (pill) 18 else 0;
+        top -= strip_h;
+        agendadas_ui.strip(ctx, dl, fam, .{ .x = r.x + inset, .y = top, .w = r.w - inset * 2, .h = strip_h - 4 }, ch_id);
     }
 
     // O contador de caracteres perto do limite e "Enviando em partes" ocupam a linha do

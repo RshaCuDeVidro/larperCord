@@ -405,6 +405,7 @@ Archived private threads
 Archived Threads
 Argentina
 Armenian
+as soon as it's back
 ASCII logo
 Ask again next time
 Ask before deleting again
@@ -413,6 +414,7 @@ Asks GitHub for a new version when the app opens.
 Asks GitHub for the latest version when the app opens. No account data is sent.
 Asleep
 Astronaut
+At a set time, with larperCord open
 At least one default channel must let @everyone send messages.
 at most 10 files per message
 At most 10 regular expressions.
@@ -571,6 +573,7 @@ Can: {s}
 Cancel
 Cancel a reply or edit
 Cancel Event
+Cancel message
 Cancel Request
 Cancel Self-Destruct
 Canceled
@@ -1017,6 +1020,7 @@ couldn't start the download
 couldn't start the export
 couldn't start the preview
 Couldn't submit. Try again.
+Couldn't understand that time.
 couldn't unignore
 couldn't unpin
 couldn't update the friendship
@@ -1278,8 +1282,11 @@ Discord refused it after the check
 Discord refused the connection (code {d}).
 Discord refused the connection {d} times in a row (4004), but the token still works: the account stays saved. Try signing in again in a while.
 Discord refused the last message for sending too fast in this channel.
+Discord refused the message (HTTP {d}).
+Discord refused the message.
 Discord refused the message. It's in the conversation to try again.
 Discord refused the request.
+Discord refused the session (401): sign in again.
 Discord refused the sign-in (the code may have expired).
 Discord refused the voice session (4004).
 Discord refused.
@@ -1434,6 +1441,7 @@ Edit reminder
 Edit Reminder…
 Edit Role — {s}
 Edit Rule: {s}
+Edit scheduled message
 Edit Server
 Edit Server Profile
 Edit Server Profile…
@@ -1445,6 +1453,7 @@ Edit Thread…
 Edit Webhook
 Edit your last message (empty box)
 Editing message  ·  Esc to cancel  ·  Enter to save
+Edit…
 Effect
 Elements
 EMAIL
@@ -1854,6 +1863,7 @@ in
 In 1 hour
 In 20 minutes
 In 3 hours
+In 30 minutes
 In a call
 In a call the microphone is in use: leave the call to record audio.
 In a call, the sound also plays in your headphones.
@@ -1982,11 +1992,16 @@ it doesn't fit in the box
 It doesn't see your token or email, and can't open files, programs or connections on its own.
 It doesn't work with the subscription your account already has.
 It doesn't write to your account in the background: sending a message only works directly from its command, keybind, button or menu, or from a click on a message.
+it goes out as soon as it connects
+it goes out as soon as it connects ✓
 It goes to Discord's Trust & Safety team. The author isn't told who reported it.
 It has grown for {d} of 30 days.
 It sits behind the panels, which turn translucent only as far as text stays easy to read. The theme's animated background steps aside while there's an image.
+It was being sent when the app closed (or the confirmation never came): it may already be in the channel. Check before sending it again.
+It was due {s}, while larperCord was closed or offline.
 It's archived: saving also unarchives it.
 It's just you here
+It's over your account's character limit.
 It's quiet for now…
 Italic
 Italy
@@ -2066,11 +2081,13 @@ larpercord ctl — controls the larperCord that is running\n\nusage: larpercord 
 larperCord didn't answer
 larperCord didn't answer in time
 larperCord doesn't ship or download servers: it's your own program, and it only runs if you turn it on here.
+larperCord has to be open and connected at that time: Discord doesn't schedule messages for users. If it's closed then, it asks when you open it.
 larperCord is closing
 larperCord isn't running
 larperCord isn't running (or Settings → Advanced → External control is off)
 larperCord keeps everything in {s} and {s}.
 larperCord refused the connection (is the port file from an older run?)
+larperCord sends them while it's open and connected: Discord doesn't schedule messages for users. Only on this computer.
 larperCord — not connected
 larpercord-pasted-{d}-{d}.{s}
 Lashes
@@ -2132,6 +2149,7 @@ limit of {d} channels with self-destruct on
 limit of {d} messages set to self-destruct
 limit of {d} reminders
 limit of {d} saved messages
+limit of {d} scheduled messages
 Line: 16.7 ms (60 per second). Light bar: the frame came out the same and wasn't drawn.
 Link
 link
@@ -2405,6 +2423,7 @@ Native Discord client: Zig + SDL3 + Dear ImGui + FreeType.
 Natural
 Navigation and panels
 Near the limit, shows how much you've written (1850/2000), in red when it's over.
+NEED YOU
 Needs "Timeout Members" (and Discord only allows it on keyword and mention rules).
 Needs a payment method saved on the account.
 Needs a phone number on the account. Adding a phone isn't available here: use the official app or website.
@@ -2453,6 +2472,7 @@ Next tab  ({s})
 Next tab set
 Next theme
 Next week
+next {s}
 Nickname
 nickname in {s}
 Nitro
@@ -2466,6 +2486,7 @@ No active threads.
 No activity right now.
 No announcement channel from another server posts here. Follow one from its channel menu ("Follow Channel…").
 No answer from Discord
+No answer from Discord: it may or may not have gone out. Check the channel.
 No app has been chosen for discord:// links yet. The button picks larperCord.
 No archived posts.
 No archived private threads.
@@ -2556,6 +2577,7 @@ no role grants it, no overwrite allows it
 No rules yet.
 No running process matches that.
 No saved messages yet.
+No scheduled messages.
 No screen or window found.
 No Send Messages: no attachments, links, @everyone or text-to-speech either
 No server where you can manage webhooks.
@@ -2627,6 +2649,7 @@ Not on screen in this frame.
 not running
 not saved
 Not sent
+not sent
 Not you? Generate another code
 NOTE (ONLY VISIBLE TO YOU)
 Note (optional)
@@ -2792,6 +2815,7 @@ Options
 or
 Or paste an emoji
 Or paste the token of another account.
+Or type: 18:30, 9pm, 2h, tomorrow 9:00, 12/25 2pm
 Orbit system
 Origin
 Original message could not be loaded
@@ -2820,6 +2844,7 @@ Over your account's limit (2000 characters, or 4000 with Nitro): the box offers 
 over your account's limit ({d}/{d})
 Over your account's limit: instead of refusing, offers to send it as several messages, cut between paragraphs and sentences.
 Overdue reminder
+overdue · was due {s}
 Overlap
 Overlap sounds
 Overview
@@ -3179,6 +3204,7 @@ Require members to accept the rules
 Required
 Required.
 requires Nitro
+Reschedule…
 Resend
 Resend the verification email
 Resend Verification Email
@@ -3298,6 +3324,16 @@ Scanlines and vignette, like a CRT.
 Scans media from everyone.
 Scans media from members without a role.
 Scarf
+Schedule
+Schedule a message from the box's send options. The app sends it on time while open and connected: Discord can't.
+SCHEDULED
+Scheduled
+scheduled for {s} ✓ · larperCord has to be open
+scheduled message canceled
+Scheduled message not sent
+Scheduled message overdue
+scheduled message sent ✓
+Scheduled messages
 Screen
 Screen sharing isn't available in the browser.
 Screen sharing isn't supported on this system.
@@ -3378,10 +3414,14 @@ Send as {d} messages
 Send Code
 Send Friend Request
 Send helpful tips for server setup.
+Send later
+Send later…
 Send Messages and Create Posts
 Send Messages in Threads and Posts
 Send messages, images, GIFs, emoji, opinions, and puns
+Send now
 Send options
+Send options (next to GIF) → Send later…
 Send Text-to-Speech Messages
 Send the code
 Send the code by SMS
@@ -3395,6 +3435,7 @@ Sending the message…
 Sending too fast: Discord asks for {s} before the next one.
 Sending your changes to your Discord account…
 Sending…
+sending…
 Sends credentials (Authorization, X-API-Key) to {s}. Only approve if you trust it with that account.
 Sends what plays on your default sound output along with the screen, including the call: leave it off if the call would echo back to viewers.
 Sends when you ask
@@ -3539,6 +3580,7 @@ Sleepy
 Slide
 Sliding panels, buttons, the call and the chat in motion, with speed, style and each group on its own.
 Slowmode
+Slowmode: Discord asked to wait before sending again.
 Slowmode: wait {s} to send
 Slowmode: you can send again in {s}.
 Slowmode: {s}
@@ -3778,6 +3820,7 @@ That regex has an error (or is too big).
 That role no longer exists.
 That sticker no longer exists.
 That template no longer exists.
+that time has already passed
 That time has already passed.
 That user isn't accepting friend requests.
 that user isn't known yet
@@ -3816,6 +3859,7 @@ The camera needs FFmpeg (Settings → Chat → Videos).
 the captcha answer can't go in the request
 The channel filter only works inside a server.
 The channel keeps the permissions it has.
+The channel no longer exists, or you lost access to it.
 The channel takes the new category's permissions.
 the channel went back where it was: {s}
 The channel where Discord posts server notices.
@@ -3897,6 +3941,7 @@ The left strip disappears until the mouse gets close.
 The link and the code only show something once the widget is enabled and saved.
 The link text said: {s}
 The mention limit is 1 to 50.
+the message can't be empty
 The message isn't sent; the author sees the notice below (or Discord's default).
 the message will delete itself in {s}
 the microphone didn't open (see Settings → Voice)
@@ -4405,6 +4450,7 @@ Video in fullscreen (the one under the mouse or playing)
 Video needs FFmpeg (Settings → Chat → Videos)
 video too large to play here
 Videos
+View
 View Audit Log
 View Backup Codes…
 View Banner
@@ -4464,6 +4510,7 @@ wait: another image is still being sent
 wait: another profile change is still being sent
 Wait: {s}
 Waited on the rate limit
+WAITING FOR THE CONNECTION
 Waiting for the picture…
 Waiting for the response
 Waiting for the response…
@@ -4530,6 +4577,8 @@ WHEN
 When a friend starts an activity, it'll show up here.
 When a game from the list is running, your status shows "Playing …" with the time played, like the Discord desktop app. Works for games without Rich Presence. Off: nothing looks at your processes.
 When a new version is found, it downloads and installs in the background; it opens the next time the app starts. Only versions with the right signature go in.
+When connected
+when connected
 when inside when
 When it opens with the computer, only the tray icon shows, already connected. With no tray at that moment, the window shows.
 When off, everything appears and disappears at once. It's the same option as "Reduce motion" in Accessibility, the other way around.
@@ -4607,6 +4656,7 @@ write
 Write a note… (Enter saves, Esc cancels)
 Write at least one answer.
 Write at least one rule to turn screening on.
+Write the message first
 Write the question.
 Write your post…
 Writes dev.larpercord.desktop to ~/.config/autostart, which your desktop opens at login; turning it off deletes the file.
@@ -4629,6 +4679,7 @@ You called?
 You can add friends with their Discord username.
 You can change this channel's permissions, but not the rest.
 You can reply by DM
+You can schedule up to a year ahead.
 You can wear several. Glasses and neckwear: one at a time.
 you can't create invites here
 You can't create invites in this channel.
@@ -4670,6 +4721,7 @@ you're muted: the sound wouldn't go out
 you're not in that server
 you're now a speaker on the stage
 You're on the latest version.
+You're timed out (or quarantined) in this server.
 You're timed out in this server: {s} left.
 You're viewing older messages
 you@example.com
@@ -4744,6 +4796,7 @@ Zoom
 {d} messages in this range
 {d} messages on this computer, since {s}.
 {d} messages ready so far. The search retries on its own.
+{d} messages waiting for the connection
 {d} messages · last {s}
 {d} messages · {d} places don't allow search
 {d} min
@@ -4770,6 +4823,9 @@ Zoom
 {d} requests · {d} to the API · {s} received · {d} ms waiting on the rate limit
 {d} results
 {d} s
+{d} scheduled messages
+{d} scheduled messages didn't go out: choose what to do
+{d} scheduled messages paused: they stay saved, and when you turn this back on the ones whose time passed ask first.
 {d} seconds ago
 {d} sounds
 {d} stickers
@@ -4960,6 +5016,7 @@ Zoom
 ↑↓ pick  ·  Enter open  ·  Esc close
 ↑↓ pick  ·  Enter search Discord  ·  Esc close
 ↓ Received
+↩ reply
 − closer · + farther apart
 − inward · + outward
 − left one higher · + right one higher
