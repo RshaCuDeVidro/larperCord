@@ -2994,6 +2994,7 @@ const ops_imagem_tema = [_]Op{expect("pronto", ready)} ++ @import("qa_imagem.zig
 const ops_idioma = [_]Op{expect("pronto", ready)} ++ @import("qa_idioma.zig").ops;
 const ops_inspetor = [_]Op{expect("pronto", ready)} ++ @import("qa_inspetor.zig").ops;
 const ops_arrastar = [_]Op{expect("pronto", ready)} ++ @import("qa_arrastar.zig").ops;
+const ops_voz_lista = [_]Op{expect("pronto", ready)} ++ @import("qa_voz_lista.zig").ops;
 const ops_notificacao = [_]Op{expect("pronto", ready)} ++ @import("qa_notificacao.zig").ops;
 const ops_video_tela = [_]Op{expect("pronto", ready)} ++ @import("qa_video_tela.zig").ops;
 const ops_video_tela_tema = [_]Op{expect("pronto", ready)} ++ @import("qa_video_tela.zig").ops_tema;
@@ -3488,6 +3489,7 @@ const suites = [_]struct { []const u8, []const Op }{
     .{ "idioma", &ops_idioma },
     .{ "inspetor", &ops_inspetor },
     .{ "arrastar", &ops_arrastar },
+    .{ "voz-lista", &ops_voz_lista },
     .{ "notificacao", &ops_notificacao },
     .{ "video-tela", &ops_video_tela },
     .{ "video-tela-tema", &ops_video_tela_tema },

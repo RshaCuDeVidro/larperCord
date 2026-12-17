@@ -1613,6 +1613,42 @@ pub const App = struct {
         if (is and !was) voz_audio.play(.user_join) else if (was and !is) voz_audio.play(.user_leave);
     }
 
+    /// O nosso VOICE_STATE_UPDATE aponta para um canal de voz que a lista não tem: um que o
+    /// Discord esconde de nós (core/canal_oculto.zig), com "Mostrar canais ocultos"
+    /// desligado, e para onde alguém nos moveu. Sem ele o Store nos tirava da call de antes
+    /// e não tinha onde pôr: a voz conectava e a gente sumia da lista. Entra como o oculto
+    /// de sempre (cadeado, "Canal oculto"), e a lista mostra enquanto estamos nele.
+    fn canalDaNossaCall(app: *App, vs: @FieldType(ev.Event, "voice_state")) void {
+        if (vs.user != app.store.me or app.store.me == 0) return;
+        const ch = vs.channel orelse return;
+        if (vs.guild == 0 or app.store.channel(ch) != null or app.store.guild(vs.guild) == null) return;
+        const ca = std.heap.c_allocator;
+        const name = ca.dupe(u8, i18n.tr("Canal oculto", "Hidden channel")) catch return;
+        if (debug_log.isOn()) std.log.info("voz: o Discord nos pôs no canal {d}, que não está na lista (escondido de nós); entra como oculto", .{ch});
+        app.store.apply(.{ .channel_upsert = .{ .id = ch, .guild = vs.guild, .kind = .voice, .name = name, .hidden = true } }, now()) catch {};
+    }
+
+    /// Depois do Store: o nosso estado de voz com canal e a gente fora da lista dele é o
+    /// sintoma de "a voz conecta e eu não apareço"; fica no registro de depuração.
+    fn conferirNossaCall(app: *App, vs: @FieldType(ev.Event, "voice_state")) void {
+        if (!debug_log.isOn() or vs.user != app.store.me or app.store.me == 0) return;
+        const ch = vs.channel orelse return;
+        const cs = app.store.channel(ch) orelse {
+            std.log.info("voz: estamos no canal {d}, que não está na lista", .{ch});
+            return;
+        };
+        if (std.mem.indexOfScalar(types.Id, cs.voice_members.items, app.store.me) == null) std.log.info("voz: estamos no canal {d} e a lista dele ficou sem a gente", .{ch});
+    }
+
+    /// Alguém que só a conexão de voz diz estar na nossa call entrou na lista: o nome, a foto
+    /// e o apelido vêm no op 8 (a fila de sempre decide quando, e se precisa).
+    fn membroDaCall(app: *App, vp: @FieldType(ev.Event, "voice_peer")) void {
+        if (!vp.present or vp.user == 0 or !app.store.voz_conexao.contains(vp.user)) return;
+        const cs = app.store.channel(vp.channel) orelse return;
+        if (cs.info.guild == 0) return;
+        app.cmd(.{ .ask_member = .{ .guild = cs.info.guild, .user = vp.user } });
+    }
+
     fn voiceAudio(app: *App, mic_ok: bool, out_ok: bool) void {
         const st = &app.st;
         if (!mic_ok and !st.voice_mic_failed) {
@@ -3445,8 +3481,12 @@ pub const App = struct {
             @import("app_gatilhos.zig").antes(app, e);
             // A busca local antes do Store: depois dele, o texto do evento já é dele (ou saiu).
             busca_local.beforeEvent(&app.store, e);
+            // O Discord nos pôs num canal de voz que a lista não tem: entra antes, como oculto.
+            if (e == .voice_state) app.canalDaNossaCall(e.voice_state);
             app.store.apply(e, now()) catch {};
             busca_local.afterEvent(&app.store, e);
+            if (e == .voice_state) app.conferirNossaCall(e.voice_state);
+            if (e == .voice_peer) app.membroDaCall(e.voice_peer);
             if (fetch_dm != 0) app.cmd(.{ .fetch_channel = fetch_dm });
             if (edited != 0) plugin_host.onEdit(app, edited);
             if (quiet) |ch| app.st.filtros.quiet(app.gpa, &app.store, ch);
