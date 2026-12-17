@@ -28,6 +28,7 @@ pub const Family = struct {
     }
 };
 
+const no_hinting: c_uint = 1 << 0; // ImGuiFreeTypeLoaderFlags_NoHinting
 const load_color: c_uint = 1 << 8; // ImGuiFreeTypeLoaderFlags_LoadColor
 const load_bitmap: c_uint = 1 << 9; // ImGuiFreeTypeLoaderFlags_Bitmap (emoji CBDT)
 const light_hinting: c_uint = 1 << 3; // ImGuiFreeTypeLoaderFlags_LightHinting
@@ -303,6 +304,8 @@ const blocks_per_load = 8;
 /// O nome dessas fontes no atlas: é por ele que `larper_font_source_exclude` acha a certa (o
 /// mesmo arquivo pode estar lá também como fonte do tema).
 const extra_tag = "larper:escrita";
+/// O nome da fonte dos logotipos no atlas (ver `carregarLogos`).
+const logos_tag = "larper:logos";
 extern fn larper_font_source_exclude(font: *c.ImFont, data: *const anyopaque, font_no: c_int, tag: [*:0]const u8, ranges: [*]const c.ImWchar) void;
 extern fn larper_font_source_slot(font: *c.ImFont, data: *const anyopaque, font_no: c_int, tag: [*:0]const u8) c_int;
 extern fn larper_font_drawn_mask(font: *c.ImFont, clear: bool) c_uint;
@@ -353,6 +356,9 @@ pub const Fonts = struct {
     /// Os blocos que ganharam fonte do sistema.
     blocks_on: std.StaticBitSet(font_blocks.count) = .empty,
     blocks_n: usize = 0,
+    /// Os logotipos das contas ligadas (ui/logos_conexoes.zig): uma fonte à parte, embutida,
+    /// fora das faces do texto (nem reserva nem peso entram nela). Ver `carregarLogos`.
+    logos: ?*c.ImFont = null,
 
     pub fn init(gpa: std.mem.Allocator, atlas: *c.ImFontAtlas) Fonts {
         var f: Fonts = .{ .gpa = gpa, .atlas = atlas };
@@ -385,6 +391,24 @@ pub const Fonts = struct {
     /// direto com a fonte que pedir: sem isto, tudo seria rasterizado em 100% e esticado.
     pub fn setDensity(f: *Fonts, density: f32) void {
         for (f.faces.items) |e| e.font.*.CurrentRasterizerDensity = density;
+        if (f.logos) |l| l.*.CurrentRasterizerDensity = density;
+    }
+
+    /// A fonte dos logotipos das contas ligadas (third_party/simple-icons, 8 KB dentro do
+    /// executável): entra uma vez, depois das famílias do tema (a primeira fonte do atlas é a
+    /// padrão do ImGui) e fora do intervalo NewFrame/Render. As letras só são desenhadas no
+    /// tamanho em que aparecem, como as do texto. Sem hinting: o encaixe do FreeType entorta
+    /// um logotipo pequeno.
+    pub fn carregarLogos(f: *Fonts) void {
+        if (f.logos != null) return;
+        const ttf = @import("logos_conexoes.zig").ttf;
+        var cfg = defaultConfig();
+        cfg.FontDataOwnedByAtlas = false;
+        cfg.FontLoaderFlags = no_hinting;
+        @memcpy(cfg.Name[0..logos_tag.len], logos_tag);
+        // O FreeType só lê os dados (FontDataOwnedByAtlas falso: o ImGui não solta nem mexe).
+        f.logos = c.ImFontAtlas_AddFontFromMemoryTTF(f.atlas, @constCast(ttf.ptr), @intCast(ttf.len), 16, &cfg, null);
+        if (f.logos == null) std.log.warn("fontes: os logotipos das conexões não carregaram", .{});
     }
 
     /// Um texto pediu uma letra de outra escrita (ver `onGlyphMissing`): as fontes reserva entram

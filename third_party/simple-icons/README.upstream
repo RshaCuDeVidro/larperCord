@@ -1,0 +1,17 @@
+Simple Icons - free SVG icons for popular brands
+https://simpleicons.org  https://github.com/simple-icons/simple-icons-font
+
+logos-conexoes.ttf is a subset of font/SimpleIcons.ttf from the npm package
+simple-icons-font 16.39.0 (2026-12-01):
+  https://registry.npmjs.org/simple-icons-font/-/simple-icons-font-16.39.0.tgz
+  sha256 b72f7f82960936b6b614f14777115f729c1e59a68125d1d1ed72c45d7647bdfc
+
+Only the logos of the services Discord sends as connected accounts are kept (24
+glyphs), at U+E000 onwards, without hinting or ligatures. tools/gen_logos_conexoes.py
+regenerates the font, this folder's LICENSE.md and src/ui/logos_conexoes_dados.zig
+(type -> glyph and brand color) from that exact package.
+
+LICENSE.md  CC0-1.0, copied from the package.
+
+The logos are trademarks of their owners and are used only to show which service an
+account is linked to. See Simple Icons' DISCLAIMER.md in the package.

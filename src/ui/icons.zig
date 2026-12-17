@@ -254,6 +254,14 @@ pub fn clock(dl: *c.ImDrawList, cx: f32, cy: f32, col: u32) void {
     c.ImDrawList_AddTriangleFilled(dl, v(cx + 4.5, cy + 3.5), v(cx + 9, cy + 6), v(cx + 4.5, cy + 8.5), col);
 }
 
+/// Globo (o domínio de um site, nas contas ligadas): o contorno, o meridiano do meio e o
+/// equador, no raio `r`.
+pub fn globe(dl: *c.ImDrawList, cx: f32, cy: f32, r: f32, th: f32, col: u32) void {
+    c.ImDrawList_AddCircleEx(dl, v(cx, cy), r, col, 0, th, 0);
+    c.ImDrawList_AddEllipseEx(dl, v(cx, cy), v(r * 0.45, r), col, 0, 0, th, 0);
+    line(dl, cx - r, cy, cx + r, cy, col, th);
+}
+
 /// Fórum: um balão com duas linhas de texto.
 pub fn forum(dl: *c.ImDrawList, cx: f32, cy: f32, col: u32) void {
     const th: f32 = 1.7;

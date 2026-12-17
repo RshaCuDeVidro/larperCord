@@ -525,5 +525,5 @@ gateway falso pelo real não toca na interface.
 
 ## Licença
 
-O larperCord usa a [GNU General Public License v3.0](LICENSE) (`GPL-3.0-only`). O código de terceiros mantém a própria licença, em cada pasta de `third_party/`: Dear ImGui e dear_bindings são MIT, RNNoise e SpeexDSP são BSD, GNU FriBidi é LGPL-2.1 ou posterior, dr_mp3 e dr_wav (dr_libs) são domínio público ou MIT No Attribution, mimalloc é MIT, e os cabeçalhos do nv-codec-headers (as APIs de codec da NVIDIA, a cópia do FFmpeg) e do libva são MIT. O arquivo
+O larperCord usa a [GNU General Public License v3.0](LICENSE) (`GPL-3.0-only`). O código de terceiros mantém a própria licença, em cada pasta de `third_party/`: Dear ImGui e dear_bindings são MIT, RNNoise e SpeexDSP são BSD, GNU FriBidi é LGPL-2.1 ou posterior, dr_mp3 e dr_wav (dr_libs) são domínio público ou MIT No Attribution, mimalloc é MIT, e os cabeçalhos do nv-codec-headers (as APIs de codec da NVIDIA, a cópia do FFmpeg) e do libva são MIT. Os logotipos das contas ligadas nos perfis vêm do Simple Icons (CC0-1.0), numa fonte pequena em `third_party/simple-icons/` (`tools/gen_logos_conexoes.py`); os logotipos são marcas dos donos delas. O arquivo
 `third_party/imgui/misc/freetype/imgui_freetype.cpp` tem alterações marcadas com `[larperCord]`.

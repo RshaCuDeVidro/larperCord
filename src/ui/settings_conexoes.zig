@@ -4,10 +4,12 @@
 //! o Discord manda): a autorização termina lá, com o Discord aberto no navegador, e
 //! "Atualizar" traz a conexão nova.
 const std = @import("std");
+const c = @import("c");
 const d = @import("draw.zig");
 const i18n = @import("i18n.zig");
+const qa = @import("qa.zig");
 const seg = @import("../core/seguranca.zig");
-const servidor_ui = @import("servidor.zig");
+const logos_conexoes = @import("logos_conexoes.zig");
 
 /// A conexão esperando o segundo clique de "Remover" (o índice na lista + 1).
 var confirmar: usize = 0;
@@ -47,7 +49,13 @@ fn lista(p: anytype) void {
             i18n.fmt(&nb, "{s} ✓", "{s} ✓", .{nome})
         else
             nome;
+        // O logotipo do serviço antes do nome (ui/logos_conexoes.zig).
+        logos_conexoes.desenhar(ctx, p.dl, cx.tipo.slice(), .{ .x = p.x, .y = p.y - 2, .w = 22, .h = 22 });
+        p.x += logo_dx;
+        p.w -= logo_dx;
         p.line(.semibold, 15, if (cx.revogada) ctx.col(.danger) else ctx.col(.text), linha, 28);
+        p.x -= logo_dx;
+        p.w += logo_dx;
         var vis = cx.visivel;
         p.toggleIf(i18n.tr("Mostrar no perfil", "Display on profile"), "", &vis, !mudando);
         if (vis != cx.visivel) ctx.act(.{ .seguranca = .{ .conexao_mudar = .{ .tipo = cx.tipo, .id = cx.id, .campo = .visivel, .valor = vis } } });
@@ -76,15 +84,31 @@ fn novas(p: anytype) void {
     const fam = p.font(.semibold);
     for (seg.tipos_conectaveis) |tp| {
         const lbl = seg.nomeTipo(tp);
-        const bw = d.width(fam, 14, lbl) + 28;
+        const bw = d.width(fam, 14, lbl) + 48;
         if (x + bw > p.x + p.w and x > p.x) {
             x = p.x;
             p.y += 38;
         }
         const br: d.Rect = .{ .x = x, .y = p.y, .w = bw, .h = 30 };
-        if (servidor_ui.botaoEm(ctx, p.dl, p.id(), br, lbl, .suave, !indo))
+        if (botaoServico(ctx, p.dl, p.id(), br, tp, lbl, !indo))
             ctx.act(.{ .seguranca = .{ .conexao_autorizar = .init(tp) } });
         x += bw + 8;
     }
     p.y += 46;
+}
+
+/// Quanto o nome da conexão anda para a direita, para o logotipo caber antes dele.
+const logo_dx: f32 = 30;
+
+/// O botão suave das Configurações (servidor.zig, `botaoEm`), com o logotipo do serviço
+/// antes do nome.
+fn botaoServico(ctx: *d.Ctx, dl: *c.ImDrawList, id: usize, r: d.Rect, tipo: []const u8, label: []const u8, on: bool) bool {
+    const hb = d.hit(ctx, id, r);
+    qa.mark(r, "button:{s}", .{label});
+    const radius = @max(ctx.th.radius, 3);
+    d.rect(dl, r, ctx.col(.elevated).mix(ctx.col(.text), if (hb.hovered and on) @as(f32, 0.08) else 0), radius);
+    d.border(dl, r, ctx.col(.border).mix(ctx.col(.text), 0.08), radius, 1);
+    logos_conexoes.desenhar(ctx, dl, tipo, .{ .x = r.x + 7, .y = r.y + (r.h - 20) / 2, .w = 20, .h = 20 });
+    d.text(dl, ctx.ui.get(.semibold), 14, r.x + 34, d.centerY(r, 14), ctx.col(.text).alpha(if (on) 1 else 0.45), label);
+    return on and hb.clicked;
 }
