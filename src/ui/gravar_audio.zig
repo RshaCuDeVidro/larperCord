@@ -507,6 +507,14 @@ pub fn button(ctx: *d.Ctx, dl: *c.ImDrawList, fam: anytype, r: d.Rect, prompt: b
     }
 }
 
+/// O atalho com o botão fora da tela (os ícones da caixa escondidos atrás de um botão só,
+/// ui/comp_messages.zig): as mesmas regras do clique, sem desenhar nada.
+pub fn atalho(ctx: *d.Ctx, ch: *const types.Channel) void {
+    if (!takeKey()) return;
+    if (blocked(ctx, ch)) |w| return ctx.st.showToast(ctx.now_ms, true, "{s}", "{s}", .{w});
+    start(ctx, ch.id);
+}
+
 /// A barra da gravação no lugar da caixa: tempo, nível ao vivo, Cancelar e Enviar.
 pub fn bar(ctx: *d.Ctx, dl: *c.ImDrawList, fam: anytype, r: d.Rect, prompt: bool, pill: bool, round_bottom: bool) void {
     const rc = rec orelse return;

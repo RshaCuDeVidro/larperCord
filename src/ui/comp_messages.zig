@@ -2442,6 +2442,74 @@ fn attachTip(ctx: *d.Ctx, ch: *const types.Channel) []const u8 {
     return if (ctx.store.canSendPoll(ch)) i18n.tr("Enviar arquivo ou criar enquete", "Upload a file or create a poll") else i18n.tr("Anexar arquivo", "Attach File");
 }
 
+/// Os ícones da caixa escondidos (Configurações → Recursos → Esconder os ícones da caixa): a
+/// fileira à direita (microfone, opções de envio, GIF, emoji; no tema de terminal também o
+/// [+]) fica atrás de um botão só, e o texto ganha o lugar. O clique nele faz a fileira sair
+/// de trás dele; um clique fora dela, ou num dos botões, esconde de novo. Com a segunda
+/// opção, o mouse em cima da caixa também mostra.
+const Fold = struct {
+    hidden: bool = false,
+    /// 0 escondida … 1 toda à vista (anda com as animações).
+    k: f32 = 1,
+};
+/// Aberta pelo clique (fica até o próximo clique fora ou num botão).
+var icons_open = false;
+/// O clique no botão escondeu a fileira com o mouse em cima da caixa: ela só volta pelo mouse
+/// depois de ele sair da caixa.
+var icons_hover_off = false;
+
+/// O botão no lugar da fileira (`tog`), e quanto dela aparece neste quadro. `row_w`: a largura
+/// da fileira inteira, à esquerda do botão. O estado muda depois de `k` ser lido: o botão que
+/// recebe o soltar do mouse neste quadro ainda está na tela (ele atende no soltar).
+fn iconsFold(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, n: *const kdl.Node, box: d.Rect, tog: d.Rect, row_w: f32, prompt: bool) Fold {
+    const set = &ctx.st.settings;
+    if (!set.composer_hide_icons) {
+        icons_open = false;
+        return .{};
+    }
+    const mouse = ctx.mouse;
+    const in_box = box.contains(mouse.x, mouse.y);
+    if (!in_box) icons_hover_off = false;
+    const hover = set.composer_icons_hover and in_box and !icons_hover_off and !set.open;
+    const shown = icons_open or hover;
+    const k = anim.to(anim.id("composer-icons", @intFromPtr(n)), if (shown) 1 else 0, 16);
+
+    const hb = d.hit(ctx, 0x0E61, tog);
+    qa.mark(tog, "composer-icons", .{});
+    // Opções de envio ligadas (silenciosa, sem menções, se apagando…) não ficam escondidas.
+    const opts_on = ctx.st.send_opts.count() > 0 or autodestruir_ui.ativo(ctx, ctx.st.activeChannel() orelse 0) != null;
+    const ink = if (hb.hovered) ctx.col(.text) else if (opts_on and !shown) ctx.col(.accent) else ctx.col(.muted);
+    if (prompt) {
+        const fs = ctx.th.font_size;
+        d.text(dl, fam.get(.bold), fs, tog.x + 4, d.centerY(tog, fs), if (hb.hovered) ctx.col(.accent) else ink, if (shown) "[»]" else "[«]");
+    } else {
+        const cx = tog.x + tog.w / 2;
+        const cy = tog.y + tog.h / 2;
+        if (shown) {
+            d.rect(dl, tog, ctx.col(.hover).alpha(k), tog.h / 2);
+            icons.chevron(dl, cx, cy, ink.u(), 0);
+        } else {
+            for ([_]f32{ -6, 0, 6 }) |dx| d.circle(dl, cx + dx, cy, 2, ink);
+            if (opts_on) d.circle(dl, tog.right() - 4, tog.y + 4, 3.5, ctx.col(.accent));
+        }
+    }
+    d.tip(ctx, tog, if (shown) i18n.tr("Esconder os botões", "Hide the buttons") else i18n.tr("Mostrar os botões", "Show the buttons"), hb.hovered);
+
+    const row: d.Rect = .{ .x = tog.x - 4 - row_w, .y = box.y, .w = tog.right() - (tog.x - 4 - row_w), .h = box.h };
+    if (hb.clicked) {
+        if (shown) {
+            icons_open = false;
+            if (hover) icons_hover_off = true;
+        } else icons_open = true;
+    } else if (icons_open) {
+        // Um clique fora da fileira esconde (no apertar); num dos botões, no soltar, depois
+        // de o botão atender.
+        if (c.ImGui_IsMouseClicked(0) and !row.contains(mouse.x, mouse.y)) icons_open = false;
+        if (c.ImGui_IsMouseReleased(0) and row.contains(mouse.x, mouse.y) and !tog.contains(mouse.x, mouse.y)) icons_open = false;
+    }
+    return .{ .hidden = true, .k = k };
+}
+
 pub fn composer(ctx: *d.Ctx, n: *const kdl.Node, r_in: d.Rect) void {
     // O estilo dos botões da tela da call segue o da caixa do tema (também na faixa da DM).
     call_grid.text_buttons = d.is(n, "variant", "prompt", "");
@@ -2586,31 +2654,40 @@ pub fn composer(ctx: *d.Ctx, n: *const kdl.Node, r_in: d.Rect) void {
         input_x = r.x + 10 + d.width(fam.get(.bold), fs, p);
         const gw = d.width(fam.get(.bold), fs, "[gif]") + 8;
         const ow = d.width(fam.get(.bold), fs, "[~]") + 8;
-        input_r = r.right() - 84 - gw - ow;
-        const gr: d.Rect = .{ .x = r.right() - 72 - gw, .y = r.y + r.h / 2 - 13, .w = gw, .h = 26 };
-        compose_opts.button(ctx, dl, fam, .{ .x = gr.x - ow - 4, .y = gr.y, .w = ow, .h = 26 }, true);
-        // Gravar áudio (Configurações → Chat).
-        if (gravar.showsButton(ctx)) {
-            const rw = d.width(fam.get(.bold), fs, "[rec]") + 8;
-            input_r -= rw + 4;
-            gravar.button(ctx, dl, fam, .{ .x = gr.x - ow - 8 - rw, .y = gr.y, .w = rw, .h = 26 }, true, &cs.info);
-        }
-        const gh = d.hit(ctx, 40, gr);
-        qa.mark(gr, "composer-gif", .{});
-        d.text(dl, fam.get(.bold), fs, gr.x + 4, d.centerY(gr, fs), if (gh.hovered) ctx.col(.accent) else ctx.col(.muted), "[gif]");
-        if (gh.clicked) ctx.popup(.{ .gif = .{ .x = gr.right(), .y = r.y } });
-        d.tip(ctx, gr, i18n.tr("GIFs", "GIFs"), gh.hovered);
-        const pr: d.Rect = .{ .x = r.right() - 70, .y = r.y + r.h / 2 - 13, .w = 30, .h = 26 };
-        const ph = d.hit(ctx, 1, pr);
-        qa.mark(pr, "composer-attach", .{});
-        d.text(dl, fam.get(.bold), fs, pr.x + 4, d.centerY(pr, fs), if (ph.hovered) ctx.col(.accent) else ctx.col(.muted), "[+]");
-        if (ph.clicked) attachClicked(ctx, &cs.info, pr);
-        d.tip(ctx, pr, attachTip(ctx, &cs.info), ph.hovered);
-        const er: d.Rect = .{ .x = r.right() - 36, .y = r.y + r.h / 2 - 13, .w = 26, .h = 26 };
-        const eh = d.hit(ctx, 2, er);
-        qa.mark(er, "composer-emoji", .{});
-        d.text(dl, fam.get(.regular), 18, er.x + 4, er.y + 2, d.Rgba.white.alpha(if (eh.hovered) 1 else 0.6), "😊");
-        if (eh.clicked) ctx.popup(.{ .emoji = .{ .target = 0, .x = er.right(), .y = r.y } });
+        const mic = gravar.showsButton(ctx);
+        const rw: f32 = if (mic) d.width(fam.get(.bold), fs, "[rec]") + 8 else 0;
+        // Da borda de referência (`rr`) até onde o texto termina: a fileira inteira.
+        const row_off = 84 + gw + ow + (if (mic) rw + 4 else 0);
+        // Escondida: o botão no fim, e a fileira sai de trás dele (`rr` anda junto).
+        const tw = d.width(fam.get(.bold), fs, "[«]") + 8;
+        const tog: d.Rect = .{ .x = r.right() - 10 - tw, .y = r.y + r.h / 2 - 13, .w = tw, .h = 26 };
+        const fold = iconsFold(ctx, dl, fam, n, r, tog, row_off - 10, true);
+        const rr = if (fold.hidden) tog.x + 4 + (1 - fold.k) * (row_off - 10) else r.right();
+        input_r = rr - row_off;
+        if (!fold.hidden or fold.k > 0.01) {
+            if (fold.hidden) c.ImDrawList_PushClipRect(dl, d.v(r.x, r.y), d.v(tog.x - 2, r.bottom()), true);
+            defer if (fold.hidden) c.ImDrawList_PopClipRect(dl);
+            const gr: d.Rect = .{ .x = rr - 72 - gw, .y = r.y + r.h / 2 - 13, .w = gw, .h = 26 };
+            compose_opts.button(ctx, dl, fam, .{ .x = gr.x - ow - 4, .y = gr.y, .w = ow, .h = 26 }, true);
+            // Gravar áudio (Configurações → Chat).
+            if (mic) gravar.button(ctx, dl, fam, .{ .x = gr.x - ow - 8 - rw, .y = gr.y, .w = rw, .h = 26 }, true, &cs.info);
+            const gh = d.hit(ctx, 40, gr);
+            qa.mark(gr, "composer-gif", .{});
+            d.text(dl, fam.get(.bold), fs, gr.x + 4, d.centerY(gr, fs), if (gh.hovered) ctx.col(.accent) else ctx.col(.muted), "[gif]");
+            if (gh.clicked) ctx.popup(.{ .gif = .{ .x = gr.right(), .y = r.y } });
+            d.tip(ctx, gr, i18n.tr("GIFs", "GIFs"), gh.hovered);
+            const pr: d.Rect = .{ .x = rr - 70, .y = r.y + r.h / 2 - 13, .w = 30, .h = 26 };
+            const ph = d.hit(ctx, 1, pr);
+            qa.mark(pr, "composer-attach", .{});
+            d.text(dl, fam.get(.bold), fs, pr.x + 4, d.centerY(pr, fs), if (ph.hovered) ctx.col(.accent) else ctx.col(.muted), "[+]");
+            if (ph.clicked) attachClicked(ctx, &cs.info, pr);
+            d.tip(ctx, pr, attachTip(ctx, &cs.info), ph.hovered);
+            const er: d.Rect = .{ .x = rr - 36, .y = r.y + r.h / 2 - 13, .w = 26, .h = 26 };
+            const eh = d.hit(ctx, 2, er);
+            qa.mark(er, "composer-emoji", .{});
+            d.text(dl, fam.get(.regular), 18, er.x + 4, er.y + 2, d.Rgba.white.alpha(if (eh.hovered) 1 else 0.6), "😊");
+            if (eh.clicked) ctx.popup(.{ .emoji = .{ .target = 0, .x = er.right(), .y = r.y } });
+        } else if (mic) gravar.atalho(ctx, &cs.info);
     } else {
         const radius = cl.radius orelse if (pill) r.h / 2 else ctx.th.radius + 4;
         const flags: c_int = if (st.reply_to != 0 or st.editing != 0) c.ImDrawFlags_RoundBottom else 0;
@@ -2625,33 +2702,44 @@ pub fn composer(ctx: *d.Ctx, n: *const kdl.Node, r_in: d.Rect) void {
         icons.plus(dl, ar.x + 14, ar.y + 14, 5.5, box_bg.u());
         if (ah.clicked) attachClicked(ctx, &cs.info, ar);
         d.tip(ctx, ar, attachTip(ctx, &cs.info), ah.hovered);
-        const ex = r.right() - (if (pill) @as(f32, 84) else 40);
-        const gr: d.Rect = .{ .x = ex - 36, .y = r.y + r.h / 2 - 11, .w = 32, .h = 22 };
-        const gh = d.hit(ctx, 40, gr);
-        qa.mark(gr, "composer-gif", .{});
-        const gif_ink = if (gh.hovered) ctx.col(.text) else ctx.col(.muted);
-        d.border(dl, gr, gif_ink, 5, 1.5);
-        d.text(dl, fam.get(.bold), 11, gr.x + (gr.w - d.width(fam.get(.bold), 11, "GIF")) / 2, d.centerY(gr, 11), gif_ink, "GIF");
-        if (gh.clicked) ctx.popup(.{ .gif = .{ .x = gr.right(), .y = r.y } });
-        d.tip(ctx, gr, i18n.tr("GIFs", "GIFs"), gh.hovered);
-        // Opções da próxima mensagem (silenciosa, sem prévias, sem menções).
-        const opt_r: d.Rect = .{ .x = gr.x - 34, .y = r.y + r.h / 2 - 13, .w = 28, .h = 26 };
-        compose_opts.button(ctx, dl, fam, opt_r, false);
-        // Gravar áudio, à esquerda das opções (Configurações → Chat).
-        var left_edge = opt_r.x;
-        if (gravar.showsButton(ctx)) {
-            const mr: d.Rect = .{ .x = opt_r.x - 32, .y = r.y + r.h / 2 - 14, .w = 28, .h = 28 };
-            gravar.button(ctx, dl, fam, mr, false, &cs.info);
-            left_edge = mr.x;
-        }
-        const er: d.Rect = .{ .x = ex, .y = r.y + r.h / 2 - 14, .w = 28, .h = 28 };
-        const eh = d.hit(ctx, 2, er);
-        qa.mark(er, "composer-emoji", .{});
-        const ek = anim.to(anim.id("emoji", @intFromPtr(n)), if (eh.hovered) 1 else 0, 20);
-        const es: f32 = 20 + 2 * ek;
-        d.text(dl, fam.get(.regular), es, ex + 14 - es / 2, r.y + r.h / 2 - es * 0.6, d.Rgba.white.alpha(0.55 + 0.45 * ek), "😊");
-        if (eh.clicked) ctx.popup(.{ .emoji = .{ .target = 0, .x = er.right(), .y = r.y } });
-        d.tip(ctx, er, i18n.tr("Emojis", "Emoji"), eh.hovered);
+        // O emoji fica em `ex`; o GIF, as opções e o microfone, à esquerda dele.
+        const ex0 = r.right() - (if (pill) @as(f32, 84) else 40);
+        const mic = gravar.showsButton(ctx);
+        const row_w: f32 = 98 + (if (mic) @as(f32, 32) else 0);
+        // Escondida: o botão no lugar do emoji, e a fileira sai de trás dele.
+        const fold = iconsFold(ctx, dl, fam, n, r, .{ .x = ex0, .y = r.y + r.h / 2 - 14, .w = 28, .h = 28 }, row_w, false);
+        var left_edge = ex0 - 4;
+        if (!fold.hidden or fold.k > 0.01) {
+            const ex = if (fold.hidden) ex0 - 32 + (1 - fold.k) * row_w else ex0;
+            if (fold.hidden) c.ImDrawList_PushClipRect(dl, d.v(r.x, r.y), d.v(ex0 - 2, r.bottom()), true);
+            defer if (fold.hidden) c.ImDrawList_PopClipRect(dl);
+            const gr: d.Rect = .{ .x = ex - 36, .y = r.y + r.h / 2 - 11, .w = 32, .h = 22 };
+            const gh = d.hit(ctx, 40, gr);
+            qa.mark(gr, "composer-gif", .{});
+            const gif_ink = if (gh.hovered) ctx.col(.text) else ctx.col(.muted);
+            d.border(dl, gr, gif_ink, 5, 1.5);
+            d.text(dl, fam.get(.bold), 11, gr.x + (gr.w - d.width(fam.get(.bold), 11, "GIF")) / 2, d.centerY(gr, 11), gif_ink, "GIF");
+            if (gh.clicked) ctx.popup(.{ .gif = .{ .x = gr.right(), .y = r.y } });
+            d.tip(ctx, gr, i18n.tr("GIFs", "GIFs"), gh.hovered);
+            // Opções da próxima mensagem (silenciosa, sem prévias, sem menções).
+            const opt_r: d.Rect = .{ .x = gr.x - 34, .y = r.y + r.h / 2 - 13, .w = 28, .h = 26 };
+            compose_opts.button(ctx, dl, fam, opt_r, false);
+            // Gravar áudio, à esquerda das opções (Configurações → Chat).
+            left_edge = opt_r.x;
+            if (mic) {
+                const mr: d.Rect = .{ .x = opt_r.x - 32, .y = r.y + r.h / 2 - 14, .w = 28, .h = 28 };
+                gravar.button(ctx, dl, fam, mr, false, &cs.info);
+                left_edge = mr.x;
+            }
+            const er: d.Rect = .{ .x = ex, .y = r.y + r.h / 2 - 14, .w = 28, .h = 28 };
+            const eh = d.hit(ctx, 2, er);
+            qa.mark(er, "composer-emoji", .{});
+            const ek = anim.to(anim.id("emoji", @intFromPtr(n)), if (eh.hovered) 1 else 0, 20);
+            const es: f32 = 20 + 2 * ek;
+            d.text(dl, fam.get(.regular), es, ex + 14 - es / 2, r.y + r.h / 2 - es * 0.6, d.Rgba.white.alpha(0.55 + 0.45 * ek), "😊");
+            if (eh.clicked) ctx.popup(.{ .emoji = .{ .target = 0, .x = er.right(), .y = r.y } });
+            d.tip(ctx, er, i18n.tr("Emojis", "Emoji"), eh.hovered);
+        } else if (mic) gravar.atalho(ctx, &cs.info);
         if (pill) {
             const sr: d.Rect = .{ .x = r.right() - 44, .y = r.y + r.h / 2 - 17, .w = 34, .h = 34 };
             const sh = d.hit(ctx, 3, sr);

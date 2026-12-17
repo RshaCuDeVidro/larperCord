@@ -231,6 +231,15 @@ pub const Settings = struct {
     /// O @ na barra que aparece com o mouse em cima da mensagem de outra pessoa: a
     /// menção dela vai para a caixa, onde está o cursor.
     mention_button: bool = true,
+    /// Um quadradinho da cor antes de cada código de cor nas mensagens (`#ff5500`, `rgb(…)`,
+    /// `hsl(…)`; core/codigo_cor.zig, ui/rich.zig). Desligado, nada é procurado nem desenhado.
+    color_swatches: bool = true,
+    /// Os botões à direita da caixa de texto (microfone, opções de envio, GIF, emoji) ficam
+    /// atrás de um botão só, e o texto ganha o lugar (ui/comp_messages.zig). Desligado de
+    /// começo: a caixa de sempre. `composer_icons_hover`: com o mouse em cima da caixa, a
+    /// fileira aparece sozinha (só vale com a de cima).
+    composer_hide_icons: bool = false,
+    composer_icons_hover: bool = false,
     /// Texto em voz alta (core/fala.zig, platform/fala.zig): `tts` é o "Permitir a
     /// reprodução e o uso do /tts" do Discord; `tts_receive`, quando ler as mensagens que
     /// vêm com TTS (0 nunca, 1 no canal aberto, 2 em todos); `tts_own`, ler também as
@@ -568,6 +577,8 @@ pub const Settings = struct {
         h = h *% 31 +% @intFromBool(s.show_embeds);
         // No modo economia, emoji personalizado vira `:nome:` (ui/rich.zig).
         h = h *% 31 +% @intFromBool(s.data_saver);
+        // A amostra de cor ocupa lugar antes do código (ui/rich.zig).
+        h = h *% 31 +% @intFromBool(s.color_swatches);
         return h;
     }
 };

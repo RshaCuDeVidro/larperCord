@@ -513,6 +513,7 @@ fn build(app: *App, now_ms: i64) bool {
     };
     rich.frame_ctx = &ctx;
     rich.emoji_images = @import("ui/emoji_img.zig").enabled(&ctx);
+    rich.color_swatches = app.st.settings.color_swatches;
     d.opt_theme = th;
     ui.draw(&ctx, p.alvo, &p.estado);
     // O popup aberto aqui (o cartão de alguém da call, o menu do microfone, o mixer)

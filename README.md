@@ -123,6 +123,11 @@ The official client is a whole browser dressed up as an app. On the same PC:
   messages, and the Scheduled tab next to saved messages lists them all to edit, send now or cancel. One
   Discord refuses (no permission, slowmode, a deleted channel) stays there with the reason. Text only,
   kept per account on your computer; Settings → Features turns it off.
+- **Color swatches**: `#ff5500`, `rgb(255, 85, 0)` and `hsl(…)` in a message, in code too, get a small
+  square of that color; hover it for hex and rgb, click it to copy the code. Issue numbers and years
+  (`#123`, `#2024`) aren't colors.
+- **A tidier message box** (optional): the microphone, send options, GIF and emoji go behind one button
+  at the end of the box, shown with a click or while the mouse is over the box.
 - **What changed in an edit**: on a message the app saw before it was edited, "(edited)" shows the changes
   word by word (removed in red, added in green), with the last 3 versions kept in memory.
 - **Talk time in calls**: how long each person talked, with bars, when you leave a call and from the call

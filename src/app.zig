@@ -1632,6 +1632,17 @@ pub const App = struct {
         return i18n.fromSetting(app.st.settings.language_code.slice());
     }
 
+    /// Configurações → Recursos → Amostras de cor, a cada quadro: o markdown só procura os
+    /// códigos de cor com a opção ligada (core/markdown.zig `cores`). Ligada de novo, as
+    /// mensagens que chegaram com ela desligada são lidas outra vez (`Store.refazCores`).
+    fn syncCores(app: *App) void {
+        const md = @import("core/markdown.zig");
+        const on = app.st.settings.color_swatches;
+        if (md.cores.load(.monotonic) == on) return;
+        md.cores.store(on, .monotonic);
+        if (on) app.store.refazCores();
+    }
+
     /// O idioma das configurações mudou (ou a pasta de traduções foi relida)? Aplica.
     /// Configurações → Animações (o "Reduzir movimento", o sistema, a velocidade, o estilo
     /// e os grupos) e o movimento do tema (`metrics motion-style= motion-speed=`), a cada
@@ -4861,6 +4872,7 @@ pub const App = struct {
             app.store.keep_edits = set.edit_diff;
             // A rede guarda os canais de voz escondidos só com a opção (core/canal_oculto.zig).
             @import("core/canal_oculto.zig").mostrar.store(set.show_hidden_channels, .monotonic);
+            app.syncCores();
             msg_cache.enabled = set.message_cache;
             widgets.hour12 = !set.clock_24h;
             app.images.data_saver = set.data_saver;
@@ -5312,6 +5324,7 @@ pub const App = struct {
         app.store.keep_log = set.message_log;
         app.store.keep_edits = set.edit_diff;
         @import("core/canal_oculto.zig").mostrar.store(set.show_hidden_channels, .monotonic);
+        app.syncCores();
         widgets.hour12 = !set.clock_24h;
         app.images.data_saver = set.data_saver;
         if (app.st.filtros.focus_until != 0 and !app.st.filtros.focusOn(now_ms)) app.st.filtros.endFocus(&app.store);
