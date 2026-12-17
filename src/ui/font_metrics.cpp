@@ -347,3 +347,126 @@ extern "C" bool larper_emoji_render(void* face_p, unsigned gid, int px, unsigned
     *drawn_h = dh;
     return true;
 }
+
+// --- As letras do texto de uma imagem editada (ui/editor_imagem.zig) ---------------------
+//
+// Um texto anotado entra no PNG no tamanho de verdade da imagem (numa foto grande, letras
+// de mais de 100 pixels). Ele não passa pelo atlas: letras desse tamanho fariam o atlas
+// crescer e ficar grande até o app fechar. Cada letra sai do FreeType, da mesma fonte que
+// o ImGui escolheu para ela na tela (a principal ou uma reserva mesclada: japonês,
+// símbolos, emoji), no tamanho pedido como o imgui_freetype.cpp pede.
+
+struct LarperGlifo {
+    int w, h, pitch, bgra;
+    const unsigned char* buf;
+    float x0, y0, avanco, escala;
+};
+
+struct LarperFaceTexto {
+    const void* data;
+    int no;
+    FT_Face face;
+};
+static LarperFaceTexto larper_faces_texto[16];
+static int larper_faces_texto_n = 0;
+
+static FT_Face larper_face_texto(const ImFontConfig* src) {
+    for (int i = 0; i < larper_faces_texto_n; i++)
+        if (larper_faces_texto[i].data == src->FontData && larper_faces_texto[i].no == (int)src->FontNo) return larper_faces_texto[i].face;
+    if (larper_faces_texto_n == 16 || src->FontData == NULL) return NULL;
+    if (larper_emoji_lib == NULL && FT_Init_FreeType(&larper_emoji_lib) != 0) {
+        larper_emoji_lib = NULL;
+        return NULL;
+    }
+    FT_Face face = NULL;
+    if (FT_New_Memory_Face(larper_emoji_lib, (const FT_Byte*)src->FontData, (FT_Long)src->FontDataSize, (FT_Long)src->FontNo, &face) != 0) return NULL;
+    larper_faces_texto[larper_faces_texto_n++] = { src->FontData, (int)src->FontNo, face };
+    return face;
+}
+
+// Põe a face no tamanho `px` da fonte `src` de `font` (FontBakedInit do imgui_freetype.cpp).
+// Devolve a escala do desenho: 1, ou numa fonte só de imagens (o emoji colorido), a do
+// tamanho dela até `px`.
+static float larper_face_tamanho(ImFont* font, const ImFontConfig* src, FT_Face face, float px) {
+    float size = px;
+    const float ref = font->Sources[0]->SizePixels;
+    if (src->MergeMode && src->SizePixels != 0.0f && ref != 0.0f) size *= src->SizePixels / ref;
+    size *= src->ExtraSizeScale;
+    const unsigned flags = src->FontLoaderFlags | font->OwnerAtlas->FontLoaderFlags;
+    if (src->MergeMode && (flags & ImGuiFreeTypeLoaderFlags_LarperMatchEm)) {
+        FT_Face main_face = larper_face_texto(font->Sources[0]);
+        if (main_face != NULL && FT_IS_SCALABLE(face) && FT_IS_SCALABLE(main_face))
+            size *= ((float)(face->ascender - face->descender) / face->units_per_EM) / ((float)(main_face->ascender - main_face->descender) / main_face->units_per_EM);
+    }
+    if (!FT_IS_SCALABLE(face) && FT_HAS_FIXED_SIZES(face) && face->num_fixed_sizes > 0) {
+        int best = 0;
+        for (int i = 1; i < face->num_fixed_sizes; i++)
+            if (face->available_sizes[i].y_ppem > face->available_sizes[best].y_ppem) best = i;
+        FT_Select_Size(face, best);
+        const float strike = (float)face->available_sizes[best].y_ppem / 64.0f;
+        return strike > 0.0f ? size / strike : 1.0f;
+    }
+    FT_Size_RequestRec req;
+    req.type = (flags & ImGuiFreeTypeLoaderFlags_Bitmap) ? FT_SIZE_REQUEST_TYPE_NOMINAL : FT_SIZE_REQUEST_TYPE_REAL_DIM;
+    req.width = 0;
+    req.height = (FT_Long)(size * 64.0f);
+    req.horiResolution = 0;
+    req.vertResolution = 0;
+    FT_Request_Size(face, &req);
+    return 1.0f;
+}
+
+// A linha de base no tamanho `px` (o Ascent que o ImGui guarda, arredondado).
+extern "C" float larper_glifo_ascent(ImFont* font, float px) {
+    if (font->Sources.Size == 0) return px * 0.8f;
+    const ImFontConfig* src = font->Sources[0];
+    FT_Face face = larper_face_texto(src);
+    if (face == NULL) return px * 0.8f;
+    const float escala = larper_face_tamanho(font, src, face, px);
+    return ImRoundSigned64((float)face->size->metrics.ascender / 64.0f * escala);
+}
+
+// A letra `cp` no tamanho `px` (`ascent`: de larper_glifo_ascent). `probe`: um tamanho em que
+// o texto já está na tela, para perguntar ao ImGui de que fonte a letra vem sem pôr nada
+// novo no atlas. O desenho em `out->buf` vale até a próxima letra.
+extern "C" bool larper_glifo(ImFont* font, float probe, unsigned cp, float px, float ascent, LarperGlifo* out) {
+    ImFontBaked* baked = font->GetFontBaked(probe);
+    if (baked == NULL) return false;
+    const ImFontGlyph* g = baked->FindGlyphNoFallback((ImWchar)cp);
+    if (g == NULL) {
+        cp = font->FallbackChar;
+        g = baked->FindGlyph((ImWchar)cp);
+    }
+    if (g == NULL || (int)g->SourceIdx >= font->Sources.Size) return false;
+    const ImFontConfig* src = font->Sources[g->SourceIdx];
+    FT_Face face = larper_face_texto(src);
+    if (face == NULL) return false;
+    const float escala = larper_face_tamanho(font, src, face, px);
+    const unsigned flags = src->FontLoaderFlags | font->OwnerAtlas->FontLoaderFlags;
+    FT_Int32 load = FT_LOAD_DEFAULT | FT_LOAD_TARGET_LIGHT;
+    if (flags & ImGuiFreeTypeLoaderFlags_LoadColor) load |= FT_LOAD_COLOR;
+    if (FT_Load_Glyph(face, FT_Get_Char_Index(face, cp), load) != 0) return false;
+    FT_GlyphSlot slot = face->glyph;
+    if (slot->format != FT_GLYPH_FORMAT_BITMAP && FT_Render_Glyph(slot, FT_RENDER_MODE_NORMAL) != 0) return false;
+    const FT_Bitmap& bm = slot->bitmap;
+    const bool vazio = bm.width == 0 || bm.rows == 0;
+    if (!vazio && bm.pixel_mode != FT_PIXEL_MODE_GRAY && bm.pixel_mode != FT_PIXEL_MODE_BGRA) return false;
+    const float ref = font->Sources[0]->SizePixels;
+    const float off = ref != 0.0f ? px / ref : 1.0f;
+    out->w = vazio ? 0 : (int)bm.width;
+    out->h = vazio ? 0 : (int)bm.rows;
+    out->pitch = bm.pitch;
+    out->bgra = bm.pixel_mode == FT_PIXEL_MODE_BGRA;
+    out->buf = bm.buffer;
+    out->escala = escala;
+    out->x0 = (float)slot->bitmap_left * escala + ImFloor(src->GlyphOffset.x * off + 0.5f);
+    out->y0 = -(float)slot->bitmap_top * escala + ImFloor(src->GlyphOffset.y * off + 0.5f) + ascent;
+    out->avanco = (float)slot->advance.x / 64.0f * escala;
+    return true;
+}
+
+// Fecha as faces abertas para o texto (a memória do FreeType volta).
+extern "C" void larper_glifo_fim(void) {
+    for (int i = 0; i < larper_faces_texto_n; i++) FT_Done_Face(larper_faces_texto[i].face);
+    larper_faces_texto_n = 0;
+}

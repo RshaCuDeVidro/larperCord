@@ -1,7 +1,7 @@
 //! Spoiler e texto alternativo dos arquivos da bandeja, antes de enviar: os
 //! dois botões no cartão de cada arquivo e a janelinha do texto alternativo.
 //! Vão no envio como `SPOILER_` no nome e `description` do anexo. Numa imagem
-//! parada, também o Editar (cortar e esconder pedaços: ui/editor_imagem.zig).
+//! parada, também o Editar (cortar, esconder pedaços e anotar: ui/editor_imagem.zig).
 const std = @import("std");
 const c = @import("c");
 const d = @import("draw.zig");
@@ -34,7 +34,7 @@ pub fn cardButtons(ctx: *d.Ctx, dl: *c.ImDrawList, i: usize, u: *Upload, pr: d.R
         qa.mark(er, "upload-edit:{d}", .{i});
         d.rect(dl, er, ctx.col(.overlay).alpha(if (eh.hovered) 1 else 0.85), radius);
         _ = d.textClipped(dl, fam.get(.bold), 10.5, er.x + 6, d.centerY(er, 10.5), ctx.col(.text), label, er.w - 8);
-        d.tip(ctx, er, i18n.tr("Cortar e esconder partes da imagem", "Crop and hide parts of the image"), eh.hovered);
+        d.tip(ctx, er, i18n.tr("Cortar, esconder partes, desenhar e escrever na imagem", "Crop, hide parts, draw and write on the image"), eh.hovered);
         if (eh.clicked) @import("editor_imagem.zig").abrir(ctx, i);
     }
     // ALT: aceso quando já tem texto.

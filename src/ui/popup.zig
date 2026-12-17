@@ -343,7 +343,9 @@ pub fn draw(ctx: *d.Ctx) void {
     // Esc com uma anotação aberta só cancela a edição (ui/saved.zig).
     const editing_note = ctx.st.popup == .saved and saved_ui.isEditing();
     // Esc na vista grande do seletor de GIFs volta à pequena (ui/gif_picker.zig).
-    const esc = c.ImGui_IsKeyPressed(c.ImGuiKey_Escape) and !editing_note and !@import("dropdown.zig").ownsEsc() and !@import("gif_picker.zig").ownsEsc(ctx);
+    // O editor de imagem com um texto aberto ou uma anotação escolhida fecha só isso (ui/editor_imagem.zig).
+    const esc = c.ImGui_IsKeyPressed(c.ImGuiKey_Escape) and !editing_note and !@import("dropdown.zig").ownsEsc() and !@import("gif_picker.zig").ownsEsc(ctx) and
+        !(ctx.st.popup == .editar_imagem and @import("editor_imagem.zig").ownsEsc());
     // Com um submenu aberto, o Esc fecha só ele (o menu fica).
     if (esc and !outside and submenuAberto(ctx)) {
         fecharSubmenu();

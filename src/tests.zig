@@ -154,6 +154,8 @@ test {
     _ = @import("core/png_escrita.zig");
     _ = @import("core/metadados.zig");
     _ = @import("core/imagem_edicao.zig");
+    _ = @import("core/desenho.zig");
+    _ = @import("core/anotacao.zig");
     _ = @import("core/recorte.zig");
     _ = @import("core/qr.zig");
     _ = @import("net/remote_auth_proto.zig");
