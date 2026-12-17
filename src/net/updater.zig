@@ -1,4 +1,5 @@
-//! Atualização: pergunta ao GitHub qual é a última versão, baixa os arquivos
+//! Atualização: pergunta ao github.com qual é a última versão (o redirecionamento do
+//! `releases/latest`, sem a API: core/version.zig `latest_url`), baixa os arquivos
 //! desta plataforma, confere o SHA256SUMS (assinado) e troca o executável que
 //! está rodando (no caminho e com o nome dele) e as DLLs ao lado. Quem pede o
 //! reinício é a interface. Roda numa thread só dela, e nada aqui existe enquanto
@@ -15,8 +16,7 @@ const token_env = @import("../platform/token_env.zig");
 const alloc = std.heap.c_allocator;
 
 pub const current: []const u8 = build_options.version;
-const latest_url = "https://api.github.com/repos/RshaCuDeVidro/larperCord/releases/latest";
-pub const releases_page = "https://github.com/RshaCuDeVidro/larperCord/releases";
+pub const releases_page = version.repo_url ++ "/releases";
 
 /// Arquivos publicados desta plataforma e onde cada um fica (core/atualizacao.zig).
 const files = at.files(sys.windows, build_options.single_exe);
@@ -37,7 +37,7 @@ pub const Status = struct {
     err: Error = .none,
     /// De 0 a 100, enquanto baixa.
     percent: u8 = 0,
-    latest_buf: [32]u8 = @splat(0),
+    latest_buf: [version.max_tag]u8 = @splat(0),
     latest_len: u8 = 0,
 
     pub fn latest(s: *const Status) []const u8 {
@@ -53,8 +53,6 @@ pub var offline = false;
 var wake_fn: ?*const fn () void = null;
 /// Aviso de "tem versão nova" que a interface ainda não mostrou.
 var notice_pending = std.atomic.Value(bool).init(false);
-/// Links dos arquivos da última resposta (nome -> URL).
-var assets: std.StringHashMapUnmanaged([]u8) = .empty;
 
 pub fn setup(wake: *const fn () void) void {
     wake_fn = wake;
@@ -163,30 +161,37 @@ pub fn wakeUi() void {
     if (wake_fn) |w| w();
 }
 
-pub fn fetch(url: [:0]const u8, out: *std.ArrayList(u8), max: usize, progress: ?*std.atomic.Value(usize)) !void {
+/// Um pedido da atualização, como todos: só HTTPS (também nos redirecionamentos), o
+/// certificado conferido (sys.curlTls), o proxy das configurações e os prazos. O curl copia
+/// os textos que recebe.
+fn easy(url: [:0]const u8) !*c.CURL {
     // A verificação roda antes do gateway: sem isto, o primeiro curl_easy_init iniciava o curl
     // com o malloc comum e as funções que contam (platform/mem_contas.zig) não entravam mais.
     @import("../ui/images.zig").curlGlobalInit();
     const h = c.curl_easy_init() orelse return error.Network;
-    defer c.curl_easy_cleanup(h);
-    var sink: Sink = .{ .out = out, .max = max, .progress = progress };
     var ua_buf: [48]u8 = undefined;
     const ua = std.fmt.bufPrintSentinel(&ua_buf, "larperCord/{s}", .{current}, 0) catch "larperCord";
     _ = c.curl_easy_setopt(h, c.CURLOPT_URL, url.ptr);
     _ = c.curl_easy_setopt(h, c.CURLOPT_USERAGENT, ua.ptr);
-    _ = c.curl_easy_setopt(h, c.CURLOPT_FOLLOWLOCATION, @as(c_long, 1));
-    _ = c.curl_easy_setopt(h, c.CURLOPT_MAXREDIRS, @as(c_long, 5));
-    // Só HTTPS, inclusive nos redirecionamentos.
     _ = c.curl_easy_setopt(h, c.CURLOPT_PROTOCOLS_STR, "https");
     _ = c.curl_easy_setopt(h, c.CURLOPT_REDIR_PROTOCOLS_STR, "https");
     _ = c.curl_easy_setopt(h, c.CURLOPT_CONNECTTIMEOUT, @as(c_long, 15));
     _ = c.curl_easy_setopt(h, c.CURLOPT_LOW_SPEED_LIMIT, @as(c_long, 1024));
     _ = c.curl_easy_setopt(h, c.CURLOPT_LOW_SPEED_TIME, @as(c_long, 30));
-    _ = c.curl_easy_setopt(h, c.CURLOPT_WRITEFUNCTION, Sink.write);
-    _ = c.curl_easy_setopt(h, c.CURLOPT_WRITEDATA, &sink);
     sys.curlTls(h);
     var pb: proxy.Buf = undefined;
     if (proxy.forUrl(&pb, url)) |p| _ = c.curl_easy_setopt(h, c.CURLOPT_PROXY, p.ptr);
+    return h;
+}
+
+pub fn fetch(url: [:0]const u8, out: *std.ArrayList(u8), max: usize, progress: ?*std.atomic.Value(usize)) !void {
+    const h = try easy(url);
+    defer c.curl_easy_cleanup(h);
+    var sink: Sink = .{ .out = out, .max = max, .progress = progress };
+    _ = c.curl_easy_setopt(h, c.CURLOPT_FOLLOWLOCATION, @as(c_long, 1));
+    _ = c.curl_easy_setopt(h, c.CURLOPT_MAXREDIRS, @as(c_long, 5));
+    _ = c.curl_easy_setopt(h, c.CURLOPT_WRITEFUNCTION, Sink.write);
+    _ = c.curl_easy_setopt(h, c.CURLOPT_WRITEDATA, &sink);
     if (c.curl_easy_perform(h) != c.CURLE_OK) return error.Network;
     var code: c_long = 0;
     _ = c.curl_easy_getinfo(h, c.CURLINFO_RESPONSE_CODE, &code);
@@ -194,37 +199,58 @@ pub fn fetch(url: [:0]const u8, out: *std.ArrayList(u8), max: usize, progress: ?
     if (code != 200) return error.Network;
 }
 
-fn runCheck() !void {
+/// Para onde `url` manda (o Location de um 301 ou 302), sem ir até lá: só o cabeçalho (HEAD).
+fn redirectOf(url: [:0]const u8, buf: []u8) ![]const u8 {
+    const h = try easy(url);
+    defer c.curl_easy_cleanup(h);
+    _ = c.curl_easy_setopt(h, c.CURLOPT_NOBODY, @as(c_long, 1));
+    _ = c.curl_easy_setopt(h, c.CURLOPT_FOLLOWLOCATION, @as(c_long, 0));
+    // Um HEAD não tem corpo; se vier algum, pouco e jogado fora.
     var body: std.ArrayList(u8) = .empty;
     defer body.deinit(alloc);
-    try fetch(latest_url, &body, 2 * 1024 * 1024, null);
-    var arena = std.heap.ArenaAllocator.init(alloc);
-    defer arena.deinit();
-    const v = try std.json.parseFromSliceLeaky(std.json.Value, arena.allocator(), body.items, .{});
-    if (v != .object) return error.Network;
-    const tag_v = v.object.get("tag_name") orelse return error.NoRelease;
-    if (tag_v != .string) return error.NoRelease;
-    const tag = tag_v.string;
-    var it = assets.iterator();
-    while (it.next()) |e| {
-        alloc.free(e.key_ptr.*);
-        alloc.free(e.value_ptr.*);
+    var sink: Sink = .{ .out = &body, .max = 64 * 1024 };
+    _ = c.curl_easy_setopt(h, c.CURLOPT_WRITEFUNCTION, Sink.write);
+    _ = c.curl_easy_setopt(h, c.CURLOPT_WRITEDATA, &sink);
+    if (c.curl_easy_perform(h) != c.CURLE_OK) return error.Network;
+    var code: c_long = 0;
+    _ = c.curl_easy_getinfo(h, c.CURLINFO_RESPONSE_CODE, &code);
+    if (code == 404) return error.NoRelease;
+    if (code < 300 or code > 399) return error.Network;
+    var loc: [*c]u8 = null;
+    _ = c.curl_easy_getinfo(h, c.CURLINFO_REDIRECT_URL, &loc);
+    if (loc == null) return error.NoRelease;
+    const s = std.mem.span(loc);
+    if (s.len > buf.len) return error.NoRelease;
+    @memcpy(buf[0..s.len], s);
+    return buf[0..s.len];
+}
+
+/// A tag da última versão publicada, em `buf` (core/version.zig `destino`). Um repositório que
+/// mudou de nome manda para o `releases/latest` do endereço novo: no máximo 3 vezes.
+pub fn latestTag(buf: *[version.max_tag]u8) ![]const u8 {
+    var url_buf: [512]u8 = undefined;
+    var url: [:0]const u8 = version.latest_url;
+    var loc_buf: [512]u8 = undefined;
+    for (0..4) |_| {
+        switch (version.destino(try redirectOf(url, &loc_buf))) {
+            .tag => |t| {
+                @memcpy(buf[0..t.len], t);
+                return buf[0..t.len];
+            },
+            .outro => |u| url = std.fmt.bufPrintSentinel(&url_buf, "{s}", .{u}, 0) catch return error.NoRelease,
+            .nenhum => return error.NoRelease,
+        }
     }
-    assets.clearRetainingCapacity();
-    if (v.object.get("assets")) |list| if (list == .array) for (list.array.items) |a| {
-        if (a != .object) continue;
-        const name = a.object.get("name") orelse continue;
-        const url = a.object.get("browser_download_url") orelse continue;
-        if (name != .string or url != .string) continue;
-        const nk = try alloc.dupe(u8, name.string);
-        const uk = try alloc.dupe(u8, url.string);
-        try assets.put(alloc, nk, uk);
-    };
+    return error.NoRelease;
+}
+
+fn runCheck() !void {
+    var tb: [version.max_tag]u8 = undefined;
+    const tag = try latestTag(&tb);
     const m = mutex orelse return;
     c.SDL_LockMutex(m);
-    const n = @min(tag.len, status.latest_buf.len);
-    @memcpy(status.latest_buf[0..n], tag[0..n]);
-    status.latest_len = @intCast(n);
+    @memcpy(status.latest_buf[0..tag.len], tag);
+    status.latest_len = @intCast(tag.len);
     c.SDL_UnlockMutex(m);
     if (version.newer(tag, current)) {
         notice_pending.store(true, .release);
@@ -232,9 +258,9 @@ fn runCheck() !void {
     } else set(.up_to_date, .none, 0);
 }
 
-fn assetUrl(buf: []u8, name: []const u8) ![:0]const u8 {
-    const u = assets.get(name) orelse return error.NoRelease;
-    return std.fmt.bufPrintSentinel(buf, "{s}", .{u}, 0) catch error.NoRelease;
+/// O endereço de um arquivo da versão `tag` (a que `check` achou; sem ela, nenhum).
+fn assetUrl(buf: []u8, tag: []const u8, name: []const u8) ![:0]const u8 {
+    return version.assetUrl(buf, tag, name) orelse error.NoRelease;
 }
 
 /// Instalado por um gerenciador de pacotes (a pasta do programa não é de quem usa): é ele quem
@@ -249,19 +275,21 @@ fn runInstall() !void {
     var sb: [1024]u8 = undefined;
     const exe = selfPath(&sb) orelse return error.Disk;
     var ub: [1024]u8 = undefined;
+    // A versão que a verificação achou: todos os arquivos vêm dela.
+    const snap = snapshot();
+    const tag = snap.latest();
 
     // A lista assinada vem primeiro: sem ela, nada é baixado.
     var sums: std.ArrayList(u8) = .empty;
     defer sums.deinit(alloc);
     var sig: std.ArrayList(u8) = .empty;
     defer sig.deinit(alloc);
-    try fetch(try assetUrl(&ub, "SHA256SUMS"), &sums, 64 * 1024, null);
-    try fetch(try assetUrl(&ub, "SHA256SUMS.sig"), &sig, 4096, null);
+    try fetch(try assetUrl(&ub, tag, "SHA256SUMS"), &sums, 64 * 1024, null);
+    try fetch(try assetUrl(&ub, tag, "SHA256SUMS.sig"), &sig, 4096, null);
     if (!version.signatureOk(sums.items, sig.items, version.release_key_hex)) return error.BadSignature;
     // A versão assinada (a primeira linha) tem que ser a da tag e mais nova que esta: uma
     // release velha republicada não faz o app voltar para trás.
-    const snap = snapshot();
-    switch (version.checkSigned(sums.items, snap.latest(), current)) {
+    switch (version.checkSigned(sums.items, tag, current)) {
         .ok => {},
         .missing, .mismatch, .not_newer => return error.BadVersion,
     }
@@ -279,7 +307,7 @@ fn runInstall() !void {
         const want = version.sumFor(sums.items, f.asset) orelse return error.BadHash;
         var data: std.ArrayList(u8) = .empty;
         defer data.deinit(alloc);
-        try fetch(try assetUrl(&ub, f.asset), &data, 128 * 1024 * 1024, null);
+        try fetch(try assetUrl(&ub, tag, f.asset), &data, 128 * 1024 * 1024, null);
         var got: [32]u8 = undefined;
         std.crypto.hash.sha2.Sha256.hash(data.items, &got, .{});
         if (!std.mem.eql(u8, &got, &want)) return error.BadHash;
