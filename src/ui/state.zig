@@ -96,6 +96,8 @@ pub const Popup = union(enum) {
     editar_imagem: struct { index: u8 },
     /// Recortar a foto da conta antes de mandar (ui/recorte_foto.zig).
     recorte_foto,
+    /// Legendar um GIF do seletor (ui/legenda_gif.zig; o estado fica lá).
+    legenda_gif,
     /// "Editar perfil do servidor": apelido, pronomes, bio, foto e banner de lá
     /// (ui/perfil_servidor.zig).
     perfil_servidor: struct { guild: Id },

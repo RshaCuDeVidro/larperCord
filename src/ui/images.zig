@@ -1213,6 +1213,9 @@ const Opts = struct {
 pub const Tap = struct {
     ctx: *anyopaque,
     frame: *const fn (ctx: *anyopaque, rgba: []const u8, sw: usize, sh: usize, ms: u32) bool,
+    /// Sem o prazo de `max_decode_ms`: quem recebe gasta o tempo dele com cada quadro (a
+    /// legenda dos GIFs codifica enquanto decodifica) e para pelo `stop`.
+    sem_prazo: bool = false,
 };
 
 /// Decodifica `data` (GIF, WebP, APNG, ou o MP4 do Tenor com `allow_video` e FFmpeg)
@@ -1732,7 +1735,8 @@ const FrameSink = struct {
 };
 
 fn newSink(max_w: u16, max_h: u16, stop: *std.atomic.Value(bool), o: Opts) FrameSink {
-    return .{ .max_w = max_w, .max_h = max_h, .stop = stop, .deadline_ms = c.SDL_GetTicks() + max_decode_ms, .force_stream = o.stream, .tap = o.tap };
+    const sem_prazo = if (o.tap) |t| t.sem_prazo else false;
+    return .{ .max_w = max_w, .max_h = max_h, .stop = stop, .deadline_ms = if (sem_prazo) std.math.maxInt(u64) else c.SDL_GetTicks() + max_decode_ms, .force_stream = o.stream, .tap = o.tap };
 }
 
 fn decodeGif(data: []const u8, max_w: u16, max_h: u16, stop: *std.atomic.Value(bool), o: Opts) Pixels {

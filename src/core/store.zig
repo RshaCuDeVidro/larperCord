@@ -313,6 +313,7 @@ fn freeGif(g: types.Gif) void {
     ev_alloc.free(g.src);
     ev_alloc.free(g.preview);
     ev_alloc.free(g.title);
+    ev_alloc.free(g.full);
 }
 
 fn freeGifs(items: []types.Gif) void {

@@ -129,6 +129,9 @@ The official client is a whole browser dressed up as an app. On the same PC:
   (`#123`, `#2024`) aren't colors.
 - **A tidier message box** (optional): the microphone, send options, GIF and emoji go behind one button
   at the end of the box, shown with a click or while the mouse is over the box.
+- **Caption a GIF**: **Aa** on a GIF in the picker adds a meme caption bar or a speech bubble that points
+  where you click, with a live preview, and sends the result as a real animated GIF (shrunk to fit 10 MB
+  when needed).
 - **What changed in an edit**: on a message the app saw before it was edited, "(edited)" shows the changes
   word by word (removed in red, added in green), with the last 3 versions kept in memory.
 - **Talk time in calls**: how long each person talked, with bars, when you leave a call and from the call

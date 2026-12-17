@@ -327,6 +327,9 @@ pub const Settings = struct {
     /// Colunas do mosaico do seletor de GIFs na vista pequena, de 2 a 6 (o zoom: Ctrl+roda
     /// ou os botões − e + dele). A vista grande mostra GIFs do mesmo tamanho, em mais colunas.
     gif_columns: u8 = 2,
+    /// O botão "Aa" em cada GIF do seletor: legendar o GIF (a barra de meme ou o balão de fala)
+    /// e mandar o GIF novo como anexo (ui/legenda_gif.zig). Desligado, o botão some.
+    gif_caption: bool = true,
     /// Esconde o e-mail e o @usuário na conta.
     streamer_mode: bool = false,
     /// Aviso antes de entrar num servidor por convite (ui/entrada.zig).

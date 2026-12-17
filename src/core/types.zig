@@ -371,6 +371,9 @@ pub const Gif = struct {
     src: []const u8,
     preview: []const u8 = "",
     title: []const u8 = "",
+    /// O GIF ou WebP inteiro, quando o site dos GIFs manda um (o `gif_src`): é o que a
+    /// legenda nos GIFs baixa (ui/legenda_gif.zig). "" = só o `src`.
+    full: []const u8 = "",
     /// Tamanho original (0 = não veio): vai junto quando vira favorito.
     width: u16 = 0,
     height: u16 = 0,

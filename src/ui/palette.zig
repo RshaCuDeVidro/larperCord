@@ -209,6 +209,7 @@ const toggle_names = [_]struct { field: []const u8, pt: []const u8, en: []const 
     .{ .field = "split_long", .pt = "Dividir mensagens longas", .en = "Split long messages" },
     .{ .field = "mention_button", .pt = "Botão de mencionar", .en = "Mention button" },
     .{ .field = "color_swatches", .pt = "Amostras de cor", .en = "Color swatches" },
+    .{ .field = "gif_caption", .pt = "Legenda nos GIFs", .en = "Caption GIFs" },
     .{ .field = "composer_hide_icons", .pt = "Esconder os ícones da caixa", .en = "Hide the message box icons" },
     .{ .field = "composer_icons_hover", .pt = "Mostrar os ícones com o mouse em cima da caixa", .en = "Show the icons while hovering the box" },
     .{ .field = "image_search", .pt = "Procurar imagens na web", .en = "Search images on the web" },
