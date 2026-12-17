@@ -134,6 +134,7 @@ pub fn frame(ctx: *d.Ctx, placed: *std.ArrayList(layout.Placed), previews: []con
     const rich = @import("rich.zig");
     rich.frame_ctx = ctx;
     rich.emoji_images = @import("emoji_img.zig").enabled(ctx);
+    rich.color_swatches = ctx.st.settings.color_swatches;
     vim.beforeFrame(ctx.st);
     ctx.win = .{ .x = vp.*.Pos.x, .y = vp.*.Pos.y, .w = vp.*.Size.x, .h = vp.*.Size.y };
     // Inspetor encaixado: o app inteiro (layout e sobreposições) cabe no que sobra.

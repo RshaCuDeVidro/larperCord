@@ -879,6 +879,29 @@ pub const Store = struct {
         types.freeEmbeds(ev_alloc, m.embeds);
     }
 
+    /// As amostras de cor ligadas de novo (app.zig `syncCores`): as mensagens que chegaram
+    /// com elas desligadas são lidas outra vez, para os códigos de cor ganharem a marca
+    /// (core/markdown.zig `cores`). Só as que podem ter algum; sem memória, fica como estava.
+    pub fn refazCores(s: *Store) void {
+        var it = s.channels.valueIterator();
+        while (it.next()) |cs| for (cs.*.messages.items) |*m| s.refazTrechos(m);
+        for (s.recent_mentions.items) |*m| s.refazTrechos(m);
+        var pi = s.pins.valueIterator();
+        while (pi.next()) |pl| for (pl.items.items) |*m| s.refazTrechos(m);
+    }
+
+    fn refazTrechos(s: *Store, m: *StoredMessage) void {
+        const codigo_cor = @import("codigo_cor.zig");
+        if (codigo_cor.talvez(m.msg.content)) if (markdown.parseRaw(s.gpa, m.msg.content, m.msg.raw)) |spans| {
+            s.gpa.free(m.spans);
+            m.spans = spans;
+        } else |_| {};
+        if (m.msg.embeds.len > 0) if (s.parseEmbeds(m.msg.embeds)) |es| {
+            s.freeEmbedSpans(m.embed_spans);
+            m.embed_spans = es;
+        } else |_| {};
+    }
+
     fn freeEmbedSpans(s: *Store, list: []const []const markdown.Span) void {
         for (list) |sp| s.gpa.free(sp);
         if (list.len > 0) s.gpa.free(list);

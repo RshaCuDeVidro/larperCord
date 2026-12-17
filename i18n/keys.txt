@@ -217,6 +217,8 @@ A slot opened
 A slot opened in {s} ({d}/{d})
 A slot opens in a full channel
 A small neural network that runs on this computer, no internet. Hear it with Test microphone.
+A small square with the color before #ff5500, rgb(…) and hsl(…) in messages. Clicking it copies the code.
+A small square with the color before each #ff5500, rgb(…) and hsl(…) in messages, code included. Hovering shows the color; clicking copies the code. Issue numbers (#123) and years (#2024) don't count.
 A soft plucked string
 a sound
 a sound in the pack is over 2 MB
@@ -738,6 +740,7 @@ Collapse threads
 collapsed message
 Colophon
 Color
+Color swatches
 Colorful backdrop
 Colors
 Command
@@ -1801,6 +1804,8 @@ Hide Member List
 Hide Muted Channels
 Hide network log
 Hide servers
+Hide the buttons
+Hide the message box icons
 Hide the password
 hides to the tray (without a tray, minimizes)
 Hides your email and username in settings.
@@ -2334,6 +2339,7 @@ Mexico
 MICROPHONE
 Microphone
 Microphone didn't open: click to check
+Microphone, send options, GIF and emoji go behind a single button, and the text gets the room.
 middle button
 Middle click
 Midnight
@@ -3527,10 +3533,13 @@ Show Member List
 Show more
 Show other people's cameras
 Show results
+Show the buttons
 Show the codes
 Show the game you're running
+Show the icons while hovering the box
 Show the message text
 Show the password
+Show them while hovering the box
 Show threads
 Show what changed in edits
 Showing what's on this computer.
@@ -3950,6 +3959,7 @@ the microphone didn't open: nobody can hear you
 The microphone in the box records and sends a voice message.
 the microphone isn't sending any sound (see Settings → Voice)
 The microphone next to the options records with the microphone from the Voice page, with its noise suppression, and sends it as a regular .ogg file. {s} starts and sends too.
+The microphone, send options, GIF and emoji go behind a single button at the end of the box, and the text gets the room. Clicking it shows the row; a click outside it or on one of the buttons hides it again. Shortcuts keep working.
 The most recent ones, from every server.
 The name is 1 to 80 characters, without "clyde" or "discord".
 The name is 2 to 32 characters.
@@ -4631,6 +4641,7 @@ With Tesseract installed, local search finds the text in screenshots the chat al
 With text selected in the box, a bar appears above it: bold, italic, underline, strikethrough, spoiler, code, code block, quote and link. The same button removes it.
 With text selected in the box: bold, italic, underline, strikethrough, spoiler, code, quote and link.
 With the conversation open on screen, it doesn't alert.
+With the icons hidden, the row shows by itself while the mouse is over the text box.
 With the pointer resting near it, it tries to grab it; resting on top of it, it sits on it (and falls when you move).
 With the text box unfocused (Esc leaves it), the keys below navigate.
 With the text box unfocused, j and k move through messages.

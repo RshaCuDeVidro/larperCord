@@ -15,6 +15,7 @@ const syntax = @import("syntax.zig");
 const emoji_img = @import("emoji_img.zig");
 const bidi = @import("bidi.zig");
 const quebra = @import("quebra_linha.zig");
+const codigo_cor = @import("../core/codigo_cor.zig");
 
 /// Contexto do quadro (o app marca): é ele que dá acesso às imagens dos emojis,
 /// em qualquer lugar onde tenha texto (mensagem, embed, bio).
@@ -22,6 +23,11 @@ pub var frame_ctx: ?*d.Ctx = null;
 /// Emoji personalizado vira imagem? No modo economia e sem fotos é o texto
 /// `:nome:`, sem rede (mudar isto invalida as medidas: `Settings.layoutKey`).
 pub var emoji_images = true;
+
+/// Configurações → Recursos → Amostras de cor (o app marca a cada quadro; mudar invalida as
+/// medidas: `Settings.layoutKey`). Desligado, os trechos marcados pelo markdown saem como
+/// texto comum, sem a amostra e sem procurar nada.
+pub var color_swatches = true;
 
 /// Mensagem só de emoji, como no Discord: imagem de 48 e glifo proporcional.
 const jumbo_box: f32 = 48;
@@ -162,7 +168,7 @@ const Words = struct {
                 return it.take(.{ .text = s[start..nl], .span = sp, .space_after = false });
             }
             // Inteiro (o endereço não quebra); link com texto quebra como texto.
-            if (isMarker(sp) or sp.flags.code or (sp.flags.link and sp.url.len == 0) or sp.mention != .none or sp.emoji != 0) {
+            if (isMarker(sp) or sp.flags.code or (sp.flags.link and sp.url.len == 0) or sp.mention != .none or sp.emoji != 0 or colorWord(sp)) {
                 if (it.pos > 0) {
                     it.si += 1;
                     it.pos = 0;
@@ -196,9 +202,166 @@ fn isMarker(sp: *const md.Span) bool {
 }
 
 /// Um trecho que não se quebra nem muda de ordem por dentro: menção, emoji personalizado,
-/// código, link solto, marcador de lista e linha de bloco de código.
+/// código, link solto, marcador de lista, linha de bloco de código e código de cor.
 fn isAtomic(sp: *const md.Span) bool {
-    return isMarker(sp) or sp.flags.code or sp.flags.block or (sp.flags.link and sp.url.len == 0) or sp.mention != .none or sp.emoji != 0;
+    return isMarker(sp) or sp.flags.code or sp.flags.block or (sp.flags.link and sp.url.len == 0) or sp.mention != .none or sp.emoji != 0 or colorWord(sp);
+}
+
+// --- Amostras de cor (core/codigo_cor.zig) ----------------------------------------------
+// O markdown marcou os trechos com código de cor (`cores`): só esses são procurados de novo,
+// aqui, e cada código ganha um quadradinho da cor antes dele. Com a amostra, a largura do
+// trecho cresce `swatchW` por código, na passada que mede e na que desenha (as duas contam
+// pelo mesmo `Swatches.of`).
+
+/// O trecho tem amostras agora?
+fn swatched(sp: *const md.Span) bool {
+    return color_swatches and sp.cores;
+}
+
+/// Fora de código, o trecho marcado é o próprio código de cor: inteiro na linha, como uma
+/// menção (`rgb(255, 85, 0)` não quebra nos espaços).
+fn colorWord(sp: *const md.Span) bool {
+    return swatched(sp) and !sp.flags.code;
+}
+
+/// O lado do quadrado, no tamanho do texto da linha.
+fn swatchSide(size: f32) f32 {
+    return @round(size * 0.8);
+}
+
+/// O lugar de uma amostra: o quadrado e o respiro até o código.
+fn swatchW(size: f32) f32 {
+    return swatchSide(size) + @round(size * 0.3);
+}
+
+/// As cores de `full`, o texto onde elas são procuradas: o trecho inteiro, ou a linha inteira
+/// do bloco de código (uma fileira que quebrou é um pedaço dela).
+const Swatches = struct {
+    const max = 24;
+    n: usize = 0,
+    at: [max]u32 = undefined,
+    len: [max]u32 = undefined,
+    cor: [max]codigo_cor.Cor = undefined,
+    full: []const u8 = "",
+
+    fn of(full: []const u8) Swatches {
+        var sw: Swatches = .{ .full = full };
+        // Código da direita para a esquerda sai espelhado (ver `drawWord`): sem amostras.
+        if (bidi.hasRtl(full)) return sw;
+        var from: usize = 0;
+        while (sw.n < max) {
+            const a = codigo_cor.proximo(full, from) orelse break;
+            sw.at[sw.n] = @intCast(a.at);
+            sw.len[sw.n] = @intCast(a.len);
+            sw.cor[sw.n] = a.cor;
+            sw.n += 1;
+            from = a.at + a.len;
+        }
+        return sw;
+    }
+
+    /// Onde `part` (um pedaço de `full`) começa em `full`; null se ele não é um pedaço dele.
+    fn offsetOf(sw: *const Swatches, part: []const u8) ?usize {
+        const p = @intFromPtr(part.ptr);
+        const f = @intFromPtr(sw.full.ptr);
+        if (p < f or p + part.len > f + sw.full.len) return null;
+        return p - f;
+    }
+
+    /// Quantas amostras ficam em `part[0..upto]`: as cores que começam ali (`inclusive`: também
+    /// a que começa bem em `upto`, cujo quadrado vem antes do caractere).
+    fn countIn(sw: *const Swatches, part: []const u8, upto: usize, inclusive: bool) usize {
+        const off = sw.offsetOf(part) orelse return 0;
+        var n: usize = 0;
+        for (sw.at[0..sw.n]) |at| {
+            if (at < off) continue;
+            if (at < off + upto or (inclusive and at == off + upto)) n += 1;
+        }
+        return n;
+    }
+
+    /// A largura que as amostras de `part` acrescentam.
+    fn extra(sw: *const Swatches, part: []const u8, size: f32) f32 {
+        return @as(f32, @floatFromInt(sw.countIn(part, part.len, false))) * swatchW(size);
+    }
+
+    /// Largura de `part[0..k]` com as amostras do caminho (`inclusive`: ver `countIn`).
+    fn widthTo(sw: *const Swatches, font: *c.ImFont, size: f32, part: []const u8, k: usize, inclusive: bool) f32 {
+        return d.width(font, size, part[0..k]) + @as(f32, @floatFromInt(sw.countIn(part, k, inclusive))) * swatchW(size);
+    }
+
+    /// Byte de `part` que fica na coordenada `px` (o `offsetAt` com as amostras no caminho).
+    fn offsetAt(sw: *const Swatches, font: *c.ImFont, size: f32, part: []const u8, px: f32) u32 {
+        var i: usize = 0;
+        while (i < part.len) {
+            const n = std.unicode.utf8ByteSequenceLength(part[i]) catch 1;
+            const mid = sw.widthTo(font, size, part, i, true) + d.width(font, size, part[i..@min(part.len, i + n)]) / 2;
+            if (px < mid) return @intCast(i);
+            i += n;
+        }
+        return @intCast(part.len);
+    }
+
+    /// Desenha `full[a..b]` a partir de `x`, com a amostra antes de cada cor que começa ali.
+    /// Devolve onde o texto terminou.
+    fn draw(sw: *const Swatches, dl: *c.ImDrawList, th: anytype, font: *c.ImFont, size: f32, x: f32, y: f32, ty: f32, col: d.Rgba, a: usize, b: usize, o: Opts, mouse: c.ImVec2) f32 {
+        var tx = x;
+        var from = a;
+        for (0..sw.n) |k| {
+            const at: usize = sw.at[k];
+            if (at < a or at >= b) continue;
+            if (at > from) {
+                d.text(dl, font, size, tx, ty, col, sw.full[from..at]);
+                tx += d.width(font, size, sw.full[from..at]);
+            }
+            drawSwatch(dl, th, tx, y, size, sw.cor[k], sw.full[at .. at + sw.len[k]], o, mouse);
+            tx += swatchW(size);
+            from = at;
+        }
+        if (b > from) {
+            d.text(dl, font, size, tx, ty, col, sw.full[from..b]);
+            tx += d.width(font, size, sw.full[from..b]);
+        }
+        return tx;
+    }
+};
+
+/// O quadradinho da cor numa linha que começa em `y`, com a borda fina na cor do texto (aparece
+/// em qualquer fundo, e separa da cor igual à do fundo) e o xadrez embaixo da que é
+/// transparente. O mouse em cima mostra a cor; o clique copia o código (`code`).
+fn drawSwatch(dl: *c.ImDrawList, th: anytype, x: f32, y: f32, size: f32, cor: codigo_cor.Cor, code: []const u8, o: Opts, mouse: c.ImVec2) void {
+    const side = swatchSide(size);
+    const r: d.Rect = .{ .x = x, .y = @round(y + (o.line_h - side) / 2), .w = side, .h = side };
+    // A mensagem esmaecida (pendente, apagada) esmaece a amostra junto.
+    const fade = o.color.a;
+    const rad = @max(2, side * 0.22);
+    const f = struct {
+        fn ch(v: u8) f32 {
+            return @as(f32, @floatFromInt(v)) / 255;
+        }
+    }.ch;
+    if (cor.a < 255) {
+        const half = side / 2;
+        d.rect(dl, r, d.Rgba.white.alpha(fade), rad);
+        const gray: d.Rgba = .{ .r = 0.62, .g = 0.62, .b = 0.62, .a = fade };
+        d.rectFlags(dl, .{ .x = r.x, .y = r.y, .w = half, .h = half }, gray, rad, c.ImDrawFlags_RoundCornersTopLeft);
+        d.rectFlags(dl, .{ .x = r.x + half, .y = r.y + half, .w = side - half, .h = side - half }, gray, rad, c.ImDrawFlags_RoundCornersBottomRight);
+    }
+    d.rect(dl, r, .{ .r = f(cor.r), .g = f(cor.g), .b = f(cor.b), .a = f(cor.a) * fade }, rad);
+    const ink = if (o.on_accent) o.color else th.c(.text).alpha(fade);
+    d.border(dl, r, ink.alpha(0.45), rad, 1);
+    qa.mark(r, "color-swatch:{d}:{s}", .{ o.msg_id, code });
+    const ctx = o.ctx orelse frame_ctx orelse return;
+    if (!d.sobMouse(r.inset(-2, -2), mouse) or ctx.st.popup != .none) return;
+    var tb: [72]u8 = undefined;
+    d.tip(ctx, r, codigo_cor.descricao(&tb, cor), true);
+    // A lista de mensagens não começa uma seleção neste clique.
+    ctx.hot = true;
+    c.ImGui_SetMouseCursor(c.ImGuiMouseCursor_Hand);
+    if (c.ImGui_IsMouseClicked(0)) {
+        const copy = ctx.st.gpa.dupe(u8, code) catch return;
+        ctx.act(.{ .copy = copy });
+    }
 }
 
 fn fontFor(o: Opts, sp: *const md.Span) *c.ImFont {
@@ -398,6 +561,10 @@ pub fn layout(dl: ?*c.ImDrawList, store: *const Store, th_col: anytype, spans: [
             const scaled = o.size * scaleOf(sp);
             const size = if (sp.flags.code) scaled - 1.5 else scaled;
             const pad: f32 = if (sp.flags.code) 5 else if (sp.mention != .none) 3 else 0;
+            // As amostras de cor do trecho (só nos que o markdown marcou), procuradas no texto
+            // inteiro dele (no bloco de código, a linha inteira).
+            const swl: ?Swatches = if (swatched(sp)) Swatches.of(word_in.text) else null;
+            const swp: ?*const Swatches = if (swl) |*sw| sw else null;
             // Bloco de código: a primeira linha dele mede a coluna dos números, nas duas
             // passadas (a quebra das linhas compridas depende dela). A fileira que continua uma
             // linha que não coube não conta como linha nova.
@@ -416,6 +583,9 @@ pub fn layout(dl: ?*c.ImDrawList, store: *const Store, th_col: anytype, spans: [
             // couber, ver abaixo). O número da lista numerada ocupa o lugar do "•": o texto dos
             // dois tipos de item começa junto.
             var w = if (sp.flags.block) wrap else if (as_image) o.emoji_box + 2 else if (sp.flags.number) d.width(font, size, "•") else wordWidth(font, size, s, wrap) + pad * 2;
+            if (swp) |sw| if (!sp.flags.block) {
+                w += sw.extra(word.text, size);
+            };
             // Menção de cargo com ícone: o lugar dele entre o "@" e o nome.
             if (roleIcon(store, sp) != null) w += size + 3;
             if (word.breaks > 0 and !(x == 0 and y == 0 and line_start)) {
@@ -444,9 +614,12 @@ pub fn layout(dl: ?*c.ImDrawList, store: *const Store, th_col: anytype, spans: [
                 // uns caracteres): corta, como antes, em vez de uma fileira por letra.
                 const room = quebra.codigoEspaco(w, pad, gutter);
                 if (word.text.len > 0 and room >= size * 2) {
-                    const fits = word.text.len <= 512 and d.width(font, size, word.text) <= room;
+                    // As amostras da linha ocupam lugar na fileira (todas as que faltam: a conta
+                    // fica do lado seguro).
+                    const sw_extra: f32 = if (swp) |sw| sw.extra(word.text, size) else 0;
+                    const fits = word.text.len <= 512 and d.width(font, size, word.text) + sw_extra <= room;
                     if (!fits) {
-                        const q = quebra.onde(word.text, d.fitBytes(font, size, word.text, room));
+                        const q = quebra.onde(word.text, d.fitBytes(font, size, word.text, if (sw_extra > 0) @max(room - sw_extra, size) else room));
                         rest = word.text[q.prox..];
                         word.text = word.text[0..q.fim];
                         s = word.text;
@@ -456,12 +629,13 @@ pub fn layout(dl: ?*c.ImDrawList, store: *const Store, th_col: anytype, spans: [
                 // No espaço (um `código` com espaços dentro) ou depois da pontuação (as barras
                 // de um link) que cabe; sem nenhum, no meio. Nem um caractere cabe (coluna
                 // estreitíssima): anda um assim mesmo.
-                const q = quebra.onde(word.text, d.fitBytes(font, size, word.text, wrap - indent - pad * 2));
+                const sw_extra: f32 = if (swp) |sw| sw.extra(word.text, size) else 0;
+                const q = quebra.onde(word.text, d.fitBytes(font, size, word.text, if (sw_extra > 0) @max(wrap - indent - pad * 2 - sw_extra, size) else wrap - indent - pad * 2));
                 rest = word.text[q.prox..];
                 word.text = word.text[0..q.fim];
                 if (rest.len > 0) word.space_after = false;
                 s = word.text;
-                w = d.width(font, size, s) + pad * 2;
+                w = d.width(font, size, s) + pad * 2 + (if (swp) |sw| sw.extra(s, size) else 0);
             }
             if (o.plan) |p| p.add(.{
                 .x = x,
@@ -523,7 +697,7 @@ pub fn layout(dl: ?*c.ImDrawList, store: *const Store, th_col: anytype, spans: [
                     // de uma string ou de um comentário continua depois da quebra); o que fica
                     // aberto para a linha de baixo sai da última fileira.
                     var row_syn = syn;
-                    drawWord(l, th_col, sp, font, size, rs, x0 + px, y0 + y, r.w, pad, ol, mouse, &row_syn, dir, word_in.text);
+                    drawWord(l, th_col, sp, font, size, rs, x0 + px, y0 + y, r.w, pad, ol, mouse, &row_syn, dir, word_in.text, swp);
                     if (rest.len == 0) syn = row_syn;
                     // A seleção vem por cima: o fundo do código não pode cobri-la.
                     const sel_pad = if (sp.flags.block) quebra.codigoX(pad, ol.code_gutter) else pad;
@@ -531,7 +705,7 @@ pub fn layout(dl: ?*c.ImDrawList, store: *const Store, th_col: anytype, spans: [
                     // Código e linha de bloco não se quebram por nível: saem pela primeira letra
                     // forte deles, e a seleção acompanha.
                     const mirror = if (sp.flags.code or sp.flags.block) bidi.baseRtl(word.text) else r.rtl and !atomic;
-                    if (o.base) |base| select(l, th_col, base, if (atomic) word.text else rs, word.space_after and last_run, sp, font, size, sel_pad, x0 + px, y0 + y, r.w, space_w, ol, line_start and ri == 0, vline != null and vline.?.last and last_run, vline, x0, mirror);
+                    if (o.base) |base| select(l, th_col, base, if (atomic) word.text else rs, word.space_after and last_run, sp, font, size, sel_pad, x0 + px, y0 + y, r.w, space_w, ol, line_start and ri == 0, vline != null and vline.?.last and last_run, vline, x0, mirror, swp);
                     if (block_top and o.ctx != null) copy = .{ .sp = sp, .x = x0 + px, .y = y0 + y, .h = cur_h, .at_top = y == 0 };
                     if (copy) |*cp| if (cp.sp == sp) {
                         cp.h = y0 + y + cur_h - cp.y;
@@ -621,12 +795,18 @@ pub fn offsetAt(font: *c.ImFont, size: f32, t: []const u8, px: f32) u32 {
     return @intCast(t.len);
 }
 
+/// `offsetAt` com as amostras de cor do trecho no caminho, se ele tem.
+fn offsetIn(swl: ?*const Swatches, font: *c.ImFont, size: f32, t: []const u8, px: f32) u32 {
+    return if (swl) |sw| sw.offsetAt(font, size, t, px) else offsetAt(font, size, t, px);
+}
+
 /// Desenha o fundo da seleção e responde à sonda do mouse, para um trecho (`text`, uma fatia
 /// do conteúdo que começa em `base`). `vline`: a linha está na ordem visual (ver `Plan`), e o x
 /// dos trechos não cresce junto com o texto; `line_start`/`line_end`, o trecho começa ou
 /// termina a linha no texto; `mirror`, ele sai de trás para frente (o começo fica à direita).
-/// `x0`: onde o texto começa.
-fn select(dl: *c.ImDrawList, th: anytype, base: [*]const u8, text: []const u8, space_after: bool, sp: *const md.Span, font: *c.ImFont, size: f32, pad: f32, x: f32, y: f32, w: f32, space_w: f32, o: Opts, line_start: bool, line_end: bool, vline: ?Plan.Line, x0: f32, mirror: bool) void {
+/// `x0`: onde o texto começa. `swl`: as amostras de cor do trecho (a largura delas entra no
+/// caminho da seleção e da sonda).
+fn select(dl: *c.ImDrawList, th: anytype, base: [*]const u8, text: []const u8, space_after: bool, sp: *const md.Span, font: *c.ImFont, size: f32, pad: f32, x: f32, y: f32, w: f32, space_w: f32, o: Opts, line_start: bool, line_end: bool, vline: ?Plan.Line, x0: f32, mirror: bool, swl: ?*const Swatches) void {
     const start: u32 = @intCast(@intFromPtr(text.ptr) - @intFromPtr(base));
     const end: u32 = start + @as(u32, @intCast(text.len));
     const atomic = isMarker(sp) or sp.mention != .none or sp.emoji != 0;
@@ -638,8 +818,8 @@ fn select(dl: *c.ImDrawList, th: anytype, base: [*]const u8, text: []const u8, s
             if (o.sel_from > start) hx1 = right - d.width(font, size, text[0 .. o.sel_from - start]);
             if (o.sel_to < end) hx0 = right - d.width(font, size, text[0 .. o.sel_to - start]);
         } else if (!atomic) {
-            if (o.sel_from > start) hx0 = x + pad + d.width(font, size, text[0 .. o.sel_from - start]);
-            if (o.sel_to < end) hx1 = x + pad + d.width(font, size, text[0 .. o.sel_to - start]);
+            if (o.sel_from > start) hx0 = x + pad + (if (swl) |sw| sw.widthTo(font, size, text, o.sel_from - start, true) else d.width(font, size, text[0 .. o.sel_from - start]));
+            if (o.sel_to < end) hx1 = x + pad + (if (swl) |sw| sw.widthTo(font, size, text, o.sel_to - start, false) else d.width(font, size, text[0 .. o.sel_to - start]));
         }
         const sel_col = th.c(.accent).alpha(0.32);
         if (space_after and o.sel_to > end) {
@@ -657,7 +837,7 @@ fn select(dl: *c.ImDrawList, th: anytype, base: [*]const u8, text: []const u8, s
             if (pr.x >= x - space_w / 2 and pr.x < x + w + space_w / 2) {
                 const tw = @max(0, w - pad * 2);
                 const rel = std.math.clamp(pr.x - x - pad, 0, tw);
-                pr.out = if (atomic) (if (pr.x < x + w / 2) start else end) else if (mirror) start + offsetAt(font, size, text, tw - rel) else start + offsetAt(font, size, text, rel);
+                pr.out = if (atomic) (if (pr.x < x + w / 2) start else end) else if (mirror) start + offsetAt(font, size, text, tw - rel) else start + offsetIn(swl, font, size, text, rel);
             } else {
                 // Fora dos trechos: antes do começo da linha (à direita, se ela é RTL) vale o
                 // começo; depois do fim, o fim.
@@ -667,7 +847,7 @@ fn select(dl: *c.ImDrawList, th: anytype, base: [*]const u8, text: []const u8, s
                 if (line_end and (if (vl.rtl) left else right)) pr.out = end;
             }
         } else if (pr.x >= x) {
-            pr.out = if (pr.x >= x + w) end else if (atomic) (if (pr.x < x + w / 2) start else end) else start + offsetAt(font, size, text, pr.x - x - pad);
+            pr.out = if (pr.x >= x + w) end else if (atomic) (if (pr.x < x + w / 2) start else end) else start + offsetIn(swl, font, size, text, pr.x - x - pad);
         } else if (line_start) pr.out = start;
     };
 }
@@ -688,8 +868,8 @@ fn markerGlyph(sp: *const md.Span, font: *c.ImFont, size: f32, s: []const u8, x:
 /// `dir`: a direção do trecho, se o algoritmo do parágrafo já resolveu (ver `Plan`); `auto`
 /// decide pela primeira letra forte, como num texto sem RTL. `full`: numa fileira de bloco de
 /// código, a linha inteira de onde `s` é um pedaço (o realce lê tudo, desde o estado `syn` do
-/// começo da linha).
-fn drawWord(dl: *c.ImDrawList, th: anytype, sp: *const md.Span, font: *c.ImFont, size: f32, s: []const u8, x: f32, y: f32, w: f32, pad: f32, o: Opts, mouse: c.ImVec2, syn: *syntax.State, dir: bidi.Dir, full: []const u8) void {
+/// começo da linha). `swl`: as amostras de cor do trecho (procuradas em `full`).
+fn drawWord(dl: *c.ImDrawList, th: anytype, sp: *const md.Span, font: *c.ImFont, size: f32, s: []const u8, x: f32, y: f32, w: f32, pad: f32, o: Opts, mouse: c.ImVec2, syn: *syntax.State, dir: bidi.Dir, full: []const u8, swl: ?*const Swatches) void {
     const lh = o.line_h;
     const ty = y + (lh - size * 1.2) / 2;
     const r: d.Rect = .{ .x = x, .y = y + 1, .w = w, .h = lh - 2 };
@@ -738,8 +918,12 @@ fn drawWord(dl: *c.ImDrawList, th: anytype, sp: *const md.Span, font: *c.ImFont,
             d.line(dl, right - size * 0.2, mid - size * 0.2, right, mid, mk, 1);
             d.line(dl, right - size * 0.2, mid + size * 0.2, right, mid, mk, 1);
         }
+        // As amostras só com a fileira dentro da linha onde elas foram procuradas.
+        const sw_row: ?*const Swatches = if (inside) swl else null;
         if (sp.lang == .none) {
-            d.text(dl, font, size, code_x, ty, plain, s);
+            if (sw_row) |sw| {
+                _ = sw.draw(dl, th, font, size, code_x, y, ty, plain, row_from, row_to, o, mouse);
+            } else d.text(dl, font, size, code_x, ty, plain, s);
         } else {
             // Um pedaço por token, cada um na cor do seu tipo, só o que cai nesta fileira (o
             // token cortado pela quebra sai em dois pedaços da mesma cor). Passou da borda ou
@@ -751,8 +935,13 @@ fn drawWord(dl: *c.ImDrawList, th: anytype, sp: *const md.Span, font: *c.ImFont,
                 const a = @max(t_from, row_from);
                 const b = @min(t_from + t.text.len, row_to);
                 if (b <= a or tx > x + w) continue;
+                const ink = tokenColor(th, t.kind, plain, o.on_accent);
+                if (sw_row) |sw| {
+                    tx = sw.draw(dl, th, font, size, tx, y, ty, ink, a, b, o, mouse);
+                    continue;
+                }
                 const part = line[a..b];
-                d.text(dl, font, size, tx, ty, tokenColor(th, t.kind, plain, o.on_accent), part);
+                d.text(dl, font, size, tx, ty, ink, part);
                 tx += d.width(font, size, part);
             }
         }
@@ -761,7 +950,12 @@ fn drawWord(dl: *c.ImDrawList, th: anytype, sp: *const md.Span, font: *c.ImFont,
     }
     if (sp.flags.code) {
         d.rect(dl, r, if (o.on_accent) d.Rgba.black.alpha(0.18) else th.c(.code_bg), 5);
-        d.text(dl, font, size, x + pad, ty, if (o.on_accent) o.color else th.c(.text).mix(th.c(.accent), 0.25), s);
+        const ink = if (o.on_accent) o.color else th.c(.text).mix(th.c(.accent), 0.25);
+        if (swl) |sw| if (sw.offsetOf(s)) |off| {
+            _ = sw.draw(dl, th, font, size, x + pad, y, ty, ink, off, off + s.len, o, mouse);
+            return;
+        };
+        d.text(dl, font, size, x + pad, ty, ink, s);
         return;
     }
     if (sp.mention == .stamp) {
@@ -821,7 +1015,12 @@ fn drawWord(dl: *c.ImDrawList, th: anytype, sp: *const md.Span, font: *c.ImFont,
     }
     var color = if (sp.flags.bold or sp.flags.head != 0) o.color.mix(th.c(.text), if (o.on_accent) 0 else 0.4) else o.color;
     if (sp.flags.sub) color = if (o.on_accent) color.alpha(color.a * 0.75) else th.c(.muted).alpha(o.color.a);
-    d.textDir(dl, font, size, x, ty, color, s, dir);
+    // O código de cor: a amostra e o código depois dela.
+    const drawn = if (swl) |sw| if (sw.offsetOf(s)) |off| blk: {
+        _ = sw.draw(dl, th, font, size, x, y, ty, color, off, off + s.len, o, mouse);
+        break :blk true;
+    } else false else false;
+    if (!drawn) d.textDir(dl, font, size, x, ty, color, s, dir);
     if (sp.flags.strike) d.line(dl, x, ty + size * 0.62, x + w, ty + size * 0.62, color, 1.2);
 }
 

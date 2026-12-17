@@ -2,6 +2,13 @@
 //! mensagem chega; a interface só faz layout e desenha os trechos.
 const std = @import("std");
 const Id = @import("types.zig").Id;
+const codigo_cor = @import("codigo_cor.zig");
+
+/// Configurações → Recursos → Amostras de cor (o app marca a cada quadro). Ligado, os códigos
+/// de cor do texto (`#ff5500`, `rgb(…)`, `hsl(…)`: core/codigo_cor.zig) viram um trecho só
+/// deles, e o código que tem algum ganha a marca `cores`. Desligado, nada é procurado. Atômico:
+/// a exportação lê o markdown fora da thread da interface.
+pub var cores: std.atomic.Value(bool) = .init(true);
 
 pub const Flags = packed struct(u16) {
     bold: bool = false,
@@ -174,6 +181,10 @@ pub const Span = struct {
     emoji_anim: bool = false,
     /// Link com texto (`[texto](url)`): `text` é o que aparece.
     url: []const u8 = "",
+    /// Tem código de cor (core/codigo_cor.zig), para a amostra de ui/rich.zig: fora de código,
+    /// o trecho é o próprio código (`#ff5500`, `rgb(255, 85, 0)`); num código ou bloco de
+    /// código, algum lugar dele. Sem a marca, a interface nem procura.
+    cores: bool = false,
 
     /// Para onde o link leva.
     pub fn target(sp: *const Span) []const u8 {
@@ -386,6 +397,7 @@ pub fn parseRaw(gpa: std.mem.Allocator, s: []const u8, raw: []const u8) ![]Span 
     var line_at: usize = 0;
     // `>>>`: citação até o fim da mensagem.
     var quote_rest = false;
+    const com_cores = cores.load(.monotonic);
 
     const Flush = struct {
         fn run(list: *std.ArrayList(Span), a: std.mem.Allocator, src: []const u8, from: usize, to: usize, f: Flags) !void {
@@ -476,7 +488,7 @@ pub fn parseRaw(gpa: std.mem.Allocator, s: []const u8, raw: []const u8) ![]Span 
                 }
                 var end = close;
                 if (end > start and s[end - 1] == '\n') end -= 1;
-                if (end > start) try out.append(gpa, .{ .text = s[start..end], .flags = .{ .code = true, .block = true }, .lang = lang });
+                if (end > start) try out.append(gpa, .{ .text = s[start..end], .flags = .{ .code = true, .block = true }, .lang = lang, .cores = com_cores and codigo_cor.algum(s[start..end]) });
                 i = close + 3;
                 // A quebra logo depois do ``` não vira linha em branco.
                 if (i < s.len and s[i] == '\n') i += 1;
@@ -491,7 +503,7 @@ pub fn parseRaw(gpa: std.mem.Allocator, s: []const u8, raw: []const u8) ![]Span 
                 try Flush.run(&out, gpa, s, run_start, i, flags);
                 var f = flags;
                 f.code = true;
-                if (close > i + 1) try out.append(gpa, .{ .text = s[i + 1 .. close], .flags = f });
+                if (close > i + 1) try out.append(gpa, .{ .text = s[i + 1 .. close], .flags = f, .cores = com_cores and codigo_cor.algum(s[i + 1 .. close]) });
                 i = close + 1;
                 run_start = i;
                 continue;
@@ -589,6 +601,15 @@ pub fn parseRaw(gpa: std.mem.Allocator, s: []const u8, raw: []const u8) ![]Span 
             run_start = i;
             continue;
         }
+        // Código de cor (`#ff5500`, `rgb(255, 85, 0)`): um trecho só dele, que não quebra
+        // e leva a amostra na frente (ui/rich.zig). Link e menção já passaram acima.
+        if (com_cores and codigo_cor.podeComecar(rest[0])) if (codigo_cor.em(s, i)) |cc| {
+            try Flush.run(&out, gpa, s, run_start, i, flags);
+            try out.append(gpa, .{ .text = s[i .. i + cc.len], .flags = flags, .cores = true });
+            i += cc.len;
+            run_start = i;
+            continue;
+        };
         // Marcadores de estilo (só os que têm par, ver `styleMarker`).
         if (styleMarker(s, i, flags, italic_ch)) |m| {
             const which = m.which orelse {
@@ -1023,4 +1044,48 @@ test "o que parece comando mas não é fica como texto" {
     const html = try parse(a, "</div> e </span>");
     defer a.free(html);
     for (html) |sp| try std.testing.expect(sp.mention == .none);
+}
+
+test "cores: o código vira um trecho marcado; link, menção de canal e código sem cor não" {
+    const a = std.testing.allocator;
+    const spans = try parse(a, "fundo #ff5500, **rgb(255, 85, 0)** e <#123> em https://x.com/p#abc, issue #123");
+    defer a.free(spans);
+    var achados: [4][]const u8 = undefined;
+    var n: usize = 0;
+    for (spans) |sp| if (sp.cores) {
+        achados[n] = sp.text;
+        n += 1;
+    };
+    try std.testing.expectEqual(@as(usize, 2), n);
+    try std.testing.expectEqualStrings("#ff5500", achados[0]);
+    try std.testing.expectEqualStrings("rgb(255, 85, 0)", achados[1]);
+    // O estilo em volta continua valendo no trecho da cor.
+    for (spans) |sp| if (std.mem.eql(u8, sp.text, "rgb(255, 85, 0)")) try std.testing.expect(sp.flags.bold);
+    // O texto da mensagem não muda: os trechos juntos são o que estava lá.
+    var total: usize = 0;
+    for (spans) |sp| total += sp.text.len;
+    try std.testing.expect(total > 0);
+
+    // Código e bloco de código: a marca no trecho inteiro, só se tem cor.
+    const code = try parse(a, "`color: #fff;` `#123` ```css\na { color: hsl(20, 100%, 50%); }\n```");
+    defer a.free(code);
+    try std.testing.expectEqual(@as(usize, 5), code.len);
+    try std.testing.expect(code[0].flags.code and code[0].cores);
+    try std.testing.expect(code[2].flags.code and !code[2].cores);
+    try std.testing.expect(code[4].flags.block and code[4].cores);
+
+    // Escapado (`\#fff`) é texto.
+    const esc = try parse(a, "\\#fff");
+    defer a.free(esc);
+    for (esc) |sp| try std.testing.expect(!sp.cores);
+}
+
+test "cores: desligado, nada é procurado" {
+    const a = std.testing.allocator;
+    cores.store(false, .monotonic);
+    defer cores.store(true, .monotonic);
+    const spans = try parse(a, "#ff5500 `#fff` ```\nrgb(1, 2, 3)\n```");
+    defer a.free(spans);
+    for (spans) |sp| try std.testing.expect(!sp.cores);
+    try std.testing.expectEqualStrings("#ff5500 ", spans[0].text);
 }

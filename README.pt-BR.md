@@ -125,6 +125,11 @@ O cliente oficial é um navegador inteiro disfarçado de app. No mesmo PC:
   mostra as agendadas do canal, e a aba Agendadas, ao lado das salvas, lista todas para editar, enviar
   agora ou cancelar. A que o Discord recusar (sem permissão, modo lento, canal apagado) fica lá com o
   motivo. Só texto, guardadas por conta no seu computador; Configurações → Recursos desliga.
+- **Amostras de cor**: `#ff5500`, `rgb(255, 85, 0)` e `hsl(…)` numa mensagem, também em código, ganham
+  um quadradinho daquela cor; o mouse em cima mostra em hex e em rgb, e o clique copia o código. Número de
+  issue e ano (`#123`, `#2024`) não são cor.
+- **Uma caixa de mensagem mais limpa** (opcional): o microfone, as opções de envio, o GIF e o emoji ficam
+  atrás de um botão só no fim da caixa, que mostra a fileira com um clique ou com o mouse em cima da caixa.
 - **O que mudou na edição**: numa mensagem que o app viu antes de ser editada, o "(editado)" mostra as
   mudanças palavra por palavra (o que saiu em vermelho, o que entrou em verde), com as 3 últimas versões na
   memória.
