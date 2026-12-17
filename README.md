@@ -202,8 +202,10 @@ The official client is a whole browser dressed up as an app. On the same PC:
   right away on open and the real history arrives on top, without jumping the scroll. `Ctrl+F` answers
   on every keystroke from a local index of the messages already on your computer, without internet
   ("hypr" already finds "hyprland"), with `from:name`, `in:channel`, `mentions:name`, `has:link`,
-  `has:image`, `has:file`, `has:video`, `has:sound`, `before:` and `after:`; Enter adds what Discord
-  finds (on the DM side, in that conversation or in all your DMs and group DMs at once). Clicking a
+  `has:image`, `has:file`, `has:video`, `has:sound`, `before:` and `after:`. In a server it searches
+  that server (remove the "in:" chip to search everywhere); Enter, or a one-second pause while typing,
+  adds what Discord finds (on the DM side, in that conversation or in all your DMs and group DMs at
+  once). Two people with the same name are told apart (the list asks which one). Clicking a
   result jumps to the message. You can turn it off and erase it in Settings → Privacy.
 - **Text inside images.** With [Tesseract](https://github.com/tesseract-ocr/tesseract) installed (it's
   loaded at runtime, nothing is bundled or downloaded), Settings → Privacy → "Find text inside images"

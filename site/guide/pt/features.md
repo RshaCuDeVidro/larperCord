@@ -94,7 +94,7 @@ Botões e menus de seleção falam com o bot, com um indicador de carregando e "
 ## Achando as coisas
 
 - **Paleta de comandos** (`Ctrl+K`, ou `Ctrl+Shift+P` para ações primeiro): busca aproximada em canais, DMs, servidores, temas, status, páginas de configurações e todas as opções liga/desliga.
-- **Busca** (`Ctrl+F`): responde a cada tecla com um índice local das mensagens que já estão no seu computador (as da memória e as do cache de mensagens), sem internet. O Enter também pergunta ao Discord, que tem o histórico inteiro, e o que ele acha entra junto com o daqui, cada mensagem uma vez. Os resultados pulam até a mensagem.
+- **Busca** (`Ctrl+F`): responde a cada tecla com um índice local das mensagens que já estão no seu computador (as da memória e as do cache de mensagens), sem internet. Num servidor, busca só nele, com a etiqueta "em:" na caixa; tire a etiqueta (o × dela ou Backspace com a caixa vazia) para buscar em todos os servidores e nas DMs. O Enter também pergunta ao Discord, que tem o histórico inteiro, e um segundo parado enquanto digita também (Configurações → Recursos → "Buscar no Discord enquanto digita"); o que ele acha entra junto com o daqui, cada mensagem uma vez. O Discord busca um servidor por vez, e o painel avisa quando a busca é em todo lugar. O `de:` e o `menciona:` são uma pessoa, não um nome: quando duas têm o mesmo nome, as sugestões mostram as duas (com "você", "BOT" ou o @) e nada vai ao Discord até você escolher. Os resultados pulam até a mensagem.
 
 | Filtro | Encontra |
 |---|---|

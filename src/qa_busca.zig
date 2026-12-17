@@ -320,8 +320,136 @@ fn settingsOpen(app: *App) bool {
     return app.st.settings.open;
 }
 
+// --- Servidor, pessoas com o mesmo nome e a busca enquanto digita ----------------------
+
+const g0: Id = 500_000;
+const kaique: Id = 1003;
+/// Um bot com o mesmo nome do kaique, no mesmo servidor (como o bot do dono com o nome dele).
+const twin: Id = 1099;
+var twin_msg: Id = 0;
+var scatter: [3]Id = @splat(0);
+
+pub fn autoOff(app: *App) void {
+    app.st.settings.search_discord_typing = false;
+}
+fn autoOn(app: *App) void {
+    app.st.settings.search_discord_typing = true;
+}
+fn openSearch(_: *App) void {
+    search.focusOrStart();
+}
+fn restart(_: *App) void {
+    search.close();
+    search.start();
+}
+/// A mesma palavra no #geral, no #geral de outro servidor e no de um terceiro.
+fn injectScattered(app: *App) void {
+    const chans = [_]Id{ geral, gw.channelId(1, 4), gw.channelId(3, 4) };
+    for (chans, 0..) |ch, i| {
+        const id = types.makeSnowflake(gw.nowMs(), 0x3c200 + @as(u32, @intCast(i)));
+        scatter[i] = id;
+        const content = std.heap.c_allocator.dupe(u8, "qa: uma zebralistrada passou por aqui") catch return;
+        push(app, .{ .message_create = .{ .id = id, .channel = ch, .author = 1002, .timestamp = @divTrunc(gw.nowMs(), 1000), .content = content } });
+    }
+}
+fn chipShown(_: *App) bool {
+    return search.open and !search.everywhere and qa.find("search-scope-chip") != null;
+}
+fn listed(id: Id) bool {
+    for (search.results.items) |r| if (r.id == id) return true;
+    return false;
+}
+fn zebraHere(_: *App) bool {
+    if (search.source != .local or search.scanning) return false;
+    return search.results.items.len == 1 and listed(scatter[0]);
+}
+fn zebraEverywhere(_: *App) bool {
+    if (!search.everywhere or qa.find("search-scope-chip") != null or search.source != .local) return false;
+    return search.results.items.len == 3 and listed(scatter[0]) and listed(scatter[1]) and listed(scatter[2]);
+}
+fn everywhereNoted(_: *App) bool {
+    return qa.find("search-everywhere-note") != null;
+}
+fn everywhereAsked(_: *App) bool {
+    return done() and search.everywhere and search.found == 3 and listed(scatter[1]) and sent("content=zebral&") and
+        gw.sent.searches.load(.monotonic) == searches_before + 1 and qa.find("search-everywhere-note") != null;
+}
+fn chipGone(_: *App) bool {
+    return search.everywhere and qa.find("search-scope-chip") == null;
+}
+fn toOtherServer(app: *App) void {
+    app.handle(.{ .open_message = .{ .channel = gw.channelId(1, 4), .id = 0 } });
+}
+fn chipOtherServer(app: *App) bool {
+    return app.st.activeChannel() == gw.channelId(1, 4) and chipShown(app);
+}
+
+fn injectTwin(app: *App) void {
+    const name = std.heap.c_allocator.dupe(u8, "kaique") catch return;
+    app.store.apply(.{ .user_upsert = .{ .id = twin, .name = name, .bot = true } }, 0) catch {};
+    for ([_]Id{ kaique, twin }) |u| {
+        if (!app.store.members.contains(.{ g0, u })) app.store.members.put(app.store.gpa, .{ g0, u }, .{}) catch {};
+    }
+    twin_msg = types.makeSnowflake(gw.nowMs(), 0x3c300);
+    const content = std.heap.c_allocator.dupe(u8, "qa: o bot do kaique também fala da zebralistrada") catch return;
+    push(app, .{ .message_create = .{ .id = twin_msg, .channel = geral, .author = twin, .timestamp = @divTrunc(gw.nowMs(), 1000), .content = content } });
+}
+fn twinsListed(_: *App) bool {
+    if (!search.who_from.tied() or sugg.selected != null) return false;
+    if (sugg.indexOf(kaique) == null or sugg.indexOf(twin) == null) return false;
+    return std.mem.indexOf(u8, sugg.hintOf(twin), "BOT") != null and qa.find("search-sugg-user:1099") != null;
+}
+/// O que está aqui é só de `who` (pelo ID, não pelo nome).
+fn localOnlyFrom(who: []const Id) bool {
+    for (search.results.items) |r| {
+        if (!r.local) continue;
+        if (std.mem.indexOfScalar(Id, who, r.author_id) == null) return false;
+    }
+    return true;
+}
+fn tieNoRequest(_: *App) bool {
+    return search.source == .local and gw.sent.searches.load(.monotonic) == searches_before and qa.find("search-tie") != null and
+        listed(twin_msg) and localOnlyFrom(&.{ kaique, twin }) and qa.find("search-sugg-user:1003") != null;
+}
+fn humanChip(_: *App) bool {
+    return search.who_from.picked and search.who_from.id == kaique and qa.find("search-chip-person:1003") != null and
+        std.mem.endsWith(u8, search.text(), " ");
+}
+fn humanSent(_: *App) bool {
+    return done() and sent("author_id=1003&") and !listed(twin_msg) and localOnlyFrom(&.{kaique}) and
+        gw.sent.searches.load(.monotonic) == searches_before + 1;
+}
+fn twinsAsked(_: *App) bool {
+    return search.who_from.tied() and sugg.indexOf(twin) != null and sugg.indexOf(kaique) != null and sugg.selected == null;
+}
+fn botPicked(_: *App) bool {
+    return search.who_from.picked and search.who_from.id == twin and std.mem.endsWith(u8, search.text(), "zebral") and
+        std.mem.startsWith(u8, search.text(), "from:kaique ");
+}
+fn botSent(_: *App) bool {
+    return done() and sent("author_id=1099&") and listed(twin_msg) and localOnlyFrom(&.{twin});
+}
+
+fn autoAsked(_: *App) bool {
+    return done() and sent("content=zig&") and gw.sent.searches.load(.monotonic) == searches_before + 1;
+}
+fn autoKept(_: *App) bool {
+    return done() and std.mem.eql(u8, search.text(), "zig ") and gw.sent.searches.load(.monotonic) == searches_before;
+}
+fn autoAgain(_: *App) bool {
+    return done() and sent("content=zig%20x&") and gw.sent.searches.load(.monotonic) == searches_before + 1;
+}
+fn nothingAsked(_: *App) bool {
+    return search.source == .local and gw.sent.searches.load(.monotonic) == searches_before;
+}
+fn enterAsked(_: *App) bool {
+    return done() and gw.sent.searches.load(.monotonic) == searches_before + 1;
+}
+
 pub const ops = [_]Op{
     s("busca: o painel e os filtros"),
+    // Os passos de antes contam com o Enter: a busca enquanto digita tem a parte dela.
+    .{ .run = autoOff },
     .{ .run = toGeral },
     .{ .wait = 300 },
     click("header-find"),
@@ -508,6 +636,94 @@ pub const ops = [_]Op{
     .{ .wait = 150 },
     .{ .shot = "busca-privacidade" },
     key(c.ImGuiKey_Escape),
+
+    s("busca: só no servidor aberto, e em todo lugar"),
+    .{ .run = toGeral },
+    .{ .run = injectScattered },
+    // Abre pelo atalho (o tema terminal não tem a caixa do cabeçalho).
+    .{ .run = openSearch },
+    expect("a etiqueta do servidor aberto aparece na caixa", chipShown),
+    .{ .text = "zebral" },
+    expect("num servidor, a busca daqui só acha as mensagens dele", zebraHere),
+    .{ .wait = 150 },
+    .{ .shot = "busca-servidor" },
+    click("search-scope-chip"),
+    expect("sem a etiqueta, em todo lugar: os outros servidores também", zebraEverywhere),
+    expect("a linha de situação diz que o Discord busca um servidor por vez", everywhereNoted),
+    .{ .run = noteSearches },
+    key(c.ImGuiKey_Enter),
+    expect("o Enter pergunta ao Discord deste servidor, e a linha continua dizendo", everywhereAsked),
+    .{ .wait = 150 },
+    .{ .shot = "busca-todo-lugar" },
+    key(c.ImGuiKey_Escape),
+    expect("Esc fecha", isClosed),
+    .{ .run = openSearch },
+    expect("reabrir traz a etiqueta de volta", chipShown),
+    .{ .wait = 200 },
+    key(c.ImGuiKey_Backspace),
+    expect("Backspace com a caixa vazia tira a etiqueta", chipGone),
+    .{ .run = toOtherServer },
+    expect("outro servidor: a etiqueta volta, com ele", chipOtherServer),
+    .{ .run = toGeral },
+
+    s("busca: duas pessoas com o mesmo nome"),
+    .{ .run = injectTwin },
+    .{ .run = restart },
+    .{ .wait = 100 },
+    .{ .run = noteSearches },
+    .{ .text = "from:kaique" },
+    expect("o nome de duas pessoas: a lista mostra as duas, o bot marcado, nenhuma escolhida", twinsListed),
+    .{ .wait = 150 },
+    .{ .shot = "busca-homonimos" },
+    key(c.ImGuiKey_Enter),
+    expect("o Enter não chuta: nada vai ao Discord, a lista continua perguntando e aqui ficam as duas", tieNoRequest),
+    click("search-sugg-user:1003"),
+    expect("escolher guarda a pessoa: a etiqueta mostra a foto dela", humanChip),
+    .{ .wait = 150 },
+    .{ .shot = "busca-pessoa-escolhida" },
+    key(c.ImGuiKey_Enter),
+    expect("o Discord recebe o ID de quem foi escolhido, e o que está aqui é só dela", humanSent),
+    click("search-clear"),
+    .{ .text = "from:kaique zebral" },
+    expect("já digitado no meio do texto, a lista ainda pergunta qual", twinsAsked),
+    click("search-sugg-user:1099"),
+    expect("escolher o bot troca só o filtro, e o resto do texto fica", botPicked),
+    key(c.ImGuiKey_Enter),
+    expect("vai o ID do bot, e o que está aqui é só dele", botSent),
+    click("search-clear"),
+
+    s("busca: no Discord enquanto digita"),
+    .{ .run = autoOn },
+    .{ .run = restart },
+    .{ .wait = 100 },
+    .{ .run = noteSearches },
+    .{ .text = "zig" },
+    expect("parado um segundo, pergunta ao Discord sozinho", autoAsked),
+    .{ .run = noteSearches },
+    .{ .text = " " },
+    .{ .wait = 1500 },
+    expect("um espaço no fim não pergunta de novo, e a resposta fica", autoKept),
+    .{ .text = "x" },
+    expect("mudou: pergunta de novo, com o texto novo", autoAgain),
+    click("search-clear"),
+    .{ .run = noteSearches },
+    .{ .text = "from:kaique" },
+    .{ .wait = 1500 },
+    expect("com o nome de duas pessoas, não pergunta sozinho", nothingAsked),
+    click("search-clear"),
+    .{ .text = "z" },
+    .{ .wait = 1500 },
+    expect("uma letra só não pergunta", nothingAsked),
+    click("search-clear"),
+    .{ .run = autoOff },
+    .{ .text = "zig" },
+    .{ .wait = 1500 },
+    expect("desligado em Recursos, nada sai sozinho", nothingAsked),
+    key(c.ImGuiKey_Enter),
+    expect("e o Enter pergunta", enterAsked),
+    click("search-close"),
+    expect("o X do cabeçalho fecha o painel, como o Esc", isClosed),
+    .{ .run = autoOn },
 
     // No fim: abrir a conversa de novo traz pessoas novas para a lista, e os passos de
     // "from:" acima contam com as de antes.

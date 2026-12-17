@@ -651,6 +651,7 @@ pub const Store = struct {
 
     fn freeUser(u: types.User) void {
         ev_alloc.free(u.name);
+        if (u.username) |a| ev_alloc.free(a);
         if (u.activity) |a| ev_alloc.free(a);
         if (u.avatar) |a| ev_alloc.free(a);
         if (u.decoration) |a| ev_alloc.free(a);
@@ -954,6 +955,7 @@ pub const Store = struct {
         if (s.users.getPtr(u.id)) |old| {
             ev_alloc.free(u.name);
             if (u.activity) |a| ev_alloc.free(a);
+            takeOpt(&old.username, u.username);
             takeAvatar(old, u.avatar);
             takeDeco(old, u.decoration);
             takeEnfeites(old, u.enfeites);
@@ -973,12 +975,15 @@ pub const Store = struct {
             const old_avatar = old.avatar;
             const old_deco = old.decoration;
             const old_enf = old.enfeites;
+            const old_username = old.username;
             const was: types.User = old.*;
             ev_alloc.free(old.name);
             old.* = u;
+            old.username = old_username;
             old.avatar = old_avatar;
             old.decoration = old_deco;
             old.enfeites = old_enf;
+            takeOpt(&old.username, u.username);
             takeBot(old, was);
             takeAvatar(old, u.avatar);
             takeDeco(old, u.decoration);
@@ -1793,6 +1798,7 @@ pub const Store = struct {
                 if (s.users.getPtr(u.id)) |old| {
                     ev_alloc.free(u.name);
                     if (u.activity) |a| ev_alloc.free(a);
+                    takeOpt(&old.username, u.username);
                     takeAvatar(old, u.avatar);
                     takeDeco(old, u.decoration);
                     takeEnfeites(old, u.enfeites);
@@ -2430,6 +2436,15 @@ pub const Store = struct {
     pub fn face(s: *const Store, guild_id: Id, user_id: Id) ?*const types.Face {
         if (guild_id == 0 or s.faces.count() == 0) return null;
         return s.faces.getPtr(.{ guild_id, user_id });
+    }
+
+    /// O @ de alguém, quando o app sabe: o que veio com a pessoa, o da nossa conta ou o
+    /// do perfil que já abriu (null = não sabe).
+    pub fn usernameOf(s: *const Store, user_id: Id) ?[]const u8 {
+        if (s.users.getPtr(user_id)) |u| if (u.username) |n| if (n.len > 0) return n;
+        if (user_id == s.me) if (s.me_username) |n| if (n.len > 0) return n;
+        if (s.profiles.count() > 0) if (s.profile(user_id, 0)) |p| if (p.username.len > 0) return p.username;
+        return null;
     }
 
     /// Como alguém aparece num servidor: o apelido de lá, ou o nome de sempre
@@ -4583,4 +4598,28 @@ test "enfeites e decoração: ausente mantém, o vazio tira, o igual fica o de a
     try std.testing.expect(s.efeitos.contains(9) and s.efeito(9) == null);
     try s.apply(.{ .colecionaveis = null }, 0);
     try std.testing.expect(s.colecionaveis_falhou and !s.colecionaveis_ok);
+}
+
+test "o @ de cada pessoa: chega com ela, o objeto que não fala dele mantém, e o da nossa conta" {
+    const c_alloc = std.heap.c_allocator;
+    var s = Store.init(std.testing.allocator);
+    defer s.deinit();
+    try s.apply(.{ .user_upsert = .{ .id = 7, .name = try c_alloc.dupe(u8, "Rsha"), .username = try c_alloc.dupe(u8, "rshacudevidro") } }, 0);
+    try std.testing.expectEqualStrings("rshacudevidro", s.usernameOf(7).?);
+    // O autor de uma mensagem do cache (sem o @): fica o que já sabia.
+    try s.apply(.{ .user_upsert = .{ .id = 7, .name = try c_alloc.dupe(u8, "Rsha") } }, 0);
+    try std.testing.expectEqualStrings("rshacudevidro", s.usernameOf(7).?);
+    try s.apply(.{ .user_update = .{ .id = 7, .name = try c_alloc.dupe(u8, "Rsha") } }, 0);
+    try std.testing.expectEqualStrings("rshacudevidro", s.usernameOf(7).?);
+    // Trocou de @: o novo.
+    try s.apply(.{ .user_update = .{ .id = 7, .name = try c_alloc.dupe(u8, "Rsha"), .username = try c_alloc.dupe(u8, "rsha.dev") } }, 0);
+    try std.testing.expectEqualStrings("rsha.dev", s.usernameOf(7).?);
+    try s.apply(.{ .user_upsert = .{ .id = 7, .name = try c_alloc.dupe(u8, "Rsha"), .username = try c_alloc.dupe(u8, "rsha.dev") } }, 0);
+    try std.testing.expectEqualStrings("rsha.dev", s.usernameOf(7).?);
+    // Sem o @ no objeto, o da nossa conta (READY) vale para nós.
+    try s.apply(.{ .user_upsert = .{ .id = 8, .name = try c_alloc.dupe(u8, "eu") } }, 0);
+    try std.testing.expect(s.usernameOf(8) == null);
+    s.me = 8;
+    s.me_username = try c_alloc.dupe(u8, "eu.mesmo");
+    try std.testing.expectEqualStrings("eu.mesmo", s.usernameOf(8).?);
 }

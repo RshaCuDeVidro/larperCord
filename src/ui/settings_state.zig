@@ -203,6 +203,9 @@ pub const Settings = struct {
     /// "Membros por cargo" no menu do servidor e o clique numa menção de cargo
     /// (ui/membros_cargo.zig). Desligado, a entrada some e a menção fica como antes.
     role_members: bool = true,
+    /// A busca de mensagens pergunta ao Discord sozinha depois de um segundo sem digitar
+    /// (ui/search.zig). Desligado, só o Enter pergunta.
+    search_discord_typing: bool = true,
     /// Quanto cada um falou na call (core/tempo_fala.zig): o resumo ao sair e o botão na
     /// barra da call. Só na memória.
     talk_time: bool = true,

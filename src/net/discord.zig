@@ -1301,6 +1301,11 @@ pub const Gateway = struct {
         return j.str(j.get(u, "username")) orelse "?";
     }
 
+    /// O @ da pessoa (a busca separa dois com o mesmo nome por ele).
+    fn handleOf(u: Value) ?[]u8 {
+        return optDupe(j.str(j.get(u, "username")));
+    }
+
     /// Cópia de um texto opcional (null se vier vazio).
     fn optDupe(v: ?[]const u8) ?[]u8 {
         const t = v orelse return null;
@@ -1925,7 +1930,7 @@ pub const Gateway = struct {
                 if (limits_json.userFlagsOf(u)) |f| g.emit(.{ .account_flags = f });
                 seguranca_net.onUserUpdate(g, u);
             }
-            g.emit(.{ .user_update = .{ .id = uid, .name = dupe(userName(u)), .role = roleFor(uid), .status = .offline, .avatar = avatarOf(u), .decoration = decorationOf(u), .enfeites = enfeitesOf(u), .bot = user_json.isBot(u), .verified_bot = user_json.isVerifiedBot(u) } });
+            g.emit(.{ .user_update = .{ .id = uid, .name = dupe(userName(u)), .username = handleOf(u), .role = roleFor(uid), .status = .offline, .avatar = avatarOf(u), .decoration = decorationOf(u), .enfeites = enfeitesOf(u), .bot = user_json.isBot(u), .verified_bot = user_json.isVerifiedBot(u) } });
             if (j.id(j.get(d, "guild_id"))) |gid| g.memberColor(gid, uid, d);
             return;
         }
@@ -2217,7 +2222,7 @@ pub const Gateway = struct {
         const uid = j.id(j.get(u, "id")) orelse return;
         // O histórico de perfis compara com o último visto (desligado, nada).
         historico_obs.usuario(u);
-        g.emit(.{ .user_upsert = .{ .id = uid, .name = dupe(userName(u)), .role = roleFor(uid), .status = .offline, .avatar = avatarOf(u), .decoration = decorationOf(u), .enfeites = enfeitesOf(u), .bot = user_json.isBot(u), .verified_bot = user_json.isVerifiedBot(u) } });
+        g.emit(.{ .user_upsert = .{ .id = uid, .name = dupe(userName(u)), .username = handleOf(u), .role = roleFor(uid), .status = .offline, .avatar = avatarOf(u), .decoration = decorationOf(u), .enfeites = enfeitesOf(u), .bot = user_json.isBot(u), .verified_bot = user_json.isVerifiedBot(u) } });
     }
 
     fn upsertUsers(g: *Gateway, m: Value) void {
@@ -3653,7 +3658,7 @@ pub const Gateway = struct {
                 if (set.contains(uid)) return;
                 set.put(alloc, uid, {}) catch return;
                 historico_obs.usuario(u);
-                list.append(alloc, .{ .id = uid, .name = dupe(userName(u)), .role = roleFor(uid), .status = status, .avatar = avatarOf(u), .decoration = decorationOf(u), .enfeites = enfeitesOf(u), .bot = user_json.isBot(u), .verified_bot = user_json.isVerifiedBot(u) }) catch {};
+                list.append(alloc, .{ .id = uid, .name = dupe(userName(u)), .username = handleOf(u), .role = roleFor(uid), .status = status, .avatar = avatarOf(u), .decoration = decorationOf(u), .enfeites = enfeitesOf(u), .bot = user_json.isBot(u), .verified_bot = user_json.isVerifiedBot(u) }) catch {};
             }
         }.f;
         addUser(&users, &seen, me, .online);

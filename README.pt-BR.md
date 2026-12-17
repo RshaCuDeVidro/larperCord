@@ -209,9 +209,11 @@ O cliente oficial é um navegador inteiro disfarçado de app. No mesmo PC:
   na hora ao abrir e o histórico de verdade chega por cima, sem pular a rolagem. `Ctrl+F` responde
   a cada tecla com um índice local das mensagens que já estão no seu computador, sem internet
   ("hypr" já acha "hyprland"), com `from:nome`, `in:canal`, `mentions:nome`, `has:link`,
-  `has:imagem`, `has:arquivo`, `has:video`, `has:som`, `before:` e `after:`; o Enter junta o que o
-  Discord achar (do lado das DMs, naquela conversa ou em todas as suas DMs e grupos de uma vez).
-  Clicar no resultado pula até a mensagem. Dá para desligar e apagar em
+  `has:imagem`, `has:arquivo`, `has:video`, `has:som`, `before:` e `after:`. Num servidor, busca nele
+  (tire a etiqueta "em:" para buscar em todo lugar); o Enter, ou um segundo parado enquanto digita,
+  junta o que o Discord achar (do lado das DMs, naquela conversa ou em todas as suas DMs e grupos de
+  uma vez). Duas pessoas com o mesmo nome não se confundem (a lista pergunta qual). Clicar no
+  resultado pula até a mensagem. Dá para desligar e apagar em
   Configurações → Privacidade.
 - **Texto dentro das imagens.** Com o [Tesseract](https://github.com/tesseract-ocr/tesseract)
   instalado (carregado na hora, nada vem junto nem é baixado), Configurações → Privacidade → "Achar

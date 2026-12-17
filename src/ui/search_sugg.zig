@@ -1,5 +1,8 @@
 //! As sugestões da busca: enquanto se digita um filtro, as pessoas, os canais e os valores que
 //! servem. Enter ou Tab completa o que está marcado, e as setas andam na lista.
+//! Um "de:" (ou "menciona:") com o nome de mais de uma pessoa pergunta qual, mesmo depois de
+//! digitado, sem nenhuma marcada: o Enter não escolhe por você. Cada uma vem com o que a
+//! separa das outras (você, BOT, o @).
 const std = @import("std");
 const c = @import("c");
 const d = @import("draw.zig");
@@ -20,7 +23,7 @@ pub const Kind = enum { filter, user, channel, value };
 const Item = struct {
     kind: Kind,
     id: Id = 0,
-    score: u8 = 0,
+    score: u16 = 0,
     label_buf: [64]u8 = undefined,
     label_len: u8 = 0,
     hint_buf: [64]u8 = undefined,
@@ -28,6 +31,9 @@ const Item = struct {
     /// O que entra no lugar do filtro que está sendo digitado.
     insert_buf: [96]u8 = undefined,
     insert_len: u8 = 0,
+    /// Pessoa: o valor que entra depois de "de:" (a escolha fica guardada com ele).
+    val_buf: [64]u8 = undefined,
+    val_len: u8 = 0,
 
     fn label(it: *const Item) []const u8 {
         return it.label_buf[0..it.label_len];
@@ -38,15 +44,25 @@ const Item = struct {
     fn insert(it: *const Item) []const u8 {
         return it.insert_buf[0..it.insert_len];
     }
+    fn val(it: *const Item) []const u8 {
+        return it.val_buf[0..it.val_len];
+    }
 };
 
 var items: [max_items]Item = undefined;
 pub var count: usize = 0;
 /// Sem marcado (nome de filtro, enquanto pode ser só uma palavra), Enter continua buscando.
 pub var selected: ?usize = null;
+/// A lista pergunta entre pessoas com o mesmo nome: sem marcado, o Tab não pega a primeira.
+pub var no_default = false;
 var title: []const u8 = "";
-/// Onde começa o filtro que está sendo digitado.
+var title_buf: [96]u8 = undefined;
+/// Onde começa o filtro que está sendo digitado (ou o que está sendo perguntado), e onde
+/// ele termina (null = no fim do texto).
 var token_start: usize = 0;
+var token_end: ?usize = null;
+/// O filtro das pessoas da lista (a escolha fica com ele).
+var list_filter: sq.Filter = .none;
 
 fn copy(buf: []u8, s: []const u8) u8 {
     const p = d.utf8Prefix(s, buf.len);
@@ -54,11 +70,16 @@ fn copy(buf: []u8, s: []const u8) u8 {
     return @intCast(p.len);
 }
 
-fn add(kind: Kind, id: Id, score: u8, label: []const u8, hint: []const u8, insert: []const u8) void {
+fn add(kind: Kind, id: Id, score: u16, label: []const u8, hint: []const u8, insert: []const u8) void {
+    addVal(kind, id, score, label, hint, insert, "");
+}
+
+fn addVal(kind: Kind, id: Id, score: u16, label: []const u8, hint: []const u8, insert: []const u8, value: []const u8) void {
     var it: Item = .{ .kind = kind, .id = id, .score = score };
     it.label_len = copy(&it.label_buf, label);
     it.hint_len = copy(&it.hint_buf, hint);
     it.insert_len = copy(&it.insert_buf, insert);
+    it.val_len = copy(&it.val_buf, value);
     // Em ordem de pontos; a lista é curta.
     var at = count;
     while (at > 0 and items[at - 1].score < score) at -= 1;
@@ -82,23 +103,52 @@ pub fn rebuild(ctx: *d.Ctx) void {
     count = 0;
     selected = null;
     title = "";
+    token_end = null;
+    list_filter = .none;
+    no_default = false;
     const src = search.text();
     const t = sq.lastToken(src);
     token_start = t.start;
-    if (t.start >= src.len) return;
-    if (t.key.len == 0) {
-        filterNames(t.val);
-    } else switch (sq.filterOf(t.key)) {
-        .from, .mentions => users(ctx, t.key, t.val),
-        .in => channels(ctx, t.key, t.val),
-        .has => hasValues(t.key, t.val),
-        .before, .after, .during => dateValues(t.key, t.val),
-        .pinned => pinnedValues(t.key, t.val),
-        .none => return,
+    const f = sq.filterOf(t.key);
+    if (t.start < src.len) {
+        if (t.key.len == 0) {
+            filterNames(t.val);
+        } else switch (f) {
+            .from, .mentions => users(ctx, t.key, t.val),
+            .in => channels(ctx, t.key, t.val),
+            .has => hasValues(t.key, t.val),
+            .before, .after, .during => dateValues(t.key, t.val),
+            .pinned => pinnedValues(t.key, t.val),
+            .none => {},
+        }
+        // O que está digitado já é a única opção: não há o que sugerir.
+        if (count == 1 and items[0].kind != .filter and std.mem.eql(u8, std.mem.trimEnd(u8, items[0].insert(), " "), src[t.start..])) count = 0;
+        if (count > 0 and t.key.len > 0) selected = 0;
+        // O nome de duas pessoas: nenhuma marcada (o Enter e o Tab não chutam).
+        if (f == .from or f == .mentions) if (search.whoOf(f)) |x| if (x.tied()) {
+            selected = null;
+            no_default = true;
+        };
     }
-    // O que está digitado já é a única opção: não há o que sugerir.
-    if (count == 1 and items[0].kind != .filter and std.mem.eql(u8, std.mem.trimEnd(u8, items[0].insert(), " "), src[t.start..])) count = 0;
-    if (count > 0 and t.key.len > 0) selected = 0;
+    // Um filtro já digitado com o nome de duas pessoas: pergunta qual.
+    if (count == 0) if (search.tiedFilter()) |tf| tied(ctx, src, tf);
+}
+
+/// Quem pode ser o filtro `f` que ficou com o nome de mais de uma pessoa.
+fn tied(ctx: *d.Ctx, src: []const u8, f: sq.Filter) void {
+    const x = search.whoOf(f) orelse return;
+    const tok = sq.findFilter(src, f) orelse return;
+    token_start = tok.start;
+    token_end = tok.end;
+    list_filter = f;
+    title = i18n.fmt(&title_buf, "QUAL \"{s}\"?", "WHICH \"{s}\"?", .{d.utf8Prefix(tok.val, 40)});
+    no_default = true;
+    var ib: [96]u8 = undefined;
+    // Todas no mesmo nível: a ordem é a da resolução.
+    for (x.top()) |id| {
+        const u = ctx.store.user(id) orelse continue;
+        addUser(ctx, tok.key, u, 0, &ib);
+    }
 }
 
 fn filterNames(val: []const u8) void {
@@ -122,11 +172,12 @@ fn filterNames(val: []const u8) void {
 
 fn users(ctx: *d.Ctx, key: []const u8, val: []const u8) void {
     title = if (sq.filterOf(key) == .from) i18n.tr("DE QUEM", "FROM") else i18n.tr("QUEM FOI MENCIONADO", "MENTIONING");
+    list_filter = sq.filterOf(key);
     var needle_buf: [64]u8 = undefined;
-    const needle = sq.foldInto(&needle_buf, std.mem.trim(u8, val, "\""));
+    const needle = sq.foldInto(&needle_buf, std.mem.trimStart(u8, std.mem.trim(u8, val, "\""), "@"));
     const ch = ctx.st.activeChannel() orelse 0;
     const cs = ctx.store.channel(ch);
-    const guild: Id = if (cs) |x| x.info.guild else 0;
+    const guild = search.serverHere(ctx);
     var ib: [96]u8 = undefined;
     if (needle.len == 0) {
         // Sem nada digitado: quem falou por último nesta conversa.
@@ -141,20 +192,30 @@ fn users(ctx: *d.Ctx, key: []const u8, val: []const u8) void {
             const u = ctx.store.user(id) orelse continue;
             seen[n] = id;
             n += 1;
-            addUser(key, u, 0, &ib);
+            addUser(ctx, key, u, 0, &ib);
         }
         return;
     }
     var it = ctx.store.users.valueIterator();
     while (it.next()) |u| {
-        const s = sq.userScore(u.name, needle);
+        if (u.webhook) continue;
+        const s = sq.personScore(search.person(ctx, guild, u), needle);
         if (s == 0) continue;
-        addUser(key, u, s + @as(u8, @intFromBool(ctx.store.members.contains(.{ guild, u.id }))), &ib);
+        addUser(ctx, key, u, s, &ib);
     }
 }
 
-fn addUser(key: []const u8, u: *const types.User, score: u8, ib: []u8) void {
-    add(.user, u.id, score, u.name, "", valueInsert(ib, key, u.name));
+/// Uma pessoa na lista: o nome, e ao lado o que separa ela de outra com o mesmo nome (você,
+/// BOT, o @). O que entra no texto é o @ de uma conta de gente, que é único; o de um bot não
+/// é, e vai o nome (a escolha fica guardada com ele, ver search.pick).
+fn addUser(ctx: *d.Ctx, key: []const u8, u: *const types.User, score: u16, ib: []u8) void {
+    const handle = ctx.store.usernameOf(u.id);
+    // O nome como aparece no servidor aberto (o apelido de lá, quando tem).
+    const shown = ctx.store.nameIn(search.serverHere(ctx), u.id) orelse u.name;
+    var hb: [80]u8 = undefined;
+    const hint = personHint(ctx, u, shown, handle, &hb);
+    const value = if (!u.bot and handle != null and std.mem.indexOfScalar(u8, handle.?, ' ') == null) handle.? else u.name;
+    addVal(.user, u.id, score, shown, hint, valueInsert(ib, key, value), value);
 }
 
 fn channels(ctx: *d.Ctx, key: []const u8, val: []const u8) void {
@@ -221,12 +282,42 @@ fn pinnedValues(key: []const u8, val: []const u8) void {
     if (std.ascii.startsWithIgnoreCase("false", val)) add(.value, 0, 0, "false", i18n.tr("só as não fixadas", "only not pinned"), valueInsert(&ib, key, "false"));
 }
 
-/// Troca o filtro que está sendo digitado pelo item.
+/// O que separa a pessoa de outra com o mesmo nome: você, BOT, o @, ou o nome global sob um
+/// apelido do servidor ("" = nada a dizer).
+fn personHint(ctx: *d.Ctx, u: *const types.User, shown: []const u8, handle: ?[]const u8, buf: []u8) []const u8 {
+    if (u.id == ctx.store.me) return i18n.tr("· você", "· you");
+    if (u.bot) return "· BOT";
+    if (handle) |h| {
+        if (std.ascii.eqlIgnoreCase(h, shown)) return "";
+        return std.fmt.bufPrint(buf, "· @{s}", .{h}) catch "";
+    }
+    if (!std.mem.eql(u8, shown, u.name)) return std.fmt.bufPrint(buf, "· {s}", .{u.name}) catch "";
+    return "";
+}
+
+/// Troca o filtro que está sendo digitado (ou o que está sendo perguntado) pelo item. Uma
+/// pessoa fica escolhida pelo ID: outra com o mesmo nome não toma o lugar dela.
 pub fn accept(ctx: *d.Ctx, i: usize) void {
     var buf: [256]u8 = undefined;
     const src = search.text();
-    const joined = std.fmt.bufPrint(&buf, "{s}{s}", .{ src[0..token_start], items[i].insert() }) catch return;
+    const it = &items[i];
+    const end = @min(token_end orelse src.len, src.len);
+    const rest = std.mem.trimStart(u8, src[end..], " ");
+    const joined = std.fmt.bufPrint(&buf, "{s}{s}{s}", .{ src[0..@min(token_start, src.len)], it.insert(), rest }) catch return;
+    if (it.kind == .user) search.pick(list_filter, it.id, it.val());
     search.setText(ctx, joined);
+}
+
+/// A posição da pessoa na lista (para o QA escolher uma das duas do mesmo nome).
+pub fn indexOf(id: Id) ?usize {
+    for (items[0..count], 0..) |*it, i| if (it.kind == .user and it.id == id) return i;
+    return null;
+}
+
+/// O que vai ao lado do nome da pessoa na lista (você, BOT, o @).
+pub fn hintOf(id: Id) []const u8 {
+    const i = indexOf(id) orelse return "";
+    return items[i].hint();
 }
 
 pub fn move(delta: i32) void {
@@ -261,6 +352,7 @@ pub fn draw(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect) void {
         const rr: d.Rect = .{ .x = r.x + 4, .y = y, .w = r.w - 8, .h = row_h };
         const hb = d.hit(ctx, 0x5dc0 + i, rr);
         qa.mark(rr, "search-sugg:{d}", .{i});
+        if (it.kind == .user) qa.mark(rr, "search-sugg-user:{d}", .{it.id});
         if (hb.hovered and (ctx.io.*.MouseDelta.x != 0 or ctx.io.*.MouseDelta.y != 0)) selected = i;
         if (hb.clicked) taken = i;
         if (selected == i) d.rect(dl, rr, ctx.col(.accent).alpha(0.18), ctx.th.radius + 2);

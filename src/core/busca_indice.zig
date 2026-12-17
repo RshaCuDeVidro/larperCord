@@ -406,6 +406,9 @@ pub const Ask = struct {
     prefix_last: bool = false,
     /// Pedaço do nome de quem escreveu (vazio = qualquer um).
     from: []const u8 = "",
+    /// Quem escreveu, pelo ID (a pessoa escolhida no "de:"; dois com o mesmo nome não se
+    /// misturam). null = vale o `from`; vazio = ninguém (nada casa).
+    from_ids: ?[]const Id = null,
     /// null = sem o filtro; vazio = ninguém com esse nome (nada casa).
     mentions: ?[]const Id = null,
     /// Tudo isso precisa ter (f_link, f_image...).
@@ -935,7 +938,17 @@ pub const Index = struct {
 
         var author_ok: ?[]bool = null;
         defer if (author_ok) |a| gpa.free(a);
-        if (ask.from.len > 0) {
+        if (ask.from_ids) |ids| {
+            const ok = try gpa.alloc(bool, ix.authors.items.len);
+            author_ok = ok;
+            @memset(ok, false);
+            var any = false;
+            for (ids) |uid| if (ix.author_ix.get(uid)) |ai| {
+                ok[ai] = true;
+                any = true;
+            };
+            if (!any) return 0;
+        } else if (ask.from.len > 0) {
             var fb: [64]u8 = undefined;
             const needle = foldText(&fb, ask.from);
             const ok = try gpa.alloc(bool, ix.authors.items.len);
@@ -1332,6 +1345,23 @@ test "filtros: de, menciona, em, tem e datas" {
     try expectIds(&ix, .{ .min_id = 200, .max_id = 500 }, &.{ 400, 300 });
     const ok = [_]bool{ false, true, false };
     try expectIds(&ix, .{ .channel_ok = &ok }, &.{ 400, 300 });
+}
+
+test "de: pelo ID não mistura duas pessoas com o mesmo nome" {
+    var ix = Index.init(testing.allocator);
+    defer ix.deinit();
+    // O dono e o bot dele, os dois "Rsha".
+    try ix.put(.{ .id = 10, .channel = 1, .author = 7, .author_name = "Rsha", .content = "mensagem de 2021" });
+    try ix.put(.{ .id = 20, .channel = 1, .author = 8, .author_name = "Rsha", .content = "resposta do bot" });
+    try ix.put(.{ .id = 30, .channel = 2, .author = 9, .author_name = "Bruno", .content = "oi" });
+    try expectIds(&ix, .{ .from = "rsha" }, &.{ 20, 10 });
+    try expectIds(&ix, .{ .from_ids = &.{7} }, &.{10});
+    try expectIds(&ix, .{ .from_ids = &.{8} }, &.{20});
+    try expectIds(&ix, .{ .from_ids = &.{ 8, 9 } }, &.{ 30, 20 });
+    // O ID vale mais que o nome; quem o índice não tem não acha nada.
+    try expectIds(&ix, .{ .from = "bruno", .from_ids = &.{7} }, &.{10});
+    try expectIds(&ix, .{ .from_ids = &.{99} }, &.{});
+    try expectIds(&ix, .{ .from_ids = &.{} }, &.{});
 }
 
 test "editar, apagar e a faixa de uma página do histórico ficam em dia" {

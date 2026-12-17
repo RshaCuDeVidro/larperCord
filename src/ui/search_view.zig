@@ -1,6 +1,7 @@
 //! O painel da busca de mensagens (ver search.zig): fica à direita, com a conversa ao lado,
 //! como no Discord. Aqui só se desenha e se recebem os cliques; o estado e as consultas são
-//! de search.zig. Funciona igual em qualquer tema: tudo sai das cores do tema.
+//! de search.zig. Funciona igual em qualquer tema: tudo sai das cores do tema, e o
+//! cabeçalho (com o X, que fecha como o Esc) é o dos painéis do tema (ui/moldura.zig).
 const std = @import("std");
 const c = @import("c");
 const d = @import("draw.zig");
@@ -10,8 +11,10 @@ const icons = @import("icons.zig");
 const i18n = @import("i18n.zig");
 const w = @import("widgets.zig");
 const sq = @import("../core/search_query.zig");
+const types = @import("../core/types.zig");
 const search = @import("search.zig");
 const sugg = @import("search_sugg.zig");
+const moldura = @import("moldura.zig");
 
 const pad: f32 = 14;
 const input_h: f32 = 40;
@@ -60,7 +63,10 @@ pub fn draw(ctx: *d.Ctx) void {
     d.line(dl, box.x + 0.5, box.y, box.x + 0.5, box.bottom(), ctx.col(.border), 1);
     // Entra deslizando um pouco; a conversa já está no lugar.
     const b: d.Rect = .{ .x = box.x + (1 - k) * 18, .y = box.y, .w = box.w, .h = box.h };
-    const anchor: d.Rect = .{ .x = b.x + pad, .y = b.y + 12, .w = b.w - pad * 2, .h = input_h };
+    // O cabeçalho do tema, com o X: fecha como o Esc.
+    const top = moldura.cabecalho(ctx, dl, b, .{ .icone = .busca, .titulo = i18n.tr("Buscar mensagens", "Search messages"), .fechar = .{ .id = 0x5da0, .marca = "search-close" } });
+    if (top.fechou) return search.close();
+    const anchor: d.Rect = .{ .x = b.x + pad, .y = top.y - 2, .w = b.w - pad * 2, .h = input_h };
 
     const popover = sugg.rect(anchor);
     const showing = sugg.visible(ctx, popover);
@@ -88,7 +94,10 @@ fn inputRow(ctx: *d.Ctx, dl: *c.ImDrawList, ir: d.Rect) f32 {
     d.border(dl, ir, ctx.col(.border).mix(ctx.col(.accent), ring), radius, 1 + ring * 0.5);
     icons.search(dl, ir.x + 20, ir.y + input_h / 2, ctx.col(.muted).mix(ctx.col(.accent), ring).u());
     qa.mark(ir, "search-input", .{});
-    search.inputField(ctx, ir.x + 38, ir.y + 6, ir.w - 38 - 36);
+    var tx = ir.x + 38;
+    const here = search.scopeChip(ctx);
+    if (here != 0) tx = scopeChip(ctx, dl, ir, tx, here);
+    search.inputField(ctx, tx, ir.y + 6, @max(ir.right() - 36 - tx, 40));
     if (search.text().len > 0) {
         const xr: d.Rect = .{ .x = ir.right() - 34, .y = ir.y + 6, .w = 28, .h = 28 };
         const xh = hit(ctx, 0x5d00, xr);
@@ -99,6 +108,43 @@ fn inputRow(ctx: *d.Ctx, dl: *c.ImDrawList, ir: d.Rect) f32 {
         if (xh.clicked) search.setText(ctx, "");
     }
     return ir.bottom() + 8;
+}
+
+/// "em [ícone] servidor ×" no começo da caixa: a busca daqui é só nele. Clicar (ou Backspace
+/// com a caixa vazia) busca em todo lugar.
+fn scopeChip(ctx: *d.Ctx, dl: *c.ImDrawList, ir: d.Rect, x: f32, gid: types.Id) f32 {
+    const g = ctx.store.guild(gid);
+    const name = if (g) |gg| gg.name else "?";
+    const font = ctx.ui.get(.regular);
+    const bold = ctx.ui.get(.semibold);
+    const label = i18n.tr("em:", "in:");
+    const h: f32 = 26;
+    const icon: f32 = 16;
+    const lw = d.width(font, 12, label);
+    const nw = @min(d.width(bold, 12.5, name), @max(ir.w * 0.32, 40));
+    const cw = 8 + lw + 6 + icon + 5 + nw + 8 + 10 + 6;
+    const r: d.Rect = .{ .x = x, .y = ir.y + (input_h - h) / 2, .w = cw, .h = h };
+    const hb = hit(ctx, 0x5da1, r);
+    qa.mark(r, "search-scope-chip", .{});
+    d.rect(dl, r, ctx.col(.accent).alpha(if (hb.hovered) 0.28 else 0.16), h / 2);
+    d.text(dl, font, 12, r.x + 8, d.centerY(r, 12), ctx.col(.muted), label);
+    const gr: d.Rect = .{ .x = r.x + 8 + lw + 6, .y = r.y + (h - icon) / 2, .w = icon, .h = icon };
+    var ub: [160]u8 = undefined;
+    const url = if (g) |gg| if (gg.icon) |ic| w.cdnUrl(&ub, .guild, gid, ic) else "" else "";
+    if (!w.picture(ctx, dl, url, gr, 4, 1)) {
+        // Sem ícone (ou ainda vindo): a sigla, na cor do servidor.
+        const tint = if (g) |gg| ctx.th.role(gg.color) else ctx.col(.accent);
+        d.rect(dl, gr, tint.alpha(0.85), 4);
+        if (g) |gg| {
+            const ac = d.utf8Prefix(gg.acronym, 2);
+            d.text(dl, bold, 8.5, gr.x + (icon - d.width(bold, 8.5, ac)) / 2, d.centerY(gr, 8.5), d.Rgba.white.alpha(0.95), ac);
+        }
+    }
+    _ = d.textClipped(dl, bold, 12.5, gr.right() + 5, d.centerY(r, 12.5), ctx.col(.text), name, nw);
+    cross(dl, r.right() - 13, r.y + h / 2, 3, if (hb.hovered) ctx.col(.text) else ctx.col(.muted));
+    d.tip(ctx, r, i18n.tr("Buscar em todo lugar (servidores e DMs)", "Search everywhere (servers and DMs)"), hb.hovered);
+    if (hb.clicked) search.searchEverywhere(ctx);
+    return r.right() + 6;
 }
 
 fn cross(dl: *c.ImDrawList, cx: f32, cy: f32, r: f32, col: d.Rgba) void {
@@ -156,12 +202,24 @@ fn filterLabel(f: sq.Filter) []const u8 {
     };
 }
 
-/// Cada filtro da consulta vira uma etiqueta; clicar tira ele do texto.
+/// O que a etiqueta de uma pessoa mostra: o @ de uma conta de gente (é único), ou o nome
+/// (com "BOT" num bot: o @ dele não separa de ninguém).
+fn personLabel(ctx: *d.Ctx, buf: []u8, id: types.Id) []const u8 {
+    const u = ctx.store.user(id) orelse return "?";
+    if (!u.bot) if (ctx.store.usernameOf(id)) |h| return std.fmt.bufPrint(buf, "@{s}", .{h}) catch u.name;
+    if (u.bot) return std.fmt.bufPrint(buf, "{s} · BOT", .{u.name}) catch u.name;
+    return u.name;
+}
+
+/// Cada filtro da consulta vira uma etiqueta; clicar tira ele do texto. O "de:" e o
+/// "menciona:" mostram a pessoa (a foto e o @); com o nome de mais de uma, um "?" que a
+/// lista de sugestões responde.
 fn chips(ctx: *d.Ctx, dl: *c.ImDrawList, b: d.Rect, y0: f32) f32 {
     const src = search.text();
     const font = ctx.ui.get(.regular);
     const bold = ctx.ui.get(.semibold);
     const h: f32 = 24;
+    const av: f32 = 16;
     var x = b.x + pad;
     var y = y0;
     var pos: usize = 0;
@@ -172,8 +230,14 @@ fn chips(ctx: *d.Ctx, dl: *c.ImDrawList, b: d.Rect, y0: f32) f32 {
         if (f == .none or t.val.len == 0) continue;
         const label = filterLabel(f);
         const lw = d.width(font, 12, label);
-        const vw = @min(d.width(bold, 12.5, t.val), 170);
-        const cw = 10 + lw + 5 + vw + 8 + 10 + 7;
+        const who = search.whoOf(f);
+        const person: types.Id = if (who) |x_| x_.id else 0;
+        const doubt = if (who) |x_| x_.tied() else false;
+        var vb: [96]u8 = undefined;
+        const val: []const u8 = if (person != 0) personLabel(ctx, &vb, person) else if (doubt) (std.fmt.bufPrint(&vb, "{s} ?", .{t.val}) catch t.val) else t.val;
+        const vw = @min(d.width(bold, 12.5, val), 170);
+        const aw: f32 = if (person != 0) av + 5 else 0;
+        const cw = 10 + lw + 5 + aw + vw + 8 + 10 + 7;
         if (count > 0 and x + cw > b.right() - pad) {
             x = b.x + pad;
             y += h + 6;
@@ -181,11 +245,21 @@ fn chips(ctx: *d.Ctx, dl: *c.ImDrawList, b: d.Rect, y0: f32) f32 {
         const r: d.Rect = .{ .x = x, .y = y, .w = cw, .h = h };
         const hb = hit(ctx, 0x5d10 + count, r);
         qa.mark(r, "search-chip:{d}", .{count});
-        d.rect(dl, r, ctx.col(.accent).alpha(if (hb.hovered) 0.28 else 0.16), h / 2);
+        if (person != 0) qa.mark(r, "search-chip-person:{d}", .{person});
+        const tint = if (doubt) ctx.col(.idle) else ctx.col(.accent);
+        d.rect(dl, r, tint.alpha(if (hb.hovered) 0.28 else 0.16), h / 2);
+        if (doubt) d.border(dl, r, tint.alpha(0.6), h / 2, 1);
         d.text(dl, font, 12, x + 10, d.centerY(r, 12), ctx.col(.muted), label);
-        _ = d.textClipped(dl, bold, 12.5, x + 10 + lw + 5, d.centerY(r, 12.5), ctx.col(.text), t.val, vw);
+        const vx = x + 10 + lw + 5;
+        if (person != 0) w.avatar(ctx, dl, vx + av / 2, r.y + h / 2, av, person, .circle, null, 1);
+        _ = d.textClipped(dl, bold, 12.5, vx + aw, d.centerY(r, 12.5), ctx.col(.text), val, vw);
         cross(dl, r.right() - 12, r.y + h / 2, 3, if (hb.hovered) ctx.col(.text) else ctx.col(.muted));
-        d.tip(ctx, r, i18n.tr("Tirar este filtro", "Remove this filter"), hb.hovered);
+        var tb: [200]u8 = undefined;
+        const tip = if (doubt)
+            i18n.fmt(&tb, "Mais de uma pessoa se chama \"{s}\": escolha na lista. Clique para tirar o filtro.", "More than one person goes by \"{s}\": pick in the list. Click to remove the filter.", .{t.val})
+        else
+            i18n.tr("Tirar este filtro", "Remove this filter");
+        d.tip(ctx, r, tip, hb.hovered);
         if (hb.clicked) remove = .{ t.start, t.end };
         x += cw + 6;
         count += 1;
@@ -196,11 +270,31 @@ fn chips(ctx: *d.Ctx, dl: *c.ImDrawList, b: d.Rect, y0: f32) f32 {
 
 // --- Linha de situação ------------------------------------------------------------------
 
+/// Em todo lugar num servidor: o Discord não busca tudo de uma vez (um servidor por pedido), e
+/// a linha diz isso em vez de fingir.
+fn everywhereNote(ctx: *d.Ctx, buf: []u8) []const u8 {
+    if (!search.everywhere or search.dmLado(ctx)) return "";
+    const g = ctx.store.guild(search.serverHere(ctx));
+    const name = d.utf8Prefix(if (g) |gg| gg.name else "?", 40);
+    if (search.source == .server and search.server == .done)
+        return i18n.fmt(buf, "O Discord buscou só em {s} (um servidor por vez); o resto veio deste computador.", "Discord only searched {s} (one server at a time); the rest is from this computer.", .{name});
+    return i18n.fmt(buf, "Em todo lugar neste computador. O Discord busca um servidor por vez: só {s}.", "Everywhere on this computer. Discord searches one server at a time: only {s}.", .{name});
+}
+
+/// A dúvida entre pessoas com o mesmo nome, quando há ("" = nenhuma).
+fn tieNote(buf: []u8) []const u8 {
+    const f = search.tiedFilter() orelse return "";
+    const name = if (f == .from) search.view_query.from() else search.view_query.mentions();
+    return i18n.fmt(buf, "Mais de uma pessoa se chama \"{s}\": escolha uma na lista", "More than one person goes by \"{s}\": pick one in the list", .{d.utf8Prefix(name, 40)});
+}
+
 fn statusRow(ctx: *d.Ctx, dl: *c.ImDrawList, b: d.Rect, y: f32) f32 {
     if (search.text().len == 0 and search.source == .local) {
         d.line(dl, b.x, y + 1, b.right(), y + 1, ctx.col(.border), 1);
         return y + 2;
     }
+    var nb: [240]u8 = undefined;
+    const note = everywhereNote(ctx, &nb);
     const h: f32 = 36;
     const r: d.Rect = .{ .x = b.x + pad, .y = y, .w = b.w - pad * 2, .h = h };
     const bold = ctx.ui.get(.semibold);
@@ -220,14 +314,44 @@ fn statusRow(ctx: *d.Ctx, dl: *c.ImDrawList, b: d.Rect, y: f32) f32 {
         _ = d.textClipped(dl, bold, 13.5, r.x, d.centerY(r, 13.5), ctx.col(.text), label, right_x - r.x - 8);
     } else {
         right_x = runButton(ctx, dl, r);
-        const label = if (search.serverOnly())
+        var tb: [200]u8 = undefined;
+        const tie = tieNote(&tb);
+        const label = if (tie.len > 0)
+            tie
+        else if (search.serverOnly())
             i18n.tr("Esse filtro só o Discord resolve", "Only Discord can apply this filter")
         else
             i18n.fmt(&buf, "{d} neste computador", "{d} on this computer", .{search.found});
-        _ = d.textClipped(dl, ctx.ui.get(.medium), 13, r.x, d.centerY(r, 13), ctx.col(.muted), label, right_x - r.x - 8);
+        if (tie.len > 0) qa.mark(r, "search-tie", .{});
+        const room = right_x - r.x - 8;
+        const lr: d.Rect = .{ .x = r.x, .y = r.y, .w = room, .h = r.h };
+        const lcol = if (tie.len > 0) ctx.col(.idle) else ctx.col(.muted);
+        _ = d.textClipped(dl, ctx.ui.get(.medium), 13, r.x, d.centerY(r, 13), lcol, label, room);
+        // Cortado: a frase inteira na dica.
+        if (d.width(ctx.ui.get(.medium), 13, label) > room) d.tip(ctx, lr, label, ctx.hovering(lr));
     }
-    d.line(dl, b.x, y + h, b.right(), y + h, ctx.col(.border), 1);
-    return y + h + 1;
+    var bottom = y + h;
+    if (note.len > 0) {
+        // Até duas linhas, embaixo da contagem.
+        const font = ctx.ui.get(.regular);
+        const max_w = b.w - pad * 2;
+        var rest: []const u8 = note;
+        var ly = y + h - 6;
+        var lines: u8 = 0;
+        const nr: d.Rect = .{ .x = b.x + pad, .y = ly, .w = max_w, .h = 34 };
+        qa.mark(nr, "search-everywhere-note", .{});
+        while (rest.len > 0 and lines < 2) : (lines += 1) {
+            var n = nextLine(font, 12, rest, max_w);
+            if (n == 0) break;
+            if (lines == 1) n = rest.len;
+            _ = d.textClipped(dl, font, 12, b.x + pad, ly, ctx.col(.muted), std.mem.trimEnd(u8, rest[0..n], " "), max_w);
+            rest = rest[n..];
+            ly += 17;
+        }
+        bottom = ly + 4;
+    }
+    d.line(dl, b.x, bottom, b.right(), bottom, ctx.col(.border), 1);
+    return bottom + 1;
 }
 
 /// Buscar no Discord, com a tecla ao lado. Devolve onde começa.
@@ -390,8 +514,15 @@ const FilterTip = struct { insert: []const u8, label: []const u8 };
 fn emptyState(ctx: *d.Ctx, dl: *c.ImDrawList, list: d.Rect) void {
     if (search.text().len > 0) {
         if (search.source == .server) return message(ctx, dl, list, i18n.tr("Nenhum resultado", "No results"), i18n.tr("Tente outras palavras ou menos filtros.", "Try other words or fewer filters."));
-        if (search.scanning) return message(ctx, dl, list, i18n.tr("Procurando neste computador…", "Looking on this computer…"), i18n.tr("Aperte Enter para buscar no Discord.", "Press Enter to search Discord."));
-        return message(ctx, dl, list, i18n.tr("Nada neste computador", "Nothing on this computer"), i18n.tr("Aperte Enter para buscar em todo o histórico, no Discord.", "Press Enter to search the whole history on Discord."));
+        const auto = ctx.st.settings.search_discord_typing;
+        if (search.scanning) return message(ctx, dl, list, i18n.tr("Procurando neste computador…", "Looking on this computer…"), if (auto)
+            i18n.tr("Pare de digitar ou aperte Enter para buscar no Discord.", "Pause or press Enter to search Discord.")
+        else
+            i18n.tr("Aperte Enter para buscar no Discord.", "Press Enter to search Discord."));
+        return message(ctx, dl, list, i18n.tr("Nada neste computador", "Nothing on this computer"), if (auto)
+            i18n.tr("Pare de digitar ou aperte Enter para buscar em todo o histórico, no Discord.", "Pause or press Enter to search the whole history on Discord.")
+        else
+            i18n.tr("Aperte Enter para buscar em todo o histórico, no Discord.", "Press Enter to search the whole history on Discord."));
     }
     const font = ctx.ui.get(.regular);
     const bold = ctx.ui.get(.semibold);
@@ -659,10 +790,12 @@ fn footer(ctx: *d.Ctx, dl: *c.ImDrawList, b: d.Rect, h: f32) void {
     d.line(dl, b.x, fy, b.right(), fy, ctx.col(.border), 1);
     const font = ctx.ui.get(.regular);
     if (!paged()) {
-        const keys = if (search.source == .local)
-            i18n.tr("↑↓ escolher  ·  Enter buscar no Discord  ·  Esc fechar", "↑↓ pick  ·  Enter search Discord  ·  Esc close")
+        const keys = if (search.source != .local)
+            i18n.tr("↑↓ escolher  ·  Enter abrir  ·  Esc fechar", "↑↓ pick  ·  Enter open  ·  Esc close")
+        else if (ctx.st.settings.search_discord_typing)
+            i18n.tr("↑↓ escolher  ·  pare ou Enter: busca no Discord  ·  Esc fechar", "↑↓ pick  ·  pause or Enter: search Discord  ·  Esc close")
         else
-            i18n.tr("↑↓ escolher  ·  Enter abrir  ·  Esc fechar", "↑↓ pick  ·  Enter open  ·  Esc close");
+            i18n.tr("↑↓ escolher  ·  Enter buscar no Discord  ·  Esc fechar", "↑↓ pick  ·  Enter search Discord  ·  Esc close");
         _ = d.textClipped(dl, font, 12, b.x + pad, d.centerY(row, 12), ctx.col(.faint), keys, b.w - pad * 2);
         return;
     }
