@@ -356,6 +356,7 @@ fn videoFull(ctx: *d.Ctx) void {
     const kb = &ctx.st.teclas;
     if (teclas.pressed(kb, ctx.io, .mutar, false)) ctx.act(.toggle_mute);
     if (teclas.pressed(kb, ctx.io, .ensurdecer, false)) ctx.act(.toggle_deafen);
+    if (teclas.pressed(kb, ctx.io, .ensurdecer_falso, false)) ctx.act(.toggle_fake_deafen);
     popup.claim(ctx.st, false);
 }
 
@@ -499,9 +500,10 @@ fn shortcuts(ctx: *d.Ctx) void {
     // Caixa de entrada e mensagens salvas (ui/inbox.zig, ui/saved.zig).
     if (K.on(kb, io, .caixa_entrada, true) and !ctx.st.settings.open) ctx.act(.toggle_inbox);
     if (K.on(kb, io, .salvas, true) and !ctx.st.settings.open) ctx.act(.toggle_saved);
-    // Mudo e ensurdecer (as dicas dos botões mostram a combinação de agora).
+    // Mudo, ensurdecer e falso ensurdecido (as dicas dos botões mostram a combinação de agora).
     if (K.on(kb, io, .mutar, false)) ctx.act(.toggle_mute);
     if (K.on(kb, io, .ensurdecer, false)) ctx.act(.toggle_deafen);
+    if (K.on(kb, io, .ensurdecer_falso, false)) ctx.act(.toggle_fake_deafen);
     // Gravar áudio na caixa (ou, gravando, enviar): quem atende é o botão dela.
     if (K.on(kb, io, .gravar_audio, false) and !ctx.st.settings.open) @import("gravar_audio.zig").shortcut();
     if (io.*.KeyAlt) {

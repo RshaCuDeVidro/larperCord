@@ -1185,10 +1185,12 @@ pub const Gateway = struct {
                     } });
                 },
                 .join_voice => |v| {
-                    if (call_json.voiceState(&sent.op4, v.guild, v.channel, v.mute, v.deaf, false)) |p| sent.op4_len.store(p.len, .release);
+                    const eff_mute = v.mute or v.fake_mute or v.fake_deaf;
+                    const eff_deaf = v.deaf or v.fake_deaf;
+                    if (call_json.voiceState(&sent.op4, v.guild, v.channel, eff_mute, eff_deaf, false)) |p| sent.op4_len.store(p.len, .release);
                     g.camera_on = false;
-                    g.voice_mute = v.mute;
-                    g.voice_deaf = v.deaf;
+                    g.voice_mute = eff_mute;
+                    g.voice_deaf = eff_deaf;
                     // Saindo (ou trocando) da call, a nossa transmissão acaba junto.
                     if (g.stopGoLive()) g.emit(.{ .transmissao = .{ .nossa = .{ .s = .nenhuma } } });
                     // E a que víamos.
@@ -1198,7 +1200,7 @@ pub const Gateway = struct {
                         g.emit(.{ .transmissao = .{ .situacao = .{ .user = dono, .s = .nenhuma } } });
                     };
                     if (g.voice_channel) |old| if (v.channel != old) g.leaveDemoCall(old);
-                    g.emit(.{ .voice_state = .{ .channel = v.channel, .user = me_id, .flags = .{ .self_mute = v.mute, .self_deaf = v.deaf } } });
+                    g.emit(.{ .voice_state = .{ .channel = v.channel, .user = me_id, .flags = .{ .self_mute = eff_mute, .self_deaf = eff_deaf } } });
                     // Saímos do canal em que só nós estávamos: a call dele acaba. Entrando
                     // num canal sem call, ela começa agora.
                     if (g.own_session) |os| if (v.channel != os.channel) {
@@ -1226,10 +1228,13 @@ pub const Gateway = struct {
                     }
                 },
                 .voice_flags => |f| {
+                    const eff_mute = f.mute or f.fake_mute or f.fake_deaf;
+                    const eff_deaf = f.deaf or f.fake_deaf;
                     if (g.voice) |vc| vc.setFlags(f.mute, f.deaf);
-                    g.voice_mute = f.mute;
-                    g.voice_deaf = f.deaf;
-                    g.emit(.{ .voice_state = .{ .channel = g.voice_channel, .user = me_id, .flags = .{ .self_mute = f.mute, .self_deaf = f.deaf, .self_video = g.camera_on, .self_stream = g.go_live != null } } });
+                    g.voice_mute = eff_mute;
+                    g.voice_deaf = eff_deaf;
+                    if (call_json.voiceState(&sent.op4, 0, g.voice_channel, eff_mute, eff_deaf, g.camera_on)) |p| sent.op4_len.store(p.len, .release);
+                    g.emit(.{ .voice_state = .{ .channel = g.voice_channel, .user = me_id, .flags = .{ .self_mute = eff_mute, .self_deaf = eff_deaf, .self_video = g.camera_on, .self_stream = g.go_live != null } } });
                 },
                 .camera => |on| {
                     g.camera_on = on and g.voice_channel != null;

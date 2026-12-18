@@ -3144,7 +3144,7 @@ pub const App = struct {
                     st.voice_mixer = false;
                     app.resetCallState();
                     voz_audio.play(.leave);
-                    app.cmd(.{ .join_voice = .{ .guild = st.voice_guild, .channel = null, .mute = st.muted, .deaf = st.deafened } });
+                    app.cmd(.{ .join_voice = .{ .guild = st.voice_guild, .channel = null, .mute = st.muted, .deaf = st.deafened, .fake_mute = st.settings.fake_deafen and st.fake_muted, .fake_deaf = st.settings.fake_deafen and st.fake_deafened } });
                 } else {
                     const cs = app.store.channel(ch) orelse return;
                     if (cs.info.kind != .voice) return;
@@ -3153,7 +3153,7 @@ pub const App = struct {
                     st.voice_status = .connecting;
                     st.voice_mixer = false;
                     app.resetCallState();
-                    app.cmd(.{ .join_voice = .{ .guild = cs.info.guild, .channel = ch, .mute = st.muted, .deaf = st.deafened } });
+                    app.cmd(.{ .join_voice = .{ .guild = cs.info.guild, .channel = ch, .mute = st.muted, .deaf = st.deafened, .fake_mute = st.settings.fake_deafen and st.fake_muted, .fake_deaf = st.settings.fake_deafen and st.fake_deafened } });
                     app.sendVoiceGains();
                 }
             },
@@ -3163,13 +3163,13 @@ pub const App = struct {
                 st.voice = null;
                 st.voice_status = .disconnected;
                 st.voice_mixer = false;
-                app.cmd(.{ .join_voice = .{ .guild = st.voice_guild, .channel = null, .mute = st.muted, .deaf = st.deafened } });
+                app.cmd(.{ .join_voice = .{ .guild = st.voice_guild, .channel = null, .mute = st.muted, .deaf = st.deafened, .fake_mute = st.settings.fake_deafen and st.fake_muted, .fake_deaf = st.settings.fake_deafen and st.fake_deafened } });
             },
             .toggle_mute => {
                 st.muted = !st.muted;
                 st.settings.mute_me = st.muted;
                 if (st.voice != null) voz_audio.play(if (st.muted) .mute else .unmute);
-                if (st.voice != null) app.cmd(.{ .voice_flags = .{ .mute = st.muted, .deaf = st.deafened } });
+                if (st.voice != null) app.cmd(.{ .voice_flags = .{ .mute = st.muted, .deaf = st.deafened, .fake_mute = st.settings.fake_deafen and st.fake_muted, .fake_deaf = st.settings.fake_deafen and st.fake_deafened } });
                 app.saveSettings();
             },
             .toggle_deafen => {
@@ -3179,8 +3179,26 @@ pub const App = struct {
                 if (st.deafened) @import("app_fala.zig").parar();
                 st.settings.mute_me = st.muted;
                 if (st.voice != null) voz_audio.play(if (st.deafened) .deafen else .undeafen);
-                if (st.voice != null) app.cmd(.{ .voice_flags = .{ .mute = st.muted, .deaf = st.deafened } });
+                if (st.voice != null) app.cmd(.{ .voice_flags = .{ .mute = st.muted, .deaf = st.deafened, .fake_mute = st.settings.fake_deafen and st.fake_muted, .fake_deaf = st.settings.fake_deafen and st.fake_deafened } });
                 app.saveSettings();
+            },
+            .toggle_fake_deafen => {
+                if (!st.settings.fake_deafen) return;
+                st.fake_deafened = !st.fake_deafened;
+                if (st.fake_deafened) st.fake_muted = false;
+                if (st.voice != null) {
+                    voz_audio.play(if (st.fake_deafened) .deafen else .undeafen);
+                    app.cmd(.{ .voice_flags = .{ .mute = st.muted, .deaf = st.deafened, .fake_mute = st.fake_muted, .fake_deaf = st.fake_deafened } });
+                }
+            },
+            .toggle_fake_mute => {
+                if (!st.settings.fake_deafen) return;
+                st.fake_muted = !st.fake_muted;
+                if (st.fake_muted) st.fake_deafened = false;
+                if (st.voice != null) {
+                    voz_audio.play(if (st.fake_muted) .mute else .unmute);
+                    app.cmd(.{ .voice_flags = .{ .mute = st.muted, .deaf = st.deafened, .fake_mute = st.fake_muted, .fake_deaf = st.fake_deafened } });
+                }
             },
             .toggle_voice_mixer => st.voice_mixer = !st.voice_mixer,
             .start_call => |ch| app_chamada.start(app, ch),
@@ -3319,7 +3337,14 @@ pub const App = struct {
                 st.focus_input = true;
                 app.saveSettings();
             },
-            .save_settings => app.saveSettings(),
+            .save_settings => {
+                if (!st.settings.fake_deafen and (st.fake_deafened or st.fake_muted)) {
+                    st.fake_deafened = false;
+                    st.fake_muted = false;
+                    if (st.voice != null) app.cmd(.{ .voice_flags = .{ .mute = st.muted, .deaf = st.deafened } });
+                }
+                app.saveSettings();
+            },
             .gatilho_teste => |i| @import("app_gatilhos.zig").testar(app, i),
             .pacote_sons => |k| @import("ui/sons_pacote.zig").dialogo(app.win.window, k, app.opts.qa),
             .pick_files => app.pickFiles(),

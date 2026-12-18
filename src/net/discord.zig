@@ -138,6 +138,9 @@ pub const Gateway = struct {
     voice_channel: Id = 0,
     voice_mute: bool = false,
     voice_deaf: bool = false,
+    /// Falso mudo / falso surdo: manda self_mute/self_deaf no op 4 sem desligar o áudio local.
+    voice_fake_mute: bool = false,
+    voice_fake_deaf: bool = false,
     /// A nossa câmera ligada na call (`self_video` no op 4; a conexão de voz manda o vídeo).
     voice_video: bool = false,
     voice_session: [128]u8 = @splat(0),
@@ -2061,8 +2064,12 @@ pub const Gateway = struct {
                     if (g.voice_channel != 0 and ch != g.voice_channel) g.voice_moved.moved(nowMs());
                     if (g.voice) |vc| vc.channel.store(ch, .release);
                     g.voice_channel = ch;
-                    if (j.get(d, "self_mute")) |m| g.voice_mute = m == .bool and m.bool;
-                    if (j.get(d, "self_deaf")) |m| g.voice_deaf = m == .bool and m.bool;
+                    if (!g.voice_fake_mute and !g.voice_fake_deaf) {
+                        if (j.get(d, "self_mute")) |m| g.voice_mute = m == .bool and m.bool;
+                    }
+                    if (!g.voice_fake_deaf) {
+                        if (j.get(d, "self_deaf")) |m| g.voice_deaf = m == .bool and m.bool;
+                    }
                     g.tryStartVoice();
                 } else {
                     g.stopVoice();
@@ -5193,7 +5200,9 @@ pub const Gateway = struct {
     /// Op 4 do gateway principal: entra/sai do canal de voz (numa DM ou
     /// grupo, `guild_id` vai null).
     fn sendVoiceState(g: *Gateway, channel: ?Id) void {
-        g.queueOp(.{ .voice = .{ .guild = g.voice_guild, .channel = channel, .mute = g.voice_mute, .deaf = g.voice_deaf, .video = g.voice_video and channel != null } });
+        const eff_mute = g.voice_mute or g.voice_fake_mute or g.voice_fake_deaf;
+        const eff_deaf = g.voice_deaf or g.voice_fake_deaf;
+        g.queueOp(.{ .voice = .{ .guild = g.voice_guild, .channel = channel, .mute = eff_mute, .deaf = eff_deaf, .video = g.voice_video and channel != null } });
     }
 
     /// O gateway de voz só abre quando já temos endpoint, token e session_id.
@@ -6007,6 +6016,8 @@ pub const Gateway = struct {
                 g.voice_guild = v.guild;
                 g.voice_mute = v.mute;
                 g.voice_deaf = v.deaf;
+                g.voice_fake_mute = v.fake_mute;
+                g.voice_fake_deaf = v.fake_deaf;
                 // Entrar noutra call ou sair: a câmera nunca vai junto.
                 g.voice_video = false;
                 if (v.channel) |ch| {
@@ -6025,6 +6036,8 @@ pub const Gateway = struct {
             .voice_flags => |f| {
                 g.voice_mute = f.mute;
                 g.voice_deaf = f.deaf;
+                g.voice_fake_mute = f.fake_mute;
+                g.voice_fake_deaf = f.fake_deaf;
                 if (g.voice) |vc| vc.setFlags(f.mute, f.deaf);
                 if (g.voice_channel != 0) g.sendVoiceState(g.voice_channel);
             },

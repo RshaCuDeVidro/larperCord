@@ -209,6 +209,9 @@ pub const Settings = struct {
     /// Quanto cada um falou na call (core/tempo_fala.zig): o resumo ao sair e o botão na
     /// barra da call. Só na memória.
     talk_time: bool = true,
+    /// Falso ensurdecido (e falso mudo): aparece surdo/mutado para os outros na call mas
+    /// continua ouvindo e falando normalmente.
+    fake_deafen: bool = true,
     /// Os nomes e fotos antigos de quem o app viu (core/historico_perfis.zig), no perfil.
     /// Desligado, nada é anotado nem lido.
     profile_history: bool = true,

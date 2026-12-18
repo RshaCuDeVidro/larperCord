@@ -85,7 +85,9 @@ pub fn draw(ctx: *d.Ctx, which: Which, x: f32, y: f32) void {
     const s = &ctx.st.settings;
     const n_sec: usize = if (which == .both) 2 else 1;
     const fsec: f32 = @floatFromInt(n_sec);
-    const fixed = pad * 2 + fsec * (head_h + vol_h + sep_h) + link_h;
+    const fake_rows: usize = if (!s.fake_deafen) 0 else if (which == .both) 2 else 1;
+    const fake_h: f32 = if (fake_rows > 0) @as(f32, @floatFromInt(fake_rows)) * row_h + sep_h else 0;
+    const fixed = pad * 2 + fsec * (head_h + vol_h + sep_h) + fake_h + link_h;
     const max_h = @max(ctx.win.h - 16, 200);
     const cap: usize = @intFromFloat(@max(@floor((max_h - fixed) / row_h / fsec), 2));
     var h = fixed;
@@ -104,6 +106,54 @@ pub fn draw(ctx: *d.Ctx, which: Which, x: f32, y: f32) void {
     var yy = r.y + pad;
     if (which != .out) if (section(ctx, dl, r, &yy, .mic, cap)) return;
     if (which != .mic) if (section(ctx, dl, r, &yy, .out, cap)) return;
+
+    if (s.fake_deafen) {
+        const rr = @max(ctx.th.radius - 2, 2);
+        if (which != .mic) {
+            const fr: d.Rect = .{ .x = r.x + pad, .y = yy, .w = r.w - pad * 2, .h = row_h - 2 };
+            const fh = d.hit(ctx, base_id + 880, fr);
+            qa.mark(fr, "device-fake-deaf", .{});
+            if (fh.hovered) d.rect(dl, fr, ctx.col(.accent), rr);
+            const ink_f = if (fh.hovered) ctx.col(.accent_text) else if (ctx.st.fake_deafened) ctx.col(.accent) else ctx.col(.text);
+            _ = d.textClipped(dl, ctx.ui.get(if (ctx.st.fake_deafened) .semibold else .medium), 13.5, fr.x + 10, d.centerY(fr, 13.5), ink_f, i18n.tr("Falso ensurdecido", "Fake Deafen"), fr.w - 36);
+            if (ctx.st.fake_deafened) {
+                const cx = fr.right() - 16;
+                const cy = fr.y + fr.h / 2;
+                const ck = if (fh.hovered) ctx.col(.accent_text) else ctx.col(.accent);
+                d.line(dl, cx - 5, cy, cx - 1.5, cy + 3.5, ck, 2);
+                d.line(dl, cx - 1.5, cy + 3.5, cx + 5, cy - 4, ck, 2);
+            }
+            if (fh.clicked) {
+                ctx.act(.toggle_fake_deafen);
+                popup.close(ctx);
+                return;
+            }
+            yy += row_h;
+        }
+        if (which != .out) {
+            const fr: d.Rect = .{ .x = r.x + pad, .y = yy, .w = r.w - pad * 2, .h = row_h - 2 };
+            const fh = d.hit(ctx, base_id + 881, fr);
+            qa.mark(fr, "device-fake-mute", .{});
+            if (fh.hovered) d.rect(dl, fr, ctx.col(.accent), rr);
+            const ink_f = if (fh.hovered) ctx.col(.accent_text) else if (ctx.st.fake_muted) ctx.col(.accent) else ctx.col(.text);
+            _ = d.textClipped(dl, ctx.ui.get(if (ctx.st.fake_muted) .semibold else .medium), 13.5, fr.x + 10, d.centerY(fr, 13.5), ink_f, i18n.tr("Falso mudo", "Fake Mute"), fr.w - 36);
+            if (ctx.st.fake_muted) {
+                const cx = fr.right() - 16;
+                const cy = fr.y + fr.h / 2;
+                const ck = if (fh.hovered) ctx.col(.accent_text) else ctx.col(.accent);
+                d.line(dl, cx - 5, cy, cx - 1.5, cy + 3.5, ck, 2);
+                d.line(dl, cx - 1.5, cy + 3.5, cx + 5, cy - 4, ck, 2);
+            }
+            if (fh.clicked) {
+                ctx.act(.toggle_fake_mute);
+                popup.close(ctx);
+                return;
+            }
+            yy += row_h;
+        }
+        d.line(dl, r.x + 10, yy + 3, r.right() - 10, yy + 3, ctx.col(.border), 1);
+        yy += sep_h;
+    }
 
     // Atalho para a página inteira.
     const lr: d.Rect = .{ .x = r.x + pad, .y = yy, .w = r.w - pad * 2, .h = link_h - 2 };
@@ -325,6 +375,70 @@ pub fn toggle(ctx: *d.Ctx, dl: *c.ImDrawList, font: *c.ImFont, fs: f32, kind: Ki
         icons.chevron(dl, cr.x + cr.w / 2 - 1, cy + (if (look == .icon) @as(f32, 3) else 0), cc.u(), 1);
     }
     return forced;
+}
+
+/// Largura do botão de falso ensurdecido no estilo texto.
+pub fn fakeTtyWidth(font: *c.ImFont, fs: f32) f32 {
+    return @round(d.width(font, fs, "[fd]") + 8);
+}
+
+/// Botão de falso ensurdecido (clique esquerdo) e falso mudo (clique direito).
+pub fn fakeToggle(ctx: *d.Ctx, dl: *c.ImDrawList, font: *c.ImFont, fs: f32, br: d.Rect, look: Look, id: usize) void {
+    const fd = ctx.st.fake_deafened;
+    const fm = ctx.st.fake_muted;
+    const active = fd or fm;
+    const hb = d.hit(ctx, id, br);
+    if (hb.clicked) ctx.act(.toggle_fake_deafen);
+    if (hb.right) ctx.act(.toggle_fake_mute);
+
+    var kb: [48]u8 = undefined;
+    var tb: [140]u8 = undefined;
+    const keys = @import("teclas.zig").label(&ctx.st.teclas, .ensurdecer_falso, &kb);
+    const tip = if (fd)
+        i18n.fmt(&tb, "Falso ensurdecido ligado ({s}) · botão direito: falso mudo", "Fake Deafen on ({s}) · right-click: Fake Mute", .{keys})
+    else if (fm)
+        i18n.fmt(&tb, "Falso mudo ligado · clique: falso ensurdecido ({s})", "Fake Mute on · click: Fake Deafen ({s})", .{keys})
+    else
+        i18n.fmt(&tb, "Falso ensurdecido ({s}) · botão direito: falso mudo", "Fake Deafen ({s}) · right-click: Fake Mute", .{keys});
+    d.tip(ctx, br, tip, hb.hovered);
+
+    const k = anim.to(anim.id("vbtn-fake", id), if (hb.hovered) 1 else 0, 24);
+    const ink = if (active) ctx.col(.accent) else ctx.col(.muted).mix(ctx.col(.text), k);
+    const cy = br.y + br.h / 2;
+    switch (look) {
+        .tty, .tty_short => {
+            if (active) {
+                d.rect(dl, br, ctx.col(.accent).alpha(0.18), 0);
+            } else if (hb.hovered) {
+                d.rect(dl, br, ctx.col(.hover), 0);
+            }
+            const lbl: []const u8 = if (fm) "[fm]" else "[fd]";
+            d.text(dl, font, fs, br.x + 4, d.centerY(br, fs), ink, lbl);
+        },
+        .icon => {
+            if (active) {
+                d.rect(dl, br, ctx.col(.accent).alpha(0.20), ctx.th.radius);
+                d.border(dl, br, ctx.col(.accent).alpha(0.65), ctx.th.radius, 1);
+            } else {
+                d.rect(dl, br, ctx.col(.hover).alpha(k * 1.5), ctx.th.radius);
+            }
+            const cx = br.x + br.w / 2;
+            if (fm) {
+                icons.mic(dl, cx, cy, ink.u());
+            } else {
+                icons.headset(dl, cx, cy, ink.u());
+            }
+            if (active) {
+                d.line(dl, cx - 8, cy - 8, cx + 8, cy + 8, ctx.col(.accent), 2.0);
+                // Pontinho verde no canto: você continua ouvindo e falando.
+                d.circle(dl, cx + 8, cy + 8, 3.6, ctx.col(.sidebar));
+                d.circle(dl, cx + 8, cy + 8, 2.5, ctx.col(.online));
+            } else {
+                // Olhinho discreto sob o arco do fone para diferenciar do ensurdecer real.
+                c.ImDrawList_AddCircleEx(dl, d.v(cx, cy + 4.5), 2.4, ink.alpha(0.85).u(), 0, 1.3, 0);
+            }
+        },
+    }
 }
 
 // --- QA -----------------------------------------------------------------------

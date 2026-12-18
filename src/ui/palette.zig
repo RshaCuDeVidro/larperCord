@@ -163,6 +163,8 @@ const commands = [_]Command{
     }.f },
     .{ .pt = "Mutar / desmutar microfone", .en = "Mute / unmute microphone", .run = simple(.toggle_mute) },
     .{ .pt = "Ensurdecer / ouvir", .en = "Deafen / undeafen", .run = simple(.toggle_deafen) },
+    .{ .pt = "Falso ensurdecido", .en = "Fake Deafen", .run = simple(.toggle_fake_deafen) },
+    .{ .pt = "Falso mudo", .en = "Fake Mute", .run = simple(.toggle_fake_mute) },
     .{ .pt = "Sair da call", .en = "Leave call", .run = simple(.leave_voice) },
     .{ .pt = "Entrar em um servidor por convite", .en = "Join a server with an invite", .run = struct {
         fn f(ctx: *d.Ctx) void {
@@ -195,6 +197,7 @@ const toggle_names = [_]struct { field: []const u8, pt: []const u8, en: []const 
     .{ .field = "channel_typing", .pt = "Digitando na lista de canais", .en = "Typing in the channel list" },
     .{ .field = "profile_last_message", .pt = "Última mensagem no perfil", .en = "Last message in profiles" },
     .{ .field = "role_members", .pt = "Membros por cargo", .en = "Role members" },
+    .{ .field = "fake_deafen", .pt = "Falso ensurdecido", .en = "Fake Deafen" },
     .{ .field = "search_discord_typing", .pt = "Buscar no Discord enquanto digita", .en = "Search Discord as you type" },
     .{ .field = "reduce_motion", .pt = "Reduzir movimento", .en = "Reduce motion" },
     .{ .field = "role_colors", .pt = "Cores dos cargos", .en = "Role colors" },

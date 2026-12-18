@@ -490,9 +490,9 @@ pub const Command = union(enum) {
     /// "fulano está digitando" (o Discord limita a um a cada ~8 s).
     typing: Id,
     /// Entrar (channel != null) ou sair da call.
-    join_voice: struct { guild: Id, channel: ?Id, mute: bool = false, deaf: bool = false },
+    join_voice: struct { guild: Id, channel: ?Id, mute: bool = false, deaf: bool = false, fake_mute: bool = false, fake_deaf: bool = false },
     /// Mudou mudo/ensurdecer com a call já conectada.
-    voice_flags: struct { mute: bool, deaf: bool },
+    voice_flags: struct { mute: bool, deaf: bool, fake_mute: bool = false, fake_deaf: bool = false },
     /// A nossa câmera ligou ou desligou na call (`self_video` no op 4; a conexão de voz manda).
     camera: bool,
     /// Volume individual de quem está falando (0..2).
@@ -695,6 +695,8 @@ pub const Action = union(enum) {
     leave_voice,
     toggle_mute,
     toggle_deafen,
+    toggle_fake_deafen,
+    toggle_fake_mute,
     /// Volume individual de alguém na call (0 = mudo, 1 = normal, 2 = dobro).
     set_voice_volume: struct { user: Id, volume: f32 },
     /// "Silenciar para mim": não mexe no volume guardado (core/volumes.zig).

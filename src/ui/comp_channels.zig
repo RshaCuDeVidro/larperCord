@@ -887,9 +887,10 @@ fn customLine(ctx: *d.Ctx, buf: []u8) ?[]const u8 {
 /// O mínimo para o nome (e o status) no painel do usuário dos temas de terminal.
 const name_min_w: f32 = 116;
 
-/// Largura dos botões da direita no estilo texto: mudo, ensurdecer e o ⚙.
-fn ttyButtons(fam: *d.Family, fs: f32, bs: f32, look: devices.Look) f32 {
-    return bs + devices.ttyWidth(fam.get(.bold), fs, .mic, look) + devices.ttyWidth(fam.get(.bold), fs, .deaf, look);
+/// Largura dos botões da direita no estilo texto: mudo, ensurdecer, falso surdo (se ligado) e o ⚙.
+fn ttyButtons(fam: *d.Family, fs: f32, bs: f32, look: devices.Look, fake_on: bool) f32 {
+    const fw: f32 = if (fake_on) devices.fakeTtyWidth(fam.get(.bold), fs) else 0;
+    return bs + fw + devices.ttyWidth(fam.get(.bold), fs, .mic, look) + devices.ttyWidth(fam.get(.bold), fs, .deaf, look);
 }
 
 pub fn userPanel(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect) void {
@@ -914,11 +915,12 @@ pub fn userPanel(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect) void {
     const custom = customLine(ctx, &cb);
     // Os botões da direita: no estilo texto, a largura vem dos rótulos. Com eles
     // inteiros ([mic] [fone]) sobrando pouco para o nome, ficam os curtos ([m] [f]).
-    const bs: f32 = if (tty) 22 else 32;
+    const fake_on = ctx.st.settings.fake_deafen;
+    const bs: f32 = if (tty) 22 else if (fake_on) 28 else 32;
     const btn_fs = ctx.th.font_size - 1;
-    const look: devices.Look = if (!tty) .icon else if (pr.w - ttyButtons(fam, btn_fs, bs, .tty) - 16 < name_min_w) .tty_short else .tty;
+    const look: devices.Look = if (!tty) .icon else if (pr.w - ttyButtons(fam, btn_fs, bs, .tty, fake_on) - 16 < name_min_w) .tty_short else .tty;
     if (tty) {
-        const btns_w = ttyButtons(fam, btn_fs, bs, look);
+        const btns_w = ttyButtons(fam, btn_fs, bs, look, fake_on);
         var buf: [256]u8 = undefined;
         const t = if (modes) |ml|
             std.fmt.bufPrint(&buf, "{s} {s} [{s}]", .{ w.statusGlyph(me.status), me.name, ml }) catch ""
@@ -937,7 +939,8 @@ pub fn userPanel(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect) void {
         if (modes == null and custom == null and me.activity != null) qa.mark(tr, "me-activity", .{});
         _ = d.textClipped(ctx.dl, fam.get(.bold), ctx.th.font_size - 1, pr.x + 10, d.centerY(pr, ctx.th.font_size - 1), w.statusColor(ctx, me.status), t, tr.w - 8);
     } else {
-        const card: d.Rect = .{ .x = pr.x + 6, .y = pr.y + pr.h / 2 - 18, .w = pr.w - 108, .h = 36 };
+        const right_w: f32 = if (fake_on) 124 else 108;
+        const card: d.Rect = .{ .x = pr.x + 6, .y = pr.y + pr.h / 2 - 18, .w = pr.w - right_w, .h = 36 };
         const hb = d.hit(ctx, 1, card);
         qa.mark(card, "me", .{});
         // Clicar no próprio nome: escolher o status (ou ver o perfil).
@@ -978,9 +981,16 @@ pub fn userPanel(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect) void {
         if (modes != null) d.tip(ctx, card, i18n.tr("Clique para mudar ou sair", "Click to change or turn off"), hb.hovered);
     }
 
-    // Mudo e ensurdecer (com a setinha do menu de dispositivos) e configurações.
+    // Mudo, ensurdecer (com a setinha do menu de dispositivos), falso ensurdecido (se ligado) e configurações.
     const gr: d.Rect = .{ .x = pr.right() - 8 - bs, .y = pr.y + pr.h / 2 - bs / 2, .w = bs, .h = bs };
     var bx = gr.x;
+    if (fake_on) {
+        const fw = if (tty) devices.fakeTtyWidth(fam.get(.bold), btn_fs) else bs;
+        bx -= fw;
+        const fr: d.Rect = .{ .x = bx, .y = gr.y, .w = fw, .h = bs };
+        qa.mark(fr, "user-btn:fake-deaf", .{});
+        devices.fakeToggle(ctx, ctx.dl, fam.get(.bold), btn_fs, fr, look, 13);
+    }
     for ([_]devices.Kind{ .deaf, .mic }) |kind| {
         const i: usize = if (kind == .mic) 0 else 1;
         const bw = if (tty) devices.ttyWidth(fam.get(.bold), btn_fs, kind, look) else bs;
@@ -1046,7 +1056,14 @@ fn voiceLine(ctx: *d.Ctx, buf: []u8) VoiceLine {
     if (ctx.st.voice_out_failed) return .{ .text = i18n.tr("Saída de áudio não abriu: clique para ver", "Audio output didn't open: click to check"), .tone = .danger };
     if (ctx.st.deafened) return .{ .text = i18n.tr("Surdo", "Deafened"), .tone = .quiet };
     if (ctx.st.muted) return .{ .text = i18n.tr("Mudo", "Muted"), .tone = .quiet };
-    if (ctx.store.isSpeaking(ctx.store.me, ctx.now_ms)) return .{ .text = i18n.tr("Transmitindo", "Transmitting"), .tone = .on };
+    const speaking = ctx.store.isSpeaking(ctx.store.me, ctx.now_ms);
+    if (ctx.st.settings.fake_deafen and ctx.st.fake_deafened) {
+        return .{ .text = if (speaking) i18n.tr("Falso surdo · Transmitindo", "Fake deafened · Transmitting") else i18n.tr("Falso surdo (ouvindo e falando)", "Fake deafened (still live)"), .tone = .on };
+    }
+    if (ctx.st.settings.fake_deafen and ctx.st.fake_muted) {
+        return .{ .text = if (speaking) i18n.tr("Falso mudo · Transmitindo", "Fake muted · Transmitting") else i18n.tr("Falso mudo (mic ativo)", "Fake muted (mic live)"), .tone = .on };
+    }
+    if (speaking) return .{ .text = i18n.tr("Transmitindo", "Transmitting"), .tone = .on };
     if (ctx.st.settings.voice_ptt) {
         const b = voz.Binding.parse(ctx.st.settings.voice_key.slice());
         if (b == .none) return .{ .text = i18n.tr("Aperte para falar: escolha um atalho", "Push to talk: choose a shortcut"), .tone = .danger };

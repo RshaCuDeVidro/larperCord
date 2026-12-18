@@ -322,6 +322,9 @@ pub const State = struct {
     voice_out_failed: bool = false,
     muted: bool = false,
     deafened: bool = false,
+    /// Falso mudo / falso ensurdecido: parece mutado/surdo na call mas continua ouvindo e falando.
+    fake_muted: bool = false,
+    fake_deafened: bool = false,
     collapsed: std.AutoHashMapUnmanaged(Id, void) = .empty,
     /// Pastas de servidores abertas na barra.
     open_folders: std.AutoHashMapUnmanaged(u64, void) = .empty,

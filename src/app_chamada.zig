@@ -62,7 +62,7 @@ fn join(app: *App, ch: Id) void {
     app.resetCallState();
     chamada.out_channel = ch;
     chamada.out_ringing = 0;
-    app.cmd(.{ .join_voice = .{ .guild = 0, .channel = ch, .mute = st.muted, .deaf = st.deafened } });
+    app.cmd(.{ .join_voice = .{ .guild = 0, .channel = ch, .mute = st.muted, .deaf = st.deafened, .fake_mute = st.settings.fake_deafen and st.fake_muted, .fake_deaf = st.settings.fake_deafen and st.fake_deafened } });
     app.sendVoiceGains();
 }
 

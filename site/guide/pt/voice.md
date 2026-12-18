@@ -10,7 +10,7 @@ Os canais de voz com call mostram há quanto tempo ela está rolando, como no Di
 
 Numa DM ou grupo, o botão de telefone no cabeçalho começa uma call; os temas de terminal mostram `[ligar]`. O cabeçalho mostra quem está na call e quem ainda está sendo chamado. Uma chamada chegando mostra um cartão com **Atender** e **Recusar** e toca até você responder, com uma notificação do sistema e a barra de tarefas piscando, mesmo com o app na bandeja. No Não perturbe, ou numa conversa silenciada, o cartão vem sem o toque. O toque para quando você atende em outro aparelho ou quem ligou desiste.
 
-Botão direito no microfone ou no fone, ou na setinha que aparece ao passar o mouse, troca o dispositivo e o volume, mesmo no meio da call; numa call, o botão direito na faixa de voz mostra os dois. `Ctrl+Shift+M` muta e `Ctrl+Shift+D` ensurdece, e as duas teclas dá para trocar em [Configurações → Atalhos de teclado](page:shortcuts#trocar-um-atalho).
+Botão direito no microfone ou no fone, ou na setinha que aparece ao passar o mouse, troca o dispositivo e o volume, mesmo no meio da call; numa call, o botão direito na faixa de voz mostra os dois. `Ctrl+Shift+M` muta, `Ctrl+Shift+D` ensurdece e `Ctrl+Shift+F` alterna o **Falso ensurdecido** (aparece surdo ou mutado para os outros enquanto continua ouvindo e falando; também no botão ao lado de ensurdecer — botão direito para Falso mudo — e no menu de dispositivos, configurável em Configurações → Voz ou Configurações → Recursos). As três teclas podem ser trocadas em [Configurações → Atalhos de teclado](page:shortcuts#trocar-um-atalho).
 
 ## A tela da call
 

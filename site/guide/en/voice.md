@@ -10,7 +10,7 @@ Voice channels with a call show how long it has been going, like Discord (`16:42
 
 In a DM or group DM, the phone button in the header starts a call; terminal themes show `[call]`. The header shows who's in the call and who's still being rung. An incoming call shows a card with **Accept** and **Decline** and rings until you answer, with a system notification and a taskbar flash, even with the app in the tray. In Do Not Disturb, or in a muted conversation, the card comes without the ringtone. Ringing stops when you answer on another device or the caller hangs up.
 
-Right-click the microphone or headphone button, or the small arrow that shows on hover, to switch the device and its volume, mid-call too; during a call, right-clicking the voice panel shows both. `Ctrl+Shift+M` mutes and `Ctrl+Shift+D` deafens, and both keys can be changed in [Settings → Keybinds](page:shortcuts#changing-a-shortcut).
+Right-click the microphone or headphone button, or the small arrow that shows on hover, to switch the device and its volume, mid-call too; during a call, right-clicking the voice panel shows both. `Ctrl+Shift+M` mutes, `Ctrl+Shift+D` deafens, and `Ctrl+Shift+F` toggles **Fake Deafen** (appear deafened or muted to others while still hearing and speaking; also on the button next to Deafen — right-click for Fake Mute — and in the audio device menu, toggleable in Settings → Voice or Settings → Features). All three keys can be changed in [Settings → Keybinds](page:shortcuts#changing-a-shortcut).
 
 ## The call screen
 
