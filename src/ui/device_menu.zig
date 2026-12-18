@@ -377,17 +377,13 @@ pub fn toggle(ctx: *d.Ctx, dl: *c.ImDrawList, font: *c.ImFont, fs: f32, kind: Ki
     return forced;
 }
 
-/// Largura do botão de falso ensurdecido no estilo texto.
-pub fn fakeTtyWidth(font: *c.ImFont, fs: f32) f32 {
-    return @round(d.width(font, fs, "[fd]") + 8);
-}
-
-/// Botão de falso ensurdecido (clique esquerdo) e falso mudo (clique direito).
-pub fn fakeToggle(ctx: *d.Ctx, dl: *c.ImDrawList, font: *c.ImFont, fs: f32, br: d.Rect, look: Look, id: usize) void {
+/// Botão de falso ensurdecido na barra de voz (ícone de fantasminha: clique esquerdo =
+/// falso ensurdecido, clique direito = falso mudo).
+pub fn fakeVoiceButton(ctx: *d.Ctx, dl: *c.ImDrawList, br: d.Rect) void {
     const fd = ctx.st.fake_deafened;
     const fm = ctx.st.fake_muted;
     const active = fd or fm;
-    const hb = d.hit(ctx, id, br);
+    const hb = d.hitRaw(ctx, br);
     if (hb.clicked) ctx.act(.toggle_fake_deafen);
     if (hb.right) ctx.act(.toggle_fake_mute);
 
@@ -402,43 +398,29 @@ pub fn fakeToggle(ctx: *d.Ctx, dl: *c.ImDrawList, font: *c.ImFont, fs: f32, br: 
         i18n.fmt(&tb, "Falso ensurdecido ({s}) · botão direito: falso mudo", "Fake Deafen ({s}) · right-click: Fake Mute", .{keys});
     d.tip(ctx, br, tip, hb.hovered);
 
-    const k = anim.to(anim.id("vbtn-fake", id), if (hb.hovered) 1 else 0, 24);
-    const ink = if (active) ctx.col(.accent) else ctx.col(.muted).mix(ctx.col(.text), k);
-    const cy = br.y + br.h / 2;
-    switch (look) {
-        .tty, .tty_short => {
-            if (active) {
-                d.rect(dl, br, ctx.col(.accent).alpha(0.18), 0);
-            } else if (hb.hovered) {
-                d.rect(dl, br, ctx.col(.hover), 0);
-            }
-            const lbl: []const u8 = if (fm) "[fm]" else "[fd]";
-            d.text(dl, font, fs, br.x + 4, d.centerY(br, fs), ink, lbl);
-        },
-        .icon => {
-            if (active) {
-                d.rect(dl, br, ctx.col(.accent).alpha(0.20), ctx.th.radius);
-                d.border(dl, br, ctx.col(.accent).alpha(0.65), ctx.th.radius, 1);
-            } else {
-                d.rect(dl, br, ctx.col(.hover).alpha(k * 1.5), ctx.th.radius);
-            }
-            const cx = br.x + br.w / 2;
-            if (fm) {
-                icons.mic(dl, cx, cy, ink.u());
-            } else {
-                icons.headset(dl, cx, cy, ink.u());
-            }
-            if (active) {
-                d.line(dl, cx - 8, cy - 8, cx + 8, cy + 8, ctx.col(.accent), 2.0);
-                // Pontinho verde no canto: você continua ouvindo e falando.
-                d.circle(dl, cx + 8, cy + 8, 3.6, ctx.col(.sidebar));
-                d.circle(dl, cx + 8, cy + 8, 2.5, ctx.col(.online));
-            } else {
-                // Olhinho discreto sob o arco do fone para diferenciar do ensurdecer real.
-                c.ImDrawList_AddCircleEx(dl, d.v(cx, cy + 4.5), 2.4, ink.alpha(0.85).u(), 0, 1.3, 0);
-            }
-        },
+    const k = anim.to(anim.id("voice-fake-deaf", 0), if (hb.hovered) 1 else 0, 24);
+    const col_on = if (fm) ctx.col(.idle) else ctx.col(.accent);
+    const ink = if (active) col_on else ctx.col(.muted).mix(ctx.col(.text), k);
+    if (active) {
+        d.rect(dl, br, col_on.alpha(0.22), ctx.th.radius);
+        d.border(dl, br, col_on.alpha(0.65), ctx.th.radius, 1);
+    } else {
+        d.rect(dl, br, ctx.col(.hover).alpha(k * 1.5), ctx.th.radius);
     }
+    // Fantasminha vetorial limpo (distinto de fone/mic): domo + corpo + 3 ondinhas + 2 olhinhos.
+    const cx = br.x + br.w / 2;
+    const cy = br.y + br.h / 2;
+    const ucol = ink.u();
+    d.circle(dl, cx, cy - 1.5, 5.2, ink);
+    c.ImDrawList_AddRectFilledEx(dl, d.v(cx - 5.2, cy - 1.5), d.v(cx + 5.2, cy + 4.8), ucol, 0, 0);
+    // Três pontinhas suaves na barra inferior do fantasma.
+    d.circle(dl, cx - 3.4, cy + 4.8, 1.8, ink);
+    d.circle(dl, cx, cy + 4.8, 1.8, ink);
+    d.circle(dl, cx + 3.4, cy + 4.8, 1.8, ink);
+    // Olhinhos vazados na cor de fundo da faixa.
+    const eye = if (active) ctx.col(.sidebar) else ctx.col(.sidebar).mix(ctx.col(.rail), 0.35);
+    d.circle(dl, cx - 2.0, cy - 1.4, 1.25, eye);
+    d.circle(dl, cx + 2.0, cy - 1.4, 1.25, eye);
 }
 
 // --- QA -----------------------------------------------------------------------

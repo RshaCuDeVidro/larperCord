@@ -887,10 +887,9 @@ fn customLine(ctx: *d.Ctx, buf: []u8) ?[]const u8 {
 /// O mínimo para o nome (e o status) no painel do usuário dos temas de terminal.
 const name_min_w: f32 = 116;
 
-/// Largura dos botões da direita no estilo texto: mudo, ensurdecer, falso surdo (se ligado) e o ⚙.
-fn ttyButtons(fam: *d.Family, fs: f32, bs: f32, look: devices.Look, fake_on: bool) f32 {
-    const fw: f32 = if (fake_on) devices.fakeTtyWidth(fam.get(.bold), fs) else 0;
-    return bs + fw + devices.ttyWidth(fam.get(.bold), fs, .mic, look) + devices.ttyWidth(fam.get(.bold), fs, .deaf, look);
+/// Largura dos botões da direita no estilo texto: mudo, ensurdecer e o ⚙.
+fn ttyButtons(fam: *d.Family, fs: f32, bs: f32, look: devices.Look) f32 {
+    return bs + devices.ttyWidth(fam.get(.bold), fs, .mic, look) + devices.ttyWidth(fam.get(.bold), fs, .deaf, look);
 }
 
 pub fn userPanel(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect) void {
@@ -915,12 +914,11 @@ pub fn userPanel(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect) void {
     const custom = customLine(ctx, &cb);
     // Os botões da direita: no estilo texto, a largura vem dos rótulos. Com eles
     // inteiros ([mic] [fone]) sobrando pouco para o nome, ficam os curtos ([m] [f]).
-    const fake_on = ctx.st.settings.fake_deafen;
-    const bs: f32 = if (tty) 22 else if (fake_on) 28 else 32;
+    const bs: f32 = if (tty) 22 else 32;
     const btn_fs = ctx.th.font_size - 1;
-    const look: devices.Look = if (!tty) .icon else if (pr.w - ttyButtons(fam, btn_fs, bs, .tty, fake_on) - 16 < name_min_w) .tty_short else .tty;
+    const look: devices.Look = if (!tty) .icon else if (pr.w - ttyButtons(fam, btn_fs, bs, .tty) - 16 < name_min_w) .tty_short else .tty;
     if (tty) {
-        const btns_w = ttyButtons(fam, btn_fs, bs, look, fake_on);
+        const btns_w = ttyButtons(fam, btn_fs, bs, look);
         var buf: [256]u8 = undefined;
         const t = if (modes) |ml|
             std.fmt.bufPrint(&buf, "{s} {s} [{s}]", .{ w.statusGlyph(me.status), me.name, ml }) catch ""
@@ -939,8 +937,7 @@ pub fn userPanel(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect) void {
         if (modes == null and custom == null and me.activity != null) qa.mark(tr, "me-activity", .{});
         _ = d.textClipped(ctx.dl, fam.get(.bold), ctx.th.font_size - 1, pr.x + 10, d.centerY(pr, ctx.th.font_size - 1), w.statusColor(ctx, me.status), t, tr.w - 8);
     } else {
-        const right_w: f32 = if (fake_on) 124 else 108;
-        const card: d.Rect = .{ .x = pr.x + 6, .y = pr.y + pr.h / 2 - 18, .w = pr.w - right_w, .h = 36 };
+        const card: d.Rect = .{ .x = pr.x + 6, .y = pr.y + pr.h / 2 - 18, .w = pr.w - 108, .h = 36 };
         const hb = d.hit(ctx, 1, card);
         qa.mark(card, "me", .{});
         // Clicar no próprio nome: escolher o status (ou ver o perfil).
@@ -981,16 +978,9 @@ pub fn userPanel(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect) void {
         if (modes != null) d.tip(ctx, card, i18n.tr("Clique para mudar ou sair", "Click to change or turn off"), hb.hovered);
     }
 
-    // Mudo, ensurdecer (com a setinha do menu de dispositivos), falso ensurdecido (se ligado) e configurações.
+    // Mudo e ensurdecer (com a setinha do menu de dispositivos) e configurações.
     const gr: d.Rect = .{ .x = pr.right() - 8 - bs, .y = pr.y + pr.h / 2 - bs / 2, .w = bs, .h = bs };
     var bx = gr.x;
-    if (fake_on) {
-        const fw = if (tty) devices.fakeTtyWidth(fam.get(.bold), btn_fs) else bs;
-        bx -= fw;
-        const fr: d.Rect = .{ .x = bx, .y = gr.y, .w = fw, .h = bs };
-        qa.mark(fr, "user-btn:fake-deaf", .{});
-        devices.fakeToggle(ctx, ctx.dl, fam.get(.bold), btn_fs, fr, look, 13);
-    }
     for ([_]devices.Kind{ .deaf, .mic }) |kind| {
         const i: usize = if (kind == .mic) 0 else 1;
         const bw = if (tty) devices.ttyWidth(fam.get(.bold), btn_fs, kind, look) else bs;
@@ -1058,10 +1048,10 @@ fn voiceLine(ctx: *d.Ctx, buf: []u8) VoiceLine {
     if (ctx.st.muted) return .{ .text = i18n.tr("Mudo", "Muted"), .tone = .quiet };
     const speaking = ctx.store.isSpeaking(ctx.store.me, ctx.now_ms);
     if (ctx.st.settings.fake_deafen and ctx.st.fake_deafened) {
-        return .{ .text = if (speaking) i18n.tr("Falso surdo · Transmitindo", "Fake deafened · Transmitting") else i18n.tr("Falso surdo (ouvindo e falando)", "Fake deafened (still live)"), .tone = .on };
+        return .{ .text = if (speaking) i18n.tr("Falso surdo · Transmitindo", "Fake deafened · Transmitting") else i18n.tr("Falso ensurdecido", "Fake Deafen"), .tone = .on };
     }
     if (ctx.st.settings.fake_deafen and ctx.st.fake_muted) {
-        return .{ .text = if (speaking) i18n.tr("Falso mudo · Transmitindo", "Fake muted · Transmitting") else i18n.tr("Falso mudo (mic ativo)", "Fake muted (mic live)"), .tone = .on };
+        return .{ .text = if (speaking) i18n.tr("Falso mudo · Transmitindo", "Fake muted · Transmitting") else i18n.tr("Falso mudo", "Fake Mute"), .tone = .on };
     }
     if (speaking) return .{ .text = i18n.tr("Transmitindo", "Transmitting"), .tone = .on };
     if (ctx.st.settings.voice_ptt) {
@@ -1131,7 +1121,9 @@ fn voicePanel(ctx: *d.Ctx, fam: *d.Family, r: d.Rect, vc: Id, tty: bool) void {
     // botões da segunda fileira do painel do Discord: no alto, ao lado do mixer, ela cortava
     // o "Voz conectada" na coluna de 240. No terminal ela é o [sons] da linha de cima.
     const sons_w: f32 = if (!tty and ctx.st.settings.voice_soundboard) line_h + 2 else 0;
-    const lr: d.Rect = .{ .x = r.x + 6, .y = r.bottom() - line_h - 1, .w = r.w - 12 - sons_w, .h = line_h };
+    const fake_w: f32 = if (!tty and ctx.st.settings.fake_deafen) line_h + 2 else 0;
+    const right_icons_w = sons_w + fake_w;
+    const lr: d.Rect = .{ .x = r.x + 6, .y = r.bottom() - line_h - 1, .w = r.w - 12 - right_icons_w, .h = line_h };
     const lh = d.hitRaw(ctx, lr);
     qa.mark(lr, "voice-line", .{});
     if (lh.clicked) {
@@ -1156,17 +1148,20 @@ fn voicePanel(ctx: *d.Ctx, fam: *d.Family, r: d.Rect, vc: Id, tty: bool) void {
         const leave_t = i18n.tr("[sair]", "[leave]");
         // A mesa de som (ui/mesa_som.zig), se ligada em Configurações → Recursos.
         const board_t: []const u8 = if (ctx.st.settings.voice_soundboard) i18n.tr("[sons]", "[sounds]") else "";
+        const fake_t: []const u8 = if (ctx.st.settings.fake_deafen) (if (ctx.st.fake_muted) "[fm]" else "[fd]") else "";
         const sp = d.width(bold, fs, " ");
         const view_w = d.width(bold, fs, view_t);
         const mix_w = d.width(bold, fs, mix_t);
         const leave_w = d.width(bold, fs, leave_t);
         const board_w = if (board_t.len > 0) d.width(bold, fs, board_t) + sp else 0;
+        const fake_tw = if (fake_t.len > 0) d.width(bold, fs, fake_t) + sp else 0;
         const x0 = r.x + 10;
-        const btns_w = sp * 2 + view_w + sp + mix_w + sp + leave_w + board_w;
+        const btns_w = sp * 2 + view_w + sp + mix_w + sp + leave_w + board_w + fake_tw;
         const name_w = d.textClipped(ctx.dl, bold, fs, x0, r.y + 3, col, t, @max(r.right() - 8 - x0 - btns_w, 24));
         const view_x = x0 + name_w + sp * 2;
         const board_x = view_x + view_w + sp;
-        const mix_x = board_x + board_w;
+        const fake_x = board_x + board_w;
+        const mix_x = fake_x + fake_tw;
         const leave_x = mix_x + mix_w + sp;
         d.text(ctx.dl, bold, fs, view_x, r.y + 3, if (ctx.st.call_view) ctx.col(.accent) else col, view_t);
         if (board_t.len > 0) {
@@ -1174,6 +1169,15 @@ fn voicePanel(ctx: *d.Ctx, fam: *d.Family, r: d.Rect, vc: Id, tty: bool) void {
             const board_r: d.Rect = .{ .x = board_x - sp / 2, .y = r.y, .w = board_w, .h = 22 };
             qa.mark(board_r, "voice-soundboard", .{});
             if (d.hitRaw(ctx, board_r).clicked) popup.abrirEm(ctx, .{ .mesa_som = .{ .x = r.x + 4, .y = r.y - 320 } }, board_r);
+        }
+        if (fake_t.len > 0) {
+            const fon = ctx.st.fake_deafened or ctx.st.fake_muted;
+            d.text(ctx.dl, bold, fs, fake_x, r.y + 3, if (fon) ctx.col(.accent) else col, fake_t);
+            const fake_r: d.Rect = .{ .x = fake_x - sp / 2, .y = r.y, .w = fake_tw, .h = 22 };
+            qa.mark(fake_r, "voice-fake-deaf", .{});
+            const fh = d.hitRaw(ctx, fake_r);
+            if (fh.clicked) ctx.act(.toggle_fake_deafen);
+            if (fh.right) ctx.act(.toggle_fake_mute);
         }
         d.text(ctx.dl, bold, fs, mix_x, r.y + 3, col, mix_t);
         d.text(ctx.dl, bold, fs, leave_x, r.y + 3, col, leave_t);
@@ -1231,11 +1235,18 @@ fn voicePanel(ctx: *d.Ctx, fam: *d.Family, r: d.Rect, vc: Id, tty: bool) void {
             .bad => i18n.tr("Conexão ruim: a voz pode falhar ou atrasar", "Bad connection: voice may drop or lag"),
         }, ctx.hovering(pr));
     }
-    _ = d.textClipped(ctx.dl, fam.get(if (vl.tone == .quiet) .regular else .semibold), 12, r.x + 28, d.centerY(lr, 12), vl_col, vl.text, r.w - 40 - ping_w - sons_w);
+    _ = d.textClipped(ctx.dl, fam.get(if (vl.tone == .quiet) .regular else .semibold), 12, r.x + 28, d.centerY(lr, 12), vl_col, vl.text, r.w - 40 - ping_w - right_icons_w);
 
-    // Mesa de som: quatro botõezinhos, no fim da última linha.
+    // Falso ensurdecido (fantasminha) e Mesa de som, no fim da última linha da faixa de voz.
+    var rx_btn = lr.right() + 2;
+    if (fake_w > 0) {
+        const fr: d.Rect = .{ .x = rx_btn, .y = lr.y, .w = line_h, .h = line_h };
+        qa.mark(fr, "voice-fake-deaf", .{});
+        devices.fakeVoiceButton(ctx, ctx.dl, fr);
+        rx_btn += fake_w;
+    }
     if (sons_w > 0) {
-        const sr: d.Rect = .{ .x = lr.right() + 2, .y = lr.y, .w = line_h, .h = line_h };
+        const sr: d.Rect = .{ .x = rx_btn, .y = lr.y, .w = line_h, .h = line_h };
         const sh = d.hitRaw(ctx, sr);
         qa.mark(sr, "voice-soundboard", .{});
         const sk = anim.to(anim.id("voice-soundboard", 0), if (sh.hovered) 1 else 0, 24);

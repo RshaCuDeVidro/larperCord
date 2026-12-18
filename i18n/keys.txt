@@ -1631,11 +1631,9 @@ Fair connection to the voice server
 Fake Deafen
 Fake Deafen ({s}) · right-click: Fake Mute
 Fake Deafen on ({s}) · right-click: Fake Mute
-Fake deafened (still live)
 Fake deafened · Transmitting
 Fake Mute
 Fake Mute on · click: Fake Deafen ({s})
-Fake muted (mic live)
 Fake muted · Transmitting
 False
 Favorite  (right-click the emoji)
@@ -3710,7 +3708,7 @@ Showing the {d} members the app has seen; Discord doesn't send the full list to 
 Showing what's on this computer.
 Showing {d} of {d}
 Shows "Delivered ✓✓" under your last message.
-Shows a button next to mute/deafen (and in the audio device menu) and enables the Ctrl+Shift+F shortcut to appear deafened or muted in calls while still hearing and speaking.
+Shows a button on the voice bar (and in the audio device menu) and enables the Ctrl+Shift+F shortcut to appear deafened or muted in calls while still hearing and speaking.
 Shows above the box how formatted text will look.
 Shows errors while you type a ```zig block in the message box, using an LSP server.
 Shows how long each voice channel's call has been going, next to the channel name, like Discord.

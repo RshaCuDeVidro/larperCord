@@ -75,7 +75,7 @@ pub fn draw(p: anytype) void {
     p.divider();
     p.heading(i18n.tr("Na call", "In calls"));
     p.toggle(i18n.tr("Tempo de fala", "Talk time"), i18n.tr("Conta quanto cada um falou, você também, pelo anel verde de quem fala. Ao sair da call, um resumo com barras; durante, no botão da barra da call. Fica só na memória e nunca sai do computador.", "Counts how long each person talked, you included, from the green speaking ring. When you leave the call, a summary with bars; during it, from the button on the call bar. Stays in memory only and never leaves your computer."), &s.talk_time);
-    p.toggle(i18n.tr("Falso ensurdecido", "Fake Deafen"), i18n.tr("Mostra o botão ao lado de mudo/ensurdecer (e no menu de dispositivos) e libera o atalho Ctrl+Shift+F para parecer surdo ou mutado na call enquanto continua ouvindo e falando.", "Shows a button next to mute/deafen (and in the audio device menu) and enables the Ctrl+Shift+F shortcut to appear deafened or muted in calls while still hearing and speaking."), &s.fake_deafen);
+    p.toggle(i18n.tr("Falso ensurdecido", "Fake Deafen"), i18n.tr("Mostra o botão na barra da call (e no menu de dispositivos) e libera o atalho Ctrl+Shift+F para parecer surdo ou mutado na call enquanto continua ouvindo e falando.", "Shows a button on the voice bar (and in the audio device menu) and enables the Ctrl+Shift+F shortcut to appear deafened or muted in calls while still hearing and speaking."), &s.fake_deafen);
 
     p.divider();
     p.heading(i18n.tr("Sons", "Sounds"));
