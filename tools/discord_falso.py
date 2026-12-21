@@ -43,7 +43,10 @@ Control channel (same port, used by src/qa_rede.zig; all GET, answers JSON):
                                         the old token gets 4004 (a fresh IDENTIFY with T works)
   /ctl/noack                            stop acking heartbeats on the current connection
   /ctl/rate429?channel=ID&count=N&retry_after=S   next N history GETs answer 429
-  /ctl/echo?ms=N                        delay the MESSAGE_CREATE echo of a sent message
+  /ctl/echo?ms=N                        delay the MESSAGE_CREATE echo of a sent message (-1: never send it,
+                                        only the POST's 200 answers)
+  /ctl/captcha?count=N                  the next N sent messages answer 400 with an hCaptcha challenge
+  /ctl/lento?count=N&retry_after=S      the next N sent messages answer 429 code 20016 (slowmode)
   /ctl/voz?user=ID                      VOICE_STATE_UPDATE: that bot joins #voz, member and user included
   /ctl/sai?user=ID                      VOICE_STATE_UPDATE with no channel: that user leaves #voz
   /ctl/movido?channel=ID                our own VOICE_STATE_UPDATE with that channel and no op 4 from us:
@@ -153,6 +156,9 @@ state = {
     "rate429": {},
     # Sent messages that answer 403 code 40002: how many more.
     "verificar": 0,
+    # Sent messages that answer 400 with a captcha, and 429 slowmode (count, retry_after).
+    "captcha": 0,
+    "lento": {"count": 0, "retry_after": 1.0},
     # Searches still "indexing" (202), per guild or DM channel: how many more.
     "indexando": {},
     "trigger": None,
@@ -830,6 +836,22 @@ def chk_sent(q):
     return False, f"nenhum POST com {text!r}"
 
 
+def chk_posts(q):
+    """How many POSTs to /channels/{id}/messages carried this content (any answer)."""
+    cid, text, times = q1(q, "channel"), q1(q, "text"), int(q1(q, "times", "1"))
+    n = 0
+    for r in api_requests():
+        if r["method"] != "POST" or r["path"] != f"/api/v10/channels/{cid}/messages":
+            continue
+        try:
+            b = json.loads(r["body"])
+        except ValueError:
+            continue
+        if b.get("content") == text:
+            n += 1
+    return n == times, f"{n} POST com {text!r} (esperado {times})"
+
+
 def after_trigger(kind):
     with lock:
         t = state["trigger"]
@@ -1086,7 +1108,8 @@ def chk_op4flags(q):
 
 CHECKS = {"identify": chk_identify, "heartbeat": chk_heartbeat, "rest": chk_rest, "history": chk_history,
           "sent": chk_sent, "resume": chk_resume, "fresh": chk_fresh, "renovado": chk_renovado, "reidentificou": chk_reidentificou, "conferiu_token": chk_conferiu_token, "sessao_uso": chk_sessao_uso, "zombie": chk_zombie,
-          "ratelimit": chk_ratelimit, "no_reconnect": chk_no_reconnect, "op8": chk_op8, "op4": chk_op4, "op4flags": chk_op4flags}
+          "ratelimit": chk_ratelimit, "no_reconnect": chk_no_reconnect, "op8": chk_op8, "op4": chk_op4, "op4flags": chk_op4flags,
+          "posts": chk_posts}
 
 
 # --- Control actions -------------------------------------------------------------------
@@ -1194,6 +1217,14 @@ def ctl(name, q):
     if name == "verificar":
         with lock:
             state["verificar"] = int(q1(q, "count", "1"))
+        return True
+    if name == "captcha":
+        with lock:
+            state["captcha"] = int(q1(q, "count", "1"))
+        return True
+    if name == "lento":
+        with lock:
+            state["lento"] = {"count": int(q1(q, "count", "1")), "retry_after": float(q1(q, "retry_after", "1"))}
         return True
     if name == "trafego":
         with lock:
@@ -1403,6 +1434,19 @@ class Handler(BaseHTTPRequestHandler):
                         state["verificar"] -= 1
                         return 403, {"message": "You need to verify your account in order to perform this action.",
                                      "code": 40002}, {}, None
+                    if state["captcha"] > 0:
+                        state["captcha"] -= 1
+                        return 400, {"captcha_key": ["captcha-required"], "captcha_service": "hcaptcha",
+                                     "captcha_sitekey": "a9b5fb07-92ff-493f-86fe-352a2803b3df",
+                                     "captcha_rqdata": "cXEtZmFsc28", "captcha_rqtoken": "cXEtdG9rZW4"}, {}, None
+                    lento = state["lento"]
+                    if lento["count"] > 0:
+                        lento["count"] -= 1
+                        ra = lento["retry_after"]
+                        return 429, {"message": "You are being rate limited.", "retry_after": ra, "global": False,
+                                     "code": 20016}, \
+                            {"Retry-After": str(max(1, int(ra + 0.999))), "X-RateLimit-Remaining": "0",
+                             "X-RateLimit-Reset-After": f"{ra:.3f}", "X-RateLimit-Scope": "user"}, None
                 try:
                     b = json.loads(body)
                 except ValueError:
@@ -1412,6 +1456,8 @@ class Handler(BaseHTTPRequestHandler):
 
                 def echo():
                     ms = state["echo_ms"]
+                    if ms < 0:
+                        return
                     if ms:
                         threading.Timer(ms / 1000, dispatch, ("MESSAGE_CREATE", ev)).start()
                     else:

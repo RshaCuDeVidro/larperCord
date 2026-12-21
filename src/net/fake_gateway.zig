@@ -910,7 +910,7 @@ pub const Gateway = struct {
                     if (try g.slowmodeRefuses(m.channel)) |left| {
                         alloc.free(m.content);
                         _ = sent.slowmode_refusals.fetchAdd(1, .monotonic);
-                        g.emit(.{ .send_failed = .{ .channel = m.channel, .nonce = m.nonce } });
+                        g.emit(.{ .send_failed = .{ .channel = m.channel, .nonce = m.nonce, .status = 429, .code = 20016, .saiu = true, .retry_ms = left } });
                         g.emit(.{ .send_cooldown = .{ .channel = m.channel, .ms = left } });
                         continue;
                     }

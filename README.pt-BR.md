@@ -119,13 +119,13 @@ O cliente oficial é um navegador inteiro disfarçado de app. No mesmo PC:
   nas opções de envio para a próxima. Uma ampulheta mostra o tempo que falta, e o app apaga na hora, mesmo da
   bandeja, ou assim que conectar de novo se estava fechado. A lista fica no seu computador.
 - **Enviar depois**: **Enviar depois…** nas opções de envio (ao lado do GIF) agenda o que está na caixa:
-  em 30 minutos, em 1 hora, amanhã às 9:00, ou na data e hora que você escolher ou escrever (`18:30`, `2h`,
-  `amanhã 9:00`). O Discord não agenda mensagens de usuário, então quem manda na hora é o larperCord,
+  em 30 minutos, em 1 hora, amanhã às 9:00, ou na data e hora que você escolher ou escrever (`18:30`, `18h`,
+  `em 2h`, `amanhã 9h`). O Discord não agenda mensagens de usuário, então quem manda na hora é o larperCord,
   aberto e conectado; se ele estava fechado ou sem conexão nessa hora, pergunta quando você voltar
   (enviar agora, outro horário ou cancelar) em vez de mandar atrasado sozinho. Uma faixa em cima da caixa
   mostra as agendadas do canal, e a aba Agendadas, ao lado das salvas, lista todas para editar, enviar
-  agora ou cancelar. A que o Discord recusar (sem permissão, modo lento, canal apagado) fica lá com o
-  motivo. Só texto, guardadas por conta no seu computador; Configurações → Recursos desliga.
+  agora ou cancelar. No modo lento ela espera e sai sozinha; a que o Discord recusar (sem permissão,
+  canal apagado) fica lá com o motivo. Só texto, guardadas por conta no seu computador; Configurações → Recursos desliga.
 - **Amostras de cor**: `#ff5500`, `rgb(255, 85, 0)` e `hsl(…)` numa mensagem, também em código, ganham
   um quadradinho daquela cor; o mouse em cima mostra em hex e em rgb, e o clique copia o código. Número de
   issue e ano (`#123`, `#2024`) não são cor.

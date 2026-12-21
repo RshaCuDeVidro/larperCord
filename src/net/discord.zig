@@ -268,6 +268,9 @@ pub const Gateway = struct {
     desafio: ?captcha.Desafio = null,
     /// O pedido que deu captcha e espera a pessoa resolver para sair de novo (um por vez).
     repetir: ?Repetir = null,
+    /// O último `requestEx`: se o pedido chegou a sair (sem resposta, pode ter chegado ao
+    /// Discord) e, largado por um bloqueio longo do rate limit, quanto falta para ele acabar.
+    ultimo_pedido: struct { saiu: bool = false, bloqueio_ms: u32 = 0 } = .{},
     repetir_seq: u32 = 0,
     /// Segurança da conta (net/seguranca_net.zig): o pedido que espera a autenticação.
     seguranca: seguranca_net.NetState = .{},
@@ -325,12 +328,15 @@ pub const Gateway = struct {
     }
 
     /// Um pedido guardado para repetir depois do captcha (o método é uma constante).
+    /// `envio`: era o POST de uma mensagem nossa (quem espera a confirmação fica sabendo de
+    /// como acabou: aceito, recusado ou largado).
     const Repetir = struct {
         id: u32,
         method: [:0]const u8,
         path: []u8,
         body: ?[]u8,
         context: ?[:0]const u8,
+        envio: ?struct { channel: Id, nonce: u64 } = null,
 
         fn deinit(r: Repetir) void {
             alloc.free(r.path);
@@ -367,7 +373,11 @@ pub const Gateway = struct {
             return d.deinit(alloc);
         } else null;
         const rota = alloc.dupe(u8, path[0 .. std.mem.indexOfScalar(u8, path, '?') orelse path.len]) catch "";
-        if (g.repetir) |old| old.deinit();
+        if (g.repetir) |old| {
+            // Um captcha novo toma o lugar: o envio que esperava o de antes não sai mais.
+            g.largarEnvio(old);
+            old.deinit();
+        }
         g.repetir_seq +%= 1;
         g.repetir = .{ .id = g.repetir_seq, .method = method, .path = path_copy, .body = body_copy, .context = context };
         g.emit(.{ .captcha = .{ .alvo = .{ .repetir = g.repetir_seq }, .desafio = d, .rota = rota } });
@@ -378,6 +388,7 @@ pub const Gateway = struct {
     fn captchaRetry(g: *Gateway, r: captcha.Resposta) void {
         const chave = r.chave orelse {
             if (r.alvo == .repetir) if (g.repetir) |rp| if (rp.id == r.alvo.repetir) {
+                g.largarEnvio(rp);
                 rp.deinit();
                 g.repetir = null;
             };
@@ -388,6 +399,11 @@ pub const Gateway = struct {
         defer linhas.limpar();
         const hs = captcha.cabecalhos(&linhas, &r.desafio, chave.slice()) orelse {
             g.notice("a resposta do captcha não pode ir no pedido", "the captcha answer can't go in the request", .{});
+            if (r.alvo == .repetir) if (g.repetir) |rp| if (rp.id == r.alvo.repetir) {
+                g.largarEnvio(rp);
+                rp.deinit();
+                g.repetir = null;
+            };
             return;
         };
         switch (r.alvo) {
@@ -402,12 +418,30 @@ pub const Gateway = struct {
                 defer rp.deinit();
                 g.captcha_linhas = hs;
                 g.context_props = rp.context;
-                var resp = g.request(rp.method, rp.path, rp.body) orelse return;
+                var resp = g.request(rp.method, rp.path, rp.body) orelse {
+                    if (rp.envio) |e| g.emit(.{ .send_failed = .{ .channel = e.channel, .nonce = e.nonce, .saiu = g.ultimo_pedido.saiu } });
+                    return;
+                };
                 defer resp.body.deinit(alloc);
-                if (resp.status >= 300) return g.noticeHttp(i18n.tr("o Discord recusou depois da verificação", "Discord refused it after the check"), &resp);
+                if (resp.status >= 300) {
+                    // O mesmo pedido levou outro captcha (não fica guardado de novo): nada saiu.
+                    if (rp.envio) |e| g.emit(.{ .send_failed = .{ .channel = e.channel, .nonce = e.nonce, .status = @intCast(std.math.clamp(resp.status, 0, 999)), .code = codigoErro(&resp), .saiu = true, .captcha = if (captcha.ler(alloc, resp.status, resp.body.items)) |d| blk: {
+                        d.deinit(alloc);
+                        break :blk .desistiu;
+                    } else .nao, .retry_ms = resp.retry_ms } });
+                    return g.noticeHttp(i18n.tr("o Discord recusou depois da verificação", "Discord refused it after the check"), &resp);
+                }
+                if (rp.envio) |e| g.emit(.{ .message_posted = .{ .channel = e.channel, .nonce = e.nonce } });
                 g.notice("feito: o Discord aceitou depois da verificação", "done: Discord accepted it after the check", .{});
             },
         }
+    }
+
+    /// O pedido guardado para o captcha vai embora sem sair: se era o envio de uma
+    /// mensagem nossa, quem espera fica sabendo que nada saiu.
+    fn largarEnvio(g: *Gateway, rp: Repetir) void {
+        const e = rp.envio orelse return;
+        g.emit(.{ .send_failed = .{ .channel = e.channel, .nonce = e.nonce, .captcha = .desistiu } });
     }
 
     /// POST /invites/{code}. `captcha_hs`: a repetição depois do captcha.
@@ -4036,18 +4070,28 @@ pub const Gateway = struct {
             return g.emit(failed);
         };
         g.pass_429 = true;
+        const seq_antes = g.repetir_seq;
         const got = g.request("POST", path, b.items);
         g.pass_429 = false;
         var resp = got orelse {
             g.apagarSubidos(&up);
-            return g.emit(failed);
+            // Largado por um bloqueio longo do rate limit: como um 429 (quem agendou espera).
+            const bloq = g.ultimo_pedido.bloqueio_ms;
+            return g.emit(.{ .send_failed = .{ .channel = m.channel, .nonce = m.nonce, .saiu = g.ultimo_pedido.saiu, .status = if (bloq > 0) 429 else 0, .retry_ms = bloq } });
         };
         defer resp.body.deinit(alloc);
         if (resp.status >= 300) {
             // Os arquivos que subiram não vão ser usados ("Reenviar" sobe de novo).
             g.apagarSubidos(&up);
+            // O captcha deste pedido ficou guardado para repetir (texto só: com arquivos não
+            // repete): não é uma recusa, a mensagem ainda pode sair quando a pessoa resolver.
+            const guardado = g.repetir_seq != seq_antes and g.repetir != null and g.repetir.?.id == g.repetir_seq;
+            if (guardado) g.repetir.?.envio = .{ .channel = m.channel, .nonce = m.nonce };
             // Com o motivo: a mensagem agendada diz por que não saiu (core/agendadas.zig).
-            g.emit(.{ .send_failed = .{ .channel = m.channel, .nonce = m.nonce, .status = @intCast(std.math.clamp(resp.status, 0, 999)), .code = codigoErro(&resp) } });
+            g.emit(.{ .send_failed = .{ .channel = m.channel, .nonce = m.nonce, .status = @intCast(std.math.clamp(resp.status, 0, 999)), .code = codigoErro(&resp), .saiu = true, .captcha = if (guardado) .pediu else .nao, .retry_ms = resp.retry_ms } });
+        } else {
+            // Aceito: quem agendou confirma já (o MESSAGE_CREATE pode demorar, ou nem vir).
+            g.emit(.{ .message_posted = .{ .channel = m.channel, .nonce = m.nonce } });
         }
         // Modo lento (ou o limite do canal): nada de esperar e tentar sozinho.
         // A mensagem fica como "não enviada" e a caixa mostra quanto falta.
@@ -4493,6 +4537,7 @@ pub const Gateway = struct {
         g.captcha_proprio = false;
         const mfa_linha = g.mfa_linha;
         g.mfa_linha = null;
+        g.ultimo_pedido = .{};
         const h = g.rest orelse return null;
         if (!validToken(g.token)) {
             g.notice("token inválido", "invalid token", .{});
@@ -4526,6 +4571,7 @@ pub const Gateway = struct {
                 // quem pediu fica sabendo (a fila não trava por minutos).
                 if (until - now > long_block_ms) {
                     g.noticeBlocked(until);
+                    g.ultimo_pedido.bloqueio_ms = @intCast(std.math.clamp(until - now, 1, std.math.maxInt(u32)));
                     return null;
                 }
                 // Com prazo: a espera passaria dele, e o pedido sairia depois de a interface
@@ -4624,6 +4670,8 @@ pub const Gateway = struct {
                 _ = c.curl_easy_setopt(h, c.CURLOPT_POSTFIELDS, "");
                 _ = c.curl_easy_setopt(h, c.CURLOPT_POSTFIELDSIZE, @as(c_long, 0));
             }
+            // Daqui em diante o pedido pode chegar ao Discord, mesmo sem a resposta voltar.
+            g.ultimo_pedido.saiu = true;
             const perform_rc = c.curl_easy_perform(h);
             if (insp_id != 0) {
                 var e: insp.NetLog.End = .{ .attempt = attempt, .resp_headers = insp_resp_h.items, .waited_ms = @intCast(std.math.clamp(waited_ms, 0, std.math.maxInt(u32))) };
@@ -4636,6 +4684,9 @@ pub const Gateway = struct {
             }
             if (perform_rc != c.CURLE_OK) {
                 resp.body.deinit(alloc);
+                // Sem o endereço ou sem a conexão: nada chegou ao Discord. As outras falhas
+                // (a resposta que não veio a tempo, a conexão que caiu no meio) podem ter chegado.
+                if (perform_rc == c.CURLE_COULDNT_RESOLVE_HOST or perform_rc == c.CURLE_COULDNT_RESOLVE_PROXY or perform_rc == c.CURLE_COULDNT_CONNECT) g.ultimo_pedido.saiu = false;
                 g.notice("sem conexão com a API do Discord", "no connection to the Discord API", .{});
                 return null;
             }

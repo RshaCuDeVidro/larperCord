@@ -239,6 +239,8 @@ pub const AlvoSom = som_app.Alvo;
 pub const Previsto = struct {
     tipo: tela_som.Modo.Tipo = .nenhum,
     app: tela_som.Nome = .{},
+    /// Windows, uma janela cujo programa não vai sozinho: o porquê (o painel avisa).
+    recusa: tela_som.Motivo = .{},
 };
 
 /// O som que vai com `origem` (Windows: pelo build e pelo programa da janela) ou com o
@@ -248,7 +250,8 @@ pub fn somPrevisto(origem: Item, app: []const u8) Previsto {
     if (comptime windows) {
         const a = if (origem.tipo == .janela) som_win.appDaJanela(@intCast(origem.id)) else null;
         const tipo = som_app.previstoWindows(som_win.buildWindows(), if (a) |x| x.pid else 0, som_win.pidNosso());
-        return .{ .tipo = tipo, .app = if (tipo == .processo_app) a.?.nome else .{} };
+        const recusa: tela_som.Motivo = if (a) |x| .de(x.recusa, @bitCast(x.pid_janela)) else .{};
+        return .{ .tipo = tipo, .app = if (tipo == .processo_app) a.?.nome else .{}, .recusa = if (tipo == .processos) recusa else .{} };
     }
     if (app.len > 0) return .{ .tipo = .pipewire_app, .app = .de(app) };
     return .{ .tipo = .pipewire };
@@ -259,6 +262,15 @@ pub fn somPrevisto(origem: Item, app: []const u8) Previsto {
 var apps: if (linux) ?*pw.Apps else void = if (linux) null else {};
 var apps_uso_ms: i64 = 0;
 var apps_falhou_ms: i64 = 0;
+/// Quando a observação abriu (o registro do PipeWire ainda chega no primeiro segundo).
+var apps_aberto_ms: i64 = 0;
+
+/// Há quanto tempo a observação dos programas abriu (null: não está aberta).
+pub fn appsAbertaHa(agora_ms: i64) ?i64 {
+    if (comptime !linux) return null;
+    if (apps == null) return null;
+    return agora_ms - apps_aberto_ms;
+}
 
 /// Os programas com stream de saída de som agora, sem o larperCord, para a escolha do painel.
 /// A primeira chamada liga a observação do registro do PipeWire, que segue enquanto o painel
@@ -276,6 +288,7 @@ pub fn listaApps(out: *som_app.Lista, agora_ms: i64) void {
             std.log.info("tela: a lista dos programas tocando som não abriu (sem PipeWire?)", .{});
             return;
         };
+        apps_aberto_ms = agora_ms;
     }
     apps.?.lista(out);
 }
@@ -322,7 +335,7 @@ pub const Som = struct {
         } else if (comptime windows) {
             // O programa da janela agora (a janela pode ter fechado e aberto outra no meio).
             const app = if (alvo.janela != 0) som_win.appDaJanela(@intCast(alvo.janela)) else null;
-            if (alvo.janela != 0 and app == null) std.log.info("tela: a janela compartilhada não disse de qual programa é: vai tudo menos o larperCord", .{});
+            if (app) |x| if (x.recusa != .nenhum) std.log.info("tela: o programa da janela compartilhada não vai sozinho ({s}, pid {d}): vai tudo menos o larperCord", .{ x.recusa.nome(), x.pid_janela });
             s.win_som = som_win.Som.abre(gpa, fila, trava, cont, ab, app) catch return error.Falhou;
             return s;
         } else return error.SemSuporte;

@@ -164,18 +164,26 @@ fn motivo(buf: []u8, it: *const core.Item, now: i64) []const u8 {
         .modo_lento => i18n.tr("Modo lento: o Discord pediu para esperar antes de enviar de novo.", "Slowmode: Discord asked to wait before sending again."),
         .canal_sumiu => i18n.tr("O canal não existe mais, ou você não tem mais acesso a ele.", "The channel no longer exists, or you lost access to it."),
         .sessao => i18n.tr("O Discord recusou a sessão (401): entre na conta de novo.", "Discord refused the session (401): sign in again."),
-        .rede => i18n.tr("Sem resposta do Discord: pode ter saído ou não. Confira o canal.", "No answer from Discord: it may or may not have gone out. Check the channel."),
+        .rede => if (it.tentou)
+            i18n.tr("Sem resposta do Discord: pode ter saído ou não. Confira o canal.", "No answer from Discord: it may or may not have gone out. Check the channel.")
+        else
+            i18n.tr("Não saiu: a conexão com o Discord caiu antes do envio.", "Not sent: the connection to Discord dropped before it went out."),
         .recusada => if (it.http != 0)
             i18n.fmt(buf, "O Discord recusou a mensagem (HTTP {d}).", "Discord refused the message (HTTP {d}).", .{it.http})
         else
             i18n.tr("O Discord recusou a mensagem.", "Discord refused the message."),
         .longa => i18n.tr("Passou do limite de caracteres da sua conta.", "It's over your account's character limit."),
+        .captcha => i18n.tr("O Discord pediu uma verificação (captcha) e ela não foi feita: não saiu.", "Discord asked for a security check (captcha) and it wasn't done: not sent."),
     };
 }
 
 /// A linha de cima do cartão: quando sai, ou o estado.
 fn quando(buf: []u8, it: *const core.Item, now: i64) []const u8 {
     var wb: [48]u8 = undefined;
+    if (it.estado == .agendada and it.nao_antes_ms > now) {
+        var rb: [48]u8 = undefined;
+        return i18n.fmt(buf, "modo lento · sai {s}", "slowmode · goes out {s}", .{horario.relative(&rb, @divFloor(it.nao_antes_ms - now, 1000))});
+    }
     return switch (it.estado) {
         .agendada => if (it.caixa)
             i18n.tr("quando conectar", "when connected")
@@ -183,9 +191,18 @@ fn quando(buf: []u8, it: *const core.Item, now: i64) []const u8 {
             var rb: [48]u8 = undefined;
             break :blk std.fmt.bufPrint(buf, "{s}  ·  {s}", .{ lembretes.whenLabel(&wb, it.due_ms, now), horario.relative(&rb, @divFloor(it.due_ms - now, 1000)) }) catch "";
         },
-        .enviando => i18n.tr("enviando…", "sending…"),
+        .enviando => if (it.captcha) i18n.tr("esperando a verificação do Discord…", "waiting for Discord's security check…") else i18n.tr("enviando…", "sending…"),
         .atrasada => i18n.fmt(buf, "atrasada · era {s}", "overdue · was due {s}", .{lembretes.whenLabel(&wb, it.due_ms, now)}),
         .falhou => i18n.tr("não saiu", "not sent"),
+    };
+}
+
+/// Por que este app não manda as agendadas (null: manda).
+fn bloqueioTexto(b: core.Bloqueio) ?[]const u8 {
+    return switch (b) {
+        .nenhum => null,
+        .outro_app => i18n.tr("Outro larperCord aberto nesta conta é quem manda estas mensagens: este só mostra a lista.", "Another larperCord open on this account is the one sending these messages: this one only shows the list."),
+        .sem_trava => i18n.tr("Não deu para garantir que só este larperCord manda estas mensagens (a pasta das configurações não aceita a trava): para não mandar duas vezes, este não manda nenhuma.", "Couldn't make sure only this larperCord sends these messages (the settings folder doesn't accept the lock): so nothing goes out twice, this one sends none."),
     };
 }
 
@@ -230,8 +247,8 @@ pub fn menuRow(ctx: *d.Ctx, dl: *c.ImDrawList, rr: d.Rect) void {
 // --- A janelinha ---------------------------------------------------------------------------
 
 /// "Outro horário": o dia local e os minutos desde a meia-noite.
-var pick_day: i64 = 0;
-var pick_min: i64 = 0;
+/// O dia e o minuto dos botões e, vindo da hora escrita, o instante exato dela.
+var pick: core.Escolha = .{};
 /// A hora escrita ("18:30", "amanhã 9h", "2h").
 var typed_buf: [64]u8 = @splat(0);
 var typed_bad = false;
@@ -245,12 +262,17 @@ const presets = [_]struct { p: core.Preset, pt: []const u8, en: []const u8, key:
 };
 
 fn pickedDue() i64 {
-    return cal.atLocal(zone, pick_day, @divFloor(pick_min, 60), @mod(pick_min, 60));
+    return pick.due(zone);
 }
 
 fn setPick(ms: i64) void {
-    pick_day = cal.localDay(zone, ms);
-    pick_min = cal.localMinute(zone, ms);
+    pick.poe(zone, ms);
+}
+
+/// O jeito de ler a hora escrita: a ordem da data do idioma, "18h" como a hora do dia em
+/// português e o relógio de 12 horas.
+fn jeito() core.Jeito {
+    return .{ .dia_primeiro = diaPrimeiro(), .h_do_dia = !i18n.en(), .h12 = w.hour12 };
 }
 
 fn submit(ctx: *d.Ctx, edit: u32, due_ms: i64, quando_conectar: bool) void {
@@ -287,7 +309,7 @@ pub fn drawDialog(ctx: *d.Ctx, edit: u32) void {
         // cheios seguintes.
         const keep = if (editing) |e| e.due_ms > now and !e.caixa else false;
         setPick(if (keep) editing.?.due_ms else now + 3_600_000);
-        if (!keep) pick_min = @min(@divFloor(pick_min + 14, 15) * 15, 23 * 60 + 45);
+        if (!keep) pick.min = @min(@divFloor(pick.min + 14, 15) * 15, 23 * 60 + 45);
     }
     const online = conectado(ctx);
     const fam = ctx.ui;
@@ -362,51 +384,53 @@ pub fn drawDialog(ctx: *d.Ctx, edit: u32) void {
     const bs: f32 = 28;
     var px = x;
     const day_w: f32 = 118;
-    if (lembretes.stepButton(ctx, dl, 0x7A10, .{ .x = px, .y = y, .w = bs, .h = bs }, "‹", pick_day > today)) pick_day -= 1;
+    if (lembretes.stepButton(ctx, dl, 0x7A10, .{ .x = px, .y = y, .w = bs, .h = bs }, "‹", pick.dia > today)) pick.dia -= 1;
     qa.mark(.{ .x = px, .y = y, .w = bs, .h = bs }, "schedule-day-prev", .{});
     px += bs;
     var db: [48]u8 = undefined;
-    lembretes.stepValue(ctx, dl, .{ .x = px, .y = y, .w = day_w, .h = bs }, lembretes.dayLabel(&db, pick_day, today));
+    lembretes.stepValue(ctx, dl, .{ .x = px, .y = y, .w = day_w, .h = bs }, lembretes.dayLabel(&db, pick.dia, today));
     px += day_w;
-    if (lembretes.stepButton(ctx, dl, 0x7A11, .{ .x = px, .y = y, .w = bs, .h = bs }, "›", pick_day < today + 366)) pick_day += 1;
+    if (lembretes.stepButton(ctx, dl, 0x7A11, .{ .x = px, .y = y, .w = bs, .h = bs }, "›", pick.dia < today + 366)) pick.dia += 1;
     qa.mark(.{ .x = px, .y = y, .w = bs, .h = bs }, "schedule-day-next", .{});
     px += bs + 16;
-    const hh = @divFloor(pick_min, 60);
-    const mm = @mod(pick_min, 60);
+    const hh = @divFloor(pick.min, 60);
+    const mm = @mod(pick.min, 60);
     var hb_buf: [16]u8 = undefined;
     const hour_text = if (w.hour12)
         (std.fmt.bufPrint(&hb_buf, "{d} {s}", .{ if (@mod(hh, 12) == 0) 12 else @mod(hh, 12), if (hh < 12) "AM" else "PM" }) catch "")
     else
         (std.fmt.bufPrint(&hb_buf, "{d:0>2}", .{@as(u32, @intCast(hh))}) catch "");
     const hour_w: f32 = if (w.hour12) 56 else 36;
-    if (lembretes.stepButton(ctx, dl, 0x7A12, .{ .x = px, .y = y, .w = bs, .h = bs }, "−", true)) pick_min = @mod(pick_min - 60, 24 * 60);
+    if (lembretes.stepButton(ctx, dl, 0x7A12, .{ .x = px, .y = y, .w = bs, .h = bs }, "−", true)) pick.min = @mod(pick.min - 60, 24 * 60);
     px += bs;
     lembretes.stepValue(ctx, dl, .{ .x = px, .y = y, .w = hour_w, .h = bs }, hour_text);
     px += hour_w;
-    if (lembretes.stepButton(ctx, dl, 0x7A13, .{ .x = px, .y = y, .w = bs, .h = bs }, "+", true)) pick_min = @mod(pick_min + 60, 24 * 60);
+    if (lembretes.stepButton(ctx, dl, 0x7A13, .{ .x = px, .y = y, .w = bs, .h = bs }, "+", true)) pick.min = @mod(pick.min + 60, 24 * 60);
     px += bs;
     d.text(dl, fam.get(.bold), 15, px + 3, d.centerY(.{ .x = px, .y = y, .w = 10, .h = bs }, 15), ctx.col(.muted), ":");
     px += 12;
     var mb: [8]u8 = undefined;
     const min_text = std.fmt.bufPrint(&mb, "{d:0>2}", .{@as(u32, @intCast(mm))}) catch "";
-    if (lembretes.stepButton(ctx, dl, 0x7A14, .{ .x = px, .y = y, .w = bs, .h = bs }, "−", true)) pick_min = hh * 60 + @mod(mm - 5, 60);
+    if (lembretes.stepButton(ctx, dl, 0x7A14, .{ .x = px, .y = y, .w = bs, .h = bs }, "−", true)) pick.min = hh * 60 + @mod(mm - 5, 60);
     px += bs;
     lembretes.stepValue(ctx, dl, .{ .x = px, .y = y, .w = 34, .h = bs }, min_text);
     px += 34;
-    if (lembretes.stepButton(ctx, dl, 0x7A15, .{ .x = px, .y = y, .w = bs, .h = bs }, "+", true)) pick_min = hh * 60 + @mod(mm + 5, 60);
+    if (lembretes.stepButton(ctx, dl, 0x7A15, .{ .x = px, .y = y, .w = bs, .h = bs }, "+", true)) pick.min = hh * 60 + @mod(mm + 5, 60);
     y += bs + 8;
 
-    // Ou escrito: "18:30", "amanhã 9h", "2h", "25/12 14:00". O que entendeu vai para o
-    // dia e a hora de cima (e dá para acertar com os botões depois).
+    // Ou escrito: "18:30", "amanhã 9h", "em 2h", "25/12 14:00". O que entendeu vai para o
+    // dia e a hora de cima (e dá para acertar com os botões depois; sem mexer neles, vale a
+    // hora escrita exata).
     const ir: d.Rect = .{ .x = x, .y = y, .w = iw, .h = 34 };
     qa.mark(ir, "schedule-typed", .{});
-    const enter = forum.textInput(ctx, dl, ir, "##agendar-hora", i18n.trZ("Ou escreva: 18:30, 9pm, 2h, amanhã 9:00, 25/12 14:00", "Or type: 18:30, 9pm, 2h, tomorrow 9:00, 12/25 2pm").ptr, &typed_buf, c.ImGuiInputTextFlags_EnterReturnsTrue);
+    const enter = forum.textInput(ctx, dl, ir, "##agendar-hora", i18n.trZ("Ou escreva: 18h, 18:30, em 2h, amanhã 9h, 25/12 14:00", "Or type: 18:30, 9pm, 2h, tomorrow 9:00, 12/25 2pm").ptr, &typed_buf, c.ImGuiInputTextFlags_EnterReturnsTrue);
     if (c.ImGui_IsItemEdited()) {
         const typed = std.mem.sliceTo(&typed_buf, 0);
         if (std.mem.trim(u8, typed, " ").len == 0) {
             typed_bad = false;
-        } else if (core.lerHorario(typed, now, zone, diaPrimeiro())) |ms| {
-            setPick(ms);
+        } else if (core.lerHorario(typed, now, zone, jeito())) |ms| {
+            // Como veio ("2h" é daqui a 2 horas de verdade, com os segundos).
+            pick.poeExato(zone, ms);
             typed_bad = false;
         } else typed_bad = true;
     }
@@ -535,6 +559,12 @@ pub fn list(ctx: *d.Ctx, dl: *c.ImDrawList, body: d.Rect, y0: f32) f32 {
     const fam = ctx.ui;
     const items = ctx.st.agendadas.items.items;
     var y = y0;
+    // Este app não manda (a lista é de outro larperCord aberto): dizer, em cima de tudo.
+    if (bloqueioTexto(ctx.st.agendadas.bloqueio)) |t| {
+        const th = inbox.wrapText(dl, fam.get(.medium), 13, body.x + 16, y + 6, body.w - 32, t, 3, ctx.col(.idle));
+        qa.mark(.{ .x = body.x + 16, .y = y + 6, .w = body.w - 32, .h = th }, "schedule-blocked", .{});
+        y += th + 14;
+    }
     if (items.len == 0) {
         mascote.inApp(ctx, dl, body.x + body.w / 2, y + 58, 78, .sleep, .saved, 8);
         const t1 = i18n.tr("Nenhuma mensagem agendada.", "No scheduled messages.");
