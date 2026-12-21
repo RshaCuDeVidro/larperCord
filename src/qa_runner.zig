@@ -3600,6 +3600,9 @@ pub const Runner = struct {
     sweep: Sweep = .{},
     target_pos: [2]f32 = .{ 0, 0 },
     still_pos: [2]f32 = .{ -1, -1 },
+    /// A rolagem até o alvo de um clique: onde ele estava da última vez que se mexeu, e quando.
+    rolando_y: f32 = 0,
+    rolando_ms: i64 = 0,
     still_n: u8 = 0,
     mouse_set: bool = false,
     settle: u32 = 0,
@@ -3970,7 +3973,14 @@ pub const Runner = struct {
                 return false;
             };
             if (r.scrollTo(app, p, targetName(app, t, &buf))) {
-                if (now() - r.step_ms > slowed(4000)) {
+                // Desiste com o alvo parado 4 s (ou 30 s no total): numa lista longa (a página
+                // Recursos passa de 2800 pontos) e com a máquina ocupada, a rolagem ainda
+                // estava chegando quando os 4 s contados do começo do passo acabavam.
+                if (p[1] != r.rolando_y) {
+                    r.rolando_y = p[1];
+                    r.rolando_ms = now();
+                }
+                if (now() - @max(r.rolando_ms, r.step_ms) > slowed(4000) or now() - r.step_ms > slowed(30000)) {
                     r.record(false, "não consegui rolar até {s} (y={d:.0})", .{ targetName(app, t, &buf), p[1] });
                     return true;
                 }
