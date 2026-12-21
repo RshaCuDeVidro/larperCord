@@ -2983,6 +2983,8 @@ const ops_leitura = [_]Op{
     expect("app conecta e carrega o histórico", ready),
 } ++ @import("qa_leitura.zig").startup ++ @import("qa_leitura.zig").ops;
 const ops_voz = [_]Op{ expect("pronto", ready), click("guild:500000") } ++ @import("qa_voz.zig").ops;
+/// Falso ensurdecido e falso mudo (qa_falso.zig), no classico e no terminal.
+const ops_falso = [_]Op{ .{ .expect = .{ .name = "pronto", .check = ready, .timeout_ms = 10000 } }, click("guild:500000") } ++ @import("qa_falso.zig").ops;
 const ops_chamada = [_]Op{expect("pronto", ready)} ++ @import("qa_chamada.zig").ops;
 const ops_som_mensagem = [_]Op{expect("pronto", ready)} ++ @import("qa_som_mensagem.zig").ops;
 const ops_lsp = [_]Op{expect("pronto", ready)} ++ lsp_ops;
@@ -3476,6 +3478,7 @@ const suites = [_]struct { []const u8, []const Op }{
     .{ "leitura", &ops_leitura },
     .{ "rtl", &ops_rtl },
     .{ "voz", &ops_voz },
+    .{ "falso", &ops_falso },
     .{ "render", &@import("qa_render.zig").ops },
     .{ "render-falha", &@import("qa_render.zig").ops_fail },
     .{ "atalhos", &@import("qa_atalhos.zig").ops },

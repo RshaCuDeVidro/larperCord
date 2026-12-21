@@ -31,6 +31,7 @@
 - A busca local de mensagens podia escrever um byte depois da lista de uma palavra quando o índice vinha do disco (muito tempo desde a última mensagem com ela): um crash nos builds de depuração e o índice da busca estragado nos outros.
 - O seu apelido no servidor era difícil de achar: só estava em Editar perfil do servidor, que foi para dentro de Mais ▸ quando os menus ganharam submenus. **Mudar apelido…** agora fica no topo do menu do servidor e no seu próprio menu dentro dele, e abre uma janela pequena com o apelido de agora: Enter salva, a caixa vazia ou **Tirar apelido** volta ao seu nome de sempre, Esc fecha. Aparece com Mudar apelido, Administrador ou sendo o dono do servidor.
 - Os atalhos da mesa de som seguem as mesmas regras dos atalhos do app: Ctrl+C, Ctrl+V, Ctrl+A, Ctrl+Z, Ctrl+Backspace e as outras teclas de editar texto, Alt+1…9 e Ctrl+Alt com letra, número ou sinal (o AltGr em muitos teclados) não podem mais ser escolhidos, e um que já estava salvo sai. Com um campo de texto em foco, o atalho de Ctrl ou Alt de um som nunca dispara numa tecla de editar texto, então colar na conversa não toca mais um som na call.
+- Mutar ou ensurdecer enquanto a conexão com o Discord está voltando agora cala o microfone na hora. A conexão de voz só ficava sabendo quando a conexão principal voltava, então numa reconexão o app mostrava você mudo enquanto o microfone continuava mandando. Os outros veem o mudo assim que o Discord responde de novo.
 
 ## 0.8.3
 

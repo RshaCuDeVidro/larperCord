@@ -15,7 +15,7 @@ Em **Configurações → Atalhos de teclado**, clique nas teclas de um atalho ma
 - não tem `Ctrl` nem `Alt` (uma tecla `F` sozinha pode), porque dispararia enquanto você digita;
 - é `Ctrl+Alt` com letra, número ou sinal, que é o AltGr em muitos teclados.
 
-**Padrão** volta o atalho de fábrica. Um atalho trocado tem uma combinação só, guardada no `settings.kdl` numa linha como `keybind "paleta" "Ctrl+J"`. As dicas que citam um atalho, como as dos botões de mudo e de ensurdecer, mostram as teclas de agora.
+**Padrão** volta o atalho de fábrica. Um atalho trocado tem uma combinação só, guardada no `settings.kdl` numa linha como `keybind "paleta" "Ctrl+J"`. Uma combinação que você escolheu ganha de um padrão: quando uma versão nova dá a um atalho novo um padrão que você já usa para outra coisa, o seu fica, e o novo aparece **sem atalho** até a combinação ficar livre de novo. As dicas que citam um atalho, como as dos botões de mudo e de ensurdecer, mostram as teclas de agora.
 
 ![Configurações → Atalhos de teclado com a paleta de comandos trocada para Ctrl+J](shot:f-atalhos)
 

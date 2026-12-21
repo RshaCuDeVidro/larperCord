@@ -49,6 +49,10 @@ const conta_net = @import("conta_net.zig");
 const entrada = @import("../core/entrada.zig");
 const cores_cargo = @import("../core/cores_cargo.zig");
 
+/// Só o QA: a "rede" parada, como o gateway de verdade numa reconexão (os comandos esperam
+/// na fila até ela voltar).
+pub var qa_parada = std.atomic.Value(bool).init(false);
+
 /// O que a demonstração "mandou para o Discord" (o QA confere; não há servidor
 /// para perguntar). Lido da thread da interface.
 pub const sent = struct {
@@ -290,6 +294,8 @@ pub const Gateway = struct {
     search_indexed: bool = false,
     voice: ?*voice_mod.Voice = null,
     voice_channel: ?Id = null,
+    /// O servidor da call (0 numa DM ou grupo, e fora de call): vai no op 4.
+    voice_guild: Id = 0,
     /// A nossa câmera ligada na call de demonstração (volta pela recepção, net/video_envia.zig Eco).
     camera_on: bool = false,
     voice_mute: bool = false,
@@ -538,6 +544,8 @@ pub const Gateway = struct {
     }
 
     pub fn stop(g: *Gateway) void {
+        // A rede parada do QA não segura o fim.
+        qa_parada.store(false, .release);
         g.commands.push(.shutdown);
         if (g.thread) |t| c.SDL_WaitThread(t, null);
         // Navegador: o que o fim da thread faria (ver `run`).
@@ -799,10 +807,24 @@ pub const Gateway = struct {
             _ = g.stopGoLive();
         };
         defer if (!sys.web) g.frecency.deinit(alloc);
+        // O QA com a rede parada (qa_falso.zig): o que chega espera aqui, como no gateway de
+        // verdade reconectando, e sai na ordem quando ela volta. A thread de voz segue sozinha.
+        var parados: std.ArrayList(ev.Command) = .empty;
+        defer parados.deinit(alloc);
         while (true) {
             const now = nowMs();
-            const wait: i32 = if (sys.web) 0 else @intCast(std.math.clamp(g.nextDeadline() - now, 1, 2000));
+            const wait: i32 = if (sys.web) 0 else if (parados.items.len > 0 or qa_parada.load(.acquire)) 20 else @intCast(std.math.clamp(g.nextDeadline() - now, 1, 2000));
             g.commands.waitDrain(&cmds, wait);
+            if (!sys.web and qa_parada.load(.acquire)) {
+                for (cmds.items) |cmd| if (cmd == .shutdown) return;
+                parados.appendSlice(alloc, cmds.items) catch {};
+                cmds.clearRetainingCapacity();
+                continue;
+            }
+            if (parados.items.len > 0) {
+                cmds.insertSlice(alloc, 0, parados.items) catch {};
+                parados.clearRetainingCapacity();
+            }
             _ = sent.commands.fetchAdd(@intCast(cmds.items.len), .monotonic);
             for (cmds.items) |cmd| switch (cmd) {
                 .shutdown => return,
@@ -1185,12 +1207,12 @@ pub const Gateway = struct {
                     } });
                 },
                 .join_voice => |v| {
-                    const eff_mute = v.mute or v.fake_mute or v.fake_deaf;
-                    const eff_deaf = v.deaf or v.fake_deaf;
-                    if (call_json.voiceState(&sent.op4, v.guild, v.channel, eff_mute, eff_deaf, false)) |p| sent.op4_len.store(p.len, .release);
+                    const fio = call_json.noFio(v.mute, v.deaf, v.fake_mute, v.fake_deaf);
+                    if (call_json.voiceState(&sent.op4, v.guild, v.channel, fio.mute, fio.deaf, false)) |p| sent.op4_len.store(p.len, .release);
                     g.camera_on = false;
-                    g.voice_mute = eff_mute;
-                    g.voice_deaf = eff_deaf;
+                    g.voice_guild = if (v.channel != null) v.guild else 0;
+                    g.voice_mute = fio.mute;
+                    g.voice_deaf = fio.deaf;
                     // Saindo (ou trocando) da call, a nossa transmissão acaba junto.
                     if (g.stopGoLive()) g.emit(.{ .transmissao = .{ .nossa = .{ .s = .nenhuma } } });
                     // E a que víamos.
@@ -1200,7 +1222,7 @@ pub const Gateway = struct {
                         g.emit(.{ .transmissao = .{ .situacao = .{ .user = dono, .s = .nenhuma } } });
                     };
                     if (g.voice_channel) |old| if (v.channel != old) g.leaveDemoCall(old);
-                    g.emit(.{ .voice_state = .{ .channel = v.channel, .user = me_id, .flags = .{ .self_mute = eff_mute, .self_deaf = eff_deaf } } });
+                    g.emit(.{ .voice_state = .{ .channel = v.channel, .user = me_id, .flags = .{ .self_mute = fio.mute, .self_deaf = fio.deaf } } });
                     // Saímos do canal em que só nós estávamos: a call dele acaba. Entrando
                     // num canal sem call, ela começa agora.
                     if (g.own_session) |os| if (v.channel != os.channel) {
@@ -1228,13 +1250,13 @@ pub const Gateway = struct {
                     }
                 },
                 .voice_flags => |f| {
-                    const eff_mute = f.mute or f.fake_mute or f.fake_deaf;
-                    const eff_deaf = f.deaf or f.fake_deaf;
+                    const fio = call_json.noFio(f.mute, f.deaf, f.fake_mute, f.fake_deaf);
+                    // A conexão de voz só com os de verdade; o op 4 (e o eco) com o falso por cima.
                     if (g.voice) |vc| vc.setFlags(f.mute, f.deaf);
-                    g.voice_mute = eff_mute;
-                    g.voice_deaf = eff_deaf;
-                    if (call_json.voiceState(&sent.op4, 0, g.voice_channel, eff_mute, eff_deaf, g.camera_on)) |p| sent.op4_len.store(p.len, .release);
-                    g.emit(.{ .voice_state = .{ .channel = g.voice_channel, .user = me_id, .flags = .{ .self_mute = eff_mute, .self_deaf = eff_deaf, .self_video = g.camera_on, .self_stream = g.go_live != null } } });
+                    g.voice_mute = fio.mute;
+                    g.voice_deaf = fio.deaf;
+                    if (call_json.voiceState(&sent.op4, g.voice_guild, g.voice_channel, fio.mute, fio.deaf, g.camera_on)) |p| sent.op4_len.store(p.len, .release);
+                    g.emit(.{ .voice_state = .{ .channel = g.voice_channel, .user = me_id, .flags = .{ .self_mute = fio.mute, .self_deaf = fio.deaf, .self_video = g.camera_on, .self_stream = g.go_live != null } } });
                 },
                 .camera => |on| {
                     g.camera_on = on and g.voice_channel != null;

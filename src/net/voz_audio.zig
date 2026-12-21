@@ -91,6 +91,11 @@ pub const Shared = struct {
     /// Imposto pelo servidor (VOICE_STATE_UPDATE).
     server_mute: Atomic(bool) = .init(false),
     server_deaf: Atomic(bool) = .init(false),
+    /// O mudo e o surdo de verdade dos botões do app, postos na hora (app.zig
+    /// `sendVoiceFlags`): a thread da call obedece sem esperar o gateway, que numa reconexão
+    /// só manda o comando no READY/RESUMED (net/voice.zig `Bloqueio`). O falso nunca entra.
+    self_mute: Atomic(bool) = .init(false),
+    self_deaf: Atomic(bool) = .init(false),
     /// Sobe quando o microfone ou a saída escolhidos mudam.
     devices_gen: Atomic(u32) = .init(1),
 

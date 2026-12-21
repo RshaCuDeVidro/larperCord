@@ -22,6 +22,16 @@ pub fn voiceState(buf: []u8, guild: Id, channel: ?Id, mute: bool, deaf: bool, vi
     return std.fmt.bufPrint(buf, "{{\"op\":4,\"d\":{{\"guild_id\":{s},\"channel_id\":{s},\"self_mute\":{s},\"self_deaf\":{s}{s}}}}}", .{ g, ch, flag(mute), flag(deaf), vid }) catch null;
 }
 
+/// Mudo e surdo no op 4.
+pub const Flags = struct { mute: bool = false, deaf: bool = false };
+
+/// O que o op 4 diz aos outros: o mudo/surdo de verdade com o falso por cima (o falso surdo
+/// aparece mudo também, como o surdo de verdade). O som daqui (a thread de voz) segue só os
+/// de verdade; o falso nunca passa disso.
+pub fn noFio(mute: bool, deaf: bool, falso_mudo: bool, falso_surdo: bool) Flags {
+    return .{ .mute = mute or falso_mudo or falso_surdo, .deaf = deaf or falso_surdo };
+}
+
 /// `server_id` do IDENTIFY e do RESUME da voz: o servidor, ou o canal numa DM.
 pub fn serverId(guild: Id, channel: Id) Id {
     return if (guild != 0) guild else channel;
@@ -110,6 +120,19 @@ test "op 4 num servidor continua com o guild_id" {
     // Sem espaço: não manda um JSON cortado.
     var tiny: [20]u8 = undefined;
     try t.expect(voiceState(&tiny, 1, 2, false, false, false) == null);
+}
+
+test "falso no op 4: por cima dos de verdade, sem tirar nenhum" {
+    // Sem falso: o que é de verdade.
+    try t.expectEqual(Flags{}, noFio(false, false, false, false));
+    try t.expectEqual(Flags{ .mute = true }, noFio(true, false, false, false));
+    try t.expectEqual(Flags{ .mute = true, .deaf = true }, noFio(true, true, false, false));
+    // Falso mudo: aparece mudo, e o surdo de verdade continua.
+    try t.expectEqual(Flags{ .mute = true }, noFio(false, false, true, false));
+    try t.expectEqual(Flags{ .mute = true, .deaf = true }, noFio(false, true, true, false));
+    // Falso surdo: aparece mudo e surdo.
+    try t.expectEqual(Flags{ .mute = true, .deaf = true }, noFio(false, false, false, true));
+    try t.expectEqual(Flags{ .mute = true, .deaf = true }, noFio(false, false, true, true));
 }
 
 test "IDENTIFY e RESUME da voz: server_id é o canal numa DM" {

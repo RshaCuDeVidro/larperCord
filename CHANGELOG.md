@@ -31,6 +31,7 @@
 - The local message search could write one byte past a word's list after the index was read from disk (a long gap since the word's last message): a crash in debug builds and a damaged search index otherwise.
 - Your own server nickname was hard to find: it was only in Edit Server Profile, which went under More ▸ when the menus got submenus. **Change Nickname…** is now at the top of the server menu and in your own menu inside a server, and opens a small window with your current nickname: Enter saves, an empty box or **Reset Nickname** goes back to your regular name, Esc closes. It shows up with Change Nickname, Administrator or as the server owner.
 - Soundboard shortcuts follow the same rules as the app's own: Ctrl+C, Ctrl+V, Ctrl+A, Ctrl+Z, Ctrl+Backspace and the other text-editing keys, Alt+1…9 and Ctrl+Alt with a letter, number or symbol (AltGr on many keyboards) can no longer be picked, and one saved before is dropped. With a text field focused, a sound's Ctrl or Alt shortcut never fires on a text-editing key, so pasting in the chat no longer plays a sound into the call.
+- Muting or deafening while the connection to Discord is coming back now silences your microphone right away. The voice connection only learned it once the main connection was back, so during a reconnect the app showed you muted while your mic kept sending. Others see the mute as soon as Discord is reachable again.
 
 ## 0.8.3
 

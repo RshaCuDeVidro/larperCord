@@ -258,14 +258,26 @@ pub const Voice = struct {
         return v.dsp.get(user) orelse .{};
     }
 
+    fn bloqueio(v: *Voice) voz.Bloqueio {
+        const sh = &voz_audio.sh;
+        return .{
+            .conexao_mudo = v.muted.load(.acquire),
+            .conexao_surdo = v.deafened.load(.acquire),
+            .app_mudo = sh.self_mute.load(.acquire),
+            .app_surdo = sh.self_deaf.load(.acquire),
+            .servidor_mudo = sh.server_mute.load(.acquire),
+            .servidor_surdo = sh.server_deaf.load(.acquire),
+            .call = v.tipo == .call,
+        };
+    }
+
     /// Mudo por nós ou pelo servidor: nada de transmitir (nem abrir o microfone).
-    fn micBlocked(v: *Voice) bool {
-        return v.muted.load(.acquire) or v.deafened.load(.acquire) or
-            voz_audio.sh.server_mute.load(.acquire) or voz_audio.sh.server_deaf.load(.acquire);
+    pub fn micBlocked(v: *Voice) bool {
+        return v.bloqueio().mic();
     }
 
     fn outBlocked(v: *Voice) bool {
-        return v.deafened.load(.acquire) or voz_audio.sh.server_deaf.load(.acquire);
+        return v.bloqueio().saida();
     }
 
     fn volumeOf(v: *Voice, user: Id) f32 {

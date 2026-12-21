@@ -33,6 +33,12 @@ fn sendLaterOn(ctx: *d.Ctx) bool {
     return ctx.st.settings.send_later;
 }
 
+/// "Falso ensurdecido" ligado (Configurações → Voz ou Recursos): desligado, os comandos
+/// dele não fazem nada.
+fn fakeDeafenOn(ctx: *d.Ctx) bool {
+    return ctx.st.settings.fake_deafen;
+}
+
 /// A conversa aberta aceita enquete (Store.canSendPoll).
 fn pollHere(ctx: *d.Ctx) bool {
     const ch = ctx.st.activeChannel() orelse return false;
@@ -163,8 +169,8 @@ const commands = [_]Command{
     }.f },
     .{ .pt = "Mutar / desmutar microfone", .en = "Mute / unmute microphone", .run = simple(.toggle_mute) },
     .{ .pt = "Ensurdecer / ouvir", .en = "Deafen / undeafen", .run = simple(.toggle_deafen) },
-    .{ .pt = "Falso ensurdecido", .en = "Fake Deafen", .run = simple(.toggle_fake_deafen) },
-    .{ .pt = "Falso mudo", .en = "Fake Mute", .run = simple(.toggle_fake_mute) },
+    .{ .pt = "Falso ensurdecido", .en = "Fake Deafen", .run = simple(.toggle_fake_deafen), .when = fakeDeafenOn },
+    .{ .pt = "Falso mudo", .en = "Fake Mute", .run = simple(.toggle_fake_mute), .when = fakeDeafenOn },
     .{ .pt = "Sair da call", .en = "Leave call", .run = simple(.leave_voice) },
     .{ .pt = "Entrar em um servidor por convite", .en = "Join a server with an invite", .run = struct {
         fn f(ctx: *d.Ctx) void {
