@@ -664,7 +664,9 @@ pub const Index = struct {
         var tmp: [5]u8 = undefined;
         const n = putVarint(&tmp, if (p.count == 0) doc else doc - p.last);
         if (p.len + n > p.cap) {
-            const cap: u32 = @max(4, p.cap * 2);
+            // O dobro não basta quando a lista veio justa (`tighten`, ao ler do disco): com 2
+            // bytes, uma distância de 3 pedia 5 e o dobro dava 4.
+            const cap: u32 = @max(4, p.cap * 2, p.len + @as(u32, @intCast(n)));
             try ix.pool.ensureUnusedCapacity(ix.gpa, cap);
             const at = ix.pool.items.len;
             _ = ix.pool.addManyAsSliceAssumeCapacity(cap);
@@ -1433,6 +1435,31 @@ test "apagar tudo (o cache) deixa o índice vazio e utilizável" {
     try expectIds(&ix, .{ .terms = &.{"algo"} }, &.{});
     try msg(&ix, 2, 1, 1, "algo novo");
     try expectIds(&ix, .{ .terms = &.{"algo"} }, &.{2});
+}
+
+test "lista justa depois de ler do disco: a próxima entrada longa cabe" {
+    var ix = Index.init(testing.allocator);
+    defer ix.deinit();
+    // "raro" nas duas primeiras: a lista dele tem 2 bytes (distâncias 0 e 1).
+    try msg(&ix, 1, 1, 1, "raro");
+    try msg(&ix, 2, 1, 1, "raro");
+    var id: Id = 3;
+    while (id < 20_003) : (id += 1) try msg(&ix, id, 1, 1, "enche");
+    // Como depois de ler do disco: cada lista com o tamanho exato.
+    ix.tighten();
+    // A distância passa de 16383: 3 bytes numa lista de 2 (o dobro, 4, não cabia 5).
+    try msg(&ix, id, 1, 1, "raro");
+    // Nenhuma lista passa do espaço dela, nem do fim do pool (sem a checagem de limites
+    // do Debug, o byte a mais caía na sobra e só estragava a lista seguinte).
+    for (ix.posts.items) |p| {
+        try testing.expect(p.len <= p.cap);
+        try testing.expect(p.off + p.cap <= ix.pool.items.len);
+    }
+    // Uma palavra nova cresce logo depois dela: com o byte a mais, apagava o fim do "raro".
+    try msg(&ix, id + 1, 1, 1, "novidade");
+    try expectIds(&ix, .{ .terms = &.{"raro"} }, &.{ id, 2, 1 });
+    try expectIds(&ix, .{ .terms = &.{"novidade"} }, &.{id + 1});
+    try expectIds(&ix, .{ .terms = &.{"enche"}, .limit = 1 }, &.{id - 1});
 }
 
 test "a página do Discord junto com o que está aqui, cada uma uma vez" {
