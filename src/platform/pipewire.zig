@@ -43,6 +43,35 @@ pub const PwBuffer = extern struct { buffer: ?*SpaBuffer, user_data: ?*anyopaque
 pub const SpaRegiao = extern struct { x: i32, y: i32, w: u32, h: u32 };
 pub const SpaHook = extern struct { next: ?*anyopaque = null, prev: ?*anyopaque = null, funcs: ?*const anyopaque = null, data: ?*anyopaque = null, removed: ?*const anyopaque = null, priv: ?*anyopaque = null };
 
+/// spa_hook_remove (spa/utils/hook.h, inline: não está na biblioteca): tira o gancho da
+/// lista de quem ouve e avisa o `removed`. Antes de destruir um proxy cujo gancho mora num
+/// lugar que vai ser reusado: o proxy destruído pode ficar vivo até o servidor responder, e a
+/// lista dele ainda apontaria para o nosso gancho (já de outro). Duas vezes, nada.
+pub fn hookRemove(h: *SpaHook) void {
+    const ListaSpa = extern struct { next: ?*@This(), prev: ?*@This() };
+    const elo: *ListaSpa = @ptrCast(h);
+    if (elo.prev) |prev| if (elo.next) |next| {
+        prev.next = next;
+        next.prev = prev;
+    };
+    elo.next = null;
+    elo.prev = null;
+    if (h.removed) |r| {
+        const f: *const fn (*SpaHook) callconv(.c) void = @ptrCast(r);
+        f(h);
+    }
+}
+
+/// pw_proxy_events (o `bound_props` da versão 1 não é usado: versão 0).
+pub const ProxyEvents = extern struct {
+    version: u32 = 0,
+    destroy: ?*const fn (?*anyopaque) callconv(.c) void = null,
+    bound: ?*const fn (?*anyopaque, u32) callconv(.c) void = null,
+    removed: ?*const fn (?*anyopaque) callconv(.c) void = null,
+    done: ?*const fn (?*anyopaque, c_int) callconv(.c) void = null,
+    erro: ?*const fn (?*anyopaque, c_int, c_int, ?[*:0]const u8) callconv(.c) void = null,
+};
+
 const Cb = ?*anyopaque;
 pub const StreamEvents = extern struct {
     version: u32 = 2,
@@ -140,6 +169,7 @@ const Fns = struct {
     pw_stream_queue_buffer: *const fn (*Stream, *PwBuffer) callconv(.c) c_int,
     pw_stream_get_node_id: *const fn (*Stream) callconv(.c) u32,
     pw_proxy_add_object_listener: *const fn (*Proxy, *SpaHook, *const anyopaque, ?*anyopaque) callconv(.c) void,
+    pw_proxy_add_listener: *const fn (*Proxy, *SpaHook, *const ProxyEvents, ?*anyopaque) callconv(.c) void,
     pw_proxy_destroy: *const fn (*Proxy) callconv(.c) void,
     pw_properties_free: *const fn (*Props) callconv(.c) void,
 };
@@ -451,7 +481,7 @@ fn pidNosso() u32 {
 
 const max_nos = 64;
 const max_portas = 2048;
-const max_ligacoes = 64;
+const max_ligacoes = som_app.Ligacoes.max;
 
 /// Um stream de saída de som (Stream/Output/Audio), com o proxy dele: as propriedades
 /// completas (o pid e o executável) e o estado só chegam assim.
@@ -468,7 +498,17 @@ const NoGrafo = struct {
 };
 
 const PortaGrafo = struct { id: u32, p: som_app.Porta };
-const Ligacao = struct { saida: u32, entrada: u32, proxy: *Proxy };
+
+/// Uma ligação feita, no lugar dela em `Grafo.ligacoes` (o gancho do proxy não muda de
+/// lugar): o PipeWire avisa pelo proxy quando recusa (`error`) ou desfaz (`removed`).
+const Ligacao = struct {
+    grafo: *Grafo = undefined,
+    proxy: ?*Proxy = null,
+    hook: SpaHook = .{},
+    /// O PipeWire recusou ou desfez: sai na próxima mudança do grafo (o proxy não é
+    /// destruído dentro do aviso dele).
+    morta: bool = false,
+};
 
 /// O que o registro do PipeWire mostra, na thread da loop: os streams de saída de som e, com
 /// um programa escolhido (`app`), as portas e as ligações das portas dele na nossa entrada.
@@ -487,8 +527,12 @@ pub const Grafo = struct {
     nos: [max_nos]NoGrafo = @splat(.{}),
     portas: [max_portas]PortaGrafo = undefined,
     n_portas: usize = 0,
-    ligacoes: [max_ligacoes]Ligacao = undefined,
-    n_ligacoes: usize = 0,
+    /// As ligações (qual porta em qual, as que falharam) e, no mesmo lugar, o proxy de cada.
+    lig: som_app.Ligacoes = .{},
+    ligacoes: [max_ligacoes]Ligacao = @splat(.{}),
+    ev_lig: ProxyEvents = .{},
+    /// Ligações que o PipeWire recusou ou desfez depois de criadas (para o registro).
+    caidas: std.atomic.Value(u32) = .init(0),
     /// Para as outras threads: os streams do programa, quantos tocam e as ligações feitas.
     n_app: std.atomic.Value(u32) = .init(0),
     n_tocando: std.atomic.Value(u32) = .init(0),
@@ -500,6 +544,7 @@ pub const Grafo = struct {
     fn liga(g: *Grafo) bool {
         g.ev_reg = .{ .global = global, .global_remove = globalSaiu };
         g.ev_no = .{ .info = infoNo };
+        g.ev_lig = .{ .removed = ligSaiu, .erro = ligErro };
         const cm = metodos(CoreMethods, g.core) orelse return false;
         const get = cm.m.get_registry orelse return false;
         g.registry = get(cm.data, versao_registro, 0) orelse return false;
@@ -558,6 +603,8 @@ pub const Grafo = struct {
         const g: *Grafo = @ptrCast(@alignCast(data.?));
         for (&g.nos) |*n| {
             if (!n.usado or n.id != id) continue;
+            // O gancho sai da lista do proxy antes: o lugar vai ser reusado por outro nó.
+            hookRemove(&n.hook);
             if (n.proxy) |p| g.f.pw_proxy_destroy(p);
             n.* = .{};
             g.mudou();
@@ -570,19 +617,57 @@ pub const Grafo = struct {
                 g.n_portas -= 1;
             } else i += 1;
         }
-        // As ligações de uma porta que sumiu: o PipeWire já desfez; o proxy vai embora.
-        i = 0;
-        while (i < g.n_ligacoes) {
-            const l = g.ligacoes[i];
-            if (g.temPorta(l.saida) and g.temPorta(l.entrada)) {
-                i += 1;
-                continue;
-            }
-            g.f.pw_proxy_destroy(l.proxy);
-            g.ligacoes[i] = g.ligacoes[g.n_ligacoes - 1];
-            g.n_ligacoes -= 1;
+        // As ligações de uma porta que sumiu: o PipeWire já desfez; o proxy vai embora (sem
+        // contar como falha), e o que se sabia das falhas dela também.
+        for (&g.lig.lugares, 0..) |*x, k| {
+            if (!x.usado or (g.temPorta(x.saida) and g.temPorta(x.entrada))) continue;
+            g.soltaLigacao(k);
+            g.lig.tira(k);
         }
-        g.n_lig.store(@intCast(g.n_ligacoes), .release);
+        g.lig.esquecePorta(id);
+        g.contaLigacoes();
+    }
+
+    /// O proxy da ligação `k` vai embora (o gancho antes: o lugar vai ser reusado).
+    fn soltaLigacao(g: *Grafo, k: usize) void {
+        const l = &g.ligacoes[k];
+        hookRemove(&l.hook);
+        if (l.proxy) |p| g.f.pw_proxy_destroy(p);
+        l.* = .{};
+    }
+
+    /// As de pé, para as outras threads (a morta não conta mais, mesmo antes de sair).
+    fn contaLigacoes(g: *Grafo) void {
+        var n: u32 = 0;
+        for (&g.lig.lugares, 0..) |*x, k| n += @intFromBool(x.usado and !g.ligacoes[k].morta);
+        g.n_lig.store(n, .release);
+    }
+
+    /// As que o PipeWire recusou ou desfez saem (e podem ser feitas de novo, até o limite).
+    fn limpaMortas(g: *Grafo) void {
+        for (&g.lig.lugares, 0..) |*x, k| {
+            if (!x.usado or !g.ligacoes[k].morta) continue;
+            g.soltaLigacao(k);
+            g.lig.morreu(k);
+        }
+    }
+
+    fn ligErro(data: ?*anyopaque, _: c_int, res: c_int, msg: ?[*:0]const u8) callconv(.c) void {
+        const l: *Ligacao = @ptrCast(@alignCast(data.?));
+        if (l.morta) return;
+        l.morta = true;
+        _ = l.grafo.caidas.fetchAdd(1, .monotonic);
+        std.log.warn("tela: o PipeWire recusou uma ligação do som do programa ({d}: {s})", .{ res, if (msg) |m| std.mem.span(m) else "" });
+        l.grafo.contaLigacoes();
+    }
+
+    fn ligSaiu(data: ?*anyopaque) callconv(.c) void {
+        const l: *Ligacao = @ptrCast(@alignCast(data.?));
+        if (l.morta) return;
+        l.morta = true;
+        _ = l.grafo.caidas.fetchAdd(1, .monotonic);
+        std.log.info("tela: o PipeWire desfez uma ligação do som do programa: ela é refeita", .{});
+        l.grafo.contaLigacoes();
     }
 
     fn temPorta(g: *const Grafo, id: u32) bool {
@@ -618,9 +703,10 @@ pub const Grafo = struct {
     }
 
     /// Liga cada porta de saída dos streams do programa na porta de entrada nossa do mesmo
-    /// lado (as que já estão ligadas ficam).
+    /// lado (as que já estão ligadas ficam; as que morreram são refeitas).
     fn religa(g: *Grafo) void {
         if (g.app.n == 0 or g.meu_no == id_qualquer) return;
+        g.limpaMortas();
         for (g.portas[0..g.n_portas]) |*o| {
             if (!o.p.saida or o.p.canal == .nenhum or !g.noDoApp(o.p.no)) continue;
             for (g.portas[0..g.n_portas]) |*in| {
@@ -631,8 +717,7 @@ pub const Grafo = struct {
     }
 
     fn ligaPortas(g: *Grafo, o: *const PortaGrafo, in: *const PortaGrafo) void {
-        for (g.ligacoes[0..g.n_ligacoes]) |l| if (l.saida == o.id and l.entrada == in.id) return;
-        if (g.n_ligacoes == max_ligacoes) return;
+        if (!g.lig.podeLigar(o.id, in.id)) return;
         var pb: [192]u8 = undefined;
         // object.linger=false: a ligação some com a nossa conexão.
         const txt = std.fmt.bufPrintSentinel(&pb, "link.output.node={d} link.output.port={d} link.input.node={d} link.input.port={d} object.linger=false", .{ o.p.no, o.id, in.p.no, in.id }, 0) catch return;
@@ -648,9 +733,14 @@ pub const Grafo = struct {
             _ = g.recusas.fetchAdd(1, .monotonic);
             return;
         };
-        g.ligacoes[g.n_ligacoes] = .{ .saida = o.id, .entrada = in.id, .proxy = proxy };
-        g.n_ligacoes += 1;
-        g.n_lig.store(@intCast(g.n_ligacoes), .release);
+        const k = g.lig.poe(o.id, in.id) orelse {
+            g.f.pw_proxy_destroy(proxy);
+            return;
+        };
+        g.ligacoes[k] = .{ .grafo = g, .proxy = proxy };
+        // A recusa e o desfazer dela chegam por aqui (antes, o link morto continuava contado).
+        g.f.pw_proxy_add_listener(proxy, &g.ligacoes[k].hook, &g.ev_lig, &g.ligacoes[k]);
+        g.contaLigacoes();
     }
 
     /// Os programas com stream de saída agora (com a trava da loop).
@@ -799,14 +889,14 @@ pub const Som = struct {
     /// (null: todo o som).
     pub fn appEstado(s: *const Som) ?som_app.AppEstado {
         const g = s.grafo orelse return null;
-        return som_app.appEstado(g.n_app.load(.acquire), g.n_tocando.load(.acquire));
+        return som_app.appEstado(g.n_app.load(.acquire), g.n_tocando.load(.acquire), g.n_lig.load(.acquire));
     }
 
     /// Para o registro: os streams do programa, quantos tocam, as ligações feitas e as
     /// recusadas.
     pub fn contasApp(s: *const Som) ?[4]u32 {
         const g = s.grafo orelse return null;
-        return .{ g.n_app.load(.acquire), g.n_tocando.load(.acquire), g.n_lig.load(.acquire), g.recusas.load(.acquire) };
+        return .{ g.n_app.load(.acquire), g.n_tocando.load(.acquire), g.n_lig.load(.acquire), g.recusas.load(.acquire) + g.caidas.load(.acquire) };
     }
 
     /// Na thread da tela, a cada volta: o formato combinado e o nó no registro quando chegam,
@@ -953,4 +1043,43 @@ test "pipewire: buffer de mentira com passo e recorte vira o quadro certo" {
     dados[0].type = data_memptr;
     try t.expect(lerBuffer(&sb, .{ .formato = .bgrx, .w = w, .h = h + 4 }) == null);
     try t.expect(lerBuffer(&sb, fmtv) != null);
+}
+
+var removidos: u32 = 0;
+fn contaRemovido(_: *SpaHook) callconv(.c) void {
+    removidos += 1;
+}
+
+test "pipewire: o gancho sai da lista do proxy antes de o lugar ser reusado" {
+    // Uma lista de quem ouve (circular, com a cabeça) e três ganchos, como a do proxy.
+    const Elo = extern struct { next: ?*anyopaque, prev: ?*anyopaque };
+    var cabeca: Elo = undefined;
+    var a: SpaHook = .{};
+    var b: SpaHook = .{ .removed = @ptrCast(&contaRemovido) };
+    var c: SpaHook = .{};
+    cabeca = .{ .next = &a, .prev = &c };
+    a.next = &b;
+    a.prev = &cabeca;
+    b.next = &c;
+    b.prev = &a;
+    c.next = &cabeca;
+    c.prev = &b;
+    removidos = 0;
+    hookRemove(&b);
+    // Os vizinhos passam a apontar um para o outro; o gancho tirado fica solto.
+    try t.expectEqual(@as(?*anyopaque, &c), a.next);
+    try t.expectEqual(@as(?*anyopaque, &a), c.prev);
+    try t.expect(b.next == null and b.prev == null);
+    try t.expectEqual(@as(u32, 1), removidos);
+    // De novo (o lugar já limpo): a lista não muda; só o aviso.
+    hookRemove(&b);
+    try t.expectEqual(@as(?*anyopaque, &c), a.next);
+    // O de um lugar nunca ligado: nada.
+    var solto: SpaHook = .{};
+    hookRemove(&solto);
+    try t.expect(solto.next == null);
+    hookRemove(&a);
+    hookRemove(&c);
+    try t.expectEqual(@as(?*anyopaque, &cabeca), cabeca.next);
+    try t.expectEqual(@as(?*anyopaque, &cabeca), cabeca.prev);
 }

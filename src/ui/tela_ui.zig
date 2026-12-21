@@ -87,9 +87,18 @@ pub fn appEscolhido() []const u8 {
 }
 
 fn atualizaApps(now: i64) void {
-    if (apps_ms != 0 and now - apps_ms < 1000) return;
+    // No primeiro segundo o registro do PipeWire ainda está chegando: lê mais vezes, para os
+    // programas aparecerem assim que vierem.
+    const cada: i64 = if (listaEstado(now) == .carregando) 100 else 1000;
+    if (apps_ms != 0 and now - apps_ms < cada) return;
     apps_ms = now;
     tela.listaApps(&apps, now);
+}
+
+fn listaEstado(now: i64) som_app.ListaEstado {
+    // Sem PipeWire (a observação não abriu): nada a esperar.
+    if (apps_ms != 0 and tela.appsAbertaHa(now) == null) return som_app.listaEstado(apps.n, som_app.carregando_ms);
+    return som_app.listaEstado(apps.n, tela.appsAbertaHa(now));
 }
 
 /// O escolhido não está tocando agora: ele aparece no fim da lista, para continuar escolhido.
@@ -138,12 +147,19 @@ const Linha = struct {
 
 /// A frase do som que vai (ou que vai ir, no painel de começar): "Som de Spotify", "Todo o
 /// som menos o larperCord", "Todo o som, com a call junto"… (null: nada a dizer).
-fn textoDoSom(buf: []u8, tipo: tela_som.Modo.Tipo, app: []const u8, estado: ?som_app.AppEstado) ?Linha {
-    return switch (som_app.rotulo(tipo, estado)) {
+/// No Windows, compartilhando uma janela cujo programa não foi sozinho (`recusa`), a frase
+/// diz o porquê com o tom de aviso: o som de outros programas vai junto.
+fn textoDoSom(buf: []u8, tipo: tela_som.Modo.Tipo, app: []const u8, estado: ?som_app.AppEstado, recusa: tela_som.Motivo) ?Linha {
+    var mb: [160]u8 = undefined;
+    const porque = recusa.texto(&mb);
+    return switch (som_app.rotulo(tipo, estado, recusa.passo)) {
         .nenhum => null,
         .som_do_app => .{ .texto = i18n.fmt(buf, "Som de {s}", "Sound of {s}", .{app}), .tom = .info },
         .app_quieto => .{ .texto = i18n.fmt(buf, "{s} está em silêncio: nenhum som indo agora", "{s} is silent: no sound is going out right now", .{app}), .tom = .aviso },
         .app_sumiu => .{ .texto = i18n.fmt(buf, "{s} não está tocando som agora: volta quando ele tocar", "{s} isn't playing sound right now: it comes back when it plays", .{app}), .tom = .aviso },
+        .app_sem_ligacao => .{ .texto = i18n.fmt(buf, "{s} está tocando, mas o som dele não está chegando à transmissão", "{s} is playing, but its sound isn't reaching the stream", .{app}), .tom = .aviso },
+        .tudo_menos_nos_aviso => .{ .texto = i18n.fmt(buf, "Todo o som menos o larperCord, não só o da janela: {s}", "All sound except larperCord, not just the window's: {s}", .{porque}), .tom = .aviso },
+        .tudo_com_call_aviso => .{ .texto = i18n.fmt(buf, "Todo o som, com a call junto, não só o da janela: {s}", "All sound, the call included, not just the window's: {s}", .{porque}), .tom = .aviso },
         .tudo_menos_nos => .{ .texto = i18n.tr("Todo o som menos o larperCord", "All sound except larperCord"), .tom = .info },
         .tudo_com_call => .{ .texto = i18n.tr("Todo o som, com a call junto", "All sound, the call included"), .tom = .info },
         .tom_teste => .{ .texto = i18n.tr("O tom de teste", "The test tone"), .tom = .info },
@@ -512,7 +528,15 @@ fn escolhaApp(ctx: *d.Ctx, dl: *c.ImDrawList, px: f32, pw: f32, y0: f32) f32 {
     c.ImDrawList_PopClipRect(dl);
     yy += area.h + 4;
     if (apps.n == 0) {
-        _ = d.textClipped(dl, ctx.ui.get(.regular), 12.5, px, yy, ctx.col(.faint), i18n.tr("Nenhum outro programa está tocando som agora.", "No other app is playing sound right now."), pw);
+        // No primeiro segundo, a lista ainda está chegando: "nenhum" seria mentira.
+        const carregando = listaEstado(ctx.now_ms) == .carregando;
+        // Lendo de novo a cada 100 ms: a tela precisa redesenhar para mostrar.
+        if (carregando) anim.every(100);
+        const t = if (carregando)
+            i18n.tr("Procurando os programas tocando som…", "Looking for apps playing sound…")
+        else
+            i18n.tr("Nenhum outro programa está tocando som agora.", "No other app is playing sound right now.");
+        _ = d.textClipped(dl, ctx.ui.get(.regular), 12.5, px, yy, ctx.col(.faint), t, pw);
         yy += 20;
     }
     return yy + 4 + 8;
@@ -524,10 +548,12 @@ fn escolhaApp(ctx: *d.Ctx, dl: *c.ImDrawList, px: f32, pw: f32, y0: f32) f32 {
 fn linhaPrevista(ctx: *d.Ctx, dl: *c.ImDrawList, px: f32, pw: f32, y0: f32) f32 {
     atualizaPrevisto(ctx.now_ms);
     var b: [192]u8 = undefined;
-    const l = textoDoSom(&b, previsto.tipo, previsto.app.slice(), null) orelse return y0 + 16;
+    const l = textoDoSom(&b, previsto.tipo, previsto.app.slice(), null, previsto.recusa) orelse return y0 + 16;
     const lr: d.Rect = .{ .x = px + 28, .y = y0 - 8, .w = pw - 28, .h = 18 };
     qa.mark(lr, "screen-sound-preview", .{});
-    _ = d.textClipped(dl, ctx.ui.get(.regular), 12.5, lr.x, lr.y + 1, ctx.col(.muted), l.texto, lr.w);
+    _ = d.textClipped(dl, ctx.ui.get(.regular), 12.5, lr.x, lr.y + 1, if (l.tom == .aviso) ctx.col(.idle) else ctx.col(.muted), l.texto, lr.w);
+    // A linha cortada: inteira na dica.
+    d.tip(ctx, lr, l.texto, ctx.hovering(lr));
     return y0 + 16;
 }
 
@@ -587,7 +613,7 @@ fn linhaSom(buf: []u8) ?Linha {
         .parou => .{ .texto = i18n.fmt(buf, "O som parou: {s}", "Sound stopped: {s}", .{m}), .tom = .erro },
         .ativo => blk: {
             const modo = tela_envia.somModo();
-            break :blk textoDoSom(buf, modo.tipo, modo.app.slice(), tela_envia.somApp());
+            break :blk textoDoSom(buf, modo.tipo, modo.app.slice(), tela_envia.somApp(), tela_envia.somRecusa());
         },
         .desligado => null,
     };

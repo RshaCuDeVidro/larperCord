@@ -105,6 +105,15 @@ pub const ReplyRef = struct {
 /// Um canal de voz com call e quando ela começou (s Unix), do CHANNEL_INFO.
 pub const VoiceStart = struct { channel: Id, start_s: i64 };
 
+/// O captcha num envio de mensagem (`send_failed`).
+pub const CaptchaEnvio = enum(u2) {
+    nao,
+    /// O Discord pediu: o pedido ficou guardado e sai de novo se a pessoa resolver.
+    pediu,
+    /// A pessoa largou (ou a janelinha não abriu, ou outro captcha tomou o lugar): nada saiu.
+    desistiu,
+};
+
 pub const Event = union(enum) {
     ready: Ready,
     invite_joined: InviteJoined,
@@ -140,7 +149,14 @@ pub const Event = union(enum) {
     message_update: struct { channel: Id, id: Id, content: ?[]const u8, raw: ?[]const u8 = null, embeds: ?[]types.Embed = null, attachments: ?[]types.Attachment = null, atts_full: bool = false, local: bool = false, pinned: ?bool = null, flags: ?u32 = null, mentions: ?struct { me: bool = false, everyone: bool = false, roles: []const Id = &.{} } = null },
     /// O Discord não aceitou (ou não recebeu) uma mensagem nossa. `status`: o HTTP da
     /// recusa (0 = sem resposta, ou nem chegou a pedir); `code`: o do corpo do erro (0 = sem).
-    send_failed: struct { channel: Id, nonce: u64, status: u16 = 0, code: u32 = 0 },
+    /// `saiu`: o POST chegou a ser feito (sem resposta, pode ter ido); false, nem saiu da
+    /// fila. `captcha`: o Discord pediu um captcha e o pedido ficou guardado para repetir
+    /// (`pediu`: ainda pode sair; `desistiu`: a pessoa largou, nada saiu). `retry_ms`: o
+    /// quanto esperar de um 429.
+    send_failed: struct { channel: Id, nonce: u64, status: u16 = 0, code: u32 = 0, saiu: bool = false, captcha: CaptchaEnvio = .nao, retry_ms: u32 = 0 },
+    /// O Discord aceitou o POST da mensagem nossa com este nonce (a resposta 2xx, antes do
+    /// MESSAGE_CREATE, que pode demorar ou não vir): as agendadas confirmam por aqui.
+    message_posted: struct { channel: Id, nonce: u64 },
     /// Quanto de cada arquivo de um envio já subiu (core/subida.zig).
     upload_progress: @import("subida.zig").Progresso,
     /// O envio cancelado parou antes de a mensagem ser pedida (e o que tinha subido foi

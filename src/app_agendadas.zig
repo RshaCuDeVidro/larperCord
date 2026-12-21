@@ -5,11 +5,18 @@
 //! até a próxima hora (`wakeAt`, como os lembretes). Sem conexão também não acorda: quem
 //! acorda é a conexão voltando. A mensagem sai pelo mesmo caminho do Enter (a cópia
 //! pendente na conversa, a fila da rede, o rate limit), com o portão de envio da caixa
-//! antes. O Discord confirmou (o MESSAGE_CREATE com o nonce): sai da lista. Recusou: a
-//! cópia pendente sai da conversa e a mensagem continua na lista, com o motivo.
+//! antes. O Discord confirmou (a resposta 2xx do POST ou o MESSAGE_CREATE com o nonce): sai
+//! da lista. Recusou: a cópia pendente sai da conversa e a mensagem continua na lista, com o
+//! motivo. O modo lento e o limite do Discord esperam e mandam depois; o captcha espera a
+//! pessoa.
 //!
 //! A hora que passou com o app fechado ou sem conexão não sai calada: na próxima conexão
 //! ela fica atrasada e o aviso pergunta (ui/agendadas.zig).
+//!
+//! Um larperCord por lista: a trava de instância já garante isso, mas quando ela não deu
+//! (a pasta sem trava, `.alone`) duas janelas mandariam a mesma mensagem. Cada lista tem a
+//! sua trava (`agendadas-<conta>.lock`): sem ela, este app não manda nada e a lista diz por
+//! quê.
 const std = @import("std");
 const c = @import("c");
 const App = @import("app.zig").App;
@@ -27,19 +34,56 @@ const dividir = @import("core/dividir.zig");
 const permissoes = @import("core/permissoes.zig");
 const lembretes_core = @import("core/lembretes.zig");
 const app_autodestruir = @import("app_autodestruir.zig");
+const types = @import("core/types.zig");
 const nowMs = @import("net/fake_gateway.zig").nowMs;
+const sys = @import("platform/sys.zig");
+const fsutil = @import("platform/fsutil.zig");
 
 /// A próxima hora em que o laço precisa olhar a lista (ms UTC), refeita a cada mudança;
 /// null = nenhuma.
 var next_ms: ?i64 = null;
-/// Desde quando a conexão está pronta (o `status` .ready do READY ou do RESUMED). A hora
-/// que venceu antes disso venceu sem conexão: pergunta.
-var online_desde: i64 = 0;
 /// "Enviar depois" estava ligado na volta anterior do laço (Configurações → Recursos).
 var estava_ligado = true;
+/// A trava da lista da conta (`agendadas-<conta>.lock`): só quem está com ela manda.
+var trava: ?sys.FileLock = null;
 
 fn conectado(app: *const App) bool {
     return app.store.ready and app.store.connection == .ready;
+}
+
+/// Pega a trava da lista de `owner` (o app de verdade; o QA e os prints usam um arquivo
+/// deles e rodam ao lado do app). Sem ela, a lista diz quem manda (ui/agendadas.zig).
+fn travar(app: *App, owner: types.Id) void {
+    soltar();
+    const l = &app.st.agendadas;
+    l.bloqueio = .nenhum;
+    if (app.opts.qa or app.opts.shot != null or app.store.demo) return;
+    var nb: [48]u8 = undefined;
+    var pb: [512]u8 = undefined;
+    const nome = std.fmt.bufPrint(&nb, "agendadas-{d}.lock", .{owner}) catch return;
+    const dir = fsutil.configPath(&pb, "") orelse {
+        l.bloqueio = .sem_trava;
+        return;
+    };
+    if (!fsutil.ensureDir(dir)) {
+        l.bloqueio = .sem_trava;
+        return;
+    }
+    const p = fsutil.configPath(&pb, nome) orelse {
+        l.bloqueio = .sem_trava;
+        return;
+    };
+    switch (sys.lockFile(p.ptr)) {
+        .got => |t| trava = t,
+        .held => l.bloqueio = .outro_app,
+        .failed => l.bloqueio = .sem_trava,
+    }
+    if (l.bloqueio != .nenhum) std.log.warn("agendadas: {s}; este não manda nenhuma", .{if (l.bloqueio == .outro_app) "outro larperCord aberto está com a lista" else "não deu para travar a lista"});
+}
+
+fn soltar() void {
+    if (trava) |t| sys.unlockFile(t);
+    trava = null;
 }
 
 fn refresh(app: *App) void {
@@ -59,6 +103,7 @@ pub fn load(app: *App) void {
     if (app.store.me == 0) return;
     const read = if (app.opts.qa) c.SDL_getenv("QA_AGENDADAS_READ") != null else app.opts.shot == null;
     const nova = app.st.agendadas.owner != app.store.me;
+    if (nova) travar(app, app.store.me);
     ui.load(&app.st.agendadas, app.gpa, app.store.me, read);
     // A hora que passou com o app fechado já aparece atrasada (pergunta quando conectar).
     if (nova and app.st.agendadas.aoAbrir(nowMs()) > 0) persist(app);
@@ -70,13 +115,15 @@ pub fn load(app: *App) void {
 pub fn reset(app: *App) void {
     app.st.agendadas.clear(app.gpa);
     app.st.agendadas.owner = 0;
+    app.st.agendadas.bloqueio = .nenhum;
+    soltar();
     next_ms = null;
 }
 
 /// Quando o laço precisa acordar (ms); maxInt = nunca (nenhuma agendada, sem conexão, ou
 /// "Enviar depois" desligado).
 pub fn wakeAt(app: *const App) i64 {
-    if (!app.st.settings.send_later or !conectado(app)) return std.math.maxInt(i64);
+    if (!app.st.settings.send_later or !conectado(app) or app.st.agendadas.bloqueio != .nenhum) return std.math.maxInt(i64);
     return next_ms orelse std.math.maxInt(i64);
 }
 
@@ -88,18 +135,21 @@ pub fn pump(app: *App) bool {
     const on = app.st.settings.send_later;
     if (on != estava_ligado) {
         estava_ligado = on;
-        // Ligou de novo: como uma conexão nova. A hora que passou com ele desligado
-        // pergunta, não sai calada.
-        if (on) online_desde = nowMs();
+        // Ligou de novo: a hora que passou com ele desligado pergunta, não sai calada.
+        if (on and app.st.agendadas.religou(nowMs()) > 0) {
+            persist(app);
+            if (primeiraDecidir(app)) |it| notify(app, it);
+        }
     }
     if (!on) return false;
+    // Outro larperCord está com a lista (ou não deu para travar): só ele manda.
+    if (app.st.agendadas.bloqueio != .nenhum) return false;
     const n = next_ms orelse return false;
     if (!conectado(app)) return false;
     const now = nowMs();
     if (now < n) return false;
-    if (online_desde == 0) online_desde = now;
     var out: [core.lote]u32 = undefined;
-    const p = app.st.agendadas.passo(now, true, online_desde, &out);
+    const p = app.st.agendadas.passo(now, true, &out);
     for (out[0..p.enviar]) |id| enviar(app, id, now);
     persist(app);
     if (p.atrasaram > 0) if (primeiraDecidir(app)) |it| notify(app, it);
@@ -119,6 +169,12 @@ fn enviar(app: *App, id: u32, now: i64) void {
     const it = l.find(id) orelse return;
     const ch = it.channel;
     const b = send_limits.blockForId(&app.store, ch, now);
+    // Modo lento (ou o Discord pediu para esperar): espera acabar e sai, sem pedir à pessoa.
+    if (b.reason == .slowmode or b.reason == .rate_limited) {
+        l.esperar(id, @max(b.until_ms, now + core.espera_minima_ms));
+        std.log.info("agendadas: a {d} espera o modo lento do canal {d}", .{ id, ch });
+        return;
+    }
     if (core.erroDoBloqueio(b.reason)) |e| return recusar(app, id, e);
     if (it.opts.tts) if (app.store.channel(ch)) |cs| if (app.store.channelPermissions(&cs.info) & permissoes.bit.send_tts_messages == 0)
         return recusar(app, id, .sem_permissao);
@@ -129,13 +185,18 @@ fn enviar(app: *App, id: u32, now: i64) void {
     const nonce = app.st.nonce;
     var opts = it.opts;
     opts.reply_soft = true;
+    const reply_to = it.reply_to;
+    const apaga_ms = it.opts.autodestruir_ms;
+    // Antes de pedir à rede, o arquivo já diz que saiu (`attempted`): o app que fecha (ou
+    // cai) no meio pergunta ao abrir em vez de mandar de novo.
+    l.marcarEnviando(id, nonce, now);
+    persist(app);
     // A cópia pendente aparece na conversa (canal que a memória não tem: só o pedido).
-    app.store.addPending(ch, it.content, nonce, it.reply_to, now, &.{}) catch {};
-    app.cmd(.{ .send_message = .{ .channel = ch, .content = copy, .nonce = nonce, .reply_to = it.reply_to, .opts = opts, .strip_metadata = app.st.settings.strip_metadata } });
+    app.store.addPending(ch, it.content, nonce, reply_to, now, &.{}) catch {};
+    app.cmd(.{ .send_message = .{ .channel = ch, .content = copy, .nonce = nonce, .reply_to = reply_to, .opts = opts, .strip_metadata = app.st.settings.strip_metadata } });
     send_limits.noteSent(&app.store, ch, now);
     // "Apagar depois de" da caixa na hora de agendar (ou o "sempre neste canal").
-    app_autodestruir.aguardar(app, ch, nonce, it.opts.autodestruir_ms);
-    l.marcarEnviando(id, nonce, now);
+    app_autodestruir.aguardar(app, ch, nonce, apaga_ms);
     std.log.info("agendadas: saiu a {d} (canal {d})", .{ id, ch });
 }
 
@@ -148,26 +209,57 @@ fn recusar(app: *App, id: u32, e: core.Erro) void {
 
 pub fn onEvent(app: *App, e: ev.Event) void {
     switch (e) {
-        .status => |s| if (s == .ready) {
-            online_desde = nowMs();
-        },
-        // Chegou a nossa com o nonce de uma agendada: saiu, sai da lista.
-        .message_create => |m| if (m.author == app.store.me and m.nonce != 0 and app.st.agendadas.items.items.len > 0) {
-            if (app.st.agendadas.confirmar(app.gpa, m.nonce) == null) return;
-            persist(app);
-            app.st.showToast(nowMs(), false, "mensagem agendada enviada ✓", "scheduled message sent ✓", .{});
-        },
+        // O Discord aceitou o POST (a resposta 2xx), ou chegou a nossa com o nonce de uma
+        // agendada: saiu, sai da lista. Mesmo a que a espera já deu por atrasada (o pedido
+        // parado na fila da rede saiu depois): o "Enviar agora" não manda de novo.
+        .message_posted => |m| confirmar(app, m.nonce),
+        .message_create => |m| if (m.author == app.store.me) confirmar(app, m.nonce),
         // O Discord recusou (ou não respondeu): a cópia pendente sai da conversa e a
-        // mensagem continua na lista, com o motivo.
+        // mensagem continua na lista, com o motivo. O captcha espera a pessoa; o modo lento
+        // volta a esperar e sai sozinho.
         .send_failed => |f| if (app.st.agendadas.items.items.len > 0) {
-            const it = app.st.agendadas.falhar(f.nonce, f.status, f.code) orelse return;
-            std.log.info("agendadas: o Discord recusou a {d} (HTTP {d}, código {d})", .{ it.id, f.status, f.code });
-            app.store.discardPending(f.channel, f.nonce);
+            const fa: core.Lista.Falha = .{
+                .status = f.status,
+                .code = f.code,
+                .saiu = f.saiu,
+                .retry_ms = f.retry_ms,
+                .captcha = switch (f.captcha) {
+                    .nao => .nao,
+                    .pediu => .pediu,
+                    .desistiu => .desistiu,
+                },
+            };
+            const r = app.st.agendadas.falhar(f.nonce, fa, nowMs()) orelse return;
+            switch (r.r) {
+                .quieto => std.log.info("agendadas: a {d} {s}", .{ r.it.id, if (f.captcha == .pediu) "espera o captcha" else "não saiu (a resposta chegou depois da espera)" }),
+                .espera => {
+                    std.log.info("agendadas: a {d} espera o modo lento (HTTP {d}, código {d}, {d} ms)", .{ r.it.id, f.status, f.code, f.retry_ms });
+                    app.store.discardPending(f.channel, f.nonce);
+                },
+                .falhou => {
+                    std.log.info("agendadas: o Discord recusou a {d} (HTTP {d}, código {d}{s})", .{ r.it.id, f.status, f.code, if (f.captcha == .desistiu) ", captcha largado" else "" });
+                    app.store.discardPending(f.channel, f.nonce);
+                },
+            }
             persist(app);
-            notify(app, it);
+            if (r.r == .falhou) notify(app, r.it);
         },
         else => {},
     }
+}
+
+fn confirmar(app: *App, nonce: u64) void {
+    if (nonce == 0 or app.st.agendadas.items.items.len == 0) return;
+    if (app.st.agendadas.confirmar(app.gpa, nonce) == null) return;
+    persist(app);
+    app.st.showToast(nowMs(), false, "mensagem agendada enviada ✓", "scheduled message sent ✓", .{});
+}
+
+/// A que está saindo não muda (o Discord pode estar com ela): o aviso diz por quê.
+fn saindo(app: *App, id: u32) bool {
+    if (app.st.agendadas.mudavel(id) != .enviando) return false;
+    app.st.showToast(nowMs(), true, "essa mensagem está saindo agora: espere a resposta do Discord", "that message is being sent right now: wait for Discord's answer", .{});
+    return true;
 }
 
 /// Sem ninguém olhando (a janela sem foco ou na bandeja), a notificação do sistema pelo
@@ -207,6 +299,7 @@ pub fn handle(app: *App, a: core.Action) void {
         .agendar => |x| agendarCaixa(app, x.due_ms, x.caixa),
         .editar => |x| {
             defer app.gpa.free(x.text);
+            if (saindo(app, x.id)) return;
             const it = l.find(x.id) orelse return;
             if (!x.caixa and !core.horaValida(x.due_ms, now)) return st.showToast(now, true, "esse horário já passou", "that time has already passed", .{});
             // O que foi escrito com @nome vira a menção (a que já era <@id> fica).
@@ -221,20 +314,26 @@ pub fn handle(app: *App, a: core.Action) void {
             toastAgendada(app, x.due_ms, x.caixa);
         },
         .reagendar => |x| {
+            if (saindo(app, x.id)) return;
             if (!core.horaValida(x.due_ms, now)) return st.showToast(now, true, "esse horário já passou", "that time has already passed", .{});
             if (!l.reagendar(x.id, x.due_ms)) return;
             persist(app);
             toastAgendada(app, x.due_ms, false);
         },
         .enviar_agora => |id| {
+            if (saindo(app, id)) return;
             if (!l.enviarAgora(id, now)) return;
             persist(app);
             // Conectado, sai na próxima volta do laço (o `wakeAt` acorda já).
             if (!conectado(app)) st.showToast(now, false, "sai assim que conectar", "it goes out as soon as it connects", .{});
         },
-        .cancelar => |id| if (l.remove(app.gpa, id)) {
-            persist(app);
-            st.showToast(now, false, "mensagem agendada cancelada", "scheduled message canceled", .{});
+        .cancelar => |id| switch (l.cancelar(app.gpa, id)) {
+            .feito => {
+                persist(app);
+                st.showToast(now, false, "mensagem agendada cancelada", "scheduled message canceled", .{});
+            },
+            .enviando => _ = saindo(app, id),
+            .nao_existe => {},
         },
         .abrir_lista => {
             st.palette.open = false;

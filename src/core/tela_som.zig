@@ -12,6 +12,12 @@ pub const Passo = enum(u8) {
     nenhum,
     // Windows: o loopback de processos sem a árvore do larperCord (do build 20348 em diante).
     windows_antigo,
+    // Windows, a janela compartilhada cujo programa não vai sozinho (core/som_app.zig
+    // `daJanela`): é de quem abriu o larperCord (incluir a árvore dele pegaria a call), é a
+    // moldura de um app da loja sem o app dentro, ou não disse de quem é.
+    janela_ancestral,
+    moldura_sem_app,
+    janela_sem_app,
     carregar_mmdevapi,
     achar_ativacao,
     ativacao,
@@ -56,6 +62,9 @@ pub const Passo = enum(u8) {
         return switch (p) {
             .nenhum => "-",
             .windows_antigo => "Windows build < 20348",
+            .janela_ancestral => "window owner is a parent of larperCord (pid)",
+            .moldura_sem_app => "ApplicationFrameHost without the app window",
+            .janela_sem_app => "GetWindowThreadProcessId",
             .carregar_mmdevapi => "LoadLibrary mmdevapi.dll",
             .achar_ativacao => "GetProcAddress ActivateAudioInterfaceAsync",
             .ativacao => "ActivateAudioInterfaceAsync",

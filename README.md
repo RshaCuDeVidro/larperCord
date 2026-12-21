@@ -121,8 +121,9 @@ The official client is a whole browser dressed up as an app. On the same PC:
   9:00`). Discord has no scheduled messages for users, so larperCord sends it on time while it's open
   and connected; if it was closed or offline then, it asks when you're back (send now, another time or
   cancel) instead of sending late on its own. A strip above the box shows the channel's scheduled
-  messages, and the Scheduled tab next to saved messages lists them all to edit, send now or cancel. One
-  Discord refuses (no permission, slowmode, a deleted channel) stays there with the reason. Text only,
+  messages, and the Scheduled tab next to saved messages lists them all to edit, send now or cancel. In
+  slowmode it waits and goes out on its own; one Discord refuses (no permission, a deleted channel)
+  stays there with the reason. Text only,
   kept per account on your computer; Settings → Features turns it off.
 - **Color swatches**: `#ff5500`, `rgb(255, 85, 0)` and `hsl(…)` in a message, in code too, get a small
   square of that color; hover it for hex and rgb, click it to copy the code. Issue numbers and years

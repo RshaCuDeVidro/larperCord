@@ -82,6 +82,52 @@ pub fn ehMolduraDaLoja(exe: []const u8) bool {
     return std.ascii.eqlIgnoreCase(exe, "ApplicationFrameHost");
 }
 
+/// Um processo e quem o abriu (o Toolhelp do Windows: th32ProcessID, th32ParentProcessID).
+pub const Proc = struct { pid: u32, pai: u32 };
+
+/// `pid` é um ancestral nosso (quem abriu o larperCord, ou quem abriu esse, até o topo): o
+/// Explorer, o terminal que o abriu. O loopback de processos incluindo a árvore dele pegaria
+/// a nossa também, com a call (o eco). Um pai que já fechou pode ter o pid reusado: a
+/// subida para num laço ou depois de 64 passos.
+pub fn ehAncestral(pid: u32, nosso: u32, procs: []const Proc) bool {
+    if (pid == 0 or nosso == 0 or pid == nosso) return false;
+    var atual = nosso;
+    var passos: u32 = 0;
+    while (passos < 64) : (passos += 1) {
+        const pai = for (procs) |p| {
+            if (p.pid == atual) break p.pai;
+        } else return false;
+        if (pai == 0 or pai == atual) return false;
+        if (pai == pid) return true;
+        // O pid reusado pode fazer um laço (a -> b -> a): para ao voltar ao começo.
+        if (pai == nosso) return false;
+        atual = pai;
+    }
+    return false;
+}
+
+/// O programa cujo som vai, de uma janela compartilhada (Windows): o pid para o loopback de
+/// processos incluir (0: nenhum, e vai tudo menos o larperCord) e, quando não dá, o porquê
+/// para o painel avisar. `moldura_sem_app`: a janela é do ApplicationFrameHost e a de
+/// dentro não apareceu (o app da loja minimizado ou suspenso): a moldura não toca nada, e
+/// incluir ela mandaria silêncio.
+pub const DaJanela = struct { pid: u32, recusa: tela_som.Passo = .nenhum };
+
+pub fn daJanela(pid_janela: u32, nosso: u32, moldura_sem_app: bool, ancestral: bool) DaJanela {
+    if (pid_janela == 0) return .{ .pid = 0, .recusa = .janela_sem_app };
+    if (moldura_sem_app) return .{ .pid = 0, .recusa = .moldura_sem_app };
+    // Uma janela nossa: só a call iria; tudo menos nós, sem aviso (como uma tela inteira).
+    if (pid_janela == nosso) return .{ .pid = 0 };
+    if (ancestral) return .{ .pid = 0, .recusa = .janela_ancestral };
+    return .{ .pid = pid_janela };
+}
+
+/// Depois de uma ativação do loopback de processos que passou do prazo (5 s), a próxima
+/// também passaria: vai direto para a saída inteira, sem esperar de novo.
+pub fn pula(x: Tentativa, ativacao_demorou: bool) bool {
+    return ativacao_demorou and x != .saida_inteira;
+}
+
 // --- Linux: os streams de saída do PipeWire ----------------------------------------------
 
 /// Uma propriedade de um objeto do PipeWire (um item do spa_dict).
@@ -215,6 +261,9 @@ pub const Lista = struct {
 pub const AppEstado = enum(u8) {
     /// Algum stream dele está tocando.
     tocando,
+    /// Ele está tocando, mas nenhuma ligação das portas dele na nossa está de pé (o
+    /// PipeWire recusou ou desfez): nada chega à captura.
+    sem_ligacao,
     /// Os streams dele existem e estão parados (pausou).
     quieto,
     /// Nenhum stream dele agora (fechou o som, ou ainda não tocou nada): volta sozinho
@@ -222,11 +271,104 @@ pub const AppEstado = enum(u8) {
     sumiu,
 };
 
-/// Com quantos streams do programa existem agora e quantos estão tocando.
-pub fn appEstado(nos: u32, tocando: u32) AppEstado {
+/// Com quantos streams do programa existem agora, quantos estão tocando e quantas ligações
+/// deles na nossa entrada estão de pé.
+pub fn appEstado(nos: u32, tocando: u32, ligacoes: u32) AppEstado {
     if (nos == 0) return .sumiu;
-    return if (tocando > 0) .tocando else .quieto;
+    if (tocando == 0) return .quieto;
+    return if (ligacoes > 0) .tocando else .sem_ligacao;
 }
+
+/// As ligações das portas do programa nas nossas (Linux), sem o PipeWire: qual saída em
+/// qual entrada, em lugares fixos (o gancho de cada uma não pode mudar de lugar), e as que
+/// o PipeWire recusou ou desfez. A que morre sai e é refeita na próxima mudança do grafo,
+/// até `max_falhas` vezes para o mesmo par (uma que nunca vai dar não fica em laço).
+pub const Ligacoes = struct {
+    pub const max = 64;
+    pub const max_falhas = 3;
+    pub const Lugar = struct { usado: bool = false, saida: u32 = 0, entrada: u32 = 0 };
+    const Falha = struct { saida: u32 = 0, entrada: u32 = 0, n: u8 = 0 };
+
+    lugares: [max]Lugar = @splat(.{}),
+    falhas: [max]Falha = @splat(.{}),
+    n_falhas: usize = 0,
+
+    pub fn acha(l: *const Ligacoes, saida: u32, entrada: u32) ?usize {
+        for (&l.lugares, 0..) |*x, i| if (x.usado and x.saida == saida and x.entrada == entrada) return i;
+        return null;
+    }
+
+    fn falhasDe(l: *const Ligacoes, saida: u32, entrada: u32) u8 {
+        for (l.falhas[0..l.n_falhas]) |f| if (f.saida == saida and f.entrada == entrada) return f.n;
+        return 0;
+    }
+
+    /// Dá para ligar: ainda não está ligada, não falhou demais e tem lugar.
+    pub fn podeLigar(l: *const Ligacoes, saida: u32, entrada: u32) bool {
+        if (l.acha(saida, entrada) != null) return false;
+        if (l.falhasDe(saida, entrada) >= max_falhas) return false;
+        for (&l.lugares) |*x| if (!x.usado) return true;
+        return false;
+    }
+
+    /// Guarda a ligação feita; o lugar dela (null: sem lugar).
+    pub fn poe(l: *Ligacoes, saida: u32, entrada: u32) ?usize {
+        for (&l.lugares, 0..) |*x, i| if (!x.usado) {
+            x.* = .{ .usado = true, .saida = saida, .entrada = entrada };
+            return i;
+        };
+        return null;
+    }
+
+    /// O PipeWire recusou ou desfez a do lugar `i`: sai, e conta a falha do par.
+    pub fn morreu(l: *Ligacoes, i: usize) void {
+        const x = l.lugares[i];
+        if (!x.usado) return;
+        l.lugares[i] = .{};
+        for (l.falhas[0..l.n_falhas]) |*f| if (f.saida == x.saida and f.entrada == x.entrada) {
+            f.n +|= 1;
+            return;
+        };
+        if (l.n_falhas == max) return;
+        l.falhas[l.n_falhas] = .{ .saida = x.saida, .entrada = x.entrada, .n = 1 };
+        l.n_falhas += 1;
+    }
+
+    /// Sai sem contar falha (uma das portas sumiu).
+    pub fn tira(l: *Ligacoes, i: usize) void {
+        l.lugares[i] = .{};
+    }
+
+    /// A porta `id` sumiu: as falhas dela são esquecidas (um id novo começa do zero).
+    pub fn esquecePorta(l: *Ligacoes, id: u32) void {
+        var i: usize = 0;
+        while (i < l.n_falhas) {
+            if (l.falhas[i].saida == id or l.falhas[i].entrada == id) {
+                l.falhas[i] = l.falhas[l.n_falhas - 1];
+                l.n_falhas -= 1;
+            } else i += 1;
+        }
+    }
+
+    pub fn vivas(l: *const Ligacoes) u32 {
+        var n: u32 = 0;
+        for (&l.lugares) |*x| n += @intFromBool(x.usado);
+        return n;
+    }
+};
+
+/// A lista da escolha no painel (Linux): no primeiro segundo da observação, o registro do
+/// PipeWire ainda está chegando, e "nenhum programa tocando" seria mentira.
+pub const ListaEstado = enum { carregando, vazia, com_apps };
+
+/// `aberta_ha_ms`: há quanto tempo a observação abriu (null: nem abriu ainda).
+pub fn listaEstado(n: usize, aberta_ha_ms: ?i64) ListaEstado {
+    if (n > 0) return .com_apps;
+    const ha = aberta_ha_ms orelse return .carregando;
+    return if (ha < carregando_ms) .carregando else .vazia;
+}
+
+pub const carregando_ms: i64 = 1000;
 
 // --- O que o painel diz -----------------------------------------------------------------
 
@@ -239,6 +381,14 @@ pub const Rotulo = enum(u8) {
     app_quieto,
     /// "{app} não está tocando som agora".
     app_sumiu,
+    /// "{app} está tocando, mas o som dele não chega à transmissão".
+    app_sem_ligacao,
+    /// Windows, uma janela compartilhada cujo programa não pôde ir sozinho: "Todo o som
+    /// menos o larperCord", com o porquê e o tom de aviso.
+    tudo_menos_nos_aviso,
+    /// O mesmo, quando nem o de tudo menos o larperCord abriu: "Todo o som, com a call
+    /// junto", com o porquê e o tom de aviso.
+    tudo_com_call_aviso,
     /// "Todo o som menos o larperCord".
     tudo_menos_nos,
     /// "Todo o som, com a call junto".
@@ -247,19 +397,22 @@ pub const Rotulo = enum(u8) {
     tom_teste,
 };
 
-/// Do jeito que o som abriu (ou vai abrir, no painel de começar) e, no Linux com um programa
-/// escolhido, de como ele está.
-pub fn rotulo(tipo: Tipo, app: ?AppEstado) Rotulo {
+/// Do jeito que o som abriu (ou vai abrir, no painel de começar), no Linux com um programa
+/// escolhido de como ele está e, no Windows, se uma janela compartilhada caiu para tudo
+/// menos o larperCord (`recusa`: o porquê, `.nenhum` sem).
+pub fn rotulo(tipo: Tipo, app: ?AppEstado, recusa: tela_som.Passo) Rotulo {
     return switch (tipo) {
         .nenhum => .nenhum,
         .processo_app => .som_do_app,
         .pipewire_app => switch (app orelse .tocando) {
             .tocando => .som_do_app,
+            .sem_ligacao => .app_sem_ligacao,
             .quieto => .app_quieto,
             .sumiu => .app_sumiu,
         },
-        .processos => .tudo_menos_nos,
-        .saida_padrao, .pipewire => .tudo_com_call,
+        .processos => if (recusa != .nenhum) .tudo_menos_nos_aviso else .tudo_menos_nos,
+        .saida_padrao => if (recusa != .nenhum) .tudo_com_call_aviso else .tudo_com_call,
+        .pipewire => .tudo_com_call,
         .teste => .tom_teste,
     };
 }
@@ -407,23 +560,118 @@ test "som de um programa: a lista da escolha junta os streams, tira o larperCord
 }
 
 test "som de um programa: o estado do programa escolhido e a frase do painel" {
-    try t.expectEqual(AppEstado.sumiu, appEstado(0, 0));
-    try t.expectEqual(AppEstado.quieto, appEstado(2, 0));
-    try t.expectEqual(AppEstado.tocando, appEstado(2, 1));
+    try t.expectEqual(AppEstado.sumiu, appEstado(0, 0, 0));
+    try t.expectEqual(AppEstado.quieto, appEstado(2, 0, 0));
+    try t.expectEqual(AppEstado.tocando, appEstado(2, 1, 2));
+    // Tocando, mas nenhuma ligação de pé (o PipeWire recusou ou desfez): o painel avisa.
+    try t.expectEqual(AppEstado.sem_ligacao, appEstado(2, 1, 0));
+    try t.expectEqual(Rotulo.app_sem_ligacao, rotulo(.pipewire_app, .sem_ligacao, .nenhum));
     // O que abriu de verdade decide a frase.
-    try t.expectEqual(Rotulo.som_do_app, rotulo(.processo_app, null));
-    try t.expectEqual(Rotulo.tudo_menos_nos, rotulo(.processos, null));
-    try t.expectEqual(Rotulo.tudo_com_call, rotulo(.saida_padrao, null));
+    try t.expectEqual(Rotulo.som_do_app, rotulo(.processo_app, null, .nenhum));
+    try t.expectEqual(Rotulo.tudo_menos_nos, rotulo(.processos, null, .nenhum));
+    try t.expectEqual(Rotulo.tudo_com_call, rotulo(.saida_padrao, null, .nenhum));
     // O monitor do PipeWire leva a call junto também.
-    try t.expectEqual(Rotulo.tudo_com_call, rotulo(.pipewire, null));
-    try t.expectEqual(Rotulo.tom_teste, rotulo(.teste, null));
-    try t.expectEqual(Rotulo.nenhum, rotulo(.nenhum, null));
+    try t.expectEqual(Rotulo.tudo_com_call, rotulo(.pipewire, null, .nenhum));
+    try t.expectEqual(Rotulo.tom_teste, rotulo(.teste, null, .nenhum));
+    try t.expectEqual(Rotulo.nenhum, rotulo(.nenhum, null, .nenhum));
     // Linux, um programa: tocando, pausado ou sem stream.
-    try t.expectEqual(Rotulo.som_do_app, rotulo(.pipewire_app, .tocando));
-    try t.expectEqual(Rotulo.app_quieto, rotulo(.pipewire_app, .quieto));
-    try t.expectEqual(Rotulo.app_sumiu, rotulo(.pipewire_app, .sumiu));
-    try t.expectEqual(Rotulo.som_do_app, rotulo(.pipewire_app, null));
+    try t.expectEqual(Rotulo.som_do_app, rotulo(.pipewire_app, .tocando, .nenhum));
+    try t.expectEqual(Rotulo.app_quieto, rotulo(.pipewire_app, .quieto, .nenhum));
+    try t.expectEqual(Rotulo.app_sumiu, rotulo(.pipewire_app, .sumiu, .nenhum));
+    try t.expectEqual(Rotulo.som_do_app, rotulo(.pipewire_app, null, .nenhum));
     // O estado do programa só vale para o do Linux.
-    try t.expectEqual(Rotulo.som_do_app, rotulo(.processo_app, .sumiu));
-    try t.expectEqual(Rotulo.tudo_menos_nos, rotulo(.processos, .sumiu));
+    try t.expectEqual(Rotulo.som_do_app, rotulo(.processo_app, .sumiu, .nenhum));
+    try t.expectEqual(Rotulo.tudo_menos_nos, rotulo(.processos, .sumiu, .nenhum));
+}
+
+test "som de um programa: a janela de um ancestral nosso não inclui a árvore dele" {
+    const nosso: u32 = 500;
+    // explorer (10) abriu o terminal (20), que abriu o larperCord (500). O Spotify (30) é
+    // filho do explorer também.
+    const procs = [_]Proc{ .{ .pid = 4, .pai = 0 }, .{ .pid = 10, .pai = 4 }, .{ .pid = 20, .pai = 10 }, .{ .pid = nosso, .pai = 20 }, .{ .pid = 30, .pai = 10 }, .{ .pid = 31, .pai = 30 } };
+    try t.expect(ehAncestral(20, nosso, &procs));
+    try t.expect(ehAncestral(10, nosso, &procs));
+    try t.expect(ehAncestral(4, nosso, &procs));
+    try t.expect(!ehAncestral(30, nosso, &procs));
+    try t.expect(!ehAncestral(31, nosso, &procs));
+    try t.expect(!ehAncestral(nosso, nosso, &procs));
+    try t.expect(!ehAncestral(0, nosso, &procs));
+    // Um laço de pid reusado (a -> b -> a) não trava.
+    const laco = [_]Proc{ .{ .pid = nosso, .pai = 7 }, .{ .pid = 7, .pai = 8 }, .{ .pid = 8, .pai = 7 } };
+    try t.expect(!ehAncestral(99, nosso, &laco));
+    try t.expect(ehAncestral(8, nosso, &laco));
+    // Sem a gente na lista: não dá para saber, não é.
+    try t.expect(!ehAncestral(10, 777, &procs));
+    // A escolha: o terminal (ancestral) vai como tudo menos nós, com o porquê; o Spotify vai só ele.
+    const term = daJanela(20, nosso, false, ehAncestral(20, nosso, &procs));
+    try t.expectEqual(@as(u32, 0), term.pid);
+    try t.expectEqual(tela_som.Passo.janela_ancestral, term.recusa);
+    try t.expectEqualSlices(Tentativa, &.{ .menos_nos, .saida_inteira }, tentativasWindows(22631, term.pid, nosso));
+    const spot = daJanela(30, nosso, false, ehAncestral(30, nosso, &procs));
+    try t.expectEqual(DaJanela{ .pid = 30 }, spot);
+    try t.expectEqual(Tentativa.so_app, tentativasWindows(22631, spot.pid, nosso)[0]);
+    // A frase do painel: tudo menos o larperCord, como aviso.
+    try t.expectEqual(Rotulo.tudo_menos_nos_aviso, rotulo(.processos, null, term.recusa));
+    try t.expectEqual(Rotulo.tudo_com_call_aviso, rotulo(.saida_padrao, null, .initialize));
+    try t.expectEqual(Rotulo.tudo_menos_nos, rotulo(.processos, null, .nenhum));
+}
+
+test "som de um programa: a moldura da loja sem o app de dentro não é programa nenhum" {
+    const nosso: u32 = 500;
+    const m = daJanela(900, nosso, true, false);
+    try t.expectEqual(@as(u32, 0), m.pid);
+    try t.expectEqual(tela_som.Passo.moldura_sem_app, m.recusa);
+    try t.expectEqualSlices(Tentativa, &.{ .menos_nos, .saida_inteira }, tentativasWindows(22631, m.pid, nosso));
+    // A janela que não disse o pid; a nossa (sem aviso).
+    try t.expectEqual(tela_som.Passo.janela_sem_app, daJanela(0, nosso, false, false).recusa);
+    try t.expectEqual(DaJanela{ .pid = 0 }, daJanela(nosso, nosso, false, false));
+    for ([_]tela_som.Passo{ .janela_ancestral, .moldura_sem_app, .janela_sem_app }) |p| try t.expect(p.nome().len > 0 and !p.hresult());
+}
+
+test "som de um programa: depois de uma ativação que demorou, não espera de novo" {
+    try t.expect(!pula(.so_app, false));
+    try t.expect(!pula(.menos_nos, false));
+    try t.expect(pula(.so_app, true));
+    try t.expect(pula(.menos_nos, true));
+    try t.expect(!pula(.saida_inteira, true));
+}
+
+test "som de um programa: as ligações que morrem saem e são refeitas, até um limite" {
+    var l: Ligacoes = .{};
+    try t.expect(l.podeLigar(1, 100));
+    const a = l.poe(1, 100).?;
+    const b = l.poe(2, 101).?;
+    try t.expectEqual(@as(u32, 2), l.vivas());
+    // Já ligada: não liga de novo.
+    try t.expect(!l.podeLigar(1, 100));
+    try t.expectEqual(@as(?usize, a), l.acha(1, 100));
+    // O PipeWire desfez a primeira: sai das vivas e pode ser refeita.
+    l.morreu(a);
+    try t.expectEqual(@as(u32, 1), l.vivas());
+    try t.expect(l.acha(1, 100) == null);
+    try t.expect(l.podeLigar(1, 100));
+    // Morrendo `max_falhas` vezes, para de tentar (nada de laço com o PipeWire).
+    var k: usize = 1;
+    while (k < Ligacoes.max_falhas) : (k += 1) l.morreu(l.poe(1, 100).?);
+    try t.expect(!l.podeLigar(1, 100));
+    // A porta sumiu e voltou com outro id: começa do zero; a de antes também é esquecida.
+    l.esquecePorta(1);
+    try t.expect(l.podeLigar(1, 100));
+    // Tirar (a porta sumiu) não conta falha.
+    l.tira(b);
+    try t.expectEqual(@as(u32, 0), l.vivas());
+    try t.expect(l.podeLigar(2, 101));
+    // Cheia: sem lugar.
+    var cheia: Ligacoes = .{};
+    for (0..Ligacoes.max) |i| _ = cheia.poe(@intCast(i), 1000).?;
+    try t.expect(cheia.poe(9999, 1000) == null);
+    try t.expect(!cheia.podeLigar(9999, 1000));
+}
+
+test "som de um programa: a lista diz \"procurando\" no primeiro segundo" {
+    try t.expectEqual(ListaEstado.carregando, listaEstado(0, null));
+    try t.expectEqual(ListaEstado.carregando, listaEstado(0, 0));
+    try t.expectEqual(ListaEstado.carregando, listaEstado(0, carregando_ms - 1));
+    try t.expectEqual(ListaEstado.vazia, listaEstado(0, carregando_ms));
+    try t.expectEqual(ListaEstado.com_apps, listaEstado(2, 10));
 }

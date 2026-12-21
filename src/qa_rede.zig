@@ -355,6 +355,56 @@ fn foraDaCall(app: *App) bool {
     return std.mem.indexOfScalar(Id, cs.voice_members.items, me) == null and qa.find(ctl("voice-member:{d}:{d}", .{ voz, me })) == null;
 }
 
+// --- Mensagens agendadas pela rede de verdade ---------------------------------------------
+
+const agendada_post = "agendada confirmada pelo POST";
+const agendada_captcha = "agendada com captcha";
+const agendada_lenta = "agendada no modo lento";
+
+/// O texto da caixa vai para "quando conectar" (conectado, sai na próxima volta do laço).
+fn agendarCaixa(app: *App) void {
+    @import("app_agendadas.zig").handle(app, .{ .agendar = .{ .due_ms = 0, .caixa = true } });
+}
+
+fn agendadaCom(app: *App, texto: []const u8) ?*const @import("core/agendadas.zig").Item {
+    for (app.st.agendadas.items.items) |*it| if (std.mem.eql(u8, it.content, texto)) return it;
+    return null;
+}
+
+fn agendadaNaLista(comptime texto: []const u8) *const fn (*App) bool {
+    return struct {
+        fn f(app: *App) bool {
+            return agendadaCom(app, texto) != null;
+        }
+    }.f;
+}
+
+/// Saiu e a resposta 2xx do POST (sem o MESSAGE_CREATE, que não vem) a tirou da lista. Na
+/// 0.8.4 de antes, ela ficava "enviando" até a espera virar "pode ter saído", e o "Enviar
+/// agora" mandava de novo.
+fn saiuPeloPost(app: *App) bool {
+    return agendadaCom(app, agendada_post) == null and app.st.agendadas.items.items.len == 0;
+}
+
+/// O captcha não virou recusa final: no QA a janelinha não abre, então a rede larga o
+/// pedido guardado e a agendada fica com o motivo do captcha, sem "pode ter ido". Na 0.8.4
+/// de antes, o 400 já a marcava como recusada (HTTP 400) com o pedido ainda guardado para
+/// repetir: resolvido o captcha, saía, e o "Enviar agora" mandava de novo.
+fn ficouComCaptcha(app: *App) bool {
+    const it = agendadaCom(app, agendada_captcha) orelse return false;
+    return it.estado == .falhou and it.erro == .captcha and !it.tentou;
+}
+
+fn tiraCaptcha(app: *App) void {
+    const it = agendadaCom(app, agendada_captcha) orelse return;
+    @import("app_agendadas.zig").handle(app, .{ .cancelar = it.id });
+}
+
+/// O 429 do modo lento esperou e mandou de novo sozinho (a 0.8.4 de antes dava como falha).
+fn saiuDepoisDoLento(app: *App) bool {
+    return agendadaCom(app, agendada_lenta) == null and app.st.agendadas.items.items.len == 0;
+}
+
 fn naEntrada(app: *App) bool {
     const err = app.login.err_buf[0..app.login.err_len];
     return app.net == .none and app.login.phase == .form and std.mem.indexOf(u8, err, "4004") != null;
@@ -461,6 +511,33 @@ pub const ops = [_]Op{
     expect("o histórico chega depois da espera", historicoLimite),
     .{ .wait = 1200 },
     expect("nenhum pedido a mais depois disso", pergunta(ctl("/ctl/check/ratelimit?channel={d}&ms=600&depois=1", .{limite}))),
+
+    // "Enviar depois" com o net/discord.zig de verdade: a confirmação pela resposta do POST,
+    // o captcha que não é recusa e o modo lento que espera (os envios duplos da revisão).
+    s("rede: mensagem agendada"),
+    click(ctl("channel:{d}", .{geral})),
+    manda("o eco do envio não vem: só a resposta 200 do POST", "/ctl/echo?ms=-1"),
+    click("composer"),
+    .{ .text = agendada_post },
+    .{ .run = agendarCaixa },
+    expect("a agendada entra na lista", agendadaNaLista(agendada_post)),
+    expectT("sai, e a resposta 2xx do POST a tira da lista sem o MESSAGE_CREATE", saiuPeloPost, 4000),
+    expect("um POST só com o texto dela", pergunta(ctl("/ctl/check/posts?channel={d}&text=agendada%20confirmada%20pelo%20POST&times=1", .{geral}))),
+    manda("o eco volta a ser na hora", "/ctl/echo?ms=0"),
+    manda("o próximo envio leva um captcha (400 com o desafio do hCaptcha)", "/ctl/captcha?count=1"),
+    click("composer"),
+    .{ .text = agendada_captcha },
+    .{ .run = agendarCaixa },
+    expectT("o captcha não vira recusa: largado (no QA a janelinha não abre), fica com o motivo do captcha e sem \"pode ter ido\"", ficouComCaptcha, 4000),
+    expect("um POST só (o do captcha; nada saiu de novo)", pergunta(ctl("/ctl/check/posts?channel={d}&text=agendada%20com%20captcha&times=1", .{geral}))),
+    .{ .run = tiraCaptcha },
+    manda("o próximo envio leva 429 do modo lento (código 20016, retry_after 1 s)", "/ctl/lento?count=1&retry_after=1"),
+    click("composer"),
+    .{ .text = agendada_lenta },
+    .{ .run = agendarCaixa },
+    expectT("o modo lento espera o retry_after e manda de novo sozinho; a segunda sai", saiuDepoisDoLento, 8000),
+    expect("dois POSTs: o do 429 e o que saiu", pergunta(ctl("/ctl/check/posts?channel={d}&text=agendada%20no%20modo%20lento&times=2", .{geral}))),
+    click(ctl("channel:{d}", .{limite})),
 
     // Uma sessão de pé por 60 s zera a espera entre as tentativas (net/retry.zig): sem isto,
     // depois das quedas rápidas dos trechos de cima o app espera até meio minuto para voltar
