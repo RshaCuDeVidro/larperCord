@@ -1137,10 +1137,11 @@ fn voicePanel(ctx: *d.Ctx, fam: *d.Family, r: d.Rect, vc: Id, tty: bool) void {
         ctx.act(.open_settings);
     }
     // Botão direito em qualquer lugar da faixa: microfone e saída de uma vez. No fantasma do
-    // falso ensurdecido (o [fd] no terminal) ele é o falso mudo, e só: o menu abre no fim,
-    // fora dele.
+    // falso ensurdecido (o [fd] no terminal) ele é o falso mudo, e na mesa de som tocando ele
+    // para os sons, e só: o menu abre no fim, fora deles.
     const rclick_faixa = ctx.hovering(r) and c.ImGui_IsMouseClicked(1) and c.ImGui_IsWindowHovered(c.ImGuiHoveredFlags_RootAndChildWindows);
     var fake_hover = false;
+    var sons_hover = false;
     d.tip(ctx, lr, i18n.tr("Configurações de voz · botão direito: dispositivos", "Voice settings · right-click: devices"), lh.hovered);
     if (tty) {
         const fs = ctx.th.font_size - 2;
@@ -1183,6 +1184,7 @@ fn voicePanel(ctx: *d.Ctx, fam: *d.Family, r: d.Rect, vc: Id, tty: bool) void {
             qa.mark(board_r, "voice-soundboard", .{});
             if (em_loop) qa.mark(board_r, "voice-soundboard-loop", .{});
             const bh = d.hitRaw(ctx, board_r);
+            sons_hover = tocando and ctx.hovering(board_r);
             if (tocando) {
                 anim.every(200);
                 d.tip(ctx, board_r, if (em_loop) i18n.tr("Um som repetindo: botão direito para parar", "A sound is looping: right-click to stop") else i18n.tr("Botão direito para parar os sons", "Right-click to stop the sounds"), bh.hovered);
@@ -1212,7 +1214,7 @@ fn voicePanel(ctx: *d.Ctx, fam: *d.Family, r: d.Rect, vc: Id, tty: bool) void {
         qa.mark(mix_r, "voice-mixer", .{});
         if (d.hitRaw(ctx, mix_r).clicked) popup.abrirEm(ctx, .{ .mixer = .{ .x = r.x + 4, .y = r.y - 300 } }, mix_r);
         _ = d.textClipped(ctx.dl, fam.get(.regular), fs, r.x + 10, lr.y + 1, vl_col, vl.text, r.w - 20);
-        if (rclick_faixa and !fake_hover) devices.open(ctx, .both, lr);
+        if (rclick_faixa and !fake_hover and !sons_hover) devices.open(ctx, .both, lr);
         return;
     }
     d.line(ctx.dl, r.x + 8, r.bottom() - 0.5, r.right() - 8, r.bottom() - 0.5, ctx.col(.border), 1);
@@ -1269,7 +1271,6 @@ fn voicePanel(ctx: *d.Ctx, fam: *d.Family, r: d.Rect, vc: Id, tty: bool) void {
         devices.fakeVoiceButton(ctx, ctx.dl, fr);
         rx_btn += fake_w;
     }
-    if (rclick_faixa and !fake_hover) devices.open(ctx, .both, lr);
     if (sons_w > 0) {
         const sr: d.Rect = .{ .x = rx_btn, .y = lr.y, .w = line_h, .h = line_h };
         const sh = d.hitRaw(ctx, sr);
@@ -1298,9 +1299,11 @@ fn voicePanel(ctx: *d.Ctx, fam: *d.Family, r: d.Rect, vc: Id, tty: bool) void {
         else
             i18n.tr("Mesa de som", "Soundboard");
         d.tip(ctx, sr, dica, sh.hovered);
+        sons_hover = playing and ctx.hovering(sr);
         if (sh.right and playing) @import("mesa_som.zig").stopAll();
         if (sh.clicked) popup.abrirEm(ctx, .{ .mesa_som = .{ .x = r.x + 4, .y = r.y - 320 } }, sr);
     }
+    if (rclick_faixa and !fake_hover and !sons_hover) devices.open(ctx, .both, lr);
     // Mixer: três faders.
     const mr: d.Rect = .{ .x = r.right() - 80, .y = r.y + 9, .w = 32, .h = 32 };
     const mh = d.hitRaw(ctx, mr);
