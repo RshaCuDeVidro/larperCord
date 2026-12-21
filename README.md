@@ -127,6 +127,9 @@ The official client is a whole browser dressed up as an app. On the same PC:
 - **Color swatches**: `#ff5500`, `rgb(255, 85, 0)` and `hsl(…)` in a message, in code too, get a small
   square of that color; hover it for hex and rgb, click it to copy the code. Issue numbers and years
   (`#123`, `#2024`) aren't colors.
+- **Message link previews**: a link to a Discord message gets a card with who wrote it, the start of the
+  text, the attachments or a thumbnail and the channel; click it to jump there. A message the app doesn't
+  have is asked from Discord only when its card shows up, in channels you can read, once per session.
 - **A tidier message box** (optional): the microphone, send options, GIF and emoji go behind one button
   at the end of the box, shown with a click or while the mouse is over the box.
 - **Caption a GIF**: **Aa** on a GIF in the picker opens a two-column studio with live preview and a 3-tab
@@ -212,7 +215,8 @@ The official client is a whole browser dressed up as an app. On the same PC:
   on every keystroke from a local index of the messages already on your computer, without internet
   ("hypr" already finds "hyprland"), with `from:name`, `in:channel`, `mentions:name`, `has:link`,
   `has:image`, `has:file`, `has:video`, `has:sound`, `before:` and `after:`. In a server it searches
-  that server (remove the "in:" chip to search everywhere); Enter, or a one-second pause while typing,
+  that server, and inside a channel `Ctrl+F` searches just that channel (remove the "in:" chip to widen it
+  to the server, and again to search everywhere); Enter, or a one-second pause while typing,
   adds what Discord finds (on the DM side, in that conversation or in all your DMs and group DMs at
   once). Two people with the same name are told apart (the list asks which one). Clicking a
   result jumps to the message. You can turn it off and erase it in Settings → Privacy.

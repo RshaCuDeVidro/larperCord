@@ -188,6 +188,7 @@ a light, native Discord, your way
 a link
 a link preview
 A link that creates a new server with this one's channels, roles and permissions (no messages, no members).
+A link to another Discord message shows who wrote it and the start of the text in a card. Clicking jumps to it.
 A link whose text shows a different address, and links in bot and website cards, ask before opening in the browser, with the real domain in view. Discord's own links never ask.
 A list in the message box; what you pick goes in the box and is never sent on its own
 A little pot next to it that it waters and that grows a bit each day you use the app. Stay away too long and it wilts, until it waters it again.
@@ -2395,6 +2396,7 @@ message deleted
 Message display
 message forwarded
 Message from someone you ignored — 
+Message link previews
 Message log
 message not found
 Message notifications get Mark as read and Reply buttons, which work with the window in the tray. Where the notification has a text box (KDE Plasma, Windows), the reply goes out from there; elsewhere, Reply opens the conversation ready to reply.
@@ -2404,6 +2406,7 @@ Message requests
 message saved ✓ ({s} shows them)
 Message search asks Discord on its own after a second without typing. Off, only Enter asks.
 message too long to edit here
+Message unavailable
 message unpinned
 Message {s}{s}
 Message {s}{s} · self-destructs in {s}
@@ -3534,6 +3537,7 @@ Search SoundButtonsWorld
 Search sounds
 Search stickers
 Search the web
+Search the whole server
 Search this list…
 Search your sounds…
 Search {s}
@@ -4506,6 +4510,7 @@ Unchanged frames, not drawn
 Undeafen
 Undeafen  ({s})
 undeafens
+Under a message with a link to another Discord message, a card with who wrote it, the start of the text, the attachments and the channel; clicking jumps to it. When the app doesn't have that message yet, it asks Discord as the card appears, only in channels you can read.
 Under Headers, copy the Authorization value.
 Underground terminal: fossil black, acid phosphor, ultraviolet and scanlines.
 Underline
@@ -4547,6 +4552,7 @@ unread counts, as JSON
 unread DMs and mentions, with the start of each message, as JSON
 Unreads
 Unrestricted.
+Unsent draft
 unsupported voice encryption mode ({s})
 Until I Change It
 Until I turn it off
@@ -5270,6 +5276,7 @@ Zoom out
 👋 Wave to {s}
 👤 <@{s}> is in the server, and radinho likes them.
 💬 Quoted message {s} on radinho.
+📎 {d} attachments
 📎 {s}
 📝 Thanks, **{s}**! Rating: {s}/5
 📣 <@{s}> was notified.

@@ -486,8 +486,9 @@ fn shortcuts(ctx: *d.Ctx) void {
     }
     vim.keys(ctx);
     // Com as Configurações abertas, a mesma tecla vai para a busca delas (ui/settings_busca.zig).
+    // Num canal de servidor, a busca abre só nele (a etiqueta do canal, ui/search.zig).
     if (K.on(kb, io, .buscar, true)) {
-        if (ctx.st.settings.open) @import("settings_busca.zig").focar() else search.toggle();
+        if (ctx.st.settings.open) @import("settings_busca.zig").focar() else search.toggle(ctx);
     }
     if (K.on(kb, io, .proximo_tema, true)) ctx.act(.{ .next_theme = 1 });
     if (K.on(kb, io, .tema_anterior, true)) ctx.act(.{ .next_theme = -1 });

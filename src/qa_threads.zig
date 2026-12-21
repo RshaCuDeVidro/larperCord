@@ -148,6 +148,28 @@ fn draftKept(app: *App) bool {
 fn draftBack(app: *App) bool {
     return activeIs(app, t_free) and std.mem.eql(u8, inputText(app), draft_text);
 }
+/// O lápis do rascunho na linha da thread (não na do canal aberto, que mostra o texto na caixa).
+fn draftPencil(app: *App) bool {
+    var b: [40]u8 = undefined;
+    return draftKept(app) and qa.find(mk(&b, "row-draft:{d}", .{t_free})) != null and qa.find("row-draft:505010") == null;
+}
+/// O rascunho num canal (não thread): o lápis na linha dele, da lista de canais.
+fn channelDraftPencil(app: *App) bool {
+    const d = app.st.drafts.get(zig) orelse return false;
+    var b: [40]u8 = undefined;
+    return activeIs(app, t_free) and std.mem.eql(u8, d, "rascunho no canal") and qa.find(mk(&b, "row-draft:{d}", .{zig})) != null;
+}
+fn dropChannelDraft(app: *App) void {
+    app.st.drafts.remove(app.gpa, zig);
+}
+fn noChannelPencil(_: *App) bool {
+    var b: [40]u8 = undefined;
+    return qa.find(mk(&b, "row-draft:{d}", .{zig})) == null;
+}
+fn noDraftPencil(_: *App) bool {
+    var b: [40]u8 = undefined;
+    return qa.find(mk(&b, "row-draft:{d}", .{t_free})) == null;
+}
 fn sentInThread(app: *App) bool {
     const cs = app.store.channel(t_free) orelse return false;
     const last = cs.messages.items[cs.messages.items.len - 1];
@@ -598,12 +620,26 @@ pub const ops = [_]Op{
     .{ .text = draft_text },
     click("channel:505010"),
     expect("trocar de canal guarda o rascunho da thread", draftKept),
+    expect("a linha da thread ganha o lápis do rascunho", draftPencil),
+    .{ .shot = "62b-thread-rascunho" },
     clickD(tRowFree),
     expect("voltar à thread traz o rascunho", draftBack),
+    expect("aberta, a thread não mostra o lápis (o texto está na caixa)", noDraftPencil),
     click("composer"),
     key(c.ImGuiKey_End),
     key(c.ImGuiKey_Enter),
     .{ .expect = .{ .name = "enviar na thread conta e apaga o rascunho", .check = sentInThread, .timeout_ms = 3000 } },
+    click("channel:505010"),
+    expect("enviado, o lápis não volta na linha da thread", noDraftPencil),
+    clickD(tRowFree),
+    .{ .expect = .{ .name = "e volta à thread", .check = freeOpen, .timeout_ms = 3000 } },
+    click("channel:505010"),
+    click("composer"),
+    .{ .text = "rascunho no canal" },
+    clickD(tRowFree),
+    .{ .expect = .{ .name = "o canal com texto não enviado ganha o lápis na lista de canais", .check = channelDraftPencil, .timeout_ms = 3000 } },
+    .{ .run = dropChannelDraft },
+    expect("sem o rascunho, o lápis sai", noChannelPencil),
     rclickD(tLastInThread),
     expect("menu da mensagem na thread", menuOpen),
     click("menu:Responder"),

@@ -11,6 +11,7 @@ const std = @import("std");
 const types = @import("types.zig");
 const links = @import("links.zig");
 const presente = @import("presente.zig");
+const link_mensagem = @import("link_mensagem.zig");
 const j = @import("../net/jsonx.zig");
 const Id = types.Id;
 const Value = std.json.Value;
@@ -47,6 +48,9 @@ pub const Cmd = union(enum) {
     /// "Limpar tudo" dos pedidos de mensagem (PUT /channels/recipients/@me/batch-reject,
     /// 50 por pedido). A lista no c_allocator.
     recusar_pedidos: []const Id,
+    /// A mensagem de um link de mensagem, para o cartão dele (core/link_mensagem.zig):
+    /// GET /channels/{id}/messages?around={id}&limit=1. Sai quando o cartão aparece.
+    mensagem_link: struct { channel: Id, id: Id },
 };
 
 pub fn freeCmd(gpa: std.mem.Allocator, cmd: Cmd) void {
@@ -54,7 +58,7 @@ pub fn freeCmd(gpa: std.mem.Allocator, cmd: Cmd) void {
         .tirar_arquivo => |x| if (x.ficam.len > 0) gpa.free(x.ficam),
         .apelido_amigo => |x| gpa.free(x.nome),
         .recusar_pedidos => |l| if (l.len > 0) gpa.free(l),
-        .sem_cartoes, .presente, .resgatar, .thread_notif, .acenar, .tirar_reacao, .origem_emoji, .entrar_servidor => {},
+        .sem_cartoes, .presente, .resgatar, .thread_notif, .acenar, .tirar_reacao, .origem_emoji, .entrar_servidor, .mensagem_link => {},
     }
 }
 
@@ -68,12 +72,15 @@ pub const Event = union(enum) {
     /// O Discord confirmou (THREAD_MEMBER_UPDATE ou a resposta do PATCH): como ficaram
     /// as notificações de uma thread.
     thread_notif: struct { thread: Id, flags: u32, mudo: bool },
+    /// A mensagem de um link (`msg` só com `estado` .ok; tudo nela no c_allocator).
+    mensagem_link: struct { channel: Id, id: Id, estado: link_mensagem.Estado, msg: ?types.Message = null },
 };
 
 pub fn freeEvent(gpa: std.mem.Allocator, e: Event) void {
     switch (e) {
         .presente => |p| p.info.deinit(gpa),
         .origem_emoji => |o| o.info.deinit(gpa),
+        .mensagem_link => |x| if (x.msg) |m| link_mensagem.freeMensagem(gpa, m),
         .resgate, .thread_notif => {},
     }
 }
@@ -84,6 +91,7 @@ pub fn dropped(cmd: Cmd) ?Event {
         .presente => |code| .{ .presente = .{ .code = code, .estado = .falhou } },
         .resgatar => |x| .{ .resgate = .{ .code = x.code, .r = .sem_conexao } },
         .origem_emoji => |id| .{ .origem_emoji = .{ .emoji = id, .estado = .falhou } },
+        .mensagem_link => |x| .{ .mensagem_link = .{ .channel = x.channel, .id = x.id, .estado = .falhou } },
         else => null,
     };
 }

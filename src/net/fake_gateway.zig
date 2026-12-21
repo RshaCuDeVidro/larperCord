@@ -69,6 +69,8 @@ pub const sent = struct {
     pub var bulks: A = .init(0);
     pub var bulk_len: A = .init(0);
     pub var arounds: A = .init(0);
+    /// Mensagens pedidas para o cartão de um link de mensagem (core/link_mensagem.zig).
+    pub var mensagem_links: A = .init(0);
     pub var pin_ops: A = .init(0);
     pub var pin_fetches: A = .init(0);
     pub var invite_fetches: A = .init(0);
@@ -1490,6 +1492,19 @@ pub const Gateway = struct {
             try g.tick(nowMs());
             if (sys.web) return;
         }
+    }
+
+    /// GET messages?around={id}&limit=1 (o cartão de um link de mensagem): a do ID, ou
+    /// null quando o canal não tem uma com ele (depois da última, por exemplo).
+    pub fn mensagemPorId(g: *Gateway, channel: Id, id: Id) !?types.Message {
+        _ = sent.mensagem_links.fetchAdd(1, .monotonic);
+        const page = try buildAround(channel, id, g.epoch_ms);
+        var achou: ?types.Message = null;
+        for (page) |m| {
+            if (m.id == id and achou == null) achou = m else freeOne(m);
+        }
+        alloc.free(page);
+        return achou;
     }
 
     /// Uma figurinha nossa que volta como a de verdade: imagem (ou o nome, se for Lottie).

@@ -2242,7 +2242,7 @@ pub const Gateway = struct {
         g.emit(.{ .user_upsert = .{ .id = uid, .name = dupe(userName(u)), .username = handleOf(u), .role = roleFor(uid), .status = .offline, .avatar = avatarOf(u), .decoration = decorationOf(u), .enfeites = enfeitesOf(u), .bot = user_json.isBot(u), .verified_bot = user_json.isVerifiedBot(u) } });
     }
 
-    fn upsertUsers(g: *Gateway, m: Value) void {
+    pub fn upsertUsers(g: *Gateway, m: Value) void {
         if (j.get(m, "author")) |a| {
             const id = user_json.authorId(m);
             if (id & types.webhook_id_bit == 0) {
@@ -2725,7 +2725,7 @@ pub const Gateway = struct {
     }
 
     /// Mensagem da API -> nosso tipo (conteúdo alocado).
-    fn message(g: *Gateway, m: Value) !?types.Message {
+    pub fn message(g: *Gateway, m: Value) !?types.Message {
         const author = j.get(m, "author") orelse return null;
         const msg_id = j.id(j.get(m, "id")) orelse return null;
         const msg_type = j.int(j.get(m, "type")) orelse 0;

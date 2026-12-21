@@ -119,6 +119,8 @@ fn threadRow(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, style: Style, id: I
     const lit = ch.unread and !muted;
     const name_col = channels.nameInk(ctx, selected, lit, muted, hb.hovered);
     const font = fam.get(if (lit and !selected) .bold else .medium);
+    // Texto não enviado na thread: o lápis antes do selo (ui/comp_channels.zig).
+    const draft_w = channels.draftWidth(ctx, id);
     switch (style) {
         .discord => {
             // Linha que liga ao pai.
@@ -129,30 +131,35 @@ fn threadRow(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, style: Style, id: I
             if (k > 0.01) d.rect(dl, rr, ctx.col(.selected).alpha(k), ctx.th.radius);
             const tx = if (locked) rr.x + 22 else rr.x + 8;
             if (locked) icons.lock(dl, rr.x + 11, rr.y + rr.h / 2 - 2, ctx.col(.faint).u());
-            _ = d.textClipped(dl, font, fs, tx, d.centerY(rr, fs), name_col, ch.name, rr.right() - tx - (if (pings > 0) @as(f32, 34) else 8));
+            const badge_w: f32 = if (pings > 0) 34 else 8;
+            _ = d.textClipped(dl, font, fs, tx, d.centerY(rr, fs), name_col, ch.name, rr.right() - tx - badge_w - draft_w);
             if (ch.unread and !selected) d.rectFlags(dl, .{ .x = r.x, .y = rr.y + 9, .w = 4, .h = 8 }, ctx.col(.text), 4, c.ImDrawFlags_RoundRight);
             if (pings > 0) channels.badgeAt(ctx, dl, fam, rr.right() - 6, rr.y + rr.h / 2, pings);
+            _ = channels.draftPencil(ctx, dl, id, rr.right() - badge_w + 4, rr.y + rr.h / 2, hb.hovered);
         },
         .pills => {
             if (k > 0.01) d.rect(dl, rr, if (selected and !slide) ctx.col(.accent) else ctx.col(.hover), rr.h / 2);
             const tc = name_col.mix(ctx.col(.accent_text), cov);
             if (locked) icons.lock(dl, rr.x + 14, rr.y + rr.h / 2 - 2, tc.u()) else icons.thread(dl, rr.x + 14, rr.y + rr.h / 2, tc.alpha(0.8).u());
-            _ = d.textClipped(dl, font, fs, rr.x + 28, d.centerY(rr, fs), tc, ch.name, rr.w - 44);
+            _ = d.textClipped(dl, font, fs, rr.x + 28, d.centerY(rr, fs), tc, ch.name, rr.w - 44 - draft_w);
             if (pings > 0) {
                 channels.badgeAt(ctx, dl, fam, rr.right() - 8, rr.y + rr.h / 2, pings);
             } else if (ch.unread and !selected) d.circle(dl, rr.right() - 12, rr.y + rr.h / 2, 3.5, ctx.col(.accent));
+            _ = channels.draftPencil(ctx, dl, id, rr.right() - (if (pings > 0) @as(f32, 30) else 18), rr.y + rr.h / 2, hb.hovered);
         },
         .tree => {
             if (selected and !slide) d.rect(dl, rr, ctx.col(.accent), 0) else if (hb.hovered and !(selected and slide)) d.rect(dl, rr, ctx.col(.hover), 0);
             var buf: [120]u8 = undefined;
             const t = d.printClip(&buf, "│ └ {s}{s}", .{ if (locked) "× " else "", ch.name });
             const tc = name_col.mix(ctx.col(.accent_text), cov);
-            _ = d.textClipped(dl, fam.get(if (ch.unread or selected) .bold else .regular), fs, rr.x + 4, d.centerY(rr, fs), tc, t, rr.w - 24);
+            _ = d.textClipped(dl, fam.get(if (ch.unread or selected) .bold else .regular), fs, rr.x + 4, d.centerY(rr, fs), tc, t, rr.w - 24 - draft_w);
+            var pb: [12]u8 = undefined;
+            const pt = std.fmt.bufPrint(&pb, "({d})", .{pings}) catch "";
+            const pw: f32 = if (pings > 0) d.width(fam.get(.bold), fs, pt) + 6 else if (ch.unread and !selected) 16 else 0;
             if (pings > 0) {
-                var pb: [12]u8 = undefined;
-                const pt = std.fmt.bufPrint(&pb, "({d})", .{pings}) catch "";
-                d.text(dl, fam.get(.bold), fs, rr.right() - 6 - d.width(fam.get(.bold), fs, pt), d.centerY(rr, fs), ctx.col(.danger), pt);
+                d.text(dl, fam.get(.bold), fs, rr.right() - pw, d.centerY(rr, fs), ctx.col(.danger), pt);
             } else if (ch.unread and !selected) d.text(dl, fam.get(.bold), fs, rr.right() - 14, d.centerY(rr, fs), ctx.col(.accent), "●");
+            _ = channels.draftPencil(ctx, dl, id, rr.right() - 4 - pw, rr.y + rr.h / 2, hb.hovered);
         },
     }
     return y + row_h;

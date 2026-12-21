@@ -115,6 +115,9 @@ pub var dm_todas = false;
 /// continua buscando um servidor por vez (a linha de situação diz).
 pub var everywhere = false;
 var everywhere_guild: Id = 0;
+/// A etiqueta do canal (o Ctrl+F dentro de um canal de servidor): a busca daqui é só nele e
+/// nas threads dele. Tirar volta para a do servidor. 0 = sem.
+pub var canal: Id = 0;
 /// Onde a lista daqui que está na tela procurou (mudou de conversa ou de servidor: refaz).
 var shown_place: Place = .{};
 
@@ -130,7 +133,7 @@ var inflight: struct { req: u32 = 0, key: u64 = 0, at_ms: i64 = 0 } = .{};
 var kept: ?struct { hits: []ev.SearchHit, total: u32, key: u64, offset: u32 } = null;
 
 /// Onde procurar neste computador: um servidor (0 = as DMs), uma conversa ou todo lugar.
-pub const Place = struct { guild: ?Id = null, channel: Id = 0 };
+pub const Place = struct { guild: ?Id = null, channel: Id = 0, com_threads: bool = false };
 
 /// Quem é o "de:" (ou o "menciona:") da consulta: a pessoa escolhida na lista, ou a única
 /// que o nome escolhe. Empatadas no topo, ninguém: a interface pergunta qual.
@@ -193,6 +196,23 @@ pub fn scopeChip(ctx: *const d.Ctx) Id {
     return if (everywhere) 0 else serverHere(ctx);
 }
 
+/// A etiqueta do canal na caixa (0 = sem): só num canal do servidor de agora. No lugar
+/// dela, a do servidor.
+pub fn channelChip(ctx: *const d.Ctx) Id {
+    if (canal == 0 or everywhere or dmLado(ctx)) return 0;
+    const cs = ctx.store.channel(canal) orelse return 0;
+    return if (cs.info.guild == serverHere(ctx)) canal else 0;
+}
+
+/// O canal aberto, se a busca pode ficar só nele: um canal de servidor com conversa.
+fn canalAqui(ctx: *const d.Ctx) Id {
+    if (dmLado(ctx)) return 0;
+    const ch = ctx.st.activeChannel() orelse return 0;
+    const cs = ctx.store.channel(ch) orelse return 0;
+    if (cs.info.guild == 0 or !cs.info.hasChat()) return 0;
+    return ch;
+}
+
 /// Onde a busca daqui procura agora.
 fn localPlace(ctx: *const d.Ctx) Place {
     if (dmLado(ctx)) {
@@ -200,7 +220,18 @@ fn localPlace(ctx: *const d.Ctx) Place {
         return .{ .guild = 0, .channel = ctx.st.activeChannel() orelse 0 };
     }
     if (everywhere) return .{};
-    return .{ .guild = serverHere(ctx) };
+    const ch = channelChip(ctx);
+    return .{ .guild = serverHere(ctx), .channel = ch, .com_threads = ch != 0 };
+}
+
+/// Tirou a etiqueta do canal: a busca volta a ser no servidor inteiro (a etiqueta dele
+/// aparece). Com a resposta do Discord na tela, pergunta de novo, agora sem o canal.
+pub fn dropChannel(ctx: *d.Ctx) void {
+    refocusEnd();
+    if (canal == 0) return;
+    canal = 0;
+    if (source == .server and server != .idle) return askServer(ctx);
+    placeChanged(ctx, false);
 }
 
 /// Tirou a etiqueta do servidor: em todo lugar neste computador. A resposta do Discord que
@@ -209,6 +240,7 @@ pub fn searchEverywhere(ctx: *d.Ctx) void {
     refocusEnd();
     if (everywhere or dmLado(ctx)) return;
     everywhere = true;
+    canal = 0;
     everywhere_guild = serverHere(ctx);
     placeChanged(ctx, true);
 }
@@ -228,10 +260,17 @@ pub fn setDmTodas(ctx: *d.Ctx, v: bool) void {
     if (source == .server and server != .idle) askServer(ctx);
 }
 
-/// Ctrl+F: abre; com o painel aberto, volta para a caixa de texto; com ela ativa, fecha.
-pub fn toggle() void {
-    if (!open) return start();
+/// Ctrl+F: abre (num canal de servidor, já com a etiqueta dele); com o painel aberto, volta
+/// para a caixa de texto; com ela ativa, fecha.
+pub fn toggle(ctx: *const d.Ctx) void {
+    if (!open) return startHere(ctx);
     if (input_active) close() else refocus();
+}
+
+/// Abre a busca só no canal aberto (o Ctrl+F), ou no servidor quando não é um canal dele.
+pub fn startHere(ctx: *const d.Ctx) void {
+    start();
+    canal = canalAqui(ctx);
 }
 
 /// A caixa do cabeçalho: abre, ou volta para a caixa de texto.
@@ -254,6 +293,7 @@ fn refocusEnd() void {
 pub fn start() void {
     open = true;
     everywhere = false;
+    canal = 0;
     picked_from = .{};
     picked_mentions = .{};
     who_from = .{};
@@ -348,9 +388,12 @@ fn rebuild(ctx: *d.Ctx, keep: bool) void {
 /// o nome), para as duas contas falarem da mesma pessoa.
 fn localScope(ctx: *const d.Ctx, q: *const sq.Query) busca.Scope {
     const pl = localPlace(ctx);
+    // Um "em:" escrito vale mais que a etiqueta do canal.
+    const chip = pl.com_threads and q.in_len > 0;
     return .{
         .guild = pl.guild,
-        .channel = pl.channel,
+        .channel = if (chip) 0 else pl.channel,
+        .com_threads = pl.com_threads and !chip,
         .from = if (q.from_len > 0) idsOf(&who_from) else null,
         .mentions = if (q.mentions_len > 0) idsOf(&who_mentions) else null,
     };
@@ -600,8 +643,9 @@ pub fn frame(ctx: *d.Ctx) void {
         busca.startLoad(true);
         rebuild(ctx, false);
     }
-    // Outro servidor: a etiqueta dele volta (a busca daqui é nele de novo).
+    // Outro servidor: a etiqueta dele volta (a busca daqui é nele de novo), e a do canal sai.
     if (everywhere and serverHere(ctx) != everywhere_guild) everywhere = false;
+    if (canal != 0 and channelChip(ctx) == 0) canal = 0;
     const arrived = busca.poll();
     scanning = busca.loading();
     // Lendo numa thread: confere de novo daqui a pouco, sem esperar evento.
@@ -705,7 +749,10 @@ pub fn inputField(ctx: *d.Ctx, x: f32, y: f32, width: f32) void {
     was_active = input_active;
     input_active = c.ImGui_IsItemActive();
     if (edited) onEdited(ctx);
-    if (was_empty and input_active and c.ImGui_IsKeyPressed(c.ImGuiKey_Backspace) and scopeChip(ctx) != 0) searchEverywhere(ctx);
+    // A do canal primeiro (volta a do servidor); depois a do servidor (em todo lugar).
+    if (was_empty and input_active and c.ImGui_IsKeyPressed(c.ImGuiKey_Backspace)) {
+        if (channelChip(ctx) != 0) dropChannel(ctx) else if (scopeChip(ctx) != 0) searchEverywhere(ctx);
+    }
 }
 
 /// O texto mudou: volta para o que está neste computador, e o Discord fica para o Enter (ou
@@ -941,6 +988,10 @@ fn prepare(ctx: *d.Ctx, q: *const sq.Query, loud: bool) ?Prepared {
             if (loud) setProblem("Não achei o canal \"{s}\" neste servidor.", "Couldn't find channel \"{s}\" in this server.", .{q.in()});
             return null;
         };
+    } else if (!everywhere) {
+        // A etiqueta do canal (o Ctrl+F): o Discord busca só nele.
+        const chip = channelChip(ctx);
+        if (chip != 0) ids.channel = chip;
     }
     var buf: [1024]u8 = undefined;
     const params = sq.apiParams(&buf, q, ids, sort, offset) orelse {
