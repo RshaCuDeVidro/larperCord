@@ -38,8 +38,66 @@ pub const Imagem = struct {
 };
 
 /// Uma linha quebrada de espessura `esp`, com as pontas e as juntas redondas. Um ponto
-/// só é um círculo.
-pub const Traco = struct { pts: []const P, esp: f32, fechado: bool = false };
+/// só é um círculo. `retas`: as duas pontas cortadas retas no primeiro e no último ponto
+/// (o marca-texto, como a tela desenha a linha dele).
+pub const Traco = struct {
+    pts: []const P,
+    esp: f32,
+    fechado: bool = false,
+    retas: bool = false,
+    /// O corte das pontas retas do traço inteiro, que `cobrir` passa a cada segmento.
+    pontas: ?Pontas = null,
+};
+
+/// As pontas retas de um traço: no primeiro ponto (`a`) e no último (`b`), cada uma com a
+/// direção para dentro do traço. Só valem perto da ponta (até `esp`/2 e um pouco): o
+/// traço que volta e passa atrás do começo não é cortado.
+pub const Pontas = struct {
+    a: P,
+    ua: P,
+    b: P,
+    ub: P,
+
+    /// As pontas de `pts` (null: menos de dois pontos diferentes).
+    fn de(pts: []const P) ?Pontas {
+        if (pts.len < 2) return null;
+        const a = pts[0];
+        const b = pts[pts.len - 1];
+        const ua = rumoAte(a, pts[1..]) orelse return null;
+        var i = pts.len - 1;
+        var ub: ?P = null;
+        while (i > 0 and ub == null) {
+            i -= 1;
+            const d = pts[i].menos(b);
+            const l = d.comprimento();
+            if (l > 1e-4) ub = d.vezes(1 / l);
+        }
+        return .{ .a = a, .ua = ua, .b = b, .ub = ub orelse return null };
+    }
+
+    /// A direção de `a` até o primeiro ponto diferente dele.
+    fn rumoAte(a: P, pts: []const P) ?P {
+        for (pts) |p| {
+            const d = p.menos(a);
+            const l = d.comprimento();
+            if (l > 1e-4) return d.vezes(1 / l);
+        }
+        return null;
+    }
+
+    /// Quanto do pixel de centro `p` fica do lado de dentro dos dois cortes (a borda
+    /// suavizada em um pixel), num traço de raio `r`.
+    fn fator(pp: Pontas, p: P, r: f32) f32 {
+        const zona = r + 1.5;
+        var f: f32 = 1;
+        for ([_][2]P{ .{ pp.a, pp.ua }, .{ pp.b, pp.ub } }) |cu| {
+            const d = p.menos(cu[0]);
+            if (d.comprimento() > zona) continue;
+            f *= std.math.clamp(d.x * cu[1].x + d.y * cu[1].y + 0.5, 0, 1);
+        }
+        return f;
+    }
+};
 
 pub const Forma = union(enum) {
     traco: Traco,
@@ -151,7 +209,8 @@ fn cobertura(f: Forma, p: P) f32 {
     switch (f) {
         .traco => |t| {
             const r = t.esp / 2;
-            const k = std.math.clamp(r + 0.5 - distLinha(p, t.pts, t.fechado), 0, 1);
+            var k = std.math.clamp(r + 0.5 - distLinha(p, t.pts, t.fechado), 0, 1);
+            if (t.pontas) |pp| k *= pp.fator(p, r);
             // Uma linha mais fina que um pixel cobre só uma parte dele.
             return k * @min(t.esp, 1);
         },
@@ -240,10 +299,11 @@ fn cobrir(f: Forma, m: []u8, ox: u32, oy: u32, mw: u32, mh: u32) void {
         .traco => |t| {
             if (t.pts.len == 0) return;
             const n = if (t.pts.len == 1) 1 else if (t.fechado) t.pts.len else t.pts.len - 1;
+            const pontas: ?Pontas = if (t.retas and !t.fechado) Pontas.de(t.pts) else null;
             for (0..n) |i| {
                 const a = t.pts[i];
                 const b = if (t.pts.len == 1) a else t.pts[(i + 1) % t.pts.len];
-                const seg: Forma = .{ .traco = .{ .pts = &.{ a, b }, .esp = t.esp } };
+                const seg: Forma = .{ .traco = .{ .pts = &.{ a, b }, .esp = t.esp, .pontas = pontas } };
                 cobrirCaixa(seg, m, ox, oy, mw, mh);
             }
         },
@@ -513,9 +573,15 @@ pub fn escrever(gpa: std.mem.Allocator, img: Imagem, texto: []const u8, x: f32, 
     };
     const ox = @floor(cx0 - borda);
     const oy = @floor(cy0 - borda);
-    const lw: u32 = @intFromFloat(@ceil(cx1 + borda) - ox);
-    const lh: u32 = @intFromFloat(@ceil(cy1 + borda) - oy);
-    // Sem passar de 64 megapixels: um texto assim já sai da imagem.
+    // A camada é só a parte da caixa que cai na imagem, com a borda em volta (o contorno
+    // ou a sombra de uma letra logo fora dela ainda entra): um texto comprido que passa da
+    // imagem não pede a memória da caixa inteira.
+    const m: i64 = @intFromFloat(@ceil(borda));
+    const jx = janela(x + ox, @ceil(cx1 + borda) - ox, img.w, m) orelse return;
+    const jy = janela(y + oy, @ceil(cy1 + borda) - oy, img.h, m) orelse return;
+    const lw = jx.n;
+    const lh = jy.n;
+    // Sem passar de 64 megapixels (a imagem do editor tem no máximo 20).
     if (@as(u64, lw) * lh > 64_000_000) return error.OutOfMemory;
     const n = @as(usize, lw) * lh;
     const mascara = try gpa.alloc(u8, n);
@@ -529,8 +595,8 @@ pub fn escrever(gpa: std.mem.Allocator, img: Imagem, texto: []const u8, x: f32, 
             const g = fonte.glifo(fonte.ctx, l.cp) orelse continue;
             it.andar(g.avanco);
             if (g.w == 0 or g.h == 0) continue;
-            const gx: i64 = @intFromFloat(@round(l.x + g.x0 - ox));
-            const gy: i64 = @intFromFloat(@round(l.linha * fonte.linha + g.y0 - oy));
+            const gx: i64 = @as(i64, @intFromFloat(@round(l.x + g.x0 - ox))) - jx.pula;
+            const gy: i64 = @as(i64, @intFromFloat(@round(l.linha * fonte.linha + g.y0 - oy))) - jy.pula;
             if (g.colorida and cores == null) {
                 cores = try gpa.alloc(u8, n * 4);
                 @memset(cores.?, 0);
@@ -557,8 +623,8 @@ pub fn escrever(gpa: std.mem.Allocator, img: Imagem, texto: []const u8, x: f32, 
         v.* = @max(v.*, cs[i * 4 + 3]);
     };
     const fundo = corFundo(cor);
-    const px: i64 = @intFromFloat(@round(x + ox));
-    const py: i64 = @intFromFloat(@round(y + oy));
+    const px = jx.ini;
+    const py = jy.ini;
     switch (estilo) {
         .contorno => {
             const ct = try contorno(gpa, forma, lw, lh, raioContorno(tam));
@@ -574,6 +640,21 @@ pub fn escrever(gpa: std.mem.Allocator, img: Imagem, texto: []const u8, x: f32, 
     }
     pintarMascara(img, mascara, lw, lh, px, py, cor);
     if (cores) |cs| pintarCamada(img, cs, lw, lh, px, py);
+}
+
+/// A parte de uma faixa da camada do texto (`n` pixels, o primeiro na coordenada `ini` da
+/// imagem, arredondada) que cai em 0..`lim` com `m` de folga dos dois lados: quantos
+/// pixels do começo ficam de fora, quantos sobram e onde o primeiro deles cai na imagem.
+/// Null: nada cai na imagem.
+fn janela(ini: f32, n: f32, lim: u32, m: i64) ?struct { pula: i64, n: u32, ini: i64 } {
+    // Longe demais para um texto de verdade (e para virar inteiro).
+    if (!(@abs(ini) < 1e12 and n >= 0 and n < 1e12)) return null;
+    const a: i64 = @intFromFloat(@round(ini));
+    const b = a + @as(i64, @intFromFloat(n));
+    const a2 = @max(a, -m);
+    const b2 = @min(b, @as(i64, lim) + m);
+    if (b2 <= a2) return null;
+    return .{ .pula = a2 - a, .n = @intCast(b2 - a2), .ini = a2 };
 }
 
 /// As letras de um texto com a posição da caneta: \n começa outra linha.
@@ -638,6 +719,37 @@ test "desenho: traço com espessura, pontas redondas e borda suave" {
     try testing.expectEqual([4]u8{ 255, 0, 0, 255 }, em(img, 36, 10));
     try testing.expectEqual([4]u8{ 255, 255, 255, 255 }, em(img, 37, 7));
     try testing.expectEqual([4]u8{ 255, 255, 255, 255 }, em(img, 39, 10));
+}
+
+test "desenho: o traço de pontas retas para no primeiro e no último ponto" {
+    const gpa = testing.allocator;
+    const img = try branca(gpa, 40, 20);
+    defer gpa.free(img.px);
+    try pintar(gpa, img, &.{.{ .traco = .{ .pts = &.{ .{ .x = 5, .y = 10.5 }, .{ .x = 35, .y = 10.5 } }, .esp = 6, .retas = true } }}, .{ 255, 0, 0, 255 });
+    try testing.expectEqual([4]u8{ 255, 0, 0, 255 }, em(img, 20, 10));
+    try testing.expectEqual([4]u8{ 255, 0, 0, 255 }, em(img, 5, 10));
+    try testing.expectEqual([4]u8{ 255, 0, 0, 255 }, em(img, 34, 10));
+    // Onde a redonda passaria (ver o teste das pontas redondas), nada.
+    try testing.expectEqual([4]u8{ 255, 255, 255, 255 }, em(img, 36, 10));
+    try testing.expectEqual([4]u8{ 255, 255, 255, 255 }, em(img, 3, 10));
+    // À mão livre, com pontos a cada 1,5 pixel: a junta redonda do segundo ponto também
+    // não passa do começo; e o traço que volta por trás do começo, longe dele, fica.
+    var pts: [40]P = undefined;
+    var n: usize = 0;
+    var xx: f32 = 6;
+    while (xx <= 30) : (xx += 1.5) {
+        pts[n] = .{ .x = xx, .y = 5.5 };
+        n += 1;
+    }
+    pts[n] = .{ .x = 30, .y = 15.5 };
+    pts[n + 1] = .{ .x = 1, .y = 15.5 };
+    const img2 = try branca(gpa, 40, 20);
+    defer gpa.free(img2.px);
+    try pintar(gpa, img2, &.{.{ .traco = .{ .pts = pts[0 .. n + 2], .esp = 6, .retas = true } }}, .{ 0, 0, 255, 255 });
+    try testing.expectEqual([4]u8{ 0, 0, 255, 255 }, em(img2, 15, 5));
+    try testing.expectEqual([4]u8{ 255, 255, 255, 255 }, em(img2, 4, 5));
+    try testing.expectEqual([4]u8{ 0, 0, 255, 255 }, em(img2, 3, 15));
+    try testing.expectEqual([4]u8{ 255, 255, 255, 255 }, em(img2, 0, 15));
 }
 
 test "desenho: a linha quebrada e o ponto sozinho" {
@@ -804,6 +916,40 @@ test "desenho: texto com contorno, linhas e emoji" {
     try testing.expectEqual([4]u8{ 255, 255, 255, 255 }, em(img2, 14, 4));
     try testing.expectEqual([4]u8{ 0, 0, 0, 255 }, corFundo(.{ 255, 255, 0, 255 }));
     try testing.expectEqual([4]u8{ 255, 255, 255, 255 }, corFundo(.{ 0, 0, 120, 255 }));
+}
+
+/// Letras de 6×10 com um avanço enorme: "AB" tem 200 mil pixels de largura.
+const FonteLonge = struct {
+    cheio: [6 * 10 * 4]u8 = @splat(255),
+
+    fn glifo(ctx: *anyopaque, _: u21) ?Glifo {
+        const f: *FonteLonge = @ptrCast(@alignCast(ctx));
+        return .{ .px = &f.cheio, .w = 6, .h = 10, .x0 = 1, .y0 = 2, .avanco = 200_000 };
+    }
+};
+
+test "desenho: o texto que passa da imagem só pede a parte que cai nela" {
+    const gpa = testing.allocator;
+    const img = try branca(gpa, 60, 40);
+    defer gpa.free(img.px);
+    var fl: FonteLonge = .{};
+    const fonte: Fonte = .{ .ctx = &fl, .glifo = FonteLonge.glifo, .linha = 1000 };
+    // A caixa inteira teria 200 mil × 1000 pixels (mais que os 64 megapixels do teto).
+    try escrever(gpa, img, "AB\nA", 10, 5, .{ 255, 255, 255, 255 }, .contorno, 14, fonte);
+    // O "A" de cima aparece como antes, com o contorno.
+    try testing.expectEqual([4]u8{ 255, 255, 255, 255 }, em(img, 13, 10));
+    try testing.expectEqual([4]u8{ 0, 0, 0, 255 }, em(img, 10, 10));
+    try testing.expectEqual([4]u8{ 255, 255, 255, 255 }, em(img, 40, 10));
+    // A letra logo fora da imagem ainda põe o contorno dela na beirada.
+    const img2 = try branca(gpa, 40, 30);
+    defer gpa.free(img2.px);
+    try escrever(gpa, img2, "A", -6.5, 5, .{ 255, 255, 255, 255 }, .contorno, 14, fonte);
+    try testing.expectEqual([4]u8{ 0, 0, 0, 255 }, em(img2, 0, 10));
+    // Todo fora: nada muda.
+    const img3 = try branca(gpa, 20, 20);
+    defer gpa.free(img3.px);
+    try escrever(gpa, img3, "AB", -5000, -5000, .{ 0, 0, 0, 255 }, .sombra, 14, fonte);
+    for (0..20) |y| for (0..20) |x| try testing.expectEqual([4]u8{ 255, 255, 255, 255 }, em(img3, x, y));
 }
 
 test "desenho: a letra do FreeType, cinza e colorida" {

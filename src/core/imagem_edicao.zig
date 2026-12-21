@@ -343,8 +343,11 @@ pub fn caixa(comptime ch: usize, d: []u8, n: usize, passo: usize, raio: u32) voi
 }
 
 /// O pedaço `r` da imagem `px` (`w`×`h`) vista na orientação `o` (`Posicao.exif`) numa
-/// cópia nova, com as áreas escondidas por cima.
+/// cópia nova, com as áreas escondidas por cima. Um `r` que passa da imagem não é lido
+/// (`error.ForaDaImagem`; o editor prende o corte antes, core/anotacao.zig `prender`).
 pub fn recortar(gpa: std.mem.Allocator, px: []const u8, w: u32, h: u32, o: u8, r: Ret, areas: []const Area) ![]u8 {
+    const ow, const oh = tamanhoOrientado(w, h, o);
+    if (@as(u64, r.x) + r.w > ow or @as(u64, r.y) + r.h > oh or px.len < @as(usize, w) * h * 4) return error.ForaDaImagem;
     const out = try gpa.alloc(u8, @as(usize, r.w) * r.h * 4);
     if (o < 2 or o > 8) {
         for (0..r.h) |y| {
@@ -359,9 +362,38 @@ pub fn recortar(gpa: std.mem.Allocator, px: []const u8, w: u32, h: u32, o: u8, r
     return out;
 }
 
+/// O pixel da imagem (de 0 a `lim`) sob a coordenada `m` da tela, com a imagem começando
+/// em `ini` e `escala` pontos por pixel. O mouse fora da janela chega como -FLT_MAX (e
+/// a conta pode dar infinito ou NaN): fica preso antes de virar inteiro.
+pub fn pixelDaTela(m: f32, ini: f32, escala: f32, lim: u32) u32 {
+    const v = @round((m - ini) / escala);
+    if (std.math.isNan(v)) return 0;
+    return @intFromFloat(std.math.clamp(v, 0, @as(f32, @floatFromInt(lim))));
+}
+
 // --- Testes ------------------------------------------------------------------------
 
 const testing = std.testing;
+
+test "pixelDaTela: o mouse fora da janela não passa da imagem" {
+    try testing.expectEqual(@as(u32, 50), pixelDaTela(110, 10, 2, 100));
+    try testing.expectEqual(@as(u32, 0), pixelDaTela(-std.math.floatMax(f32), 10, 0.05, 100));
+    try testing.expectEqual(@as(u32, 100), pixelDaTela(std.math.floatMax(f32), 10, 0.05, 100));
+    try testing.expectEqual(@as(u32, 0), pixelDaTela(std.math.nan(f32), 10, 2, 100));
+    try testing.expectEqual(@as(u32, 0), pixelDaTela(-5, 10, 2, 100));
+}
+
+test "recortar: um pedaço que passa da imagem não é lido" {
+    const gpa = testing.allocator;
+    const px = try gpa.alloc(u8, 20 * 40 * 4);
+    defer gpa.free(px);
+    @memset(px, 1);
+    try testing.expectError(error.ForaDaImagem, recortar(gpa, px, 20, 40, 1, .{ .x = 1, .y = 2, .w = 37, .h = 37 }, &.{}));
+    // Deitada (orientação 6), 40×20: o mesmo pedaço também passa (da altura).
+    try testing.expectError(error.ForaDaImagem, recortar(gpa, px, 20, 40, 6, .{ .x = 1, .y = 2, .w = 37, .h = 37 }, &.{}));
+    const ok = try recortar(gpa, px, 20, 40, 6, .{ .x = 1, .y = 2, .w = 37, .h = 18 }, &.{});
+    gpa.free(ok);
+}
 
 /// Cada pixel com a própria posição: dá para saber de onde ele veio.
 fn numerada(gpa: std.mem.Allocator, w: u32, h: u32) ![]u8 {

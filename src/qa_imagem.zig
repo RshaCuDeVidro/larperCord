@@ -14,6 +14,11 @@
 //! `QA_SUITE=imagem` roda tudo; `QA_SUITE=imagem-tema` roda o editor em outro tema, em
 //! outro idioma, com a interface em 125% e numa janela estreita (tools/qa.sh: papel
 //! claro, japonês).
+//!
+//! No fim, a foto girada pelo Exif mais uma vez: o campo do código da cor abre com o
+//! teclado nele (a letra E não troca de ferramenta), e um Ctrl+Z no meio do arrasto de um
+//! corte, depois de girar, não roda (o giro desfeito deixava o corte fora da imagem e o
+//! Pronto lia além dela).
 const std = @import("std");
 const c = @import("c");
 const App = @import("app.zig").App;
@@ -778,7 +783,93 @@ pub const ops = caminho ++ [_]Op{
     key(c.ImGuiKey_Escape),
     run(tirarDaBandeja),
     expect("tirar da bandeja", bandejaVazia),
+
+    s("editor: o código da cor e o Ctrl+Z no meio de um arrasto"),
+    run(anexarGirada),
+    expect("a foto entra de novo com o Editar", giradaNaBandeja),
+    click("upload-edit:0"),
+    expect("o editor abre de pé", abriuDePe),
+    click("editor-cor-propria"),
+    .{ .wait = 150 },
+    key(c.ImGuiKey_E),
+    expect("o campo do código da cor abre com o teclado nele: a letra E não troca de ferramenta", hexComTeclado),
+    click("editor-cor-propria"),
+    expect("o clique de novo fecha o campo", hexFechado),
+    click("editor:Girar à direita"),
+    expect("girada: 40 × 20, inteira", deitada),
+    // Cada passo do mouse num quadro seu: o aperto vale onde o mouse já chegou.
+    // (A imagem é pequena na tela: o começo longe das alças do corte inteiro.)
+    .{ .hover = naImagem(0.80, 0.30) },
+    .{ .wait = 100 },
+    run(apertar),
+    .{ .wait = 100 },
+    .{ .hover = naImagem(0.50, 0.50) },
+    expect("arrastando, o corte acompanha o mouse", arrastandoCorte),
+    ctrl(c.ImGuiKey_Z),
+    .{ .hover = naImagem(0.05, 0.95) },
+    .{ .wait = 100 },
+    run(soltar),
+    expect("Ctrl+Z no meio do arrasto do corte não roda: continua girada, com o corte novo dentro dela", cortouDeitada),
+    ctrl(c.ImGuiKey_Z),
+    ctrl(c.ImGuiKey_Z),
+    expect("depois de soltar, Ctrl+Z desfaz o corte e o giro", dePeInteira),
+    .{ .key = .{ .key = c.ImGuiKey_Z, .ctrl = true, .shift = true } },
+    .{ .key = .{ .key = c.ImGuiKey_Z, .ctrl = true, .shift = true } },
+    expect("e Ctrl+Shift+Z refaz os dois", cortouDeitada),
+    run(guardarCorte),
+    key(c.ImGuiKey_Enter),
+    expect("Enter grava o PNG do tamanho do corte", trocou),
+    run(tirarDaBandeja),
+    expect("tirar da bandeja", bandejaVazia),
 };
+
+fn naImagem(fx: f32, fy: f32) R.Target {
+    return .{ .at = .{ .key = "editor-imagem", .fx = fx, .fy = fy } };
+}
+/// O botão do mouse apertado e solto em passos separados: entre os dois, outras teclas.
+fn apertar(app: *App) void {
+    c.ImGuiIO_AddMouseButtonEvent(app.io, 0, true);
+}
+fn soltar(app: *App) void {
+    c.ImGuiIO_AddMouseButtonEvent(app.io, 0, false);
+}
+fn hexComTeclado(app: *App) bool {
+    const v = editor.visto() orelse return false;
+    return v.ferramenta == .cortar and qa.find("editor-hex") != null and app.io.*.WantTextInput;
+}
+fn hexFechado(app: *App) bool {
+    const v = editor.visto() orelse return false;
+    return v.ferramenta == .cortar and qa.find("editor-hex") == null and !app.io.*.WantTextInput;
+}
+fn deitada(_: *App) bool {
+    const v = editor.visto() orelse return false;
+    return v.w == 40 and v.h == 20 and v.corte.eql(.{ .w = 40, .h = 20 });
+}
+/// O arrasto de (0,80; 0,30) a (0,05; 0,95) na imagem girada: o corte de (2, 6) a
+/// (32, 19), dentro dela.
+fn cortouDeitada(_: *App) bool {
+    const v = editor.visto() orelse return false;
+    const r = v.corte;
+    return v.w == 40 and v.h == 20 and perto(r.x, 2, 1) and perto(r.y, 6, 1) and perto(r.right(), 32, 1) and perto(r.bottom(), 19, 1);
+}
+/// No meio do arrasto de (0,80; 0,30) até o meio: o corte já é o pedaço entre os dois, de
+/// (20, 6) a (32, 10).
+fn arrastandoCorte(_: *App) bool {
+    const v = editor.visto() orelse return false;
+    const r = v.corte;
+    return v.w == 40 and v.h == 20 and perto(r.x, 20, 1) and perto(r.y, 6, 1) and perto(r.right(), 32, 1) and perto(r.bottom(), 10, 1);
+}
+fn dePeInteira(_: *App) bool {
+    const v = editor.visto() orelse return false;
+    return v.w == 20 and v.h == 40 and v.corte.eql(.{ .w = 20, .h = 40 }) and !v.desfazer and v.refazer;
+}
+fn guardarCorte(app: *App) void {
+    const v = editor.visto() orelse return;
+    antes_corte = v.corte;
+    const p = app.st.uploads.items[0].path;
+    antes_path_len = @min(p.len, antes_path.len);
+    @memcpy(antes_path[0..antes_path_len], p[0..antes_path_len]);
+}
 
 /// Outro tema, outro idioma, a interface em 125%: o mesmo caminho, com os prints.
 pub const ops_tema = [_]Op{
