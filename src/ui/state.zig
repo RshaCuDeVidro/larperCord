@@ -160,6 +160,9 @@ pub const Popup = union(enum) {
     link_confirm,
     /// O apelido que damos a um amigo (ui/extras.zig).
     apelido_amigo: struct { user: Id },
+    /// "Mudar apelido…": o nosso (`user` = nós) ou o de alguém num servidor
+    /// (ui/apelido_servidor.zig).
+    apelido_servidor: struct { guild: Id, user: Id },
     /// De onde é um emoji personalizado clicado numa mensagem (ui/extras.zig).
     emoji_origem: struct { emoji: Id, x: f32, y: f32 },
     /// "Outro tempo…" do apagar sozinha: para uma mensagem, ou (`message` 0) para a

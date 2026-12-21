@@ -268,6 +268,7 @@ fn popupKey(p: state.Popup) u64 {
         .tela => 137,
         .link_confirm => 139 +% @as(u64, @import("link_confirm.zig").key()) *% 31,
         .apelido_amigo => |t| 191 +% t.user *% 31,
+        .apelido_servidor => |t| 151 +% t.guild *% 31 +% t.user *% 17,
         .emoji_origem => |t| 193 +% t.emoji *% 31,
         .autodestruir_outro => |t| 197 +% t.message *% 31 +% t.channel *% 17,
         .status_voz => |t| 109 +% t.channel *% 31,
@@ -415,6 +416,7 @@ pub fn draw(ctx: *d.Ctx) void {
         .denuncia => |t| @import("denuncia.zig").draw(ctx, t.message),
         .link_confirm => @import("link_confirm.zig").draw(ctx),
         .apelido_amigo => |t| @import("extras.zig").drawApelido(ctx, t.user),
+        .apelido_servidor => |t| @import("apelido_servidor.zig").draw(ctx, t.guild, t.user),
         .emoji_origem => |t| @import("extras.zig").drawOrigem(ctx, t.emoji, t.x, t.y),
         .autodestruir_outro => |t| @import("autodestruir.zig").drawOutro(ctx, t.message, t.channel),
         .none => {},
@@ -742,6 +744,8 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
             add(&items, &n, .{ .label = "Mencionar", .en = "Mention", .id = 21 });
             const hook = if (ctx.store.user(id)) |u| u.webhook else false;
             if (id != ctx.store.me and !hook) add(&items, &n, .{ .label = "Mensagem", .en = "Message", .id = 22 });
+            // Nós mesmos num servidor: o nosso apelido de lá, solto no menu (ui/apelido_servidor.zig).
+            if (id == ctx.store.me) if (@import("apelido_servidor.zig").itemPessoa(ctx, id)) |it| add(&items, &n, it);
             // O apelido que só a gente vê, num amigo (ui/extras.zig).
             if (ctx.store.relationship(id) == .friend) add(&items, &n, if (ctx.store.friendNick(id) != null)
                 .{ .label = "Editar apelido do amigo", .en = "Edit Friend Nickname", .id = @import("extras.zig").id_apelido, .grupo = .amizade }
@@ -794,9 +798,12 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
                 .{ .label = "Mandar para a plateia", .en = "Move to Audience", .id = id_palco_plateia, .sep = true, .grupo = .moderacao });
             // Num servidor: por que ela vê (ou não) um canal (ui/permissoes_ver.zig).
             if (@import("permissoes_ver.zig").disponivel(ctx, ctx.st.guild, id)) add(&items, &n, .{ .label = "Explicar permissões…", .en = "Explain Permissions…", .id = @import("permissoes_ver.zig").id_menu, .sep = true, .grupo = .mais });
-            // Moderação: só o que dá para fazer com essa pessoa (ui/moderacao.zig).
+            // Moderação: só o que dá para fazer com essa pessoa (ui/moderacao.zig), com o
+            // apelido dela na frente (ui/apelido_servidor.zig); sozinho, o grupo vira o item.
+            const apelido_outro = if (id != ctx.store.me) @import("apelido_servidor.zig").itemPessoa(ctx, id) else null;
+            if (apelido_outro) |it| add(&items, &n, it);
             var mb: [5]@import("moderacao.zig").Entrada = undefined;
-            for (@import("moderacao.zig").entradas(ctx, id, &mb), 0..) |e, i| add(&items, &n, .{ .label = e.label, .en = e.en, .id = e.id, .danger = e.danger, .sep = i == 0, .grupo = .moderacao });
+            for (@import("moderacao.zig").entradas(ctx, id, &mb), 0..) |e, i| add(&items, &n, .{ .label = e.label, .en = e.en, .id = e.id, .danger = e.danger, .sep = i == 0 and apelido_outro == null, .grupo = .moderacao });
         },
         .channel => {
             add(&items, &n, .{ .label = "Marcar como lido", .en = "Mark As Read", .id = 40 });
@@ -962,6 +969,8 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
         .guild => {
             add(&items, &n, .{ .label = "Marcar como lido", .en = "Mark As Read", .id = 60 });
             if (@import("invites.zig").channelFor(ctx, id) != null) add(&items, &n, .{ .label = "Convidar pessoas…", .en = "Invite People…", .id = 69 });
+            // O nosso apelido aqui, solto no menu (ui/apelido_servidor.zig).
+            if (@import("apelido_servidor.zig").itemServidor(ctx, id)) |it| add(&items, &n, it);
             if (ctx.store.can(id, types.perm.manage_guild)) add(&items, &n, .{ .label = "Editar servidor…", .en = "Edit Server…", .id = 64, .grupo = .gerenciar });
             add(&items, &n, .{ .label = "Editar perfil do servidor…", .en = "Edit Server Profile…", .id = id_server_profile, .grupo = .mais });
             // Configurações do servidor, criar canal e categoria (ui/servidor.zig).
@@ -1465,6 +1474,8 @@ fn choose(ctx: *d.Ctx, kind: state.MenuKind, id: Id, item: u8, r: d.Rect) void {
         if (item >= 100 and item - 100 < list.len) interact.runMenuCommand(ctx, apps_channel, list[item - 100], id);
         return;
     }
+    // 165 no menu do servidor e no de uma pessoa: "Mudar apelido…" (ui/apelido_servidor.zig).
+    if ((kind == .guild or kind == .user) and item == @import("apelido_servidor.zig").id_menu) return @import("apelido_servidor.zig").escolheu(ctx, kind, id);
     if (kind == .voice_move and item >= 100) {
         var tb: [20]Id = undefined;
         const list = voiceTargets(ctx, id, &tb);

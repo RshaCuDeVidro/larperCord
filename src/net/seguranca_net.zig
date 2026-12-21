@@ -45,7 +45,7 @@ pub const Retentavel = union(enum) {
     fn deinit(r: Retentavel) void {
         switch (r) {
             .conta => |c| c.deinit(alloc),
-            .moderacao => |m| if (m.motivo.len > 0) alloc.free(m.motivo),
+            .moderacao => |m| m.free(alloc),
             .servidor => |c| servidor.freeCmd(alloc, c),
         }
     }
@@ -248,11 +248,10 @@ fn guardar(g: anytype, alvo: Retentavel, ticket: ?seg.Segredo) ?u32 {
             if (ticket) |t| t.free(alloc);
             return null;
         } },
-        .moderacao => |m| blk: {
-            var x = m;
-            x.motivo = if (m.motivo.len > 0) alloc.dupe(u8, m.motivo) catch "" else "";
-            break :blk .{ .moderacao = x };
-        },
+        .moderacao => |m| .{ .moderacao = m.copia(alloc) catch {
+            if (ticket) |t| t.free(alloc);
+            return null;
+        } },
         .servidor => |c| .{ .servidor = c },
     };
     if (g.seguranca.pendente) |old| {

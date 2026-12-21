@@ -4702,7 +4702,9 @@ pub const Gateway = struct {
     }
 
     /// Moderação (core/moderacao.zig monta o pedido). A resposta volta como
-    /// `moderated`; a saída da lista vem pelo gateway (GUILD_MEMBER_REMOVE).
+    /// `moderated`; a saída da lista vem pelo gateway (GUILD_MEMBER_REMOVE). O apelido
+    /// novo de alguém aparece já, pelo membro que a resposta traz (o GUILD_MEMBER_UPDATE
+    /// confirma depois).
     fn moderate(g: *Gateway, m: ev.Moderate) void {
         g.moderateEx(m, null);
     }
@@ -4714,9 +4716,9 @@ pub const Gateway = struct {
         var esperando = false;
         defer if (!esperando) g.emit(.{ .moderated = done });
         var pb: [96]u8 = undefined;
-        var bb: [96]u8 = undefined;
+        var bb: [moderacao.corpo_buf_len]u8 = undefined;
         const path = moderacao.caminho(&pb, m.acao, m.guild, m.user) catch return;
-        const body = moderacao.corpo(&bb, m.acao, m.apagar_s, m.ate_s) catch return;
+        const body = moderacao.corpo(&bb, m.acao, m.apagar_s, m.ate_s, m.apelido) catch return;
         var rb: [moderacao.motivo_buf_len]u8 = undefined;
         g.audit_reason = moderacao.cabecalhoMotivo(&rb, m.motivo);
         g.mfa_linha = mfa;
@@ -4731,6 +4733,7 @@ pub const Gateway = struct {
         done.status = @intCast(std.math.clamp(resp.status, 0, std.math.maxInt(u16)));
         if (resp.status >= 200 and resp.status < 300) {
             done.ok = true;
+            if (m.acao == .nick) g.apelidoMudou(m, resp.body.items);
             return;
         }
         var arena = std.heap.ArenaAllocator.init(alloc);
@@ -4738,6 +4741,19 @@ pub const Gateway = struct {
         if (std.json.parseFromSliceLeaky(Value, arena.allocator(), resp.body.items, .{})) |v| {
             done.code = @intCast(std.math.clamp(j.int(j.get(v, "code")) orelse 0, 0, std.math.maxInt(u32)));
         } else |_| {}
+    }
+
+    /// O apelido que mudamos: o membro da resposta vai para o Store como um
+    /// GUILD_MEMBER_UPDATE; sem ele (corpo vazio ou estranho), o apelido que pedimos.
+    fn apelidoMudou(g: *Gateway, m: ev.Moderate, body: []const u8) void {
+        var arena = std.heap.ArenaAllocator.init(alloc);
+        defer arena.deinit();
+        if (std.json.parseFromSliceLeaky(Value, arena.allocator(), body, .{})) |v| {
+            if (v == .object and v.object.get("nick") != null) return g.memberFace(m.guild, m.user, v);
+        } else |_| {}
+        const t = moderacao.apelidoLimpo(m.apelido);
+        const nick: ?[]const u8 = if (t.len > 0) (alloc.dupe(u8, t) catch return) else null;
+        g.emit(.{ .member_face = .{ .guild = m.guild, .user = m.user, .face = .{ .nick = nick }, .keep_avatar = true } });
     }
 
     /// GET /guilds/{id}/bans: quem está banido e por quê, de 1000 em 1000 pelo `after`
@@ -4821,7 +4837,7 @@ pub const Gateway = struct {
             .interaction => |ic| interaction.freeCmd(alloc, ic),
             .create_thread => |m| alloc.free(m.name),
             .edit_thread => |e| if (e.name) |n| alloc.free(n),
-            .moderate => |m| if (m.motivo.len > 0) alloc.free(m.motivo),
+            .moderate => |m| m.free(alloc),
             .captcha_retry => |r| r.deinit(alloc),
             .edit_place => |e| freeEdit(e),
             .conta => |cc| cc.deinit(alloc),

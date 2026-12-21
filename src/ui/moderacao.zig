@@ -46,8 +46,9 @@ pub fn castigoAte(ctx: *const d.Ctx, guild: Id, uid: Id) i64 {
 }
 
 /// Nós mesmos de castigo nesse servidor (ui/composer_limits.zig sabe): até
-/// acabar, o Discord só deixa ver o canal e ler o histórico, nada de moderar.
-fn euDeCastigo(ctx: *const d.Ctx, guild: Id) bool {
+/// acabar, o Discord só deixa ver o canal e ler o histórico, nada de moderar (nem
+/// mudar apelido, o nosso ou o dos outros: ui/apelido_servidor.zig).
+pub fn euDeCastigo(ctx: *const d.Ctx, guild: Id) bool {
     return send_limits.state.member(guild).timeout_until_ms > ctx.now_ms;
 }
 
@@ -104,7 +105,9 @@ pub fn escolheu(ctx: *d.Ctx, id: Id, item: u8) void {
 
 var next_req: u32 = 0;
 
-fn novoReq() u32 {
+/// Um número de pedido (também os do apelido, ui/apelido_servidor.zig: as respostas
+/// voltam todas como `moderated`).
+pub fn novoReq() u32 {
     next_req +%= 1;
     if (next_req == 0) next_req = 1;
     return next_req;
@@ -137,7 +140,7 @@ var castigo_i: usize = 0;
 var remover = false;
 /// Pedido do diálogo esperando resposta (0 = nenhum).
 var dialog_req: u32 = 0;
-const Falha = struct { status: u16, code: u32 };
+pub const Falha = struct { status: u16, code: u32 };
 var falha: ?Falha = null;
 
 fn abrir(ctx: *d.Ctx, guild: Id, user: Id, dlg: Dialogo) void {
@@ -194,7 +197,7 @@ fn label(ctx: *d.Ctx, dl: *c.ImDrawList, x: f32, y: f32, pt: []const u8, en: []c
 }
 
 /// Linha vermelha com o porquê da recusa.
-fn erroLinha(ctx: *d.Ctx, dl: *c.ImDrawList, x: f32, y: f32, wd: f32, f: Falha, mark: []const u8) void {
+pub fn erroLinha(ctx: *d.Ctx, dl: *c.ImDrawList, x: f32, y: f32, wd: f32, f: Falha, mark: []const u8) void {
     const e = mod.erro(f.status, f.code);
     var b: [200]u8 = undefined;
     const t = if (f.code != 0)
@@ -497,6 +500,8 @@ fn nome(store: *const Store, uid: Id) []const u8 {
 /// Resposta de um pedido de moderação: fecha o diálogo com um aviso, ou mostra
 /// por que o Discord recusou (no diálogo, se ainda estiver aberto).
 pub fn delivered(st: *State, store: *const Store, r: ev.Moderated, now_ms: i64) void {
+    // O apelido de alguém tem a janela dele.
+    if (r.acao == .nick) return @import("apelido_servidor.zig").delivered(st, store, r, now_ms);
     if (r.req == unban_req and r.req != 0) {
         unban_req = 0;
         unban_user = 0;
