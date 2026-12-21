@@ -557,6 +557,20 @@ pub fn transformVertsXY(dl: *c.ImDrawList, start: c_int, origin: c.ImVec2, scale
     }
 }
 
+/// Esmaece para baixo o que foi desenhado em `dl` desde `start`: inteiro até `y0`, sumindo
+/// aos poucos até `y1` (o fim da mensagem longa recolhida, ui/comp_messages.zig). Por vértice,
+/// então vale para qualquer coisa desenhada ali, em cima de qualquer fundo.
+pub fn fadeVertsDown(dl: *c.ImDrawList, start: c_int, y0: f32, y1: f32) void {
+    const vb = &dl.*.VtxBuffer;
+    if (start >= vb.Size or y1 <= y0) return;
+    for (vb.Data[@intCast(start)..@intCast(vb.Size)]) |*p| {
+        if (p.pos.y <= y0) continue;
+        const k = std.math.clamp((y1 - p.pos.y) / (y1 - y0), 0, 1);
+        const a: f32 = @floatFromInt((p.col >> 24) & 0xff);
+        p.col = (p.col & 0x00ff_ffff) | (@as(u32, @intFromFloat(a * k)) << 24);
+    }
+}
+
 /// Curva de saída suave (rápido no começo, assenta no fim).
 pub fn easeOut(t: f32) f32 {
     const u = 1 - std.math.clamp(t, 0, 1);

@@ -186,6 +186,15 @@ pub fn horario(e: Value) i64 {
     return j.isoTime(j.str(j.get(e, "timestamp")) orelse "");
 }
 
+/// Quando a mensagem foi editada (o `edited_timestamp`), em segundos desde 1970, para a
+/// dica do "(editado)". Null: não veio (a atualização que só completa os embeds), veio nulo
+/// (nunca editada) ou não deu para ler.
+pub fn editadaEm(m: Value) ?u32 {
+    const ts = j.isoTime(j.str(j.get(m, "edited_timestamp")) orelse return null);
+    if (ts <= 0 or ts > std.math.maxInt(u32)) return null;
+    return @intCast(ts);
+}
+
 /// Os campos (até 25), com o `inline`. Textos alocados com `gpa`.
 pub fn campos(gpa: std.mem.Allocator, e: Value) ![]types.EmbedField {
     var out: std.ArrayList(types.EmbedField) = .empty;
@@ -417,6 +426,19 @@ test "cartão: campos inline, ícones, link do autor e horário" {
     const js = try parse(a, "{\"author\":{\"name\":\"x\",\"url\":\"javascript:alert(1)\"}}");
     try t.expectEqualStrings("", linkAutor(js));
     try t.expectEqual(@as(i64, 0), horario(js));
+}
+
+test "editada em: o edited_timestamp em segundos, e nada quando não veio ou veio nulo" {
+    var arena = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const ed = try parse(a,
+        \\{"id":"1","content":"oi","edited_timestamp":"2026-12-21T14:32:07.123000+00:00"}
+    );
+    try t.expectEqual(@as(?u32, 1797863527), editadaEm(ed));
+    try t.expectEqual(@as(?u32, null), editadaEm(try parse(a, "{\"id\":\"1\",\"edited_timestamp\":null}")));
+    try t.expectEqual(@as(?u32, null), editadaEm(try parse(a, "{\"id\":\"1\"}")));
+    try t.expectEqual(@as(?u32, null), editadaEm(try parse(a, "{\"edited_timestamp\":\"ontem\"}")));
 }
 
 test "resposta: corte sem partir um caractere" {

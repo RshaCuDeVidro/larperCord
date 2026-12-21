@@ -290,6 +290,12 @@ pub const Settings = struct {
     /// O "(editado)" mostra o que mudou, palavra por palavra, nas edições que o app viu
     /// (core/diff_palavras.zig). Desligado, nada é guardado.
     edit_diff: bool = true,
+    /// Duplo clique no espaço vazio de uma mensagem (ui/comp_messages.zig): na de outra
+    /// pessoa responde, na nossa edita. Na palavra continua selecionando.
+    double_click_reply: bool = true,
+    /// Mensagem com mais de 18 linhas (ou um bloco de código com mais de 25) aparece cortada,
+    /// com "Mostrar mais" (ui/mensagem_extras.zig). Desligado, todas inteiras.
+    collapse_long: bool = true,
     /// O botão do microfone na caixa de texto (e o atalho dele): grava um áudio e
     /// manda como um anexo .ogg comum (ui/gravar_audio.zig).
     record_audio: bool = true,
@@ -604,6 +610,8 @@ pub const Settings = struct {
         h = h *% 31 +% @intFromBool(s.color_swatches);
         // O cartão de um link de mensagem ocupa lugar embaixo dela (ui/link_mensagem.zig).
         h = h *% 31 +% @intFromBool(s.message_link_previews);
+        // A mensagem longa recolhida é mais baixa (ui/comp_messages.zig).
+        h = h *% 31 +% @intFromBool(s.collapse_long);
         return h;
     }
 };

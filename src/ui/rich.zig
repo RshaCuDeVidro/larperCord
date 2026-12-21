@@ -104,6 +104,10 @@ pub const Probe = struct {
     x: f32,
     y: f32,
     out: ?u32 = null,
+    /// O mouse está em cima de um trecho de texto (a palavra e o espaço depois dela, ou a
+    /// linha inteira de um bloco de código), e não no vazio depois do fim da linha ou antes do
+    /// começo dela: o duplo clique ali seleciona a palavra (ui/comp_messages.zig).
+    on_text: bool = false,
 };
 
 pub const Measure = struct {
@@ -835,6 +839,7 @@ fn select(dl: *c.ImDrawList, th: anytype, base: [*]const u8, text: []const u8, s
         if (vline) |vl| {
             // Só vale o trecho sob o mouse (com meio espaço de cada lado).
             if (pr.x >= x - space_w / 2 and pr.x < x + w + space_w / 2) {
+                pr.on_text = true;
                 const tw = @max(0, w - pad * 2);
                 const rel = std.math.clamp(pr.x - x - pad, 0, tw);
                 pr.out = if (atomic) (if (pr.x < x + w / 2) start else end) else if (mirror) start + offsetAt(font, size, text, tw - rel) else start + offsetIn(swl, font, size, text, rel);
@@ -847,6 +852,7 @@ fn select(dl: *c.ImDrawList, th: anytype, base: [*]const u8, text: []const u8, s
                 if (line_end and (if (vl.rtl) left else right)) pr.out = end;
             }
         } else if (pr.x >= x) {
+            if (pr.x < x + w + (if (space_after) space_w else 0)) pr.on_text = true;
             pr.out = if (pr.x >= x + w) end else if (atomic) (if (pr.x < x + w / 2) start else end) else start + offsetIn(swl, font, size, text, pr.x - x - pad);
         } else if (line_start) pr.out = start;
     };

@@ -195,6 +195,7 @@ A list in the message box; what you pick goes in the box and is never sent on it
 A little pot next to it that it waters and that grows a bit each day you use the app. Stay away too long and it wilts, until it waters it again.
 A MAGAZINE OF TALK
 A message arrives
+A message over 18 lines, or with a code block over 25, shows cut and fading, with "Show more" below it; "Show less" folds it back. It sticks for each message until you close the app, and one you opened from search or a reply shows in full.
 A message with the whole word (any case) counts as a mention.
 A message with this many unique mentions (members and roles), or more, triggers the rule.
 A monitor, phone, globe or gamepad next to the name: where each person is connected from.
@@ -773,6 +774,7 @@ Code sent by SMS to {s}.
 code: letters, digits and -, up to 15 ("ja", "pt-PT")
 codes saved to {s}
 Codes stop going by SMS to {s}. The authenticator app stays.
+Collapse long messages
 Collapse threads
 collapsed message
 Colophon
@@ -1420,6 +1422,9 @@ Done: the rules are answered. You can talk in the server now.
 Done: your choices are saved.
 Dots
 Dots on the channel or DM where someone is typing.
+Double-click a message's empty space to reply to it; on your own, to edit it. On a word, it still selects it.
+Double-click to reply
+Double-clicking a message's empty space (away from words, links, images and buttons) replies to it; on your own message, it starts editing. On a word, double-clicking still selects the word.
 Doubling the letter always gives two digits: 07 instead of 7. Everything else shows as you typed it.
 Download
 Download (opens in the browser)
@@ -1517,6 +1522,8 @@ Edit Thread
 Edit Thread…
 Edit Webhook
 Edit your last message (empty box)
+edited on {1d:0>2}/{0d:0>2} at {2s}
+edited on {1d:0>2}/{0d:0>2}/{2d} at {3s}
 Editing message  ·  Esc to cancel  ·  Enter to save
 Edit…
 Effect
@@ -2988,6 +2995,7 @@ Outside 1 minute to 365 days.
 Outside malloc (video driver and libraries)
 Ovals
 over 10 MB
+Over 18 lines (or code over 25) shows cut, with "Show more". One you jumped to shows in full.
 Over your account's limit (2000 characters, or 4000 with Nitro): the box offers to send it as several messages, cut between paragraphs, sentences or words without breaking a code block, in order, waiting out slowmode.
 over your account's limit ({d}/{d})
 Over your account's limit: instead of refusing, offers to send it as several messages, cut between paragraphs and sentences.
@@ -3723,6 +3731,7 @@ Show Boost Progress Bar
 Show cursor
 Show hidden channels
 Show images from links
+Show less
 Show Member List
 Show more
 Show other people's cameras
@@ -5237,6 +5246,7 @@ Zoom out
 {s} was kicked
 {s} was unbanned
 {s} · added by {s}{s}
+{s} · before: {s}{s}
 {s} · created by {s}
 {s} · needs Nitro outside its server
 {s} · not playing right now

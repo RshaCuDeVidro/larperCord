@@ -455,6 +455,236 @@ fn stampTarget(app: *App, b: []u8) []const u8 {
     return "";
 }
 
+// --- Mensagens longas, duplo clique e "(editado)" (ui/mensagem_extras.zig) ---------------
+
+const cm = @import("ui/comp_messages.zig");
+const w = @import("ui/widgets.zig");
+
+var long_id: Id = 0;
+var other_id: Id = 0;
+var mine_id: Id = 0;
+var edit_ts: u32 = 0;
+
+fn pushMsg(app: *App, author: Id, text: []const u8) Id {
+    seq += 1;
+    const id = types.makeSnowflake(gw.nowMs(), 0x3c000 + seq);
+    const content = std.heap.c_allocator.dupe(u8, text) catch return 0;
+    app.events.push(.{ .message_create = .{ .id = id, .channel = geral, .author = author, .timestamp = @divTrunc(gw.nowMs(), 1000), .content = content } });
+    return id;
+}
+
+/// Uma longa (30 linhas), uma curta de outra pessoa e uma nossa, no fim de #geral.
+fn injectExtras(app: *App) void {
+    var buf: [2048]u8 = undefined;
+    var n: usize = 0;
+    for (1..31) |i| {
+        const l = std.fmt.bufPrint(buf[n..], "linha {d} de um texto bem comprido sobre allocators\n", .{i}) catch break;
+        n += l.len;
+    }
+    long_id = pushMsg(app, 1002, buf[0 .. n - 1]);
+    other_id = pushMsg(app, 1003, "dá pra responder com dois cliques");
+    mine_id = pushMsg(app, gw.me_id, "essa é minha");
+    app.st.scrollOf(geral).stick_bottom = true;
+    platform.Window.wake(app.win.wake_type, .gateway);
+}
+fn longCollapsed(app: *App) bool {
+    var b: [64]u8 = undefined;
+    const m = app.store.findAny(long_id) orelse return false;
+    return m.m.corte > 0 and !cm.aberta(long_id) and qa.find(mk(&b, "msg-cut:{d}", .{long_id})) != null and qa.find(mk(&b, "msg-more:{d}", .{long_id})) != null;
+}
+var collapsed_h: f32 = 0;
+fn rememberHeight(app: *App) void {
+    collapsed_h = (app.store.findAny(long_id) orelse return).m.height;
+}
+fn tMore(_: *App, b: []u8) []const u8 {
+    return mk(b, "msg-more:{d}", .{long_id});
+}
+fn longOpen(app: *App) bool {
+    var b: [64]u8 = undefined;
+    const m = app.store.findAny(long_id) orelse return false;
+    // Inteira: mais alta que recolhida, sem o corte e ainda com o botão (agora "Mostrar menos").
+    return cm.aberta(long_id) and m.m.height > collapsed_h + 100 and qa.find(mk(&b, "msg-cut:{d}", .{long_id})) == null and qa.find(mk(&b, "msg-more:{d}", .{long_id})) != null;
+}
+/// Russo a 125%: o botão traduzido (outra escrita, outra largura) e tudo na escala da
+/// interface.
+var saved_lang: ?[]const u8 = null;
+fn ruScaled(app: *App) void {
+    saved_lang = app.opts.lang;
+    app.opts.lang = "ru";
+    app.lang_recheck = true;
+    app.fonts_lang_changed = true;
+    app.st.settings.ui_scale = 1.25;
+    app.st.scrollOf(geral).stick_bottom = true;
+}
+fn backFromRu(app: *App) void {
+    app.opts.lang = saved_lang;
+    app.lang_recheck = true;
+    app.fonts_lang_changed = true;
+    app.st.settings.ui_scale = 1;
+}
+fn longCollapsedRu(app: *App) bool {
+    return app.ui_size == 1.25 and @import("ui/i18n.zig").is("ru") and longCollapsed(app);
+}
+/// O código comprido da demonstração (#zig do servidor da moderação) no alto da tela.
+var code_id: Id = 0;
+fn openCode(app: *App) void {
+    app.handle(.{ .open_message = .{ .channel = gw.code_channel, .id = 0 } });
+}
+fn openGeral(app: *App) void {
+    app.handle(.{ .open_message = .{ .channel = geral, .id = 0 } });
+    app.st.scrollOf(geral).stick_bottom = true;
+}
+fn showLongCode(app: *App) void {
+    const a = active(app);
+    if (a.info.id != gw.code_channel) return;
+    for (a.messages.items, 0..) |m, k| if (m.corte > 0 and k < app.st.offsets.items.len) {
+        code_id = m.msg.id;
+        const sc = app.st.scrollOf(a.info.id);
+        sc.stick_bottom = false;
+        sc.target = @max(0, app.st.offsets.items[k] - 20);
+        return;
+    };
+}
+fn codeCollapsed(_: *App) bool {
+    var b: [64]u8 = undefined;
+    return code_id != 0 and !cm.aberta(code_id) and qa.find(mk(&b, "msg-cut:{d}", .{code_id})) != null and qa.find(mk(&b, "msg-more:{d}", .{code_id})) != null;
+}
+fn jumpToLong(app: *App) void {
+    // Fecha de novo e pula até ela, como um resultado da busca ou o clique numa resposta.
+    cm.qaFechar(long_id);
+    app.handle(.{ .jump_to = long_id });
+}
+fn longOpenAfterJump(app: *App) bool {
+    return app.st.jump == 0 and cm.aberta(long_id) and cm.jumpedTo() == long_id;
+}
+fn toBottom(app: *App) void {
+    const sc = app.st.scrollOf(geral);
+    sc.stick_bottom = true;
+    sc.target = 1e9;
+}
+fn tOtherEmpty(_: *App, b: []u8) []const u8 {
+    return mk(b, "msgcol:{d}", .{other_id});
+}
+fn tOtherWord(_: *App, b: []u8) []const u8 {
+    return mk(b, "msgtext:{d}", .{other_id});
+}
+fn tMineEmpty(_: *App, b: []u8) []const u8 {
+    return mk(b, "msgcol:{d}", .{mine_id});
+}
+fn repliedOther(app: *App) bool {
+    return app.st.reply_to == other_id and app.st.editing == 0 and app.st.selection.empty();
+}
+fn clearCompose(app: *App) void {
+    app.handle(.cancel_compose);
+    app.st.selection = .{};
+}
+fn wordSelected(app: *App) bool {
+    const sel = &app.st.selection;
+    return app.st.reply_to == 0 and !sel.empty() and sel.a_id == other_id and sel.b_id == other_id;
+}
+fn editingMine(app: *App) bool {
+    return app.st.editing == mine_id and app.st.reply_to == 0;
+}
+fn dblOff(app: *App) void {
+    app.st.settings.double_click_reply = false;
+}
+fn dblOn(app: *App) void {
+    app.st.settings.double_click_reply = true;
+}
+fn notReplied(app: *App) bool {
+    return app.st.reply_to == 0 and app.st.editing == 0;
+}
+/// A curta de outra pessoa editada há três dias, como o MESSAGE_UPDATE do Discord manda.
+fn editOther(app: *App) void {
+    edit_ts = @intCast(@divTrunc(gw.nowMs(), 1000) - 3 * 86_400 - 1234);
+    const content = std.heap.c_allocator.dupe(u8, "dá pra responder com dois cliques, viu") catch return;
+    app.events.push(.{ .message_update = .{ .channel = geral, .id = other_id, .content = content, .edited_at = edit_ts } });
+    platform.Window.wake(app.win.wake_type, .gateway);
+}
+fn tEditedOther(_: *App, b: []u8) []const u8 {
+    return mk(b, "edited:{d}", .{other_id});
+}
+fn editTipShown(app: *App) bool {
+    const m = app.store.findAny(other_id) orelse return false;
+    if (m.m.msg.edited_at != edit_ts) return false;
+    const tip = cm.qa_edit_tip[0..cm.qa_edit_tip_len];
+    var cb: [16]u8 = undefined;
+    const clock = w.clock(&cb, edit_ts);
+    var b: [64]u8 = undefined;
+    return qa.find(mk(&b, "edited-at:{d}", .{other_id})) != null and
+        (std.mem.startsWith(u8, tip, "editado em ") or std.mem.startsWith(u8, tip, "edited on ")) and
+        std.mem.indexOf(u8, tip, clock) != null;
+}
+fn historyOpen(app: *App) bool {
+    return app.st.popup == .edicoes and app.st.popup.edicoes.message == other_id;
+}
+fn removeExtras(app: *App) void {
+    for ([_]Id{ long_id, other_id, mine_id }) |id| app.events.push(.{ .message_delete = .{ .channel = geral, .id = id, .local = true } });
+    platform.Window.wake(app.win.wake_type, .gateway);
+}
+fn extrasGone(app: *App) bool {
+    return app.store.findAny(long_id) == null and app.store.findAny(other_id) == null and app.store.findAny(mine_id) == null;
+}
+
+pub const ops_extras = [_]Op{
+    s("mensagem longa, duplo clique e a hora do (editado)"),
+    click("channel:500005"),
+    .{ .wait = 300 },
+    .{ .run = injectExtras },
+    .{ .wait = 400 },
+    expect("a mensagem de 30 linhas aparece recolhida, com Mostrar mais", longCollapsed),
+    .{ .run = rememberHeight },
+    .{ .shot = "57-mensagem-longa" },
+    .{ .click = .{ .dyn = tMore } },
+    expect("Mostrar mais abre a mensagem inteira", longOpen),
+    .{ .shot = "57b-mensagem-longa-aberta" },
+    .{ .click = .{ .dyn = tMore } },
+    expect("Mostrar menos recolhe de novo", longCollapsed),
+    .{ .run = ruScaled },
+    .{ .wait = 800 },
+    expect("em russo e a 125%, a longa continua recolhida, com o botão", longCollapsedRu),
+    .{ .shot = "57c-mensagem-longa-ru-125" },
+    .{ .run = backFromRu },
+    .{ .wait = 400 },
+    .{ .run = openCode },
+    .{ .wait = 800 },
+    .{ .run = showLongCode },
+    .{ .wait = 600 },
+    expect("na demonstração, o bloco de código de mais de 25 linhas aparece recolhido", codeCollapsed),
+    .{ .shot = "57d-codigo-longo" },
+    .{ .run = openGeral },
+    .{ .wait = 400 },
+    .{ .run = jumpToLong },
+    expect("o pulo até uma longa (busca, resposta) abre ela inteira", longOpenAfterJump),
+    .{ .run = toBottom },
+    .{ .wait = 600 },
+    .{ .dclick = .{ .dyn_at = .{ .f = tOtherEmpty, .fx = 0.8, .fy = 0.5 } } },
+    expect("duplo clique no espaço vazio da mensagem de outra pessoa responde a ela", repliedOther),
+    .{ .run = clearCompose },
+    .{ .dclick = .{ .dyn_at = .{ .f = tOtherWord, .fx = 0.2, .fy = 0.5 } } },
+    expect("duplo clique numa palavra continua selecionando a palavra, sem responder", wordSelected),
+    .{ .run = clearCompose },
+    .{ .dclick = .{ .dyn_at = .{ .f = tMineEmpty, .fx = 0.8, .fy = 0.5 } } },
+    expect("duplo clique no espaço vazio da nossa mensagem abre a edição", editingMine),
+    .{ .run = clearCompose },
+    .{ .run = dblOff },
+    .{ .dclick = .{ .dyn_at = .{ .f = tOtherEmpty, .fx = 0.8, .fy = 0.5 } } },
+    expect("com o recurso desligado, o duplo clique no vazio não responde", notReplied),
+    .{ .run = dblOn },
+    .{ .run = clearCompose },
+    .{ .run = editOther },
+    .{ .wait = 300 },
+    .{ .hover = .{ .dyn = tEditedOther } },
+    .{ .wait = 250 },
+    expect("o mouse no (editado) diz quando foi a edição, no formato de hora de quem lê", editTipShown),
+    .{ .shot = "58-editado-em" },
+    .{ .click = .{ .dyn = tEditedOther } },
+    expect("o clique no (editado) abre o histórico das versões", historyOpen),
+    .{ .run = closePopup },
+    .{ .run = removeExtras },
+    expect("as mensagens do teste saem da conversa", extrasGone),
+};
+
 /// Logo depois do READY, antes de qualquer outro roteiro mexer.
 pub const startup = [_]Op{
     s("estado de leitura ao abrir"),
@@ -629,4 +859,4 @@ pub const ops = [_]Op{
     .{ .shot = "56-data-completa" },
     .{ .click = .{ .dyn = tChannelMention } },
     expect("clicar em #canal abre o canal", channelFromMention),
-};
+} ++ ops_extras;

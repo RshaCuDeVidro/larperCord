@@ -45,6 +45,9 @@ pub const StoredMessage = struct {
     height: f32 = 0,
     /// Largura da linha mais longa (usada pelas bolhas).
     natural_w: f32 = 0,
+    /// Mensagem longa (ui/mensagem_extras.zig): a altura do texto que aparece recolhida,
+    /// medida junto com o resto; 0 = curta, aparece sempre inteira.
+    corte: f32 = 0,
     /// Registro de mensagens: apagada pelo autor (fica na tela, marcada) e o
     /// texto de antes da primeira edição (ev_alloc).
     deleted: bool = false,
@@ -2082,6 +2085,11 @@ pub const Store = struct {
                 };
                 if (up.pinned) |p| m.msg.pinned = p;
                 if (up.flags) |f| m.msg.flags = f;
+                // A hora da edição (a dica do "(editado)"), quando o Discord manda.
+                if (up.edited_at) |t| {
+                    m.msg.edited_at = t;
+                    m.msg.edited = true;
+                }
                 // Editada: quem ela chama pode ter mudado.
                 if (up.mentions) |mn| {
                     if (m.msg.mention_roles.len > 0) ev_alloc.free(m.msg.mention_roles);
@@ -2106,8 +2114,12 @@ pub const Store = struct {
                     m.msg.content = t;
                     ev_alloc.free(m.msg.raw);
                     m.msg.raw = up.raw orelse "";
-                    // Fixar também manda o texto, igual: isso não é edição.
-                    if (!same) m.msg.edited = true;
+                    // Fixar também manda o texto, igual: isso não é edição. Sem a hora do
+                    // Discord (a nossa edição, antes da resposta), vale a de agora.
+                    if (!same) {
+                        m.msg.edited = true;
+                        if (up.edited_at == null and now_ms > 0) m.msg.edited_at = @intCast(@min(@divTrunc(now_ms, 1000), std.math.maxInt(u32)));
+                    }
                     m.spans = spans;
                 }
                 if (up.embeds) |e| {
@@ -3640,6 +3652,26 @@ test "reações, edição e exclusão" {
 
     try s.apply(.{ .message_delete = .{ .channel = 10, .id = 7 } }, 0);
     try std.testing.expectEqual(@as(usize, 0), s.channel(10).?.messages.items.len);
+}
+
+test "hora da edição: a do Discord vale; sem ela, a de agora; fixar não é edição" {
+    const c_alloc = std.heap.c_allocator;
+    var s = Store.init(std.testing.allocator);
+    defer s.deinit();
+    _ = try testStore(&s);
+    try s.apply(.{ .message_create = .{ .id = 7, .channel = 10, .author = 2, .timestamp = 0, .content = try c_alloc.dupe(u8, "v0") } }, 0);
+    const m = s.find(s.channel(10).?, 7).?;
+    try std.testing.expectEqual(@as(u32, 0), m.msg.edited_at);
+    // Editada sem a hora (a nossa, antes da resposta do Discord): a de agora.
+    try s.apply(.{ .message_update = .{ .channel = 10, .id = 7, .content = try c_alloc.dupe(u8, "v1") } }, 1_797_000_000_500);
+    try std.testing.expect(m.msg.edited);
+    try std.testing.expectEqual(@as(u32, 1_797_000_000), m.msg.edited_at);
+    // A do Discord chega e fica no lugar.
+    try s.apply(.{ .message_update = .{ .channel = 10, .id = 7, .content = try c_alloc.dupe(u8, "v1"), .edited_at = 1_797_000_042 } }, 1_797_000_060_000);
+    try std.testing.expectEqual(@as(u32, 1_797_000_042), m.msg.edited_at);
+    // Fixar manda o mesmo texto, sem hora: não mexe.
+    try s.apply(.{ .message_update = .{ .channel = 10, .id = 7, .content = try c_alloc.dupe(u8, "v1"), .pinned = true } }, 1_797_000_999_000);
+    try std.testing.expectEqual(@as(u32, 1_797_000_042), m.msg.edited_at);
 }
 
 test "edições: o texto de antes das 3 últimas, sem repetir o mesmo, e desligado não guarda" {

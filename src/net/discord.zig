@@ -1831,6 +1831,8 @@ pub const Gateway = struct {
                 .id = id,
                 .content = content,
                 .raw = raw,
+                // A hora da edição (a dica do "(editado)"); a que só completa os embeds não traz.
+                .edited_at = mensagem_json.editadaEm(d),
                 .embeds = if (has_embeds) try embedsOf(d) else null,
                 .attachments = atts,
                 // Um arquivo tirado da mensagem: a lista que veio é a de agora.
@@ -2833,6 +2835,7 @@ pub const Gateway = struct {
             .nonce = nonce,
             .reply_to = reply,
             .edited = !j.isNull(j.get(m, "edited_timestamp")),
+            .edited_at = mensagem_json.editadaEm(m) orelse 0,
             .attachments = atts,
             .embeds = embeds,
             .system = sys_msg.kind,
