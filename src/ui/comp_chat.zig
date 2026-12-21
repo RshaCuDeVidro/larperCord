@@ -18,6 +18,7 @@ const chamada = @import("chamada.zig");
 const thread_settings = @import("thread_settings.zig");
 const conjuntos = @import("conjuntos.zig");
 const engine = @import("../plugins/engine.zig");
+const visto = @import("visto.zig");
 const types = @import("../core/types.zig");
 const Id = types.Id;
 
@@ -78,7 +79,10 @@ pub fn header(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect) void {
         d.text(dl, fam.get(.bold), 22, r.x + 4, r.y + r.h / 2 - 22, ctx.col(.text), t);
         thread_settings.headerTitle(ctx, dl, ch, .{ .x = r.x + 4, .y = r.y + r.h / 2 - 24, .w = d.width(fam.get(.bold), 22, t), .h = 28 });
         _ = w.botTag(ctx, dl, r.x + 4 + d.width(fam.get(.bold), 22, t), r.y + r.h / 2 - 9, dm_user, false, 1);
-        const sub = if (ch.guild == 0) i18n.tr("mensagem direta", "direct message") else d.printClip(&buf, "{s}  ·  {s}", .{ if (g) |x| x.name else "", ch.topic });
+        var vb: [96]u8 = undefined;
+        // Numa DM com alguém offline: quando o app viu a pessoa online pela última vez.
+        const quando: ?i64 = if (dm_user) |du| visto.de(ctx.store, du.id) else null;
+        const sub = if (quando) |q| d.printClip(&buf, "{s}  ·  {s}", .{ i18n.tr("mensagem direta", "direct message"), visto.texto(&vb, q, ctx.now_ms) }) else if (ch.guild == 0) i18n.tr("mensagem direta", "direct message") else d.printClip(&buf, "{s}  ·  {s}", .{ if (g) |x| x.name else "", ch.topic });
         // Da direita para a esquerda: salvas, caixa de entrada, fixadas, membros,
         // buscar, painéis dos plugins e, sem painel do usuário, as configurações.
         const by = r.y + r.h / 2 - 14;
@@ -110,7 +114,13 @@ pub fn header(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect) void {
         }
         // Numa DM ou grupo: ligar, à esquerda dos outros botões.
         chamada.headerButtons(ctx, dl, ch, bx - 8, r.y + r.h / 2);
-        _ = d.textClipped(dl, fam.get(.regular), 13, r.x + 4, r.y + r.h / 2 + 5, ctx.col(.faint), sub, @max(bx - r.x - 16 - chamada.headerSpace(ctx, ch), 0));
+        const sub_w = d.textClipped(dl, fam.get(.regular), 13, r.x + 4, r.y + r.h / 2 + 5, ctx.col(.faint), sub, @max(bx - r.x - 16 - chamada.headerSpace(ctx, ch), 0));
+        if (quando) |q| if (dm_user) |du| {
+            const vr: d.Rect = .{ .x = r.x + 4, .y = r.y + r.h / 2 + 3, .w = @max(sub_w, 1), .h = 18 };
+            qa.mark(vr, "dm-last-seen:{d}", .{du.id});
+            var db: [512]u8 = undefined;
+            d.tip(ctx, vr, visto.dica(&db, q), d.hit(ctx, 0xB15_70, vr).hovered);
+        };
         return;
     }
 
@@ -146,7 +156,19 @@ pub fn header(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect) void {
     } else if (ch.topic.len > 0 and sx - tx > 222 + panels_w) {
         d.rect(dl, .{ .x = tx, .y = r.y + r.h / 2 - 10, .w = 1, .h = 20 }, ctx.col(.border).mix(ctx.col(.text), 0.05), 0);
         _ = d.textClipped(dl, fam.get(.regular), 14, tx + 14, d.centerY(r, 14), ctx.col(.muted), ch.topic, sx - tx - 214 - panels_w);
-    }
+    } else if (dm_user) |du| if (visto.de(ctx.store, du.id)) |quando| if (sx - tx > 222 + panels_w) {
+        // DM com alguém offline: quando o app viu a pessoa online pela última vez.
+        var vb: [96]u8 = undefined;
+        const vt = visto.texto(&vb, quando, ctx.now_ms);
+        const room = sx - tx - 214 - panels_w;
+        const vr: d.Rect = .{ .x = tx + 14, .y = r.y + r.h / 2 - 12, .w = @min(d.width(fam.get(.regular), 14, vt), room), .h = 24 };
+        const vh = d.hit(ctx, 0xB15_70, vr);
+        qa.mark(vr, "dm-last-seen:{d}", .{du.id});
+        d.rect(dl, .{ .x = tx, .y = r.y + r.h / 2 - 10, .w = 1, .h = 20 }, ctx.col(.border).mix(ctx.col(.text), 0.05), 0);
+        _ = d.textClipped(dl, fam.get(.regular), 14, vr.x, d.centerY(r, 14), ctx.col(.muted), vt, room);
+        var db: [512]u8 = undefined;
+        d.tip(ctx, vr, visto.dica(&db, quando), vh.hovered);
+    };
     // Com a caixa de busca, a lupa pequena não aparece, e os botões ocupam o lugar dela.
     const no_find: f32 = if (search_w > 0) 36 else 0;
     inboxButtons(ctx, dl, sx - 112 + no_find, r.y + r.h / 2 - 14);

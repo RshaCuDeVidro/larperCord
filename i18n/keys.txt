@@ -711,6 +711,7 @@ Click a frame to see its content.
 Click again to confirm
 Click again to decline all
 Click again to delete
+Click again to delete last seen
 Click again to delete the call history
 Click again to delete the name history
 Click again to disable
@@ -1189,6 +1190,7 @@ Delete Category…
 Delete Channel
 Delete Channel…
 Delete everything and close
+Delete last seen ({s})
 Delete Message
 DELETE MESSAGE HISTORY
 Delete name history ({s})
@@ -2189,6 +2191,8 @@ Last message: {s} in #{s}
 Last raid detected: {s}
 Last request {s}: Discord is still preparing it.
 Last request {s}: ready, the link went to your email.
+Last seen
+last seen deleted
 Last seen more than
 Latency
 Laughing
@@ -2820,6 +2824,7 @@ Oldest first
 on
 on a day
 On a message the app saw before it was edited, "(edited)" shows the changes word by word: removed words struck through in red, added words underlined in green. Keeps the last 3 versions, in memory only.
+On an offline friend's profile and DM header: when the app last saw them online. Invisible people look offline. Kept on this computer.
 on now
 On some days of the week
 on this computer
@@ -3551,6 +3556,11 @@ See everything
 See releases on GitHub
 See who voted
 See why
+Seen less than a minute ago
+Seen on {s} at {s}
+Seen yesterday at {s}
+Seen {d} h ago
+Seen {d} min ago
 Sees incoming and loaded messages, in any channel
 Segoe UI, Consolas, Segoe UI Emoji (Windows fonts)
 Select
@@ -4122,6 +4132,7 @@ The interface language ({s}) isn't installed; text in other languages may come o
 The key went to your email (check spam too). It works once, for 30 minutes.
 the language name is empty
 The LARPER_RENDERER variable is set and wins over this choice.
+The last time this app saw them online, while it was open. Invisible people look offline, so they may have been online after that.
 The left strip disappears until the mouse gets close.
 The link and the code only show something once the widget is enabled and saved.
 The link text said: {s}
@@ -4791,6 +4802,7 @@ When off, links are only underlined on hover.
 When someone in the call plays a sound from Discord's soundboard (you too), it plays here, through the call output. Deafened, nothing plays.
 When someone joins the call, each person's volume shows up here.
 When someone mentions you, it shows up here.
+When the app last saw each friend (and each DM partner) online, on their profile and in the DM header while they're offline. Only what the app saw while open: invisible people look offline. One small file per account; ex-friends and anything older than 90 days are removed. Off: nothing is recorded or read.
 When they last wrote in the server, with a click that jumps to it; asks Discord's search when the profile opens.
 When you leave it alone, it does things on its own now and then: drinks coffee, reads, fishes an emoji out of the chat, chases a fly, stacks blocks. Only while the window is focused and only for a few seconds; after a few idle minutes it falls asleep and stops using anything.
 When you stream your screen, a picture of it goes to Discord every 5 minutes, and whoever hovers your LIVE badge sees it. Off, no picture is sent, here and in the official app.

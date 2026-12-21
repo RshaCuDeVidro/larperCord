@@ -319,6 +319,61 @@ fn dmGlobal(_: *App) bool {
     return namedIn("msg", ana, "ana.exe", r) and namedIn("mention", ana, "ana.exe", r) and !serverAvatarIn(ana, r);
 }
 
+// --- Visto por último ---------------------------------------------------------------
+
+fn anaStatus(app: *App, st: types.Status) void {
+    push(app, .{ .presence_update = .{ .user = ana, .status = st } });
+}
+fn anaOnline(app: *App) void {
+    anaStatus(app, .online);
+}
+fn anaIsOnline(app: *App) bool {
+    const u = app.store.user(ana) orelse return false;
+    return u.status == .online and qa.find("dm-last-seen:1001") == null;
+}
+fn anaOffline(app: *App) void {
+    anaStatus(app, .offline);
+}
+/// O topo da DM com a ana offline: "Visto há menos de 1 min" (ela acabou de sair).
+fn dmLastSeen(app: *App) bool {
+    const u = app.store.user(ana) orelse return false;
+    return u.status == .offline and qa.find("dm-last-seen:1001") != null;
+}
+fn openDmCard(app: *App) void {
+    app.st.popup = .{ .profile = .{ .user = ana, .x = 420, .y = 200 } };
+}
+fn cardLastSeen(app: *App) bool {
+    return app.st.popup == .profile and qa.find("profile-last-seen:1001") != null;
+}
+fn fullLastSeen(app: *App) bool {
+    return app.st.popup == .profile_full and qa.find("profile-last-seen:1001") != null;
+}
+/// Online de novo: nada a dizer (nem no topo da DM, nem no cartão).
+fn cardNoLastSeen(app: *App) bool {
+    return app.st.popup == .profile and qa.find("profile-last-seen:1001") == null and qa.find("dm-last-seen:1001") == null;
+}
+/// A interface em 125% (as telas do visto passam pela escala única).
+fn escala125(app: *App) void {
+    app.st.settings.ui_scale = 1.25;
+}
+fn escala100(app: *App) void {
+    app.st.settings.ui_scale = 1;
+}
+fn emEscala(app: *App) bool {
+    return app.ui_size == 1.25;
+}
+fn lastSeenOff(app: *App) void {
+    app.st.settings.last_seen = false;
+}
+fn lastSeenOn(app: *App) void {
+    app.st.settings.last_seen = true;
+}
+/// Desligado: nem com ela offline aparece (e o que tinha sai da memória).
+fn offHidden(app: *App) bool {
+    const u = app.store.user(ana) orelse return false;
+    return u.status == .offline and qa.find("dm-last-seen:1001") == null and @import("ui/visto.zig").de(&app.store, ana) == null;
+}
+
 pub const ops = [_]Op{
     s("perfil do servidor (#19)"),
     run(openSetups),
@@ -399,6 +454,35 @@ pub const ops = [_]Op{
     expect("abre a DM com a ana", dmOpen),
     run(dmMessage),
     expect("na DM, o nome, a menção e a foto globais", dmGlobal),
+
+    s("visto por último"),
+    run(escala125),
+    expect("a interface em 125%", emEscala),
+    run(anaOnline),
+    expect("a ana online: o topo da DM não diz nada", anaIsOnline),
+    run(anaOffline),
+    expect("a ana fica offline: o topo da DM diz quando o app a viu online", dmLastSeen),
+    shot("visto-dm"),
+    run(openDmCard),
+    expect("o cartão dela também", cardLastSeen),
+    shot("visto-cartao"),
+    run(closeAll),
+    run(openFull),
+    expect("e o perfil grande", fullLastSeen),
+    shot("visto-perfil"),
+    run(closeAll),
+    run(anaOnline),
+    run(openDmCard),
+    expect("online de novo: some do cartão e do topo da DM", cardNoLastSeen),
+    run(closeAll),
+    run(lastSeenOff),
+    run(anaOnline),
+    .{ .wait = 100 },
+    run(anaOffline),
+    expect("desligado: ela offline e nada aparece (nada foi anotado)", offHidden),
+    run(lastSeenOn),
+    run(anaOnline),
+    run(escala100),
 };
 
 // --- Cada tema -----------------------------------------------------------------------

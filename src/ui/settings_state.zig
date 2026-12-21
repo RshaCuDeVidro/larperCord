@@ -217,6 +217,10 @@ pub const Settings = struct {
     profile_history: bool = true,
     /// Quem entrou e saiu de cada canal de voz com o app aberto (core/historico_calls.zig).
     call_history: bool = true,
+    /// "Visto por último" (core/visto.zig, ui/visto.zig): quando o app viu cada amigo (e
+    /// cada pessoa de DM) online pela última vez, no perfil e no topo da DM. Desligado,
+    /// nada é anotado, lido nem gravado.
+    last_seen: bool = true,
     /// Os menus do botão direito (mensagem, pessoa, canal e servidor) juntam o que se usa
     /// menos em submenus (ui/submenu.zig); desligado, cada um é a lista de sempre.
     menu_submenus: bool = true,

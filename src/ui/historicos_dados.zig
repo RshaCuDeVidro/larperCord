@@ -6,6 +6,8 @@
 //! fora do cache: "Apagar cache" não leva o histórico. Cada arquivo é só do dono (600).
 //!   perfis.lph          os nomes e fotos (um arquivo por conta, só cresce no fim)
 //!   calls-AAAA-MM.lch   as calls de um mês (os de mais de 90 dias saem; teto de 8 MB)
+//!   visto.lpv           o "Visto por último" de cada amigo (core/visto.zig; regravado
+//!                       inteiro, é pequeno; quem guarda o mapa é ui/visto.zig)
 //!
 //! A interface nunca espera o disco: grava a cada meio minuto (e ao sair, e quando junta
 //! muito), lê quando um perfil ou o histórico de um canal abre, e a resposta chega num
@@ -19,6 +21,7 @@ const platform = @import("../platform/window.zig");
 const formato = @import("../core/historico_formato.zig");
 const hp = @import("../core/historico_perfis.zig");
 const hc = @import("../core/historico_calls.zig");
+const vt = @import("../core/visto.zig");
 const obs = @import("../net/historico_obs.zig");
 const Id = @import("../core/types.zig").Id;
 
@@ -32,6 +35,7 @@ const juntou_calls = 64 << 10;
 const max_memoria = 1 << 20;
 
 const nome_perfis = "perfis.lph";
+const nome_visto = "visto.lpv";
 
 var wake_type: u32 = 0;
 var root_buf: [448]u8 = undefined;
@@ -67,8 +71,10 @@ var parar = false;
 var res_perfil: ?Perfil = null;
 var res_busca: ?Busca = null;
 var res_calls: ?Calls = null;
+var res_visto: ?Visto = null;
 var bytes_perfis: std.atomic.Value(u64) = .init(0);
 var bytes_calls: std.atomic.Value(u64) = .init(0);
+var bytes_visto: std.atomic.Value(u64) = .init(0);
 var cheio: std.atomic.Value(bool) = .init(false);
 
 // --- Só da thread que grava -------------------------------------------------------------
@@ -87,10 +93,14 @@ const Job = union(enum) {
     apagar: struct { conta: Id, perfis: bool, calls: bool },
     remover: Id,
     medir: Id,
+    visto_ler: struct { conta: Id, ger: u32 },
+    visto_gravar: struct { conta: Id, bytes: []u8, juntar: bool, agora_s: i64 },
+    visto_apagar: Id,
 
     fn deinit(j: Job) void {
         switch (j) {
             .anexar => |x| alloc.free(x.bytes),
+            .visto_gravar => |x| alloc.free(x.bytes),
             .buscar => |x| alloc.free(x.texto),
             else => {},
         }
@@ -127,6 +137,18 @@ pub const Calls = struct {
 
     pub fn deinit(x: *Calls) void {
         x.arena.deinit();
+    }
+};
+
+/// O arquivo do "Visto por último" lido (o pedaço bom; vazio = não tinha ou era de outra
+/// coisa). `ger`: o pedido de ui/visto.zig que ele responde.
+pub const Visto = struct {
+    ger: u32,
+    bytes: []u8 = &.{},
+
+    pub fn deinit(v: *Visto) void {
+        if (v.bytes.len > 0) alloc.free(v.bytes);
+        v.bytes = &.{};
     }
 };
 
@@ -386,6 +408,37 @@ pub fn tomarCalls() ?Calls {
     return tomar(Calls, &res_calls);
 }
 
+pub fn tomarVisto() ?Visto {
+    return tomar(Visto, &res_visto);
+}
+
+// --- O "Visto por último" (o mapa mora em ui/visto.zig) --------------------------------
+
+/// Só na memória (a demonstração, os prints, a web): nada do "Visto por último" vai para
+/// o disco nem vem dele.
+pub fn soMemoria() bool {
+    return !noDisco();
+}
+
+/// Pede o arquivo da conta `id`; a resposta chega em `tomarVisto` com o mesmo `ger`.
+pub fn pedirVisto(id: Id, ger: u32) void {
+    if (!noDiscoSemConta()) return;
+    mandar(.{ .visto_ler = .{ .conta = id, .ger = ger } });
+}
+
+/// Grava o mapa inteiro (`bytes`, que passa a ser daqui). `juntar`: o arquivo ainda não
+/// tinha sido lido (o app fechou antes): junta com o que estava lá em vez de trocar.
+pub fn gravarVisto(id: Id, bytes: []u8, juntar: bool, agora_s: i64) void {
+    if (!noDiscoSemConta()) return alloc.free(bytes);
+    mandar(.{ .visto_gravar = .{ .conta = id, .bytes = bytes, .juntar = juntar, .agora_s = agora_s } });
+}
+
+/// "Apagar histórico": o arquivo sai.
+pub fn apagarVisto(id: Id) void {
+    if (!noDiscoSemConta()) return;
+    mandar(.{ .visto_apagar = id });
+}
+
 fn tomar(comptime T: type, slot: *?T) ?T {
     if (mutex == null) return null;
     c.SDL_LockMutex(mutex);
@@ -395,7 +448,7 @@ fn tomar(comptime T: type, slot: *?T) ?T {
     return r;
 }
 
-const Res = union(enum) { perfil: Perfil, busca: Busca, calls: Calls };
+const Res = union(enum) { perfil: Perfil, busca: Busca, calls: Calls, visto: Visto };
 
 fn entregar(r: Res) void {
     c.SDL_LockMutex(mutex);
@@ -411,6 +464,10 @@ fn entregar(r: Res) void {
         .calls => |x| {
             if (res_calls) |*o| o.deinit();
             res_calls = x;
+        },
+        .visto => |x| {
+            if (res_visto) |*o| o.deinit();
+            res_visto = x;
         },
     }
     c.SDL_UnlockMutex(mutex);
@@ -473,9 +530,9 @@ pub fn pedirTamanhos(now_ms: i64) void {
 }
 
 /// Quanto cada um ocupa no disco (atualizado depois de cada gravação).
-pub fn tamanhos() struct { perfis: u64, calls: u64 } {
-    if (memoria) return .{ .perfis = mem_perfis.items.len, .calls = mem_calls.items.len };
-    return .{ .perfis = bytes_perfis.load(.acquire), .calls = bytes_calls.load(.acquire) };
+pub fn tamanhos() struct { perfis: u64, calls: u64, visto: u64 } {
+    if (memoria) return .{ .perfis = mem_perfis.items.len, .calls = mem_calls.items.len, .visto = 0 };
+    return .{ .perfis = bytes_perfis.load(.acquire), .calls = bytes_calls.load(.acquire), .visto = bytes_visto.load(.acquire) };
 }
 
 /// O mês de agora chegou ao teto: as calls não são mais anotadas até o mês virar.
@@ -505,7 +562,7 @@ pub fn encerrar(keep: bool, now_ms: i64) void {
     if (thread) |t| c.SDL_WaitThread(t, null);
     thread = null;
     // A thread parou: o que sobrou sai da memória.
-    inline for (.{ &res_perfil, &res_busca, &res_calls }) |slot| if (slot.*) |*r| {
+    inline for (.{ &res_perfil, &res_busca, &res_calls, &res_visto }) |slot| if (slot.*) |*r| {
         r.deinit();
         slot.* = null;
     };
@@ -630,9 +687,33 @@ fn fazer(job: Job) void {
             medir(x.conta);
         },
         .medir => |id| medir(id),
+        .visto_ler => |x| {
+            var v: Visto = .{ .ger = x.ger };
+            var pb: [600]u8 = undefined;
+            if (caminho(&pb, x.conta, nome_visto)) |path| {
+                const l = Lido.de(path);
+                defer l.deinit();
+                const bom = formato.pedacoBom(l.bytes, vt.magic);
+                // Um arquivo que nem é nosso sai do caminho (.bad): a próxima gravação
+                // começa um novo.
+                if (l.bytes.len > 0 and bom == 0) fsutil.keepBroken(path);
+                if (bom > 0) v.bytes = alloc.dupe(u8, l.bytes[0..bom]) catch &.{};
+            }
+            entregar(.{ .visto = v });
+        },
+        .visto_gravar => |x| {
+            gravarVistoAqui(x.conta, x.bytes, x.juntar, x.agora_s);
+            medir(x.conta);
+        },
+        .visto_apagar => |id| {
+            var pb: [600]u8 = undefined;
+            if (caminho(&pb, id, nome_visto)) |path| _ = c.unlink(path.ptr);
+            medir(id);
+        },
         .remover => |id| {
             var pb: [600]u8 = undefined;
             if (caminho(&pb, id, nome_perfis)) |path| _ = c.unlink(path.ptr);
+            if (caminho(&pb, id, nome_visto)) |path| _ = c.unlink(path.ptr);
             var lista: [64]hc.Arquivo = undefined;
             for (mesesNoDisco(id, &lista)) |a| apagarMes(id, a.mes);
             if (pasta(&pb, id)) |p| _ = c.rmdir(p.ptr);
@@ -756,9 +837,37 @@ fn podar(id: Id, agora_s: i64) void {
     cheio.store(p.cheio, .release);
 }
 
+/// O mapa inteiro no lugar do arquivo (sem ninguém: o arquivo sai). `juntar`: o que já
+/// estava no disco entra também (o mais novo de cada um vale).
+fn gravarVistoAqui(id: Id, bytes: []const u8, juntar: bool, agora_s: i64) void {
+    var pb: [600]u8 = undefined;
+    const path = caminho(&pb, id, nome_visto) orelse return;
+    var final = bytes;
+    var junto: ?[]u8 = null;
+    defer if (junto) |x| alloc.free(x);
+    if (juntar) {
+        const l = Lido.de(path);
+        defer l.deinit();
+        if (l.bytes.len > 0) {
+            var mapa: vt.Mapa = .{};
+            defer mapa.deinit(alloc);
+            _ = mapa.juntar(alloc, l.bytes, agora_s);
+            _ = mapa.juntar(alloc, bytes, agora_s);
+            junto = mapa.serializar(alloc) catch null;
+            if (junto) |x| final = x;
+        }
+    }
+    if (final.len <= vt.magic.len) {
+        _ = c.unlink(path.ptr);
+        return;
+    }
+    _ = fsutil.writePrivate(path, final);
+}
+
 fn medir(id: Id) void {
     var pb: [600]u8 = undefined;
     bytes_perfis.store(if (caminho(&pb, id, nome_perfis)) |p| sys.fileSize(p.ptr) orelse 0 else 0, .release);
+    bytes_visto.store(if (caminho(&pb, id, nome_visto)) |p| sys.fileSize(p.ptr) orelse 0 else 0, .release);
     var lista: [64]hc.Arquivo = undefined;
     var total: u64 = 0;
     for (mesesNoDisco(id, &lista)) |a| total += a.bytes;

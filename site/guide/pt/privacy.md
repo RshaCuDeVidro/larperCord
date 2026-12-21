@@ -31,6 +31,7 @@ Como o cliente oficial, o app avisa o Discord do que você leu, no máximo uma v
 | Mensagens salvas e anotações | `saved-<conta>.json` | Até 500. Nada vai para o Discord |
 | Histórico de nomes | `historico/<conta>/perfis.lph` na pasta de configurações (arquivos 600) | Nomes, nomes de usuário, apelidos e os IDs das fotos que o app já recebeu, a primeira vez que viu cada pessoa e depois só as mudanças. O Apagar cache não leva; Configurações → Privacidade desliga e apaga |
 | Histórico das calls | `historico/<conta>/calls-AAAA-MM.lch` na pasta de configurações (arquivos 600) | Quem entrou e saiu dos canais de voz com o app aberto. 90 dias e 8 MB no máximo; Configurações → Privacidade desliga e apaga |
+| Visto por último | `historico/<conta>/visto.lpv` na pasta de configurações (arquivos 600) | Quando o app viu cada amigo e cada pessoa de DM online pela última vez, um registro pequeno por pessoa. Quem deixa de ser amigo e o de mais de 90 dias saem; Configurações → Privacidade desliga e apaga |
 | Palavras de alerta, filtros, pessoas ignoradas | `settings.kdl` | Ninguém é avisado |
 | Registro de mensagens | Local, na tela | Desligado por padrão |
 | Volume, Silenciar para mim, Tirar ruído e Igualar volume de cada pessoa na call | `settings.kdl`, pelo ID da pessoa | Nada vai para o Discord |
