@@ -528,7 +528,7 @@ fn row(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, variant: Variant, cs: any
     var tb: [96]u8 = undefined;
     const timer = voice_timer.measure(ctx, cs, &tb, if (variant == .tree) fs - 2 else @max(fs - 3, 10));
     // Alguém digitando ali: os pontinhos no fim da linha (o nome encolhe para caber).
-    const typing_w = typingWidth(ctx, cs);
+    const typing_w = marcasWidth(ctx, cs);
     // As partes do tema (theme/parts.zig): a linha, o sinal de não lida e o selo das menções.
     const pst: parts.States = .{ .hover = hb.hovered, .selected = selected, .unread = lit, .mention = pings > 0, .muted = muted_ch };
     const il = parts.look(ctx, .channel_item, pst);
@@ -569,7 +569,7 @@ fn row(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, variant: Variant, cs: any
                 parts.mark(ur, .channel_unread, .{});
             }
             if (pings > 0) badge(ctx, dl, fam, rr.right() - 6, rr.y + rr.h / 2, pings, bl);
-            _ = typingDots(ctx, dl, cs, rr.right() - 6 - badge_w, rr.y + rr.h / 2, hb.hovered);
+            _ = marcas(ctx, dl, cs, rr.right() - 6 - badge_w, rr.y + rr.h / 2, hb.hovered);
         },
         .pills => {
             const pr = rr;
@@ -598,7 +598,7 @@ fn row(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, variant: Variant, cs: any
                 d.circle(dl, pr.right() - 14, pr.y + pr.h / 2, 4, parts.colorOr(ctx, ul.color, ctx.col(.accent)));
                 parts.mark(.{ .x = pr.right() - 18, .y = pr.y + pr.h / 2 - 4, .w = 8, .h = 8 }, .channel_unread, .{});
             }
-            _ = typingDots(ctx, dl, cs, pr.right() - 10 - ind, pr.y + pr.h / 2, hb.hovered);
+            _ = marcas(ctx, dl, cs, pr.right() - 10 - ind, pr.y + pr.h / 2, hb.hovered);
         },
         .tree => {
             if (!custom_bg) {
@@ -625,7 +625,7 @@ fn row(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, variant: Variant, cs: any
                 d.text(dl, fam.get(.bold), fs - 1, rr.right() - 14, d.centerY(rr, fs - 1), parts.colorOr(ctx, ul.color, ctx.col(.accent)), "●");
                 parts.mark(.{ .x = rr.right() - 14, .y = rr.y, .w = 10, .h = rr.h }, .channel_unread, .{});
             }
-            _ = typingDots(ctx, dl, cs, rr.right() - 4 - ind, rr.y + rr.h / 2, hb.hovered);
+            _ = marcas(ctx, dl, cs, rr.right() - 4 - ind, rr.y + rr.h / 2, hb.hovered);
         },
     }
     fade.end();
@@ -749,6 +749,47 @@ fn chatButton(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, h: d.Hit, variant: Vari
 }
 
 // --- Digitando na lista -----------------------------------------------------------
+
+/// O fim da linha de uma conversa: os pontinhos de quem digita encostados em `right` e,
+/// antes deles, o lápis do rascunho. Devolve a largura dos dois.
+fn marcas(ctx: *d.Ctx, dl: *c.ImDrawList, cs: anytype, right: f32, cy: f32, hovered: bool) f32 {
+    const tw = typingDots(ctx, dl, cs, right, cy, hovered);
+    return tw + draftPencil(ctx, dl, cs.info.id, right - tw, cy, hovered);
+}
+
+fn marcasWidth(ctx: *const d.Ctx, cs: anytype) f32 {
+    return typingWidth(ctx, cs) + draftWidth(ctx, cs.info.id);
+}
+
+// --- Rascunho na lista ------------------------------------------------------------------
+
+/// Largura do lápis do rascunho (com o espaço antes): 0 quando não há.
+const draft_space: f32 = 18;
+
+/// A conversa tem texto não enviado guardado (ui/rascunhos.zig) e não é a da caixa agora
+/// (essa mostra o próprio texto). É do rascunho por canal, sem opção à parte; a parte
+/// `channel.draft` do tema esconde com `opacity=0`.
+pub fn draftWidth(ctx: *const d.Ctx, id: Id) f32 {
+    if (id == 0 or id == ctx.st.drafts.current or ctx.st.drafts.get(id) == null) return 0;
+    if (parts.look(ctx, .channel_draft, .{}).opacity <= 0.01) return 0;
+    return draft_space;
+}
+
+/// O lápis encostado em `right`, na altura `cy`; com o mouse em cima, a dica. Devolve a
+/// largura.
+pub fn draftPencil(ctx: *d.Ctx, dl: *c.ImDrawList, id: Id, right: f32, cy: f32, hovered: bool) f32 {
+    const dw = draftWidth(ctx, id);
+    if (dw == 0) return 0;
+    const look = parts.look(ctx, .channel_draft, .{});
+    const col = parts.colorOr(ctx, look.color, ctx.col(.muted)).alpha(look.opacity);
+    const cx = right - dw / 2 - 1;
+    icons.pencil(dl, cx, cy, 0.55, col.u());
+    const r: d.Rect = .{ .x = cx - 7, .y = cy - 8, .w = 14, .h = 16 };
+    parts.mark(r, .channel_draft, .{});
+    qa.mark(r, "row-draft:{d}", .{id});
+    if (hovered and ctx.hovering(r)) d.tip(ctx, r, i18n.tr("Rascunho não enviado", "Unsent draft"), true);
+    return dw;
+}
 
 /// Largura dos pontinhos de "digitando" (com o espaço antes): 0 quando não há.
 const typing_space: f32 = 22;
@@ -1496,7 +1537,7 @@ fn dmList(ctx: *d.Ctx, n: *const kdl.Node, fam: *d.Family, variant: Variant, r_i
         const name_col = nameInk(ctx, selected, dm_lit, dm_muted, hb.hovered);
         const name = if (group) cs.info.name else ctx.store.friendNick(u.?.id) orelse u.?.name;
         // Alguém digitando na conversa: os pontinhos no fim da linha.
-        const typing_w = typingWidth(ctx, cs);
+        const typing_w = marcasWidth(ctx, cs);
         if (tree) {
             if (selected and !slide) d.rect(dl, rr, ctx.col(.accent), 0) else if (hb.hovered and !(selected and slide)) d.rect(dl, rr, ctx.col(.hover), 0);
             var buf: [96]u8 = undefined;
@@ -1507,7 +1548,7 @@ fn dmList(ctx: *d.Ctx, n: *const kdl.Node, fam: *d.Family, variant: Variant, r_i
                 std.fmt.bufPrint(&buf, "{s} {s} @{s}{s}", .{ branch, w.statusGlyph(u.?.status), name, w.botSuffix(u) }) catch name;
             if (u != null and u.?.bot) qa.mark(rr, "bot-tag:{d}", .{u.?.id});
             _ = d.textClipped(dl, fam.get(if (dm_lit or selected) .bold else .regular), fs - 1, rr.x + 4, d.centerY(rr, fs - 1), name_col.mix(ctx.col(.accent_text), cov), t, rr.w - 8 - typing_w);
-            _ = typingDots(ctx, dl, cs, rr.right() - 4, rr.y + rr.h / 2, hb.hovered);
+            _ = marcas(ctx, dl, cs, rr.right() - 4, rr.y + rr.h / 2, hb.hovered);
         } else {
             const radius = if (variant == .pills) rr.h / 2 else ctx.th.radius;
             if (k > 0.01) d.rect(dl, rr, if (variant == .pills and selected and !slide) ctx.col(.accent) else ctx.col(.selected).alpha(k), radius);
@@ -1539,7 +1580,7 @@ fn dmList(ctx: *d.Ctx, n: *const kdl.Node, fam: *d.Family, variant: Variant, r_i
             if (dm_pings > 0) {
                 badgeAt(ctx, dl, fam, rr.right() - 6, rr.y + rr.h / 2, dm_pings);
             } else if (dot) d.circle(dl, rr.right() - 12, rr.y + rr.h / 2, 4, ctx.col(.danger));
-            _ = typingDots(ctx, dl, cs, rr.right() - 6 - right_w, rr.y + rr.h / 2, hb.hovered);
+            _ = marcas(ctx, dl, cs, rr.right() - 6 - right_w, rr.y + rr.h / 2, hb.hovered);
         }
         y += row_h;
     }

@@ -384,6 +384,40 @@ fn chipOtherServer(app: *App) bool {
     return app.st.activeChannel() == gw.channelId(1, 4) and chipShown(app);
 }
 
+/// A mesma palavra no #memes, do mesmo servidor do #geral: a etiqueta do canal deixa de fora.
+var memes_zebra: Id = 0;
+fn injectMemes(app: *App) void {
+    memes_zebra = types.makeSnowflake(gw.nowMs(), 0x3c210);
+    const content = std.heap.c_allocator.dupe(u8, "qa: no memes também passou uma zebralistrada") catch return;
+    push(app, .{ .message_create = .{ .id = memes_zebra, .channel = memes, .author = 1002, .timestamp = @divTrunc(gw.nowMs(), 1000), .content = content } });
+}
+fn closeSearch(_: *App) void {
+    search.close();
+}
+fn channelChipShown(_: *App) bool {
+    return search.open and search.canal == geral and qa.find("search-channel-chip") != null and qa.find("search-scope-chip") == null;
+}
+fn zebraInGeral(_: *App) bool {
+    if (search.source != .local or search.scanning) return false;
+    return search.results.items.len == 1 and listed(scatter[0]) and !listed(memes_zebra);
+}
+fn channelAsked(_: *App) bool {
+    return done() and sent("content=zebral&") and sent("&channel_id=500005") and gw.sent.searches.load(.monotonic) == searches_before + 1;
+}
+fn serverChipBack(_: *App) bool {
+    return search.canal == 0 and !search.everywhere and qa.find("search-channel-chip") == null and qa.find("search-scope-chip") != null;
+}
+fn serverAskedAgain(app: *App) bool {
+    // Sem a etiqueta do canal: o Discord recebe a pergunta de novo, sem o canal, e o que
+    // está aqui inclui o #memes.
+    return serverChipBack(app) and done() and sent("content=zebral&") and !sent("channel_id=") and
+        gw.sent.searches.load(.monotonic) == searches_before + 2 and listed(memes_zebra) and listed(scatter[0]);
+}
+fn zebraInServer(app: *App) bool {
+    if (search.source != .local or search.scanning) return false;
+    return serverChipBack(app) and listed(scatter[0]) and listed(memes_zebra) and !listed(scatter[1]);
+}
+
 fn injectTwin(app: *App) void {
     const name = std.heap.c_allocator.dupe(u8, "kaique") catch return;
     app.store.apply(.{ .user_upsert = .{ .id = twin, .name = name, .bot = true } }, 0) catch {};
@@ -665,6 +699,39 @@ pub const ops = [_]Op{
     .{ .run = toOtherServer },
     expect("outro servidor: a etiqueta volta, com ele", chipOtherServer),
     .{ .run = toGeral },
+
+    s("busca: Ctrl+F dentro do canal"),
+    .{ .run = closeSearch },
+    .{ .run = injectMemes },
+    .{ .wait = 100 },
+    .{ .key = .{ .key = c.ImGuiKey_F, .ctrl = true } },
+    expect("Ctrl+F num canal do servidor abre a busca com a etiqueta do canal", channelChipShown),
+    .{ .text = "zebral" },
+    expect("com a etiqueta do canal, só as mensagens dele (o #memes fica de fora)", zebraInGeral),
+    .{ .wait = 150 },
+    .{ .shot = "busca-canal" },
+    .{ .run = noteSearches },
+    key(c.ImGuiKey_Enter),
+    expect("o Enter pergunta ao Discord só neste canal (channel_id)", channelAsked),
+    click("search-channel-chip"),
+    expect("tirar a etiqueta do canal traz a do servidor e pergunta de novo, sem o canal", serverAskedAgain),
+    key(c.ImGuiKey_Escape),
+    expect("Esc fecha", isClosed),
+    .{ .key = .{ .key = c.ImGuiKey_F, .ctrl = true } },
+    expect("o Ctrl+F traz a etiqueta do canal de novo", channelChipShown),
+    .{ .wait = 200 },
+    .{ .text = "zebral" },
+    expect("de novo só o #geral", zebraInGeral),
+    click("search-clear"),
+    .{ .wait = 100 },
+    key(c.ImGuiKey_Backspace),
+    .{ .text = "zebral" },
+    expect("Backspace com a caixa vazia tira a do canal: o servidor inteiro, só ele", zebraInServer),
+    click("search-clear"),
+    .{ .wait = 100 },
+    key(c.ImGuiKey_Backspace),
+    expect("o segundo Backspace tira a do servidor", chipGone),
+    key(c.ImGuiKey_Escape),
 
     s("busca: duas pessoas com o mesmo nome"),
     .{ .run = injectTwin },

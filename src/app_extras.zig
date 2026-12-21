@@ -15,12 +15,14 @@ pub fn handle(app: *App, cmd: extras.Cmd) void {
     app.cmd(.{ .extras = cmd });
 }
 
-/// As respostas da rede: o cartão do presente (ui/presente.zig) fica com elas.
+/// As respostas da rede: o cartão do presente (ui/presente.zig) e o do link de mensagem
+/// (ui/link_mensagem.zig) ficam com elas.
 pub fn onEvent(app: *App, e: extras.Event) void {
     switch (e) {
         .presente, .resgate => @import("ui/presente.zig").deliver(e),
         .origem_emoji => @import("ui/extras.zig").deliverOrigem(e.origem_emoji),
         .thread_notif => |t| app.store.setThreadNotif(t.thread, t.flags, t.mudo),
+        .mensagem_link => |x| @import("ui/link_mensagem.zig").deliver(x),
     }
 }
 
@@ -62,7 +64,7 @@ fn demo(app: *App, cmd: extras.Cmd) !void {
         // Os CHANNEL_DELETE dos pedidos recusados.
         .recusar_pedidos => |ids| for (ids) |id| try app.store.apply(.{ .channel_delete = id }, nowMs()),
         // O gateway falso responde (net/fake_extras.zig).
-        .thread_notif, .acenar, .origem_emoji, .entrar_servidor => {},
+        .thread_notif, .acenar, .origem_emoji, .entrar_servidor, .mensagem_link => {},
         // O RELATIONSHIP_UPDATE com o apelido novo.
         .apelido_amigo => |x| {
             const t = extras.apelidoLimpo(x.nome);

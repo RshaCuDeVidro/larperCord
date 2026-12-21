@@ -25,6 +25,7 @@ const cover = @import("media_cover.zig");
 const media_refresh = @import("../core/media_refresh.zig");
 const interact = @import("interact.zig");
 const presente_ui = @import("presente.zig");
+const link_mensagem_ui = @import("link_mensagem.zig");
 
 const max_w: f32 = 520;
 const gap: f32 = 6;
@@ -167,9 +168,10 @@ pub fn block(ctx: *d.Ctx, dl: ?*c.ImDrawList, m: *const StoredMessage, x: f32, y
     cur_guild = ctx.store.guildOfChannel(m.msg.channel);
     const invites = hasInvite(m);
     const gifts = presente_ui.hasGift(m);
+    const msg_links = link_mensagem_ui.has(ctx, m);
     const aceno = @import("extras.zig").temAceno(ctx, &m.msg);
     const foot = interact.footerHeight(m, ctx.now_ms);
-    if (m.msg.embeds.len == 0 and !invites and !gifts and !aceno and foot == 0) return 0;
+    if (m.msg.embeds.len == 0 and !invites and !gifts and !msg_links and !aceno and foot == 0) return 0;
     // Botões e menus dos cartões sabem de que mensagem são.
     interact.beginMessage(m);
     var y = y_in;
@@ -217,6 +219,8 @@ pub fn block(ctx: *d.Ctx, dl: ?*c.ImDrawList, m: *const StoredMessage, x: f32, y
     }
     // Links de presente: o cartão com o Resgatar (ui/presente.zig).
     if (gifts) y += presente_ui.block(ctx, dl, m, x, y, avail, alpha, gap);
+    // Links de mensagem: quem escreveu e o começo do texto (ui/link_mensagem.zig).
+    if (msg_links) y += link_mensagem_ui.block(ctx, dl, m, x, y, avail, alpha, gap);
     // Alguém entrou: "Acenar para dar oi!" com uma figurinha (ui/extras.zig).
     if (aceno) {
         if (dl) |l| @import("extras.zig").botaoAceno(ctx, l, &m.msg, x, y, alpha);

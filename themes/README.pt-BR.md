@@ -264,6 +264,7 @@ O [`community/studio-ink.kdl`](community/studio-ink.kdl) usa quase toda a lista 
 | `member.platform` | | `color` `opacity` | os ícones de onde a pessoa está conectada (computador, celular, navegador, console) ao lado do nome; `opacity=0` esconde |
 | `member.count` | | `color` `opacity` `weight` | quantos online e quantos membros ao todo, no topo da lista de membros de um servidor |
 | `channel.typing` | | `color` `opacity` | os pontinhos na linha de um canal ou DM enquanto outra pessoa digita ali |
+| `channel.draft` | | `color` `opacity` | o lápis na linha de um canal, thread ou DM com texto não enviado na caixa; `opacity=0` esconde |
 | `guild-bar.counter` | `hover` | `color` `opacity` `weight` | os contadores de amigos online e de servidores embaixo do botão das mensagens diretas |
 | `profile.theme` | | `border` `border-width` `radius` `opacity` | o tema de duas cores do Nitro no cartão e no perfil grande; `opacity` é o quanto das cores do perfil aparece (0 deixa o visual do app), `border` troca a moldura nas cores cruas do perfil |
 | `member.nameplate` | `self` `offline` `hover` | `opacity` `radius` | a arte da plaquinha atrás do nome na lista de membros e na de DMs; `opacity=0` esconde |
@@ -309,6 +310,7 @@ tree, pills; `member-list`: discord, tty; `composer`: box, pill, prompt), com es
   foto nos perfis. Sem `color`, os ícones ficam na cor do status da pessoa.
 - `member.count`: só a lista de membros de um servidor (o grupo mostra o título dele).
 - `channel.typing`: os canais do servidor e a lista de DMs, em todas as variantes de `channel-list`.
+- `channel.draft`: os canais do servidor, as threads e a lista de DMs, em todas as variantes de `channel-list`; a conversa aberta mostra o texto na caixa no lugar dele.
 - `guild-bar.counter`: o `guild-bar` na barra vertical e com `variant=list`; a bolinha verde dos amigos continua com o
   token `online`. Configurações → Aparência → "Contadores na barra de servidores" desliga para todo mundo.
 - `guild-bar.dm`: as fotos ficam empilhadas embaixo do botão na barra vertical (até 5), logo depois dele na barra

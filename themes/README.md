@@ -262,6 +262,7 @@ Theme section: it shows the name with the states it has right now, ready to past
 | `member.platform` | | `color` `opacity` | the icons of where someone is connected (desktop, mobile, web, console) next to the name; `opacity=0` hides them |
 | `member.count` | | `color` `opacity` `weight` | the online and total member count at the top of a server's member list |
 | `channel.typing` | | `color` `opacity` | the dots on a channel or DM row while someone else is typing there |
+| `channel.draft` | | `color` `opacity` | the pencil on a channel, thread or DM row with unsent text in the message box; `opacity=0` hides it |
 | `guild-bar.counter` | `hover` | `color` `opacity` `weight` | the online friends and server counts under the Direct Messages button |
 | `profile.theme` | | `border` `border-width` `radius` `opacity` | the two-color Nitro theme of a profile card and full profile; `opacity` is how much of the profile's colors shows (0 keeps the app's look), `border` replaces the frame in the profile's raw colors |
 | `member.nameplate` | `self` `offline` `hover` | `opacity` `radius` | the nameplate art behind a name in the member list and the DM list; `opacity=0` hides it |
@@ -306,6 +307,7 @@ pills; `member-list`: discord, tty; `composer`: box, pill, prompt), with these d
   profiles. Without `color` the icons take the person's status color.
 - `member.count`: only the member list of a server (a group shows its own heading).
 - `channel.typing`: server channels and the DM list, in every `channel-list` variant.
+- `channel.draft`: server channels, threads and the DM list, in every `channel-list` variant; the open conversation shows its text in the box instead.
 - `guild-bar.counter`: `guild-bar` in the vertical bar and `variant=list`; the green dot of the friends count keeps
   the `online` token. Settings → Appearance → "Counters in the server bar" turns them off for everyone.
 - `guild-bar.dm`: the pictures stack under the button in the vertical bar (up to 5), follow it in the horizontal bar

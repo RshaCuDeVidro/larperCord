@@ -129,6 +129,9 @@ O cliente oficial é um navegador inteiro disfarçado de app. No mesmo PC:
 - **Amostras de cor**: `#ff5500`, `rgb(255, 85, 0)` e `hsl(…)` numa mensagem, também em código, ganham
   um quadradinho daquela cor; o mouse em cima mostra em hex e em rgb, e o clique copia o código. Número de
   issue e ano (`#123`, `#2024`) não são cor.
+- **Prévia de links de mensagem**: um link para uma mensagem do Discord ganha um cartão com quem escreveu, o
+  começo do texto, os anexos ou uma miniatura e o canal; o clique leva até ela. A mensagem que o app não tem
+  é pedida ao Discord só quando o cartão aparece, em canais que você pode ler, uma vez por sessão.
 - **Uma caixa de mensagem mais limpa** (opcional): o microfone, as opções de envio, o GIF e o emoji ficam
   atrás de um botão só no fim da caixa, que mostra a fileira com um clique ou com o mouse em cima da caixa.
 - **Legenda nos GIFs**: o **Aa** num GIF do seletor abre um estúdio em duas colunas com prévia ao vivo e
@@ -218,8 +221,9 @@ O cliente oficial é um navegador inteiro disfarçado de app. No mesmo PC:
   na hora ao abrir e o histórico de verdade chega por cima, sem pular a rolagem. `Ctrl+F` responde
   a cada tecla com um índice local das mensagens que já estão no seu computador, sem internet
   ("hypr" já acha "hyprland"), com `from:nome`, `in:canal`, `mentions:nome`, `has:link`,
-  `has:imagem`, `has:arquivo`, `has:video`, `has:som`, `before:` e `after:`. Num servidor, busca nele
-  (tire a etiqueta "em:" para buscar em todo lugar); o Enter, ou um segundo parado enquanto digita,
+  `has:imagem`, `has:arquivo`, `has:video`, `has:som`, `before:` e `after:`. Num servidor, busca nele,
+  e dentro de um canal o `Ctrl+F` busca só no canal (tire a etiqueta "em:" para abrir para o servidor, e de
+  novo para buscar em todo lugar); o Enter, ou um segundo parado enquanto digita,
   junta o que o Discord achar (do lado das DMs, naquela conversa ou em todas as suas DMs e grupos de
   uma vez). Duas pessoas com o mesmo nome não se confundem (a lista pergunta qual). Clicar no
   resultado pula até a mensagem. Dá para desligar e apagar em

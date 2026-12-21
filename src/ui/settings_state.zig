@@ -250,6 +250,10 @@ pub const Settings = struct {
     /// Um quadradinho da cor antes de cada código de cor nas mensagens (`#ff5500`, `rgb(…)`,
     /// `hsl(…)`; core/codigo_cor.zig, ui/rich.zig). Desligado, nada é procurado nem desenhado.
     color_swatches: bool = true,
+    /// Embaixo de uma mensagem com link para outra mensagem do Discord, um cartão com quem
+    /// escreveu e o começo do texto (core/link_mensagem.zig, ui/link_mensagem.zig). Desligado,
+    /// nada é pedido nem desenhado.
+    message_link_previews: bool = true,
     /// Os botões à direita da caixa de texto (microfone, opções de envio, GIF, emoji) ficam
     /// atrás de um botão só, e o texto ganha o lugar (ui/comp_messages.zig). Desligado de
     /// começo: a caixa de sempre. `composer_icons_hover`: com o mouse em cima da caixa, a
@@ -598,6 +602,8 @@ pub const Settings = struct {
         h = h *% 31 +% @intFromBool(s.data_saver);
         // A amostra de cor ocupa lugar antes do código (ui/rich.zig).
         h = h *% 31 +% @intFromBool(s.color_swatches);
+        // O cartão de um link de mensagem ocupa lugar embaixo dela (ui/link_mensagem.zig).
+        h = h *% 31 +% @intFromBool(s.message_link_previews);
         return h;
     }
 };
