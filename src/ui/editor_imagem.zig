@@ -210,6 +210,9 @@ const Editor = struct {
     cor_propria: ?dw.Cor = null,
     hex: [8]u8 = @splat(0),
     hex_aberto: bool = false,
+    /// Quadros pedindo o foco do teclado para o campo do código da cor, que acabou de
+    /// abrir (digitar "E5" não troca de ferramenta).
+    hex_focar: u8 = 0,
     /// O zoom (1 = cabe na tela) e o ponto da imagem no meio da tela (null: o meio dela).
     zoom: f32 = 1,
     centro: ?dw.P = null,
@@ -489,13 +492,18 @@ fn lupaQuadro(ctx: *d.Ctx, e: *Editor, tela: d.Rect, vv: Vista) void {
 
 // --- Editar ------------------------------------------------------------------------
 
+/// No meio de um arrasto, desfazer e refazer esperam: o arrasto mexe no corte (ou num
+/// objeto) direto e, ao soltar, volta ao de antes dele; um giro desfeito no meio deixaria
+/// esse "antes" fora da imagem e estragaria a história.
 fn desfazer(ctx: *d.Ctx, e: *Editor) void {
+    if (e.arrasto != null) return;
     fecharTexto(ctx, e, true);
     _ = e.doc.desfazer(alloc) catch return semMemoria(ctx);
     validarSel(e);
 }
 
 fn refazer(ctx: *d.Ctx, e: *Editor) void {
+    if (e.arrasto != null) return;
     fecharTexto(ctx, e, true);
     _ = e.doc.refazer(alloc) catch return semMemoria(ctx);
     validarSel(e);
@@ -508,6 +516,7 @@ fn validarSel(e: *Editor) void {
 }
 
 fn recomecar(ctx: *d.Ctx, e: *Editor) void {
+    cancelarArrasto(e);
     fecharTexto(ctx, e, false);
     e.sel = null;
     e.doc.recomecar(alloc) catch return semMemoria(ctx);
@@ -515,6 +524,8 @@ fn recomecar(ctx: *d.Ctx, e: *Editor) void {
 }
 
 fn girar(ctx: *d.Ctx, e: *Editor, g: ie.Giro) void {
+    // (Um botão clicado enquanto o do meio move a vista.)
+    cancelarArrasto(e);
     fecharTexto(ctx, e, true);
     e.doc.girar(alloc, g) catch return semMemoria(ctx);
     ajustar(ctx, e);
@@ -608,6 +619,7 @@ fn nomePng(buf: []u8, nome: []const u8) []const u8 {
 fn concluir(ctx: *d.Ctx, e: *Editor, index: u8) void {
     fecharTexto(ctx, e, true);
     if (!e.doc.mudou()) return popup.close(ctx);
+    e.doc.prender();
     const corte = e.doc.corte;
     const out = ie.recortar(alloc, e.px, e.w, e.h, e.doc.pos.exif(), corte, e.doc.areas.items) catch return semMemoria(ctx);
     defer alloc.free(out);
@@ -961,12 +973,11 @@ fn ponto(v: d.Rect, s: f32, p: dw.P) c.ImVec2 {
     return d.v(v.x + p.x * s, v.y + p.y * s);
 }
 
-/// O ponto do mouse em pixels da imagem (preso dentro dela).
+/// O ponto do mouse em pixels da imagem (preso dentro dela, também com o mouse fora da
+/// janela).
 fn pontoImagem(e: *const Editor, ctx: *const d.Ctx, v: d.Rect, s: f32) [2]i64 {
     const w, const h = e.doc.dims();
-    const x: i64 = @intFromFloat(@round((ctx.mouse.x - v.x) / s));
-    const y: i64 = @intFromFloat(@round((ctx.mouse.y - v.y) / s));
-    return .{ std.math.clamp(x, 0, w), std.math.clamp(y, 0, h) };
+    return .{ ie.pixelDaTela(ctx.mouse.x, v.x, s, w), ie.pixelDaTela(ctx.mouse.y, v.y, s, h) };
 }
 
 /// O ponto do mouse em pixels da imagem, sem prender.
@@ -1303,6 +1314,7 @@ fn barraOpcoes(ctx: *d.Ctx, e: *Editor, dl: *c.ImDrawList, m: Medidas) void {
         d.tip(ctx, r, i18n.tr("Outra cor (código RRGGBB)", "Other color (RRGGBB code)"), hb.hovered);
         if (hb.clicked) {
             e.hex_aberto = !e.hex_aberto;
+            e.hex_focar = if (e.hex_aberto) 6 else 0;
             if (e.cor_propria) |cp| usarCor(ctx, e, cp);
             if (e.hex_aberto and e.hex[0] == 0) _ = std.fmt.bufPrint(&e.hex, "{X:0>2}{X:0>2}{X:0>2}", .{ cor[0], cor[1], cor[2] }) catch {};
         }
@@ -1314,12 +1326,18 @@ fn barraOpcoes(ctx: *d.Ctx, e: *Editor, dl: *c.ImDrawList, m: Medidas) void {
             c.ImGui_SetCursorScreenPos(d.v(hr.x + 16, hr.y + 3));
             c.ImGui_SetNextItemWidth(hr.w - 20);
             c.ImGui_PushStyleColor(c.ImGuiCol_FrameBg, 0);
-            if (c.ImGui_InputTextWithHint("##editor-hex", "RRGGBB", &e.hex, 7, c.ImGuiInputTextFlags_CharsHexadecimal | c.ImGuiInputTextFlags_CharsUppercase)) {
+            // Recém-aberto: o teclado vai para o campo, com o código todo escolhido.
+            if (e.hex_focar > 0) {
+                c.ImGui_SetKeyboardFocusHere();
+                e.hex_focar -= 1;
+            }
+            if (c.ImGui_InputTextWithHint("##editor-hex", "RRGGBB", &e.hex, 7, c.ImGuiInputTextFlags_CharsHexadecimal | c.ImGuiInputTextFlags_CharsUppercase | c.ImGuiInputTextFlags_AutoSelectAll)) {
                 if (pastas.parseHex(std.mem.sliceTo(&e.hex, 0))) |val| {
                     e.cor_propria = corDe(val);
                     usarCor(ctx, e, e.cor_propria.?);
                 }
             }
+            if (c.ImGui_IsItemActive()) e.hex_focar = 0;
             if (c.ImGui_IsItemDeactivated() and (c.ImGui_IsKeyPressed(c.ImGuiKey_Enter) or c.ImGui_IsKeyPressed(c.ImGuiKey_KeypadEnter))) e.hex_aberto = false;
             c.ImGui_PopStyleColor();
             c.ImGui_PopFont();
@@ -1701,6 +1719,7 @@ fn teclas(ctx: *d.Ctx, e: *Editor, m: Medidas, index: u8) void {
         if (e.arrasto != null) return cancelarArrasto(e);
         if (e.hex_aberto) {
             e.hex_aberto = false;
+            e.hex_focar = 0;
             return;
         }
         e.sel = null;

@@ -1094,8 +1094,17 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
     if (!grouped) return;
     // O submenu aberto: as teclas, o mouse deste quadro e a janela dele, também fora da
     // região que rola.
-    if (sub.aberto != .nenhum and c.ImGui_IsKeyPressed(c.ImGuiKey_LeftArrow)) sub.fecharTecla();
-    if (sobre == .grupo and (c.ImGui_IsKeyPressed(c.ImGuiKey_RightArrow) or c.ImGui_IsKeyPressed(c.ImGuiKey_Enter) or c.ImGui_IsKeyPressed(c.ImGuiKey_KeypadEnter))) clicou = sobre.grupo;
+    // A seta de volta para o menu fecha o submenu (← com ele à direita, → com ele à
+    // esquerda); →, Enter e o clique na linha de um grupo abrem.
+    const seta_esq = c.ImGui_IsKeyPressed(c.ImGuiKey_LeftArrow);
+    const seta_dir = c.ImGui_IsKeyPressed(c.ImGuiKey_RightArrow);
+    const volta = switch (submenu.setaQueFecha(sub_lado)) {
+        .esquerda => seta_esq,
+        .direita => seta_dir,
+    };
+    if (sub.aberto != .nenhum and volta) {
+        sub.fecharTecla();
+    } else if (sobre == .grupo and (seta_dir or c.ImGui_IsKeyPressed(c.ImGuiKey_Enter) or c.ImGui_IsKeyPressed(c.ImGuiKey_KeypadEnter))) clicou = sobre.grupo;
     sub.passo(.{
         .agora = ctx.now_ms,
         .mouse = .{ ctx.mouse.x, ctx.mouse.y },
@@ -1103,7 +1112,7 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
         .clicou = clicou,
         .segurando = c.ImGui_IsMouseDown(0),
         .sub = sub_rect,
-        .direita = sub_direita,
+        .lado = sub_lado,
     });
     if (sub.acordar(ctx.now_ms)) |t| anim.at(t);
     if (sub.aberto == .nenhum) {
@@ -1192,9 +1201,9 @@ fn grupoRow(ctx: *d.Ctx, dl: *c.ImDrawList, g: Grupo, items: []const Item, ir: d
 // com as linhas desenhadas como as dele. O clique num item dele roda o mesmo `choose`.
 
 var sub: submenu.Estado = .{};
-/// Onde o submenu ficou no quadro anterior (null: fechado) e de que lado do menu.
+/// Onde o submenu ficou no quadro anterior (null: fechado) e de que lado da linha do grupo.
 var sub_rect: ?d.Rect = null;
-var sub_direita = true;
+var sub_lado: submenu.Lado = .direita;
 /// O grupo desenhado no quadro anterior e quando ele apareceu (a entrada curta).
 var sub_visto: Grupo = .nenhum;
 var sub_t0: i64 = 0;
@@ -1259,7 +1268,7 @@ fn drawSub(ctx: *d.Ctx, kind: state.MenuKind, id: Id, items: []const Item, menu_
     const lg = submenu.lugar(menu_r, linha, sw, sh, ctx.win);
     const r = lg.r;
     sub_rect = r;
-    sub_direita = lg.direita;
+    sub_lado = lg.lado;
     if (sub_visto != g) {
         sub_visto = g;
         sub_t0 = ctx.now_ms;
@@ -1310,13 +1319,29 @@ fn drawSub(ctx: *d.Ctx, kind: state.MenuKind, id: Id, items: []const Item, menu_
         d.endRegion(ctx, yy, r.x);
         ctx.dl = dl;
     }
-    // A entrada: aparece deslizando um tico, do lado do menu.
+    // A entrada: aparece deslizando um tico, saindo da linha do grupo.
     const k = anim.g(.popups).since(sub_t0, 90);
     if (k < 1) {
-        const dx = (if (lg.direita) @as(f32, -6) else 6) * (1 - k);
-        const o = d.v(if (lg.direita) r.x else r.right(), linha.y + linha.h / 2);
-        d.transformVertsXY(dl, v0, o, 0.98 + 0.02 * k, dx, 0, k);
-        if (scrolls) d.transformVertsXY(idl, v1, o, 0.98 + 0.02 * k, dx, 0, k);
+        const dx: f32 = switch (lg.lado) {
+            .direita => -6,
+            .esquerda => 6,
+            .embaixo, .emcima => 0,
+        };
+        const dy: f32 = switch (lg.lado) {
+            .embaixo => -6,
+            .emcima => 6,
+            .direita, .esquerda => 0,
+        };
+        const meio_y = linha.y + linha.h / 2;
+        const meio_x = std.math.clamp(linha.x + linha.w / 2, r.x, r.right());
+        const o = switch (lg.lado) {
+            .direita => d.v(r.x, meio_y),
+            .esquerda => d.v(r.right(), meio_y),
+            .embaixo => d.v(meio_x, r.y),
+            .emcima => d.v(meio_x, r.bottom()),
+        };
+        d.transformVertsXY(dl, v0, o, 0.98 + 0.02 * k, dx * (1 - k), dy * (1 - k), k);
+        if (scrolls) d.transformVertsXY(idl, v1, o, 0.98 + 0.02 * k, dx * (1 - k), dy * (1 - k), k);
     }
     if (escolha) |item| return .{ .item = item, .r = r };
     return null;

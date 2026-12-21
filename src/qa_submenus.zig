@@ -1,9 +1,10 @@
 //! QA dos submenus dos menus de contexto (ui/submenu.zig, ui/popup.zig), na bateria geral
 //! e em QA_SUITE=submenus (tools/qa.sh roda de novo no tema terminal, em japonês e com a
 //! interface em 125%): passar o mouse abre o grupo, o clique num item dele roda a ação de
-//! sempre, Esc e ← fecham só o submenu, a diagonal até ele por cima de outra linha não
-//! fecha (e o caminho reto fecha), ele vira para a esquerda sem espaço e rola numa janela
-//! baixa, e com o interruptor de Recursos desligado o menu é a lista de sempre.
+//! sempre, Esc e a seta de volta para o menu fecham só o submenu, a diagonal até ele por
+//! cima de outra linha não fecha (e o caminho reto fecha), ele vira para a esquerda sem
+//! espaço, abre embaixo da linha do grupo numa janela estreita e rola numa janela baixa, e
+//! com o interruptor de Recursos desligado o menu é a lista de sempre.
 const std = @import("std");
 const c = @import("c");
 const App = @import("app.zig").App;
@@ -136,6 +137,13 @@ fn aoLado(app: *App) bool {
     const sr = qa.find("popup-submenu") orelse return false;
     return sr.x >= m.right() - 0.5 or sr.right() <= m.x + 0.5;
 }
+/// Janela estreita: embaixo da linha do grupo, sem cobrir ela.
+fn embaixoDoGrupo(app: *App) bool {
+    if (!aberto("Guardar")(app)) return false;
+    const g = qa.find("menu-grupo:Guardar") orelse return false;
+    const sr = qa.find("popup-submenu") orelse return false;
+    return sr.y >= g.bottom() - 0.5;
+}
 /// Perto do canto: à direita.
 fn aDireita(app: *App) bool {
     if (!aberto("Guardar")(app)) return false;
@@ -195,6 +203,10 @@ fn guardaJanela(app: *App) void {
 /// 180 pontos de altura, a mesma largura.
 fn janelaBaixa(app: *App) void {
     _ = c.SDL_SetWindowSize(app.win.window, janela[0], @intFromFloat(180 * app.uiScale()));
+}
+/// 400 pontos de largura, a mesma altura: o submenu não cabe de nenhum lado do menu.
+fn janelaEstreita(app: *App) void {
+    _ = c.SDL_SetWindowSize(app.win.window, @intFromFloat(400 * app.uiScale()), janela[1]);
 }
 fn voltaJanela(app: *App) void {
     _ = c.SDL_SetWindowSize(app.win.window, janela[0], janela[1]);
@@ -273,7 +285,8 @@ pub const ops = [_]Op{
     expect("e Remover dos salvos tira (o clique no grupo abre na hora)", tirou),
 
     s("submenus: Esc, ← e →"),
-    menuDaOutra,
+    // Perto do canto: o submenu abre à direita em qualquer tema, tamanho e idioma.
+    run(menuNoCanto),
     click("menu-grupo:Mais"),
     expect("o clique no grupo abre o submenu", aberto("Mais")),
     esc,
@@ -283,7 +296,7 @@ pub const ops = [_]Op{
     key(c.ImGuiKey_RightArrow),
     expect("→ no grupo abre", aberto("Mais")),
     key(c.ImGuiKey_LeftArrow),
-    expect("← fecha", semSubmenu),
+    expect("← (de volta para o menu) fecha o que abriu à direita", semSubmenu),
     esc,
     expect("o segundo Esc fecha o menu", fechado),
 
@@ -314,9 +327,27 @@ pub const ops = [_]Op{
     click("menu-grupo:Amizade"),
     expect("no menu encostado na direita da janela, o submenu vira para a esquerda", aEsquerda),
     .{ .shot = "submenu-esquerda" },
-    esc,
+    key(c.ImGuiKey_LeftArrow),
+    expect("aberto à esquerda, ← não fecha", aEsquerda),
+    key(c.ImGuiKey_RightArrow),
+    expect("→ (de volta para o menu) fecha", semSubmenu),
     esc,
     expect("fecha", fechado),
+
+    s("submenus: janela estreita"),
+    run(guardaJanela),
+    run(janelaEstreita),
+    .{ .wait = 300 },
+    run(menuNoCanto),
+    click("menu-grupo:Guardar"),
+    expect("sem espaço dos dois lados, o submenu abre embaixo da linha do grupo, sem cobrir ela", embaixoDoGrupo),
+    .{ .shot = "submenu-estreita" },
+    key(c.ImGuiKey_LeftArrow),
+    expect("← fecha o de baixo", semSubmenu),
+    esc,
+    expect("fecha", fechado),
+    run(voltaJanela),
+    .{ .wait = 300 },
 
     s("submenus: janela baixa"),
     run(guardaJanela),

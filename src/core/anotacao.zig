@@ -159,8 +159,11 @@ pub const Objeto = struct {
                 const pts = try gpa.alloc(P, o.pts.len);
                 defer gpa.free(pts);
                 for (pts, o.pts) |*q, p| q.* = p.mais(d);
-                const cor: Cor = if (o.tipo == .marca_texto) .{ o.cor[0], o.cor[1], o.cor[2], alfa_marca } else o.cor;
-                try dw.pintar(gpa, img, &.{.{ .traco = .{ .pts = pts, .esp = o.esp } }}, cor);
+                const marca = o.tipo == .marca_texto;
+                const cor: Cor = if (marca) .{ o.cor[0], o.cor[1], o.cor[2], alfa_marca } else o.cor;
+                // O marca-texto tem as pontas retas, como na tela (lá as redondas passariam a
+                // cor translúcida duas vezes).
+                try dw.pintar(gpa, img, &.{.{ .traco = .{ .pts = pts, .esp = o.esp, .retas = marca } }}, cor);
             },
             .seta => {
                 const a = o.a.mais(d);
@@ -341,8 +344,26 @@ pub const Documento = struct {
         return true;
     }
 
-    /// A troca de cada passo. Só falha antes de mudar qualquer coisa.
+    /// A troca de cada passo, e depois o corte e os pedaços presos na imagem de agora
+    /// (`prender`). Só falha antes de mudar qualquer coisa.
     fn aplicar(d: *Documento, gpa: std.mem.Allocator, p: *Passo) !void {
+        try d.trocarPasso(gpa, p);
+        d.prender();
+    }
+
+    /// O corte e os pedaços escondidos dentro da imagem, nas medidas de agora (um corte
+    /// vazio vira a imagem inteira). Tudo o que muda o documento passa por aqui
+    /// (`aplicar`), e o Pronto também, antes de recortar: um corte que sobrasse para fora
+    /// (o de antes de um giro desfeito no meio de um arrasto) faria o recorte ler além da
+    /// imagem.
+    pub fn prender(d: *Documento) void {
+        const tudo = d.inteira();
+        d.corte = d.corte.dentro(tudo);
+        if (d.corte.w == 0 or d.corte.h == 0) d.corte = tudo;
+        for (d.areas.items) |*a| a.r = a.r.dentro(tudo);
+    }
+
+    fn trocarPasso(d: *Documento, gpa: std.mem.Allocator, p: *Passo) !void {
         switch (p.*) {
             .corte => |*r| std.mem.swap(Ret, &d.corte, r),
             .area => |*a| {
@@ -389,8 +410,12 @@ pub const Documento = struct {
 
     // Os passos prontos.
 
+    /// O pedaço `a`, na parte dele que cai na imagem (fora dela, nada).
     pub fn esconder(d: *Documento, gpa: std.mem.Allocator, a: ie.Area) !void {
-        try d.fazer(gpa, .{ .area = .{ .i = d.areas.items.len, .area = a, .no_doc = false } });
+        var b = a;
+        b.r = a.r.dentro(d.inteira());
+        if (b.r.w == 0 or b.r.h == 0) return;
+        try d.fazer(gpa, .{ .area = .{ .i = d.areas.items.len, .area = b, .no_doc = false } });
     }
 
     /// O objeto (com a memória dele) entra por cima de todos; devolve onde ficou.
@@ -413,9 +438,11 @@ pub const Documento = struct {
         try d.fazer(gpa, .{ .trocar = .{ .i = i, .obj = o } });
     }
 
+    /// O corte passa a ser a parte de `r` que cai na imagem.
     pub fn cortar(d: *Documento, gpa: std.mem.Allocator, r: Ret) !void {
-        if (r.eql(d.corte)) return;
-        try d.fazer(gpa, .{ .corte = r });
+        const p = r.dentro(d.inteira());
+        if (p.w == 0 or p.h == 0 or p.eql(d.corte)) return;
+        try d.fazer(gpa, .{ .corte = p });
     }
 
     pub fn girar(d: *Documento, gpa: std.mem.Allocator, g: ie.Giro) !void {
@@ -592,9 +619,60 @@ test "anotacao: rasterizar no recorte, no tamanho do arquivo" {
     try m.rasterizar(gpa, img, 100, 50);
     const mm = px[(25 * 40 + 20) * 4 ..][0..4].*;
     try testing.expectEqual(@as(u8, 153), mm[0]);
+    // E as pontas dele são retas, como na tela: de (10, 5) a (20, 5), nada passa do fim.
+    var m2: Objeto = .{ .tipo = .marca_texto, .cor = .{ 0, 0, 0, 255 }, .esp = 6, .pts = @constCast(&[_]P{ .{ .x = 110, .y = 55.5 }, .{ .x = 120, .y = 55.5 } }) };
+    try m2.rasterizar(gpa, img, 100, 50);
+    try testing.expectEqual(@as(u8, 153), px[(5 * 40 + 15) * 4]);
+    try testing.expectEqual([4]u8{ 255, 255, 255, 255 }, px[(5 * 40 + 21) * 4 ..][0..4].*);
+    try testing.expectEqual([4]u8{ 255, 255, 255, 255 }, px[(5 * 40 + 8) * 4 ..][0..4].*);
     var r: Objeto = .{ .tipo = .retangulo, .cor = .{ 0, 0, 255, 255 }, .esp = 2, .cheio = true, .a = .{ .x = 101, .y = 51 }, .b = .{ .x = 109, .y = 59 } };
     try r.rasterizar(gpa, img, 100, 50);
     try testing.expectEqual([4]u8{ 0, 0, 255, 255 }, px[(1 * 40 + 5) * 4 ..][0..4].*);
     const miolo = px[(5 * 40 + 5) * 4 ..][0..4].*;
     try testing.expect(miolo[0] > 150 and miolo[0] < 200 and miolo[2] == 255);
+}
+
+fn dentroDaImagem(d: *const Documento) bool {
+    const w, const h = d.dims();
+    if (d.corte.w == 0 or d.corte.h == 0 or d.corte.right() > w or d.corte.bottom() > h) return false;
+    for (d.areas.items) |a| if (a.r.right() > w or a.r.bottom() > h) return false;
+    return true;
+}
+
+test "anotacao: girar, começar um corte, desfazer no meio e soltar: tudo fica dentro da imagem" {
+    const gpa = testing.allocator;
+    var d = Documento.init(20, 40);
+    defer d.deinit(gpa);
+    try d.girar(gpa, .direita);
+    try testing.expectEqual([2]u32{ 40, 20 }, d.dims());
+    // O arrasto do corte começa em (38, 2): o editor mexe no corte direto enquanto arrasta.
+    const antes = d.corte;
+    d.corte = .{ .x = 20, .y = 2, .w = 18, .h = 16 };
+    // Um Ctrl+Z no meio (o editor não deixa mais, mas o documento aguenta): de pé de novo.
+    _ = try d.desfazer(gpa);
+    try testing.expectEqual([2]u32{ 20, 40 }, d.dims());
+    try testing.expect(dentroDaImagem(&d));
+    // Soltar: o corte de antes volta (fora da imagem de pé) e o novo, de (38, 2) até o
+    // mouse em (1, 39), entra pela história, só a parte dentro da imagem.
+    d.corte = antes;
+    try d.cortar(gpa, .{ .x = 1, .y = 2, .w = 37, .h = 37 });
+    try testing.expect(d.corte.eql(.{ .x = 1, .y = 2, .w = 19, .h = 37 }));
+    try testing.expect(dentroDaImagem(&d));
+    // Desfazer devolve o corte guardado, preso na imagem.
+    _ = try d.desfazer(gpa);
+    try testing.expect(dentroDaImagem(&d));
+    _ = try d.refazer(gpa);
+    try testing.expect(dentroDaImagem(&d));
+    // Um pedaço que passa da imagem fica só com a parte de dentro; um todo fora não entra.
+    try d.esconder(gpa, .{ .r = .{ .x = 10, .y = 30, .w = 50, .h = 50 }, .modo = .tarja });
+    try testing.expect(d.areas.items[0].r.eql(.{ .x = 10, .y = 30, .w = 10, .h = 10 }));
+    try d.esconder(gpa, .{ .r = .{ .x = 25, .y = 0, .w = 5, .h = 5 }, .modo = .tarja });
+    try testing.expectEqual(@as(usize, 1), d.areas.items.len);
+    // O Pronto: o recorte lê só dentro da imagem.
+    const px = try gpa.alloc(u8, 20 * 40 * 4);
+    defer gpa.free(px);
+    @memset(px, 7);
+    const out = try ie.recortar(gpa, px, 20, 40, d.pos.exif(), d.corte, d.areas.items);
+    defer gpa.free(out);
+    try testing.expectEqual(@as(usize, @as(usize, d.corte.w) * d.corte.h * 4), out.len);
 }
