@@ -1,4 +1,4 @@
-//! Os históricos (de perfis e de calls) do lado do app: liga e desliga pelas
+//! Os históricos (de perfis, de calls e o "Visto por último") do lado do app: liga e desliga pelas
 //! Configurações → Privacidade, diz de qual conta é (ui/historicos_dados.zig), anota cada
 //! entrada e saída das calls (core/historico_calls.zig) com o nome e a foto que o Store
 //! tem, e ao fechar o app grava tudo, com quem ainda estava numa call marcado. Os nomes
@@ -14,6 +14,7 @@ const hc = @import("core/historico_calls.zig");
 const hp = @import("core/historico_perfis.zig");
 const dados = @import("ui/historicos_dados.zig");
 const obs = @import("net/historico_obs.zig");
+const visto = @import("ui/visto.zig");
 const nowMs = @import("net/fake_gateway.zig").nowMs;
 const Id = types.Id;
 
@@ -29,6 +30,7 @@ pub fn sync(app: *App) void {
     // Ligado agora: quem já está em call entra como "já estava".
     if (!calls_antes and dados.ligadoCalls() and app.store.ready) sincronizarDoStore(app, now);
     dados.tick(now);
+    visto.sync(&app.store, s.last_seen, now);
 }
 
 /// A conta é conhecida (o retrato do disco ao abrir, ou o READY). Trocando de conta, quem
@@ -71,12 +73,15 @@ fn sincronizarDoStore(app: *App, now_ms: i64) void {
 /// tudo vai para a pasta da conta que sai, e nada mais é anotado até a próxima conta.
 pub fn sair(app: *App) void {
     if (dados.contaAtual() == null) return;
+    visto.sair(&app.store, nowMs());
     fecharTodas(app, nowMs(), hc.aberta_ao_sair);
     dados.detach();
 }
 
 /// Antes do Store (que solta a lista de quem está em call do READY e do GUILD_CREATE).
 pub fn antes(app: *App, e: ev.Event) void {
+    // Quem foi de online para offline (o Store ainda tem o status de antes).
+    visto.antes(&app.store, e, &nowMs);
     if (!dados.ligadoCalls()) return;
     const now = @divTrunc(nowMs(), 1000);
     var f: std.ArrayList(hc.Fechada) = .empty;
@@ -137,6 +142,8 @@ fn fecharTodas(app: *App, now_ms: i64, extra: u8) void {
 pub fn encerrar(app: *App, keep: bool) void {
     const now = nowMs();
     if (keep and dados.ligadoCalls()) fecharTodas(app, now, hc.aberta_ao_sair);
+    // Antes de a thread parar: quem ainda estava online foi visto até agora.
+    visto.encerrar(&app.store, keep, now);
     dados.encerrar(keep, now);
 }
 

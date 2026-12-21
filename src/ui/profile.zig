@@ -18,6 +18,7 @@ const popup = @import("popup.zig");
 const plataformas = @import("plataformas.zig");
 const ultima_msg = @import("ultima_msg.zig");
 const historicos = @import("historicos.zig");
+const visto = @import("visto.zig");
 const horario = @import("horario.zig");
 const parts = @import("parts.zig");
 const enfeites = @import("enfeites.zig");
@@ -651,6 +652,28 @@ fn lastMessage(col: *Col, uid: Id, gid: Id) void {
     col.y += 26;
 }
 
+/// "Visto há 3 h" (ui/visto.zig): a última vez que o app viu a pessoa online, quando ela
+/// está offline agora. A dica diz o que isso quer dizer (quem fica invisível parece
+/// offline) e a data inteira.
+fn lastSeen(col: *Col, uid: Id) void {
+    const ctx = col.ctx;
+    if (isWebhook(ctx, uid)) return;
+    const quando = visto.de(ctx.store, uid) orelse return;
+    var tb: [96]u8 = undefined;
+    const t = visto.texto(&tb, quando, ctx.now_ms);
+    const font = ctx.ui.get(.regular);
+    const r: d.Rect = .{ .x = col.x, .y = col.y, .w = @min(20 + d.width(font, 13.5, t), col.w), .h = 20 };
+    const hb = col.hit(94, r);
+    if (col.dl) |dl| {
+        qa.mark(r, "profile-last-seen:{d}", .{uid});
+        icons.clock(dl, col.x + 7, col.y + 9, cor(ctx, .faint).u());
+        _ = d.textClipped(dl, font, 13.5, col.x + 20, col.y, cor(ctx, .muted), t, col.w - 20);
+        var db: [512]u8 = undefined;
+        d.tip(ctx, r, visto.dica(&db, quando), hb.hovered);
+    }
+    col.y += 26;
+}
+
 /// Cargos no servidor aberto: × tira (com permissão), + abre a lista para dar um.
 const role_key: usize = 0xDA000;
 
@@ -1143,6 +1166,7 @@ fn body(col: *Col, uid: Id, pf: ?types.Profile, gid: Id) void {
     voice(col, uid);
     since(col, uid, pf, gid, false);
     lastMessage(col, uid, gid);
+    lastSeen(col, uid);
     roles(col, uid, gid);
     historico(col, uid, gid, false);
 }
@@ -1198,6 +1222,7 @@ pub fn full(ctx: *d.Ctx, uid: Id, gid: Id) void {
         bio(&col, uid, pf, false);
         since(&col, uid, pf, gid, true);
         lastMessage(&col, uid, gid);
+        lastSeen(&col, uid);
         roles(&col, uid, gid);
         connections(&col, pf);
         note(&col, uid);

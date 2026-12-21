@@ -31,6 +31,7 @@ Like the official client, the app tells Discord what you've read, at most once p
 | Saved messages and notes | `saved-<account>.json` | Up to 500. Nothing goes to Discord |
 | Name history | `historico/<account>/perfis.lph` in the settings folder (files 600) | Names, usernames, nicknames and picture IDs the app already received, the first time it saw each person and then only changes. Clear cache doesn't touch it; Settings → Privacy turns it off and deletes it |
 | Call history | `historico/<account>/calls-YYYY-MM.lch` in the settings folder (files 600) | Who joined and left voice channels while the app was open. 90 days and 8 MB at most; Settings → Privacy turns it off and deletes it |
+| Last seen | `historico/<account>/visto.lpv` in the settings folder (files 600) | When the app last saw each friend and DM partner online, one small record per person. Ex-friends and anything older than 90 days are dropped; Settings → Privacy turns it off and deletes it |
 | Alert words, filters, ignored people | `settings.kdl` | Nobody is told |
 | Message log | Local, on screen | Off by default |
 | Each person's call volume, Mute for Me, Remove noise and Even out volume | `settings.kdl`, by user ID | Nothing goes to Discord |

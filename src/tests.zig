@@ -28,6 +28,7 @@ test {
     _ = @import("core/historico_formato.zig");
     _ = @import("core/historico_perfis.zig");
     _ = @import("core/historico_calls.zig");
+    _ = @import("core/visto.zig");
     _ = @import("core/busca_pessoa.zig");
     _ = @import("net/historico_obs.zig");
     _ = @import("core/resample.zig");
@@ -213,6 +214,7 @@ test {
     _ = @import("core/busca_opcoes.zig");
     _ = @import("ui/i18n.zig");
     _ = @import("ui/horario.zig");
+    _ = @import("ui/visto_texto.zig");
     _ = @import("core/i18n_cabecalho.zig");
     _ = @import("ui/atalhos.zig");
     _ = @import("ui/ime.zig");
