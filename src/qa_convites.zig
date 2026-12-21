@@ -113,6 +113,8 @@ var alvo_sumida: Id = 0;
 const canal_fora: Id = 4242;
 const alvo_fora: Id = 77;
 var pedidos_antes: u64 = 0;
+/// As duas mensagens com links que o QA pôs no #geral (saem no fim do trecho).
+var postadas: [2]Id = .{ 0, 0 };
 
 fn mk(buf: []u8, comptime fmt: []const u8, args: anytype) []const u8 {
     return std.fmt.bufPrint(buf, fmt, args) catch "";
@@ -141,9 +143,11 @@ fn injectLinks(app: *App) void {
     const ca = std.heap.c_allocator;
     const now_s = @divTrunc(gw.nowMs(), 1000);
     const t1 = std.fmt.allocPrint(ca, "qa: olha https://discord.com/channels/500000/500005/{d} e https://canary.discord.com/channels/500000/500006/{d}", .{ alvo_aqui, alvo_velha }) catch return;
-    push(app, .{ .message_create = .{ .id = types.makeSnowflake(gw.nowMs(), 0x3d100), .channel = geral, .author = 1001, .timestamp = now_s, .content = t1 } });
+    postadas[0] = types.makeSnowflake(gw.nowMs(), 0x3d100);
+    push(app, .{ .message_create = .{ .id = postadas[0], .channel = geral, .author = 1001, .timestamp = now_s, .content = t1 } });
     const t2 = std.fmt.allocPrint(ca, "qa: e estes https://ptb.discordapp.com/channels/500000/{d}/{d} https://discord.com/channels/500000/500005/{d}", .{ canal_fora, alvo_fora, alvo_sumida }) catch return;
-    push(app, .{ .message_create = .{ .id = types.makeSnowflake(gw.nowMs(), 0x3d101), .channel = geral, .author = 1002, .timestamp = now_s, .content = t2 } });
+    postadas[1] = types.makeSnowflake(gw.nowMs(), 0x3d101);
+    push(app, .{ .message_create = .{ .id = postadas[1], .channel = geral, .author = 1002, .timestamp = now_s, .content = t2 } });
 }
 fn cardsShown(_: *App) bool {
     var b: [80]u8 = undefined;
@@ -167,6 +171,15 @@ fn jumpedOld(app: *App) bool {
     const cs = app.store.channel(memes) orelse return false;
     return app.st.activeChannel() == memes and app.store.find(cs, alvo_velha) != null;
 }
+/// O pulo deixou o #memes numa página antiga (detached), e o que chega nele depois não entra
+/// na conversa: volta ao presente, como o resto da bateria espera.
+fn memesPresent(app: *App) void {
+    app.handle(.{ .jump_present = memes });
+}
+fn memesBack(app: *App) bool {
+    const cs = app.store.channel(memes) orelse return false;
+    return !cs.detached and cs.newer != .loading;
+}
 fn linksOff(app: *App) void {
     app.st.settings.message_link_previews = false;
 }
@@ -179,6 +192,17 @@ fn noCards(_: *App) bool {
 }
 fn cardsBack(app: *App) bool {
     return cardsShown(app) and gw.sent.mensagem_links.load(.monotonic) == pedidos_antes + 2;
+}
+/// Tira as duas do #geral: os cartões altos empurravam para fora da tela as mensagens de
+/// texto que o resto da bateria geral procura (favoritos, alertas, ignorar, filtro).
+fn removeLinks(app: *App) void {
+    for (postadas) |id| if (id != 0) push(app, .{ .message_delete = .{ .channel = geral, .id = id, .local = true } });
+    postadas = .{ 0, 0 };
+}
+fn linksGone(app: *App) bool {
+    const cs = app.store.channel(geral) orelse return false;
+    for (cs.messages.items) |m| if (std.mem.startsWith(u8, m.msg.content, "qa: olha https://") or std.mem.startsWith(u8, m.msg.content, "qa: e estes https://")) return false;
+    return true;
 }
 
 pub const ops = [_]Op{
@@ -274,6 +298,8 @@ pub const ops = [_]Op{
     .{ .shot = "link-mensagem" },
     .{ .click = .{ .dyn = cardVelha } },
     .{ .expect = .{ .name = "clicar no cartão leva até a mensagem, em outro canal", .check = jumpedOld, .timeout_ms = 8000 } },
+    run(memesPresent),
+    .{ .expect = .{ .name = "o #memes volta ao presente (o resto da bateria manda e recebe lá)", .check = memesBack, .timeout_ms = 6000 } },
     run(toGeral),
     .{ .wait = 400 },
     run(linksOff),
@@ -281,4 +307,6 @@ pub const ops = [_]Op{
     expect("desligado nas Configurações, nenhum cartão", noCards),
     run(linksOn),
     .{ .expect = .{ .name = "ligado de novo, os cartões voltam sem pedir nada", .check = cardsBack, .timeout_ms = 6000 } },
+    run(removeLinks),
+    .{ .expect = .{ .name = "as mensagens com links do QA saem do #geral (o resto da bateria conta com ele como estava)", .check = linksGone, .timeout_ms = 3000 } },
 };
