@@ -42,9 +42,12 @@ const Section = struct {
 /// já é de outra, de qual.
 var key_problem_for: ?teclas.Acao = null;
 /// O que não deu na última troca: o motivo de `pode`, ou o "Padrão" que bateria em outra ação.
-const KeyProblem = enum { sem_modificador, reservado, altgr, em_uso, padrao_em_uso };
+const KeyProblem = enum { sem_modificador, reservado, altgr, em_uso, padrao_em_uso, som_em_uso };
 var key_problem: KeyProblem = .em_uso;
 var key_problem_owner: teclas.Acao = .paleta;
+/// O som da mesa que já toca com a combinação escolhida (`.som_em_uso`).
+var key_problem_som: [64]u8 = undefined;
+var key_problem_som_len: usize = 0;
 
 pub const sections = [_]Section{
     .{ .title = "CONFIGURAÇÕES DE USUÁRIO", .title_en = "USER SETTINGS", .items = &.{
@@ -650,7 +653,13 @@ const Page = struct {
             } else if (teclas.captured(ctx.io)) |cb| {
                 key_problem_for = acao;
                 switch (kb.pode(acao, cb)) {
-                    .ok => {
+                    // Um som da mesa já toca com ela: os dois disparariam juntos.
+                    .ok => if (@import("mesa_som.zig").somDoAtalho(cb)) |nome| {
+                        key_problem = .som_em_uso;
+                        const n = @min(nome.len, key_problem_som.len);
+                        @memcpy(key_problem_som[0..n], nome[0..n]);
+                        key_problem_som_len = n;
+                    } else {
                         kb.set(acao, cb);
                         teclas.endCapture(teclas.imguiKey(cb.key));
                         key_problem_for = null;
@@ -673,7 +682,9 @@ const Page = struct {
         var lb: [64]u8 = undefined;
         const keys = teclas.label(kb, acao, &lb);
         const wait = i18n.tr("Aperte a combinação… (Esc cancela)", "Press the keys… (Esc cancels)");
-        const shown_w = if (capturing) d.width(p.font(.medium), 13, wait) + 20 else keysWidth(p, keys) + 12;
+        // Sem atalho (o de fábrica de algumas ações): o texto no lugar das teclas.
+        const nenhum = i18n.tr("sem atalho", "no shortcut");
+        const shown_w = if (capturing) d.width(p.font(.medium), 13, wait) + 20 else if (keys.len == 0) d.width(p.font(.medium), 13, nenhum) + 20 else keysWidth(p, keys) + 12;
         const br: d.Rect = .{ .x = p.x + p.w - shown_w, .y = p.y + 2, .w = shown_w, .h = 32 };
         const hb = d.hit(ctx, p.id(), br);
         qa.mark(br, "keybind:{s}", .{@tagName(acao)});
@@ -686,6 +697,10 @@ const Page = struct {
             d.rect(p.dl, br, ctx.col(.accent).alpha(0.18), ctx.th.radius);
             d.border(p.dl, br, ctx.col(.accent), ctx.th.radius, 1.5);
             d.text(p.dl, p.font(.medium), 13, br.x + 10, d.centerY(br, 13), ctx.col(.text), wait);
+        } else if (keys.len == 0) {
+            d.rect(p.dl, br, if (hb.hovered) ctx.col(.hover) else ctx.col(.elevated).alpha(0.5), ctx.th.radius);
+            d.text(p.dl, p.font(.medium), 13, br.x + 10, d.centerY(br, 13), ctx.col(.faint), nenhum);
+            d.tip(ctx, br, i18n.tr("Clique para trocar", "Click to change"), hb.hovered);
         } else {
             if (hb.hovered) d.rect(p.dl, br, ctx.col(.hover), ctx.th.radius);
             var x = br.right() - 6;
@@ -742,6 +757,7 @@ const Page = struct {
                     const o = atalhos_mod.deAcao(key_problem_owner);
                     break :blk i18n.fmt(&mb, "O padrão desta agora é o atalho de \"{s}\": troque aquele primeiro.", "Its default is now the shortcut for \"{s}\": change that one first.", .{i18n.tr(o.pt, o.en)});
                 },
+                .som_em_uso => i18n.fmt(&mb, "Essa já toca \"{s}\" na mesa de som.", "That already plays \"{s}\" on the soundboard.", .{key_problem_som[0..key_problem_som_len]}),
             };
             qa.mark(.{ .x = p.x, .y = p.y - 6, .w = p.w, .h = 18 }, "keybind-problem", .{});
             d.text(p.dl, p.font(.regular), 12.5, p.x, p.y - 6, ctx.col(.danger), msg);

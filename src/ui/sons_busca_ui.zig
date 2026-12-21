@@ -4,7 +4,8 @@
 //! para trocar), as categorias, a busca (espera a pessoa parar de digitar) e "Carregar
 //! mais". A bolinha colorida de cada som toca a prévia só para você (nunca no microfone,
 //! uma por vez, e para ao fechar); o "+" baixa o som para a pasta da mesa com o nome do
-//! site e ele entra na grade na hora, com os limites de sempre (10 MB e 60 s).
+//! site e ele entra na grade na hora, com os limites de sempre (10 MB e 60 s), guardando o
+//! endereço de onde veio: o ✓ de "já está na mesa" compara por ele, não pelo nome.
 //!
 //! Nada vai para a rede antes de a aba abrir, e fechar cancela o que está no ar. As últimas
 //! páginas ficam num cache na memória, e o último som ouvido também (pôr na mesa o que
@@ -67,7 +68,11 @@ var tocar_call_gen: u32 = 0;
 
 var adds: [max_adds][core.url_max]u8 = undefined;
 var adds_len: [max_adds]usize = @splat(0);
-var adicionados: std.StringHashMapUnmanaged(void) = .empty;
+
+comptime {
+    // O endereço de um som da busca cabe inteiro no som da mesa (o ✓ compara por ele).
+    std.debug.assert(core.url_max <= mesa.src_max);
+}
 
 var visto: c_int = -10;
 var visto_pip = false;
@@ -314,6 +319,8 @@ fn tratar(ctx: *d.Ctx, r: *rede.Resultado) void {
             r.som = &.{};
             if (para_call) {
                 previa.parar();
+                // Chegou depois de a pessoa sair da call: não toca (nem só para ela).
+                if (ctx.st.voice == null) return ctx.st.showToast(ctx.now_ms, true, "o som chegou depois que você saiu da call: não tocou", "the sound arrived after you left the call: it didn't play", .{});
                 tocarNaCallBytes(ctx, ultimo_som);
             } else tocar(ultimo_som);
         },
@@ -397,9 +404,11 @@ fn tocar(bytes: []const u8) void {
     voz_audio.wakeBoard();
 }
 
-/// Toca o som direto para dentro do microfone na call sem precisar salvar na lista.
+/// Toca o som direto para dentro do microfone na call sem precisar salvar na lista. Só na
+/// call: o que chega à thread que decodifica depois de a pessoa sair dela não toca.
 fn tocarNaCallBytes(ctx: *d.Ctx, bytes: []const u8) void {
     if (bytes.len == 0) return;
+    if (ctx.st.voice == null) return ctx.st.showToast(ctx.now_ms, true, "você não está numa call", "you're not in a call", .{});
     const f = ctx.store.voiceFlags(ctx.store.me);
     if (mesa_ui.blocked(ctx.st, f.deaf or f.serverMuted())) {
         return ctx.st.showToast(ctx.now_ms, true, "você está mudo: o som não sairia", "you're muted: the sound wouldn't go out", .{});
@@ -409,8 +418,7 @@ fn tocarNaCallBytes(ctx: *d.Ctx, bytes: []const u8) void {
     if (!mesa_audio.request(.{
         .bytes = copia,
         .gain = 1,
-        .rate = mesa_ui.fxRate(),
-        .loop = mesa_ui.fxLoop(),
+        .call_only = true,
         .slot = mesa_audio.busca_call_slot,
         .overlap = ctx.st.settings.soundboard_overlap,
     })) {
@@ -421,6 +429,8 @@ fn tocarNaCallBytes(ctx: *d.Ctx, bytes: []const u8) void {
 }
 
 fn tocarNaCall(ctx: *d.Ctx, it: *const core.Item) void {
+    // O nome para o aviso, se não tocar (o som não está na lista).
+    mesa_ui.lembrarNomeBusca(it.nome);
     if (ehUltimo(it.audio)) {
         tocarNaCallBytes(ctx, ultimo_som);
         return;
@@ -477,7 +487,7 @@ fn soltarAdd(url: []const u8) void {
 }
 
 fn adicionar(ctx: *d.Ctx, it: *const core.Item) void {
-    if (adicionados.contains(it.audio) or adicionando(it.audio)) return;
+    if (mesa_ui.hasSoundFrom(it.audio) or adicionando(it.audio)) return;
     if (mesa_ui.cfg.n == mesa.max_sounds) return ctx.st.showToast(ctx.now_ms, true, "a mesa já tem {d} sons", "the soundboard already has {d} sounds", .{mesa.max_sounds});
     if (ehUltimo(it.audio)) return salvar(ctx, it.nome, it.audio, ultimo_som);
     const slot = for (adds_len, 0..) |n, i| {
@@ -515,11 +525,9 @@ fn salvar(ctx: *d.Ctx, nome: []const u8, url: []const u8, bytes: []const u8) voi
         error.Gravar => ctx.st.showToast(ctx.now_ms, true, "não consegui copiar o arquivo para a pasta do larperCord", "couldn't copy the file into larperCord's folder", .{}),
         else => ctx.st.showToast(ctx.now_ms, true, "esse arquivo não é um som que a mesa toca", "that file isn't a sound the soundboard can play", .{}),
     };
-    // A duração, para o cartão (já conferido: só lê o cabeçalho).
+    // A duração, para o cartão (já conferido: só lê o cabeçalho), e de onde veio (o ✓).
     mesa_ui.cfg.sounds[i].ms = mesa.check(ca, bytes, mesa.max_ms) catch 0;
-    if (ca.dupe(u8, url)) |k| {
-        adicionados.put(ca, k, {}) catch ca.free(k);
-    } else |_| {}
+    mesa_ui.cfg.sounds[i].setSrc(url);
     ctx.st.showToast(ctx.now_ms, false, "som novo na mesa: {s}", "new sound on the soundboard: {s}", .{nome});
 }
 
@@ -750,7 +758,8 @@ fn tile(ctx: *d.Ctx, dl: *c.ImDrawList, it: *const core.Item, i: usize, tr: d.Re
     const ar: d.Rect = .{ .x = tr.right() - 34, .y = tr.y + (tr.h - 26) / 2, .w = 26, .h = 26 };
     const ah = d.hit(ctx, base + 1, ar);
     qa.mark(ar, "sons-busca-adicionar:{d}", .{i});
-    const feito = adicionados.contains(it.audio) or mesa_ui.hasSoundNamed(it.nome);
+    // Pelo endereço do som no site (guardado no settings.kdl), não pelo nome.
+    const feito = mesa_ui.hasSoundFrom(it.audio);
     const indo = adicionando(it.audio);
     d.rect(dl, ar, if (feito) ctx.col(.online).alpha(0.22) else if (ah.hovered and !indo) ctx.col(.accent) else ctx.col(.hover), 7);
     const acx = ar.x + ar.w / 2;

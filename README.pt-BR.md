@@ -163,7 +163,7 @@ O cliente oficial é um navegador inteiro disfarçado de app. No mesmo PC:
 - **Volume dos vídeos.** O player do app tem um controle de volume, lembrado entre uma vez e outra.
 - **Mesa de som.** Até 120 sons em WAV, MP3 ou Ogg Opus (até 60 s) numa grade com busca na faixa de voz,
   arrastar para reordenar, favoritos, categorias, cores, emojis, recorte (trim), edição no botão direito,
-  parar individual, painel **FX** (Pitch/Velocidade 50%–200% e Loop), arrastar arquivos de áudio do PC e
+  parar individual, Pitch/Velocidade em tempo real (50%–200%), loop por som, arrastar arquivos de áudio do PC e
   **Buscar sons** (com ✓ nos já salvos e botão para tocar direto na call): numa call vão para dentro do seu
   microfone, depois do supressor de ruído, e tocar um transmite mesmo com a detecção de voz parada ou a tecla
   do aperte para falar solta (mudo, nada sai). "Ouvir também", "Parar tudo" e sons um por cima do outro;

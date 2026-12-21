@@ -1,12 +1,17 @@
 //! A mesa de som entre as threads (core/mesa_som.zig tem a lista e o mixer).
 //!
-//!   interface (ui/mesa_som.zig, `larpercord ctl`) ── pedido ──▶ thread dos sons de
-//!   net/voz_audio.zig: lê e decodifica o arquivo ── PCM ──▶ numa call, a thread de voz
-//!   (net/voice.zig) mistura no microfone a cada quadro; fora dela, a própria thread dos
-//!   sons toca só para você.
+//!   interface (ui/mesa_som.zig, `larpercord ctl`) ── pedido ──▶ thread que decodifica
+//!   (net/voz_audio.zig `decoderMain`): lê o arquivo e decodifica só o trecho que toca ──
+//!   PCM ──▶ numa call, a thread de voz (net/voice.zig) mistura no microfone a cada quadro;
+//!   fora dela, a thread dos sons (net/voz_audio.zig) toca só para você.
 //!
-//! A thread de voz nunca lê arquivo nem decodifica: só soma PCM pronto. Sem som tocando,
-//! nada roda: nenhuma thread sobe e o quadro da call só lê um número.
+//! Nem a thread de voz nem a que toca para você leem arquivo ou decodificam: só somam PCM
+//! pronto (decodificar um MP3 longo na thread que alimenta a saída fazia o som estalar).
+//! Sem som tocando, nada roda: nenhuma thread sobe e o quadro da call só lê um número.
+//!
+//! Tudo vai pelo lugar fixo de cada som (core/mesa_som.zig `Sound.id`): o que toca, o
+//! andamento, a duração descoberta e o "parar este som". Reordenar a lista não mexe no que
+//! toca, e tirar um som só para ele.
 const std = @import("std");
 const c = @import("c");
 const mesa = @import("../core/mesa_som.zig");
@@ -18,19 +23,26 @@ const Atomic = std.atomic.Value;
 pub const max_reqs = 8;
 
 /// Tocar o arquivo `path` (ou `bytes` já na memória, para tocar direto de Buscar sons na
-/// call) com o ganho, o lugar na lista, se toca por cima, velocidade/pitch, loop e recorte.
+/// call) com o ganho, o lugar fixo, se toca por cima, se segue a velocidade da mesa, loop e
+/// recorte.
 pub const Req = struct {
     path_buf: [600]u8 = undefined,
     path_len: usize = 0,
-    /// Bytes já em memória (c_allocator; a thread dos sons solta). Quando != null, ignora `path`.
+    /// Bytes já em memória (c_allocator; quem decodifica solta). Quando != null, ignora `path`.
     bytes: ?[]u8 = null,
     gain: f32 = 1,
-    rate: f32 = 1,
     loop: bool = false,
+    /// Segue a velocidade/pitch da mesa (`velocidade`), também enquanto toca.
+    fx: bool = true,
     local_only: bool = false,
+    /// Só na call (o "tocar direto na call" de Buscar sons): chegando fora dela, não toca.
+    call_only: bool = false,
     trim_start_ms: u32 = 0,
     trim_end_ms: u32 = 0,
     slot: u8 = 0,
+    /// A vez do lugar quando o som foi pedido (`vezDoLugar`): a duração descoberta só fica
+    /// se o lugar não passou para outro som enquanto isso.
+    gen: u32 = 0,
     overlap: bool = false,
 
     pub fn path(r: *const Req) [:0]const u8 {
@@ -46,12 +58,12 @@ pub const Req = struct {
     }
 };
 
-/// Um som decodificado esperando a thread de voz.
+/// Um som decodificado esperando quem toca (a thread de voz, ou a dos sons fora da call).
 pub const Clip = struct {
     pcm: []i16,
     gain: f32,
-    rate: f32 = 1,
     loop: bool = false,
+    fx: bool = true,
     slot: u8,
     overlap: bool,
     at_ms: i64,
@@ -83,17 +95,27 @@ pub const AtomicMask = struct {
 var lock: c.SDL_SpinLock = 0;
 var reqs: [max_reqs]Req = undefined;
 var n_reqs: usize = 0;
+/// Para a thread de voz (na call) e para a thread dos sons (só para você).
 var clips: [max_reqs]Clip = undefined;
 var n_clips: usize = 0;
+var locais: [max_reqs]Clip = undefined;
+var n_locais: usize = 0;
+/// Pedidos que a thread que decodifica pegou e ainda não entregou: a thread dos sons fica
+/// de pé esperando por eles.
+var decodificando: usize = 0;
 
-/// Sobe a cada "Parar tudo": quem mistura confere e para.
+/// Sobe a cada "Parar tudo": quem mistura confere e para, e o que estava sendo decodificado
+/// antes dele não toca depois.
 pub var stop_gen: Atomic(u32) = .init(0);
-/// O que está tocando agora, um bit por lugar na lista: na call e fora dela.
+/// O que está tocando agora, um bit por lugar: na call e fora dela.
 pub var call_playing: AtomicMask = .{};
 pub var local_playing: AtomicMask = .{};
+/// O que está tocando em loop (o cartão, o botão da faixa de voz e o atalho do som).
+pub var call_looping: AtomicMask = .{};
+pub var local_looping: AtomicMask = .{};
 /// "Tocar também para mim" (Configurações → Voz), aplicado pela interface a cada quadro.
 pub var monitor: Atomic(bool) = .init(true);
-/// O último som que não abriu: o lugar na lista + 1 (0 = nenhum) e o motivo, para o aviso.
+/// O último som que não abriu: o lugar + 1 (0 = nenhum) e o motivo, para o aviso.
 pub var failed: Atomic(u32) = .init(0);
 /// Quantos sons já foram para a call e para a saída local (o QA e as medidas).
 pub var played_call: Atomic(u32) = .init(0);
@@ -102,15 +124,21 @@ pub var played_local: Atomic(u32) = .init(0);
 /// ouve (o "ouvir também", o som fora da call e a prévia). A interface põe a cada quadro.
 pub var ganho_mic: Atomic(f32) = .init(1);
 pub var ganho_ouvir: Atomic(f32) = .init(1);
+/// A velocidade/pitch da mesa (0,5 a 2), que a interface põe a cada quadro: quem mistura
+/// lê a cada bloco (`mesa.Mixer.rate`), então mexer nela muda também o que já toca.
+pub var velocidade: Atomic(f32) = .init(1);
 /// Quanto de cada som já tocou, em milésimos, pelo lugar dele (a prévia em `previa_slot`):
 /// quem mistura escreve enquanto o som toca; a interface só lê com o bit em `playingMask`.
 pub var progresso: [mesa.max_slots]Atomic(u16) = @splat(.init(0));
-/// A duração (ms) que a thread dos sons acabou de descobrir, pelo lugar na lista (0 =
-/// nada novo). A interface guarda no som (core/mesa_som.zig `Sound.ms`) e zera.
-pub var duracao: [mesa.max_sounds]Atomic(u32) = @splat(.init(0));
+/// A duração (ms) que quem decodifica acabou de descobrir, pelo lugar, com a vez do lugar
+/// nos 32 bits de cima (`tomarDuracao`; 0 = nada novo).
+var duracao: [mesa.max_sounds]Atomic(u64) = @splat(.init(0));
+/// Sobe quando o som de um lugar sai da lista (`esquecerLugar`).
+var lugar_gen: [mesa.max_sounds]Atomic(u32) = @splat(.init(0));
 /// Os sons que a pessoa mandou parar, um bit por lugar (o botão de tocar vira parar):
-/// quem mistura para o que toca nesses lugares a cada passo. O bit sai quando o som é
-/// pedido de novo (`liberarLugar`, antes do pedido), então o novo toca.
+/// quem mistura para o que toca nesses lugares a cada passo, e o que estava sendo
+/// decodificado para eles não toca. O bit sai quando o som é pedido de novo
+/// (`liberarLugar`, antes do pedido), então o novo toca.
 pub var parar_lugares: AtomicMask = .{};
 
 pub fn pararLugar(slot: usize) void {
@@ -121,8 +149,40 @@ pub fn liberarLugar(slot: usize) void {
     parar_lugares.clearBit(slot);
 }
 
+/// O som do lugar `slot` saiu da lista: o que toca nele para, e o que ainda estava sendo
+/// decodificado para ele não deixa a duração para o próximo som que ganhar o lugar.
+pub fn esquecerLugar(slot: usize) void {
+    if (slot >= mesa.max_sounds) return;
+    _ = lugar_gen[slot].fetchAdd(1, .acq_rel);
+    duracao[slot].store(0, .release);
+    pararLugar(slot);
+}
+
+pub fn vezDoLugar(slot: usize) u32 {
+    return if (slot < mesa.max_sounds) lugar_gen[slot].load(.acquire) else 0;
+}
+
+/// Quem decodifica guarda a duração do arquivo inteiro, com a vez do pedido.
+pub fn notarDuracao(slot: u8, gen: u32, ms: u32) void {
+    if (slot >= mesa.max_sounds) return;
+    duracao[slot].store(@as(u64, gen) << 32 | @max(ms, 1), .release);
+}
+
+/// A duração nova do lugar `slot` (a interface guarda no som). null: nada novo, ou era de
+/// um som que já saiu dali.
+pub fn tomarDuracao(slot: usize) ?u32 {
+    if (slot >= mesa.max_sounds) return null;
+    const v = duracao[slot].swap(0, .acq_rel);
+    if (v == 0) return null;
+    if (@as(u32, @truncate(v >> 32)) != lugar_gen[slot].load(.acquire)) return null;
+    return @truncate(v);
+}
+
 /// O motivo em `failed` e `previa_falhou` quando não há saída de som para tocar.
 pub const falha_saida: u8 = 8;
+/// O motivo em `failed` quando o "tocar direto na call" de Buscar sons chegou depois de a
+/// pessoa sair da call (ele não toca só para ela).
+pub const falha_fora_call: u8 = 9;
 
 pub fn ganhos() mesa.Ganhos {
     return .{ .mic = ganho_mic.load(.monotonic), .ouvir = ganho_ouvir.load(.monotonic) };
@@ -150,12 +210,17 @@ pub fn progressoDe(slot: usize) ?f32 {
     return @as(f32, @floatFromInt(progresso[slot].load(.monotonic))) / 1000;
 }
 
-/// Um som pedido e ainda não decodificado.
+/// Um som pedido e ainda não pego por quem decodifica.
 pub fn pending() bool {
     return @atomicLoad(usize, &n_reqs, .acquire) > 0;
 }
 
-/// A interface pede (quem chama acorda a thread dos sons). false: fila cheia.
+/// Quem decodifica está com pedidos na mão.
+pub fn ocupado() bool {
+    return @atomicLoad(usize, &decodificando, .acquire) > 0;
+}
+
+/// A interface pede (quem chama acorda as threads: `voz_audio.wakeBoard`). false: fila cheia.
 pub fn request(r: Req) bool {
     c.SDL_LockSpinlock(&lock);
     defer c.SDL_UnlockSpinlock(&lock);
@@ -165,35 +230,58 @@ pub fn request(r: Req) bool {
     return true;
 }
 
-/// Parar tudo: o que tocava e o que ainda ia tocar.
+/// Parar tudo: o que tocava, o que ia tocar e o que está sendo decodificado (que não
+/// toca quando ficar pronto: `entregar` confere o número).
 pub fn stopAll() void {
     c.SDL_LockSpinlock(&lock);
+    defer c.SDL_UnlockSpinlock(&lock);
     for (reqs[0..n_reqs]) |r| if (r.bytes) |b| alloc.free(b);
     @atomicStore(usize, &n_reqs, 0, .release);
     for (clips[0..n_clips]) |cl| alloc.free(cl.pcm);
-    n_clips = 0;
-    c.SDL_UnlockSpinlock(&lock);
+    @atomicStore(usize, &n_clips, 0, .release);
+    for (locais[0..n_locais]) |cl| alloc.free(cl.pcm);
+    @atomicStore(usize, &n_locais, 0, .release);
     _ = stop_gen.fetchAdd(1, .acq_rel);
 }
 
-/// A thread dos sons pega os pedidos.
-pub fn takeRequests(out: *[max_reqs]Req) usize {
+/// Os pedidos que quem decodifica pegou, e o "Parar tudo" de quando os pegou.
+pub const Pegos = struct { n: usize, gen: u32 };
+
+pub fn takeRequests(out: *[max_reqs]Req) Pegos {
     c.SDL_LockSpinlock(&lock);
     defer c.SDL_UnlockSpinlock(&lock);
     const n = n_reqs;
     @memcpy(out[0..n], reqs[0..n]);
     @atomicStore(usize, &n_reqs, 0, .release);
-    return n;
+    @atomicStore(usize, &decodificando, decodificando + n, .release);
+    return .{ .n = n, .gen = stop_gen.load(.acquire) };
 }
 
-/// Para a thread de voz (que fica com o PCM). false: lotado (quem chama solta).
-pub fn toCall(cl: Clip) bool {
+pub const Destino = enum { call, local };
+
+/// Quem decodifica entrega um som pronto: para a thread de voz ou para tocar só para você.
+/// Se alguém parou tudo desde que ele foi pego (`gen`), ou parou o lugar dele, ele não toca
+/// (e o PCM é solto aqui). false: não entrou.
+pub fn entregar(cl: Clip, para: Destino, gen: u32) bool {
     c.SDL_LockSpinlock(&lock);
     defer c.SDL_UnlockSpinlock(&lock);
-    if (n_clips == max_reqs) return false;
-    clips[n_clips] = cl;
-    n_clips += 1;
+    @atomicStore(usize, &decodificando, decodificando -| 1, .release);
+    const fila: *[max_reqs]Clip = if (para == .call) &clips else &locais;
+    const n: *usize = if (para == .call) &n_clips else &n_locais;
+    if (stop_gen.load(.acquire) != gen or parar_lugares.load(.acquire).has(cl.slot) or n.* == max_reqs) {
+        alloc.free(cl.pcm);
+        return false;
+    }
+    fila[n.*] = cl;
+    @atomicStore(usize, n, n.* + 1, .release);
     return true;
+}
+
+/// Um pedido que não virou som (não abriu, chegou fora da call): só conta que acabou.
+pub fn descartar() void {
+    c.SDL_LockSpinlock(&lock);
+    defer c.SDL_UnlockSpinlock(&lock);
+    @atomicStore(usize, &decodificando, decodificando -| 1, .release);
 }
 
 /// A thread de voz pega o que chegou (uma leitura atômica quando não há nada).
@@ -203,7 +291,7 @@ pub fn takeCall(out: *[max_reqs]Clip) usize {
     defer c.SDL_UnlockSpinlock(&lock);
     const n = n_clips;
     @memcpy(out[0..n], clips[0..n]);
-    n_clips = 0;
+    @atomicStore(usize, &n_clips, 0, .release);
     return n;
 }
 
@@ -213,12 +301,33 @@ pub fn dropCall() void {
     c.SDL_LockSpinlock(&lock);
     defer c.SDL_UnlockSpinlock(&lock);
     for (clips[0..n_clips]) |cl| alloc.free(cl.pcm);
-    n_clips = 0;
+    @atomicStore(usize, &n_clips, 0, .release);
+}
+
+/// Há som pronto esperando a thread dos sons.
+pub fn temLocais() bool {
+    return @atomicLoad(usize, &n_locais, .acquire) > 0;
+}
+
+/// A thread dos sons pega o que chegou para tocar só para você.
+pub fn takeLocal(out: *[max_reqs]Clip) usize {
+    if (!temLocais()) return 0;
+    c.SDL_LockSpinlock(&lock);
+    defer c.SDL_UnlockSpinlock(&lock);
+    const n = n_locais;
+    @memcpy(out[0..n], locais[0..n]);
+    @atomicStore(usize, &n_locais, 0, .release);
+    return n;
 }
 
 /// Tocando agora, na call ou só para você.
 pub fn playingMask() mesa.Mask {
     return call_playing.load(.monotonic).orWith(local_playing.load(.monotonic));
+}
+
+/// Em loop agora, na call ou só para você.
+pub fn loopingMask() mesa.Mask {
+    return call_looping.load(.monotonic).orWith(local_looping.load(.monotonic));
 }
 
 // --- A prévia de Buscar sons ------------------------------------------------------------
@@ -228,58 +337,115 @@ pub fn playingMask() mesa.Mask {
 pub const previa_slot: u8 = 127;
 /// O lugar de um som tocado direto de "Buscar sons" para a call sem salvar na lista.
 pub const busca_call_slot: u8 = 126;
-/// O arquivo inteiro esperando a thread dos sons (uma prévia por vez: a nova solta a velha).
+/// O arquivo inteiro esperando quem decodifica (uma prévia por vez: a nova solta a velha).
 var previa_bytes: ?[]u8 = null;
+/// A prévia já decodificada esperando a thread dos sons, e a vez dela.
+var previa_pcm: ?[]i16 = null;
+var previa_pcm_gen: u32 = 0;
+/// Pedida e ainda não começou a tocar (sendo baixada pela thread que decodifica, ou pronta).
 var previa_tem: Atomic(bool) = .init(false);
-/// 0: nada; 1: esperando a thread dos sons; 2: tocando.
+/// 0: nada; 1: esperando; 2: tocando.
 pub var previa_estado: Atomic(u8) = .init(0);
 /// Por que a última prévia não tocou (`errorCode` ou `falha_saida`; 0 = tocou ou nada pedido).
 pub var previa_falhou: Atomic(u8) = .init(0);
 /// Sobe a cada prévia nova e a cada "parar a prévia": quem decodificava uma descarta. Sobe
-/// sob a mesma trava que guarda os bytes, e a thread dos sons leva o número junto com eles
-/// (`takePrevia`): antes ele subia depois de soltar a trava, e a thread que pegava os bytes
-/// naquele instante via o número mudar no fim da decodificação e jogava a prévia fora.
+/// sob a mesma trava que guarda os bytes, e quem decodifica leva o número junto com eles
+/// (`takePrevia`): a prévia que começa a ser decodificada não é jogada fora por engano.
 pub var previa_parar: Atomic(u32) = .init(0);
 
-/// A prévia que a thread dos sons pegou e o número da vez dela.
+/// A prévia que quem decodifica pegou e o número da vez dela.
 pub const PreviaPedida = struct { bytes: []u8, gen: u32 };
+/// A prévia decodificada que a thread dos sons pegou e o número da vez dela.
+pub const PreviaPronta = struct { pcm: []i16, gen: u32 };
 
-/// Toca `bytes` (o arquivo inteiro, do c_allocator; a thread dos sons solta) só para você,
-/// no lugar da prévia que estava tocando. Quem chama acorda a thread dos sons.
+/// Toca `bytes` (o arquivo inteiro, do c_allocator; quem decodifica solta) só para você,
+/// no lugar da prévia que estava tocando. Quem chama acorda as threads.
 pub fn previa(bytes: []u8) void {
     c.SDL_LockSpinlock(&lock);
+    defer c.SDL_UnlockSpinlock(&lock);
     if (previa_bytes) |old| alloc.free(old);
+    if (previa_pcm) |old| alloc.free(old);
     previa_bytes = bytes;
+    previa_pcm = null;
     _ = previa_parar.fetchAdd(1, .acq_rel);
     previa_tem.store(true, .release);
     previa_falhou.store(0, .release);
     previa_estado.store(1, .release);
-    c.SDL_UnlockSpinlock(&lock);
 }
 
 /// Para a prévia (a que toca e a que ia tocar); os sons da lista continuam.
 pub fn pararPrevia() void {
     c.SDL_LockSpinlock(&lock);
+    defer c.SDL_UnlockSpinlock(&lock);
     if (previa_bytes) |old| alloc.free(old);
+    if (previa_pcm) |old| alloc.free(old);
     previa_bytes = null;
+    previa_pcm = null;
     _ = previa_parar.fetchAdd(1, .acq_rel);
     previa_tem.store(false, .release);
     previa_estado.store(0, .release);
-    c.SDL_UnlockSpinlock(&lock);
 }
 
 pub fn previaPendente() bool {
     return previa_tem.load(.acquire);
 }
 
-/// A thread dos sons pega a prévia pedida (e fica dona dela), com o número da vez dela.
+/// Há trabalho para quem decodifica: um pedido ou uma prévia ainda não pegos.
+pub fn paraDecodificar() bool {
+    c.SDL_LockSpinlock(&lock);
+    defer c.SDL_UnlockSpinlock(&lock);
+    return n_reqs > 0 or previa_bytes != null;
+}
+
+/// Quem decodifica pega a prévia pedida (e fica dona dos bytes), com o número da vez dela.
 pub fn takePrevia() ?PreviaPedida {
     c.SDL_LockSpinlock(&lock);
     defer c.SDL_UnlockSpinlock(&lock);
     const b = previa_bytes orelse return null;
     previa_bytes = null;
-    previa_tem.store(false, .release);
     return .{ .bytes = b, .gen = previa_parar.load(.acquire) };
+}
+
+/// Quem decodifica entrega a prévia pronta. Trocaram ou pararam enquanto isso: sai.
+pub fn previaPronta(pcm: []i16, gen: u32) void {
+    c.SDL_LockSpinlock(&lock);
+    defer c.SDL_UnlockSpinlock(&lock);
+    if (previa_parar.load(.acquire) != gen) return alloc.free(pcm);
+    if (previa_pcm) |old| alloc.free(old);
+    previa_pcm = pcm;
+    previa_pcm_gen = gen;
+}
+
+/// A prévia da vez `gen` não decodificou (`code` como em `errorCode`).
+pub fn previaFalhou(gen: u32, code: u8) void {
+    c.SDL_LockSpinlock(&lock);
+    defer c.SDL_UnlockSpinlock(&lock);
+    if (previa_parar.load(.acquire) != gen) return;
+    previa_falhou.store(code, .release);
+    previa_tem.store(false, .release);
+}
+
+/// A thread dos sons pega a prévia pronta para tocar.
+pub fn takePreviaPronta() ?PreviaPronta {
+    c.SDL_LockSpinlock(&lock);
+    defer c.SDL_UnlockSpinlock(&lock);
+    const pcm = previa_pcm orelse return null;
+    previa_pcm = null;
+    if (previa_pcm_gen == previa_parar.load(.acquire)) previa_tem.store(false, .release);
+    return .{ .pcm = pcm, .gen = previa_pcm_gen };
+}
+
+/// Sem saída de som: a prévia pedida não toca, e quem pediu fica sabendo por quê.
+pub fn previaSemSaida() void {
+    c.SDL_LockSpinlock(&lock);
+    defer c.SDL_UnlockSpinlock(&lock);
+    if (previa_bytes) |old| alloc.free(old);
+    if (previa_pcm) |old| alloc.free(old);
+    previa_bytes = null;
+    previa_pcm = null;
+    if (previa_tem.load(.acquire)) previa_falhou.store(falha_saida, .release);
+    previa_tem.store(false, .release);
+    previa_estado.store(0, .release);
 }
 
 // --- Os arquivos ------------------------------------------------------------------------

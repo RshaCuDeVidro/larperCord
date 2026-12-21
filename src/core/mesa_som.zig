@@ -2,24 +2,29 @@
 //! só o que não depende de SDL nem de rede (testado em `zig build test`):
 //!
 //!   - a lista (nome, arquivo copiado, volume e atalho de cada som) e como ela vai e
-//!     volta pelo settings.kdl: `soundboard-sound "buzina" file="buzina.mp3" volume=80
-//!     key="Ctrl+1"`. É da pessoa, não da conta: vale para todas as contas;
+//!     volta pelo settings.kdl: `soundboard-sound "buzina" file="buzina.mp3" id=3
+//!     volume=80 key="Ctrl+1"`. É da pessoa, não da conta: vale para todas as contas.
+//!     Cada som tem um lugar fixo (`id`): o mixer, o andamento e a duração descoberta
+//!     acham o som por ele, então reordenar ou tirar outro som não mexe no que toca;
 //!   - a decodificação (WAV e MP3 pelo dr_libs de core/audio_pcm.zig, Ogg Opus por
 //!     core/som_arquivo.zig com a libopus de quem chama) para 48 kHz estéreo de 16 bits,
-//!     sempre fora da thread de áudio;
+//!     sempre fora da thread de áudio e só do trecho que toca (o recorte);
 //!   - o mixer: cada som tocando é uma voz com o seu ganho; a cada quadro de 20 ms ele
 //!     soma as vozes e põe por cima do microfone já tratado (o supressor de ruído não
 //!     come o som), com um limitador suave em vez de estourar. Um som por vez, ou vários
-//!     juntos com a opção. Mudo (por você ou pelo servidor) para tudo: nada sai.
+//!     juntos com a opção. A velocidade/pitch vale na hora, também para o que já toca.
+//!     Mudo (por você ou pelo servidor) para tudo: nada sai.
 //!
-//! Quem usa: net/mesa_audio.zig (a fila e a decodificação), net/voice.zig (o quadro da
-//! call), net/voz_audio.zig (fora da call, só para você ouvir) e ui/mesa_som.zig.
+//! Quem usa: net/mesa_audio.zig (as filas entre as threads), net/voz_audio.zig (a thread
+//! que decodifica, e o som fora da call, só para você ouvir), net/voice.zig (o quadro da
+//! call) e ui/mesa_som.zig.
 const std = @import("std");
 const kdl = @import("../theme/kdl.zig");
 const comb = @import("combinacao.zig");
 const arq = @import("som_arquivo.zig");
 const pcm_dec = @import("audio_pcm.zig");
 const quoted = @import("filtros.zig").quoted;
+const dobrar = @import("busca_opcoes.zig").dobrar;
 
 pub const rate: u32 = 48_000;
 pub const channels = 2;
@@ -37,6 +42,8 @@ pub const name_max = 64;
 pub const file_max = 96;
 pub const emoji_max = 16;
 pub const cat_max = 24;
+/// O endereço de onde o som veio (Buscar sons): o `url_max` de core/sons_busca.zig.
+pub const src_max = 600;
 
 /// Máscara de 128 lugares (0..127), portátil em 64 bits e no Windows.
 pub const Mask = struct {
@@ -110,6 +117,17 @@ pub const Sound = struct {
     /// Recorte (ms): início e fim (0 no fim = até o final do som).
     trim_start_ms: u32 = 0,
     trim_end_ms: u32 = 0,
+    /// O lugar fixo do som (0 a `max_sounds` - 1, um por som): o mixer, o andamento, a
+    /// duração descoberta e a interface acham o som por ele, nunca pela posição na lista.
+    /// Vai para o settings.kdl (`id=`); quem não tinha (listas de antes) ganha o primeiro
+    /// livre ao ler.
+    id: u8 = 0,
+    /// Repete até alguém parar (o botão do cartão, o atalho dele ou "Parar tudo").
+    loop: bool = false,
+    /// O endereço do arquivo no site, quando o som veio de Buscar sons: o ✓ de "já está
+    /// na mesa" compara por ele (dois sons do site podem ter o mesmo nome).
+    src_buf: [src_max]u8 = undefined,
+    src_len: u16 = 0,
 
     pub fn name(s: *const Sound) []const u8 {
         return s.name_buf[0..s.name_len];
@@ -125,6 +143,20 @@ pub const Sound = struct {
 
     pub fn cat(s: *const Sound) []const u8 {
         return s.cat_buf[0..s.cat_len];
+    }
+
+    pub fn src(s: *const Sound) []const u8 {
+        return s.src_buf[0..s.src_len];
+    }
+
+    /// Um endereço que não cabe inteiro não fica (meio endereço acharia outro som).
+    pub fn setSrc(s: *Sound, v: []const u8) void {
+        if (v.len > src_max) {
+            s.src_len = 0;
+            return;
+        }
+        @memcpy(s.src_buf[0..v.len], v);
+        s.src_len = @intCast(v.len);
     }
 
     pub fn setName(s: *Sound, v: []const u8) void {
@@ -189,15 +221,63 @@ pub const Config = struct {
         return c.sounds[0..c.n];
     }
 
-    /// Um som novo no fim. null: a lista está cheia.
+    /// Um som novo no fim, com o primeiro lugar fixo livre. null: a lista está cheia.
     pub fn add(c: *Config, name_in: []const u8, file_in: []const u8) ?usize {
         if (c.n == max_sounds) return null;
-        c.sounds[c.n] = .{};
+        const id = c.freeId() orelse return null;
+        c.sounds[c.n] = .{ .id = id };
         c.sounds[c.n].setName(name_in);
         c.sounds[c.n].setFile(file_in);
         c.n += 1;
         c.dirty = true;
         return c.n - 1;
+    }
+
+    /// O menor lugar fixo que nenhum som usa.
+    pub fn freeId(c: *const Config) ?u8 {
+        var used: Mask = .{};
+        for (c.constSlice()) |*s| used.set(s.id);
+        var id: u8 = 0;
+        while (id < max_sounds) : (id += 1) if (!used.has(id)) return id;
+        return null;
+    }
+
+    /// Onde está agora, na lista, o som de lugar fixo `id`.
+    pub fn indexOf(c: *const Config, id: u8) ?usize {
+        for (c.constSlice(), 0..) |*s, i| if (s.id == id) return i;
+        return null;
+    }
+
+    /// O som que veio deste endereço de Buscar sons.
+    pub fn findSrc(c: *const Config, url: []const u8) ?usize {
+        if (url.len == 0) return null;
+        for (c.constSlice(), 0..) |*s, i| if (std.mem.eql(u8, s.src(), url)) return i;
+        return null;
+    }
+
+    /// O que o editor rápido do painel grava (nome, emoji e categoria) no som `id`: pelo
+    /// lugar fixo, nunca pela posição, então tirar ou mover outro som com o editor aberto
+    /// não leva o texto para o vizinho. Nome vazio fica como estava. false: o som saiu.
+    pub fn editar(c: *Config, id: u8, nome: []const u8, emoji_in: []const u8, cat_in: []const u8) bool {
+        const i = c.indexOf(id) orelse return false;
+        const s = &c.sounds[i];
+        const ws = " \t\r\n";
+        const nm = std.mem.trim(u8, nome, ws);
+        if (nm.len > 0 and !std.mem.eql(u8, nm, s.name())) {
+            s.setName(nm);
+            c.dirty = true;
+        }
+        const em = std.mem.trim(u8, emoji_in, ws);
+        if (!std.mem.eql(u8, em, s.emoji())) {
+            s.setEmoji(em);
+            c.dirty = true;
+        }
+        const ct = std.mem.trim(u8, cat_in, ws);
+        if (!std.mem.eql(u8, ct, s.cat())) {
+            s.setCat(ct);
+            c.dirty = true;
+        }
+        return true;
     }
 
     pub fn remove(c: *Config, i: usize) void {
@@ -267,7 +347,7 @@ pub const Config = struct {
             try quoted(out, gpa, s.name());
             try out.appendSlice(gpa, " file=");
             try quoted(out, gpa, s.file());
-            try out.print(gpa, " volume={d}", .{s.volume});
+            try out.print(gpa, " id={d} volume={d}", .{ s.id, s.volume });
             if (s.ms > 0) try out.print(gpa, " ms={d}", .{s.ms});
             if (s.favorite) try out.appendSlice(gpa, " fav=true");
             if (s.color != 0) try out.print(gpa, " color={d}", .{s.color & 0xFFFFFF});
@@ -281,6 +361,11 @@ pub const Config = struct {
             }
             if (s.trim_start_ms > 0) try out.print(gpa, " trim_start={d}", .{s.trim_start_ms});
             if (s.trim_end_ms > 0) try out.print(gpa, " trim_end={d}", .{s.trim_end_ms});
+            if (s.loop) try out.appendSlice(gpa, " loop=true");
+            if (s.src_len > 0) {
+                try out.appendSlice(gpa, " src=");
+                try quoted(out, gpa, s.src());
+            }
             if (s.key) |k| {
                 var kb: [32]u8 = undefined;
                 try out.appendSlice(gpa, " key=");
@@ -300,12 +385,20 @@ pub const Config = struct {
         var nb: [name_max]u8 = undefined;
         const i = c.add(if (name_in.len > 0) name_in else displayName(&nb, file_name), file_name) orelse return true;
         const s = &c.sounds[i];
+        // O lugar fixo do arquivo, se é válido e ninguém lido antes o tem; senão fica o
+        // primeiro livre que `add` deu (listas de antes do `id`, linhas repetidas).
+        if (n.num("id")) |v| if (@round(v) >= 0 and @round(v) < max_sounds) {
+            const want: u8 = @intFromFloat(@round(v));
+            if (c.indexOf(want) == null) s.id = want;
+        };
         if (n.num("volume")) |v| s.volume = @intFromFloat(std.math.clamp(@round(v), 0, 200));
         if (n.num("ms")) |v| s.ms = @intFromFloat(std.math.clamp(@round(v), 0, max_ms));
         if (n.flag("fav")) |b| s.favorite = b;
         if (n.num("color")) |v| s.color = @as(u32, @intFromFloat(std.math.clamp(@round(v), 0, 0xFFFFFF))) & 0xFFFFFF;
         if (n.str("emoji")) |e| s.setEmoji(e);
         if (n.str("cat")) |ct| s.setCat(ct);
+        if (n.flag("loop")) |b| s.loop = b;
+        if (n.str("src")) |u| s.setSrc(u);
         if (n.num("trim_start")) |v| s.trim_start_ms = @intFromFloat(std.math.clamp(@round(v), 0, max_ms));
         if (n.num("trim_end")) |v| s.trim_end_ms = @intFromFloat(std.math.clamp(@round(v), 0, max_ms));
         if (s.trim_end_ms > 0 and s.trim_end_ms <= s.trim_start_ms) {
@@ -319,6 +412,14 @@ pub const Config = struct {
         return true;
     }
 };
+
+/// As duas categorias são a mesma: sem diferença de maiúsculas nem de acentos, em qualquer
+/// escrita (o mesmo dobrar da busca: "MÚSICA" e "musica", "МЕМЫ" e "мемы").
+pub fn mesmaCategoria(a: []const u8, b: []const u8) bool {
+    var ab: [64]u8 = undefined;
+    var bb: [64]u8 = undefined;
+    return std.mem.eql(u8, dobrar(&ab, null, a), dobrar(&bb, null, b));
+}
 
 /// Nome que dá para juntar à pasta da mesa sem sair dela.
 pub fn safeName(name: []const u8) bool {
@@ -342,9 +443,10 @@ pub fn displayName(buf: []u8, path: []const u8) []const u8 {
 }
 
 /// O nome da cópia na pasta da mesa: o do arquivo, sem o que algum sistema recusa
-/// (vira "_"), sem ponto no começo e curto; se `taken` já tem um igual, ganha "-2",
-/// "-3"… antes da extensão.
-pub fn copyName(buf: []u8, src_path: []const u8, taken: *const Config) []const u8 {
+/// (vira "_"), sem ponto no começo e curto; se `taken` (a lista, ou algo com
+/// `usesFile(nome) bool` que também conta as cópias ainda sendo gravadas) já tem um
+/// igual, ganha "-2", "-3"… antes da extensão.
+pub fn copyName(buf: []u8, src_path: []const u8, taken: anytype) []const u8 {
     const slash = std.mem.lastIndexOfAny(u8, src_path, "/\\");
     var base = if (slash) |i| src_path[i + 1 ..] else src_path;
     while (base.len > 0 and base[0] == '.') base = base[1..];
@@ -444,20 +546,77 @@ fn readAll(gpa: std.mem.Allocator, dec: anytype, limit_ms: u32) Error![]i16 {
     return toStereo48(gpa, floats.items, ch, dec.rate);
 }
 
+/// O trecho [a, b) que toca de um som de `total` unidades (ms ou quadros), pedido como
+/// [ini, fim) com `fim` 0 = até o fim. Um recorte que não cabe (começa depois do fim, ou
+/// o fim antes do começo) vale o som inteiro, como `trimPcm` sempre fez.
+pub const Faixa = struct { a: u64, b: u64 };
+
+pub fn janela(total: u64, ini: u64, fim: u64) Faixa {
+    const a = @min(ini, total);
+    const b_raw = if (fim > 0) @min(fim, total) else total;
+    const b = if (b_raw > a) b_raw else total;
+    if (b <= a) return .{ .a = 0, .b = total };
+    return .{ .a = a, .b = b };
+}
+
+/// O que tocar (só o trecho do recorte) e quanto o arquivo inteiro dura (para o cartão).
+pub const Trecho = struct { pcm: []i16, total_ms: u32 };
+
+/// Do decodificador do dr_libs, só o trecho de `ini_ms` a `fim_ms` (0 = até o fim): pula
+/// até o começo e lê só até o fim. Sem o tamanho no cabeçalho, lê tudo e recorta.
+fn readTrecho(gpa: std.mem.Allocator, dec: anytype, limit_ms: u32, ini_ms: u32, fim_ms: u32) Error!Trecho {
+    const ch: usize = dec.channels;
+    const total = dec.frames();
+    if (total == 0) {
+        const pcm = try readAll(gpa, dec, limit_ms);
+        const ms: u32 = @intCast(pcm.len / channels * 1000 / rate);
+        const cut_pcm = trimPcm(gpa, pcm, ini_ms, fim_ms) catch |e| {
+            gpa.free(pcm);
+            return e;
+        };
+        return .{ .pcm = cut_pcm, .total_ms = ms };
+    }
+    if (total * 1000 > @as(u64, limit_ms) * dec.rate) return error.TooLong;
+    const r: u64 = dec.rate;
+    const f = janela(total, @as(u64, ini_ms) * r / 1000, if (fim_ms > 0) @max(@as(u64, fim_ms) * r / 1000, 1) else 0);
+    if (f.a > 0 and !dec.seek(f.a)) return error.Corrupt;
+    const want: usize = @intCast(f.b - f.a);
+    const floats = try gpa.alloc(f32, want * ch);
+    defer gpa.free(floats);
+    var got: usize = 0;
+    while (got < want) {
+        const k = dec.read(floats[got * ch .. want * ch]);
+        if (k == 0) break;
+        got += k;
+    }
+    if (got == 0) return error.Empty;
+    for (floats[0 .. got * ch]) |*v| if (!std.math.isFinite(v.*)) {
+        v.* = 0;
+    };
+    return .{ .pcm = try toStereo48(gpa, floats[0 .. got * ch], ch, dec.rate), .total_ms = @intCast(total * 1000 / r) };
+}
+
 /// O arquivo inteiro a 48 kHz estéreo. `Opus`: um tipo com `init(canais) ?Opus`,
 /// `decode(pacote, pcm) ?usize` e `deinit()` (a libopus no app, um falso nos testes).
 pub fn decodeBytes(gpa: std.mem.Allocator, b: []const u8, limit_ms: u32, comptime Opus: type) Error![]i16 {
+    return (try decodeTrecho(gpa, b, limit_ms, 0, 0, Opus)).pcm;
+}
+
+/// Só o trecho de `ini_ms` a `fim_ms` (o recorte; 0 no fim = até o fim) a 48 kHz estéreo,
+/// e a duração do arquivo inteiro: o resto nem é decodificado nem fica na memória. O teto
+/// `limit_ms` vale para o arquivo inteiro.
+pub fn decodeTrecho(gpa: std.mem.Allocator, b: []const u8, limit_ms: u32, ini_ms: u32, fim_ms: u32, comptime Opus: type) Error!Trecho {
     if (b.len > max_bytes) return error.TooBig;
     switch (sniff(b) orelse return error.Unsupported) {
         .wav => {
             var w = pcm_dec.Wav.open(b) orelse return error.Corrupt;
             defer w.close();
-            return readAll(gpa, &w, limit_ms);
+            return readTrecho(gpa, &w, limit_ms, ini_ms, fim_ms);
         },
         .mp3 => {
             var m = pcm_dec.Mp3.open(b) orelse return error.Corrupt;
             defer m.close();
-            return readAll(gpa, &m, limit_ms);
+            return readTrecho(gpa, &m, limit_ms, ini_ms, fim_ms);
         },
         .ogg => {
             var s = arq.openOggMax(gpa, b, limit_ms, max_bytes) catch |e| return switch (e) {
@@ -471,10 +630,11 @@ pub fn decodeBytes(gpa: std.mem.Allocator, b: []const u8, limit_ms: u32, comptim
             defer s.deinit(gpa);
             var dec = Opus.init(s.channels) orelse return error.Unsupported;
             defer dec.deinit();
-            return arq.decodeOgg(gpa, b, &s, &dec) catch |e| switch (e) {
+            const pcm = arq.decodeOggTrecho(gpa, b, &s, &dec, ini_ms, fim_ms) catch |e| return switch (e) {
                 error.OutOfMemory => error.OutOfMemory,
                 else => error.Corrupt,
             };
+            return .{ .pcm = pcm, .total_ms = s.durationMs() };
         },
     }
 }
@@ -557,11 +717,10 @@ pub fn trimPcm(gpa: std.mem.Allocator, pcm: []i16, start_ms: u32, end_ms: u32) E
     if (start_ms == 0 and end_ms == 0) return pcm;
     const total_frames = pcm.len / channels;
     if (total_frames == 0) return pcm;
-    const f0 = @min(@as(usize, start_ms) * rate / 1000, total_frames);
-    const f1_raw = if (end_ms > 0) @min(@as(usize, end_ms) * rate / 1000, total_frames) else total_frames;
-    const f1 = if (f1_raw > f0) f1_raw else total_frames;
+    const fx = janela(total_frames, @as(u64, start_ms) * rate / 1000, @as(u64, end_ms) * rate / 1000);
+    const f0: usize = @intCast(fx.a);
+    const f1: usize = @intCast(fx.b);
     if (f0 == 0 and f1 == total_frames) return pcm;
-    if (f1 <= f0) return pcm;
     const out = try gpa.alloc(i16, (f1 - f0) * channels);
     @memcpy(out, pcm[f0 * channels .. f1 * channels]);
     gpa.free(pcm);
@@ -569,14 +728,15 @@ pub fn trimPcm(gpa: std.mem.Allocator, pcm: []i16, start_ms: u32, end_ms: u32) E
 }
 
 /// Um som tocando: o PCM (48 kHz estéreo, do mixer, que solta no fim), onde está, o
-/// ganho, a velocidade/pitch (`rate`, 0.5..2.0) e se repete em loop.
+/// ganho, se segue a velocidade/pitch da mesa e se repete em loop.
 pub const Voice = struct {
     pcm: []i16,
-    pos: usize = 0,
-    /// Posição em quadros estéreo quando `rate != 1.0`.
-    pos_f: f64 = 0,
+    /// Onde está, em quadros estéreo (com fração quando a velocidade não é 1).
+    pos: f64 = 0,
     gain: f32 = 1,
-    rate: f32 = 1,
+    /// Segue `Mixer.rate` (a velocidade/pitch da mesa, que muda a qualquer momento). A
+    /// prévia de Buscar sons não segue: toca como o arquivo é.
+    fx: bool = false,
     loop: bool = false,
     slot: u8 = 0,
     seq: u32 = 0,
@@ -586,6 +746,9 @@ pub const Mixer = struct {
     gpa: std.mem.Allocator,
     voices: [max_voices]?Voice = @splat(null),
     seq: u32 = 0,
+    /// A velocidade/pitch da mesa (0,5 a 2), que quem mistura lê a cada bloco
+    /// (net/mesa_audio.zig `velocidade`): as vozes com `fx` mudam na hora, também no meio.
+    rate: f32 = 1,
 
     pub fn init(gpa: std.mem.Allocator) Mixer {
         return .{ .gpa = gpa };
@@ -595,14 +758,17 @@ pub const Mixer = struct {
         m.stopAll();
     }
 
-    /// Começa a tocar `pcm` (o mixer fica com ele). Sem `overlap`, o que tocava para.
+    /// Começa a tocar `pcm` (o mixer fica com ele), como o arquivo é. Sem `overlap`, o que
+    /// tocava para.
     pub fn start(m: *Mixer, pcm: []i16, gain: f32, slot: u8, overlap: bool) void {
-        m.startEx(pcm, gain, slot, overlap, 1.0, false);
+        m.startEx(pcm, gain, slot, overlap, false, false);
     }
 
-    /// Versão completa com velocidade/pitch (`rate`, 0.5 a 2.0) e repetição (`loop`).
-    pub fn startEx(m: *Mixer, pcm: []i16, gain: f32, slot: u8, overlap: bool, rate_in: f32, loop: bool) void {
+    /// Com repetição (`loop`) e seguindo a velocidade da mesa (`fx`). Um som em loop não se
+    /// empilha com ele mesmo, nem com "um por cima do outro": pedido de novo, recomeça.
+    pub fn startEx(m: *Mixer, pcm: []i16, gain: f32, slot: u8, overlap: bool, loop: bool, fx: bool) void {
         if (!overlap) m.stopAll();
+        if (loop) m.stopSlot(slot);
         if (pcm.len < channels) {
             m.gpa.free(pcm);
             return;
@@ -624,7 +790,7 @@ pub const Mixer = struct {
         m.voices[i] = .{
             .pcm = pcm,
             .gain = std.math.clamp(gain, 0, 2),
-            .rate = std.math.clamp(rate_in, 0.5, 2.0),
+            .fx = fx,
             .loop = loop,
             .slot = slot,
             .seq = m.seq,
@@ -656,13 +822,9 @@ pub const Mixer = struct {
             if (best == null or x.seq > best.?.seq) best = x;
         };
         const b = best orelse return null;
-        if (b.pcm.len == 0) return 1;
-        if (@abs(b.rate - 1.0) > 0.001) {
-            const total_f: f64 = @floatFromInt(b.pcm.len / channels);
-            if (total_f <= 0) return 1;
-            return @floatCast(std.math.clamp(b.pos_f / total_f, 0, 1));
-        }
-        return @as(f32, @floatFromInt(b.pos)) / @as(f32, @floatFromInt(b.pcm.len));
+        const total: f64 = @floatFromInt(b.pcm.len / channels);
+        if (total <= 0) return 1;
+        return @floatCast(std.math.clamp(b.pos / total, 0, 1));
     }
 
     /// Para só o que toca no lugar `slot` (a prévia de Buscar sons: ui/sons_busca_ui.zig).
@@ -681,10 +843,18 @@ pub const Mixer = struct {
         return false;
     }
 
-    /// Um bit por som tocando (o lugar dele na lista).
+    /// Um bit por som tocando (o lugar fixo dele).
     pub fn playingMask(m: *const Mixer) Mask {
         var mask: Mask = .{};
         for (m.voices) |v| if (v) |x| mask.set(x.slot);
+        return mask;
+    }
+
+    /// Um bit por som tocando em loop (o cartão, o botão da faixa de voz e o atalho do som,
+    /// que para em vez de tocar de novo).
+    pub fn loopingMask(m: *const Mixer) Mask {
+        var mask: Mask = .{};
+        for (m.voices) |v| if (v) |x| if (x.loop) mask.set(x.slot);
         return mask;
     }
 
@@ -693,43 +863,36 @@ pub const Mixer = struct {
     pub fn render(m: *Mixer, out: []f32) bool {
         @memset(out, 0);
         var any = false;
+        const out_frames = out.len / channels;
+        const speed: f64 = std.math.clamp(m.rate, 0.5, 2.0);
         for (0..max_voices) |i| {
             const v = &(m.voices[i] orelse continue);
             any = true;
-            if (@abs(v.rate - 1.0) <= 0.001) {
-                var off: usize = 0;
-                while (off < out.len) {
-                    const left = v.pcm.len - v.pos;
-                    const k = @min(left, out.len - off);
-                    for (out[off..][0..k], v.pcm[v.pos..][0..k]) |*o, x| o.* += @as(f32, @floatFromInt(x)) * v.gain;
-                    v.pos += k;
-                    off += k;
-                    if (v.pos >= v.pcm.len) {
-                        if (v.loop) {
-                            v.pos = 0;
-                        } else {
-                            m.drop(i);
-                            break;
-                        }
+            const n_frames = v.pcm.len / channels;
+            const step: f64 = if (v.fx) speed else 1;
+            if (@abs(step - 1.0) <= 0.001) {
+                // Na velocidade do arquivo: cópia direta, quadro a quadro.
+                var f: usize = 0;
+                while (f < out_frames) {
+                    var idx: usize = @intFromFloat(v.pos);
+                    if (idx >= n_frames) {
+                        if (!v.loop) break;
+                        idx = 0;
                     }
+                    const k = @min(n_frames - idx, out_frames - f);
+                    for (out[f * channels ..][0 .. k * channels], v.pcm[idx * channels ..][0 .. k * channels]) |*o, x| o.* += @as(f32, @floatFromInt(x)) * v.gain;
+                    v.pos = @floatFromInt(idx + k);
+                    f += k;
                 }
             } else {
-                const n_frames = v.pcm.len / channels;
-                const out_frames = out.len / channels;
-                const step: f64 = v.rate;
-                var done = false;
+                const total: f64 = @floatFromInt(n_frames);
                 for (0..out_frames) |f| {
-                    var idx: usize = @intFromFloat(v.pos_f);
-                    if (idx >= n_frames) {
-                        if (v.loop) {
-                            v.pos_f = @mod(v.pos_f, @as(f64, @floatFromInt(n_frames)));
-                            idx = @intFromFloat(v.pos_f);
-                        } else {
-                            done = true;
-                            break;
-                        }
+                    if (v.pos >= total) {
+                        if (!v.loop) break;
+                        v.pos = @mod(v.pos, total);
                     }
-                    const frac: f32 = @floatCast(v.pos_f - @as(f64, @floatFromInt(idx)));
+                    const idx: usize = @min(@as(usize, @intFromFloat(v.pos)), n_frames - 1);
+                    const frac: f32 = @floatCast(v.pos - @as(f64, @floatFromInt(idx)));
                     const next = if (idx + 1 < n_frames) idx + 1 else if (v.loop) 0 else idx;
                     const l0: f32 = @floatFromInt(v.pcm[idx * 2]);
                     const r0: f32 = @floatFromInt(v.pcm[idx * 2 + 1]);
@@ -737,10 +900,10 @@ pub const Mixer = struct {
                     const r1: f32 = @floatFromInt(v.pcm[next * 2 + 1]);
                     out[f * 2] += (l0 + (l1 - l0) * frac) * v.gain;
                     out[f * 2 + 1] += (r0 + (r1 - r0) * frac) * v.gain;
-                    v.pos_f += step;
+                    v.pos += step;
                 }
-                if (done or (!v.loop and v.pos_f >= @as(f64, @floatFromInt(n_frames)))) m.drop(i);
             }
+            if (!v.loop and v.pos >= @as(f64, @floatFromInt(n_frames))) m.drop(i);
         }
         return any;
     }
@@ -959,7 +1122,7 @@ test "mesa de som: loop, velocidade/pitch, recorte, moveTo e metadados no KDL" {
     // Loop: não acaba sozinho depois de passar do fim.
     var m = Mixer.init(gpa);
     defer m.deinit();
-    m.startEx(try clip(gpa, 100, 1000), 1, 80, false, 1.0, true);
+    m.startEx(try clip(gpa, 100, 1000), 1, 80, false, true, true);
     var out: [frame_len]f32 = undefined;
     try t.expect(m.render(&out));
     try t.expect(m.active());
@@ -968,11 +1131,13 @@ test "mesa de som: loop, velocidade/pitch, recorte, moveTo e metadados no KDL" {
 
     // Velocidade 2x: 960 quadros de som acabam em meio quadro de saída (480 quadros).
     m.stopAll();
-    m.startEx(try clip(gpa, 960, 500), 1, 81, false, 2.0, false);
+    m.rate = 2.0;
+    m.startEx(try clip(gpa, 960, 500), 1, 81, false, false, true);
     try t.expect(m.render(&out));
     try t.expect(!m.active());
     try t.expectEqual(@as(f32, 500), out[0]);
     try t.expectEqual(@as(f32, 0), out[frame_len - 1]);
+    m.rate = 1;
 
     // moveTo e ida-e-volta dos campos novos no KDL.
     var cfg: Config = .{};
@@ -1078,6 +1243,184 @@ test "mesa de som: passa para 48 kHz estéreo (mono, estéreo, 6 canais, 44,1 e 
     try t.expectEqual(@as(usize, 20 * 2), o6.len);
     try t.expect(o6[0] > 16000 and o6[1] < -16000);
     try t.expectError(error.Empty, toStereo48(gpa, &.{}, 2, 48000));
+}
+
+test "mesa de som: a velocidade vale na hora, também para o som que já toca; a prévia não segue" {
+    const gpa = t.allocator;
+    var m = Mixer.init(gpa);
+    defer m.deinit();
+    // 4 quadros de 20 ms de som; o primeiro bloco a 1x anda um quadro (25%).
+    m.startEx(try clip(gpa, 960 * 4, 100), 1, 3, true, false, true);
+    // A prévia (sem `fx`) no mesmo mixer.
+    m.start(try clip(gpa, 960 * 4, 100), 1, 127, true);
+    var out: [frame_len]f32 = undefined;
+    _ = m.render(&out);
+    try t.expectApproxEqAbs(@as(f32, 0.25), m.progresso(3).?, 0.0001);
+    // A pessoa mexe na velocidade com o som tocando: o próximo bloco já anda o dobro.
+    m.rate = 2;
+    _ = m.render(&out);
+    try t.expectApproxEqAbs(@as(f32, 0.75), m.progresso(3).?, 0.0001);
+    try t.expectApproxEqAbs(@as(f32, 0.5), m.progresso(127).?, 0.0001);
+    // E volta para 1x no meio (a posição com fração vira cópia direta sem pular nada).
+    m.rate = 1;
+    _ = m.render(&out);
+    try t.expect(!m.playingMask().has(3));
+    try t.expectApproxEqAbs(@as(f32, 0.75), m.progresso(127).?, 0.0001);
+    // Fora da faixa: preso entre 0,5 e 2.
+    m.rate = 9;
+    m.startEx(try clip(gpa, 960 * 4, 100), 1, 4, true, false, true);
+    _ = m.render(&out);
+    try t.expectApproxEqAbs(@as(f32, 0.5), m.progresso(4).?, 0.0001);
+}
+
+test "mesa de som: um loop não se empilha com ele mesmo, nem com um por cima do outro" {
+    const gpa = t.allocator;
+    var m = Mixer.init(gpa);
+    defer m.deinit();
+    // O mesmo som em loop pedido oito vezes, com "um por cima do outro": uma voz só.
+    for (0..max_voices) |_| m.startEx(try clip(gpa, 480, 1000), 1, 7, true, true, true);
+    var n: usize = 0;
+    for (m.voices) |v| if (v != null) {
+        n += 1;
+    };
+    try t.expectEqual(@as(usize, 1), n);
+    try t.expect(m.loopingMask().eql(.{ .lo = 1 << 7 }));
+    // Outro som por cima, sem loop: toca junto, e não aparece como loop.
+    m.startEx(try clip(gpa, 480, 1000), 1, 9, true, false, true);
+    try t.expect(m.playingMask().eql(.{ .lo = (1 << 7) | (1 << 9) }));
+    try t.expect(m.loopingMask().eql(.{ .lo = 1 << 7 }));
+    // O mesmo som sem loop, de novo: esse sim se empilha (como sempre foi).
+    m.startEx(try clip(gpa, 480, 1000), 1, 9, true, false, true);
+    var out: [frame_len]f32 = undefined;
+    _ = m.render(&out);
+    // 1000 do loop + 2 × 1000 do outro, nos primeiros 480 quadros.
+    try t.expectEqual(@as(f32, 3000), out[0]);
+    // Depois do fim dos dois curtos, só o loop continua (ele volta ao começo).
+    try t.expectEqual(@as(f32, 1000), out[frame_len - 1]);
+    try t.expect(m.loopingMask().eql(.{ .lo = 1 << 7 }));
+    try t.expect(!m.playingMask().has(9));
+}
+
+test "mesa de som: o trecho que toca (recorte) e a duração do arquivo inteiro" {
+    // A janela: o pedido, o fim 0 (até o fim) e o recorte que não cabe (o som inteiro).
+    try t.expectEqual(Faixa{ .a = 200, .b = 700 }, janela(1000, 200, 700));
+    try t.expectEqual(Faixa{ .a = 200, .b = 1000 }, janela(1000, 200, 0));
+    try t.expectEqual(Faixa{ .a = 200, .b = 1000 }, janela(1000, 200, 5000));
+    try t.expectEqual(Faixa{ .a = 0, .b = 1000 }, janela(1000, 1500, 0));
+    try t.expectEqual(Faixa{ .a = 600, .b = 1000 }, janela(1000, 600, 300));
+    const gpa = t.allocator;
+    // WAV mono de 8 kHz, 0,25 s: os 2000 valores 0..1999. O trecho de 100 a 200 ms são as
+    // amostras 800..1599, a 48 kHz (6 vezes mais quadros), e a duração continua 250 ms.
+    var src: [2000]i16 = undefined;
+    for (&src, 0..) |*x, i| x.* = @intCast(i);
+    const wav = try arq.writeWav16(gpa, 1, 8000, &src);
+    defer gpa.free(wav);
+    const tr = try decodeTrecho(gpa, wav, max_ms, 100, 200, NoOpus);
+    defer gpa.free(tr.pcm);
+    try t.expectEqual(@as(u32, 250), tr.total_ms);
+    try t.expectEqual(@as(usize, 4800 * 2), tr.pcm.len);
+    // O primeiro quadro é a amostra 800 (16 bits → float → 16 bits: igual ou ±1).
+    try t.expect(@abs(@as(i32, tr.pcm[0]) - 800) <= 1);
+    try t.expectEqual(tr.pcm[0], tr.pcm[1]);
+    // O MP3 da demonstração (4 s): o trecho de 1 a 1,5 s, e a duração do arquivo inteiro.
+    const mp = try decodeTrecho(gpa, pcm_dec.demo_mp3, max_ms, 1000, 1500, NoOpus);
+    defer gpa.free(mp.pcm);
+    try t.expect(mp.total_ms > 3900 and mp.total_ms < 4100);
+    try t.expect(mp.pcm.len >= 23_900 * 2 and mp.pcm.len <= 24_100 * 2);
+    // O teto continua sendo do arquivo inteiro, mesmo pedindo só um pedaço.
+    try t.expectError(error.TooLong, decodeTrecho(gpa, pcm_dec.demo_mp3, 1000, 0, 500, NoOpus));
+}
+
+test "mesa de som: o lugar fixo de cada som não muda ao tirar ou mover, e o editor acha o som por ele" {
+    var c: Config = .{};
+    _ = c.add("A", "a.mp3").?;
+    _ = c.add("B", "b.mp3").?;
+    _ = c.add("C", "c.mp3").?;
+    try t.expectEqual(@as(u8, 0), c.sounds[0].id);
+    try t.expectEqual(@as(u8, 2), c.sounds[2].id);
+    const b_id = c.sounds[1].id;
+    // O editor estava aberto em B (lugar 1); tirar A (antes dele) leva B para a posição 0,
+    // e a posição 1 passa a ser C: gravar vai para B, não para C.
+    c.remove(0);
+    try t.expect(c.editar(b_id, " Bê ", "🔥", "Memes"));
+    try t.expectEqualStrings("Bê", c.sounds[0].name());
+    try t.expectEqualStrings("C", c.sounds[1].name());
+    try t.expectEqual(@as(usize, 0), c.sounds[1].emoji_len);
+    try t.expectEqual(@as(usize, 0), c.sounds[1].cat_len);
+    // Mover também não muda o lugar fixo.
+    c.moveTo(1, 0);
+    try t.expectEqualStrings("C", c.sounds[0].name());
+    try t.expectEqual(@as(?usize, 1), c.indexOf(b_id));
+    try t.expect(c.editar(b_id, "B3", "", ""));
+    try t.expectEqualStrings("B3", c.sounds[1].name());
+    try t.expectEqualStrings("C", c.sounds[0].name());
+    // O som do editor saiu: nada é gravado em ninguém.
+    c.remove(c.indexOf(b_id).?);
+    try t.expect(!c.editar(b_id, "Outro", "", ""));
+    try t.expectEqualStrings("C", c.sounds[0].name());
+    // Um som novo pega o primeiro lugar livre (o de A, que saiu).
+    const d = c.add("D", "d.mp3").?;
+    try t.expectEqual(@as(u8, 0), c.sounds[d].id);
+    try t.expectEqual(@as(?usize, d), c.indexOf(0));
+    try t.expect(c.indexOf(99) == null);
+}
+
+test "mesa de som: lugar fixo, loop e endereço da busca no settings.kdl; listas de antes ganham lugar" {
+    const gpa = t.allocator;
+    var c: Config = .{};
+    _ = c.add("A", "a.mp3").?;
+    _ = c.add("B", "b.mp3").?;
+    _ = c.add("C", "c.mp3").?;
+    c.remove(0);
+    c.sounds[1].loop = true;
+    c.sounds[0].setSrc("https://www.myinstants.com/media/sounds/b.mp3");
+    var out: std.ArrayList(u8) = .empty;
+    defer out.deinit(gpa);
+    try c.write(&out, gpa);
+    var arena = std.heap.ArenaAllocator.init(gpa);
+    defer arena.deinit();
+    const nodes = try kdl.parse(arena.allocator(), out.items, null);
+    var back: Config = .{};
+    for (nodes) |*n| _ = back.applyNode(n);
+    try t.expectEqual(@as(usize, 2), back.n);
+    // Os lugares de antes (1 e 2), não os primeiros livres.
+    try t.expectEqual(@as(u8, 1), back.sounds[0].id);
+    try t.expectEqual(@as(u8, 2), back.sounds[1].id);
+    try t.expect(back.sounds[1].loop and !back.sounds[0].loop);
+    try t.expectEqual(@as(?usize, 0), back.findSrc("https://www.myinstants.com/media/sounds/b.mp3"));
+    try t.expect(back.findSrc("https://www.myinstants.com/media/sounds/x.mp3") == null);
+    try t.expect(back.findSrc("") == null);
+    // Uma lista de antes do `id`: os lugares na ordem; um repetido ou fora da faixa ganha
+    // o primeiro livre.
+    const old = try kdl.parse(arena.allocator(),
+        \\soundboard-sound "x" file="x.wav"
+        \\soundboard-sound "y" file="y.wav"
+        \\soundboard-sound "z" file="z.wav" id=0
+        \\soundboard-sound "w" file="w.wav" id=500
+        \\soundboard-sound "v" file="v.wav" id=7
+        \\
+    , null);
+    var mig: Config = .{};
+    for (old) |*n| _ = mig.applyNode(n);
+    try t.expectEqual(@as(u8, 0), mig.sounds[0].id);
+    try t.expectEqual(@as(u8, 1), mig.sounds[1].id);
+    try t.expectEqual(@as(u8, 2), mig.sounds[2].id);
+    try t.expectEqual(@as(u8, 3), mig.sounds[3].id);
+    try t.expectEqual(@as(u8, 7), mig.sounds[4].id);
+    // Um endereço longo demais não fica pela metade.
+    var s: Sound = .{};
+    const long: [src_max + 1]u8 = @splat('a');
+    s.setSrc(&long);
+    try t.expectEqual(@as(u16, 0), s.src_len);
+}
+
+test "mesa de som: a mesma categoria sem diferença de maiúsculas e acentos, em qualquer escrita" {
+    try t.expect(mesmaCategoria("Memes", "memes"));
+    try t.expect(mesmaCategoria("MÚSICA", "musica"));
+    try t.expect(mesmaCategoria("ÁUDIOS", "áudios"));
+    try t.expect(mesmaCategoria("МЕМЫ", "мемы"));
+    try t.expect(!mesmaCategoria("Memes", "Games"));
+    try t.expect(!mesmaCategoria("Meme", "Memes"));
 }
 
 const NoOpus = struct {

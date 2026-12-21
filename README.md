@@ -159,7 +159,7 @@ The official client is a whole browser dressed up as an app. On the same PC:
 - **Video volume.** The in-app player has a volume slider, remembered between runs.
 - **Soundboard.** Up to 120 WAV, MP3 or Ogg Opus sounds (up to 60 s) in a searchable grid on the voice bar
   with drag-and-drop reordering, favorites, custom categories, colors, emojis, per-sound trim, right-click
-  editing, per-tile stop, real-time **FX** (Pitch/Speed 50%–200% and Loop), file drop import, and **Find sounds**
+  editing, per-tile stop, real-time Pitch/Speed (50%–200%), loop per sound, file drop import, and **Find sounds**
   (with ✓ on already-saved sounds and play-directly-in-call): in a call they go into your microphone, after
   noise suppression, and playing one transmits even with voice activity idle or push-to-talk up (muted,
   nothing goes out). "Hear it too", "Stop all" and overlapping sounds; `larpercord ctl sound-play <name>`
