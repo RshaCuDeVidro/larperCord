@@ -85,10 +85,17 @@ pub fn plano(itens: anytype, out: []Linha) usize {
     return n;
 }
 
+/// O item vai para o bloco do fim: os do fim e o de perigo sozinho no grupo dele (um
+/// grupo de um item só mostra o próprio item, e um "Desconectar da call", que age sem
+/// confirmar, não pode ficar onde a linha do grupo costuma ficar).
+fn noFim(itens: anytype, it: anytype) bool {
+    return it.grupo == .fim or (it.grupo.ehGrupo() and it.danger and tamanho(itens, it.grupo) == 1);
+}
+
 /// O menu de cima com os submenus: os itens soltos (com os separadores deles), um
 /// separador, uma linha por grupo na ordem de `Grupo` e, depois de outro separador, os do
-/// fim. O grupo de um item só mostra o próprio item, no lugar do grupo; o vazio some.
-/// `itens`: qualquer lista com `grupo` e `sep`.
+/// fim. O grupo de um item só mostra o próprio item, no lugar do grupo (o de perigo vai
+/// para o fim); o vazio some. `itens`: qualquer lista com `grupo`, `sep` e `danger`.
 pub fn montar(itens: anytype, out: []Linha) usize {
     var n: usize = 0;
     for (itens, 0..) |it, i| if (it.grupo == .nenhum) pos(out, &n, .{ .item = @intCast(i), .sep = it.sep and n > 0 });
@@ -102,7 +109,7 @@ pub fn montar(itens: anytype, out: []Linha) usize {
                 conta += 1;
                 so = i;
             };
-            if (conta > 0) {
+            if (conta > 0 and !(conta == 1 and itens[so].danger)) {
                 const sep = primeiro and n > 0;
                 primeiro = false;
                 pos(out, &n, if (conta == 1) .{ .item = @intCast(so), .sep = sep } else .{ .grupo = g, .sep = sep });
@@ -110,7 +117,7 @@ pub fn montar(itens: anytype, out: []Linha) usize {
         }
     }
     var fim_primeiro = true;
-    for (itens, 0..) |it, i| if (it.grupo == .fim) {
+    for (itens, 0..) |it, i| if (noFim(itens, it)) {
         pos(out, &n, .{ .item = @intCast(i), .sep = fim_primeiro and n > 0 });
         fim_primeiro = false;
     };
@@ -146,32 +153,65 @@ pub const margem: f32 = 8;
 /// O submenu sobe isto da linha do grupo: o primeiro item fica na altura dela.
 pub const recuo: f32 = 6;
 
-pub const Lugar = struct { r: Rect, direita: bool };
+/// De que lado da linha do grupo o submenu abriu.
+pub const Lado = enum {
+    direita,
+    esquerda,
+    /// Sem espaço dos dois lados (janela estreita, escala alta): embaixo da linha do
+    /// grupo, ou em cima dela quando lá cabe mais.
+    embaixo,
+    emcima,
+};
+
+pub const Lugar = struct { r: Rect, lado: Lado };
 
 /// O submenu à direita do menu, com o primeiro item na altura da linha do grupo; sem
-/// espaço à direita, à esquerda; sem espaço dos dois lados, por cima, dentro da janela.
-/// Mais alto que a janela: fica do tamanho dela (os itens rolam por dentro).
+/// espaço à direita, à esquerda; sem espaço dos dois lados, embaixo da linha do grupo (ou
+/// em cima, se embaixo não cabe e em cima cabe mais), sem cobrir ela. Mais alto que o
+/// espaço: fica do tamanho dele (os itens rolam por dentro).
 pub fn lugar(menu: Rect, linha: Rect, w: f32, h: f32, win: Rect) Lugar {
     const cabe_dir = menu.right() + vao + w <= win.right() - margem;
     const cabe_esq = menu.x - vao - w >= win.x + margem;
-    const direita = cabe_dir or !cabe_esq;
-    const x0 = if (direita) menu.right() + vao else menu.x - vao - w;
-    const x = @max(win.x + margem, @min(x0, win.right() - margem - w));
+    if (!cabe_dir and !cabe_esq) {
+        const x = @max(win.x + margem, @min(linha.x, win.right() - margem - w));
+        const livre_baixo = win.bottom() - margem - linha.bottom();
+        const livre_cima = linha.y - (win.y + margem);
+        if (h <= livre_baixo or livre_baixo >= livre_cima) {
+            const hh = @max(@min(h, livre_baixo), 1);
+            return .{ .r = .{ .x = x, .y = linha.bottom(), .w = w, .h = hh }, .lado = .embaixo };
+        }
+        const hh = @max(@min(h, livre_cima), 1);
+        return .{ .r = .{ .x = x, .y = linha.y - hh, .w = w, .h = hh }, .lado = .emcima };
+    }
+    const x = if (cabe_dir) menu.right() + vao else menu.x - vao - w;
     const hh = @max(@min(h, win.h - 2 * margem), 1);
     const y = @max(win.y + margem, @min(linha.y - recuo, win.bottom() - margem - hh));
-    return .{ .r = .{ .x = x, .y = y, .w = w, .h = hh }, .direita = direita };
+    return .{ .r = .{ .x = x, .y = y, .w = w, .h = hh }, .lado = if (cabe_dir) .direita else .esquerda };
+}
+
+/// A seta que fecha o submenu aberto: a que aponta de volta para o menu (← com ele à
+/// direita, → com ele à esquerda; embaixo ou em cima da linha, ←).
+pub fn setaQueFecha(onde: Lado) enum { esquerda, direita } {
+    return if (onde == .esquerda) .direita else .esquerda;
 }
 
 /// O mouse foi de `de` para `para` em direção ao submenu: o passo aponta para a beirada do
 /// submenu virada para o menu, dentro do triângulo entre `de` e as duas pontas dela (com
 /// uma folga nas pontas). Assim, cruzar outra linha na diagonal a caminho do submenu não
 /// fecha ele.
-pub fn rumo(de: [2]f32, para: [2]f32, sub: Rect, direita: bool) bool {
+pub fn rumo(de: [2]f32, para: [2]f32, sub: Rect, onde: Lado) bool {
     if (de[0] == para[0] and de[1] == para[1]) return false;
-    const bx = if (direita) sub.x else sub.right();
     const folga: f32 = 6;
-    const a: [2]f32 = .{ bx, sub.y - folga };
-    const b: [2]f32 = .{ bx, sub.bottom() + folga };
+    const a: [2]f32, const b: [2]f32 = switch (onde) {
+        .direita, .esquerda => blk: {
+            const bx = if (onde == .direita) sub.x else sub.right();
+            break :blk .{ .{ bx, sub.y - folga }, .{ bx, sub.bottom() + folga } };
+        },
+        .embaixo, .emcima => blk: {
+            const by = if (onde == .embaixo) sub.y else sub.bottom();
+            break :blk .{ .{ sub.x - folga, by }, .{ sub.right() + folga, by } };
+        },
+    };
     return dentro(para, de, a, b);
 }
 
@@ -217,7 +257,7 @@ pub const Entrada = struct {
     segurando: bool = false,
     /// O submenu aberto no quadro anterior (null: fechado) e de que lado ele ficou.
     sub: ?Rect = null,
-    direita: bool = true,
+    lado: Lado = .direita,
 };
 
 pub const Estado = struct {
@@ -256,7 +296,7 @@ pub const Estado = struct {
     /// Um quadro do menu: o mouse, a linha embaixo dele e o clique.
     pub fn passo(e: *Estado, in: Entrada) void {
         if (e.aberto != .nenhum) if (in.sub) |sr| {
-            if (rumo(e.ultimo, in.mouse, sr, in.direita)) e.mira = in.agora;
+            if (rumo(e.ultimo, in.mouse, sr, in.lado)) e.mira = in.agora;
         };
         e.ultimo = in.mouse;
         if (in.clicou.ehGrupo()) return e.abrir(in.clicou);
@@ -377,13 +417,13 @@ test "submenu: abre à direita, vira para a esquerda e fica dentro da janela" {
     const menu: Rect = .{ .x = 100, .y = 100, .w = 220, .h = 400 };
     const linha: Rect = .{ .x = 106, .y = 200, .w = 208, .h = 30 };
     const a = lugar(menu, linha, 200, 150, win);
-    try tt.expect(a.direita);
+    try tt.expect(a.lado == .direita);
     try tt.expectEqual(@as(f32, 324), a.r.x);
     try tt.expectEqual(@as(f32, 194), a.r.y);
     // Sem espaço à direita: à esquerda.
     const m2: Rect = .{ .x = 700, .y = 100, .w = 220, .h = 400 };
     const b = lugar(m2, .{ .x = 706, .y = 200, .w = 208, .h = 30 }, 200, 150, win);
-    try tt.expect(!b.direita);
+    try tt.expect(b.lado == .esquerda);
     try tt.expectEqual(@as(f32, 496), b.r.x);
     // Perto do fim da janela: sobe para caber.
     const c_ = lugar(menu, .{ .x = 106, .y = 560, .w = 208, .h = 30 }, 200, 150, win);
@@ -392,26 +432,91 @@ test "submenu: abre à direita, vira para a esquerda e fica dentro da janela" {
     const d_ = lugar(menu, linha, 200, 2000, win);
     try tt.expectEqual(@as(f32, 584), d_.r.h);
     try tt.expectEqual(@as(f32, 8), d_.r.y);
-    // Janela estreita (nem de um lado nem do outro): à direita, presa na janela.
-    const e_ = lugar(.{ .x = 10, .y = 10, .w = 220, .h = 300 }, linha, 200, 100, .{ .x = 0, .y = 0, .w = 300, .h = 600 });
-    try tt.expect(e_.direita);
-    try tt.expectEqual(@as(f32, 300 - 8 - 200), e_.r.x);
+}
+
+test "submenu: sem espaço dos dois lados, abre embaixo (ou em cima) da linha do grupo, sem cobrir ela" {
+    const estreita: Rect = .{ .x = 0, .y = 0, .w = 300, .h = 600 };
+    const menu: Rect = .{ .x = 10, .y = 10, .w = 220, .h = 560 };
+    const linha: Rect = .{ .x = 16, .y = 200, .w = 208, .h = 30 };
+    const a = lugar(menu, linha, 200, 100, estreita);
+    try tt.expectEqual(Lado.embaixo, a.lado);
+    try tt.expectEqual(@as(f32, 230), a.r.y);
+    try tt.expectEqual(@as(f32, 100), a.r.h);
+    try tt.expectEqual(@as(f32, 16), a.r.x);
+    // Mais largo que o que sobra à direita da linha: preso na janela.
+    const larga = lugar(menu, .{ .x = 106, .y = 200, .w = 118, .h = 30 }, 200, 100, estreita);
+    try tt.expectEqual(@as(f32, 300 - 8 - 200), larga.r.x);
+    // Perto do fim da janela: em cima da linha, terminando nela.
+    const perto_fim: Rect = .{ .x = 16, .y = 520, .w = 208, .h = 30 };
+    const b = lugar(menu, perto_fim, 200, 100, estreita);
+    try tt.expectEqual(Lado.emcima, b.lado);
+    try tt.expectEqual(@as(f32, 420), b.r.y);
+    try tt.expectEqual(@as(f32, 520), b.r.bottom());
+    // Alto demais para os dois: no lado com mais espaço, do tamanho dele (rola por dentro).
+    const c_ = lugar(menu, linha, 200, 2000, estreita);
+    try tt.expectEqual(Lado.embaixo, c_.lado);
+    try tt.expectEqual(@as(f32, 600 - 8 - 230), c_.r.h);
+    // Em nenhum caso o submenu cobre a linha do grupo.
+    for ([_]Lugar{ a, b, c_ }, [_]Rect{ linha, perto_fim, linha }) |l, ln|
+        try tt.expect(l.r.y >= ln.bottom() or l.r.bottom() <= ln.y);
+    // A diagonal para baixo até ele conta; para o lado, não.
+    try tt.expect(rumo(.{ 120, 215 }, .{ 130, 225 }, a.r, .embaixo));
+    try tt.expect(!rumo(.{ 120, 215 }, .{ 130, 214 }, a.r, .embaixo));
+}
+
+test "submenu: a seta de volta para o menu fecha" {
+    try tt.expect(setaQueFecha(.direita) == .esquerda);
+    try tt.expect(setaQueFecha(.esquerda) == .direita);
+    try tt.expect(setaQueFecha(.embaixo) == .esquerda);
+    try tt.expect(setaQueFecha(.emcima) == .esquerda);
+}
+
+test "submenu: o de perigo sozinho no grupo vai para o fim, depois do separador" {
+    const itens = [_]It{
+        .{}, // 0 Perfil
+        .{ .grupo = .voz, .danger = true, .sep = true }, // 1 Desconectar da call (sozinho)
+        .{ .grupo = .copiar }, // 2
+        .{ .grupo = .copiar }, // 3
+        .{ .grupo = .mais }, // 4 (sozinho, sem perigo: no lugar do grupo)
+        .{ .grupo = .fim, .danger = true, .sep = true }, // 5 Denunciar
+    };
+    var out: [16]Linha = undefined;
+    const n = montar(&itens, &out);
+    const l = out[0..n];
+    // 0, [copiar], 4, 1, 5: o "Desconectar" sai de onde a linha de Voz ficaria.
+    try tt.expectEqual(@as(usize, 5), n);
+    try tt.expect(l[0].item == 0 and !l[0].ehGrupo());
+    try tt.expect(l[1].grupo == .copiar and l[1].sep);
+    try tt.expect(l[2].item == 4 and !l[2].ehGrupo() and !l[2].sep);
+    try tt.expect(l[3].item == 1 and !l[3].ehGrupo() and l[3].sep);
+    try tt.expect(l[4].item == 5 and !l[4].sep);
+    // Sem nada no fim, ele mesmo abre o bloco, com o separador.
+    const so = [_]It{ .{}, .{ .grupo = .voz, .danger = true }, .{ .grupo = .copiar } };
+    const k = montar(&so, &out);
+    try tt.expectEqual(@as(usize, 3), k);
+    try tt.expect(out[1].item == 2 and out[1].sep);
+    try tt.expect(out[2].item == 1 and out[2].sep);
+    // No grupo com mais de um, o de perigo continua no submenu (por último).
+    const dois = [_]It{ .{}, .{ .grupo = .voz }, .{ .grupo = .voz, .danger = true } };
+    const m = montar(&dois, &out);
+    try tt.expectEqual(@as(usize, 2), m);
+    try tt.expect(out[1].grupo == .voz);
 }
 
 test "submenu: o passo na diagonal em direção ao submenu conta, o reto para baixo não" {
     const sub: Rect = .{ .x = 324, .y = 194, .w = 200, .h = 150 };
     // Da linha do grupo (y 215) descendo na diagonal para a direita.
-    try tt.expect(rumo(.{ 250, 215 }, .{ 262, 222 }, sub, true));
+    try tt.expect(rumo(.{ 250, 215 }, .{ 262, 222 }, sub, .direita));
     // Reto para baixo: para a próxima linha, não para o submenu.
-    try tt.expect(!rumo(.{ 250, 215 }, .{ 250, 240 }, sub, true));
+    try tt.expect(!rumo(.{ 250, 215 }, .{ 250, 240 }, sub, .direita));
     // Para a esquerda: voltando.
-    try tt.expect(!rumo(.{ 250, 215 }, .{ 240, 220 }, sub, true));
+    try tt.expect(!rumo(.{ 250, 215 }, .{ 240, 220 }, sub, .direita));
     // Parado não é rumo.
-    try tt.expect(!rumo(.{ 250, 215 }, .{ 250, 215 }, sub, true));
+    try tt.expect(!rumo(.{ 250, 215 }, .{ 250, 215 }, sub, .direita));
     // Submenu à esquerda: a diagonal para a esquerda.
     const esq: Rect = .{ .x = 0, .y = 194, .w = 96, .h = 150 };
-    try tt.expect(rumo(.{ 150, 215 }, .{ 140, 222 }, esq, false));
-    try tt.expect(!rumo(.{ 150, 215 }, .{ 160, 222 }, esq, false));
+    try tt.expect(rumo(.{ 150, 215 }, .{ 140, 222 }, esq, .esquerda));
+    try tt.expect(!rumo(.{ 150, 215 }, .{ 160, 222 }, esq, .esquerda));
 }
 
 test "submenu: abre com o atraso, a diagonal não fecha, outra linha fecha e o clique abre na hora" {
