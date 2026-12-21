@@ -215,6 +215,7 @@ test {
     _ = @import("ui/horario.zig");
     _ = @import("core/i18n_cabecalho.zig");
     _ = @import("ui/atalhos.zig");
+    _ = @import("ui/mesa_estado.zig");
     _ = @import("ui/ime.zig");
     _ = @import("core/combinacao.zig");
     _ = @import("ui/syntax.zig");

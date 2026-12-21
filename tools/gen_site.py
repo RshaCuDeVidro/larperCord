@@ -753,9 +753,11 @@ def keys_md(lang, which):
         out += [t(lang, "| Action | Keys |", "| Ação | Teclas |"), "|---|---|"]
         for r in mine:
             spec = r.get("teclas_pt") if lang == "pt" and r.get("teclas_pt") else r["teclas"]
-            # Os que têm `.acao` dá para trocar em Configurações → Atalhos de teclado.
+            # Os que têm `.acao` dá para trocar em Configurações → Atalhos de teclado; sem
+            # teclas, a ação não tem atalho de fábrica (só o que a pessoa escolher).
             mark = " ✎" if r.get("acao") else ""
-            out.append(f"| {r['en'] if lang == 'en' else r['pt']}{mark} | {keys_html(spec)} |")
+            keys = keys_html(spec) if spec else t(lang, "(none by default)", "(nenhum de fábrica)")
+            out.append(f"| {r['en'] if lang == 'en' else r['pt']}{mark} | {keys} |")
         out.append("")
     return "\n".join(out)
 

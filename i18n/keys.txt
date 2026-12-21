@@ -23,6 +23,7 @@
 "Delete after…" in your message's menu and in the box's send options: the times from Settings → Features (5 min, 1 h, 8 h, 24 h or 7 days at first) or a custom time, and "Always in this channel". The app deletes it on time, open or in the tray; if it was closed, it deletes as soon as it connects again. The list stays on this computer only.
 "Delete after…" on your messages: the times below, a custom one, or always on in a channel. Deletes on time, even in the tray.
 "Playing …" from the game open on your computer.
+"{s}" didn't play: you left the call
 "{s}" is damaged or has no sound
 "{s}" is longer than 60 s
 "{s}" is over 10 MB
@@ -222,6 +223,7 @@ A small square with the color before each #ff5500, rgb(…) and hsl(…) in mess
 A soft plucked string
 a sound
 a sound in the pack is over 2 MB
+A sound is looping: right-click to stop
 a sticker
 A still phosphor radar behind the windows.
 A strip of light at the top of each card, like real glass.
@@ -295,6 +297,7 @@ Add to dictionary
 Add to Favorites
 Add to Folder…
 Add to the soundboard
+adding to the soundboard: {s}…
 Address
 Address, link or place
 Adds it to the programs that open with Windows (Task Manager also shows and turns it off).
@@ -3078,6 +3081,7 @@ Playing
 Playing 
 playing here needs FFmpeg
 plays a soundboard sound by name (in a call, into your microphone)
+Plays again until you stop it: its shortcut, the tile's square or Stop all.
 Plays back what you say, with the filters. Use headphones to avoid feedback.
 plays into your microphone
 Plays with the interface
@@ -3389,6 +3393,7 @@ Right-click a message → Save → Save Message.
 Right-click menus tuck the less used items into submenus: React, Save, Copy, More… Off, each menu is a single list.
 Right-click someone → Friendship → Ignore. People ignored before stay on this computer only.
 Right-click someone → Ignore. People ignored before stay on this computer only.
+Right-click to stop the sounds
 Right-click: who reacted
 ringing…
 Robot
@@ -3801,9 +3806,11 @@ sound pack exported: {s}
 Sound stopped, reopening: {s}
 Sound stopped: {s}
 Soundboard
+Soundboard (right-click to stop the sounds)
 Soundboard settings
 soundboard updated
 Soundboard volume in the call
+Soundboard: a sound is looping (right-click to stop)
 Sounds
 Source
 Space
@@ -3820,7 +3827,6 @@ Speech, cloud…
 speech-dispatcher voice, through its own output.
 SPEED
 Speed
-Speed / Pitch & Loop
 Spellcheck
 Split long messages
 Spoiler
@@ -3870,6 +3876,7 @@ Stop Preview
 Stop Reading
 Stop Streaming
 Stop test
+Stop the soundboard's sounds
 Stop this sound
 Stop using the file
 Stop Watching
@@ -3975,6 +3982,7 @@ Text-to-speech
 Texture
 Thai
 that .zip isn't a larperCord sound pack
+That already plays "{s}" on the soundboard.
 That ban no longer exists.
 That channel is required for Community servers.
 that channel isn't available on this account
@@ -4201,6 +4209,7 @@ The sign-in was declined on the phone.
 The signed version isn't the update's (or isn't newer than this one): nothing was installed.
 the site didn't send the sound
 the site didn't send the sound; try again in a bit
+the sound arrived after you left the call: it didn't play
 the sound file is damaged or empty
 The sound is longer than 5.2 seconds.
 the sound is longer than 60 s
@@ -4708,6 +4717,7 @@ Vulkan
 WAIT AFTER ALERTING
 wait for the earlier stickers to go out
 wait for the previous file to finish saving
+wait for the sounds being added to the soundboard
 wait for the sounds that are downloading
 Wait {d} s to join another one: many joins in a row can count against the account.
 Wait {s} to send
@@ -4930,6 +4940,7 @@ you're in the audience
 You're live
 you're muted: nothing goes out
 you're muted: the sound wouldn't go out
+you're not in a call
 you're not in that server
 you're now a speaker on the stage
 You're on the latest version.
@@ -5070,6 +5081,7 @@ Zoom out
 {s} added permissions to {s}
 {s} added the bot {s}
 {s} added to the list
+{s} already belongs to something else in the app (copy, paste, undo…)
 {s} already plays "{s}"
 {s} banned {s}
 {s} bulk deleted messages in {s}
@@ -5139,6 +5151,7 @@ Zoom out
 {s} in {s}{s}
 {s} installed. Restart to use it.
 {s} is already "{s}"
+{s} is AltGr on many keyboards: it would fire while typing
 {s} is online
 {s} is silent: no sound is going out right now
 {s} is there, but the system couldn't load it: {s}

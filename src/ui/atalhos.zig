@@ -13,7 +13,8 @@
 //! Os que têm `.acao` dá para trocar em Configurações → Atalhos de teclado (#18):
 //! as `teclas` daqui são o padrão, e a troca fica no settings.kdl como
 //! `keybind "paleta" "Ctrl+J"` (`Personalizados`). Quem trata uma `acao` pergunta a
-//! ui/teclas.zig, nunca a tecla direto.
+//! ui/teclas.zig, nunca a tecla direto. Uma ação com `teclas` vazio não tem atalho de
+//! fábrica: só o que a pessoa escolher.
 
 const std = @import("std");
 const comb = @import("../core/combinacao.zig");
@@ -22,7 +23,7 @@ const Combinacao = comb.Combinacao;
 pub const Grupo = enum { geral, janela, abas, voz, caixa, vim };
 
 /// Os atalhos que dá para trocar.
-pub const Acao = enum { paleta, paleta_acoes, buscar, configuracoes, caixa_entrada, salvas, proximo_tema, tema_anterior, tela_cheia, proxima_aba, aba_anterior, fechar_aba, proximo_conjunto, mutar, ensurdecer, ensurdecer_falso, reiniciar, gravar_audio, inspetor, inspetor_selecionar };
+pub const Acao = enum { paleta, paleta_acoes, buscar, configuracoes, caixa_entrada, salvas, proximo_tema, tema_anterior, tela_cheia, proxima_aba, aba_anterior, fechar_aba, proximo_conjunto, mutar, ensurdecer, ensurdecer_falso, reiniciar, gravar_audio, inspetor, inspetor_selecionar, parar_sons };
 const n_acoes = @typeInfo(Acao).@"enum".field_names.len;
 
 pub const Atalho = struct {
@@ -87,6 +88,7 @@ pub const lista = [_]Atalho{
     .{ .grupo = .voz, .pt = "Mutar ou desmutar o microfone", .en = "Mute or unmute", .teclas = "Ctrl+Shift+M", .acao = .mutar },
     .{ .grupo = .voz, .pt = "Ensurdecer ou voltar a ouvir", .en = "Deafen or undeafen", .teclas = "Ctrl+Shift+D", .acao = .ensurdecer },
     .{ .grupo = .voz, .pt = "Falso ensurdecido", .en = "Fake Deafen", .teclas = "Ctrl+Shift+F", .acao = .ensurdecer_falso },
+    .{ .grupo = .voz, .pt = "Parar os sons da mesa de som", .en = "Stop the soundboard's sounds", .teclas = "", .acao = .parar_sons },
     .{ .grupo = .caixa, .pt = "Nova linha", .en = "New line", .teclas = "Shift+Enter / Ctrl+Enter" },
     .{ .grupo = .caixa, .pt = "Editar a última mensagem (caixa vazia)", .en = "Edit your last message (empty box)", .teclas = "↑" },
     .{ .grupo = .caixa, .pt = "Cancelar resposta ou edição", .en = "Cancel a reply or edit", .teclas = "Esc" },
@@ -142,6 +144,14 @@ pub fn altGr(cb: Combinacao) bool {
     return cb.ctrl and cb.alt and cb.key.printable();
 }
 
+/// O atalho de um som da mesa (ui/mesa_som.zig) dispara com um campo de texto em foco?
+/// Só com Ctrl ou Alt (uma tecla F sozinha é do campo) e nunca o que edita texto: copiar,
+/// colar, desfazer, andar e apagar por palavra, e o AltGr, que escreve "/" ou "?". Colar
+/// na caixa de texto não toca um som na call.
+pub fn somDigitando(cb: Combinacao) bool {
+    return (cb.ctrl or cb.alt) and Personalizados.sozinha(cb) == .ok;
+}
+
 /// As trocas feitas em Configurações → Atalhos de teclado (null = o padrão da lista).
 pub const Personalizados = struct {
     custom: [n_acoes]?Combinacao = @splat(null),
@@ -169,8 +179,9 @@ pub const Personalizados = struct {
 
     pub const Porque = enum { ok, sem_modificador, reservado, altgr, em_uso };
 
-    /// O que vale para qualquer ação, sem olhar as outras.
-    fn sozinha(cb: Combinacao) Porque {
+    /// O que vale para qualquer ação, sem olhar as outras (e para o atalho de um som da
+    /// mesa: ui/mesa_som.zig).
+    pub fn sozinha(cb: Combinacao) Porque {
         if (!cb.usable()) return .sem_modificador;
         if (reservado(cb)) return .reservado;
         if (altGr(cb)) return .altgr;
@@ -265,7 +276,8 @@ test "atalhos: cada grupo aparece uma vez, na ordem, e toda linha tem texto" {
         // Os de um grupo ficam juntos: a página e o site põem um título por grupo.
         while (i < lista.len and lista[i].grupo == g.id) : (i += 1) {
             const a = lista[i];
-            try std.testing.expect(a.pt.len > 0 and a.en.len > 0 and a.teclas.len > 0);
+            // Sem teclas só uma ação, que fica sem atalho de fábrica.
+            try std.testing.expect(a.pt.len > 0 and a.en.len > 0 and (a.teclas.len > 0 or a.acao != null));
             if (a.teclas_pt) |k| try std.testing.expect(k.len > 0);
         }
     }
@@ -292,7 +304,8 @@ test "atalhos personalizáveis: cada ação tem padrão que vale, e os padrões 
         const a = @field(Acao, name);
         var buf: [4]Combinacao = undefined;
         const l = p.de(a, &buf);
-        try std.testing.expect(l.len > 0);
+        // Só a que não tem atalho de fábrica fica sem combinação.
+        try std.testing.expect(l.len > 0 or deAcao(a).teclas.len == 0);
         for (l) |cb| {
             try std.testing.expect(cb.usable());
             try std.testing.expect(!reservado(cb));
@@ -417,4 +430,38 @@ test "atalhos personalizáveis: as teclas da caixa de texto, do zoom e o AltGr f
         try std.testing.expectEqual(Personalizados.Porque.altgr, p.pode(.mutar, Combinacao.parse(t).?));
     for ([_][]const u8{ "Ctrl+Alt+F5", "Ctrl+Alt+←", "Alt+M", "Ctrl+Shift+J", "Ctrl+PageDown" }) |t|
         try std.testing.expectEqual(Personalizados.Porque.ok, p.pode(.mutar, Combinacao.parse(t).?));
+}
+
+test "atalhos: parar os sons da mesa existe, sem atalho de fábrica, e dá para pôr um" {
+    var p: Personalizados = .{};
+    var buf: [4]Combinacao = undefined;
+    try std.testing.expectEqual(@as(usize, 0), p.de(.parar_sons, &buf).len);
+    try std.testing.expect(!p.trocado(.parar_sons));
+    // Nenhuma combinação é dela antes de a pessoa escolher.
+    try std.testing.expectEqual(@as(?Acao, null), p.dono(Combinacao.parse("Ctrl+Shift+.").?, null));
+    const cb = Combinacao.parse("Ctrl+Shift+.").?;
+    try std.testing.expectEqual(Personalizados.Porque.ok, p.pode(.parar_sons, cb));
+    p.set(.parar_sons, cb);
+    try std.testing.expect(p.de(.parar_sons, &buf)[0].eql(cb));
+    try std.testing.expectEqual(@as(?Acao, .parar_sons), p.dono(cb, null));
+    // "Padrão" volta para nenhum.
+    try std.testing.expectEqual(@as(?Acao, null), p.donoDoPadrao(.parar_sons));
+    p.set(.parar_sons, null);
+    try std.testing.expectEqual(@as(usize, 0), p.de(.parar_sons, &buf).len);
+}
+
+test "atalhos dos sons da mesa: as mesmas regras das ações, e o que edita texto não dispara digitando" {
+    // Recusados ao escolher (e ao ler o settings.kdl): o que é de copiar, colar, desfazer,
+    // apagar por palavra e o AltGr.
+    for ([_][]const u8{ "Ctrl+C", "Ctrl+V", "Ctrl+A", "Ctrl+Z", "Ctrl+Shift+V", "Ctrl+Backspace", "Alt+1" }) |x|
+        try std.testing.expectEqual(Personalizados.Porque.reservado, Personalizados.sozinha(Combinacao.parse(x).?));
+    for ([_][]const u8{ "Ctrl+Alt+Q", "Ctrl+Alt+7" }) |x|
+        try std.testing.expectEqual(Personalizados.Porque.altgr, Personalizados.sozinha(Combinacao.parse(x).?));
+    try std.testing.expectEqual(Personalizados.Porque.sem_modificador, Personalizados.sozinha(Combinacao.parse("Q").?));
+    // Com um campo de texto em foco: Ctrl+1 e Alt+K tocam; o que edita texto e a tecla F não.
+    try std.testing.expect(somDigitando(Combinacao.parse("Ctrl+1").?));
+    try std.testing.expect(somDigitando(Combinacao.parse("Alt+K").?));
+    try std.testing.expect(somDigitando(Combinacao.parse("Ctrl+Alt+F5").?));
+    for ([_][]const u8{ "Ctrl+V", "Ctrl+C", "Ctrl+Z", "Ctrl+Backspace", "Ctrl+Alt+Q", "F8" }) |x|
+        try std.testing.expect(!somDigitando(Combinacao.parse(x).?));
 }

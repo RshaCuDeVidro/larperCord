@@ -611,7 +611,10 @@ const Worker = struct {
         w.board.deinit();
         if (w.board_mon) |st| c.SDL_DestroyAudioStream(st);
         w.board_mon = null;
-        if (call) mesa_audio.call_playing.store(.zero, .monotonic);
+        if (call) {
+            mesa_audio.call_playing.store(.zero, .monotonic);
+            mesa_audio.call_looping.store(.zero, .monotonic);
+        }
         w.sons_saida.deinit();
         if (call) sons_audio.limpar();
         if (w.demo) |*dm| dm.deinit();
@@ -1664,7 +1667,8 @@ const Worker = struct {
         w.sendOpus(packet[0..@intCast(len)]);
     }
 
-    /// Os sons decodificados pela thread dos sons (net/voz_audio.zig) e o "Parar tudo".
+    /// Os sons decodificados pela thread que decodifica a mesa (net/voz_audio.zig
+    /// `decoderMain`), o "Parar tudo" e a velocidade da mesa.
     /// Sem nada novo, uma leitura atômica.
     fn boardTake(w: *Worker, now: i64) void {
         const gen = mesa_audio.stop_gen.load(.acquire);
@@ -1674,6 +1678,8 @@ const Worker = struct {
             };
         } else w.board_parada = .desde(gen);
         w.board.stopMask(mesa_audio.parar_lugares.load(.acquire));
+        // A velocidade de agora, também para o que já toca.
+        w.board.rate = mesa_audio.velocidade.load(.monotonic);
         var list: [mesa_audio.max_reqs]mesa_audio.Clip = undefined;
         const n = mesa_audio.takeCall(&list);
         for (list[0..n]) |cl| {
@@ -1682,7 +1688,7 @@ const Worker = struct {
                 alloc.free(cl.pcm);
                 continue;
             }
-            w.board.startEx(cl.pcm, cl.gain, cl.slot, cl.overlap, cl.rate, cl.loop);
+            w.board.startEx(cl.pcm, cl.gain, cl.slot, cl.overlap, cl.loop, cl.fx);
             _ = mesa_audio.played_call.fetchAdd(1, .monotonic);
         }
     }
@@ -1718,6 +1724,8 @@ const Worker = struct {
     }
 
     fn publishBoard(w: *Worker) void {
+        // Um loop trocado por um som comum no mesmo lugar não muda o que toca.
+        mesa_audio.call_looping.store(w.board.loopingMask(), .monotonic);
         const mask = w.board.playingMask();
         if (mask.eql(w.board_mask)) return;
         w.board_mask = mask;

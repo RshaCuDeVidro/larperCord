@@ -1797,8 +1797,10 @@ pub const App = struct {
                 }
             }
         }
-        // Os atalhos trocados só se conferem entre si com todos lidos.
+        // Os atalhos trocados só se conferem entre si com todos lidos; os dos sons da mesa,
+        // com eles (e com as regras de agora: nada de copiar, colar ou AltGr).
         app.st.teclas.settle();
+        @import("ui/mesa_som.zig").conferirAtalhos(&app.st.teclas);
         return theme_name;
     }
 
@@ -4689,10 +4691,12 @@ pub const App = struct {
                     // A tela cheia do vídeo acompanha a da janela (saiu por fora, ele sai junto).
                     if (e.type == c.SDL_EVENT_WINDOW_ENTER_FULLSCREEN or e.type == c.SDL_EVENT_WINDOW_LEAVE_FULLSCREEN)
                         @import("ui/video.zig").janelaEvento(e.type == c.SDL_EVENT_WINDOW_ENTER_FULLSCREEN);
-                    if (e.type == c.SDL_EVENT_DROP_FILE and app.st.popup == .mesa_som) {
+                    // Solto em cima do painel da mesa de som: o som entra nela (lido e copiado por
+                    // trás). Fora dele, mesmo com o painel aberto, vai para onde iria sem ele.
+                    if (e.type == c.SDL_EVENT_DROP_FILE and @import("ui/mesa_som.zig").recebeSoltar(&app.st, e.drop.x / app.uiScale(), e.drop.y / app.uiScale())) {
                         if (e.drop.data) |p| {
                             const path = std.mem.span(p);
-                            if (path.len > 0) _ = @import("ui/mesa_som.zig").importFile(&app.st, now(), path);
+                            if (path.len > 0) @import("ui/mesa_som.zig").importar(&app.st, now(), path);
                         }
                     } else if (e.type == c.SDL_EVENT_DROP_FILE and app.store.ready and app.st.activeChannel() != null) {
                         // Solta em cima do mascote, uma imagem vira um quadro na mão dele (e vai

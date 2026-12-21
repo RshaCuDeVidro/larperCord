@@ -337,7 +337,8 @@ pub fn frame(ctx: *d.Ctx, placed: *std.ArrayList(layout.Placed), previews: []con
 
 /// O quadro com o vídeo em tela cheia (ui/video.zig): ele por cima de tudo, com o teclado
 /// dele. Por cima dele, só o aviso passageiro e a chamada chegando; dos atalhos, ficam o
-/// mudo e o ensurdecer (os outros abririam coisas por baixo do vídeo).
+/// mudo, o ensurdecer e o parar os sons da mesa (os outros abririam coisas por baixo do
+/// vídeo).
 fn videoFull(ctx: *d.Ctx) void {
     c.ImGui_End();
     popup.claim(ctx.st, false);
@@ -353,10 +354,12 @@ fn videoFull(ctx: *d.Ctx) void {
     sc = insp.scope("incoming-call", ctx.win, null, 0, false);
     @import("chamada.zig").overlay(ctx);
     insp.endScope(sc, 0);
+    @import("mesa_som.zig").cuidar(ctx);
     const kb = &ctx.st.teclas;
     if (teclas.pressed(kb, ctx.io, .mutar, false)) ctx.act(.toggle_mute);
     if (teclas.pressed(kb, ctx.io, .ensurdecer, false)) ctx.act(.toggle_deafen);
     if (teclas.pressed(kb, ctx.io, .ensurdecer_falso, false)) ctx.act(.toggle_fake_deafen);
+    if (teclas.pressed(kb, ctx.io, .parar_sons, false)) @import("mesa_som.zig").stopAll();
     popup.claim(ctx.st, false);
 }
 
@@ -452,6 +455,9 @@ fn acaoContaBanner(ctx: *d.Ctx) void {
 fn shortcuts(ctx: *d.Ctx) void {
     // Buscar sons da mesa: o que voltou da rede e a aba que fechou (ui/sons_busca_ui.zig).
     @import("sons_busca_ui.zig").cuidar(ctx);
+    // A mesa de som: volumes e velocidade, durações, avisos e arquivos entrando (mesmo
+    // com uma troca de atalho esperando tecla).
+    @import("mesa_som.zig").cuidar(ctx);
     const io = ctx.io;
     const ctrl = io.*.KeyCtrl;
     if (c.ImGui_IsKeyPressed(c.ImGuiKey_Escape) and ctx.st.popup == .none and !ctx.st.selection.empty()) ctx.st.selection = .{};
@@ -504,6 +510,8 @@ fn shortcuts(ctx: *d.Ctx) void {
     if (K.on(kb, io, .mutar, false)) ctx.act(.toggle_mute);
     if (K.on(kb, io, .ensurdecer, false)) ctx.act(.toggle_deafen);
     if (K.on(kb, io, .ensurdecer_falso, false)) ctx.act(.toggle_fake_deafen);
+    // Parar os sons da mesa (sem atalho de fábrica: só o que a pessoa escolher).
+    if (K.on(kb, io, .parar_sons, false)) @import("mesa_som.zig").stopAll();
     // Gravar áudio na caixa (ou, gravando, enviar): quem atende é o botão dela.
     if (K.on(kb, io, .gravar_audio, false) and !ctx.st.settings.open) @import("gravar_audio.zig").shortcut();
     if (io.*.KeyAlt) {

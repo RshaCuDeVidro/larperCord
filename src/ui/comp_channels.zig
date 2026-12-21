@@ -1165,10 +1165,21 @@ fn voicePanel(ctx: *d.Ctx, fam: *d.Family, r: d.Rect, vc: Id, tty: bool) void {
         const leave_x = mix_x + mix_w + sp;
         d.text(ctx.dl, bold, fs, view_x, r.y + 3, if (ctx.st.call_view) ctx.col(.accent) else col, view_t);
         if (board_t.len > 0) {
-            d.text(ctx.dl, bold, fs, board_x, r.y + 3, col, board_t);
+            // Um som em loop acende o [sons] (o botão direito para tudo).
+            const mesa_audio = @import("../net/mesa_audio.zig");
+            const tocando = mesa_audio.playingMask().any();
+            const em_loop = mesa_audio.loopingMask().any();
+            d.text(ctx.dl, bold, fs, board_x, r.y + 3, if (em_loop) ctx.col(.accent) else if (tocando) ctx.col(.online) else col, board_t);
             const board_r: d.Rect = .{ .x = board_x - sp / 2, .y = r.y, .w = board_w, .h = 22 };
             qa.mark(board_r, "voice-soundboard", .{});
-            if (d.hitRaw(ctx, board_r).clicked) popup.abrirEm(ctx, .{ .mesa_som = .{ .x = r.x + 4, .y = r.y - 320 } }, board_r);
+            if (em_loop) qa.mark(board_r, "voice-soundboard-loop", .{});
+            const bh = d.hitRaw(ctx, board_r);
+            if (tocando) {
+                anim.every(200);
+                d.tip(ctx, board_r, if (em_loop) i18n.tr("Um som repetindo: botão direito para parar", "A sound is looping: right-click to stop") else i18n.tr("Botão direito para parar os sons", "Right-click to stop the sounds"), bh.hovered);
+            }
+            if (bh.right and tocando) @import("mesa_som.zig").stopAll();
+            if (bh.clicked) popup.abrirEm(ctx, .{ .mesa_som = .{ .x = r.x + 4, .y = r.y - 320 } }, board_r);
         }
         if (fake_t.len > 0) {
             const fon = ctx.st.fake_deafened or ctx.st.fake_muted;
@@ -1251,16 +1262,29 @@ fn voicePanel(ctx: *d.Ctx, fam: *d.Family, r: d.Rect, vc: Id, tty: bool) void {
         qa.mark(sr, "voice-soundboard", .{});
         const sk = anim.to(anim.id("voice-soundboard", 0), if (sh.hovered) 1 else 0, 24);
         d.rect(ctx.dl, sr, ctx.col(.hover).alpha(sk * 1.5), ctx.th.radius);
-        const playing = @import("../net/mesa_audio.zig").playingMask().any();
+        const mesa_audio = @import("../net/mesa_audio.zig");
+        const playing = mesa_audio.playingMask().any();
+        // Um som em loop: a última tecla vira o símbolo de repetir, aceso.
+        const em_loop = mesa_audio.loopingMask().any();
         const sink = if (playing) ctx.col(.online) else ctx.col(.muted).mix(ctx.col(.text), sk);
         for (0..4) |pi| {
             const qx = sr.x + 4 + @as(f32, @floatFromInt(pi % 2)) * 8;
             const qy = sr.y + 4 + @as(f32, @floatFromInt(pi / 2)) * 8;
             const pad: d.Rect = .{ .x = qx, .y = qy, .w = 6, .h = 6 };
-            if (playing and pi == 0) d.rect(ctx.dl, pad, sink, 1.5) else d.border(ctx.dl, pad, sink, 1.5, 1.3);
+            if (em_loop and pi == 3) {
+                icons.repetir(ctx.dl, qx + 3, qy + 3, 3.4, ctx.col(.accent).u());
+            } else if (playing and pi == 0) d.rect(ctx.dl, pad, sink, 1.5) else d.border(ctx.dl, pad, sink, 1.5, 1.3);
         }
+        if (em_loop) qa.mark(sr, "voice-soundboard-loop", .{});
         if (playing) anim.every(200);
-        d.tip(ctx, sr, i18n.tr("Mesa de som", "Soundboard"), sh.hovered);
+        const dica = if (em_loop)
+            i18n.tr("Mesa de som: um som repetindo (botão direito para parar)", "Soundboard: a sound is looping (right-click to stop)")
+        else if (playing)
+            i18n.tr("Mesa de som (botão direito para parar os sons)", "Soundboard (right-click to stop the sounds)")
+        else
+            i18n.tr("Mesa de som", "Soundboard");
+        d.tip(ctx, sr, dica, sh.hovered);
+        if (sh.right and playing) @import("mesa_som.zig").stopAll();
         if (sh.clicked) popup.abrirEm(ctx, .{ .mesa_som = .{ .x = r.x + 4, .y = r.y - 320 } }, sr);
     }
     // Mixer: três faders.

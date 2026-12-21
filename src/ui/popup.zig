@@ -345,8 +345,10 @@ pub fn draw(ctx: *d.Ctx) void {
     const editing_note = ctx.st.popup == .saved and saved_ui.isEditing();
     // Esc na vista grande do seletor de GIFs volta à pequena (ui/gif_picker.zig).
     // O editor de imagem com um texto aberto ou uma anotação escolhida fecha só isso (ui/editor_imagem.zig).
+    // A troca de atalho no editor da mesa de som: o Esc só cancela a troca (ui/mesa_som.zig).
     const esc = c.ImGui_IsKeyPressed(c.ImGuiKey_Escape) and !editing_note and !@import("dropdown.zig").ownsEsc() and !@import("gif_picker.zig").ownsEsc(ctx) and
-        !(ctx.st.popup == .editar_imagem and @import("editor_imagem.zig").ownsEsc());
+        !(ctx.st.popup == .editar_imagem and @import("editor_imagem.zig").ownsEsc()) and
+        !(ctx.st.popup == .mesa_som and @import("mesa_som.zig").ownsEsc());
     // Com um submenu aberto, o Esc fecha só ele (o menu fica).
     if (esc and !outside and submenuAberto(ctx)) {
         fecharSubmenu();
