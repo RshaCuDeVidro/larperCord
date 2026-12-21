@@ -384,6 +384,10 @@ const Worker = struct {
     /// ver, o gateway principal não manda o estado de voz de ninguém, e só esta conexão sabe
     /// quem está nela.
     anunciados: std.AutoHashMapUnmanaged(Id, void) = .empty,
+    /// O canal com que `anunciados` foi para a lista. Alguém nos moveu e a conexão seguiu: o
+    /// Store esqueceu quem ela tinha dito (era da call de antes), e quem veio junto só volta
+    /// se a gente anunciar de novo (o servidor de voz não manda outro op 11 de quem já está).
+    canal_anunciado: Id = 0,
     /// O vídeo que chega (null: esta conexão não anunciou vídeo).
     video: ?video_recebe.Recepcao = null,
     /// A conexão abriu sem vídeo porque a câmera dos outros estava desligada.
@@ -530,6 +534,7 @@ const Worker = struct {
         if (w.v.tipo != .call) w.v.status(.connected);
         while (!w.v.stopping.load(.acquire)) {
             const now = nowMs();
+            w.confereCanal();
             w.demoOps();
             if (w.v.tipo == .tela_envio) w.ecoTela(now);
             w.applyAudioFlags();
@@ -674,33 +679,54 @@ const Worker = struct {
     /// A conexão de uma transmissão não conta (quem chega nela está assistindo).
     fn anunciaChegou(w: *Worker, uid: Id) void {
         if (w.v.tipo != .call or uid == 0 or uid == w.v.user) return;
+        w.confereCanal();
         const gop = w.anunciados.getOrPut(alloc, uid) catch return;
         if (gop.found_existing) return;
-        dbg("na call pela conexão de voz: {d}", .{uid});
-        w.v.emit(.{ .voice_peer = .{ .channel = w.v.channel.load(.acquire), .user = uid, .present = true } });
+        // Só a contagem: quem está numa call escondida não vai para o registro.
+        dbg("na call pela conexão de voz: {d} pessoa(s)", .{w.anunciados.count()});
+        w.v.emit(.{ .voice_peer = .{ .channel = w.canal_anunciado, .user = uid, .present = true } });
     }
 
     /// Saiu da call (op 13).
     fn anunciaSaiu(w: *Worker, uid: Id) void {
+        w.confereCanal();
         if (!w.anunciados.remove(uid)) return;
-        dbg("saiu da call pela conexão de voz: {d}", .{uid});
-        w.v.emit(.{ .voice_peer = .{ .channel = w.v.channel.load(.acquire), .user = uid, .present = false } });
+        dbg("saiu da call pela conexão de voz: ficam {d} pessoa(s)", .{w.anunciados.count()});
+        w.v.emit(.{ .voice_peer = .{ .channel = w.canal_anunciado, .user = uid, .present = false } });
     }
 
-    /// Sessão de voz nova (op 2): a lista esquece o que a conexão de antes disse, e quem esta
-    /// já conhece (a mesma conexão aberta de novo, `refazer`) volta para ela; o resto vem no
-    /// op 11 que o servidor manda a quem chega.
+    /// Sessão de voz nova (op 2), ou a mesma conexão num canal novo (alguém nos moveu): a
+    /// lista esquece o que foi dito antes, e quem esta conexão já conhece (a mesma aberta de
+    /// novo, `refazer`, ou quem veio junto na troca) volta para ela, com o canal de agora; o
+    /// resto vem no op 11 que o servidor manda a quem chega, e quem ficou para trás, no op 13.
     fn recomecaAnuncios(w: *Worker) void {
         if (w.v.tipo != .call) return;
         w.anunciados.clearRetainingCapacity();
-        w.v.emit(.{ .voice_peer = .{ .channel = w.v.channel.load(.acquire), .user = 0, .present = false } });
+        w.canal_anunciado = w.v.channel.load(.acquire);
+        w.v.emit(.{ .voice_peer = .{ .channel = w.canal_anunciado, .user = 0, .present = false } });
         var it = w.call_users.keyIterator();
         while (it.next()) |u| w.anunciaChegou(u.*);
+    }
+
+    /// O canal mudou desde o último anúncio (o gateway principal troca `Voice.channel` depois
+    /// de mandar o nosso estado de voz novo, então o Store já esqueceu a call de antes):
+    /// anuncia de novo, no canal novo. A cada passo da thread e antes de cada anúncio.
+    fn confereCanal(w: *Worker) void {
+        if (w.v.tipo != .call) return;
+        const agora = w.v.channel.load(.acquire);
+        if (w.canal_anunciado == 0) {
+            w.canal_anunciado = agora;
+            return;
+        }
+        if (agora == w.canal_anunciado or agora == 0) return;
+        dbg("a call mudou de canal com a conexão aberta: anunciando de novo quem está nela", .{});
+        w.recomecaAnuncios();
     }
 
     fn loop(w: *Worker) End {
         while (w.end == null) {
             if (w.v.stopping.load(.acquire)) return .stop;
+            w.confereCanal();
             const now = nowMs();
             const next = if (w.connected) @min(w.next_hb, w.next_frame) else w.next_hb;
             // Pacotes de vídeo esperando a vez: volta logo (o ritmo é de net/video_envia.zig).
