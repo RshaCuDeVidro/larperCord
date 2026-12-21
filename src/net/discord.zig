@@ -1889,9 +1889,20 @@ pub const Gateway = struct {
         if (std.mem.eql(u8, t, "CHANNEL_CREATE") or std.mem.eql(u8, t, "CHANNEL_UPDATE")) {
             // Escondido pelo Discord (perdeu o acesso): sai da lista, como num CHANNEL_DELETE
             // (com "Mostrar canais ocultos", o de voz fica, marcado: core/canal_oculto.zig).
-            if (canal_oculto.destino(j.int(j.get(d, "flags")), j.int(j.get(d, "type")) orelse 0, canal_oculto.mostrar.load(.monotonic)) == .fora) {
-                if (j.id(j.get(d, "id"))) |id| g.emit(.{ .channel_delete = id });
-                return;
+            // O da nossa call nunca sai: fica, oculto, enquanto estamos nele.
+            const kind_i = j.int(j.get(d, "type")) orelse 0;
+            const cid = j.id(j.get(d, "id")) orelse 0;
+            const nosso = cid != 0 and cid == g.voice_channel;
+            switch (canal_oculto.destinoNaCall(j.int(j.get(d, "flags")), kind_i, canal_oculto.mostrar.load(.monotonic), nosso)) {
+                .fora => {
+                    if (cid != 0) g.emit(.{ .channel_delete = cid });
+                    return;
+                },
+                .oculto => if (nosso) {
+                    if (ocultoValue(d, 0, kind_i)) |ch| g.emit(.{ .channel_upsert = ch });
+                    return;
+                },
+                .normal => {},
             }
             if (try g.channelValue(d, 0)) |ch| g.emit(.{ .channel_upsert = ch });
             return;
@@ -5350,13 +5361,18 @@ pub const Gateway = struct {
                     std.fmt.bufPrint(&search_path, "/v9/guilds/{d}/messages/search?{s}", .{ s.guild, s.params })
                 else
                     std.fmt.bufPrint(&search_path, "/v9/channels/{d}/messages/search?{s}", .{ s.channel, s.params })) catch return g.emit(failed);
-                // Quem cuida do próprio ritmo (core/busca_pessoa.zig) recebe o 429 de volta.
+                // Quem cuida do próprio ritmo (core/busca_pessoa.zig, a busca enquanto digita)
+                // recebe o 429 de volta na hora: sem esperar e repetir aqui, sem o aviso e sem
+                // segurar os outros pedidos (o limite da busca é só dela).
                 g.no_retry = s.paced;
+                g.pass_429 = s.paced;
                 var resp = (if (all_dms) g.request("POST", path, s.params) else g.request("GET", path, null)) orelse {
                     g.no_retry = false;
+                    g.pass_429 = false;
                     return g.emit(failed);
                 };
                 g.no_retry = false;
+                g.pass_429 = false;
                 defer resp.body.deinit(alloc);
                 if (resp.status == 429) {
                     const lim = limits_json.rateLimited(resp.body.items, null, false);
@@ -6075,7 +6091,7 @@ pub const Gateway = struct {
             .ask_member => |am| {
                 if (g.members_ask.full()) return;
                 const r = g.members_ask.page(alloc, am.guild, &.{am.user}) orelse return;
-                if (debug_log.isOn()) std.log.info("voz: {d} está na call só pela conexão de voz; pedindo o membro (op 8)", .{am.user});
+                if (debug_log.isOn()) std.log.info("voz: alguém está na call só pela conexão de voz; pedindo o membro (op 8)", .{});
                 g.queueMembers(r);
             },
             .shutdown => {},

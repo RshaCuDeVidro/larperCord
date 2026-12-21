@@ -151,10 +151,25 @@ fn liaUmaVezMutada(app: *App) bool {
         qa.find(mark("voice-flagged:{d}", .{lia})) != null and naLinha(afk, lia);
 }
 
-/// Movidos de volta: quem só a conexão conhecia some do AFK; a Lia (do gateway) fica.
-fn conexaoEsquecida(app: *App) bool {
-    return soEm(madrugada)(app) and !naLinha(afk, visitante) and quantasVezes(app, afk, visitante) == 0 and
-        app.store.voz_conexao.count() == 0 and naLinha(afk, lia);
+/// Movidos com a conexão de voz aberta: o Store esqueceu a call do AFK, e a conexão anuncia
+/// de novo, com o canal novo, quem continua nela. O visitante (só a conexão sabe dele) vem
+/// junto, uma vez; o AFK fica sem ele. Antes, a conexão achava que já tinha anunciado e ele
+/// sumia da lista.
+fn vieramJuntos(app: *App) bool {
+    return soEm(madrugada)(app) and naLinha(madrugada, visitante) and quantasVezes(app, madrugada, visitante) == 1 and
+        app.store.voz_conexao.contains(visitante) and !naLinha(afk, visitante) and quantasVezes(app, afk, visitante) == 0;
+}
+
+/// O servidor de voz diz que a Lia ficou para trás (op 13): ela volta para o AFK, onde o
+/// gateway a deixou, uma vez e com o mudo dele.
+fn liaFicouNoAfk(app: *App) bool {
+    return soEm(madrugada)(app) and quantasVezes(app, afk, lia) == 1 and quantasVezes(app, madrugada, lia) == 0 and
+        !app.store.voz_conexao.contains(lia) and naLinha(afk, lia) and qa.find(mark("voice-flagged:{d}", .{lia})) != null;
+}
+
+/// Saímos: quem só a conexão conhecia sai junto; a Lia (do gateway) fica no AFK.
+fn saiuComTudo(app: *App) bool {
+    return foraDeTudo(app) and quantasVezes(app, madrugada, visitante) == 0 and app.store.voz_conexao.count() == 0 and naLinha(afk, lia);
 }
 
 fn sair(app: *App) void {
@@ -200,7 +215,9 @@ pub const ops = [_]Op{
     run(liaPeloGateway),
     expect("o estado de voz do gateway vale mais: a Lia continua uma vez só, agora com o mudo", liaUmaVezMutada),
     run(movidoPara(madrugada)),
-    expect("movido para outra call: quem só a conexão conhecia sai do AFK, a Lia (do gateway) fica", conexaoEsquecida),
+    expect("movido para outra call com a conexão aberta: quem só ela conhecia vem junto e sai do AFK", vieramJuntos),
+    run(opVoz(13, .{ lia, 0, 0, 0 })),
+    expect("quem ficou para trás (op 13) volta para o canal em que o gateway a deixou, uma vez", liaFicouNoAfk),
     run(sair),
-    expect("sair da call tira a gente da lista", foraDeTudo),
+    expect("sair da call tira a gente e quem só a conexão conhecia da lista", saiuComTudo),
 };

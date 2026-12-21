@@ -355,6 +355,29 @@ fn foraDaCall(app: *App) bool {
     return std.mem.indexOfScalar(Id, cs.voice_members.items, me) == null and qa.find(ctl("voice-member:{d}:{d}", .{ voz, me })) == null;
 }
 
+// --- A busca enquanto digita e o 429 ------------------------------------------------------
+
+const search = @import("ui/search.zig");
+const depois_429_busca = "mensagem depois do 429 da busca";
+
+fn abreBuscaDigitando(app: *App) void {
+    app.last_notice_len = 0;
+    app.st.settings.search_discord_typing = true;
+    search.focusOrStart();
+}
+
+fn fechaBusca(_: *App) void {
+    search.close();
+}
+
+/// A busca que saiu sozinha levou o 429 e ele voltou na hora: nada de "pediu calma" (a fila
+/// da rede não esperou nem repetiu), nada de erro na tela, e ela espera a pausa.
+fn busca429(app: *App) bool {
+    const aviso = app.last_notice[0..app.last_notice_len];
+    if (std.mem.indexOf(u8, aviso, "calma") != null or std.mem.indexOf(u8, aviso, "slow down") != null) return false;
+    return search.autoPausedUntil() != 0 and search.source == .local and search.server == .idle and search.problem().len == 0;
+}
+
 fn naEntrada(app: *App) bool {
     const err = app.login.err_buf[0..app.login.err_len];
     return app.net == .none and app.login.phase == .form and std.mem.indexOf(u8, err, "4004") != null;
@@ -398,6 +421,11 @@ pub const ops = [_]Op{
     expectT("o nosso VOICE_STATE_UPDATE chega e a gente aparece embaixo de #voz", naCall(voz), 3000),
     manda("alguém nos move para o canal de voz escondido (o nosso VOICE_STATE_UPDATE, sem op 4 nosso)", ctl("/ctl/movido?channel={d}", .{oculto_vazio})),
     expectT("o canal escondido aparece na lista (cadeado, \"Canal oculto\") com a gente embaixo; #voz fica sem a gente", movidoOculto, 3000),
+    // O CHANNEL_UPDATE escondido do canal em que estamos virava um CHANNEL_DELETE, e a gente
+    // sumia da lista com ele.
+    manda("o Discord manda o CHANNEL_UPDATE escondido do canal da nossa call", ctl("/ctl/canal?channel={d}", .{oculto_vazio})),
+    .{ .wait = 800 },
+    expect("o canal da nossa call continua na lista, oculto, com a gente embaixo", movidoOculto),
     expect("nenhum op 4 para o canal escondido (quem moveu foi o Discord)", pergunta(ctl("/ctl/check/op4?channel={d}&times=0", .{oculto_vazio}))),
     manda("movidos de volta para #voz", ctl("/ctl/movido?channel={d}", .{voz})),
     expectT("a gente volta para #voz, e o canal escondido, vazio, sai da lista", voltouVoz, 3000),
@@ -461,6 +489,20 @@ pub const ops = [_]Op{
     expect("o histórico chega depois da espera", historicoLimite),
     .{ .wait = 1200 },
     expect("nenhum pedido a mais depois disso", pergunta(ctl("/ctl/check/ratelimit?channel={d}&ms=600&depois=1", .{limite}))),
+
+    // A busca enquanto digita leva 429: antes, a fila da rede dormia o retry_after (até 30 s),
+    // mostrava "o Discord pediu calma" e segurava o envio e o histórico junto.
+    s("rede: a busca enquanto digita e o 429"),
+    manda("a próxima busca no servidor leva 429 (retry_after 5 s)", ctl("/ctl/rate429?path=/guilds/{d}/messages/search&count=1&retry_after=5", .{guild})),
+    .{ .run = abreBuscaDigitando },
+    .{ .wait = 300 },
+    .{ .text = "zz" },
+    expectT("parada um segundo, a busca sai sozinha e o 429 volta na hora: sem aviso, sem erro na tela, e ela espera", busca429, 4000),
+    .{ .run = fechaBusca },
+    click("composer"),
+    .{ .text = depois_429_busca },
+    key(c.ImGuiKey_Enter),
+    expectT("o envio não espera o 429 da busca (o limite era só dela)", temMsg(limite, depois_429_busca), 2000),
 
     // Uma sessão de pé por 60 s zera a espera entre as tentativas (net/retry.zig): sem isto,
     // depois das quedas rápidas dos trechos de cima o app espera até meio minuto para voltar

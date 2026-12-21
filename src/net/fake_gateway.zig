@@ -79,6 +79,8 @@ pub const sent = struct {
     pub var invite_joins: A = .init(0);
     pub var searches: A = .init(0);
     pub var search_len: A = .init(0);
+    /// A última busca pediu para cuidar do próprio ritmo (`paced`: o 429 volta para ela).
+    pub var search_paced: A = .init(0);
     /// Mídia (QA_SUITE=midia): pedidos de links novos e quantos links em cada,
     /// buscas dos pacotes de figurinhas e figurinhas enviadas.
     pub var refreshes: A = .init(0);
@@ -1594,12 +1596,15 @@ pub const Gateway = struct {
         const n = @min(s.params.len, sent.search_params.len);
         @memcpy(sent.search_params[0..n], s.params[0..n]);
         sent.search_len.store(n, .release);
+        sent.search_paced.store(@intFromBool(s.paced), .release);
         _ = sent.searches.fetchAdd(1, .monotonic);
         if (s.guild == 0 and s.channel == 0) return g.searchDms(s);
         var term_buf: [120]u8 = undefined;
         const term = searchParam(s.params, "content", &term_buf);
         if (std.mem.eql(u8, term, "falha")) return g.emit(.{ .search_results = .{ .req = s.req, .status = .failed } });
         if (std.mem.eql(u8, term, "proibido")) return g.emit(.{ .search_results = .{ .req = s.req, .status = .forbidden } });
+        // O 429 que volta para quem cuida do próprio ritmo (a busca enquanto digita).
+        if (std.mem.eql(u8, term, "calma") and s.paced) return g.emit(.{ .search_results = .{ .req = s.req, .status = .rate_limited, .retry_ms = 3000 } });
         if (std.mem.eql(u8, term, "indexando") and !g.search_indexed) {
             g.search_indexed = true;
             return g.emit(.{ .search_results = .{ .req = s.req, .status = .indexing, .retry_ms = 1000, .indexed = 1234 } });
@@ -2195,9 +2200,11 @@ pub const Gateway = struct {
     /// local como o de verdade (net/voice.zig `demoOp`).
     fn demoVoz(g: *Gateway, dv: @FieldType(ev.Command, "demo_voz")) !void {
         if (dv.movido != 0) if (g.voice_channel != null) {
+            // Na ordem do net/discord.zig: o nosso estado de voz sai antes de a conexão de voz
+            // saber do canal novo (o que ela anuncia depois já é da call nova).
             g.voice_channel = dv.movido;
-            if (g.voice) |vc| vc.channel.store(dv.movido, .release);
             g.emit(.{ .voice_state = .{ .channel = dv.movido, .user = me_id, .flags = .{ .self_mute = g.voice_mute, .self_deaf = g.voice_deaf }, .guild = guildOfChannel(dv.movido) } });
+            if (g.voice) |vc| vc.channel.store(dv.movido, .release);
         };
         if (dv.op == 0) return;
         const vc = g.voice orelse return;

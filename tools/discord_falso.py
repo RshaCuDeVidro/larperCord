@@ -50,6 +50,8 @@ Control channel (same port, used by src/qa_rede.zig; all GET, answers JSON):
                                         someone moved us (an op 4 from the app gets the same answer,
                                         with its channel; there is no voice server, so no
                                         VOICE_SERVER_UPDATE and the call stays "connecting")
+  /ctl/canal?channel=ID                 CHANNEL_UPDATE with that channel as the guild has it (a hidden one
+                                        keeps its "__hidden__" name and the 1 << 17 flag)
   /ctl/nome?user=ID&global=G&nick=N     GUILD_MEMBER_UPDATE with the full user: display name G and nickname N
                                         (empty = null), for the name history
   /ctl/indexando?guild=ID&n=N&retry_after=S   the next N searches in that guild (or DM channel) answer
@@ -1133,6 +1135,11 @@ def ctl(name, q):
         return c is not None
     if name == "movido":
         return own_voice_state(int(q1(q, "channel", str(VOZ))))
+    if name == "canal":
+        for ch in guild()["channels"]:
+            if int(ch["id"]) == cid:
+                return dispatch("CHANNEL_UPDATE", {**ch, "guild_id": str(GUILD)})
+        return False
     if name == "sai":
         uid = int(q1(q, "user", str(BOT2)))
         return dispatch("VOICE_STATE_UPDATE", {**voice_state(uid), "channel_id": None, "guild_id": str(GUILD)})
