@@ -2077,13 +2077,13 @@ pub const Gateway = struct {
     }
 
     fn moderate(g: *Gateway, m: ev.Moderate) !void {
-        defer if (m.motivo.len > 0) alloc.free(m.motivo);
+        defer m.free(alloc);
         {
             var pb: [96]u8 = undefined;
-            var bb: [96]u8 = undefined;
+            var bb: [moderacao.corpo_buf_len]u8 = undefined;
             var rb: [moderacao.motivo_buf_len]u8 = undefined;
             const path = moderacao.caminho(&pb, m.acao, m.guild, m.user) catch "";
-            const body = (moderacao.corpo(&bb, m.acao, m.apagar_s, m.ate_s) catch null) orelse "";
+            const body = (moderacao.corpo(&bb, m.acao, m.apagar_s, m.ate_s, m.apelido) catch null) orelse "";
             const reason = moderacao.cabecalhoMotivo(&rb, m.motivo) orelse "";
             const line = std.fmt.bufPrint(&sent.mod_req, "{s} {s}\n{s}\n{s}", .{ moderacao.metodo(m.acao), path, body, reason }) catch "";
             sent.mod_len.store(line.len, .release);
@@ -2136,6 +2136,19 @@ pub const Gateway = struct {
                 try g.vflags.put(alloc, m.user, f);
                 g.emit(.{ .moderated = done });
                 g.emit(.{ .voice_member_flags = .{ .user = m.user, .flags = f } });
+            },
+            // Como o Discord: o membro com o apelido novo (vazio tira) chega pelo
+            // GUILD_MEMBER_UPDATE, que aqui vira o `member_face` dele.
+            .nick => {
+                if (!moderacao.apelidoValido(m.apelido)) {
+                    done.ok = false;
+                    done.status = 400;
+                    done.code = 50035;
+                    return g.emit(.{ .moderated = done });
+                }
+                const t = moderacao.apelidoLimpo(m.apelido);
+                g.emit(.{ .member_face = .{ .guild = m.guild, .user = m.user, .face = .{ .nick = if (t.len > 0) try alloc.dupe(u8, t) else null }, .keep_avatar = true } });
+                g.emit(.{ .moderated = done });
             },
         }
     }
@@ -2817,9 +2830,11 @@ const demo_vflags = [_]struct { user: Id, flags: ev.VoiceFlags }{
 };
 
 /// Servidor onde somos da Moderação (abaixo da Fundação, acima dos Membros), com
-/// as permissões de moderar: dá para ver o que aparece para quem não é dono.
+/// as permissões de moderar (e de mudar o próprio apelido e o dos outros): dá para ver o
+/// que aparece para quem não é dono.
 pub const mod_guild = 2;
-pub const mod_perms = types.perm.kick_members | types.perm.ban_members | types.perm.moderate_members | types.perm.mute_members | types.perm.deafen_members;
+pub const mod_perms = types.perm.kick_members | types.perm.ban_members | types.perm.moderate_members | types.perm.mute_members | types.perm.deafen_members |
+    types.perm.change_nickname | types.perm.manage_nicknames;
 /// Já banido do primeiro servidor quando a demonstração começa.
 pub const banned_user: Id = 1010;
 

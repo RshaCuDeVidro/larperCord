@@ -629,6 +629,7 @@ Change Email…
 Change Image
 Change image…
 Change Nickname
+Change Nickname…
 Change password
 Change Password…
 Change Self-Destruct Time…
@@ -637,6 +638,7 @@ Change Username…
 Change your email
 Change your password
 Change your username
+Change {s}'s Nickname
 Changes apply right away, even in the middle of a call.
 Changes nothing here.
 Changes the opening animation and the app icon: window, taskbar, tray and app menu. On Windows, the app file's own icon stays the Terminal one.
@@ -1580,6 +1582,7 @@ Everyone
 Everyone can send one message every {s} in this channel.
 everyone hears it; you turned sounds off in Settings → Voice
 everyone in the call hears it
+Everyone in {s} sees this nickname. Leave it empty to use the regular name.
 Everything else (images, avatars) only comes from Discord's servers.
 everything marked as read
 Everything playing on your default sound output, including the call.
@@ -2579,6 +2582,7 @@ Next week
 next {s}
 Nickname
 nickname in {s}
+nickname saved
 Nitro
 Nitro emoji and stickers as images
 Nitro Monthly
@@ -5206,6 +5210,8 @@ Zoom out
 {s} · {s} · with sound
 {s} – {s} · {s}
 {s} ✓
+{s}'s nickname changed
+{s}'s nickname reset
 {s}'s server
 {s}'s timeout was removed
 {s}, from the translations folder

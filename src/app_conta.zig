@@ -262,6 +262,7 @@ fn saveMember(app: *App, guild: Id, want: conta.MemberChange) void {
         else => st.showToast(nowMs(), true, "texto inválido", "invalid text", .{}),
     };
     st.conta.member_busy = true;
+    st.conta.member_nick_only = m.pronouns == null and m.bio == null;
     st.conta.refused.clear();
     app.cmd(.{ .conta = .{ .member = .{ .guild = guild, .body = body } } });
 }
@@ -372,7 +373,10 @@ pub fn onEvent(app: *App, e: conta.Event) void {
             defer if (s.r.why.len > 0) ca.free(s.r.why);
             st.conta.member_busy = false;
             if (!s.r.ok) return if (s.r.why.len > 0) st.conta.refused.set(.member, .{ .kind = .avatar }, s.guild, s.r.why);
-            st.showToast(nowMs(), false, "perfil do servidor salvo", "server profile saved", .{});
+            if (st.conta.member_nick_only)
+                st.showToast(nowMs(), false, "apelido salvo", "nickname saved", .{})
+            else
+                st.showToast(nowMs(), false, "perfil do servidor salvo", "server profile saved", .{});
             refetchProfile(app, s.guild);
         },
         // O estilo, a decoração e a plaquinha voltam pelo USER_UPDATE; o tema e o efeito,

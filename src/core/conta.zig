@@ -876,6 +876,9 @@ pub const State = struct {
     /// Mandando a cor do banner / o perfil de um servidor.
     accent_busy: bool = false,
     member_busy: bool = false,
+    /// O perfil do servidor que está indo só muda o apelido ("Mudar apelido…"): o aviso
+    /// de salvo fala do apelido.
+    member_nick_only: bool = false,
     /// Mandando um enfeite (um por vez) e qual.
     enfeite_busy: bool = false,
     enfeite_going: Enfeite = .tema,
