@@ -1012,7 +1012,8 @@ pub const Gateway = struct {
                     const shown = try jsonx.simplifyContent(alloc, m.content);
                     var raw: ?[]const u8 = null;
                     if (shown.len != m.content.len) raw = m.content else alloc.free(m.content);
-                    g.emit(.{ .message_update = .{ .channel = m.channel, .id = m.id, .content = shown, .raw = raw } });
+                    // Como o de verdade: a edição volta com o `edited_timestamp` (a dica do "(editado)").
+                    g.emit(.{ .message_update = .{ .channel = m.channel, .id = m.id, .content = shown, .raw = raw, .edited_at = @intCast(@divTrunc(nowMs(), 1000)) } });
                 },
                 .delete_message => |m| g.emit(.{ .message_delete = .{ .channel = m.channel, .id = m.id } }),
                 // O bot da demonstração (net/fake_interactions.zig).
@@ -3642,6 +3643,9 @@ fn buildHistory(channel: Id, now_ms: i64) ![]types.Message {
             .content = try alloc.dupe(u8, phrase(r.uintLessThan(usize, phrases.len))),
             .edited = r.uintLessThan(u8, 25) == 0,
         };
+        // Editada uns minutos (ou horas) depois de mandada: a dica do "(editado)" tem a hora.
+        // (Sem tirar número do sorteio: o resto da conversa fica igual.)
+        if (msgs[i].edited) msgs[i].edited_at = @intCast(@min(t + 40 + @as(i64, @intCast((channel +% @as(Id, i) *% 7919) % 9000)), @divTrunc(now_ms, 1000)));
         const gap: i64 = if (r.uintLessThan(u8, 10) == 0) r.intRangeLessThan(i64, 1800, 14000) else r.intRangeLessThan(i64, 5, 240);
         t -= gap;
     }
@@ -3975,9 +3979,89 @@ pub const code_block_msg_en = "```zig\n" ++
     "}\n" ++
     "```";
 
+/// #zig do servidor da moderação: uma mensagem longa (um bloco de código de mais de 25
+/// linhas), que a conversa mostra recolhida, com "Mostrar mais".
+pub const long_code_msg = "a fila circular inteira, pra quem pediu ontem:\n```zig\n" ++
+    "const std = @import(\"std\");\n" ++
+    "\n" ++
+    "/// Guarda as últimas `n` coisas; a mais velha sai quando a fila enche.\n" ++
+    "pub fn Fila(comptime T: type, comptime n: usize) type {\n" ++
+    "    return struct {\n" ++
+    "        itens: [n]T = undefined,\n" ++
+    "        inicio: usize = 0,\n" ++
+    "        tamanho: usize = 0,\n" ++
+    "\n" ++
+    "        const Self = @This();\n" ++
+    "\n" ++
+    "        pub fn poe(f: *Self, x: T) void {\n" ++
+    "            const fim = (f.inicio + f.tamanho) % n;\n" ++
+    "            f.itens[fim] = x;\n" ++
+    "            if (f.tamanho < n) {\n" ++
+    "                f.tamanho += 1;\n" ++
+    "            } else {\n" ++
+    "                f.inicio = (f.inicio + 1) % n;\n" ++
+    "            }\n" ++
+    "        }\n" ++
+    "\n" ++
+    "        pub fn tira(f: *Self) ?T {\n" ++
+    "            if (f.tamanho == 0) return null;\n" ++
+    "            const x = f.itens[f.inicio];\n" ++
+    "            f.inicio = (f.inicio + 1) % n;\n" ++
+    "            f.tamanho -= 1;\n" ++
+    "            return x;\n" ++
+    "        }\n" ++
+    "    };\n" ++
+    "}\n" ++
+    "\n" ++
+    "test \"a mais velha sai primeiro\" {\n" ++
+    "    var f: Fila(u8, 3) = .{};\n" ++
+    "    for ([_]u8{ 1, 2, 3, 4 }) |x| f.poe(x);\n" ++
+    "    try std.testing.expectEqual(@as(?u8, 2), f.tira());\n" ++
+    "}\n" ++
+    "```\nsem alocar nada, cabe no stack de boa";
+pub const long_code_msg_en = "the whole ring buffer, for whoever asked yesterday:\n```zig\n" ++
+    "const std = @import(\"std\");\n" ++
+    "\n" ++
+    "/// Keeps the last `n` things; the oldest goes when it's full.\n" ++
+    "pub fn Ring(comptime T: type, comptime n: usize) type {\n" ++
+    "    return struct {\n" ++
+    "        items: [n]T = undefined,\n" ++
+    "        head: usize = 0,\n" ++
+    "        len: usize = 0,\n" ++
+    "\n" ++
+    "        const Self = @This();\n" ++
+    "\n" ++
+    "        pub fn push(f: *Self, x: T) void {\n" ++
+    "            const tail = (f.head + f.len) % n;\n" ++
+    "            f.items[tail] = x;\n" ++
+    "            if (f.len < n) {\n" ++
+    "                f.len += 1;\n" ++
+    "            } else {\n" ++
+    "                f.head = (f.head + 1) % n;\n" ++
+    "            }\n" ++
+    "        }\n" ++
+    "\n" ++
+    "        pub fn pop(f: *Self) ?T {\n" ++
+    "            if (f.len == 0) return null;\n" ++
+    "            const x = f.items[f.head];\n" ++
+    "            f.head = (f.head + 1) % n;\n" ++
+    "            f.len -= 1;\n" ++
+    "            return x;\n" ++
+    "        }\n" ++
+    "    };\n" ++
+    "}\n" ++
+    "\n" ++
+    "test \"the oldest goes first\" {\n" ++
+    "    var f: Ring(u8, 3) = .{};\n" ++
+    "    for ([_]u8{ 1, 2, 3, 4 }) |x| f.push(x);\n" ++
+    "    try std.testing.expectEqual(@as(?u8, 2), f.pop());\n" ++
+    "}\n" ++
+    "```\nno allocations, fits on the stack just fine";
+
 fn demoCodeMessages(msgs: []types.Message) !void {
     const n = msgs.len;
     const texts = [_]struct { back: usize, pt: []const u8, en: []const u8 }{
+        .{ .back = 6, .pt = long_code_msg, .en = long_code_msg_en },
         .{ .back = 2, .pt = "achei o vazamento, era o cache:\n" ++ code_block_msg, .en = "found the leak, it was the cache:\n" ++ code_block_msg_en },
         .{ .back = 1, .pt = "pra medir: `valgrind --tool=massif --massif-out-file=massif.out ./zig-out/bin/larpercord --demo --no-live` e depois\n```sh\nzig build -Doptimize=ReleaseFast && ms_print massif.out | head -n 60 > relatorio-de-memoria-do-larpercord.txt\n```", .en = "to measure: `valgrind --tool=massif --massif-out-file=massif.out ./zig-out/bin/larpercord --demo --no-live` and then\n```sh\nzig build -Doptimize=ReleaseFast && ms_print massif.out | head -n 60 > larpercord-memory-report.txt\n```" },
     };

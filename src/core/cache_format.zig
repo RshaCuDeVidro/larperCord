@@ -6,6 +6,7 @@
 //!   u32 usuários; cada um: u64 id, str nome, str avatar
 //!   u32 mensagens; cada uma:
 //!     u64 id, u64 autor, i64 timestamp, u64 reply_to, u8 flags, u8 sistema
+//!     (com a marca da hora da edição: u32 segundos desde 1970)
 //!     str conteúdo, str texto do Discord
 //!     (com a marca de cargos mencionados: u8 quantos e um u64 por cargo)
 //!     u8 anexos; cada um: str url, str nome, u16 largura, u16 altura,
@@ -22,12 +23,14 @@ const types = @import("types.zig");
 const Id = types.Id;
 
 /// LCM2: texto do Discord (`raw`) e emoji personalizado nas reações. LCM4: quem
-/// a mensagem chama (core/mencao.zig), para o destaque já abrir certo. Um
-/// arquivo de antes da LCM2 é só ignorado (a conversa vem da rede e ele é
-/// regravado).
-pub const magic = "LCM4";
-/// As versões de antes continuam sendo lidas: a LCM3 tem o mesmo formato, com
-/// as marcas de menção sempre zeradas; a LCM2 não tem as marcas de bot nos usuários.
+/// a mensagem chama (core/mencao.zig), para o destaque já abrir certo. LCM5: a hora
+/// da edição (a dica do "(editado)"). Um arquivo de antes da LCM2 é só ignorado (a
+/// conversa vem da rede e ele é regravado).
+pub const magic = "LCM5";
+/// As versões de antes continuam sendo lidas: a LCM4 e a LCM3 têm o mesmo formato sem a
+/// hora da edição (a LCM3 com as marcas de menção sempre zeradas); a LCM2 não tem as
+/// marcas de bot nos usuários.
+const magic_v4 = "LCM4";
 const magic_v3 = "LCM3";
 const magic_old = "LCM2";
 
@@ -53,6 +56,8 @@ const msg_edited: u8 = 1;
 const msg_mentions_me: u8 = 2;
 const msg_mention_everyone: u8 = 4;
 const msg_mention_roles: u8 = 8;
+/// Só na LCM5: a hora da edição vem logo depois do byte do sistema.
+const msg_edited_at: u8 = 16;
 const att_animated: u8 = 1;
 const att_embed: u8 = 2;
 const att_video: u8 = 4;
@@ -110,8 +115,10 @@ pub const Writer = struct {
         if (m.mentions_me) mf |= msg_mentions_me;
         if (m.mention_everyone) mf |= msg_mention_everyone;
         if (roles.len > 0) mf |= msg_mention_roles;
+        if (m.edited_at != 0) mf |= msg_edited_at;
         try w.out.append(w.gpa, mf);
         try w.out.append(w.gpa, @intFromEnum(m.system));
+        if (m.edited_at != 0) try w.int(u32, m.edited_at);
         try w.str(m.content);
         try w.str(m.raw);
         if (roles.len > 0) {
@@ -195,7 +202,9 @@ const Reader = struct {
 pub fn decode(arena: std.mem.Allocator, bytes: []const u8) !Decoded {
     var r: Reader = .{ .b = bytes };
     const head = try r.need(4);
-    const has_flags = std.mem.eql(u8, head, magic) or std.mem.eql(u8, head, magic_v3);
+    // A hora da edição só existe na LCM5: num arquivo de antes, o bit nunca foi escrito.
+    const has_edit_time = std.mem.eql(u8, head, magic);
+    const has_flags = has_edit_time or std.mem.eql(u8, head, magic_v4) or std.mem.eql(u8, head, magic_v3);
     if (!has_flags and !std.mem.eql(u8, head, magic_old)) return error.Corrupt;
     const channel = try r.int(u64);
     const n_users = try r.count();
@@ -224,6 +233,7 @@ pub fn decode(arena: std.mem.Allocator, bytes: []const u8) !Decoded {
         m.mention_everyone = mf & msg_mention_everyone != 0;
         const sys = try r.byte();
         m.system = if (sys <= @intFromEnum(types.SystemKind.other)) @enumFromInt(sys) else .other;
+        if (has_edit_time and mf & msg_edited_at != 0) m.edited_at = try r.int(u32);
         m.content = try r.str(arena);
         m.raw = try r.str(arena);
         if (mf & msg_mention_roles != 0) {
@@ -360,6 +370,38 @@ test "cache de mensagens vai e volta pelo formato" {
     try std.testing.expect(!e1.msg.mentions_me and !e1.msg.mention_everyone and e1.msg.mention_roles.len == 0);
     try std.testing.expect(dec.entries[1].msg.mentions_me and dec.entries[1].msg.mention_everyone);
     try std.testing.expectEqualSlices(Id, &roles, dec.entries[1].msg.mention_roles);
+}
+
+test "cache: a hora da edição vai e volta; um arquivo LCM4 continua sendo lido, sem ela" {
+    const gpa = std.testing.allocator;
+    var out: std.ArrayList(u8) = .empty;
+    defer out.deinit(gpa);
+    const w: Writer = .{ .out = &out, .gpa = gpa };
+    try w.begin(3, 0);
+    try w.beginMessages(2);
+    try w.message(&.{ .id = 1, .channel = 3, .author = 2, .timestamp = 10, .content = "editada", .edited = true, .edited_at = 1_797_863_527 }, &.{});
+    try w.message(&.{ .id = 2, .channel = 3, .author = 2, .timestamp = 20, .content = "nunca editada" }, &.{});
+    var arena = std.heap.ArenaAllocator.init(gpa);
+    defer arena.deinit();
+    const dec = try decode(arena.allocator(), out.items);
+    try std.testing.expect(dec.entries[0].msg.edited);
+    try std.testing.expectEqual(@as(u32, 1_797_863_527), dec.entries[0].msg.edited_at);
+    try std.testing.expectEqualStrings("editada", dec.entries[0].msg.content);
+    try std.testing.expectEqual(@as(u32, 0), dec.entries[1].msg.edited_at);
+    try std.testing.expectEqualStrings("nunca editada", dec.entries[1].msg.content);
+
+    // O mesmo arquivo como a 0.8.3 gravava (LCM4, sem a hora): lido como antes.
+    var old: std.ArrayList(u8) = .empty;
+    defer old.deinit(gpa);
+    const wo: Writer = .{ .out = &old, .gpa = gpa };
+    try wo.begin(3, 0);
+    try wo.beginMessages(1);
+    try wo.message(&.{ .id = 1, .channel = 3, .author = 2, .timestamp = 10, .content = "editada", .edited = true }, &.{});
+    @memcpy(old.items[0..4], magic_v4);
+    const dec4 = try decode(arena.allocator(), old.items);
+    try std.testing.expect(dec4.entries[0].msg.edited);
+    try std.testing.expectEqual(@as(u32, 0), dec4.entries[0].msg.edited_at);
+    try std.testing.expectEqualStrings("editada", dec4.entries[0].msg.content);
 }
 
 test "arquivo de cache estragado não passa da leitura" {

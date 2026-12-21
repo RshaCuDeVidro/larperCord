@@ -123,8 +123,9 @@ fn layout(ctx: *d.Ctx, dl: ?*c.ImDrawList, ops: []const diff.Op, x: f32, y: f32,
 // --- No "(editado)" ---------------------------------------------------------------------
 
 /// O "(editado)" de uma mensagem com versões guardadas: sublinhado com o mouse em cima,
-/// a última mudança num balão, e o clique abre o histórico.
-pub fn mark(ctx: *d.Ctx, dl: *c.ImDrawList, m: *const StoredMessage, e: *const Edicoes, lr: d.Rect) void {
+/// a última mudança num balão (com `quando`, "editado em 21/12 às 14:32", no canto de
+/// cima, se o app sabe a hora), e o clique abre o histórico.
+pub fn mark(ctx: *d.Ctx, dl: *c.ImDrawList, m: *const StoredMessage, e: *const Edicoes, lr: d.Rect, quando: []const u8) void {
     const hb = d.hit(ctx, @truncate(m.msg.id ^ 0xED17_D1FF), lr);
     qa.mark(lr, "edited-diff:{d}", .{m.msg.id});
     if (hb.clicked and !ctx.pip) ctx.popup(.{ .edicoes = .{ .message = m.msg.id, .x = lr.x, .y = lr.bottom() } });
@@ -148,6 +149,13 @@ pub fn mark(ctx: *d.Ctx, dl: *c.ImDrawList, m: *const StoredMessage, e: *const E
     const n = diff.contagem(ops);
     const head = i18n.fmt(&hb2, "Última edição: −{d} +{d}", "Last edit: −{d} +{d}", .{ n.saiu, n.entrou });
     d.text(fg, ctx.ui.get(.semibold), 12.5, r.x + pad, r.y + pad, ctx.col(.muted), head);
+    // A hora da edição à direita do título, se couber do lado dele.
+    if (quando.len > 0) {
+        const qf = ctx.ui.get(.regular);
+        const qw = d.width(qf, 11.5, quando);
+        const hw = d.width(ctx.ui.get(.semibold), 12.5, head);
+        if (r.x + pad + hw + 12 + qw <= r.right() - pad) d.text(fg, qf, 11.5, r.right() - pad - qw, r.y + pad + 1, ctx.col(.faint), quando);
+    }
     _ = layout(ctx, fg, ops, r.x + pad, r.y + pad + head_h, r.w - pad * 2, 10);
     const more = if (e.n > 1) i18n.tr("Clique para ver as outras versões", "Click to see the other versions") else i18n.tr("Clique para abrir", "Click to open");
     d.text(fg, ctx.ui.get(.regular), 11.5, r.x + pad, r.bottom() - pad - 12, ctx.col(.faint), more);

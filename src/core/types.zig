@@ -702,6 +702,10 @@ pub const Message = struct {
     /// Mensagem que esta responde (0 = nenhuma).
     reply_to: Id = 0,
     edited: bool = false,
+    /// Quando foi editada pela última vez (o `edited_timestamp`), em segundos desde 1970;
+    /// 0 = não se sabe (o "(editado)" fica sem a data na dica). Num u32 (até 2106): cabe
+    /// na sobra do alinhamento, sem crescer a mensagem.
+    edited_at: u32 = 0,
     attachments: []const Attachment = &.{},
     embeds: []const Embed = &.{},
     /// Mensagem de sistema (entrou, saiu, chamada, fixou…): `content` já

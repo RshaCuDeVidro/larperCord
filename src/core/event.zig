@@ -137,7 +137,7 @@ pub const Event = union(enum) {
     /// inteira (uma edição); os cargos alocados com o c_allocator.
     /// `atts_full`: `attachments` é a lista inteira (o Discord mandou o campo, mesmo vazio);
     /// sem ela, uma lista só com imagens de links junta com os arquivos que já havia.
-    message_update: struct { channel: Id, id: Id, content: ?[]const u8, raw: ?[]const u8 = null, embeds: ?[]types.Embed = null, attachments: ?[]types.Attachment = null, atts_full: bool = false, local: bool = false, pinned: ?bool = null, flags: ?u32 = null, mentions: ?struct { me: bool = false, everyone: bool = false, roles: []const Id = &.{} } = null },
+    message_update: struct { channel: Id, id: Id, content: ?[]const u8, raw: ?[]const u8 = null, edited_at: ?u32 = null, embeds: ?[]types.Embed = null, attachments: ?[]types.Attachment = null, atts_full: bool = false, local: bool = false, pinned: ?bool = null, flags: ?u32 = null, mentions: ?struct { me: bool = false, everyone: bool = false, roles: []const Id = &.{} } = null },
     /// O Discord não aceitou (ou não recebeu) uma mensagem nossa. `status`: o HTTP da
     /// recusa (0 = sem resposta, ou nem chegou a pedir); `code`: o do corpo do erro (0 = sem).
     send_failed: struct { channel: Id, nonce: u64, status: u16 = 0, code: u32 = 0 },

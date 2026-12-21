@@ -52,6 +52,7 @@ const destaque = @import("destaque.zig");
 const filtros = @import("../core/filtros.zig");
 const call_grid = @import("call_grid.zig");
 const edicoes = @import("edicoes.zig");
+const extras = @import("mensagem_extras.zig");
 const autodestruir_ui = @import("autodestruir.zig");
 const parts = @import("parts.zig");
 const movimento = @import("movimento.zig");
@@ -117,6 +118,36 @@ pub fn jumpedTo() Id {
 /// Última mensagem nossa no canal (recebe o "Entregue ✓✓" nas bolhas).
 var last_self_id: Id = 0;
 var show_ticks = false;
+
+/// As mensagens longas que a pessoa abriu ("Mostrar mais", ou um pulo até ela), até fechar
+/// o app (ui/mensagem_extras.zig). As outras longas aparecem recolhidas.
+var abertas: std.AutoHashMapUnmanaged(Id, void) = .empty;
+/// Só na chave da medida (não vai para `groups`): a longa está aberta.
+const flag_open: u8 = 16;
+
+/// A mensagem longa está aberta? (o QA confere)
+pub fn aberta(id: Id) bool {
+    return abertas.contains(id);
+}
+
+/// QA: recolhe de novo (o mesmo que o "Mostrar menos").
+pub fn qaFechar(id: Id) void {
+    abrir(id, false);
+}
+
+fn abrir(id: Id, on: bool) void {
+    if (on) {
+        abertas.put(std.heap.c_allocator, id, {}) catch {};
+    } else _ = abertas.remove(id);
+}
+
+/// A área do corpo da mensagem sob o mouse neste quadro (o cabeçalho e as linhas do texto,
+/// sem anexos, cartões e reações): onde o duplo clique fora do texto responde.
+var body_zone: ?d.Rect = null;
+
+/// QA: a última dica de hora do "(editado)" que apareceu.
+pub var qa_edit_tip: [96]u8 = undefined;
+pub var qa_edit_tip_len: usize = 0;
 
 fn geometry(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect) Geo {
     const variant = std.meta.stringToEnum(Variant, d.pstr(n, "variant", "cozy")) orelse .cozy;
@@ -284,13 +315,20 @@ fn measure(ctx: *d.Ctx, g: Geo, m: *StoredMessage, flags: u8) f32 {
     const deco_gen: u32 = if (decoIndex(false)) |dx| dx.layout_gen else 0;
     // Um apelido do servidor que mudou muda a largura da menção a essa pessoa (só as
     // mensagens de lá são medidas de novo).
-    const key: u32 = (@as(u32, @backingInt(g.variant)) | (@as(u32, ctx.st.theme_gen) << 2) | (@as(u32, flags) << 10) | (@as(u32, @intFromBool(i18n.en())) << 18) | (deco_gen << 19)) ^ (g.nick_gen *% 0x9E3779B1);
+    // Aberta ou recolhida (mensagem longa) muda a altura: entra na chave.
+    const kflags = flags | (if (abertas.count() > 0 and abertas.contains(m.msg.id)) flag_open else 0);
+    const key: u32 = (@as(u32, @backingInt(g.variant)) | (@as(u32, ctx.st.theme_gen) << 2) | (@as(u32, kflags) << 10) | (@as(u32, @intFromBool(i18n.en())) << 18) | (deco_gen << 19)) ^ (g.nick_gen *% 0x9E3779B1);
     // Uma entrada nova nesta mensagem (uma tradução que chegou) invalida a medida.
     if (decoIndex(true)) |dx| _ = dx.view(m, ctx.store.me);
     if (m.layout_w == g.wrap and m.layout_variant == key) return m.height;
     const self = m.msg.author == ctx.store.me;
     const t = rich.layout(null, ctx.store, ctx.th, m.spans, 0, 0, g.wrap, textOpts(ctx, g, self and g.variant == .bubbles), ctx.mouse);
-    var text_h = textH(g, m, t);
+    // Mensagem longa: recolhida, só o começo e o botão; aberta, inteira e o botão.
+    m.corte = if (ctx.st.settings.collapse_long and m.msg.content.len > 0 and m.msg.system == .none)
+        extras.corte(t.h, g.line_h, extras.maiorBloco(m.msg.content)) orelse 0
+    else
+        0;
+    var text_h = if (m.corte > 0) (if (kflags & flag_open != 0) textH(g, m, t) else m.corte) + moreH(g) else textH(g, m, t);
     text_h += att.blockHeight(m.msg.attachments, g.wrap, m.msg.content.len > 0, m.msg.id);
     text_h += emb.block(ctx, null, m, 0, 0, g.wrap, 1, .{});
     text_h += threads.cardHeight(ctx, m);
@@ -333,6 +371,8 @@ fn measure(ctx: *d.Ctx, g: Geo, m: *StoredMessage, flags: u8) f32 {
     // (numa linha alinhada à direita, ele fica antes dela, à esquerda, dentro do balão).
     m.natural_w = @max(@max(t.w, if (m.msg.edited or m.deleted) t.last_x + markW(g, m) else 0), att.blockWidth(m.msg.attachments, g.wrap, m.msg.id));
     if (m.msg.embeds.len > 0) m.natural_w = @max(m.natural_w, @min(g.wrap, 520));
+    // O "Mostrar mais" (e o "(editado)" do lado dele) cabem no balão.
+    if (m.corte > 0) m.natural_w = @max(m.natural_w, @min(g.wrap, moreW(g, kflags & flag_open != 0) + (if (m.msg.edited or m.deleted) markW(g, m) else 0)));
     if (emb.hasInvite(m)) m.natural_w = @max(m.natural_w, @min(g.wrap, emb.invite_w));
     if (@import("presente.zig").hasGift(m)) m.natural_w = @max(m.natural_w, @min(g.wrap, @import("presente.zig").card_w));
     if (m.msg.thread != 0) m.natural_w = @max(m.natural_w, @min(g.wrap, threads.card_w));
@@ -624,6 +664,8 @@ pub fn historyIn(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect, ch_id: Id, region: 
             // na memória que ainda não apareceu (um resultado da busca local): também, senão
             // o começo pelo fim, logo abaixo, desfaz o pulo.
             if (sc.pos < 0 or @abs(sc.pos - sc.target) > r.h * 3) sc.pos = sc.target;
+            // Longa: a mensagem do pulo (resposta, busca, link) vem inteira.
+            if (m.corte > 0) abrir(m.msg.id, true);
             flash_id = st.jump;
             flash_until = ctx.now_ms + 1600;
             break true;
@@ -766,6 +808,7 @@ pub fn historyIn(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect, ch_id: Id, region: 
     if (first_new) |k| newLine(ctx, dl, g, r, base + st.offsets.items[k] - new_line_h);
 
     const sel = selectionRange(ctx, cs, msgs);
+    body_zone = null;
     var probe: rich.Probe = .{ .x = ctx.mouse.x, .y = ctx.mouse.y };
     var probe_idx: ?usize = null;
     var i = lo;
@@ -832,7 +875,11 @@ pub fn historyIn(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect, ch_id: Id, region: 
             // A barra de rolagem fica por cima da lista: quem a arrasta não está selecionando.
             if (!alt_click and c.ImGui_IsMouseClicked(0) and ctx.mouse.x < r.right() - scrollbar_zone) {
                 st.selection = .{ .channel = ch_id, .a_id = m.msg.id, .a_off = off, .b_id = m.msg.id, .b_off = off, .dragging = true };
-                if (c.ImGui_IsMouseDoubleClicked(0)) selectWord(st, m, off);
+                // Duplo clique: na palavra, seleciona ela; no espaço vazio do corpo, responde
+                // (ou edita a nossa), sem seleção nenhuma.
+                if (c.ImGui_IsMouseDoubleClicked(0)) {
+                    if (doubleClick(ctx, m, probe.on_text)) st.selection = .{} else selectWord(st, m, off);
+                }
             }
             // O menu da mensagem (responder, editar, thread...) é da caixa da janela principal.
             if (c.ImGui_IsMouseClicked(1) and !pip) ctx.popup(.{ .menu = .{ .kind = .message, .id = m.msg.id, .x = ctx.mouse.x, .y = ctx.mouse.y } });
@@ -1923,13 +1970,13 @@ fn drawMessage(ctx: *d.Ctx, dl: *c.ImDrawList, g: Geo, m: *StoredMessage, flags:
                     stampTip(ctx, under, m, .{ .x = r.x + 16 + g.avatar / 2 - sw / 2, .y = y + 3, .w = sw, .h = 16 });
                 }
             }
-            const t = rich.layout(dl, ctx.store, ctx.th, m.spans, tx, y, g.wrap, o, ctx.mouse);
-            noteRtlText(y, t);
+            const tb = textBlock(ctx, dl, g, m, tx, y, o, g.wrap, pst);
+            const t = tb.t;
             // A que continua o grupo não tem horário: a ampulheta vai na margem da direita.
             if (!group and !under) _ = autodestruir_ui.badge(ctx, dl, m.msg.id, r.right() - 8, y + g.line_h / 2, .right, false);
-            const er = editedMark(ctx, dl, g, m, tx, y, t);
-            textMarks(m, tx, y, g.wrap, t, pst);
-            const th = textH(g, m, t);
+            const er = tb.er;
+            const th = tb.h;
+            if (under) body_zone = .{ .x = r.x, .y = row.y, .w = r.w, .h = y + th - row.y };
             att.draw(ctx, dl, m, tx, y + th, g.wrap, alpha);
             var ah = att.blockHeight(m.msg.attachments, g.wrap, m.msg.content.len > 0, m.msg.id);
             ah += emb.block(ctx, dl, m, tx, y + th + ah, g.wrap, alpha, .{ .from = sel_from, .to = sel_to, .probe = probe });
@@ -2032,8 +2079,8 @@ fn drawMessage(ctx: *d.Ctx, dl: *c.ImDrawList, g: Geo, m: *StoredMessage, flags:
             w.botMark(ctx, dl, nf, g.size, x + col_w - nw - mark_w, y, g.line_h, u, (if (group) @as(f32, 1) else 0.35) * alpha);
             x += col_w;
             d.text(dl, fam.get(.regular), g.size, x, ty, ctx.col(.border).mix(ctx.col(.faint), 0.6), " │ ");
-            const t = rich.layout(dl, ctx.store, ctx.th, m.spans, r.x + g.content_x, y, g.wrap, o, ctx.mouse);
-            noteRtlText(y, t);
+            const tb = textBlock(ctx, dl, g, m, r.x + g.content_x, y, o, g.wrap, pst);
+            const t = tb.t;
             // A ampulheta na ponta da primeira linha, se o texto não chega lá; senão, só
             // ela na margem da esquerda (o tempo vai no balão do mouse).
             if (!under) {
@@ -2042,9 +2089,8 @@ fn drawMessage(ctx: *d.Ctx, dl: *c.ImDrawList, g: Geo, m: *StoredMessage, flags:
                     _ = autodestruir_ui.badge(ctx, dl, m.msg.id, r.right() - 6, y + g.line_h / 2, .right, false);
                 } else if (bw > 0) _ = autodestruir_ui.badge(ctx, dl, m.msg.id, r.x + 5, y + g.line_h / 2, .center, true);
             }
-            _ = editedMark(ctx, dl, g, m, r.x + g.content_x, y, t);
-            textMarks(m, r.x + g.content_x, y, g.wrap, t, pst);
-            const th = textH(g, m, t);
+            const th = tb.h;
+            if (under) body_zone = .{ .x = r.x, .y = row.y, .w = r.w, .h = y + th - row.y };
             att.draw(ctx, dl, m, r.x + g.content_x, y + th, g.wrap, alpha);
             var ah = att.blockHeight(m.msg.attachments, g.wrap, m.msg.content.len > 0, m.msg.id);
             ah += emb.block(ctx, dl, m, r.x + g.content_x, y + th + ah, g.wrap, alpha, .{ .from = sel_from, .to = sel_to, .probe = probe });
@@ -2109,12 +2155,10 @@ fn drawMessage(ctx: *d.Ctx, dl: *c.ImDrawList, g: Geo, m: *StoredMessage, flags:
             // Parágrafo da direita para a esquerda termina na borda do balão, não na da quebra.
             var ob = o;
             ob.align_w = bw - 28;
-            const t = rich.layout(dl, ctx.store, ctx.th, m.spans, br.x + 14, ty, g.wrap, ob, ctx.mouse);
-            noteRtlText(ty, t);
-            _ = editedMark(ctx, dl, g, m, br.x + 14, ty, t);
-            textMarks(m, br.x + 14, ty, ob.align_w, t, pst);
-            att.draw(ctx, dl, m, br.x + 14, ty + textH(g, m, t), g.wrap, alpha);
-            const below = textH(g, m, t) + att.blockHeight(m.msg.attachments, g.wrap, m.msg.content.len > 0, m.msg.id);
+            const tb = textBlock(ctx, dl, g, m, br.x + 14, ty, ob, ob.align_w, pst);
+            if (under) body_zone = .{ .x = br.x, .y = br.y, .w = br.w, .h = ty + tb.h - br.y };
+            att.draw(ctx, dl, m, br.x + 14, ty + tb.h, g.wrap, alpha);
+            const below = tb.h + att.blockHeight(m.msg.attachments, g.wrap, m.msg.content.len > 0, m.msg.id);
             var eh = emb.block(ctx, dl, m, br.x + 14, ty + below, g.wrap, alpha, .{ .from = sel_from, .to = sel_to, .probe = probe });
             eh += threads.card(ctx, dl, m, br.x + 14, ty + below + eh, g.wrap);
             eh += decoBlock(ctx, dl, g, m, br.x + 14, ty + below + eh);
@@ -2168,6 +2212,116 @@ fn textMarks(m: *const StoredMessage, x: f32, y: f32, col_w: f32, t: rich.Measur
     qa.mark(.{ .x = x, .y = y, .w = col_w, .h = t.h }, "msgcol:{d}", .{m.msg.id});
 }
 
+// --- Mensagem longa (ui/mensagem_extras.zig) -------------------------------------------
+
+/// A linha do "Mostrar mais" / "Mostrar menos" embaixo do texto de uma mensagem longa.
+fn moreH(g: Geo) f32 {
+    return g.line_h + 4;
+}
+
+fn moreLabel(open: bool) []const u8 {
+    return if (open) i18n.tr("Mostrar menos", "Show less") else i18n.tr("Mostrar mais", "Show more");
+}
+
+fn moreFs(g: Geo) f32 {
+    return @max(g.size - 1, 10);
+}
+
+fn moreW(g: Geo, open: bool) f32 {
+    return d.width(g.fam.get(.semibold), moreFs(g), moreLabel(open)) + 20;
+}
+
+/// O botão que abre e fecha a mensagem longa, com o topo em `y`. Devolve a largura dele.
+fn moreButton(ctx: *d.Ctx, dl: *c.ImDrawList, g: Geo, m: *const StoredMessage, x: f32, y: f32, open: bool) f32 {
+    const f = g.fam.get(.semibold);
+    const fs = moreFs(g);
+    const lbl = moreLabel(open);
+    const lw = d.width(f, fs, lbl);
+    const br: d.Rect = .{ .x = x, .y = y + 2, .w = lw + 20, .h = g.line_h };
+    const hb = d.hit(ctx, @truncate(m.msg.id ^ 0x10A6_5EE0), br);
+    qa.mark(br, "msg-more:{d}", .{m.msg.id});
+    const col = if (hb.hovered) ctx.col(.text) else ctx.col(.link);
+    d.text(dl, f, fs, x, d.centerY(br, fs), col, lbl);
+    // A seta: para baixo abre, para cima fecha.
+    icons.chevron(dl, x + lw + 10, br.y + br.h / 2, col.u(), if (open) -1 else 1);
+    if (hb.hovered) d.line(dl, x, br.bottom() - 3, x + lw, br.bottom() - 3, col, 1);
+    if (hb.clicked) abrir(m.msg.id, !open);
+    return br.w;
+}
+
+/// O texto da mensagem já desenhado: a medida dele, a altura que ocupa (com o botão da
+/// mensagem longa) e onde ficou o "(editado)".
+const TextBlock = struct { t: rich.Measure, h: f32, er: ?d.Rect };
+
+/// Desenha o texto em `x`, `y` com o "(editado)" e as marcações. Mensagem longa recolhida:
+/// só até `m.corte`, esmaecendo no fim, sem nada clicável embaixo do corte (links, menções,
+/// seleção), e o "Mostrar mais" com o "(editado)" do lado; aberta: inteira, com o "Mostrar
+/// menos" embaixo. `col_w`: a largura da coluna do texto (ver `textMarks`).
+fn textBlock(ctx: *d.Ctx, dl: *c.ImDrawList, g: Geo, m: *StoredMessage, x: f32, y: f32, o_in: rich.Opts, col_w: f32, pst: parts.States) TextBlock {
+    if (m.corte <= 0 or abertas.contains(m.msg.id)) {
+        const t = rich.layout(dl, ctx.store, ctx.th, m.spans, x, y, g.wrap, o_in, ctx.mouse);
+        noteRtlText(y, t);
+        const er = editedMark(ctx, dl, g, m, x, y, t);
+        textMarks(m, x, y, col_w, t, pst);
+        const th = textH(g, m, t);
+        if (m.corte <= 0) return .{ .t = t, .h = th, .er = er };
+        _ = moreButton(ctx, dl, g, m, x, y + th, true);
+        return .{ .t = t, .h = th + moreH(g), .er = er };
+    }
+    const cut_y = y + m.corte;
+    var o = o_in;
+    // Embaixo do corte não tem texto para o mouse: nem seleção, nem sonda.
+    if (ctx.mouse.y >= cut_y) o.probe = null;
+    // O recorte também vale para o mouse (o ImGui e o `sobMouse` do rich.zig conferem): os
+    // links e as menções escondidos não pegam o clique do que fica embaixo.
+    const lo = c.ImDrawList_GetClipRectMin(dl);
+    const hi = c.ImDrawList_GetClipRectMax(dl);
+    c.ImGui_PushClipRect(lo, d.v(hi.x, std.math.clamp(cut_y, lo.y, hi.y)), true);
+    const start = dl.*.VtxBuffer.Size;
+    const t = rich.layout(dl, ctx.store, ctx.th, m.spans, x, y, g.wrap, o, ctx.mouse);
+    c.ImGui_PopClipRect();
+    d.fadeVertsDown(dl, start, cut_y - @min(m.corte, g.line_h * 2.5), cut_y);
+    var shown = t;
+    shown.h = m.corte;
+    noteRtlText(y, shown);
+    textMarks(m, x, y, col_w, shown, pst);
+    qa.mark(.{ .x = x, .y = y, .w = col_w, .h = m.corte }, "msg-cut:{d}", .{m.msg.id});
+    const bw = moreButton(ctx, dl, g, m, x, cut_y, false);
+    // O fim do texto ficou escondido: o "(editado)" vai do lado do botão.
+    const er = editedMark(ctx, dl, g, m, x, cut_y + 2, .{ .h = g.line_h, .w = bw, .last_x = bw });
+    return .{ .t = t, .h = m.corte + moreH(g), .er = er };
+}
+
+/// Duplo clique sem nada clicável embaixo: responde ou edita (ui/mensagem_extras.zig
+/// `duploClique`). Falso: fica com a seleção da palavra, como sempre.
+fn doubleClick(ctx: *d.Ctx, m: *const StoredMessage, on_text: bool) bool {
+    const z = body_zone orelse return false;
+    const pode = !ctx.pip and m.msg.id != 0 and !m.pending and m.msg.system == .none and !m.deleted;
+    switch (extras.duploClique(ctx.st.settings.double_click_reply, on_text, z.contains(ctx.mouse.x, ctx.mouse.y), m.msg.author == ctx.store.me, pode)) {
+        .selecionar => return false,
+        .responder => ctx.act(.{ .reply = m.msg.id }),
+        .editar => ctx.act(.{ .edit_message = m.msg.id }),
+    }
+    return true;
+}
+
+/// "editado em 21/12 às 14:32" (parte de "Ver o que mudou na edição"), ou "" sem a hora.
+fn editTimeTip(buf: []u8, ctx: *const d.Ctx, m: *const StoredMessage) []const u8 {
+    if (!ctx.st.settings.edit_diff or m.deleted or !m.msg.edited or m.msg.edited_at == 0) return "";
+    const ts: i64 = m.msg.edited_at;
+    const t = w.localTime(ts);
+    const now = w.localTime(@divTrunc(ctx.now_ms, 1000));
+    var cb: [16]u8 = undefined;
+    return extras.editadoEm(buf, @intCast(t.day), @intCast(t.month), @intCast(t.year), t.year == now.year, w.clock(&cb, ts));
+}
+
+fn noteEditTip(tip: []const u8) void {
+    if (!qa.on()) return;
+    const n = @min(tip.len, qa_edit_tip.len);
+    @memcpy(qa_edit_tip[0..n], tip[0..n]);
+    qa_edit_tip_len = n;
+}
+
 /// O "(editado)" ou "(apagada)" depois do texto. Devolve onde ele ficou na tela.
 fn editedMark(ctx: *d.Ctx, dl: *c.ImDrawList, g: Geo, m: *const StoredMessage, x: f32, y: f32, t: rich.Measure) ?d.Rect {
     if (!m.msg.edited and !m.deleted) return null;
@@ -2189,16 +2343,30 @@ fn editedMark(ctx: *d.Ctx, dl: *c.ImDrawList, g: Geo, m: *const StoredMessage, x
     const lr: d.Rect = .{ .x = ex, .y = ey, .w = lw, .h = g.line_h };
     qa.mark(lr, "edited:{d}", .{m.msg.id});
     d.text(dl, g.fam.get(.regular), 11, ex, ey + (g.line_h - 13) / 2, col, lbl);
+    // A hora da edição na dica (e no balão do que mudou), com a opção ligada.
+    var qb: [96]u8 = undefined;
+    const quando = editTimeTip(&qb, ctx, m);
+    if (quando.len > 0) qa.mark(lr, "edited-at:{d}", .{m.msg.id});
     if (versoes) |e| {
-        edicoes.mark(ctx, dl, m, e, lr);
+        if (quando.len > 0 and ctx.hovering(lr)) noteEditTip(quando);
+        edicoes.mark(ctx, dl, m, e, lr, quando);
         return lr;
     }
-    if (m.original) |o| if (ctx.hovering(lr)) {
-        var buf: [200]u8 = undefined;
+    if (!ctx.hovering(lr)) return lr;
+    if (m.original) |o| {
+        var buf: [300]u8 = undefined;
         const n = d.utf8Prefix(o, 120).len;
-        const tip = i18n.fmt(&buf, "antes: {s}{s}", "before: {s}{s}", .{ o[0..n], if (o.len > n) "…" else "" });
+        const more = if (o.len > n) "…" else "";
+        const tip = if (quando.len > 0)
+            i18n.fmt(&buf, "{s} · antes: {s}{s}", "{s} · before: {s}{s}", .{ quando, o[0..n], more })
+        else
+            i18n.fmt(&buf, "antes: {s}{s}", "before: {s}{s}", .{ o[0..n], more });
+        noteEditTip(tip);
         d.tip(ctx, lr, tip, true);
-    };
+    } else if (quando.len > 0) {
+        noteEditTip(quando);
+        d.tip(ctx, lr, quando, true);
+    }
     return lr;
 }
 

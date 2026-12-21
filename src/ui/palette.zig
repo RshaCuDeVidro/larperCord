@@ -220,6 +220,8 @@ const toggle_names = [_]struct { field: []const u8, pt: []const u8, en: []const 
     .{ .field = "self_destruct", .pt = "Mensagens que se apagam", .en = "Self-destructing messages" },
     .{ .field = "send_later", .pt = "Enviar depois", .en = "Send later" },
     .{ .field = "edit_diff", .pt = "Ver o que mudou na edição", .en = "Show what changed in edits" },
+    .{ .field = "collapse_long", .pt = "Recolher mensagens longas", .en = "Collapse long messages" },
+    .{ .field = "double_click_reply", .pt = "Duplo clique responde", .en = "Double-click to reply" },
     .{ .field = "talk_time", .pt = "Tempo de fala nas calls", .en = "Talk time in calls" },
     .{ .field = "profile_history", .pt = "Histórico de nomes", .en = "Name history" },
     .{ .field = "call_history", .pt = "Histórico das calls", .en = "Call history" },
