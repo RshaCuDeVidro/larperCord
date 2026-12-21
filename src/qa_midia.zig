@@ -6,7 +6,10 @@
 //! áudio: o player no lugar do cartão (Ogg Opus, MP3 e WAV sem FFmpeg; FLAC com
 //! ele), tocar, o visualizador só tocando (e nunca sem foco ou com "reduzir
 //! movimento"), buscar na forma de onda, velocidade, teclado, parar ao trocar de
-//! canal, o cartão de arquivo quando não dá para tocar e a CPU tocando e parado.
+//! canal, o cartão de arquivo quando não dá para tocar e a CPU tocando e parado. E a
+//! legenda nos GIFs (ui/legenda_gif.zig): o Aa abre o estúdio, Cancelar e reabrir guardam
+//! o texto, fazendo o GIF o clique fora não fecha e o Esc só para (nada é mandado), e o
+//! GIF no reverso chega no canal.
 //! Tudo na demonstração: o #música do primeiro servidor (fake_gateway.zig).
 const std = @import("std");
 const c = @import("c");
@@ -609,6 +612,109 @@ fn cpuSane(_: *App) bool {
         cpu_playing >= 0 and cpu_playing < @min(50 * slow, 200) and cpu_paused < 30 * slow;
 }
 
+// --- Legenda nos GIFs -----------------------------------------------------------------------
+
+const legenda = @import("ui/legenda_gif.zig");
+const texto_legenda = "quando compila";
+/// O nome do arquivo do GIF feito (o título do gif:0 da demonstração).
+const arquivo_legenda = "dancing-cat.gif";
+
+/// O GIF legendado já está numa das últimas mensagens ou na bandeja.
+fn temGifLegenda(app: *App) bool {
+    for (app.st.uploads.items) |*u| if (std.mem.eql(u8, u.name(), arquivo_legenda)) return true;
+    const cs = app.store.channel(media) orelse return false;
+    const items = cs.messages.items;
+    for (items[items.len -| 6..]) |*sm| for (sm.msg.attachments) |a| {
+        if (std.mem.eql(u8, a.filename, arquivo_legenda)) return true;
+    };
+    return false;
+}
+fn gifsAbertos(app: *App) bool {
+    return app.st.popup == .gif and app.store.gif_results.state == .ready and qa.find("gif:0") != null;
+}
+fn legendaPronta(app: *App) bool {
+    const e = legenda.qaEstado() orelse return false;
+    return app.st.popup == .legenda_gif and e.fase == .pronto and qa.find("gif-caption-send") != null;
+}
+var abrir_ms: u64 = 0;
+fn marcarAbrir(_: *App) void {
+    abrir_ms = c.SDL_GetTicks();
+}
+/// Abriu: diz quanto o GIF da demonstração levou para abrir.
+fn legendaAbriu(app: *App) bool {
+    if (!legendaPronta(app)) return false;
+    std.debug.print("[legenda] o GIF abriu em {d} ms\n", .{c.SDL_GetTicks() - abrir_ms});
+    return true;
+}
+fn legendaTexto(_: *App) bool {
+    const e = legenda.qaEstado() orelse return false;
+    return std.mem.eql(u8, e.texto, texto_legenda);
+}
+fn legendaVoltou(app: *App) bool {
+    return app.st.popup == .gif and legenda.qaEstado() == null and qa.find("gif:0") != null;
+}
+fn legendaGuardou(app: *App) bool {
+    return legendaPronta(app) and legendaTexto(app);
+}
+fn legendaReverso(_: *App) bool {
+    const e = legenda.qaEstado() orelse return false;
+    return e.rep == .reverso;
+}
+fn segurarLegenda(_: *App) void {
+    legenda.qa_segurar.store(true, .release);
+}
+fn soltarLegenda(_: *App) void {
+    legenda.qa_segurar.store(false, .release);
+}
+fn legendaFazendo(app: *App) bool {
+    const e = legenda.qaEstado() orelse return false;
+    return app.st.popup == .legenda_gif and e.fase == .fazendo;
+}
+fn nadaMandado(app: *App) bool {
+    return !temGifLegenda(app);
+}
+fn legendaParou(app: *App) bool {
+    const e = legenda.qaEstado() orelse return false;
+    return app.st.popup == .legenda_gif and e.fase == .pronto and std.mem.eql(u8, e.texto, texto_legenda) and nadaMandado(app);
+}
+var enviar_ms: u64 = 0;
+var avisou_fim = false;
+fn marcarEnvio(_: *App) void {
+    enviar_ms = c.SDL_GetTicks();
+    avisou_fim = false;
+    visto_passo = std.math.maxInt(u64);
+}
+var visto_passo: u64 = 0;
+/// O andamento quando muda de fase ou de passada; se não chegar, mostra onde parou.
+fn contarAndamento(app: *App) void {
+    const e = legenda.qaEstado() orelse {
+        if (!avisou_fim and app.st.popup == .none) {
+            avisou_fim = true;
+            std.debug.print("[legenda] {d} ms: a janela fechou ({d} na bandeja)\n", .{ c.SDL_GetTicks() - enviar_ms, app.st.uploads.items.len });
+        }
+        return;
+    };
+    const passo = @as(u64, @intFromEnum(e.fase)) << 32 | e.passada;
+    if (passo == visto_passo) return;
+    visto_passo = passo;
+    std.debug.print("[legenda] {d} ms: {s}, passada {d}\n", .{ c.SDL_GetTicks() - enviar_ms, @tagName(e.fase), e.passada });
+    if (e.fase == .pronto and !avisou_fim) {
+        avisou_fim = true;
+        std.debug.print("[legenda] acabou sem mandar: grande={} erro={}\n", .{ e.grande, e.erro });
+    }
+}
+fn legendaEnviada(app: *App) bool {
+    contarAndamento(app);
+    if (app.st.popup != .none) return false;
+    const cs = app.store.channel(media) orelse return false;
+    const items = cs.messages.items;
+    if (items.len == 0) return false;
+    const last = &items[items.len - 1].msg;
+    if (last.author != app.store.me or last.attachments.len != 1) return false;
+    const a = last.attachments[0];
+    return std.mem.eql(u8, a.filename, arquivo_legenda) and a.width > 0 and a.height > 0;
+}
+
 pub const ops = [_]Op{
     s("mensagem de voz"),
     click("guild:500000"),
@@ -837,4 +943,45 @@ pub const ops = [_]Op{
     .{ .run = sleepOff },
     expect("tocando, ~25 quadros/s com o visualizador e menos sem ele; parado, nenhum a mais", cpuSane),
     .{ .run = autoplayOn },
+
+    s("legenda nos GIFs"),
+    .{ .run = pauseNow },
+    .{ .run = bottom },
+    click("composer-gif"),
+    click("gif-tab:0"),
+    .{ .expect = .{ .name = "o seletor abre nos GIFs em alta", .check = gifsAbertos, .timeout_ms = 3000 } },
+    .{ .hover = .{ .mark = "gif:0" } },
+    .{ .wait = 150 },
+    .{ .run = marcarAbrir },
+    click("gif-caption:0"),
+    // A demonstração desenha os 24 quadros do GIF na hora, e o Debug é lento nisso: alguns
+    // segundos, mas a thread da legenda tem prioridade baixa e, com a máquina ocupada, passa
+    // de um minuto (o fazer, de dois).
+    .{ .expect = .{ .name = "o Aa abre o estúdio da legenda com o GIF", .check = legendaAbriu, .timeout_ms = 150000 } },
+    .{ .text = texto_legenda },
+    expect("o texto entra na legenda", legendaTexto),
+    click("gif-caption-cancel"),
+    expect("Cancelar volta ao seletor", legendaVoltou),
+    .{ .hover = .{ .mark = "gif:0" } },
+    .{ .wait = 150 },
+    click("gif-caption:0"),
+    .{ .expect = .{ .name = "reabrindo, o texto continua lá", .check = legendaGuardou, .timeout_ms = 150000 } },
+    click("gif-caption-tab:2"),
+    click("gif-caption-rep:reverso"),
+    expect("o reverso fica escolhido", legendaReverso),
+    .{ .run = segurarLegenda },
+    click("gif-caption-send"),
+    expect("Enviar começa a fazer o GIF", legendaFazendo),
+    click("guild:500000"),
+    .{ .wait = 200 },
+    expect("fazendo, o clique fora não fecha o estúdio nem para", legendaFazendo),
+    .{ .shot = "midia-legenda-fazendo" },
+    .{ .key = .{ .key = c.ImGuiKey_Escape } },
+    expect("o Esc só para de fazer: o estúdio fica, com o texto, e nada é mandado", legendaParou),
+    .{ .run = soltarLegenda },
+    .{ .wait = 300 },
+    expect("e nada chega depois", legendaParou),
+    .{ .run = marcarEnvio },
+    click("gif-caption-send"),
+    .{ .expect = .{ .name = "Enviar no reverso faz o GIF e manda no canal (dancing-cat.gif)", .check = legendaEnviada, .timeout_ms = 300000 } },
 };

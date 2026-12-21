@@ -52,8 +52,8 @@ pub const Estilo = struct {
     pub fn padrao(m: Modo) Estilo {
         return switch (m) {
             .meme => .{ .cor_texto = 0x111116, .cor_fundo = 0xFFFFFF, .cor_borda = 0x000000 },
-            .recorte => .{ .cor_texto = 0x111116, .cor_fundo = 0xFFFFFF, .cor_borda = 0x18181F },
-            .balao => .{ .cor_texto = 0x111116, .cor_fundo = 0xFFFFFF, .cor_borda = 0x18181F, .sombra = true, .tipo_balao = .quadrinho },
+            .recorte => .{ .cor_texto = 0x111116, .cor_fundo = 0xFFFFFF, .cor_borda = 0x18181F, .entrelinha = entrelinha_balao },
+            .balao => .{ .cor_texto = 0x111116, .cor_fundo = 0xFFFFFF, .cor_borda = 0x18181F, .sombra = true, .tipo_balao = .quadrinho, .entrelinha = entrelinha_balao },
             .impact => .{ .cor_texto = 0xFFFFFF, .cor_fundo = 0x000000, .cor_borda = 0x000000, .maiusculas = true, .contorno = 3, .sombra_texto = true },
         };
     }
@@ -62,6 +62,49 @@ pub const Estilo = struct {
         return .{ @truncate(hex >> 16), @truncate(hex >> 8), @truncate(hex) };
     }
 };
+
+/// Quais controles mudam o GIF em cada formato. O que não muda fica escondido (nada de
+/// controle que não faz nada) e `efetivo` o tira do desenho.
+pub const Controles = struct {
+    /// A cor do fundo (barra, recorte, balão) e os presets com fundo. No Topo/Base o texto
+    /// vai direto na imagem.
+    fundo: bool,
+    /// A opacidade do fundo: só onde ele fica por cima da imagem. A barra fica fora dela,
+    /// sem nada atrás para aparecer, e sai sempre inteira.
+    opacidade: bool,
+    /// Negrito: as fontes de um peso só (Impact, Anton…) já são pesadas.
+    negrito: bool,
+};
+
+pub fn controles(modo: Modo, peso_unico: bool) Controles {
+    return .{
+        .fundo = modo != .impact,
+        .opacidade = modo == .recorte or modo == .balao,
+        .negrito = !peso_unico,
+    };
+}
+
+/// O estilo que vale no desenho: o que só um controle escondido mudaria volta ao padrão do
+/// formato. A prévia e o GIF saem iguais, e o que ficou escondido não refaz a legenda.
+pub fn efetivo(modo: Modo, est: Estilo, peso_unico: bool) Estilo {
+    var e = est;
+    const k = controles(modo, peso_unico);
+    const p = Estilo.padrao(modo);
+    if (!k.fundo) e.cor_fundo = p.cor_fundo;
+    if (!k.opacidade) e.opacidade_fundo = 100;
+    if (!k.negrito) e.negrito = true;
+    if (modo != .balao) {
+        e.tipo_balao = p.tipo_balao;
+        e.sombra = p.sombra;
+    }
+    if (modo != .meme and modo != .recorte) e.barra_embaixo = false;
+    return e;
+}
+
+/// O alfa do fundo da legenda (0 a 255) no estilo `efetivo`.
+pub fn alfaFundo(est: Estilo) u8 {
+    return @intFromFloat(@round(@as(f32, @floatFromInt(@min(est.opacidade_fundo, 100))) * 2.55));
+}
 
 /// Lê uma cor hex `#RRGGBB` ou `RRGGBB`.
 pub fn parseHex(raw: []const u8) ?u32 {
@@ -368,6 +411,9 @@ pub const Ret = struct {
     pub fn cx(r: Ret) f32 {
         return r.x + r.w / 2;
     }
+    pub fn cy(r: Ret) f32 {
+        return r.y + r.h / 2;
+    }
 };
 
 pub const entrelinha_balao: f32 = 1.1;
@@ -375,31 +421,36 @@ pub const entrelinha_balao: f32 = 1.1;
 pub const Balao = struct {
     caixa: Ret,
     raio: f32,
-    /// A ponta: os dois cantos da base (na borda de baixo) e a ponta.
+    /// A ponta: os dois cantos da base (no lado do balão virado para o alvo) e a ponta.
     cauda: [3]Ponto,
     borda: f32,
     ajuste: Ajuste,
     topo: f32,
     linha_h: f32,
+    /// O respiro dos lados: as linhas vão de caixa.x + pad_x a caixa.right() - pad_x.
+    pad_x: f32,
 };
 
 /// O balão de fala em um GIF w×h, apontando para `ponta` (em pixels do GIF).
 pub fn balao(w: u32, h: u32, texto: []const u8, ponta: Ponto, m: Medidor) Balao {
-    return balaoEx(w, h, texto, ponta, null, 1.0, m);
+    return balaoEx(w, h, texto, ponta, null, .{ .entrelinha = entrelinha_balao }, m);
 }
 
-/// Versão com posição opcional do balão (`centro_norm`, de 0 a 1) e escala da fonte.
-pub fn balaoEx(w: u32, h: u32, texto: []const u8, ponta: Ponto, centro_norm: ?[2]f32, escala: f32, m: Medidor) Balao {
+/// Versão com posição opcional do balão (`centro_norm`, de 0 a 1) e o estilo (o tamanho da
+/// fonte, a entrelinha e o respiro).
+pub fn balaoEx(w: u32, h: u32, texto: []const u8, ponta: Ponto, centro_norm: ?[2]f32, est: Estilo, m: Medidor) Balao {
     const wf: f32 = @floatFromInt(w);
     const hf: f32 = @floatFromInt(h);
-    const k = std.math.clamp(escala, 0.5, 2.0);
+    const k = std.math.clamp(est.escala_fonte, 0.5, 2.0);
+    const ent = std.math.clamp(est.entrelinha, 0.9, 1.6);
+    const resp = std.math.clamp(est.respiro, 0.5, 1.8);
     const margem = @max(5, wf * 0.04);
     const larg_max = wf - 2 * margem;
-    const pad_x = @max(8, larg_max * 0.065);
+    const pad_x = @max(8, larg_max * 0.065 * resp);
     const px_max = std.math.clamp(wf / 10 * k, 11, 90);
     const px_min = @min(px_max, @max(10, wf / 30 * @min(k, 1.0)));
-    const a = ajustar(texto, larg_max - 2 * pad_x, @max(hf * 0.38 * @max(k, 1.0), px_min * entrelinha_balao), px_min, px_max, entrelinha_balao, m);
-    const pad_y = @max(6, a.px * 0.48);
+    const a = ajustar(texto, larg_max - 2 * pad_x, @max(hf * 0.38 * @max(k, 1.0), px_min * ent), px_min, px_max, ent, m);
+    const pad_y = @max(6, a.px * 0.48 * resp);
     const bw = std.math.clamp(maisLarga(texto, &a, m) + 2 * pad_x, @min(larg_max, wf * 0.28), larg_max);
     const bh = a.altura + 2 * pad_y;
     const bx = if (centro_norm) |cn|
@@ -420,9 +471,13 @@ pub fn balaoEx(w: u32, h: u32, texto: []const u8, ponta: Ponto, centro_norm: ?[2
         .borda = @max(2.0, wf / 150),
         .ajuste = a,
         .topo = by + pad_y,
-        .linha_h = a.px * entrelinha_balao,
+        .linha_h = a.px * ent,
+        .pad_x = pad_x,
     };
 }
+
+/// Os segmentos em que a cauda curva é amostrada.
+const segs_cauda = 7;
 
 /// Uma cauda curva de quadrinhos (Bézier quadrática com espessura afinando até a ponta):
 /// muito mais suave e expressiva que um triângulo duro.
@@ -431,40 +486,68 @@ pub const CaudaCurva = struct {
     p1: Ponto,
     p2: Ponto,
     raio_base: f32,
+    /// A curva amostrada e a espessura em cada ponto, feitas uma vez por cauda (a distância
+    /// é pedida para cada pixel em volta do balão).
+    pts: [segs_cauda + 1]Ponto = undefined,
+    raios: [segs_cauda + 1]f32 = undefined,
 };
 
+/// A cauda curva de uma ponta [canto, canto, ponta]: a base pode estar em qualquer lado (a
+/// curva sai perpendicular a ela, na direção da ponta).
 fn caudaCurvaDe(c: [3]Ponto) CaudaCurva {
     const p0: Ponto = .{ .x = (c[0].x + c[1].x) * 0.5, .y = (c[0].y + c[1].y) * 0.5 };
     const p2 = c[2];
-    const base_w = @abs(c[1].x - c[0].x);
+    const ex = c[1].x - c[0].x;
+    const ey = c[1].y - c[0].y;
+    const base_w = @sqrt(ex * ex + ey * ey);
+    // T ao longo da base, N saindo dela para o lado da ponta.
+    var tx: f32 = 1;
+    var ty: f32 = 0;
+    if (base_w > 0.0001) {
+        tx = ex / base_w;
+        ty = ey / base_w;
+    }
+    var nx = -ty;
+    var ny = tx;
     const dx = p2.x - p0.x;
     const dy = p2.y - p0.y;
-    // Curvatura suave puxada na direção horizontal da ponta (ou um leve arco quando está reta).
-    const curva = if (@abs(dx) > 4) -dx * 0.24 else @max(base_w * 0.45, dy * 0.12);
-    const p1: Ponto = .{
-        .x = p0.x + dx * 0.45 + curva,
-        .y = p0.y + dy * 0.58,
-    };
-    return .{ .p0 = p0, .p1 = p1, .p2 = p2, .raio_base = @max(base_w * 0.48, 3.5) };
+    if (nx * dx + ny * dy < 0) {
+        nx = -nx;
+        ny = -ny;
+    }
+    const dt = dx * tx + dy * ty;
+    const dn = dx * nx + dy * ny;
+    // Curvatura suave puxada contra o desvio da ponta ao longo da base (ou um leve arco
+    // quando ela sai reta).
+    const curva = if (@abs(dt) > 4) -dt * 0.24 else @max(base_w * 0.45, dn * 0.12);
+    const at = dt * 0.45 + curva;
+    const an = dn * 0.58;
+    const p1: Ponto = .{ .x = p0.x + tx * at + nx * an, .y = p0.y + ty * at + ny * an };
+    var cc: CaudaCurva = .{ .p0 = p0, .p1 = p1, .p2 = p2, .raio_base = @max(base_w * 0.48, 3.5) };
+    for (0..segs_cauda + 1) |i| {
+        const t = @as(f32, @floatFromInt(i)) / @as(f32, @floatFromInt(segs_cauda));
+        const it = 1.0 - t;
+        cc.pts[i] = .{
+            .x = it * it * p0.x + 2.0 * it * t * p1.x + t * t * p2.x,
+            .y = it * it * p0.y + 2.0 * it * t * p1.y + t * t * p2.y,
+        };
+        cc.raios[i] = cc.raio_base * std.math.pow(f32, it, 1.25);
+    }
+    return cc;
 }
 
 /// Distância com sinal até a cauda curva (amostrada em 7 segmentos afinando até a ponta).
 pub fn distCaudaCurva(p: Ponto, cc: CaudaCurva) f32 {
-    const segs = 7;
     var best = std.math.inf(f32);
-    var ax = cc.p0.x;
-    var ay = cc.p0.y;
-    var ar = cc.raio_base;
-    for (1..segs + 1) |i| {
-        const t = @as(f32, @floatFromInt(i)) / @as(f32, @floatFromInt(segs));
-        const it = 1.0 - t;
-        const bx = it * it * cc.p0.x + 2.0 * it * t * cc.p1.x + t * t * cc.p2.x;
-        const by = it * it * cc.p0.y + 2.0 * it * t * cc.p1.y + t * t * cc.p2.y;
-        const br = cc.raio_base * std.math.pow(f32, 1.0 - t, 1.25);
-        const ex = bx - ax;
-        const ey = by - ay;
-        const wx = p.x - ax;
-        const wy = p.y - ay;
+    for (1..segs_cauda + 1) |i| {
+        const a = cc.pts[i - 1];
+        const b = cc.pts[i];
+        const ar = cc.raios[i - 1];
+        const br = cc.raios[i];
+        const ex = b.x - a.x;
+        const ey = b.y - a.y;
+        const wx = p.x - a.x;
+        const wy = p.y - a.y;
         const len = ex * ex + ey * ey;
         const k = if (len > 0.0001) std.math.clamp((wx * ex + wy * ey) / len, 0, 1) else 0;
         const dx = wx - ex * k;
@@ -472,9 +555,6 @@ pub fn distCaudaCurva(p: Ponto, cc: CaudaCurva) f32 {
         const r = ar + (br - ar) * k;
         const d = @sqrt(dx * dx + dy * dy) - r;
         if (d < best) best = d;
-        ax = bx;
-        ay = by;
-        ar = br;
     }
     return best;
 }
@@ -486,25 +566,98 @@ fn smin(a: f32, b: f32, k: f32) f32 {
     return @min(a, b) - h * h * k * 0.25;
 }
 
+/// O lado do balão de onde sai a ponta.
+pub const Lado = enum { baixo, cima, esquerda, direita };
+
+/// O lado de `b` virado para `alvo`: aquele de que o alvo está mais para fora. Com o alvo
+/// dentro do balão, embaixo.
+pub fn ladoDaPonta(b: Ret, alvo: Ponto) Lado {
+    const fx = @max(b.x - alvo.x, alvo.x - b.right());
+    const fy = @max(b.y - alvo.y, alvo.y - b.bottom());
+    if (fx <= 0 and fy <= 0) return .baixo;
+    if (fx > fy) return if (alvo.x < b.x) .esquerda else .direita;
+    return if (alvo.y < b.y) .cima else .baixo;
+}
+
+/// O lado virado para o alvo, se entre ele e a borda do GIF cabe a ponta; senão o de cima
+/// ou de baixo virado para o alvo; senão embaixo.
+fn ladoComEspaco(b: Ret, alvo: Ponto, min_len: f32, lim_w: f32, lim_h: f32) Lado {
+    const Esp = struct {
+        fn de(l: Lado, r: Ret, w: f32, h: f32) f32 {
+            return switch (l) {
+                .baixo => h - r.bottom(),
+                .cima => r.y,
+                .esquerda => r.x,
+                .direita => w - r.right(),
+            };
+        }
+    };
+    const precisa = min_len * 0.75;
+    const l = ladoDaPonta(b, alvo);
+    if (Esp.de(l, b, lim_w, lim_h) >= precisa) return l;
+    if (l == .esquerda or l == .direita) {
+        const v: Lado = if (alvo.y < b.cy()) .cima else .baixo;
+        if (Esp.de(v, b, lim_w, lim_h) >= precisa) return v;
+    }
+    return .baixo;
+}
+
 /// A ponta do balão `b` (cantos arredondados de `raio`) apontando para `alvo`, com a base de
-/// largura `base`. A ponta fica dentro do GIF (lim_w × lim_h) e abaixo do balão (um clique
-/// em cima dele aponta para baixo); a base fica na parte reta da borda de baixo, puxada para
-/// o lado da ponta, e entra um pouco no balão para os dois virarem um desenho só.
+/// largura `base`. Ela sai do lado virado para o alvo (cima, baixo ou um dos lados), ao menos
+/// um pouco para fora dele, e fica dentro do GIF (lim_w × lim_h); um clique dentro do balão
+/// aponta para baixo. A base fica na parte reta daquele lado, puxada para o lado da ponta, e
+/// entra um pouco no balão para os dois virarem um desenho só.
 pub fn cauda(b: Ret, raio: f32, alvo: Ponto, base: f32, lim_w: f32, lim_h: f32) [3]Ponto {
     const min_len = @max(base * 0.9, b.h * 0.35);
-    const ponta: Ponto = .{
-        .x = std.math.clamp(alvo.x, 0, lim_w),
-        .y = std.math.clamp(alvo.y, @min(b.bottom() + min_len, lim_h), lim_h),
-    };
-    var lo = b.x + raio + base / 2;
-    var hi = b.right() - raio - base / 2;
-    if (lo > hi) {
-        lo = b.cx();
-        hi = lo;
+    const entra = @max(1, base * 0.3);
+    const lado = ladoComEspaco(b, alvo, min_len, lim_w, lim_h);
+    switch (lado) {
+        .baixo, .cima => {
+            const ponta: Ponto = .{
+                .x = std.math.clamp(alvo.x, 0, lim_w),
+                .y = if (lado == .baixo)
+                    std.math.clamp(alvo.y, @min(b.bottom() + min_len, lim_h), lim_h)
+                else
+                    std.math.clamp(alvo.y, 0, @max(b.y - min_len, 0)),
+            };
+            var lo = b.x + raio + base / 2;
+            var hi = b.right() - raio - base / 2;
+            if (lo > hi) {
+                lo = b.cx();
+                hi = lo;
+            }
+            const cx = std.math.clamp(b.cx() + (ponta.x - b.cx()) * 0.6, lo, hi);
+            const by = if (lado == .baixo) b.bottom() - entra else b.y + entra;
+            return .{ .{ .x = cx - base / 2, .y = by }, .{ .x = cx + base / 2, .y = by }, ponta };
+        },
+        .esquerda, .direita => {
+            const ponta: Ponto = .{
+                .x = if (lado == .direita)
+                    std.math.clamp(alvo.x, @min(b.right() + min_len, lim_w), lim_w)
+                else
+                    std.math.clamp(alvo.x, 0, @max(b.x - min_len, 0)),
+                .y = std.math.clamp(alvo.y, 0, lim_h),
+            };
+            var lo = b.y + raio + base / 2;
+            var hi = b.bottom() - raio - base / 2;
+            if (lo > hi) {
+                lo = b.cy();
+                hi = lo;
+            }
+            const cy = std.math.clamp(b.cy() + (ponta.y - b.cy()) * 0.6, lo, hi);
+            const bx = if (lado == .direita) b.right() - entra else b.x + entra;
+            return .{ .{ .x = bx, .y = cy - base / 2 }, .{ .x = bx, .y = cy + base / 2 }, ponta };
+        },
     }
-    const cx = std.math.clamp(b.cx() + (ponta.x - b.cx()) * 0.6, lo, hi);
-    const by = b.bottom() - @max(1, base * 0.3);
-    return .{ .{ .x = cx - base / 2, .y = by }, .{ .x = cx + base / 2, .y = by }, ponta };
+}
+
+/// Arrastando o balão: o centro novo mantém a distância entre o centro e o ponto em que ele
+/// foi pego (em vez de pular o centro para o cursor). Tudo de 0 a 1 na imagem.
+pub fn arrastarCentro(centro0: [2]f32, mouse0: [2]f32, mouse: [2]f32) [2]f32 {
+    return .{
+        std.math.clamp(centro0[0] + (mouse[0] - mouse0[0]), 0, 1),
+        std.math.clamp(centro0[1] + (mouse[1] - mouse0[1]), 0, 1),
+    };
 }
 
 /// Distância com sinal até a borda de um retângulo de cantos arredondados (negativa dentro).
@@ -603,20 +756,34 @@ const NuvemPre = struct {
     }
 };
 
+/// Até onde vão as pontas do grito (em raios da elipse).
+const grito_pico: f32 = 1.12;
+
+/// Os raios da elipse do grito em volta da caixa `b`.
+fn gritoRaios(b: Ret) [2]f32 {
+    return .{ @max(b.w * 0.54, 10), @max(b.h * 0.56, 10) };
+}
+
 /// Distância com sinal até um balão de grito (pontudo / starburst de quadrinhos).
 fn distGrito(p: Ponto, b: Ret, cc: CaudaCurva) f32 {
     const cx = b.cx();
-    const cy = b.y + b.h * 0.5;
-    const rx = @max(b.w * 0.54, 10);
-    const ry = @max(b.h * 0.56, 10);
-    const dx = (p.x - cx) / rx;
-    const dy = (p.y - cy) / ry;
+    const cy = b.cy();
+    const r = gritoRaios(b);
+    const dx = (p.x - cx) / r[0];
+    const dy = (p.y - cy) / r[1];
     const ang = std.math.atan2(dy, dx);
     // 14 pontas triangulares ao redor da elipse.
     const wave = @abs(@mod(ang * (14.0 / std.math.tau) + 14.0, 1.0) - 0.5) * 2.0; // 0..1 dente de serra
-    const rad_scale = 0.88 + 0.24 * wave;
+    const rad_scale = (grito_pico - 0.24) + 0.24 * wave;
     const r_norm = @sqrt(dx * dx + dy * dy);
-    const d_burst = (r_norm - rad_scale) * @min(rx, ry);
+    // Em pixels: a diferença dividida pelo gradiente (a elipse achatada não estica a borda
+    // nas pontas dos lados).
+    const d_burst = if (r_norm < 0.0001) -rad_scale * @min(r[0], r[1]) else blk: {
+        const gx = dx / r[0];
+        const gy = dy / r[1];
+        const g = @sqrt(gx * gx + gy * gy) / r_norm;
+        break :blk (r_norm - rad_scale) / @max(g, 0.000001);
+    };
     const d_cauda = distCaudaCurva(p, cc);
     return @min(d_burst, d_cauda);
 }
@@ -646,11 +813,8 @@ pub fn pintarBalaoEstilo(px: []u8, w: u32, h: u32, b: *const Balao, est: Estilo)
     const fill_a: u8 = @intFromFloat(std.math.clamp(@round(fill_op * 255.0), 0, 255));
     const sh_ox: f32 = if (est.sombra) @max(2, b.borda * 1.1) else 0;
     const sh_oy: f32 = if (est.sombra) @max(3, b.borda * 1.7) else 0;
-    const extra_pad: f32 = switch (est.tipo_balao) {
-        .pensamento => std.math.clamp(@min(b.caixa.w, b.caixa.h) * 0.28, 10, 32),
-        .grito => std.math.clamp(@min(b.caixa.w, b.caixa.h) * 0.22, 10, 26),
-        else => if (est.sombra) @as(f32, 9) else 3,
-    };
+    // Em volta da forma: a borda suave e o desfoque da sombra.
+    const extra_pad: f32 = if (est.sombra) 9 else 3;
     var x0 = b.caixa.x;
     var y0 = b.caixa.y;
     var x1 = b.caixa.right();
@@ -660,6 +824,23 @@ pub fn pintarBalaoEstilo(px: []u8, w: u32, h: u32, b: *const Balao, est: Estilo)
         y0 = @min(y0, p.y - cc.raio_base);
         x1 = @max(x1, p.x + cc.raio_base);
         y1 = @max(y1, p.y + cc.raio_base);
+    }
+    // As formas que passam da caixa: as pontas do grito e as bolinhas da nuvem.
+    switch (est.tipo_balao) {
+        .grito => {
+            const r = gritoRaios(b.caixa);
+            x0 = @min(x0, b.caixa.cx() - r[0] * grito_pico);
+            x1 = @max(x1, b.caixa.cx() + r[0] * grito_pico);
+            y0 = @min(y0, b.caixa.cy() - r[1] * grito_pico);
+            y1 = @max(y1, b.caixa.cy() + r[1] * grito_pico);
+        },
+        .pensamento => for (nuvem.puffs[0..nuvem.n]) |pf| {
+            x0 = @min(x0, pf.x - pf.r);
+            y0 = @min(y0, pf.y - pf.r);
+            x1 = @max(x1, pf.x + pf.r);
+            y1 = @max(y1, pf.y + pf.r);
+        },
+        else => {},
     }
     const wf: f32 = @floatFromInt(w);
     const hf: f32 = @floatFromInt(h);
@@ -749,17 +930,25 @@ pub const Recorte = struct {
 /// O recorte de balão colado no topo do GIF (funciona sem texto, como o meme clássico,
 /// ou com texto opcional dentro do recorte).
 pub fn recorte(w: u32, h: u32, texto: []const u8, ponta: Ponto, escala: f32, m: Medidor) Recorte {
+    return recorteEst(w, h, texto, ponta, .{ .escala_fonte = escala, .entrelinha = entrelinha_balao }, m);
+}
+
+/// O recorte com o estilo: o tamanho da fonte, a entrelinha e o respiro (o arco cresce com
+/// ele). `ponta` em pixels do GIF sem virar (veja `alvoRecorte`).
+pub fn recorteEst(w: u32, h: u32, texto: []const u8, ponta: Ponto, est: Estilo, m: Medidor) Recorte {
     const wf: f32 = @floatFromInt(w);
     const hf: f32 = @floatFromInt(h);
-    const k = std.math.clamp(escala, 0.5, 2.0);
+    const k = std.math.clamp(est.escala_fonte, 0.5, 2.0);
+    const ent = std.math.clamp(est.entrelinha, 0.9, 1.6);
+    const resp = std.math.clamp(est.respiro, 0.5, 1.8);
     const margem_x = @max(8, wf * 0.07);
     const px_max = std.math.clamp(wf / 10 * k, 12, 86);
     const px_min = @min(px_max, @max(10, wf / 30 * @min(k, 1.0)));
     const a: Ajuste = if (texto.len > 0)
-        ajustar(texto, wf - 2 * margem_x, @max(hf * 0.30 * @max(k, 1.0), px_min * entrelinha_balao), px_min, px_max, entrelinha_balao, m)
+        ajustar(texto, wf - 2 * margem_x, @max(hf * 0.30 * @max(k, 1.0), px_min * ent), px_min, px_max, ent, m)
     else
         .{ .px = px_min, .quebra = .{}, .altura = 0 };
-    const pad_y = @max(6, a.px * 0.35);
+    const pad_y = @max(6, a.px * 0.35 * resp);
     const arco_base = std.math.clamp(hf * 0.17, 22, 86);
     const arco_h = if (a.quebra.n > 0) @max(arco_base, a.altura + pad_y * 2 + 10) else arco_base;
     const canto_h = @max(0, arco_h - @min(arco_h * 0.65, hf * 0.12));
@@ -782,9 +971,26 @@ pub fn recorte(w: u32, h: u32, texto: []const u8, ponta: Ponto, escala: f32, m: 
         .borda = @max(2.0, wf / 155),
         .ajuste = a,
         .topo = pad_y,
-        .linha_h = a.px * entrelinha_balao,
+        .linha_h = a.px * ent,
         .margem_x = margem_x,
     };
+}
+
+/// O alvo da ponta do recorte em pixels do GIF w×h a partir do ponto clicado (0 a 1, como se
+/// vê). Embaixo, o recorte é feito no topo e virado de cabeça para baixo: o alvo vira junto.
+pub fn alvoRecorte(ponta: [2]f32, w: u32, h: u32, embaixo: bool) Ponto {
+    const wf: f32 = @floatFromInt(w);
+    const hf: f32 = @floatFromInt(h);
+    return .{ .x = ponta[0] * wf, .y = if (embaixo) (1.0 - ponta[1]) * hf else ponta[1] * hf };
+}
+
+/// Onde a ponta do recorte `rc` aparece no GIF w×h (0 a 1, como se vê): o contrário de
+/// `alvoRecorte`, depois dos limites da ponta.
+pub fn pontaRecorteNaTela(rc: *const Recorte, w: u32, h: u32, embaixo: bool) [2]f32 {
+    const wf: f32 = @floatFromInt(@max(w, 1));
+    const hf: f32 = @floatFromInt(@max(h, 1));
+    const p = rc.cauda.p2;
+    return .{ p.x / wf, if (embaixo) (hf - p.y) / hf else p.y / hf };
 }
 
 /// Desenha o recorte no topo (ou na base se `est.barra_embaixo`) do GIF com borda e cauda curva suaves.
@@ -996,6 +1202,39 @@ pub fn comporEx(out: []u8, quadro: []const u8, w: u32, h: u32, barra_px: []const
 }
 
 pub fn comporQuadro(out: []u8, quadro: []const u8, w: u32, h: u32, barra_px: []const u8, barra_h: u32, barra_embaixo: bool, camada: ?[]const u8, est: Estilo, frame_idx: u32) void {
+    comporQuadroBpp(out, quadro, 4, w, h, barra_px, barra_h, barra_embaixo, camada, est, frame_idx);
+}
+
+/// Um pixel RGBA por cima do branco (o GIF que sai não tem fundo transparente).
+pub fn sobreBranco(s: [4]u8) [3]u8 {
+    const a: u32 = s[3];
+    return .{
+        @intCast((@as(u32, s[0]) * a + 255 * (255 - a) + 127) / 255),
+        @intCast((@as(u32, s[1]) * a + 255 * (255 - a) + 127) / 255),
+        @intCast((@as(u32, s[2]) * a + 255 * (255 - a) + 127) / 255),
+    };
+}
+
+/// Um quadro RGBA por cima do branco, no lugar (o alfa fica 255): a prévia mostra o
+/// transparente como ele sai no GIF (e os filtros de cor pegam o branco, como na saída).
+pub fn achatarSobreBranco(px: []u8) void {
+    var i: usize = 0;
+    while (i + 4 <= px.len) : (i += 4) {
+        const rgb = sobreBranco(px[i..][0..4].*);
+        px[i..][0..4].* = .{ rgb[0], rgb[1], rgb[2], 255 };
+    }
+}
+
+/// RGBA (n pixels) para RGB por cima do branco: o que o reverso guarda de cada quadro.
+pub fn rgbSobreBranco(dst: []u8, src: []const u8) void {
+    const n = @min(dst.len / 3, src.len / 4);
+    for (0..n) |i| dst[i * 3 ..][0..3].* = sobreBranco(src[i * 4 ..][0..4].*);
+}
+
+/// Como `comporQuadro`, com o quadro em RGBA (`bpp` 4, o transparente vira branco) ou já
+/// em RGB por cima do branco (`bpp` 3, o que o reverso guarda).
+pub fn comporQuadroBpp(out: []u8, quadro: []const u8, bpp: u8, w: u32, h: u32, barra_px: []const u8, barra_h: u32, barra_embaixo: bool, camada: ?[]const u8, est: Estilo, frame_idx: u32) void {
+    std.debug.assert(bpp == 3 or bpp == 4);
     const n_barra = @as(usize, w) * barra_h * 4;
     const n = @as(usize, w) * h;
     const dst = if (barra_embaixo) out[0 .. n * 4] else out[n_barra..][0 .. n * 4];
@@ -1026,14 +1265,8 @@ pub fn comporQuadro(out: []u8, quadro: []const u8, w: u32, h: u32, barra_px: []c
         for (0..w) |x| {
             const sx_raw: i32 = @as(i32, @intCast(if (est.espelhar) w - 1 - x else x)) + jx;
             const sx: usize = @intCast(std.math.clamp(sx_raw, 0, wi - 1));
-            const s = quadro[(srow + sx) * 4 ..][0..4];
             const o = dst[(drow + x) * 4 ..][0..4];
-            const a: u32 = s[3];
-            var rgb: [3]u8 = .{
-                @intCast((@as(u32, s[0]) * a + 255 * (255 - a) + 127) / 255),
-                @intCast((@as(u32, s[1]) * a + 255 * (255 - a) + 127) / 255),
-                @intCast((@as(u32, s[2]) * a + 255 * (255 - a) + 127) / 255),
-            };
+            var rgb: [3]u8 = if (bpp == 4) sobreBranco(quadro[(srow + sx) * 4 ..][0..4].*) else quadro[(srow + sx) * 3 ..][0..3].*;
             if (est.filtro != .nenhum) rgb = filtrarPixel(rgb, est.filtro);
             o[0] = rgb[0];
             o[1] = rgb[1];
@@ -1214,6 +1447,311 @@ pub const Saltos = struct {
         return s.visto % s.passo == 0;
     }
 };
+
+/// No máximo tantas passadas (cada uma diminui a imagem ou perde quadros).
+pub const max_tentativas: u32 = 8;
+
+/// Como acabou uma passada: o GIF coube e foi gravado, deu erro (ou parou), ou saiu (ou,
+/// pela conta, sairia) com `bytes`.
+pub const Passo = union(enum) { pronto, falhou, bytes: u64 };
+pub const Desfecho = enum { pronto, falhou, grande };
+
+/// Faz passadas (`passar`, com o plano e o número dela) até o GIF caber em `limite`: cada
+/// uma que passa diminui a imagem e depois perde quadros (`proximo`). Sem caber em nenhuma
+/// das `max_tentativas`, ou sem mais o que tirar, é grande demais.
+pub fn reduzirAteCaber(ctx: anytype, comptime passar: fn (@TypeOf(ctx), Plano, u32) Passo, limite: u64, lado_base: u32) Desfecho {
+    var plano: Plano = .{};
+    var t: u32 = 0;
+    while (t < max_tentativas) : (t += 1) {
+        switch (passar(ctx, plano, t)) {
+            .pronto => return .pronto,
+            .falhou => return .falhou,
+            .bytes => |b| switch (proximo(plano, b, limite, lado_base)) {
+                // Coube sem quadro nenhum: nada a fazer.
+                .coube => return .falhou,
+                .tentar => |np| plano = np,
+                .desistir => return .grande,
+            },
+        }
+    }
+    return .grande;
+}
+
+/// Por que o original foi cortado ao abrir (o que entra no GIF): pelos `duracao_max_ms` ou
+/// pelos `quadros_max`.
+pub const Corte = enum { nenhum, tempo, quadros };
+
+/// Chegando mais um quadro depois de `quadros` que somam `ms`: ele ainda entra?
+pub fn corteEm(quadros: u32, ms: u64) Corte {
+    if (ms >= duracao_max_ms) return .tempo;
+    if (quadros >= quadros_max) return .quadros;
+    return .nenhum;
+}
+
+/// Os quadros da prévia ao vivo, espalhados pelo GIF inteiro dentro de um teto (`cap`
+/// quadros): enquanto cabem, entram todos; com a lista cheia, ela fica com 1 de cada 2 (o
+/// tempo de quem sai soma no anterior) e dos que chegam passa a entrar 1 de cada 2, e assim
+/// por diante. No fim os guardados cobrem o GIF todo, com o tempo certo. `Q` tem `ms: u32`.
+pub fn AmostraPrevia(comptime Q: type) type {
+    return struct {
+        const Self = @This();
+        lista: std.ArrayList(Q) = .empty,
+        cap: usize,
+        passo: u32 = 1,
+        visto: u32 = 0,
+
+        pub fn init(cap: usize) Self {
+            // Par: depois de cada metade, os guardados são os múltiplos do passo novo.
+            return .{ .cap = @max(2, cap & ~@as(usize, 1)) };
+        }
+
+        /// Chegou o quadro de `ms`: true = guardar (com `por`); false = o tempo dele já foi
+        /// somado no último guardado. `soltar` solta quem sai da lista.
+        pub fn chega(s: *Self, ms: u32, comptime soltar: fn (Q) void) bool {
+            defer s.visto += 1;
+            if (s.visto % s.passo != 0) {
+                s.somar(ms);
+                return false;
+            }
+            if (s.lista.items.len >= s.cap) {
+                s.metade(soltar);
+                if (s.visto % s.passo != 0) {
+                    s.somar(ms);
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        pub fn por(s: *Self, gpa: std.mem.Allocator, q: Q) !void {
+            try s.lista.append(gpa, q);
+        }
+
+        /// O tempo de um quadro que não ficou vai no último guardado.
+        pub fn somar(s: *Self, ms: u32) void {
+            if (s.lista.items.len > 0) s.lista.items[s.lista.items.len - 1].ms +|= ms;
+        }
+
+        fn metade(s: *Self, comptime soltar: fn (Q) void) void {
+            const it = s.lista.items;
+            var n: usize = 0;
+            var i: usize = 0;
+            while (i < it.len) : (i += 2) {
+                var q = it[i];
+                if (i + 1 < it.len) {
+                    q.ms +|= it[i + 1].ms;
+                    soltar(it[i + 1]);
+                }
+                it[n] = q;
+                n += 1;
+            }
+            s.lista.shrinkRetainingCapacity(n);
+            s.passo *|= 2;
+        }
+
+        pub fn deinit(s: *Self, gpa: std.mem.Allocator, comptime soltar: fn (Q) void) void {
+            for (s.lista.items) |q| soltar(q);
+            s.lista.deinit(gpa);
+        }
+    };
+}
+
+/// Os quadros do reverso e do vai-e-volta, guardados pequenos: em RGB (por cima do branco),
+/// sem a legenda (ela entra na escrita) e, do segundo em diante, só o que mudou do anterior
+/// (o XOR dos dois, com as sequências de zeros puladas). Um quadro inteiro fica em `atual`,
+/// e andar para trás ou para a frente é aplicar o XOR de cada passo. Um GIF de câmera parada
+/// cabe inteiro em pouca memória; passando do `teto`, os quadros seguintes ficam de fora
+/// (`cortou`).
+pub const Filme = struct {
+    gpa: std.mem.Allocator,
+    /// Bytes de um quadro (w × h × 3).
+    tam: usize,
+    /// O quadro em que se está (`pos`), inteiro.
+    atual: []u8,
+    pos: usize = 0,
+    /// As diferenças, uma atrás da outra; `quadros[i]` diz onde está a de i (do i-1 para o i).
+    dados: std.ArrayList(u8) = .empty,
+    quadros: std.ArrayList(Meta) = .empty,
+    teto: usize,
+    cortou: bool = false,
+
+    pub const Meta = struct { ini: usize, fim: usize, ms: u32, idx: u32 };
+
+    pub fn init(gpa: std.mem.Allocator, w: u32, h: u32, teto: usize) !Filme {
+        const tam = @as(usize, w) * h * 3;
+        return .{ .gpa = gpa, .tam = tam, .atual = try gpa.alloc(u8, tam), .teto = teto };
+    }
+
+    pub fn deinit(f: *Filme) void {
+        f.gpa.free(f.atual);
+        f.dados.deinit(f.gpa);
+        f.quadros.deinit(f.gpa);
+    }
+
+    pub fn n(f: *const Filme) usize {
+        return f.quadros.items.len;
+    }
+
+    /// A memória que os quadros guardados ocupam.
+    pub fn bytes(f: *const Filme) usize {
+        return f.tam + f.dados.items.len;
+    }
+
+    /// Mais um quadro (RGB, `tam` bytes) depois do último, durando `ms`; `idx` é o número
+    /// dele no original. false = não coube no teto (fica de fora, e os próximos também).
+    pub fn por(f: *Filme, rgb: []const u8, ms: u32, idx: u32) !bool {
+        if (f.cortou) return false;
+        std.debug.assert(rgb.len >= f.tam);
+        if (f.quadros.items.len == 0) {
+            if (f.tam > f.teto) {
+                f.cortou = true;
+                return false;
+            }
+            try f.quadros.append(f.gpa, .{ .ini = 0, .fim = 0, .ms = ms, .idx = idx });
+            @memcpy(f.atual, rgb[0..f.tam]);
+            f.pos = 0;
+            return true;
+        }
+        // Sempre a partir do último (quem guarda vai em ordem).
+        f.ir(f.quadros.items.len - 1);
+        const ini = f.dados.items.len;
+        try codificarXor(f.gpa, &f.dados, rgb[0..f.tam], f.atual);
+        if (f.bytes() > f.teto) {
+            f.dados.shrinkRetainingCapacity(ini);
+            f.cortou = true;
+            return false;
+        }
+        f.quadros.append(f.gpa, .{ .ini = ini, .fim = f.dados.items.len, .ms = ms, .idx = idx }) catch |e| {
+            f.dados.shrinkRetainingCapacity(ini);
+            return e;
+        };
+        @memcpy(f.atual, rgb[0..f.tam]);
+        f.pos = f.quadros.items.len - 1;
+        return true;
+    }
+
+    /// O tempo de um quadro que não entrou (o plano pulou) soma no último.
+    pub fn somar(f: *Filme, ms: u32) void {
+        if (f.quadros.items.len > 0) f.quadros.items[f.quadros.items.len - 1].ms +|= ms;
+    }
+
+    /// Leva `atual` até o quadro `i`.
+    pub fn ir(f: *Filme, i: usize) void {
+        while (f.pos > i) : (f.pos -= 1) aplicarXor(f.atual, f.dadosDe(f.pos));
+        while (f.pos < i) {
+            f.pos += 1;
+            aplicarXor(f.atual, f.dadosDe(f.pos));
+        }
+    }
+
+    fn dadosDe(f: *const Filme, i: usize) []const u8 {
+        const q = f.quadros.items[i];
+        return f.dados.items[q.ini..q.fim];
+    }
+};
+
+fn porVarint(gpa: std.mem.Allocator, o: *std.ArrayList(u8), v: usize) !void {
+    var x = v;
+    while (x >= 0x80) : (x >>= 7) try o.append(gpa, @as(u8, @truncate(x)) | 0x80);
+    try o.append(gpa, @truncate(x));
+}
+
+fn lerVarint(s: []const u8, i: *usize) usize {
+    var v: usize = 0;
+    var sh: usize = 0;
+    while (i.* < s.len) {
+        const b = s[i.*];
+        i.* += 1;
+        v |= std.math.shl(usize, b & 0x7F, sh);
+        if (b < 0x80) break;
+        sh += 7;
+    }
+    return v;
+}
+
+/// O XOR de `novo` com `velho` em `o`: pares (quantos zeros pular, quantos bytes vêm) e os
+/// bytes. Uma sequência de menos de 8 zeros no meio dos bytes vai junto com eles; os zeros
+/// do fim não vão.
+fn codificarXor(gpa: std.mem.Allocator, o: *std.ArrayList(u8), novo: []const u8, velho: []const u8) !void {
+    const n = novo.len;
+    var i: usize = 0;
+    while (i < n) {
+        var j = i;
+        while (j < n and novo[j] == velho[j]) j += 1;
+        if (j >= n) break;
+        const zeros = j - i;
+        var k = j;
+        while (k < n) {
+            if (novo[k] != velho[k]) {
+                k += 1;
+                continue;
+            }
+            var z = k;
+            while (z < n and z - k < 8 and novo[z] == velho[z]) z += 1;
+            if (z - k >= 8 or z >= n) break;
+            k = z;
+        }
+        try porVarint(gpa, o, zeros);
+        try porVarint(gpa, o, k - j);
+        const ini = o.items.len;
+        try o.resize(gpa, ini + (k - j));
+        for (o.items[ini..], novo[j..k], velho[j..k]) |*d, a, b| d.* = a ^ b;
+        i = k;
+    }
+}
+
+/// Aplica no lugar o XOR guardado por `codificarXor` (o mesmo para ir e para voltar).
+fn aplicarXor(px: []u8, s: []const u8) void {
+    var i: usize = 0;
+    var o: usize = 0;
+    while (i < s.len) {
+        o += lerVarint(s, &i);
+        const l = lerVarint(s, &i);
+        for (px[o..][0..l], s[i..][0..l]) |*d, x| d.* ^= x;
+        o += l;
+        i += l;
+    }
+}
+
+/// Os textos de um pedido à thread da legenda (o endereço do original e, para fazer o GIF,
+/// as duas legendas), com um dono só: quem pede passa para a vaga da thread com `entregar`.
+pub const Pedido = struct {
+    url: []u8 = &.{},
+    texto: []u8 = &.{},
+    texto_baixo: []u8 = &.{},
+
+    pub fn novo(gpa: std.mem.Allocator, url: []const u8, texto: []const u8, texto_baixo: []const u8) !Pedido {
+        const u = try gpa.dupe(u8, url);
+        errdefer gpa.free(u);
+        const t = try gpa.dupe(u8, texto);
+        errdefer gpa.free(t);
+        const b = try gpa.dupe(u8, texto_baixo);
+        return .{ .url = u, .texto = t, .texto_baixo = b };
+    }
+
+    pub fn soltar(p: *Pedido, gpa: std.mem.Allocator) void {
+        gpa.free(p.url);
+        gpa.free(p.texto);
+        gpa.free(p.texto_baixo);
+        p.* = .{};
+    }
+};
+
+/// Passa o pedido `de` para a `vaga` da thread e cria a thread (`criar`). De todo jeito `de`
+/// fica vazio e só a vaga é dona do pedido: com a vaga ocupada, ou se a thread não nasce, ele
+/// é solto aqui (quem pediu não solta nada). true = a thread nasceu.
+pub fn entregar(gpa: std.mem.Allocator, vaga: *Pedido, de: *Pedido, ocupada: bool, ctx: anytype, comptime criar: fn (@TypeOf(ctx)) bool) bool {
+    var p = de.*;
+    de.* = .{};
+    if (ocupada) {
+        p.soltar(gpa);
+        return false;
+    }
+    vaga.* = p;
+    if (criar(ctx)) return true;
+    vaga.soltar(gpa);
+    return false;
+}
 
 // --- De onde vem o GIF ------------------------------------------------------------------
 
@@ -1566,4 +2104,354 @@ test "legenda gif: recorte do topo, contorno nas letras, maiúsculas, espelhar e
     }
     try std.testing.expect(n4 >= 10 and n4 <= 15);
     try std.testing.expect(tot4 >= 220 and tot4 <= 290);
+}
+
+test "legenda gif: o pedido à thread tem um dono só, mesmo quando ela não nasce" {
+    const gpa = std.testing.allocator;
+    const Criar = struct {
+        fn nao(_: void) bool {
+            return false;
+        }
+        fn sim(_: void) bool {
+            return true;
+        }
+    };
+    var vaga: Pedido = .{};
+    // A thread não nasce: o pedido é solto na entrega. Quem pediu soltar o seu depois (como
+    // antes) não solta de novo.
+    var p = try Pedido.novo(gpa, "demo:gif", "quando compila", "");
+    try std.testing.expect(!entregar(gpa, &vaga, &p, false, {}, Criar.nao));
+    p.soltar(gpa);
+    vaga.soltar(gpa);
+    // A vaga ocupada: o mesmo.
+    var q = try Pedido.novo(gpa, "demo:gif", "a", "b");
+    try std.testing.expect(!entregar(gpa, &vaga, &q, true, {}, Criar.sim));
+    q.soltar(gpa);
+    // Nasceu: a vaga fica com os textos até a thread acabar.
+    var r = try Pedido.novo(gpa, "demo:gif", "oi", "tchau");
+    try std.testing.expect(entregar(gpa, &vaga, &r, false, {}, Criar.sim));
+    try std.testing.expectEqual(@as(usize, 0), r.texto.len);
+    try std.testing.expectEqualStrings("oi", vaga.texto);
+    try std.testing.expectEqualStrings("tchau", vaga.texto_baixo);
+    r.soltar(gpa);
+    vaga.soltar(gpa);
+}
+
+test "legenda gif: o reverso guarda só o que muda e volta cada quadro exato" {
+    const gpa = std.testing.allocator;
+    const w: u32 = 200;
+    const h: u32 = 120;
+    const tam = @as(usize, w) * h * 3;
+    const quadro = try gpa.alloc(u8, tam);
+    defer gpa.free(quadro);
+    const Desenho = struct {
+        /// Fundo em degradê parado e um quadrado de 10×10 andando.
+        fn f(px: []u8, i: usize) void {
+            for (0..h) |y| for (0..w) |x| {
+                const o = (y * w + x) * 3;
+                px[o..][0..3].* = .{ @truncate(x), @truncate(y * 2), @truncate(x + y) };
+            };
+            const qx = (i * 3) % (w - 10);
+            const qy = (i * 2) % (h - 10);
+            for (qy..qy + 10) |y| for (qx..qx + 10) |x| {
+                px[(y * w + x) * 3 ..][0..3].* = .{ 250, @truncate(i), 10 };
+            };
+        }
+    };
+    // 200 quadros crus dariam 14 MB; o teto é 4 MB e cabe tudo.
+    const teto = 4 * 1024 * 1024;
+    var f = try Filme.init(gpa, w, h, teto);
+    defer f.deinit();
+    for (0..200) |i| {
+        Desenho.f(quadro, i);
+        try std.testing.expect(try f.por(quadro, 40, @intCast(i)));
+    }
+    f.somar(20);
+    try std.testing.expect(!f.cortou);
+    try std.testing.expectEqual(@as(usize, 200), f.n());
+    try std.testing.expect(f.bytes() < teto);
+    try std.testing.expectEqual(@as(u32, 60), f.quadros.items[199].ms);
+    // De trás para a frente, depois para a frente de novo: cada quadro igual ao original.
+    var i: usize = 200;
+    while (i > 0) {
+        i -= 1;
+        f.ir(i);
+        Desenho.f(quadro, i);
+        try std.testing.expectEqualSlices(u8, quadro, f.atual);
+        try std.testing.expectEqual(@as(u32, @intCast(i)), f.quadros.items[i].idx);
+    }
+    for ([_]usize{ 7, 150, 3, 199 }) |k| {
+        f.ir(k);
+        Desenho.f(quadro, k);
+        try std.testing.expectEqualSlices(u8, quadro, f.atual);
+    }
+    // Quadros que mudam inteiros não cabem: os de depois do teto ficam de fora, avisando.
+    var g = try Filme.init(gpa, w, h, tam * 3);
+    defer g.deinit();
+    var guardados: usize = 0;
+    for (0..10) |k| {
+        for (quadro, 0..) |*b, j| b.* = @truncate(j *% 7 +% k *% 31 +% 1);
+        if (try g.por(quadro, 40, @intCast(k))) guardados += 1 else break;
+    }
+    try std.testing.expect(g.cortou);
+    try std.testing.expect(guardados >= 1 and guardados < 10);
+    try std.testing.expectEqual(guardados, g.n());
+    try std.testing.expect(!try g.por(quadro, 40, 99));
+    // O último guardado continua inteiro depois do corte.
+    g.ir(guardados - 1);
+    for (quadro, 0..) |*b, j| b.* = @truncate(j *% 7 +% (guardados - 1) *% 31 +% 1);
+    try std.testing.expectEqualSlices(u8, quadro, g.atual);
+}
+
+test "legenda gif: o que não muda o GIF fica escondido e fora do desenho" {
+    // Na barra (fora da imagem) a opacidade não tem o que mostrar atrás: sai inteira.
+    const meme = efetivo(.meme, .{ .opacidade_fundo = 40 }, false);
+    try std.testing.expectEqual(@as(u8, 255), alfaFundo(meme));
+    try std.testing.expect(!controles(.meme, false).opacidade);
+    // No balão e no recorte ela vale.
+    try std.testing.expectEqual(@as(u8, 102), alfaFundo(efetivo(.balao, .{ .opacidade_fundo = 40 }, false)));
+    try std.testing.expect(controles(.recorte, false).opacidade);
+    // Topo/Base não tem fundo: nem cor nem opacidade.
+    const imp = efetivo(.impact, .{ .cor_fundo = 0x123456, .opacidade_fundo = 10 }, false);
+    try std.testing.expectEqual(Estilo.padrao(.impact).cor_fundo, imp.cor_fundo);
+    try std.testing.expectEqual(@as(u8, 100), imp.opacidade_fundo);
+    try std.testing.expect(!controles(.impact, false).fundo and controles(.meme, false).fundo);
+    // Negrito numa fonte de um peso só (Impact, Anton): escondido, e vale como ligado.
+    try std.testing.expect(!controles(.meme, true).negrito and controles(.meme, false).negrito);
+    try std.testing.expect(efetivo(.meme, .{ .negrito = false }, true).negrito);
+    try std.testing.expect(!efetivo(.meme, .{ .negrito = false }, false).negrito);
+    // O tipo e a sombra do balão só no balão; embaixo só na barra e no recorte.
+    try std.testing.expectEqual(TipoBalao.quadrinho, efetivo(.meme, .{ .tipo_balao = .grito }, false).tipo_balao);
+    try std.testing.expect(!efetivo(.balao, .{ .barra_embaixo = true }, false).barra_embaixo);
+    try std.testing.expect(efetivo(.recorte, .{ .barra_embaixo = true }, false).barra_embaixo);
+}
+
+test "legenda gif: entrelinha e respiro mudam o balão e o recorte" {
+    const m = Fixa.medidor();
+    const t = "oi gente";
+    const apertado = balaoEx(480, 360, t, .{ .x = 240, .y = 340 }, null, .{ .entrelinha = 0.9, .respiro = 0.5 }, m);
+    const folgado = balaoEx(480, 360, t, .{ .x = 240, .y = 340 }, null, .{ .entrelinha = 1.6, .respiro = 1.8 }, m);
+    try std.testing.expect(folgado.linha_h > apertado.linha_h);
+    try std.testing.expect(folgado.pad_x > apertado.pad_x);
+    try std.testing.expect(folgado.caixa.h > apertado.caixa.h + 10);
+    // O texto começa depois do respiro de cima.
+    try std.testing.expect(folgado.topo - folgado.caixa.y > apertado.topo - apertado.caixa.y);
+    const rc0 = recorteEst(480, 360, t, .{ .x = 200, .y = 300 }, .{ .respiro = 0.5, .entrelinha = 0.9 }, m);
+    const rc1 = recorteEst(480, 360, t, .{ .x = 200, .y = 300 }, .{ .respiro = 1.8, .entrelinha = 1.6 }, m);
+    try std.testing.expect(rc1.linha_h > rc0.linha_h);
+    try std.testing.expect(rc1.topo > rc0.topo);
+    try std.testing.expect(rc1.arco_h > rc0.arco_h);
+}
+
+test "legenda gif: a ponta sai do lado do balão virado para o alvo" {
+    const b: Ret = .{ .x = 100, .y = 80, .w = 160, .h = 60 };
+    // À direita: a base na borda da direita, a ponta à direita dela.
+    const d = cauda(b, 20, .{ .x = 380, .y = 115 }, 30, 480, 360);
+    try std.testing.expectEqual(Lado.direita, ladoDaPonta(b, .{ .x = 380, .y = 115 }));
+    try std.testing.expect(d[0].x > b.right() - 15 and d[0].x < b.right());
+    try std.testing.expectEqual(d[0].x, d[1].x);
+    try std.testing.expectApproxEqAbs(@as(f32, 30), d[1].y - d[0].y, 0.01);
+    try std.testing.expectEqual(@as(f32, 380), d[2].x);
+    try std.testing.expectEqual(@as(f32, 115), d[2].y);
+    // À esquerda.
+    const e = cauda(b, 20, .{ .x = 10, .y = 100 }, 30, 480, 360);
+    try std.testing.expect(e[0].x > b.x and e[0].x < b.x + 15);
+    try std.testing.expect(e[2].x <= b.x - 27);
+    // Em cima: a base na borda de cima, a ponta acima do balão.
+    const c = cauda(b, 20, .{ .x = 150, .y = 5 }, 30, 480, 360);
+    try std.testing.expect(c[0].y > b.y and c[0].y < b.y + 15);
+    try std.testing.expectEqual(c[0].y, c[1].y);
+    try std.testing.expect(c[2].y <= b.y - 27 + 0.01);
+    // Encostado na borda da direita do GIF: sem espaço do lado, sai de baixo.
+    const sem: Ret = .{ .x = 300, .y = 80, .w = 175, .h = 60 };
+    const s = cauda(sem, 20, .{ .x = 479, .y = 200 }, 30, 480, 360);
+    try std.testing.expect(s[0].y > sem.bottom() - 15 and s[2].y > sem.bottom());
+    // A curva sai perpendicular à base, para o lado da ponta.
+    const cc = caudaCurvaDe(d);
+    try std.testing.expect(cc.p1.x > cc.p0.x and cc.p2.x > cc.p1.x);
+    try std.testing.expect(distCaudaCurva(.{ .x = (cc.p0.x + cc.p2.x) / 2, .y = (cc.p0.y + cc.p2.y) / 2 + 4 }, cc) < 6);
+    // Arrastar: o centro anda o que o mouse andou, sem pular para o cursor.
+    const nc = arrastarCentro(.{ 0.5, 0.2 }, .{ 0.6, 0.25 }, .{ 0.7, 0.35 });
+    try std.testing.expectApproxEqAbs(@as(f32, 0.6), nc[0], 0.0001);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.3), nc[1], 0.0001);
+}
+
+test "legenda gif: a cauda curva amostrada uma vez dá a mesma distância de antes" {
+    const cc = caudaCurvaDe(.{ .{ .x = 100, .y = 60 }, .{ .x = 130, .y = 60 }, .{ .x = 60, .y = 170 } });
+    // A conta de antes: a curva e o pow para cada pixel.
+    const Antes = struct {
+        fn dist(p: Ponto, k: CaudaCurva) f32 {
+            var best = std.math.inf(f32);
+            var ax = k.p0.x;
+            var ay = k.p0.y;
+            var ar = k.raio_base;
+            for (1..8) |i| {
+                const t = @as(f32, @floatFromInt(i)) / 7.0;
+                const it = 1.0 - t;
+                const bx = it * it * k.p0.x + 2.0 * it * t * k.p1.x + t * t * k.p2.x;
+                const by = it * it * k.p0.y + 2.0 * it * t * k.p1.y + t * t * k.p2.y;
+                const br = k.raio_base * std.math.pow(f32, 1.0 - t, 1.25);
+                const ex = bx - ax;
+                const ey = by - ay;
+                const wx = p.x - ax;
+                const wy = p.y - ay;
+                const len = ex * ex + ey * ey;
+                const kk = if (len > 0.0001) std.math.clamp((wx * ex + wy * ey) / len, 0, 1) else 0;
+                const dx = wx - ex * kk;
+                const dy = wy - ey * kk;
+                const d = @sqrt(dx * dx + dy * dy) - (ar + (br - ar) * kk);
+                if (d < best) best = d;
+                ax = bx;
+                ay = by;
+                ar = br;
+            }
+            return best;
+        }
+    };
+    var y: f32 = 40;
+    while (y < 190) : (y += 7) {
+        var x: f32 = 40;
+        while (x < 160) : (x += 7) {
+            const p: Ponto = .{ .x = x, .y = y };
+            try std.testing.expectApproxEqAbs(Antes.dist(p, cc), distCaudaCurva(p, cc), 0.001);
+        }
+    }
+}
+
+test "legenda gif: a prévia guarda quadros do GIF inteiro, com o tempo certo" {
+    const gpa = std.testing.allocator;
+    const Q = struct {
+        id: u32,
+        ms: u32,
+        var soltos: u32 = 0;
+        fn soltar(_: @This()) void {
+            soltos += 1;
+        }
+    };
+    var a = AmostraPrevia(Q).init(8);
+    defer a.deinit(gpa, Q.soltar);
+    var guardados: u32 = 0;
+    for (0..100) |i| {
+        if (a.chega(10, Q.soltar)) {
+            try a.por(gpa, .{ .id = @intCast(i), .ms = 10 });
+            guardados += 1;
+        }
+    }
+    const l = a.lista.items;
+    try std.testing.expect(l.len <= 8 and l.len >= 4);
+    try std.testing.expectEqual(@as(u32, 0), l[0].id);
+    // O último guardado é do fim do GIF, não do começo.
+    try std.testing.expect(l[l.len - 1].id >= 80);
+    // Espalhados por igual.
+    for (l[1..], l[0 .. l.len - 1]) |b, c| try std.testing.expectEqual(l[1].id - l[0].id, b.id - c.id);
+    // Nenhum tempo se perde: 100 × 10 ms.
+    var tot: u32 = 0;
+    for (l) |q| tot += q.ms;
+    try std.testing.expectEqual(@as(u32, 1000), tot);
+    // Quem saiu da lista foi solto.
+    try std.testing.expectEqual(guardados - @as(u32, @intCast(l.len)), Q.soltos);
+}
+
+test "legenda gif: a marca da ponta do recorte fica onde a ponta aparece, em cima e embaixo" {
+    const m = Fixa.medidor();
+    const w: u32 = 300;
+    const h: u32 = 200;
+    for ([_]bool{ false, true }) |embaixo| {
+        const clique: [2]f32 = if (embaixo) .{ 0.4, 0.3 } else .{ 0.4, 0.7 };
+        const rc = recorte(w, h, "", alvoRecorte(clique, w, h, embaixo), 1.0, m);
+        const na_tela = pontaRecorteNaTela(&rc, w, h, embaixo);
+        try std.testing.expectApproxEqAbs(clique[0], na_tela[0], 0.001);
+        try std.testing.expectApproxEqAbs(clique[1], na_tela[1], 0.001);
+    }
+    // Clique dentro do arco: a ponta fica abaixo dele (acima, embaixo), e a marca vai junto.
+    const rc = recorte(w, h, "", alvoRecorte(.{ 0.5, 0.97 }, w, h, true), 1.0, m);
+    const t = pontaRecorteNaTela(&rc, w, h, true);
+    try std.testing.expect(t[1] < 1.0 - rc.arco_h / @as(f32, @floatFromInt(h)));
+}
+
+test "legenda gif: as pontas do grito não saem cortadas" {
+    const gpa = std.testing.allocator;
+    const w: u32 = 600;
+    const h: u32 = 300;
+    const px = try gpa.alloc(u8, w * h * 4);
+    defer gpa.free(px);
+    @memset(px, 0);
+    // Uma caixa larga e baixa: as pontas dos lados passam bem da caixa.
+    const caixa: Ret = .{ .x = 150, .y = 60, .w = 300, .h = 60 };
+    const b: Balao = .{
+        .caixa = caixa,
+        .raio = 20,
+        .cauda = cauda(caixa, 20, .{ .x = 280, .y = 250 }, 30, 600, 300),
+        .borda = 3,
+        .ajuste = .{ .px = 20, .quebra = .{}, .altura = 0 },
+        .topo = 0,
+        .linha_h = 0,
+        .pad_x = 10,
+    };
+    var est = Estilo.padrao(.balao);
+    est.tipo_balao = .grito;
+    pintarBalaoEstilo(px, w, h, &b, est);
+    // A ponta da direita (ângulo 0) chega a 1,12 raio: um pouco antes dela está pintado.
+    const r = gritoRaios(caixa);
+    const xs = [_]f32{ caixa.cx() + r[0] * 1.05, caixa.cx() - r[0] * 1.05 };
+    for (xs) |x| {
+        const i = (@as(usize, @intFromFloat(caixa.cy())) * w + @as(usize, @intFromFloat(x))) * 4;
+        try std.testing.expect(px[i + 3] > 0);
+    }
+    // E longe de tudo, nada.
+    try std.testing.expectEqual(@as(u8, 0), px[(5 * w + 5) * 4 + 3]);
+}
+
+test "legenda gif: o transparente aparece branco na prévia, como sai" {
+    var q = [_]u8{ 10, 20, 30, 255, 0, 0, 0, 0, 0, 0, 0, 128 };
+    achatarSobreBranco(&q);
+    try std.testing.expectEqualSlices(u8, &.{ 10, 20, 30, 255, 255, 255, 255, 255, 127, 127, 127, 255 }, &q);
+    const src = [_]u8{ 1, 2, 3, 255, 9, 9, 9, 0 };
+    var rgb: [6]u8 = undefined;
+    rgbSobreBranco(&rgb, &src);
+    try std.testing.expectEqualSlices(u8, &.{ 1, 2, 3, 255, 255, 255 }, &rgb);
+    // Compor um quadro já em RGB dá o mesmo que o RGBA.
+    const quadro = [_]u8{ 10, 20, 30, 255, 0, 0, 0, 0 };
+    var o4: [8]u8 = undefined;
+    var o3: [8]u8 = undefined;
+    var q3: [6]u8 = undefined;
+    rgbSobreBranco(&q3, &quadro);
+    comporQuadroBpp(&o4, &quadro, 4, 2, 1, &.{}, 0, false, null, .{ .filtro = .inverter }, 0);
+    comporQuadroBpp(&o3, &q3, 3, 2, 1, &.{}, 0, false, null, .{ .filtro = .inverter }, 0);
+    try std.testing.expectEqualSlices(u8, &o4, &o3);
+}
+
+test "legenda gif: o corte ao abrir diz se foi pelo tempo ou pelos quadros" {
+    try std.testing.expectEqual(Corte.nenhum, corteEm(10, 1000));
+    try std.testing.expectEqual(Corte.quadros, corteEm(quadros_max, 12_000));
+    try std.testing.expectEqual(Corte.tempo, corteEm(300, duracao_max_ms));
+}
+
+test "legenda gif: sem caber em nenhuma tentativa, é grande demais (não erro)" {
+    const mb = 1024 * 1024;
+    const Sempre = struct {
+        n: u32 = 0,
+        fn grande(s: *@This(), _: Plano, t: u32) Passo {
+            s.n += 1;
+            std.debug.assert(t < max_tentativas);
+            return .{ .bytes = 40 * mb };
+        }
+        fn coube(s: *@This(), p: Plano, _: u32) Passo {
+            s.n += 1;
+            return if (p.escala < 0.9) .pronto else .{ .bytes = 12 * mb };
+        }
+        fn erro(_: *@This(), _: Plano, _: u32) Passo {
+            return .falhou;
+        }
+    };
+    var s: Sempre = .{};
+    // Lado grande: as 8 passadas diminuindo acabam antes de desistir.
+    try std.testing.expectEqual(Desfecho.grande, reduzirAteCaber(&s, Sempre.grande, 10 * mb, 4000));
+    try std.testing.expectEqual(max_tentativas, s.n);
+    s.n = 0;
+    try std.testing.expectEqual(Desfecho.grande, reduzirAteCaber(&s, Sempre.grande, 10 * mb, 480));
+    s.n = 0;
+    try std.testing.expectEqual(Desfecho.pronto, reduzirAteCaber(&s, Sempre.coube, 10 * mb, 480));
+    try std.testing.expectEqual(@as(u32, 2), s.n);
+    try std.testing.expectEqual(Desfecho.falhou, reduzirAteCaber(&s, Sempre.erro, 10 * mb, 480));
 }

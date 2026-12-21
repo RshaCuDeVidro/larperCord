@@ -1048,9 +1048,11 @@ pub const Fonts = struct {
         const peso: c_int = if (negrito) 200 else 80;
         switch (estilo) {
             0 => {
-                if (condensada()) |m| {
+                if (condensada(negrito)) |m| {
                     defer std.heap.c_allocator.free(m.match.path);
                     if (f.mapPath(m.match.path)) |data| L.por(out, &n, data, m.match.index, negrito and !m.pesada) else |_| {}
+                    // Impact, Anton…: o negrito não muda nada nela (a legenda esconde o botão).
+                    if (n == 1) out[0].peso_unico = m.pesada;
                 }
             },
             1 => {
@@ -1102,14 +1104,15 @@ pub fn legendaFonteDe(f: *Fonts, cp: u32) ?FonteLegenda {
 
 /// Uma fonte da legenda dos GIFs. `engrossar`: o negrito de mentira entra se a fonte não
 /// for pesada (a reserva do CJK, por exemplo); as de título de um peso só (Impact, Anton)
-/// vão como são.
-pub const FonteLegenda = struct { data: []const u8, index: c_int, engrossar: bool };
+/// vão como são, e `peso_unico` diz que é uma delas.
+pub const FonteLegenda = struct { data: []const u8, index: c_int, engrossar: bool, peso_unico: bool = false };
 
 /// As fontes de título de um peso só: já são pesadas, mesmo dizendo peso normal.
 const pesadas = [_][]const u8{ "Impact", "Anton", "League Gothic", "Bebas Neue" };
 
-/// A fonte condensada e pesada do sistema para a legenda dos GIFs, se tiver uma.
-fn condensada() ?struct { match: Match, pesada: bool } {
+/// A fonte condensada e pesada do sistema para a legenda dos GIFs, se tiver uma: em negrito
+/// ou no peso normal (a de um peso só, Impact ou Anton, vem igual nos dois).
+fn condensada(negrito: bool) ?struct { match: Match, pesada: bool } {
     if (sys.web) return null;
     if (sys.windows) {
         const windir = windowsDir();
@@ -1126,7 +1129,7 @@ fn condensada() ?struct { match: Match, pesada: bool } {
     defer c.FcPatternDestroy(pat);
     const familias = [_][*:0]const u8{ "Impact", "Anton", "Oswald", "League Gothic", "Bebas Neue", "Roboto Condensed", "Liberation Sans Narrow", "Arial Narrow", "Nimbus Sans Narrow", "DejaVu Sans Condensed" };
     for (familias) |fam| _ = c.FcPatternAddString(pat, c.FC_FAMILY, fam);
-    _ = c.FcPatternAddInteger(pat, c.FC_WEIGHT, c.FC_WEIGHT_BOLD);
+    _ = c.FcPatternAddInteger(pat, c.FC_WEIGHT, if (negrito) c.FC_WEIGHT_BOLD else c.FC_WEIGHT_REGULAR);
     _ = c.FcPatternAddInteger(pat, c.FC_WIDTH, c.FC_WIDTH_CONDENSED);
     _ = c.FcPatternAddBool(pat, c.FC_SCALABLE, c.FcTrue);
     _ = c.FcConfigSubstitute(null, pat, c.FcMatchPattern);

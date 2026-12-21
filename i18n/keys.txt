@@ -446,6 +446,7 @@ Authenticator app
 Authenticator app code
 Authorized Apps
 Auto
+Auto position
 Automatic
 Automatic (interface language)
 Automatic quality
@@ -2859,6 +2860,8 @@ Only runs if you turn it on under Code diagnostics
 Only the block you're typing goes to it, never other people's messages.
 Only the CPU (libopenh264 or libx264, from FFmpeg): the graphics card isn't even opened.
 Only the executable at this path counts, not another with the same name
+Only the first {d} frames of the GIF go in.
+Only the first {d} s of the GIF fit in memory to play it backwards
 Only the first {d} s of the GIF go in.
 Only the graphics card: if it doesn't open, the stream stops with a notice.
 Only the messages that were on this computer: nothing was requested from Discord to export.
@@ -3354,7 +3357,6 @@ Resend Verification Email
 Reset
 Reset Nickname
 Reset panel sizes
-Reset pos
 Reset theme
 Reset to default
 RESOLUTION
@@ -4375,6 +4377,7 @@ To
 To caption it, the app downloads the GIF from the GIF site (KLIPY or Tenor), which sees your IP.
 To confirm, type {s}
 To fit in {d} MB, the GIF went out at {d}×{d}, keeping 1 of every {d} frames
+To fit in {d} MB, the GIF went out smaller ({d}×{d}), and only the first {d} s fit in memory to play it backwards
 To fit in {d} MB, the GIF went out smaller: {d}×{d}
 To get more, the Shop is in the official app. Decorations and effects need Nitro, except the free ones.
 To include older messages, scroll up in the conversation before exporting. Nothing is requested from Discord to export.

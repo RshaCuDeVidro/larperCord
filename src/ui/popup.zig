@@ -351,8 +351,9 @@ pub fn draw(ctx: *d.Ctx) void {
     if (esc and !outside and submenuAberto(ctx)) {
         fecharSubmenu();
     } else if ((outside or esc) and ctx.st.popup == .legenda_gif) {
-        // Na legenda dos GIFs, Esc e o clique fora voltam ao seletor (o texto não some à toa).
-        return @import("legenda_gif.zig").cancelar(ctx);
+        // Na legenda dos GIFs, Esc e o clique fora voltam ao seletor (o texto e o estilo ficam
+        // para a próxima vez); fazendo o GIF, o clique fora não faz nada e o Esc só para de fazer.
+        if (@import("legenda_gif.zig").foraOuEsc(ctx, esc)) return;
     } else if (outside or esc) return close(ctx);
 
     const saved = ctx.dl;

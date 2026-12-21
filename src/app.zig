@@ -2025,7 +2025,15 @@ pub const App = struct {
         } else if (aqui and st.uploads.items.len < 10) {
             st.uploads.append(app.gpa, up) catch dropUpload(up);
         } else dropUpload(up);
-        if (r.plano.reduziu()) {
+        if (r.reverso_s) |seg| {
+            // De trás para a frente, só o começo do original coube na memória.
+            const mb = legenda.limite / (1024 * 1024);
+            if (r.plano.reduziu())
+                st.showToast(now(), false, "Para caber em {d} MB, o GIF saiu menor ({d}×{d}), e só os primeiros {d} s couberam na memória para tocar de trás para a frente", "To fit in {d} MB, the GIF went out smaller ({d}×{d}), and only the first {d} s fit in memory to play it backwards", .{ mb, r.w, r.h, seg })
+            else
+                st.showToast(now(), false, "Só os primeiros {d} s do GIF couberam na memória para tocar de trás para a frente", "Only the first {d} s of the GIF fit in memory to play it backwards", .{seg});
+            st.toast.until_ms = now() + 7000;
+        } else if (r.plano.reduziu()) {
             const mb = legenda.limite / (1024 * 1024);
             if (r.plano.passo > 1)
                 st.showToast(now(), false, "Para caber em {d} MB, o GIF saiu em {d}×{d}, com 1 de cada {d} quadros", "To fit in {d} MB, the GIF went out at {d}×{d}, keeping 1 of every {d} frames", .{ mb, r.w, r.h, r.plano.passo })
