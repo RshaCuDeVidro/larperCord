@@ -1673,6 +1673,33 @@ pub const App = struct {
         return i18n.fromSetting(app.st.settings.language_code.slice());
     }
 
+    /// O mudo e o surdo de verdade vão na hora para a thread de voz (`voz_audio.sh`, que ela
+    /// lê sem esperar o gateway: numa reconexão o comando dele só anda no READY/RESUMED), e o
+    /// op 4, com o falso por cima, quando estamos numa call.
+    pub fn sendVoiceFlags(app: *App) void {
+        const st = &app.st;
+        voz_audio.sh.self_mute.store(st.muted, .release);
+        voz_audio.sh.self_deaf.store(st.deafened, .release);
+        if (st.voice == null) return;
+        const fake_on = st.settings.fake_deafen;
+        app.cmd(.{ .voice_flags = .{ .mute = st.muted, .deaf = st.deafened, .fake_mute = fake_on and st.fake_muted, .fake_deaf = fake_on and st.fake_deafened } });
+    }
+
+    /// Falso ensurdecido, a cada quadro (como `syncCores`): a opção desligada por qualquer
+    /// caminho (Configurações → Voz, o cartão de Recursos, a paleta, um plugin, o ctl) apaga o
+    /// falso e manda o op 4 de novo só com o de verdade; o falso nunca fica no ar sem botão.
+    /// E quem mexe no mudo direto (a abertura, o QA) também chega à thread de voz.
+    fn syncFalso(app: *App) void {
+        const st = &app.st;
+        if (!st.settings.fake_deafen and (st.fake_deafened or st.fake_muted)) {
+            st.fake_deafened = false;
+            st.fake_muted = false;
+            return app.sendVoiceFlags();
+        }
+        voz_audio.sh.self_mute.store(st.muted, .release);
+        voz_audio.sh.self_deaf.store(st.deafened, .release);
+    }
+
     /// Configurações → Recursos → Amostras de cor, a cada quadro: o markdown só procura os
     /// códigos de cor com a opção ligada (core/markdown.zig `cores`). Ligada de novo, as
     /// mensagens que chegaram com ela desligada são lidas outra vez (`Store.refazCores`).
@@ -3169,7 +3196,7 @@ pub const App = struct {
                 st.muted = !st.muted;
                 st.settings.mute_me = st.muted;
                 if (st.voice != null) voz_audio.play(if (st.muted) .mute else .unmute);
-                if (st.voice != null) app.cmd(.{ .voice_flags = .{ .mute = st.muted, .deaf = st.deafened, .fake_mute = st.settings.fake_deafen and st.fake_muted, .fake_deaf = st.settings.fake_deafen and st.fake_deafened } });
+                app.sendVoiceFlags();
                 app.saveSettings();
             },
             .toggle_deafen => {
@@ -3179,26 +3206,22 @@ pub const App = struct {
                 if (st.deafened) @import("app_fala.zig").parar();
                 st.settings.mute_me = st.muted;
                 if (st.voice != null) voz_audio.play(if (st.deafened) .deafen else .undeafen);
-                if (st.voice != null) app.cmd(.{ .voice_flags = .{ .mute = st.muted, .deaf = st.deafened, .fake_mute = st.settings.fake_deafen and st.fake_muted, .fake_deaf = st.settings.fake_deafen and st.fake_deafened } });
+                app.sendVoiceFlags();
                 app.saveSettings();
             },
             .toggle_fake_deafen => {
                 if (!st.settings.fake_deafen) return;
                 st.fake_deafened = !st.fake_deafened;
                 if (st.fake_deafened) st.fake_muted = false;
-                if (st.voice != null) {
-                    voz_audio.play(if (st.fake_deafened) .deafen else .undeafen);
-                    app.cmd(.{ .voice_flags = .{ .mute = st.muted, .deaf = st.deafened, .fake_mute = st.fake_muted, .fake_deaf = st.fake_deafened } });
-                }
+                if (st.voice != null) voz_audio.play(if (st.fake_deafened) .deafen else .undeafen);
+                app.sendVoiceFlags();
             },
             .toggle_fake_mute => {
                 if (!st.settings.fake_deafen) return;
                 st.fake_muted = !st.fake_muted;
                 if (st.fake_muted) st.fake_deafened = false;
-                if (st.voice != null) {
-                    voz_audio.play(if (st.fake_muted) .mute else .unmute);
-                    app.cmd(.{ .voice_flags = .{ .mute = st.muted, .deaf = st.deafened, .fake_mute = st.fake_muted, .fake_deaf = st.fake_deafened } });
-                }
+                if (st.voice != null) voz_audio.play(if (st.fake_muted) .mute else .unmute);
+                app.sendVoiceFlags();
             },
             .toggle_voice_mixer => st.voice_mixer = !st.voice_mixer,
             .start_call => |ch| app_chamada.start(app, ch),
@@ -3337,14 +3360,7 @@ pub const App = struct {
                 st.focus_input = true;
                 app.saveSettings();
             },
-            .save_settings => {
-                if (!st.settings.fake_deafen and (st.fake_deafened or st.fake_muted)) {
-                    st.fake_deafened = false;
-                    st.fake_muted = false;
-                    if (st.voice != null) app.cmd(.{ .voice_flags = .{ .mute = st.muted, .deaf = st.deafened } });
-                }
-                app.saveSettings();
-            },
+            .save_settings => app.saveSettings(),
             .gatilho_teste => |i| @import("app_gatilhos.zig").testar(app, i),
             .pacote_sons => |k| @import("ui/sons_pacote.zig").dialogo(app.win.window, k, app.opts.qa),
             .pick_files => app.pickFiles(),
@@ -4987,6 +5003,7 @@ pub const App = struct {
             // A rede guarda os canais de voz escondidos só com a opção (core/canal_oculto.zig).
             @import("core/canal_oculto.zig").mostrar.store(set.show_hidden_channels, .monotonic);
             app.syncCores();
+            app.syncFalso();
             msg_cache.enabled = set.message_cache;
             widgets.hour12 = !set.clock_24h;
             app.images.data_saver = set.data_saver;
@@ -5440,6 +5457,7 @@ pub const App = struct {
         app.store.keep_edits = set.edit_diff;
         @import("core/canal_oculto.zig").mostrar.store(set.show_hidden_channels, .monotonic);
         app.syncCores();
+        app.syncFalso();
         widgets.hour12 = !set.clock_24h;
         app.images.data_saver = set.data_saver;
         if (app.st.filtros.focus_until != 0 and !app.st.filtros.focusOn(now_ms)) app.st.filtros.endFocus(&app.store);

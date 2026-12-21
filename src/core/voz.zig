@@ -480,6 +480,31 @@ pub fn qualityOf(ping_ms: u32) Quality {
     return .bad;
 }
 
+// --- Quem cala o microfone -------------------------------------------------
+
+/// O que fecha o microfone e a saída de uma conexão de voz (net/voice.zig): o que o gateway
+/// pôs nela, os botões do app (na hora, sem esperar o gateway) e o servidor. Nas conexões das
+/// transmissões, os botões do app ficam de fora, como antes. O falso mudo/surdo não entra
+/// aqui: só muda o que o op 4 diz aos outros (net/call_json.zig `noFio`).
+pub const Bloqueio = struct {
+    conexao_mudo: bool = false,
+    conexao_surdo: bool = false,
+    app_mudo: bool = false,
+    app_surdo: bool = false,
+    servidor_mudo: bool = false,
+    servidor_surdo: bool = false,
+    /// A conexão da call (não a de uma transmissão).
+    call: bool = true,
+
+    pub fn mic(b: Bloqueio) bool {
+        return b.conexao_mudo or b.conexao_surdo or (b.call and (b.app_mudo or b.app_surdo)) or b.servidor_mudo or b.servidor_surdo;
+    }
+
+    pub fn saida(b: Bloqueio) bool {
+        return b.conexao_surdo or (b.call and b.app_surdo) or b.servidor_surdo;
+    }
+};
+
 // --- Testes ----------------------------------------------------------------
 
 // --- Fila de quem fala ------------------------------------------------------
@@ -1253,6 +1278,27 @@ test "qualidade pelo ping" {
     try t_eq(Quality.good, qualityOf(40));
     try t_eq(Quality.fair, qualityOf(180));
     try t_eq(Quality.bad, qualityOf(600));
+}
+
+test "quem cala o microfone: o botão do app vale na hora, sem esperar o gateway" {
+    // Nada: transmite e ouve.
+    try std.testing.expect(!(Bloqueio{}).mic());
+    try std.testing.expect(!(Bloqueio{}).saida());
+    // Mudo apertado com o gateway reconectando: a conexão ainda não soube, o app já.
+    try std.testing.expect((Bloqueio{ .app_mudo = true }).mic());
+    try std.testing.expect(!(Bloqueio{ .app_mudo = true }).saida());
+    try std.testing.expect((Bloqueio{ .app_surdo = true }).mic());
+    try std.testing.expect((Bloqueio{ .app_surdo = true }).saida());
+    // Desmutado no app com o gateway ainda fora: fica calado até o op 4 sair (a conexão
+    // continua muda), nunca transmite antes de os outros verem.
+    try std.testing.expect((Bloqueio{ .conexao_mudo = true }).mic());
+    try std.testing.expect((Bloqueio{ .conexao_surdo = true }).saida());
+    // O servidor manda de qualquer jeito.
+    try std.testing.expect((Bloqueio{ .servidor_mudo = true }).mic());
+    try std.testing.expect((Bloqueio{ .servidor_surdo = true }).saida());
+    // A conexão de uma transmissão não segue os botões da call.
+    try std.testing.expect(!(Bloqueio{ .app_mudo = true, .call = false }).mic());
+    try std.testing.expect(!(Bloqueio{ .app_surdo = true, .call = false }).saida());
 }
 
 test "buraco grande pede o decodificador do zero, e um pequeno não" {

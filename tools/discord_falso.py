@@ -48,8 +48,9 @@ Control channel (same port, used by src/qa_rede.zig; all GET, answers JSON):
   /ctl/sai?user=ID                      VOICE_STATE_UPDATE with no channel: that user leaves #voz
   /ctl/movido?channel=ID                our own VOICE_STATE_UPDATE with that channel and no op 4 from us:
                                         someone moved us (an op 4 from the app gets the same answer,
-                                        with its channel; there is no voice server, so no
-                                        VOICE_SERVER_UPDATE and the call stays "connecting")
+                                        with its channel and its self_mute/self_deaf; there is no voice
+                                        server, so no VOICE_SERVER_UPDATE and the call stays "connecting")
+  /ctl/movido?channel=ID&mute=1&deaf=1  the same with self_mute/self_deaf set: a late echo of an old op 4
   /ctl/nome?user=ID&global=G&nick=N     GUILD_MEMBER_UPDATE with the full user: display name G and nickname N
                                         (empty = null), for the name history
   /ctl/indexando?guild=ID&n=N&retry_after=S   the next N searches in that guild (or DM channel) answer
@@ -158,6 +159,8 @@ state = {
     "op8": [],
     # The channel of each op 4 (Gateway Voice State Update) the app sent, None when leaving.
     "op4": [],
+    # The same op 4s with when, the guild and self_mute/self_deaf (the op4flags check).
+    "op4d": [],
     "checks": {},
     "last_id": 0,
     # Big account (--conta grande).
@@ -499,11 +502,12 @@ def on_text(conn, data):
         on_voice(d)
 
 
-def own_voice_state(channel):
-    """Our own VOICE_STATE_UPDATE, as Discord sends it after an op 4 or a move."""
+def own_voice_state(channel, mute=False, deaf=False):
+    """Our own VOICE_STATE_UPDATE, as Discord sends it after an op 4 (with its self_mute and
+    self_deaf) or a move."""
     return dispatch("VOICE_STATE_UPDATE", {
         "user_id": str(ME), "channel_id": str(channel) if channel else None, "guild_id": str(GUILD),
-        "session_id": "voz-falsa", "deaf": False, "mute": False, "self_deaf": False, "self_mute": False,
+        "session_id": "voz-falsa", "deaf": False, "mute": False, "self_deaf": deaf, "self_mute": mute,
         "self_video": False, "suppress": False, "request_to_speak_timestamp": None,
         "member": {"user": user(ME), **member()}})
 
@@ -514,9 +518,11 @@ def on_voice(d):
         channel = int(d["channel_id"]) if d.get("channel_id") else None
     except (TypeError, ValueError):
         return
+    mute, deaf = d.get("self_mute") is True, d.get("self_deaf") is True
     with lock:
         state["op4"].append(channel)
-    own_voice_state(channel)
+        state["op4d"].append({"t": now(), "channel": channel, "guild": d.get("guild_id"), "mute": mute, "deaf": deaf})
+    own_voice_state(channel, mute, deaf)
 
 
 def supplemental():
@@ -1060,9 +1066,27 @@ def chk_op4(q):
     return True, f"ok ({n})"
 
 
+def chk_op4flags(q):
+    """The last op 4: for `channel` ("null" = leaving), in the guild, with self_mute `mute` and
+    self_deaf `deaf` (0 or 1)."""
+    raw = q1(q, "channel", "null")
+    channel = None if raw == "null" else int(raw)
+    mute, deaf = q1(q, "mute", "0") == "1", q1(q, "deaf", "0") == "1"
+    with lock:
+        seen = list(state["op4d"])
+    if not seen:
+        return False, "nenhum op 4"
+    last = seen[-1]
+    if last["channel"] != channel or last["mute"] != mute or last["deaf"] != deaf:
+        return False, f"o último op 4 foi {last} (esperado canal {raw}, mudo {mute}, surdo {deaf})"
+    if channel is not None and last["guild"] != str(GUILD):
+        return False, f"o último op 4 foi com o guild_id {last['guild']!r} (esperado {GUILD})"
+    return True, f"ok ({len(seen)} op 4)"
+
+
 CHECKS = {"identify": chk_identify, "heartbeat": chk_heartbeat, "rest": chk_rest, "history": chk_history,
           "sent": chk_sent, "resume": chk_resume, "fresh": chk_fresh, "renovado": chk_renovado, "reidentificou": chk_reidentificou, "conferiu_token": chk_conferiu_token, "sessao_uso": chk_sessao_uso, "zombie": chk_zombie,
-          "ratelimit": chk_ratelimit, "no_reconnect": chk_no_reconnect, "op8": chk_op8, "op4": chk_op4}
+          "ratelimit": chk_ratelimit, "no_reconnect": chk_no_reconnect, "op8": chk_op8, "op4": chk_op4, "op4flags": chk_op4flags}
 
 
 # --- Control actions -------------------------------------------------------------------
@@ -1132,7 +1156,7 @@ def ctl(name, q):
                 c.noack_at = now()
         return c is not None
     if name == "movido":
-        return own_voice_state(int(q1(q, "channel", str(VOZ))))
+        return own_voice_state(int(q1(q, "channel", str(VOZ))), q1(q, "mute", "0") == "1", q1(q, "deaf", "0") == "1")
     if name == "sai":
         uid = int(q1(q, "user", str(BOT2)))
         return dispatch("VOICE_STATE_UPDATE", {**voice_state(uid), "channel_id": None, "guild_id": str(GUILD)})

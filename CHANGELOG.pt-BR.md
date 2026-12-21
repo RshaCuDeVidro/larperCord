@@ -27,6 +27,7 @@
 - Busca: o `de:` (e o `menciona:`) não escolhe mais a pessoa errada quando duas têm o mesmo nome, como o dono de um servidor e o bot dele, os dois "Rsha". Ia quem viesse primeiro na memória: o Discord recebia o bot enquanto este computador contava o dono, e "Antigas" nunca chegava nas mensagens antigas do dono. Agora o filtro é a pessoa escolhida nas sugestões (com a foto e o @, e "você" ou "BOT" ao lado de quem tem o mesmo nome); o @ exato ganha do nome de exibição e quem é membro do servidor aberto ganha de quem não é; um nome que ainda serve para duas pessoas pergunta qual e nada vai ao Discord até escolher. As duas contas falam da mesma pessoa.
 - A busca num servidor não lista mais, deste computador, as mensagens de todos os outros servidores e das DMs: só as dele. Nas DMs, segue "Esta conversa" ou "Todas as DMs", como a busca do Discord.
 - A busca local de mensagens podia escrever um byte depois da lista de uma palavra quando o índice vinha do disco (muito tempo desde a última mensagem com ela): um crash nos builds de depuração e o índice da busca estragado nos outros.
+- Mutar ou ensurdecer enquanto a conexão com o Discord está voltando agora cala o microfone na hora. A conexão de voz só ficava sabendo quando a conexão principal voltava, então numa reconexão o app mostrava você mudo enquanto o microfone continuava mandando. Os outros veem o mudo assim que o Discord responde de novo.
 
 ## 0.8.3
 

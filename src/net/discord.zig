@@ -594,6 +594,11 @@ pub const Gateway = struct {
             g.commands.waitDrain(&cmds, 200);
             for (cmds.items) |cmd| switch (cmd) {
                 .shutdown => g.stopping = true,
+                // Mudo/surdo apertado com a conexão caída: vale já para a voz (o op 4 espera).
+                .voice_flags => |f| {
+                    g.applyVoiceFlags(f);
+                    g.pending.append(alloc, cmd) catch freeCommand(cmd);
+                },
                 else => g.pending.append(alloc, cmd) catch freeCommand(cmd),
             };
             cmds.clearRetainingCapacity();
@@ -2044,6 +2049,12 @@ pub const Gateway = struct {
                     const pedido = if (g.voice_unconfirmed) |v| std.meta.eql(v.channel, chan) else false;
                     const como = if (pedido) "pedido nosso (op 4)" else if (chan == null) "saída sem op 4 nosso" else if (g.voice_channel != 0 and chan.? != g.voice_channel) "movidos por alguém" else "sem op 4 nosso";
                     std.log.info("voz: nosso estado de voz: canal {d} (antes {d}), {s}, sessão de voz {s}, conexão de voz {s}", .{ chan orelse 0, g.voice_channel, como, if (sid_novo) "nova" else "a mesma", if (g.voice != null) "aberta" else "fechada" });
+                    // Mudo/surdo diferente do último op 4, sem nenhum nosso esperando resposta:
+                    // outro aparelho (que tomou a call) ou o Discord. Fica só no registro.
+                    const vf = voiceFlagsOf(d);
+                    const nosso = call_json.noFio(g.voice_mute, g.voice_deaf, g.voice_fake_mute, g.voice_fake_deaf);
+                    if (g.voice_unconfirmed == null and chan != null and (vf.self_mute != nosso.mute or vf.self_deaf != nosso.deaf))
+                        std.log.info("voz: o Discord diz mudo {} e surdo {}, e o nosso último op 4 disse {} e {}: aqui continua valendo o deste aparelho", .{ vf.self_mute, vf.self_deaf, nosso.mute, nosso.deaf });
                 }
                 if (g.voice_unconfirmed) |v| {
                     const vf = voiceFlagsOf(d);
@@ -2064,12 +2075,11 @@ pub const Gateway = struct {
                     if (g.voice_channel != 0 and ch != g.voice_channel) g.voice_moved.moved(nowMs());
                     if (g.voice) |vc| vc.channel.store(ch, .release);
                     g.voice_channel = ch;
-                    if (!g.voice_fake_mute and !g.voice_fake_deaf) {
-                        if (j.get(d, "self_mute")) |m| g.voice_mute = m == .bool and m.bool;
-                    }
-                    if (!g.voice_fake_deaf) {
-                        if (j.get(d, "self_deaf")) |m| g.voice_deaf = m == .bool and m.bool;
-                    }
+                    // O self_mute/self_deaf daqui nunca vira o mudo/surdo de verdade: quem
+                    // manda é o app (join_voice/voice_flags). Um eco atrasado do op 4 do falso
+                    // ligado chegava depois do desliga e deixava a conexão (e a próxima, numa
+                    // reconexão) muda e surda de verdade. E outro aparelho só muda o daqui
+                    // tomando a call (sessão de voz nova): o mudo dele é dele, não deste.
                     g.tryStartVoice();
                 } else {
                     g.stopVoice();
@@ -5200,9 +5210,17 @@ pub const Gateway = struct {
     /// Op 4 do gateway principal: entra/sai do canal de voz (numa DM ou
     /// grupo, `guild_id` vai null).
     fn sendVoiceState(g: *Gateway, channel: ?Id) void {
-        const eff_mute = g.voice_mute or g.voice_fake_mute or g.voice_fake_deaf;
-        const eff_deaf = g.voice_deaf or g.voice_fake_deaf;
-        g.queueOp(.{ .voice = .{ .guild = g.voice_guild, .channel = channel, .mute = eff_mute, .deaf = eff_deaf, .video = g.voice_video and channel != null } });
+        const f = call_json.noFio(g.voice_mute, g.voice_deaf, g.voice_fake_mute, g.voice_fake_deaf);
+        g.queueOp(.{ .voice = .{ .guild = g.voice_guild, .channel = channel, .mute = f.mute, .deaf = f.deaf, .video = g.voice_video and channel != null } });
+    }
+
+    /// Mudo/surdo (de verdade e falso) que o app mandou: a conexão de voz obedece na hora.
+    fn applyVoiceFlags(g: *Gateway, f: @FieldType(ev.Command, "voice_flags")) void {
+        g.voice_mute = f.mute;
+        g.voice_deaf = f.deaf;
+        g.voice_fake_mute = f.fake_mute;
+        g.voice_fake_deaf = f.fake_deaf;
+        if (g.voice) |vc| vc.setFlags(f.mute, f.deaf);
     }
 
     /// O gateway de voz só abre quando já temos endpoint, token e session_id.
@@ -5317,6 +5335,9 @@ pub const Gateway = struct {
         if (!g.ws_ready and usesGateway(cmd)) {
             // Rich Presence e jogo aberto: só o mais novo de cada espera a conexão voltar.
             if (cmd == .set_activity or cmd == .set_game or cmd == .set_music) g.dropHeld(cmd);
+            // Mudo/surdo: só o op 4 espera. A conexão de voz já obedece (a thread dela também
+            // lê os botões do app em voz_audio.sh), e o op 4 do READY sai com eles.
+            if (cmd == .voice_flags) g.applyVoiceFlags(cmd.voice_flags);
             g.held.append(alloc, cmd) catch freeCommand(cmd);
             return;
         }
@@ -6034,11 +6055,7 @@ pub const Gateway = struct {
                 }
             },
             .voice_flags => |f| {
-                g.voice_mute = f.mute;
-                g.voice_deaf = f.deaf;
-                g.voice_fake_mute = f.fake_mute;
-                g.voice_fake_deaf = f.fake_deaf;
-                if (g.voice) |vc| vc.setFlags(f.mute, f.deaf);
+                g.applyVoiceFlags(f);
                 if (g.voice_channel != 0) g.sendVoiceState(g.voice_channel);
             },
             .camera => |on| {

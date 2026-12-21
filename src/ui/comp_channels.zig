@@ -1034,9 +1034,10 @@ pub fn voiceBarHeight(tty: bool) f32 {
     return if (tty) 40 else 74;
 }
 
-/// O que dizer na última linha da faixa de voz: um problema (em vermelho), ou
-/// se estamos transmitindo agora.
-const VoiceLine = struct { text: []const u8, tone: enum { danger, on, quiet } };
+/// O que dizer na última linha da faixa de voz: um problema (em vermelho), se estamos
+/// transmitindo agora, ou o falso ensurdecido/mudo calado (`fake`: os outros veem você surdo
+/// ou mudo, e nada sai do microfone agora; não é "transmitindo").
+const VoiceLine = struct { text: []const u8, tone: enum { danger, on, quiet, fake } };
 
 fn voiceLine(ctx: *d.Ctx, buf: []u8) VoiceLine {
     const f = ctx.store.voiceFlags(ctx.store.me);
@@ -1048,10 +1049,12 @@ fn voiceLine(ctx: *d.Ctx, buf: []u8) VoiceLine {
     if (ctx.st.muted) return .{ .text = i18n.tr("Mudo", "Muted"), .tone = .quiet };
     const speaking = ctx.store.isSpeaking(ctx.store.me, ctx.now_ms);
     if (ctx.st.settings.fake_deafen and ctx.st.fake_deafened) {
-        return .{ .text = if (speaking) i18n.tr("Falso surdo · Transmitindo", "Fake deafened · Transmitting") else i18n.tr("Falso ensurdecido", "Fake Deafen"), .tone = .on };
+        if (speaking) return .{ .text = i18n.tr("Falso surdo · Transmitindo", "Fake deafened · Transmitting"), .tone = .on };
+        return .{ .text = i18n.tr("Falso ensurdecido", "Fake Deafen"), .tone = .fake };
     }
     if (ctx.st.settings.fake_deafen and ctx.st.fake_muted) {
-        return .{ .text = if (speaking) i18n.tr("Falso mudo · Transmitindo", "Fake muted · Transmitting") else i18n.tr("Falso mudo", "Fake Mute"), .tone = .on };
+        if (speaking) return .{ .text = i18n.tr("Falso mudo · Transmitindo", "Fake muted · Transmitting"), .tone = .on };
+        return .{ .text = i18n.tr("Falso mudo", "Fake Mute"), .tone = .fake };
     }
     if (speaking) return .{ .text = i18n.tr("Transmitindo", "Transmitting"), .tone = .on };
     if (ctx.st.settings.voice_ptt) {
@@ -1111,9 +1114,12 @@ fn voicePanel(ctx: *d.Ctx, fam: *d.Family, r: d.Rect, vc: Id, tty: bool) void {
         .danger => ctx.col(.danger),
         .on => ctx.col(.online),
         .quiet => ctx.col(.muted),
+        // A cor do fantasma ligado (ui/device_menu.zig `fakeVoiceButton`).
+        .fake => if (ctx.st.fake_muted) ctx.col(.idle) else ctx.col(.accent),
     };
     if (vl.tone == .danger) qa.mark(r, "voice-warning", .{});
     if (vl.tone == .on) qa.mark(r, "voice-transmitting", .{});
+    if (vl.tone == .fake) qa.mark(r, "voice-fake", .{});
     if (connected and ping > 0) qa.mark(r, "voice-ping", .{});
     // A última linha leva à página de voz.
     const line_h: f32 = if (tty) 18 else 22;
@@ -1130,8 +1136,11 @@ fn voicePanel(ctx: *d.Ctx, fam: *d.Family, r: d.Rect, vc: Id, tty: bool) void {
         ctx.st.settings.page = .voz;
         ctx.act(.open_settings);
     }
-    // Botão direito em qualquer lugar da faixa: microfone e saída de uma vez.
-    if (ctx.hovering(r) and c.ImGui_IsMouseClicked(1) and c.ImGui_IsWindowHovered(c.ImGuiHoveredFlags_RootAndChildWindows)) devices.open(ctx, .both, lr);
+    // Botão direito em qualquer lugar da faixa: microfone e saída de uma vez. No fantasma do
+    // falso ensurdecido (o [fd] no terminal) ele é o falso mudo, e só: o menu abre no fim,
+    // fora dele.
+    const rclick_faixa = ctx.hovering(r) and c.ImGui_IsMouseClicked(1) and c.ImGui_IsWindowHovered(c.ImGuiHoveredFlags_RootAndChildWindows);
+    var fake_hover = false;
     d.tip(ctx, lr, i18n.tr("Configurações de voz · botão direito: dispositivos", "Voice settings · right-click: devices"), lh.hovered);
     if (tty) {
         const fs = ctx.th.font_size - 2;
@@ -1175,6 +1184,7 @@ fn voicePanel(ctx: *d.Ctx, fam: *d.Family, r: d.Rect, vc: Id, tty: bool) void {
             d.text(ctx.dl, bold, fs, fake_x, r.y + 3, if (fon) ctx.col(.accent) else col, fake_t);
             const fake_r: d.Rect = .{ .x = fake_x - sp / 2, .y = r.y, .w = fake_tw, .h = 22 };
             qa.mark(fake_r, "voice-fake-deaf", .{});
+            fake_hover = ctx.hovering(fake_r);
             const fh = d.hitRaw(ctx, fake_r);
             if (fh.clicked) ctx.act(.toggle_fake_deafen);
             if (fh.right) ctx.act(.toggle_fake_mute);
@@ -1191,6 +1201,7 @@ fn voicePanel(ctx: *d.Ctx, fam: *d.Family, r: d.Rect, vc: Id, tty: bool) void {
         qa.mark(mix_r, "voice-mixer", .{});
         if (d.hitRaw(ctx, mix_r).clicked) popup.abrirEm(ctx, .{ .mixer = .{ .x = r.x + 4, .y = r.y - 300 } }, mix_r);
         _ = d.textClipped(ctx.dl, fam.get(.regular), fs, r.x + 10, lr.y + 1, vl_col, vl.text, r.w - 20);
+        if (rclick_faixa and !fake_hover) devices.open(ctx, .both, lr);
         return;
     }
     d.line(ctx.dl, r.x + 8, r.bottom() - 0.5, r.right() - 8, r.bottom() - 0.5, ctx.col(.border), 1);
@@ -1219,8 +1230,9 @@ fn voicePanel(ctx: *d.Ctx, fam: *d.Family, r: d.Rect, vc: Id, tty: bool) void {
     // A última linha: transmitindo, aperte para falar ou o problema.
     if (lh.hovered) d.rect(ctx.dl, lr, ctx.col(.hover), ctx.th.radius);
     const dot_y = lr.y + line_h / 2;
-    if (vl.tone == .quiet) {
-        c.ImDrawList_AddCircleEx(ctx.dl, d.v(r.x + 18, dot_y), 3.5, vl_col.alpha(0.7).u(), 0, 1.4, 0);
+    if (vl.tone == .quiet or vl.tone == .fake) {
+        // Um anel: nada sai do microfone agora (o falso calado também, na cor do fantasma).
+        c.ImDrawList_AddCircleEx(ctx.dl, d.v(r.x + 18, dot_y), 3.5, vl_col.alpha(if (vl.tone == .fake) 1 else 0.7).u(), 0, 1.4, 0);
     } else d.circle(ctx.dl, r.x + 18, dot_y, 4, vl_col);
     // O ping fica à direita da mesma linha, na cor da qualidade.
     var ping_w: f32 = 0;
@@ -1242,9 +1254,11 @@ fn voicePanel(ctx: *d.Ctx, fam: *d.Family, r: d.Rect, vc: Id, tty: bool) void {
     if (fake_w > 0) {
         const fr: d.Rect = .{ .x = rx_btn, .y = lr.y, .w = line_h, .h = line_h };
         qa.mark(fr, "voice-fake-deaf", .{});
+        fake_hover = ctx.hovering(fr);
         devices.fakeVoiceButton(ctx, ctx.dl, fr);
         rx_btn += fake_w;
     }
+    if (rclick_faixa and !fake_hover) devices.open(ctx, .both, lr);
     if (sons_w > 0) {
         const sr: d.Rect = .{ .x = rx_btn, .y = lr.y, .w = line_h, .h = line_h };
         const sh = d.hitRaw(ctx, sr);

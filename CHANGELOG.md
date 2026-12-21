@@ -27,6 +27,7 @@
 - Search: `from:` (and `mentions:`) no longer picks the wrong person when two share a name, such as a server owner and their bot both called "Rsha". It picked whoever came first in memory, so Discord got the bot while this computer counted the owner, and "Oldest" never reached the owner's old messages. Now the filter is the person you pick in the suggestions (shown with their picture and @username, and "you" or "BOT" next to look-alikes); an exact @username beats a display name and a member of the open server beats someone outside it; a name that still matches two people asks which one and sends nothing to Discord until you pick. Both counts use the same person.
 - Search in a server no longer lists messages from every other server and your DMs from this computer: only that server's. In DMs it follows "This conversation" or "All DMs", like Discord's search.
 - The local message search could write one byte past a word's list after the index was read from disk (a long gap since the word's last message): a crash in debug builds and a damaged search index otherwise.
+- Muting or deafening while the connection to Discord is coming back now silences your microphone right away. The voice connection only learned it once the main connection was back, so during a reconnect the app showed you muted while your mic kept sending. Others see the mute as soon as Discord is reachable again.
 
 ## 0.8.3
 

@@ -349,6 +349,39 @@ fn voltouVoz(app: *App) bool {
     return naCall(voz)(app) and qa.find(ctl("channel:{d}", .{oculto_vazio})) == null;
 }
 
+/// O mudo e o surdo de verdade: os do app, os que a thread de voz lê na hora (voz_audio.sh) e
+/// os do gateway (que o op 4 do READY numa sessão nova e a conexão de voz que abre depois
+/// usam). O falso não mexe em nenhum.
+fn reaisDesligados(app: *App) bool {
+    const sh = &@import("net/voz_audio.zig").sh;
+    if (app.st.muted or app.st.deafened or sh.self_mute.load(.acquire) or sh.self_deaf.load(.acquire)) return false;
+    return app.net == .real and !app.net.real.voice_mute and !app.net.real.voice_deaf;
+}
+
+fn falsoLigado(app: *App) bool {
+    return app.st.fake_deafened and !app.st.fake_muted and qa.find("voice-fake") != null and qa.find("voice-transmitting") == null;
+}
+
+/// O eco do liga chegou: a lista mostra a gente muda e surda, como os outros veem.
+fn ecoDoLiga(app: *App) bool {
+    const f = app.store.voiceFlags(me);
+    return f.self_mute and f.self_deaf;
+}
+
+/// O eco do desliga chegou: a lista mostra a gente sem mudo nem surdo, e o falso apagado.
+fn ecoDoDesliga(app: *App) bool {
+    const f = app.store.voiceFlags(me);
+    return !app.st.fake_deafened and !f.self_mute and !f.self_deaf;
+}
+
+/// Um eco atrasado (o nosso VOICE_STATE_UPDATE com mudo e surdo, depois do desliga) chegou:
+/// a lista mostra, e nada dele foi parar no mudo e no surdo de verdade. Antes, o gateway
+/// copiava os dois do eco e a próxima conexão de voz abria muda e surda de verdade.
+fn ecoSemEfeito(app: *App) bool {
+    const f = app.store.voiceFlags(me);
+    return f.self_mute and f.self_deaf and !app.st.fake_deafened and reaisDesligados(app);
+}
+
 fn foraDaCall(app: *App) bool {
     if (app.st.voice != null) return false;
     const cs = app.store.channel(voz) orelse return false;
@@ -401,6 +434,23 @@ pub const ops = [_]Op{
     expect("nenhum op 4 para o canal escondido (quem moveu foi o Discord)", pergunta(ctl("/ctl/check/op4?channel={d}&times=0", .{oculto_vazio}))),
     manda("movidos de volta para #voz", ctl("/ctl/movido?channel={d}", .{voz})),
     expectT("a gente volta para #voz, e o canal escondido, vazio, sai da lista", voltouVoz, 3000),
+
+    // O falso ensurdecido pelo net/discord.zig de verdade: o op 4 com mudo e surdo, e um eco
+    // atrasado do op 4 do liga, chegando depois do desliga, que não pode virar mudo e surdo
+    // de verdade (a conexão de voz seguinte abria assim).
+    s("rede: falso ensurdecido"),
+    click("voice-fake-deaf"),
+    expectT("o fantasma manda o op 4 de #voz, no servidor, com self_mute e self_deaf", pergunta(ctl("/ctl/check/op4flags?channel={d}&mute=1&deaf=1", .{voz})), 3000),
+    expectT("o eco dele chega: a lista mostra a gente muda e surda, como os outros veem", ecoDoLiga, 3000),
+    expect("a faixa mostra o falso (não \"transmitindo\")", falsoLigado),
+    expect("o mudo e o surdo de verdade (do app, da thread de voz e do gateway) continuam desligados", reaisDesligados),
+    click("voice-fake-deaf"),
+    expectT("desligado, o op 4 vai sem mudo nem surdo", pergunta(ctl("/ctl/check/op4flags?channel={d}&mute=0&deaf=0", .{voz})), 3000),
+    expectT("e o eco dele chega", ecoDoDesliga, 3000),
+    manda("um eco atrasado do op 4 do liga: o nosso VOICE_STATE_UPDATE com mudo e surdo", ctl("/ctl/movido?channel={d}&mute=1&deaf=1", .{voz})),
+    expectT("o eco chega (a lista mostra mudo e surdo) e não vira mudo nem surdo de verdade", ecoSemEfeito, 3000),
+    manda("o Discord volta a mandar o nosso estado sem mudo nem surdo", ctl("/ctl/movido?channel={d}", .{voz})),
+    expectT("a lista volta, sem mudo nem surdo", ecoDoDesliga, 3000),
     click("hangup"),
     expectT("sair manda o op 4 sem canal", pergunta("/ctl/check/op4?channel=null&times=1"), 3000),
     expectT("e a gente sai da lista de #voz", foraDaCall, 3000),

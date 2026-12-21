@@ -673,7 +673,10 @@ const Page = struct {
         var lb: [64]u8 = undefined;
         const keys = teclas.label(kb, acao, &lb);
         const wait = i18n.tr("Aperte a combinação… (Esc cancela)", "Press the keys… (Esc cancels)");
-        const shown_w = if (capturing) d.width(p.font(.medium), 13, wait) + 20 else keysWidth(p, keys) + 12;
+        // Sem atalho: a combinação padrão é de uma troca que a pessoa fez para outra ação
+        // (ui/atalhos.zig `de`).
+        const none = i18n.tr("sem atalho", "no shortcut");
+        const shown_w = if (capturing) d.width(p.font(.medium), 13, wait) + 20 else if (keys.len == 0) d.width(p.font(.medium), 13, none) + 20 else keysWidth(p, keys) + 12;
         const br: d.Rect = .{ .x = p.x + p.w - shown_w, .y = p.y + 2, .w = shown_w, .h = 32 };
         const hb = d.hit(ctx, p.id(), br);
         qa.mark(br, "keybind:{s}", .{@tagName(acao)});
@@ -686,6 +689,12 @@ const Page = struct {
             d.rect(p.dl, br, ctx.col(.accent).alpha(0.18), ctx.th.radius);
             d.border(p.dl, br, ctx.col(.accent), ctx.th.radius, 1.5);
             d.text(p.dl, p.font(.medium), 13, br.x + 10, d.centerY(br, 13), ctx.col(.text), wait);
+        } else if (keys.len == 0) {
+            qa.mark(br, "keybind-none:{s}", .{@tagName(acao)});
+            if (hb.hovered) d.rect(p.dl, br, ctx.col(.hover), ctx.th.radius);
+            d.border(p.dl, br, ctx.col(.border), ctx.th.radius, 1);
+            d.text(p.dl, p.font(.medium), 13, br.x + 10, d.centerY(br, 13), ctx.col(.muted), none);
+            d.tip(ctx, br, i18n.tr("Clique para trocar", "Click to change"), hb.hovered);
         } else {
             if (hb.hovered) d.rect(p.dl, br, ctx.col(.hover), ctx.th.radius);
             var x = br.right() - 6;

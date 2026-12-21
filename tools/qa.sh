@@ -163,6 +163,10 @@ QA_SUITE=escritas run "escritas" $bin --qa --theme classico
 printf '<?xml version="1.0"?>\n<fontconfig><cachedir>%s/qa-out/fc-cache</cachedir></fontconfig>\n' "$PWD" > qa-out/sem-fontes.conf
 QA_SUITE=sem-fontes FONTCONFIG_FILE="$PWD/qa-out/sem-fontes.conf" run "sem fontes" $bin --qa --theme classico
 QA_SUITE=voice run "mixer da call" $bin --qa --theme classico
+# Falso ensurdecido e falso mudo: o op 4, a thread de voz só com o de verdade, o fantasma e o
+# botão direito dele, desligar a função por cada caminho, a paleta e o mudo com a rede parada.
+QA_SUITE=falso run "falso ensurdecido" $bin --qa --theme classico
+QA_SUITE=falso QA_PREFIX=terminal- run "falso ensurdecido (terminal)" $bin --qa --theme terminal
 # As outras baterias do qa_runner.zig rodam dentro da geral ou da "tema" (threads, conta,
 # proxy, chamada, voz, dispositivos, rtl...) ou têm script próprio: lsp-quit em
 # tools/qa_lsp.sh, bandeja-* em tools/qa_bandeja.sh, plugins-tls em tools/qa_http_tls.sh,

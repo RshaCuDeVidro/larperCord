@@ -146,13 +146,32 @@ pub fn altGr(cb: Combinacao) bool {
 pub const Personalizados = struct {
     custom: [n_acoes]?Combinacao = @splat(null),
 
-    /// As combinações que valem agora para `acao` (a trocada, ou as do padrão).
+    /// As combinações que valem agora para `acao`: a trocada, ou as do padrão menos as que a
+    /// pessoa deu a outra ação. A troca dela ganha do padrão: um padrão novo numa versão nova
+    /// (o Ctrl+Shift+F do falso ensurdecido, na 0.8.4) não apaga o atalho que alguém já tinha
+    /// posto nessa combinação, e a ação nova fica sem ele até a combinação ficar livre.
     pub fn de(p: *const Personalizados, acao: Acao, out: []Combinacao) []Combinacao {
         if (p.custom[@intFromEnum(acao)]) |cb| {
             out[0] = cb;
             return out[0..1];
         }
-        return comb.parseList(deAcao(acao).teclas, out);
+        const padrao = comb.parseList(deAcao(acao).teclas, out);
+        var n: usize = 0;
+        for (padrao) |cb| {
+            if (p.trocadaPara(cb, acao)) continue;
+            out[n] = cb;
+            n += 1;
+        }
+        return out[0..n];
+    }
+
+    /// Alguma ação (fora `menos`) foi trocada para `cb`?
+    fn trocadaPara(p: *const Personalizados, cb: Combinacao, menos: Acao) bool {
+        for (p.custom, 0..) |x, i| {
+            if (i == @intFromEnum(menos)) continue;
+            if (x) |y| if (y.eql(cb)) return true;
+        }
+        return false;
     }
 
     /// De que ação é `cb` agora (fora `menos`).
@@ -241,10 +260,11 @@ pub const Personalizados = struct {
         return true;
     }
 
-    /// Depois de ler todas as linhas: duas ações na mesma combinação (arquivo editado à
-    /// mão, versão antiga) não valem. A troca que bate em outra ação volta ao padrão,
-    /// até não sobrar briga; os padrões nunca brigam entre si (teste abaixo), então
-    /// termina. Entre duas trocas na mesma tecla fica a de baixo na lista.
+    /// Depois de ler todas as linhas: duas trocas na mesma combinação (arquivo editado à
+    /// mão) não valem. A que bate em outra volta ao padrão, até não sobrar briga; os padrões
+    /// nunca brigam entre si (teste abaixo), então termina. Entre duas trocas na mesma tecla
+    /// fica a de baixo na lista. Uma troca na tecla do padrão de outra ação não é briga: a
+    /// troca fica, e a outra ação perde essa tecla (`de`).
     pub fn settle(p: *Personalizados) void {
         var changed = true;
         while (changed) {
@@ -388,14 +408,18 @@ test "atalhos personalizáveis: duas ações trocadas de lugar sobrevivem a reab
 
 test "atalhos personalizáveis: briga no arquivo volta ao padrão, e Padrão não pisa em ninguém" {
     var p: Personalizados = .{};
-    // Arquivo editado à mão: a paleta e o mudo no mesmo Alt+P, e o mudo no Ctrl+F da busca.
+    // Arquivo editado à mão: a paleta e o mudo no mesmo Alt+P, e o ensurdecer no Ctrl+F da
+    // busca (a troca ganha do padrão: a busca fica sem o Ctrl+F).
     p.custom[@intFromEnum(Acao.paleta)] = Combinacao.parse("Alt+P").?;
     p.custom[@intFromEnum(Acao.mutar)] = Combinacao.parse("Alt+P").?;
     p.custom[@intFromEnum(Acao.ensurdecer)] = Combinacao.parse("Ctrl+F").?;
     p.settle();
     try std.testing.expect(!p.trocado(.paleta));
     try std.testing.expect(p.trocado(.mutar));
-    try std.testing.expect(!p.trocado(.ensurdecer));
+    try std.testing.expect(p.trocado(.ensurdecer));
+    var bb: [4]Combinacao = undefined;
+    try std.testing.expectEqual(@as(usize, 0), p.de(.buscar, &bb).len);
+    try std.testing.expectEqual(@as(?Acao, .ensurdecer), p.dono(Combinacao.parse("Ctrl+F").?, null));
     inline for (@typeInfo(Acao).@"enum".field_names) |name| {
         const a = @field(Acao, name);
         var buf: [4]Combinacao = undefined;
@@ -407,6 +431,32 @@ test "atalhos personalizáveis: briga no arquivo volta ao padrão, e Padrão nã
     q.set(.paleta, Combinacao.parse("Ctrl+T").?);
     try std.testing.expectEqual(@as(?Acao, .paleta), q.donoDoPadrao(.proximo_tema));
     try std.testing.expectEqual(@as(?Acao, null), q.donoDoPadrao(.paleta));
+}
+
+test "atalhos personalizáveis: um padrão novo não apaga a troca que já estava na combinação" {
+    const kdl = @import("../theme/kdl.zig");
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    // O settings.kdl de antes da 0.8.4: o mudo no Ctrl+Shift+F, que a 0.8.4 deu de padrão ao
+    // falso ensurdecido.
+    const nodes = try kdl.parse(arena.allocator(), "keybind \"mutar\" \"Ctrl+Shift+F\"\n", null);
+    var p: Personalizados = .{};
+    for (nodes) |*n| try std.testing.expect(p.applyNode(n));
+    p.settle();
+    const f = Combinacao.parse("Ctrl+Shift+F").?;
+    var buf: [4]Combinacao = undefined;
+    // A troca da pessoa fica, e o Ctrl+Shift+F é só do mudo.
+    try std.testing.expect(p.trocado(.mutar));
+    try std.testing.expect(p.de(.mutar, &buf)[0].eql(f));
+    try std.testing.expectEqual(@as(usize, 0), p.de(.ensurdecer_falso, &buf).len);
+    try std.testing.expectEqual(@as(?Acao, .mutar), p.dono(f, null));
+    // Ninguém mais pega o Ctrl+Shift+F pela tela enquanto ele é do mudo.
+    try std.testing.expectEqual(Personalizados.Porque.em_uso, p.pode(.ensurdecer, f));
+    try std.testing.expectEqual(Personalizados.Porque.em_uso, p.pode(.ensurdecer_falso, f));
+    // O mudo sai de lá: o falso ensurdecido volta ao padrão dele.
+    p.set(.mutar, Combinacao.parse("Alt+M").?);
+    try std.testing.expect(p.de(.ensurdecer_falso, &buf)[0].eql(f));
+    try std.testing.expectEqual(@as(?Acao, .ensurdecer_falso), p.dono(f, null));
 }
 
 test "atalhos personalizáveis: as teclas da caixa de texto, do zoom e o AltGr ficam de fora" {
