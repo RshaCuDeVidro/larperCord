@@ -2061,7 +2061,13 @@ pub const Gateway = struct {
                     // manda o grupo novo do DAVE) ou cai com 4014/4022 e
                     // volta pelo VOICE_SERVER_UPDATE. Trocar de canal por
                     // aqui já mudou `voice_channel` antes do op 4.
-                    if (g.voice_channel != 0 and ch != g.voice_channel) g.voice_moved.moved(nowMs());
+                    if (g.voice_channel != 0 and ch != g.voice_channel) {
+                        g.voice_moved.moved(nowMs());
+                        // O "pronta" que vale é o da conexão depois da troca: o da conexão
+                        // de antes limparia a troca no tick seguinte, e uma queda logo depois
+                        // não pediria o canal de novo.
+                        if (g.voice) |vc| vc.ready.store(false, .release);
+                    }
                     if (g.voice) |vc| vc.channel.store(ch, .release);
                     g.voice_channel = ch;
                     if (!g.voice_fake_mute and !g.voice_fake_deaf) {

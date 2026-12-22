@@ -1575,7 +1575,11 @@ const Worker = struct {
 
     fn initDave(w: *Worker, version: u16) void {
         var d = Dave.init(w.v.channel.load(.acquire), w.v.user, version) orelse {
+            // Sem o DAVE, numa call que pede E2EE nada sai (davePronto) e nada se decifra:
+            // ficar na call com o microfone mudo sem aviso é pior que sair dizendo por quê.
             std.log.warn("voz: DAVE indisponível", .{});
+            w.v.notice("o Discord exigiu E2EE (DAVE) e a negociação falhou ({d}).", "Discord requires E2EE (DAVE) and negotiation failed ({d}).", .{version});
+            w.end = .fatal;
             return;
         };
         d.setLocalSsrc(w.ssrc);
