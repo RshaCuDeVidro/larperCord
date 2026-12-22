@@ -4681,6 +4681,10 @@ pub const App = struct {
                         e.type == c.SDL_EVENT_RENDER_TARGETS_RESET or e.type == c.SDL_EVENT_RENDER_DEVICE_RESET) app.gate.redraw();
                     // O desenho guardado nas texturas das camadas se perdeu junto.
                     if (e.type == c.SDL_EVENT_RENDER_TARGETS_RESET or e.type == c.SDL_EVENT_RENDER_DEVICE_RESET) @import("ui/camada.zig").invalidate();
+                    // No registro de depuração: a GPU que perdeu os alvos ou o dispositivo inteiro
+                    // (com o dispositivo refeito, as texturas de antes ficam vazias).
+                    if (e.type == c.SDL_EVENT_RENDER_TARGETS_RESET or e.type == c.SDL_EVENT_RENDER_DEVICE_RESET or e.type == c.SDL_EVENT_RENDER_DEVICE_LOST)
+                        std.log.warn("renderizador: {s}", .{if (e.type == c.SDL_EVENT_RENDER_TARGETS_RESET) "alvos perdidos" else if (e.type == c.SDL_EVENT_RENDER_DEVICE_RESET) "dispositivo refeito" else "dispositivo perdido"});
                     // Escolhendo um elemento no Inspetor: o clique escolhe e não chega ao app.
                     if (inspetor.takeEvent(&e)) {
                         got = c.SDL_PollEvent(&e);
@@ -4715,6 +4719,14 @@ pub const App = struct {
                     // A tela cheia do vídeo acompanha a da janela (saiu por fora, ele sai junto).
                     if (e.type == c.SDL_EVENT_WINDOW_ENTER_FULLSCREEN or e.type == c.SDL_EVENT_WINDOW_LEAVE_FULLSCREEN)
                         @import("ui/video.zig").janelaEvento(e.type == c.SDL_EVENT_WINDOW_ENTER_FULLSCREEN);
+                    // No registro de depuração: o tamanho em pixels e o renderizador ao entrar e
+                    // sair da tela cheia (o que muda na GPU é por aí).
+                    if (e.type == c.SDL_EVENT_WINDOW_ENTER_FULLSCREEN or e.type == c.SDL_EVENT_WINDOW_LEAVE_FULLSCREEN) if (app.win.window) |w| {
+                        var pw: c_int = 0;
+                        var ph: c_int = 0;
+                        _ = c.SDL_GetWindowSizeInPixels(w, &pw, &ph);
+                        std.log.info("tela cheia: {s}, {d}x{d} px, escala {d:.2}, renderizador {s}", .{ if (e.type == c.SDL_EVENT_WINDOW_ENTER_FULLSCREEN) "entrou" else "saiu", pw, ph, platform.contentScale(w), if (c.SDL_GetRendererName(app.win.renderer)) |v| std.mem.span(v) else "?" });
+                    };
                     // Solto em cima do painel da mesa de som: o som entra nela (lido e copiado por
                     // trás). Fora dele, mesmo com o painel aberto, vai para onde iria sem ele.
                     if (e.type == c.SDL_EVENT_DROP_FILE and @import("ui/mesa_som.zig").recebeSoltar(&app.st, e.drop.x / app.uiScale(), e.drop.y / app.uiScale())) {
@@ -5151,6 +5163,8 @@ pub const App = struct {
                 _ = c.SDL_SetRenderScale(r, app.io.*.DisplayFramebufferScale.x, app.io.*.DisplayFramebufferScale.y);
                 _ = c.SDL_SetRenderDrawColorFloat(r, clear[0], clear[1], clear[2], clear[3]);
                 _ = c.SDL_RenderClear(r);
+                // No Vulkan, o quadro de antes acaba na GPU antes destes vértices (window.zig).
+                platform.depoisDeLimpar(r);
             }
             if (app.opts.stats) {
                 const dd = c.ImGui_GetDrawData();

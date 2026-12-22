@@ -264,6 +264,40 @@ pub const Window = struct {
 fn setupRenderer(renderer: *c.SDL_Renderer) void {
     _ = c.SDL_SetRenderVSync(renderer, 1);
     _ = c.SDL_SetRenderDrawBlendMode(renderer, c.SDL_BLENDMODE_NONE);
+    espera_gpu = esperaQuadroAnterior(if (c.SDL_GetRendererName(renderer)) |n| std.mem.span(n) else "");
+}
+
+/// O renderizador aberto precisa de `depoisDeLimpar` (ver lá).
+var espera_gpu = false;
+
+/// O Vulkan do SDL (3.4) tem um jogo só de buffers de vértices para todos os quadros:
+/// cada quadro começa a escrever do primeiro de novo, sem esperar a GPU acabar os quadros
+/// de antes (ela só espera o de alguns quadros atrás). Em tela cheia a imagem vai direto
+/// para o monitor, e cada quadro pode ficar na fila da GPU até a troca de tela seguinte:
+/// rolando a conversa, o quadro novo escrevia os vértices por cima dos de um quadro que
+/// ainda ia ser desenhado, e imagens, avatares e emojis saíam no lugar errado. Os outros
+/// (Direct3D, OpenGL, o "gpu" do SDL) usam um buffer novo a cada quadro.
+pub fn esperaQuadroAnterior(nome: []const u8) bool {
+    return std.mem.eql(u8, nome, "vulkan");
+}
+
+/// Logo depois do SDL_RenderClear de um quadro (ou de uma textura de desenho), antes de
+/// desenhar: no Vulkan, manda a limpeza para a GPU e espera ela acabar tudo o que já
+/// tinha, e só então os vértices deste quadro são escritos. A espera é a da troca de tela
+/// (o vsync), que o quadro faria de qualquer jeito; nos outros renderizadores, nada.
+pub fn depoisDeLimpar(renderer: ?*c.SDL_Renderer) void {
+    if (!espera_gpu) return;
+    // O SDL_FlushRenderer termina no InvalidateCachedState do Vulkan, que fecha o comando
+    // aberto (a limpeza), manda e espera a fila ficar parada (vkQueueWaitIdle). Sem nada
+    // gravado ele não esperaria: por isso depois da limpeza, e não antes.
+    _ = c.SDL_FlushRenderer(renderer orelse return);
+}
+
+test "só o Vulkan espera o quadro anterior antes de escrever os vértices" {
+    try std.testing.expect(esperaQuadroAnterior("vulkan"));
+    for ([_][]const u8{ "direct3d11", "direct3d12", "direct3d", "opengl", "opengles2", "gpu", "software", "" }) |n| {
+        try std.testing.expect(!esperaQuadroAnterior(n));
+    }
 }
 
 /// How much the display scale asks for beyond what SDL already applies. On macOS
