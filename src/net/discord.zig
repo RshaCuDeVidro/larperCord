@@ -5248,33 +5248,45 @@ pub const Gateway = struct {
         }
     }
 
-    /// Recolhe a thread de voz que terminou sozinha. Movido (4014): espera
-    /// o servidor novo por alguns segundos; se não vier, tenta de novo com o
-    /// que tem e, na falha, avisa que caiu.
+    /// Recolhe a thread de voz que terminou sozinha. Movido (4014/4022): espera
+    /// o servidor novo por alguns segundos; se não vier, avisa que caiu (ou pede
+    /// o canal de novo, uma vez, se a queda foi logo depois de sermos movidos).
     fn voiceTick(g: *Gateway) void {
         transmissao_net.tick(g);
-        if (g.voice) |vc| switch (vc.ended.load(.acquire)) {
-            .running => return,
-            .moved => {
-                g.killVoice();
-                if (g.voice_wait_until == 0) g.voice_wait_until = nowMs() + 5000;
-            },
-            .fatal => {
-                g.killVoice();
-                g.voice_wait_until = 0;
-                g.voiceLost();
-            },
-            .stopped => {
-                g.killVoice();
-                g.voice_wait_until = 0;
-            },
-        };
+        if (g.voice) |vc| {
+            // A conexão nova já abriu: a partir daqui uma queda não é mais a troca
+            // de canal que nos trouxe aqui (não pode pedir o canal de novo à toa).
+            if (vc.isReady()) g.voice_moved.clear();
+            switch (vc.ended.load(.acquire)) {
+                .running => return,
+                .moved => {
+                    g.killVoice();
+                    // 4014/4022 invalidam o endpoint e o token antigos: o servidor
+                    // novo (se houver) vem pelo VOICE_SERVER_UPDATE. Reusar os velhos
+                    // só dava 4006.
+                    g.voice_endpoint_len = 0;
+                    std.crypto.secureZero(u8, &g.voice_token);
+                    g.voice_token_len = 0;
+                    if (g.voice_wait_until == 0) g.voice_wait_until = nowMs() + 5000;
+                },
+                .fatal => {
+                    g.killVoice();
+                    g.voice_wait_until = 0;
+                    g.voiceLost();
+                },
+                .stopped => {
+                    g.killVoice();
+                    g.voice_wait_until = 0;
+                },
+            }
+        }
         if (g.voice_wait_until != 0 and nowMs() >= g.voice_wait_until) {
             g.voice_wait_until = 0;
             if (g.voice == null and g.voice_channel != 0) {
-                if (g.voice_endpoint_len > 0 and g.voice_token_len > 0) {
-                    g.tryStartVoice();
-                } else g.voiceLost();
+                g.voice_endpoint_len = 0;
+                std.crypto.secureZero(u8, &g.voice_token);
+                g.voice_token_len = 0;
+                g.voiceLost();
             }
         }
     }

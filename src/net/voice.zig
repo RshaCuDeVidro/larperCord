@@ -161,6 +161,9 @@ pub const Voice = struct {
     deafened: std.atomic.Value(bool) = .init(false),
     stopping: std.atomic.Value(bool) = .init(false),
     ended: std.atomic.Value(Ended) = .init(.running),
+    /// A sessão já abriu (op 4) e fechou o handshake: uma queda depois disto não é mais
+    /// a troca de canal que nos trouxe até aqui.
+    ready: std.atomic.Value(bool) = .init(false),
     thread: ?*c.SDL_Thread = null,
     volume_mutex: ?*c.SDL_Mutex = null,
     volumes: std.AutoHashMapUnmanaged(Id, f32) = .empty,
@@ -211,6 +214,10 @@ pub const Voice = struct {
             c.SDL_WaitThread(t, null);
             v.thread = null;
         }
+    }
+
+    pub fn isReady(v: *const Voice) bool {
+        return v.ready.load(.acquire);
     }
 
     pub fn deinit(v: *Voice) void {
@@ -279,6 +286,7 @@ pub const Voice = struct {
     }
 
     fn status(v: *Voice, st: ev.VoiceStatus) void {
+        if (v.tipo == .call) v.ready.store(st == .connected, .release);
         if (v.tipo == .tela_envio) {
             // A nossa transmissão: no ar quando a conexão fica pronta (a queda de vez quem
             // conta é o gateway, net/transmissao_net.zig).
@@ -363,6 +371,8 @@ const Worker = struct {
     resuming: bool = false,
     end: ?End = null,
     dave: ?Dave = null,
+    /// Versão do DAVE que o servidor pediu no op 4 (0 = chamada sem E2EE).
+    dave_ver: u16 = 0,
     /// Quem está na call e de quem é cada SSRC. Chegam (op 11, 5, 18, 20)
     /// antes da descrição da sessão, quando o DAVE ainda nem existe: ficam
     /// aqui e entram no DAVE quando ele nasce.
@@ -482,6 +492,7 @@ const Worker = struct {
                     w.connected = false;
                     if (w.dave) |*d| d.deinit();
                     w.dave = null;
+                    w.dave_ver = 0;
                     w.prepararVideo();
                     w.v.status(.connecting);
                 },
@@ -954,12 +965,27 @@ const Worker = struct {
 
     // --- A nossa câmera (net/video_envia.zig) --------------------------------
 
+    /// Numa sessão com DAVE, a mídia só pode sair depois que o MLS/cifrador está
+    /// pronto (a chave do grupo já vale). Mandar RTP em claro antes disso faz o
+    /// Discord encerrar a call inteira com 4022 ("Call terminated"). Sem E2EE
+    /// (versão 0, inclusive depois de um downgrade executado), sai em claro.
+    fn davePronto(w: *Worker) bool {
+        if (w.dave) |*dave| return dave.enabled or dave.version == 0;
+        return w.dave_ver == 0;
+    }
+
+    /// Dá para mandar áudio agora: a chave do transporte e, numa call com E2EE,
+    /// o DAVE já cifrando (antes disso o microfone fica guardado, sem mandar RTP).
+    fn podeMandarAudio(w: *Worker) bool {
+        if (!w.connected or !w.have_secret) return false;
+        return w.davePronto();
+    }
+
     /// Dá para mandar vídeo agora: a chave do transporte e, numa call com E2EE, o DAVE
     /// já cifrando (antes disso, quem recebe não decifra; sem E2EE, vai em claro).
     fn podeMandarVideo(w: *Worker) bool {
         if (!w.connected or !w.have_secret) return false;
-        const dave = if (w.dave) |*d| d else return true;
-        return dave.enabled or dave.version == 0;
+        return w.davePronto();
     }
 
     /// O que net/video_envia.zig pede à conexão.
@@ -1507,6 +1533,7 @@ const Worker = struct {
         for (keys, 0..) |kv, i| w.secret[i] = @intCast(std.math.clamp(j.int(kv) orelse 0, 0, 255));
         w.have_secret = true;
         const dave_ver: u16 = @intCast(std.math.clamp(j.int(j.get(d, "dave_protocol_version")) orelse 0, 0, 1));
+        w.dave_ver = dave_ver;
         dbg("sessão pronta (DAVE v{d})", .{dave_ver});
         dbg("sessão: mandar áudio em {s}, vídeo em {s}", .{ j.str(j.get(d, "audio_codec")) orelse "-", j.str(j.get(d, "video_codec")) orelse "-" });
         if (w.v.tipo != .tela) {
@@ -1725,6 +1752,9 @@ const Worker = struct {
     }
 
     fn sendOpus(w: *Worker, frame: []const u8) void {
+        // Numa sessão DAVE, nada de Opus em claro antes de o MLS dar a chave: o
+        // Discord encerra a call (4022) quando começa a chegar mídia sem DAVE.
+        if (!w.podeMandarAudio()) return;
         var payload = frame;
         var dave_buf: [2048]u8 = undefined;
         if (w.dave) |*dave| if (dave.enabled and !std.mem.eql(u8, frame, &silence)) {
