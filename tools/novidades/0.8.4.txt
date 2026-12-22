@@ -1,0 +1,30 @@
+# Os roteiros dos clipes do cartão de novidades da 0.8.4 (tools/gravar_novidades.sh 0.8.4).
+# O formato é o da 0.8.1 (tools/novidades/0.8.1.txt): uma linha por clipe,
+#   clipe | argumentos do app | roteiro (passos de src/app_cena.zig)
+# na demonstração, fora da tela, no tema clássico escuro, numa janela de 1280x720 pontos;
+# `grava:x,y,w,h` é o pedaço que vira clipe, sempre 16:9 (a largura decide a densidade:
+# 1280 → 0,75; 1200 → 0,8; 1129,41 → 0,85; 1066,67 → 0,9; 960 → 1; 800 → 1,2;
+# 711,11 → 1,35; 640 → 1,5). {pt|en}: o texto do idioma gravado; {raiz}: a pasta do
+# repositório. Os menus de contexto ficam com os submenus (o padrão da 0.8.4).
+#
+# O som de um programa só no compartilhar a tela não tem clipe: a demonstração roda sem
+# PipeWire, e o painel diria "nenhum outro programa está tocando som agora".
+
+# --- Conversa ---
+gif-captions | | canal:500005+pausa:300+grava:75.294,42.353,1129.412,635.294+pausa:150+clique:composer-gif+pausa:300+paira:gif:0+pausa:150+clique:gif-caption:0+pausa:400+texto:{deploy na sexta às 18h|deploy on friday at 6pm}+pausa:400+clique:gif-caption-mode:balao+pausa:600+clique:gif-caption-send+pausa:500+para+pausa:6000+grava:75.294,42.353,1129.412,635.294+pausa:2300+para
+image-editor | | canal:500005+pausa:400+anexa:{raiz}/tools/novidades/0.8.4-conversa-{pt|en}.png+pausa:700+grava:0,0,1280,720+pausa:150+clique:upload-edit:0+pausa:400+tecla:a+em:editor-imagem:0.95,0.2+aperta+em:editor-imagem:0.83,0.6+solta+pausa:200+tecla:t+clique:editor-nivel:3+em:editor-imagem:0.55,0.06+aperta+solta+texto:{é meu!!|that's mine!!}+tecla:enter+pausa:200+tecla:b+em:editor-imagem:0.12,0.56+aperta+em:editor-imagem:0.31,0.7+solta+pausa:900+tecla:enter+pausa:400+tecla:enter+mouse:1000,470+pausa:1000+para
+send-later | | canal:500005+pausa:400+grava:80,45,1200,675+pausa:100+clique:composer+texto:{feliz aniversário, Aninha! 🎂|happy birthday, Aninha! 🎂}+pausa:200+clique:compose-options+pausa:300+clique:compose-send-later+pausa:700+clique:schedule-preset:amanha+pausa:700+clique:schedule-strip+pausa:1400+para
+
+# --- Calls ---
+soundboard | | voz+clique:voice-view+mesa:nova+pausa:600+clique:voice-soundboard+pausa:700+grava:40,45,1066.667,600+pausa:200+clique:soundboard-cat:2+pausa:700+clique:soundboard-cat:0+pausa:300+clique:soundboard-tile:6+pausa:900+clique:soundboard-fx+pausa:300+em:soundboard-pitch:0.7,0.5+aperta+solta+pausa:1500+clique:soundboard-stop+pausa:400+para
+
+# --- Servidores ---
+role-members | | canal:500005+pausa:400+grava:150.588,42.353,1129.412,635.294+pausa:300+chega:1002:{<@&500902> alguém pode revisar o PR do tema?|<@&500902> can someone review the theme PR?}+pausa:1100+clique:mention-role:500902+pausa:1100+clique:membros-cargo-filtro-online+pausa:800+clique:membros-cargo-membro:1002+pausa:1800+para
+
+# --- Conversa ---
+message-links | | canal:500005+pausa:400+grava:270,250.435,834.783,469.565+pausa:200+chega:1003:{a foto mais bonita desse canal: <msg:@5>|best photo in this channel: <msg:@5>}+pausa:1600+clique:msglink:#1+pausa:1400+para
+submenus | | canal:500005+pausa:400+grava:300,180,960,540+pausa:300+direito:msg:@1+pausa:500+paira:menu-grupo:Reagir+pausa:1100+paira:menu-grupo:Guardar+pausa:1100+paira:menu-grupo:Mais+pausa:1400+para
+color-swatches | | canal:500005+pausa:400+grava:315,320,711.111,400+pausa:300+chega:1003:{o laranja do botão é #ff5500, o fundo #7c3aed e o verde rgb(46, 204, 113)|the button orange is #ff5500, the background #7c3aed and the green rgb(46, 204, 113)}+pausa:900+paira:color-swatch:#1+pausa:1200+paira:color-swatch:#2+pausa:1000+clique:color-swatch:#2+pausa:1400+para
+
+# --- Pessoas ---
+last-seen | | canal:900000+pausa:400+mouse:900,640+grava:72,0,872.727,490.909+pausa:1000+status:1001:offline+pausa:1500+em:dm-last-seen:1001:0.93,0.5+pausa:2800+para

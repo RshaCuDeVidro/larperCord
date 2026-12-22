@@ -498,6 +498,28 @@ def theme_uses():
     return uses
 
 
+NOVIDADES = SRC / "core" / "novidades.kdl"
+NOVIDADES_EN = re.compile(r'(?<![\w-])en="((?:[^"\\]|\\.)*)"')
+
+
+def novidades_keys():
+    """Os textos em inglês do cartão "O que há de novo" (src/core/novidades.kdl: o nome de
+    cada seção e o título e a legenda de cada página). O arquivo traz o inglês, o português
+    e o japonês; os outros idiomas mostram a tradução desse inglês no arquivo do idioma
+    (ui/novidades.zig), quando ele tem, e o inglês quando não. Por isso essas chaves podem
+    estar num i18n/*.kdl (nem sobrando, nem marcadas fora de uso pelo --update), mas não
+    contam como faltando: o japonês nem precisa delas."""
+    out = set()
+    for line in NOVIDADES.read_text(encoding="utf-8").splitlines():
+        if line.lstrip().startswith("//"):
+            continue
+        for m in NOVIDADES_EN.finditer(line):
+            text = re.sub(r"\\(.)", lambda e: {"n": "\n", "t": "\t"}.get(e.group(1), e.group(1)), m.group(1))
+            if text:
+                out.add(text)
+    return out
+
+
 _files = None
 
 
@@ -1047,7 +1069,7 @@ def language_status(uses):
             "unreviewed": unreviewed(tf, keys),
             "missing": len(keys - have) + sum(1 for e in live if e.key in keys and not e.text()),
             "placeholders": sum(1 for e in live if e.key in keys and e.text() and not e.translated()),
-            "stale": len(have - keys), "forms": forms_of(h, h.get("code", path.stem)),
+            "stale": len(have - keys - novidades_keys()), "forms": forms_of(h, h.get("code", path.stem)),
         })
     return out
 
@@ -1077,7 +1099,7 @@ def cmd_check(uses, dynamic, lang, strict=False, file=None):
         have = {e.key for e in live if e.text()}
         missing = keys - have
         missing_total += len(missing)
-        stale = sorted({e.key for e in live} - keys, key=sort_key)
+        stale = sorted({e.key for e in live} - keys - novidades_keys(), key=sort_key)
         done, total = coverage(tf, keys)
         print(f"{rel} ({tf.header.get('language', '?')}): {len(live)} traduções, {done} de {total} textos traduzidos ({100 * done // max(total, 1)}%)")
         if tf.unreviewed_line is not None:
@@ -1230,6 +1252,7 @@ def cmd_update(uses, src_file, context=True):
             continue
         entries[e.key] = e
     added = stale = revived = 0
+    extra = novidades_keys()
     lines = tf.head_text.split("\n") if tf.head_text else header_lines(code, code, "", forms)
     if "language" not in tf.header:
         lines += ["", f"language {kdl_quote(code)} code={kdl_quote(code)}"]
@@ -1248,12 +1271,15 @@ def cmd_update(uses, src_file, context=True):
             lines += template_entry(key, by_key[key], forms, context, tf.header.get("plurals") or code)
             added += 1
             continue
-        live = key in by_key
+        # (O texto do cartão de novidades vale mesmo sem estar no código: novidades_keys.)
+        live = key in by_key or key in extra
         if live and e.dropped:
             revived += 1
         if not live and not e.dropped:
             stale += 1
-        ctx = [context_line(by_key[key])] if live and context else []
+        ctx = [context_line(by_key[key])] if key in by_key and context else []
+        if key not in by_key and live and context:
+            ctx = ["//: the What's new card (src/core/novidades.kdl)"]
         if ctx and e.forms and any(u.one is not None for u in by_key[key]):
             ctx.append(forms_hint(tf.header.get("plurals") or code))
         if not live:

@@ -39,7 +39,8 @@
 #   TMPDIR       onde os quadros ficam enquanto o clipe é montado (padrão: .zig-cache/,
 #                uns 700 MB por clipe de 10 s)
 #
-# No roteiro, {pt|en} vira o texto do idioma gravado (para as marcas com o rótulo traduzido).
+# No roteiro, {pt|en} vira o texto do idioma gravado (para as marcas com o rótulo traduzido),
+# e {raiz} a pasta do repositório (`anexa:{raiz}/tools/novidades/...`).
 # Precisa de ffmpeg com libwebp; a folha de contato usa o ImageMagick.
 set -euo pipefail
 # Números com ponto (o printf e o awk de um sistema em português usariam vírgula).
@@ -153,7 +154,8 @@ while IFS='|' read -r clipe args roteiro; do
     d="$(densidade "$roteiro")" || { echo "$clipe: $d" >&2; exit 1; }
     for lang in $langs; do
         # {pt|en}: o texto do idioma.
-        r="$(LANG_REC="$lang" python3 -I -c 'import os,re,sys; l=os.environ["LANG_REC"]; print(re.sub(r"\{([^|{}]*)\|([^|{}]*)\}", lambda m: m.group(1) if l=="pt" else m.group(2), sys.argv[1]))' "$roteiro")"
+        # {raiz}: a pasta do repositório (os arquivos que o roteiro anexa, em tools/novidades/).
+        r="$(LANG_REC="$lang" RAIZ="$root" python3 -I -c 'import os,re,sys; l=os.environ["LANG_REC"]; s=sys.argv[1].replace("{raiz}", os.environ["RAIZ"]); print(re.sub(r"\{([^|{}]*)\|([^|{}]*)\}", lambda m: m.group(1) if l=="pt" else m.group(2), s))' "$roteiro")"
         # A densidade do clipe antes de tudo; a janela já nasce com os pixels dela
         # (LARPER_JANELA: a janela em pontos vezes a densidade).
         r="escala:$d+$r"

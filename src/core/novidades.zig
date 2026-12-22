@@ -7,7 +7,8 @@
 //! (docs/novidades/<versão>/<clipe>-<idioma>.webp, publicado no GitHub Pages), baixados
 //! só com o cartão aberto e guardados na pasta de cache. Há clipe em inglês e em
 //! português; os outros idiomas usam o inglês, com a legenda traduzida quando o arquivo
-//! tem.
+//! tem (en, pt e ja) ou, sem ela, a tradução do inglês no arquivo do idioma
+//! (i18n/ru.kdl…; ui/novidades.zig).
 //!
 //! A 0.8.1 é a primeira versão com o cartão: o dela é um passeio pelo que o larperCord tem
 //! e o Discord não (`tour=#true`), que também aparece para quem instala agora, depois de
@@ -59,11 +60,19 @@ pub const Textos = struct {
     /// O texto de `codigo` ("pt", "ja", "pt-BR"…): o exato, o da língua sem a região, o
     /// inglês, ou o primeiro que houver.
     pub fn em(tx: Textos, codigo: []const u8) []const u8 {
+        if (tx.proprio(codigo)) |s| return s;
+        for (tx.pares) |p| if (std.mem.eql(u8, p.idioma, "en")) return p.texto;
+        return if (tx.pares.len > 0) tx.pares[0].texto else "";
+    }
+
+    /// Só o texto do próprio idioma (o exato ou o da língua sem a região), sem cair no
+    /// inglês: null quando o arquivo não tem esse idioma (ui/novidades.zig procura então a
+    /// tradução do inglês no arquivo do idioma, i18n/<código>.kdl).
+    pub fn proprio(tx: Textos, codigo: []const u8) ?[]const u8 {
         for (tx.pares) |p| if (std.ascii.eqlIgnoreCase(p.idioma, codigo)) return p.texto;
         const base = codigo[0 .. std.mem.indexOfAny(u8, codigo, "-_") orelse codigo.len];
         for (tx.pares) |p| if (std.ascii.eqlIgnoreCase(p.idioma, base)) return p.texto;
-        for (tx.pares) |p| if (std.mem.eql(u8, p.idioma, "en")) return p.texto;
-        return if (tx.pares.len > 0) tx.pares[0].texto else "";
+        return null;
     }
 };
 
@@ -314,6 +323,12 @@ test "novidades: lê o arquivo" {
     try t.expectEqualStrings("Video", v.paginas[0].titulo.em("ja"));
     try t.expectEqualStrings("カメラ", v.paginas[0].legenda.em("ja"));
     try t.expectEqualStrings("Video", v.paginas[0].titulo.em("ru"));
+    // Sem o idioma no arquivo, `proprio` não inventa: a interface procura a tradução do
+    // inglês no arquivo do idioma.
+    try t.expect(v.paginas[0].titulo.proprio("ru") == null);
+    try t.expect(v.paginas[0].titulo.proprio("ja") == null);
+    try t.expectEqualStrings("カメラ", v.paginas[0].legenda.proprio("ja").?);
+    try t.expectEqualStrings("Vídeo", v.paginas[0].titulo.proprio("pt-BR").?);
     try t.expectEqualStrings("通話", m.secao("calls").?.nome.em("ja"));
     try t.expect(m.versao("0.9.0") == null);
     try t.expectEqualStrings("0.8.1", m.tourVersao().?.nome);
