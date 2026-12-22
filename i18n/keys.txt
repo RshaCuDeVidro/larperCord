@@ -23,6 +23,7 @@
 "Delete after…" in your message's menu and in the box's send options: the times from Settings → Features (5 min, 1 h, 8 h, 24 h or 7 days at first) or a custom time, and "Always in this channel". The app deletes it on time, open or in the tray; if it was closed, it deletes as soon as it connects again. The list stays on this computer only.
 "Delete after…" on your messages: the times below, a custom one, or always on in a channel. Deletes on time, even in the tray.
 "Playing …" from the game open on your computer.
+"{s}" didn't play: you left the call
 "{s}" is damaged or has no sound
 "{s}" is longer than 60 s
 "{s}" is over 10 MB
@@ -188,11 +189,13 @@ a light, native Discord, your way
 a link
 a link preview
 A link that creates a new server with this one's channels, roles and permissions (no messages, no members).
+A link to another Discord message shows who wrote it and the start of the text in a card. Clicking jumps to it.
 A link whose text shows a different address, and links in bot and website cards, ask before opening in the browser, with the real domain in view. Discord's own links never ask.
 A list in the message box; what you pick goes in the box and is never sent on its own
 A little pot next to it that it waters and that grows a bit each day you use the app. Stay away too long and it wilts, until it waters it again.
 A MAGAZINE OF TALK
 A message arrives
+A message over 18 lines, or with a code block over 25, shows cut and fading, with "Show more" below it; "Show less" folds it back. It sticks for each message until you close the app, and one you opened from search or a reply shows in full.
 A message with the whole word (any case) counts as a mention.
 A message with this many unique mentions (members and roles), or more, triggers the rule.
 A monitor, phone, globe or gamepad next to the name: where each person is connected from.
@@ -222,6 +225,7 @@ A small square with the color before each #ff5500, rgb(…) and hsl(…) in mess
 A soft plucked string
 a sound
 a sound in the pack is over 2 MB
+A sound is looping: right-click to stop
 a sticker
 A still phosphor radar behind the windows.
 A strip of light at the top of each card, like real glass.
@@ -295,6 +299,7 @@ Add to dictionary
 Add to Favorites
 Add to Folder…
 Add to the soundboard
+adding to the soundboard: {s}…
 Address
 Address, link or place
 Adds it to the programs that open with Windows (Task Manager also shows and turns it off).
@@ -328,7 +333,9 @@ All Messages
 All roles
 All sound (call included)
 All sound except larperCord
+All sound except larperCord, not just the window's: {s}
 All sound, the call included
+All sound, the call included, not just the window's: {s}
 All users
 All your friends are already here.
 Allocated / free not returned
@@ -370,6 +377,7 @@ Animations are off
 Anime & manga
 Announcement
 Annually on {s}
+Another larperCord open on this account is the one sending these messages: this one only shows the list.
 Another server
 Answer emoji
 Answer the items marked *.
@@ -630,6 +638,7 @@ Change Email…
 Change Image
 Change image…
 Change Nickname
+Change Nickname…
 Change password
 Change Password…
 Change Self-Destruct Time…
@@ -638,6 +647,7 @@ Change Username…
 Change your email
 Change your password
 Change your username
+Change {s}'s Nickname
 Changes apply right away, even in the middle of a call.
 Changes nothing here.
 Changes the opening animation and the app icon: window, taskbar, tray and app menu. On Windows, the app file's own icon stays the Terminal one.
@@ -764,6 +774,7 @@ Code sent by SMS to {s}.
 code: letters, digits and -, up to 15 ("ja", "pt-PT")
 codes saved to {s}
 Codes stop going by SMS to {s}. The authenticator app stays.
+Collapse long messages
 Collapse threads
 collapsed message
 Colophon
@@ -970,6 +981,7 @@ couldn't load who reacted
 couldn't load who voted
 Couldn't load.
 Couldn't make larperCord open discord:// links.
+Couldn't make sure only this larperCord sends these messages (the settings folder doesn't accept the lock): so nothing goes out twice, this one sends none.
 Couldn't make the GIF.
 couldn't mark as read
 couldn't mark as unread
@@ -1272,6 +1284,7 @@ Discord asked for a captcha, which can't be solved here. Sign in with the token 
 Discord asked for a captcha: redeem it in the official app.
 Discord asked for a captcha: send the request from the official app or website.
 Discord asked for a captcha: send the request to {s} from the official app or website
+Discord asked for a security check (captcha) and it wasn't done: not sent.
 Discord asked for a security check and it wasn't done
 Discord asked for a security check and it wasn't done: the request didn't go through
 Discord asked for a security check: solve the captcha in the window that opened.
@@ -1409,6 +1422,9 @@ Done: the rules are answered. You can talk in the server now.
 Done: your choices are saved.
 Dots
 Dots on the channel or DM where someone is typing.
+Double-click a message's empty space to reply to it; on your own, to edit it. On a word, it still selects it.
+Double-click to reply
+Double-clicking a message's empty space (away from words, links, images and buttons) replies to it; on your own message, it starts editing. On a word, double-clicking still selects the word.
 Doubling the letter always gives two digits: 07 instead of 7. Everything else shows as you typed it.
 Download
 Download (opens in the browser)
@@ -1506,6 +1522,8 @@ Edit Thread
 Edit Thread…
 Edit Webhook
 Edit your last message (empty box)
+edited on {1d:0>2}/{0d:0>2} at {2s}
+edited on {1d:0>2}/{0d:0>2}/{2d} at {3s}
 Editing message  ·  Esc to cancel  ·  Enter to save
 Edit…
 Effect
@@ -1583,6 +1601,7 @@ Everyone
 Everyone can send one message every {s} in this channel.
 everyone hears it; you turned sounds off in Settings → Voice
 everyone in the call hears it
+Everyone in {s} sees this nickname. Leave it empty to use the regular name.
 Everything else (images, avatars) only comes from Discord's servers.
 everything marked as read
 Everything playing on your default sound output, including the call.
@@ -2302,6 +2321,7 @@ longer than 60 s
 Look
 Look inside .zip files
 Looked for {s}.
+Looking for apps playing sound…
 Looking for cameras…
 Looking for Tesseract…
 Looking for the dictionary…
@@ -2400,6 +2420,7 @@ message deleted
 Message display
 message forwarded
 Message from someone you ignored — 
+Message link previews
 Message log
 message not found
 Message notifications get Mark as read and Reply buttons, which work with the window in the tray. Where the notification has a text box (KDE Plasma, Windows), the reply goes out from there; elsewhere, Reply opens the conversation ready to reply.
@@ -2409,6 +2430,7 @@ Message requests
 message saved ✓ ({s} shows them)
 Message search asks Discord on its own after a second without typing. Off, only Enter asks.
 message too long to edit here
+Message unavailable
 message unpinned
 Message {s}{s}
 Message {s}{s} · self-destructs in {s}
@@ -2584,6 +2606,7 @@ Next week
 next {s}
 Nickname
 nickname in {s}
+nickname saved
 Nitro
 Nitro emoji and stickers as images
 Nitro Monthly
@@ -2770,6 +2793,7 @@ not running
 not saved
 Not sent
 not sent
+Not sent: the connection to Discord dropped before it went out.
 Not you? Generate another code
 NOTE (ONLY VISIBLE TO YOU)
 Note (optional)
@@ -2971,6 +2995,7 @@ Outside 1 minute to 365 days.
 Outside malloc (video driver and libraries)
 Ovals
 over 10 MB
+Over 18 lines (or code over 25) shows cut, with "Show more". One you jumped to shows in full.
 Over your account's limit (2000 characters, or 4000 with Nitro): the box offers to send it as several messages, cut between paragraphs, sentences or words without breaking a code block, in order, waiting out slowmode.
 over your account's limit ({d}/{d})
 Over your account's limit: instead of refusing, offers to send it as several messages, cut between paragraphs and sentences.
@@ -3086,6 +3111,7 @@ Playing
 Playing 
 playing here needs FFmpeg
 plays a soundboard sound by name (in a call, into your microphone)
+Plays again until you stop it: its shortcut, the tile's square or Stop all.
 Plays back what you say, with the filters. Use headphones to avoid feedback.
 plays into your microphone
 Plays with the interface
@@ -3396,6 +3422,7 @@ Right-click a message → Save → Save Message.
 Right-click menus tuck the less used items into submenus: React, Save, Copy, More… Off, each menu is a single list.
 Right-click someone → Friendship → Ignore. People ignored before stay on this computer only.
 Right-click someone → Ignore. People ignored before stay on this computer only.
+Right-click to stop the sounds
 Right-click: who reacted
 ringing…
 Robot
@@ -3541,6 +3568,7 @@ Search SoundButtonsWorld
 Search sounds
 Search stickers
 Search the web
+Search the whole server
 Search this list…
 Search your sounds…
 Search {s}
@@ -3703,6 +3731,7 @@ Show Boost Progress Bar
 Show cursor
 Show hidden channels
 Show images from links
+Show less
 Show Member List
 Show more
 Show other people's cameras
@@ -3766,6 +3795,7 @@ Sleepy
 Slide
 Sliding panels, buttons, the call and the chat in motion, with speed, style and each group on its own.
 Slowmode
+slowmode · goes out {s}
 Slowmode: Discord asked to wait before sending again.
 Slowmode: wait {s} to send
 Slowmode: you can send again in {s}.
@@ -3813,9 +3843,11 @@ sound pack exported: {s}
 Sound stopped, reopening: {s}
 Sound stopped: {s}
 Soundboard
+Soundboard (right-click to stop the sounds)
 Soundboard settings
 soundboard updated
 Soundboard volume in the call
+Soundboard: a sound is looping (right-click to stop)
 Sounds
 Source
 Space
@@ -3832,7 +3864,6 @@ Speech, cloud…
 speech-dispatcher voice, through its own output.
 SPEED
 Speed
-Speed / Pitch & Loop
 Spellcheck
 Split long messages
 Spoiler
@@ -3882,6 +3913,7 @@ Stop Preview
 Stop Reading
 Stop Streaming
 Stop test
+Stop the soundboard's sounds
 Stop this sound
 Stop using the file
 Stop Watching
@@ -3987,6 +4019,7 @@ Text-to-speech
 Texture
 Thai
 that .zip isn't a larperCord sound pack
+That already plays "{s}" on the soundboard.
 That ban no longer exists.
 That channel is required for Community servers.
 that channel isn't available on this account
@@ -4009,6 +4042,7 @@ That isn't an emoji.
 That member is no longer in the server.
 that mention someone
 that message is already saved
+that message is being sent right now: wait for Discord's answer
 that message isn't loaded anymore
 that message no longer exists
 that one is already on the list
@@ -4214,6 +4248,7 @@ The sign-in was declined on the phone.
 The signed version isn't the update's (or isn't newer than this one): nothing was installed.
 the site didn't send the sound
 the site didn't send the sound; try again in a bit
+the sound arrived after you left the call: it didn't play
 the sound file is damaged or empty
 The sound is longer than 5.2 seconds.
 the sound is longer than 60 s
@@ -4520,6 +4555,7 @@ Unchanged frames, not drawn
 Undeafen
 Undeafen  ({s})
 undeafens
+Under a message with a link to another Discord message, a card with who wrote it, the start of the text, the attachments and the channel; clicking jumps to it. When the app doesn't have that message yet, it asks Discord as the card appears, only in channels you can read.
 Under Headers, copy the Authorization value.
 Underground terminal: fossil black, acid phosphor, ultraviolet and scanlines.
 Underline
@@ -4561,6 +4597,7 @@ unread counts, as JSON
 unread DMs and mentions, with the start of each message, as JSON
 Unreads
 Unrestricted.
+Unsent draft
 unsupported voice encryption mode ({s})
 Until I Change It
 Until I turn it off
@@ -4722,6 +4759,7 @@ Vulkan
 WAIT AFTER ALERTING
 wait for the earlier stickers to go out
 wait for the previous file to finish saving
+wait for the sounds being added to the soundboard
 wait for the sounds that are downloading
 Wait {d} s to join another one: many joins in a row can count against the account.
 Wait {s} to send
@@ -4729,6 +4767,7 @@ wait: another image is still being sent
 wait: another profile change is still being sent
 Wait: {s}
 Waited on the rate limit
+waiting for Discord's security check…
 WAITING FOR THE CONNECTION
 Waiting for the picture…
 Waiting for the response
@@ -4945,6 +4984,7 @@ you're in the audience
 You're live
 you're muted: nothing goes out
 you're muted: the sound wouldn't go out
+you're not in a call
 you're not in that server
 you're now a speaker on the stage
 You're on the latest version.
@@ -5085,6 +5125,7 @@ Zoom out
 {s} added permissions to {s}
 {s} added the bot {s}
 {s} added to the list
+{s} already belongs to something else in the app (copy, paste, undo…)
 {s} already plays "{s}"
 {s} banned {s}
 {s} bulk deleted messages in {s}
@@ -5154,7 +5195,9 @@ Zoom out
 {s} in {s}{s}
 {s} installed. Restart to use it.
 {s} is already "{s}"
+{s} is AltGr on many keyboards: it would fire while typing
 {s} is online
+{s} is playing, but its sound isn't reaching the stream
 {s} is silent: no sound is going out right now
 {s} is there, but the system couldn't load it: {s}
 {s} is thinking
@@ -5203,6 +5246,7 @@ Zoom out
 {s} was kicked
 {s} was unbanned
 {s} · added by {s}{s}
+{s} · before: {s}{s}
 {s} · created by {s}
 {s} · needs Nitro outside its server
 {s} · not playing right now
@@ -5221,6 +5265,8 @@ Zoom out
 {s} · {s} · with sound
 {s} – {s} · {s}
 {s} ✓
+{s}'s nickname changed
+{s}'s nickname reset
 {s}'s server
 {s}'s timeout was removed
 {s}, from the translations folder
@@ -5285,6 +5331,7 @@ Zoom out
 👋 Wave to {s}
 👤 <@{s}> is in the server, and radinho likes them.
 💬 Quoted message {s} on radinho.
+📎 {d} attachments
 📎 {s}
 📝 Thanks, **{s}**! Rating: {s}/5
 📣 <@{s}> was notified.

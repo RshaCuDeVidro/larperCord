@@ -268,6 +268,9 @@ pub const Gateway = struct {
     desafio: ?captcha.Desafio = null,
     /// O pedido que deu captcha e espera a pessoa resolver para sair de novo (um por vez).
     repetir: ?Repetir = null,
+    /// O último `requestEx`: se o pedido chegou a sair (sem resposta, pode ter chegado ao
+    /// Discord) e, largado por um bloqueio longo do rate limit, quanto falta para ele acabar.
+    ultimo_pedido: struct { saiu: bool = false, bloqueio_ms: u32 = 0 } = .{},
     repetir_seq: u32 = 0,
     /// Segurança da conta (net/seguranca_net.zig): o pedido que espera a autenticação.
     seguranca: seguranca_net.NetState = .{},
@@ -325,12 +328,15 @@ pub const Gateway = struct {
     }
 
     /// Um pedido guardado para repetir depois do captcha (o método é uma constante).
+    /// `envio`: era o POST de uma mensagem nossa (quem espera a confirmação fica sabendo de
+    /// como acabou: aceito, recusado ou largado).
     const Repetir = struct {
         id: u32,
         method: [:0]const u8,
         path: []u8,
         body: ?[]u8,
         context: ?[:0]const u8,
+        envio: ?struct { channel: Id, nonce: u64 } = null,
 
         fn deinit(r: Repetir) void {
             alloc.free(r.path);
@@ -367,7 +373,11 @@ pub const Gateway = struct {
             return d.deinit(alloc);
         } else null;
         const rota = alloc.dupe(u8, path[0 .. std.mem.indexOfScalar(u8, path, '?') orelse path.len]) catch "";
-        if (g.repetir) |old| old.deinit();
+        if (g.repetir) |old| {
+            // Um captcha novo toma o lugar: o envio que esperava o de antes não sai mais.
+            g.largarEnvio(old);
+            old.deinit();
+        }
         g.repetir_seq +%= 1;
         g.repetir = .{ .id = g.repetir_seq, .method = method, .path = path_copy, .body = body_copy, .context = context };
         g.emit(.{ .captcha = .{ .alvo = .{ .repetir = g.repetir_seq }, .desafio = d, .rota = rota } });
@@ -378,6 +388,7 @@ pub const Gateway = struct {
     fn captchaRetry(g: *Gateway, r: captcha.Resposta) void {
         const chave = r.chave orelse {
             if (r.alvo == .repetir) if (g.repetir) |rp| if (rp.id == r.alvo.repetir) {
+                g.largarEnvio(rp);
                 rp.deinit();
                 g.repetir = null;
             };
@@ -388,6 +399,11 @@ pub const Gateway = struct {
         defer linhas.limpar();
         const hs = captcha.cabecalhos(&linhas, &r.desafio, chave.slice()) orelse {
             g.notice("a resposta do captcha não pode ir no pedido", "the captcha answer can't go in the request", .{});
+            if (r.alvo == .repetir) if (g.repetir) |rp| if (rp.id == r.alvo.repetir) {
+                g.largarEnvio(rp);
+                rp.deinit();
+                g.repetir = null;
+            };
             return;
         };
         switch (r.alvo) {
@@ -402,12 +418,30 @@ pub const Gateway = struct {
                 defer rp.deinit();
                 g.captcha_linhas = hs;
                 g.context_props = rp.context;
-                var resp = g.request(rp.method, rp.path, rp.body) orelse return;
+                var resp = g.request(rp.method, rp.path, rp.body) orelse {
+                    if (rp.envio) |e| g.emit(.{ .send_failed = .{ .channel = e.channel, .nonce = e.nonce, .saiu = g.ultimo_pedido.saiu } });
+                    return;
+                };
                 defer resp.body.deinit(alloc);
-                if (resp.status >= 300) return g.noticeHttp(i18n.tr("o Discord recusou depois da verificação", "Discord refused it after the check"), &resp);
+                if (resp.status >= 300) {
+                    // O mesmo pedido levou outro captcha (não fica guardado de novo): nada saiu.
+                    if (rp.envio) |e| g.emit(.{ .send_failed = .{ .channel = e.channel, .nonce = e.nonce, .status = @intCast(std.math.clamp(resp.status, 0, 999)), .code = codigoErro(&resp), .saiu = true, .captcha = if (captcha.ler(alloc, resp.status, resp.body.items)) |d| blk: {
+                        d.deinit(alloc);
+                        break :blk .desistiu;
+                    } else .nao, .retry_ms = resp.retry_ms } });
+                    return g.noticeHttp(i18n.tr("o Discord recusou depois da verificação", "Discord refused it after the check"), &resp);
+                }
+                if (rp.envio) |e| g.emit(.{ .message_posted = .{ .channel = e.channel, .nonce = e.nonce } });
                 g.notice("feito: o Discord aceitou depois da verificação", "done: Discord accepted it after the check", .{});
             },
         }
+    }
+
+    /// O pedido guardado para o captcha vai embora sem sair: se era o envio de uma
+    /// mensagem nossa, quem espera fica sabendo que nada saiu.
+    fn largarEnvio(g: *Gateway, rp: Repetir) void {
+        const e = rp.envio orelse return;
+        g.emit(.{ .send_failed = .{ .channel = e.channel, .nonce = e.nonce, .captcha = .desistiu } });
     }
 
     /// POST /invites/{code}. `captcha_hs`: a repetição depois do captcha.
@@ -594,6 +628,11 @@ pub const Gateway = struct {
             g.commands.waitDrain(&cmds, 200);
             for (cmds.items) |cmd| switch (cmd) {
                 .shutdown => g.stopping = true,
+                // Mudo/surdo apertado com a conexão caída: vale já para a voz (o op 4 espera).
+                .voice_flags => |f| {
+                    g.applyVoiceFlags(f);
+                    g.pending.append(alloc, cmd) catch freeCommand(cmd);
+                },
                 else => g.pending.append(alloc, cmd) catch freeCommand(cmd),
             };
             cmds.clearRetainingCapacity();
@@ -1792,6 +1831,8 @@ pub const Gateway = struct {
                 .id = id,
                 .content = content,
                 .raw = raw,
+                // A hora da edição (a dica do "(editado)"); a que só completa os embeds não traz.
+                .edited_at = mensagem_json.editadaEm(d),
                 .embeds = if (has_embeds) try embedsOf(d) else null,
                 .attachments = atts,
                 // Um arquivo tirado da mensagem: a lista que veio é a de agora.
@@ -1889,9 +1930,20 @@ pub const Gateway = struct {
         if (std.mem.eql(u8, t, "CHANNEL_CREATE") or std.mem.eql(u8, t, "CHANNEL_UPDATE")) {
             // Escondido pelo Discord (perdeu o acesso): sai da lista, como num CHANNEL_DELETE
             // (com "Mostrar canais ocultos", o de voz fica, marcado: core/canal_oculto.zig).
-            if (canal_oculto.destino(j.int(j.get(d, "flags")), j.int(j.get(d, "type")) orelse 0, canal_oculto.mostrar.load(.monotonic)) == .fora) {
-                if (j.id(j.get(d, "id"))) |id| g.emit(.{ .channel_delete = id });
-                return;
+            // O da nossa call nunca sai: fica, oculto, enquanto estamos nele.
+            const kind_i = j.int(j.get(d, "type")) orelse 0;
+            const cid = j.id(j.get(d, "id")) orelse 0;
+            const nosso = cid != 0 and cid == g.voice_channel;
+            switch (canal_oculto.destinoNaCall(j.int(j.get(d, "flags")), kind_i, canal_oculto.mostrar.load(.monotonic), nosso)) {
+                .fora => {
+                    if (cid != 0) g.emit(.{ .channel_delete = cid });
+                    return;
+                },
+                .oculto => if (nosso) {
+                    if (ocultoValue(d, 0, kind_i)) |ch| g.emit(.{ .channel_upsert = ch });
+                    return;
+                },
+                .normal => {},
             }
             if (try g.channelValue(d, 0)) |ch| g.emit(.{ .channel_upsert = ch });
             return;
@@ -2044,6 +2096,12 @@ pub const Gateway = struct {
                     const pedido = if (g.voice_unconfirmed) |v| std.meta.eql(v.channel, chan) else false;
                     const como = if (pedido) "pedido nosso (op 4)" else if (chan == null) "saída sem op 4 nosso" else if (g.voice_channel != 0 and chan.? != g.voice_channel) "movidos por alguém" else "sem op 4 nosso";
                     std.log.info("voz: nosso estado de voz: canal {d} (antes {d}), {s}, sessão de voz {s}, conexão de voz {s}", .{ chan orelse 0, g.voice_channel, como, if (sid_novo) "nova" else "a mesma", if (g.voice != null) "aberta" else "fechada" });
+                    // Mudo/surdo diferente do último op 4, sem nenhum nosso esperando resposta:
+                    // outro aparelho (que tomou a call) ou o Discord. Fica só no registro.
+                    const vf = voiceFlagsOf(d);
+                    const nosso = call_json.noFio(g.voice_mute, g.voice_deaf, g.voice_fake_mute, g.voice_fake_deaf);
+                    if (g.voice_unconfirmed == null and chan != null and (vf.self_mute != nosso.mute or vf.self_deaf != nosso.deaf))
+                        std.log.info("voz: o Discord diz mudo {} e surdo {}, e o nosso último op 4 disse {} e {}: aqui continua valendo o deste aparelho", .{ vf.self_mute, vf.self_deaf, nosso.mute, nosso.deaf });
                 }
                 if (g.voice_unconfirmed) |v| {
                     const vf = voiceFlagsOf(d);
@@ -2070,12 +2128,11 @@ pub const Gateway = struct {
                     }
                     if (g.voice) |vc| vc.channel.store(ch, .release);
                     g.voice_channel = ch;
-                    if (!g.voice_fake_mute and !g.voice_fake_deaf) {
-                        if (j.get(d, "self_mute")) |m| g.voice_mute = m == .bool and m.bool;
-                    }
-                    if (!g.voice_fake_deaf) {
-                        if (j.get(d, "self_deaf")) |m| g.voice_deaf = m == .bool and m.bool;
-                    }
+                    // O self_mute/self_deaf daqui nunca vira o mudo/surdo de verdade: quem
+                    // manda é o app (join_voice/voice_flags). Um eco atrasado do op 4 do falso
+                    // ligado chegava depois do desliga e deixava a conexão (e a próxima, numa
+                    // reconexão) muda e surda de verdade. E outro aparelho só muda o daqui
+                    // tomando a call (sessão de voz nova): o mudo dele é dele, não deste.
                     g.tryStartVoice();
                 } else {
                     g.stopVoice();
@@ -2248,7 +2305,7 @@ pub const Gateway = struct {
         g.emit(.{ .user_upsert = .{ .id = uid, .name = dupe(userName(u)), .username = handleOf(u), .role = roleFor(uid), .status = .offline, .avatar = avatarOf(u), .decoration = decorationOf(u), .enfeites = enfeitesOf(u), .bot = user_json.isBot(u), .verified_bot = user_json.isVerifiedBot(u) } });
     }
 
-    fn upsertUsers(g: *Gateway, m: Value) void {
+    pub fn upsertUsers(g: *Gateway, m: Value) void {
         if (j.get(m, "author")) |a| {
             const id = user_json.authorId(m);
             if (id & types.webhook_id_bit == 0) {
@@ -2731,7 +2788,7 @@ pub const Gateway = struct {
     }
 
     /// Mensagem da API -> nosso tipo (conteúdo alocado).
-    fn message(g: *Gateway, m: Value) !?types.Message {
+    pub fn message(g: *Gateway, m: Value) !?types.Message {
         const author = j.get(m, "author") orelse return null;
         const msg_id = j.id(j.get(m, "id")) orelse return null;
         const msg_type = j.int(j.get(m, "type")) orelse 0;
@@ -2795,6 +2852,7 @@ pub const Gateway = struct {
             .nonce = nonce,
             .reply_to = reply,
             .edited = !j.isNull(j.get(m, "edited_timestamp")),
+            .edited_at = mensagem_json.editadaEm(m) orelse 0,
             .attachments = atts,
             .embeds = embeds,
             .system = sys_msg.kind,
@@ -4032,18 +4090,28 @@ pub const Gateway = struct {
             return g.emit(failed);
         };
         g.pass_429 = true;
+        const seq_antes = g.repetir_seq;
         const got = g.request("POST", path, b.items);
         g.pass_429 = false;
         var resp = got orelse {
             g.apagarSubidos(&up);
-            return g.emit(failed);
+            // Largado por um bloqueio longo do rate limit: como um 429 (quem agendou espera).
+            const bloq = g.ultimo_pedido.bloqueio_ms;
+            return g.emit(.{ .send_failed = .{ .channel = m.channel, .nonce = m.nonce, .saiu = g.ultimo_pedido.saiu, .status = if (bloq > 0) 429 else 0, .retry_ms = bloq } });
         };
         defer resp.body.deinit(alloc);
         if (resp.status >= 300) {
             // Os arquivos que subiram não vão ser usados ("Reenviar" sobe de novo).
             g.apagarSubidos(&up);
+            // O captcha deste pedido ficou guardado para repetir (texto só: com arquivos não
+            // repete): não é uma recusa, a mensagem ainda pode sair quando a pessoa resolver.
+            const guardado = g.repetir_seq != seq_antes and g.repetir != null and g.repetir.?.id == g.repetir_seq;
+            if (guardado) g.repetir.?.envio = .{ .channel = m.channel, .nonce = m.nonce };
             // Com o motivo: a mensagem agendada diz por que não saiu (core/agendadas.zig).
-            g.emit(.{ .send_failed = .{ .channel = m.channel, .nonce = m.nonce, .status = @intCast(std.math.clamp(resp.status, 0, 999)), .code = codigoErro(&resp) } });
+            g.emit(.{ .send_failed = .{ .channel = m.channel, .nonce = m.nonce, .status = @intCast(std.math.clamp(resp.status, 0, 999)), .code = codigoErro(&resp), .saiu = true, .captcha = if (guardado) .pediu else .nao, .retry_ms = resp.retry_ms } });
+        } else {
+            // Aceito: quem agendou confirma já (o MESSAGE_CREATE pode demorar, ou nem vir).
+            g.emit(.{ .message_posted = .{ .channel = m.channel, .nonce = m.nonce } });
         }
         // Modo lento (ou o limite do canal): nada de esperar e tentar sozinho.
         // A mensagem fica como "não enviada" e a caixa mostra quanto falta.
@@ -4489,6 +4557,7 @@ pub const Gateway = struct {
         g.captcha_proprio = false;
         const mfa_linha = g.mfa_linha;
         g.mfa_linha = null;
+        g.ultimo_pedido = .{};
         const h = g.rest orelse return null;
         if (!validToken(g.token)) {
             g.notice("token inválido", "invalid token", .{});
@@ -4522,6 +4591,7 @@ pub const Gateway = struct {
                 // quem pediu fica sabendo (a fila não trava por minutos).
                 if (until - now > long_block_ms) {
                     g.noticeBlocked(until);
+                    g.ultimo_pedido.bloqueio_ms = @intCast(std.math.clamp(until - now, 1, std.math.maxInt(u32)));
                     return null;
                 }
                 // Com prazo: a espera passaria dele, e o pedido sairia depois de a interface
@@ -4620,6 +4690,8 @@ pub const Gateway = struct {
                 _ = c.curl_easy_setopt(h, c.CURLOPT_POSTFIELDS, "");
                 _ = c.curl_easy_setopt(h, c.CURLOPT_POSTFIELDSIZE, @as(c_long, 0));
             }
+            // Daqui em diante o pedido pode chegar ao Discord, mesmo sem a resposta voltar.
+            g.ultimo_pedido.saiu = true;
             const perform_rc = c.curl_easy_perform(h);
             if (insp_id != 0) {
                 var e: insp.NetLog.End = .{ .attempt = attempt, .resp_headers = insp_resp_h.items, .waited_ms = @intCast(std.math.clamp(waited_ms, 0, std.math.maxInt(u32))) };
@@ -4632,6 +4704,9 @@ pub const Gateway = struct {
             }
             if (perform_rc != c.CURLE_OK) {
                 resp.body.deinit(alloc);
+                // Sem o endereço ou sem a conexão: nada chegou ao Discord. As outras falhas
+                // (a resposta que não veio a tempo, a conexão que caiu no meio) podem ter chegado.
+                if (perform_rc == c.CURLE_COULDNT_RESOLVE_HOST or perform_rc == c.CURLE_COULDNT_RESOLVE_PROXY or perform_rc == c.CURLE_COULDNT_CONNECT) g.ultimo_pedido.saiu = false;
                 g.notice("sem conexão com a API do Discord", "no connection to the Discord API", .{});
                 return null;
             }
@@ -4708,7 +4783,9 @@ pub const Gateway = struct {
     }
 
     /// Moderação (core/moderacao.zig monta o pedido). A resposta volta como
-    /// `moderated`; a saída da lista vem pelo gateway (GUILD_MEMBER_REMOVE).
+    /// `moderated`; a saída da lista vem pelo gateway (GUILD_MEMBER_REMOVE). O apelido
+    /// novo de alguém aparece já, pelo membro que a resposta traz (o GUILD_MEMBER_UPDATE
+    /// confirma depois).
     fn moderate(g: *Gateway, m: ev.Moderate) void {
         g.moderateEx(m, null);
     }
@@ -4720,9 +4797,9 @@ pub const Gateway = struct {
         var esperando = false;
         defer if (!esperando) g.emit(.{ .moderated = done });
         var pb: [96]u8 = undefined;
-        var bb: [96]u8 = undefined;
+        var bb: [moderacao.corpo_buf_len]u8 = undefined;
         const path = moderacao.caminho(&pb, m.acao, m.guild, m.user) catch return;
-        const body = moderacao.corpo(&bb, m.acao, m.apagar_s, m.ate_s) catch return;
+        const body = moderacao.corpo(&bb, m.acao, m.apagar_s, m.ate_s, m.apelido) catch return;
         var rb: [moderacao.motivo_buf_len]u8 = undefined;
         g.audit_reason = moderacao.cabecalhoMotivo(&rb, m.motivo);
         g.mfa_linha = mfa;
@@ -4737,6 +4814,7 @@ pub const Gateway = struct {
         done.status = @intCast(std.math.clamp(resp.status, 0, std.math.maxInt(u16)));
         if (resp.status >= 200 and resp.status < 300) {
             done.ok = true;
+            if (m.acao == .nick) g.apelidoMudou(m, resp.body.items);
             return;
         }
         var arena = std.heap.ArenaAllocator.init(alloc);
@@ -4744,6 +4822,19 @@ pub const Gateway = struct {
         if (std.json.parseFromSliceLeaky(Value, arena.allocator(), resp.body.items, .{})) |v| {
             done.code = @intCast(std.math.clamp(j.int(j.get(v, "code")) orelse 0, 0, std.math.maxInt(u32)));
         } else |_| {}
+    }
+
+    /// O apelido que mudamos: o membro da resposta vai para o Store como um
+    /// GUILD_MEMBER_UPDATE; sem ele (corpo vazio ou estranho), o apelido que pedimos.
+    fn apelidoMudou(g: *Gateway, m: ev.Moderate, body: []const u8) void {
+        var arena = std.heap.ArenaAllocator.init(alloc);
+        defer arena.deinit();
+        if (std.json.parseFromSliceLeaky(Value, arena.allocator(), body, .{})) |v| {
+            if (v == .object and v.object.get("nick") != null) return g.memberFace(m.guild, m.user, v);
+        } else |_| {}
+        const t = moderacao.apelidoLimpo(m.apelido);
+        const nick: ?[]const u8 = if (t.len > 0) (alloc.dupe(u8, t) catch return) else null;
+        g.emit(.{ .member_face = .{ .guild = m.guild, .user = m.user, .face = .{ .nick = nick }, .keep_avatar = true } });
     }
 
     /// GET /guilds/{id}/bans: quem está banido e por quê, de 1000 em 1000 pelo `after`
@@ -4827,7 +4918,7 @@ pub const Gateway = struct {
             .interaction => |ic| interaction.freeCmd(alloc, ic),
             .create_thread => |m| alloc.free(m.name),
             .edit_thread => |e| if (e.name) |n| alloc.free(n),
-            .moderate => |m| if (m.motivo.len > 0) alloc.free(m.motivo),
+            .moderate => |m| m.free(alloc),
             .captcha_retry => |r| r.deinit(alloc),
             .edit_place => |e| freeEdit(e),
             .conta => |cc| cc.deinit(alloc),
@@ -5206,9 +5297,17 @@ pub const Gateway = struct {
     /// Op 4 do gateway principal: entra/sai do canal de voz (numa DM ou
     /// grupo, `guild_id` vai null).
     fn sendVoiceState(g: *Gateway, channel: ?Id) void {
-        const eff_mute = g.voice_mute or g.voice_fake_mute or g.voice_fake_deaf;
-        const eff_deaf = g.voice_deaf or g.voice_fake_deaf;
-        g.queueOp(.{ .voice = .{ .guild = g.voice_guild, .channel = channel, .mute = eff_mute, .deaf = eff_deaf, .video = g.voice_video and channel != null } });
+        const f = call_json.noFio(g.voice_mute, g.voice_deaf, g.voice_fake_mute, g.voice_fake_deaf);
+        g.queueOp(.{ .voice = .{ .guild = g.voice_guild, .channel = channel, .mute = f.mute, .deaf = f.deaf, .video = g.voice_video and channel != null } });
+    }
+
+    /// Mudo/surdo (de verdade e falso) que o app mandou: a conexão de voz obedece na hora.
+    fn applyVoiceFlags(g: *Gateway, f: @FieldType(ev.Command, "voice_flags")) void {
+        g.voice_mute = f.mute;
+        g.voice_deaf = f.deaf;
+        g.voice_fake_mute = f.fake_mute;
+        g.voice_fake_deaf = f.fake_deaf;
+        if (g.voice) |vc| vc.setFlags(f.mute, f.deaf);
     }
 
     /// O gateway de voz só abre quando já temos endpoint, token e session_id.
@@ -5335,6 +5434,9 @@ pub const Gateway = struct {
         if (!g.ws_ready and usesGateway(cmd)) {
             // Rich Presence e jogo aberto: só o mais novo de cada espera a conexão voltar.
             if (cmd == .set_activity or cmd == .set_game or cmd == .set_music) g.dropHeld(cmd);
+            // Mudo/surdo: só o op 4 espera. A conexão de voz já obedece (a thread dela também
+            // lê os botões do app em voz_audio.sh), e o op 4 do READY sai com eles.
+            if (cmd == .voice_flags) g.applyVoiceFlags(cmd.voice_flags);
             g.held.append(alloc, cmd) catch freeCommand(cmd);
             return;
         }
@@ -5368,13 +5470,18 @@ pub const Gateway = struct {
                     std.fmt.bufPrint(&search_path, "/v9/guilds/{d}/messages/search?{s}", .{ s.guild, s.params })
                 else
                     std.fmt.bufPrint(&search_path, "/v9/channels/{d}/messages/search?{s}", .{ s.channel, s.params })) catch return g.emit(failed);
-                // Quem cuida do próprio ritmo (core/busca_pessoa.zig) recebe o 429 de volta.
+                // Quem cuida do próprio ritmo (core/busca_pessoa.zig, a busca enquanto digita)
+                // recebe o 429 de volta na hora: sem esperar e repetir aqui, sem o aviso e sem
+                // segurar os outros pedidos (o limite da busca é só dela).
                 g.no_retry = s.paced;
+                g.pass_429 = s.paced;
                 var resp = (if (all_dms) g.request("POST", path, s.params) else g.request("GET", path, null)) orelse {
                     g.no_retry = false;
+                    g.pass_429 = false;
                     return g.emit(failed);
                 };
                 g.no_retry = false;
+                g.pass_429 = false;
                 defer resp.body.deinit(alloc);
                 if (resp.status == 429) {
                     const lim = limits_json.rateLimited(resp.body.items, null, false);
@@ -6052,11 +6159,7 @@ pub const Gateway = struct {
                 }
             },
             .voice_flags => |f| {
-                g.voice_mute = f.mute;
-                g.voice_deaf = f.deaf;
-                g.voice_fake_mute = f.fake_mute;
-                g.voice_fake_deaf = f.fake_deaf;
-                if (g.voice) |vc| vc.setFlags(f.mute, f.deaf);
+                g.applyVoiceFlags(f);
                 if (g.voice_channel != 0) g.sendVoiceState(g.voice_channel);
             },
             .camera => |on| {
@@ -6093,7 +6196,7 @@ pub const Gateway = struct {
             .ask_member => |am| {
                 if (g.members_ask.full()) return;
                 const r = g.members_ask.page(alloc, am.guild, &.{am.user}) orelse return;
-                if (debug_log.isOn()) std.log.info("voz: {d} está na call só pela conexão de voz; pedindo o membro (op 8)", .{am.user});
+                if (debug_log.isOn()) std.log.info("voz: alguém está na call só pela conexão de voz; pedindo o membro (op 8)", .{});
                 g.queueMembers(r);
             },
             .shutdown => {},

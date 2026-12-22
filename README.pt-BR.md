@@ -119,16 +119,19 @@ O cliente oficial é um navegador inteiro disfarçado de app. No mesmo PC:
   nas opções de envio para a próxima. Uma ampulheta mostra o tempo que falta, e o app apaga na hora, mesmo da
   bandeja, ou assim que conectar de novo se estava fechado. A lista fica no seu computador.
 - **Enviar depois**: **Enviar depois…** nas opções de envio (ao lado do GIF) agenda o que está na caixa:
-  em 30 minutos, em 1 hora, amanhã às 9:00, ou na data e hora que você escolher ou escrever (`18:30`, `2h`,
-  `amanhã 9:00`). O Discord não agenda mensagens de usuário, então quem manda na hora é o larperCord,
+  em 30 minutos, em 1 hora, amanhã às 9:00, ou na data e hora que você escolher ou escrever (`18:30`, `18h`,
+  `em 2h`, `amanhã 9h`). O Discord não agenda mensagens de usuário, então quem manda na hora é o larperCord,
   aberto e conectado; se ele estava fechado ou sem conexão nessa hora, pergunta quando você voltar
   (enviar agora, outro horário ou cancelar) em vez de mandar atrasado sozinho. Uma faixa em cima da caixa
   mostra as agendadas do canal, e a aba Agendadas, ao lado das salvas, lista todas para editar, enviar
-  agora ou cancelar. A que o Discord recusar (sem permissão, modo lento, canal apagado) fica lá com o
-  motivo. Só texto, guardadas por conta no seu computador; Configurações → Recursos desliga.
+  agora ou cancelar. No modo lento ela espera e sai sozinha; a que o Discord recusar (sem permissão,
+  canal apagado) fica lá com o motivo. Só texto, guardadas por conta no seu computador; Configurações → Recursos desliga.
 - **Amostras de cor**: `#ff5500`, `rgb(255, 85, 0)` e `hsl(…)` numa mensagem, também em código, ganham
   um quadradinho daquela cor; o mouse em cima mostra em hex e em rgb, e o clique copia o código. Número de
   issue e ano (`#123`, `#2024`) não são cor.
+- **Prévia de links de mensagem**: um link para uma mensagem do Discord ganha um cartão com quem escreveu, o
+  começo do texto, os anexos ou uma miniatura e o canal; o clique leva até ela. A mensagem que o app não tem
+  é pedida ao Discord só quando o cartão aparece, em canais que você pode ler, uma vez por sessão.
 - **Uma caixa de mensagem mais limpa** (opcional): o microfone, as opções de envio, o GIF e o emoji ficam
   atrás de um botão só no fim da caixa, que mostra a fileira com um clique ou com o mouse em cima da caixa.
 - **Legenda nos GIFs**: o **Aa** num GIF do seletor abre um estúdio em duas colunas com prévia ao vivo e
@@ -163,7 +166,7 @@ O cliente oficial é um navegador inteiro disfarçado de app. No mesmo PC:
 - **Volume dos vídeos.** O player do app tem um controle de volume, lembrado entre uma vez e outra.
 - **Mesa de som.** Até 120 sons em WAV, MP3 ou Ogg Opus (até 60 s) numa grade com busca na faixa de voz,
   arrastar para reordenar, favoritos, categorias, cores, emojis, recorte (trim), edição no botão direito,
-  parar individual, painel **FX** (Pitch/Velocidade 50%–200% e Loop), arrastar arquivos de áudio do PC e
+  parar individual, Pitch/Velocidade em tempo real (50%–200%), loop por som, arrastar arquivos de áudio do PC e
   **Buscar sons** (com ✓ nos já salvos e botão para tocar direto na call): numa call vão para dentro do seu
   microfone, depois do supressor de ruído, e tocar um transmite mesmo com a detecção de voz parada ou a tecla
   do aperte para falar solta (mudo, nada sai). "Ouvir também", "Parar tudo" e sons um por cima do outro;
@@ -218,8 +221,9 @@ O cliente oficial é um navegador inteiro disfarçado de app. No mesmo PC:
   na hora ao abrir e o histórico de verdade chega por cima, sem pular a rolagem. `Ctrl+F` responde
   a cada tecla com um índice local das mensagens que já estão no seu computador, sem internet
   ("hypr" já acha "hyprland"), com `from:nome`, `in:canal`, `mentions:nome`, `has:link`,
-  `has:imagem`, `has:arquivo`, `has:video`, `has:som`, `before:` e `after:`. Num servidor, busca nele
-  (tire a etiqueta "em:" para buscar em todo lugar); o Enter, ou um segundo parado enquanto digita,
+  `has:imagem`, `has:arquivo`, `has:video`, `has:som`, `before:` e `after:`. Num servidor, busca nele,
+  e dentro de um canal o `Ctrl+F` busca só no canal (tire a etiqueta "em:" para abrir para o servidor, e de
+  novo para buscar em todo lugar); o Enter, ou um segundo parado enquanto digita,
   junta o que o Discord achar (do lado das DMs, naquela conversa ou em todas as suas DMs e grupos de
   uma vez). Duas pessoas com o mesmo nome não se confundem (a lista pergunta qual). Clicar no
   resultado pula até a mensagem. Dá para desligar e apagar em

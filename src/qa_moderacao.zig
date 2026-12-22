@@ -1,7 +1,8 @@
 //! QA da moderação (QA_SUITE=moderacao): o que aparece no menu de cada pessoa
 //! conforme a hierarquia, a confirmação com motivo, o pedido que sairia para o
 //! Discord (método, caminho, corpo e o cabeçalho do motivo), a pessoa saindo da
-//! lista, o reloginho de castigo, silenciar na call e revogar um banimento.
+//! lista, o reloginho de castigo, silenciar na call, revogar um banimento e o apelido
+//! (o nosso, pelo menu do servidor e pelo nosso menu, e o de quem está abaixo).
 //! No primeiro servidor somos donos; no terceiro (gw.mod_guild), da Moderação.
 const std = @import("std");
 const c = @import("c");
@@ -11,6 +12,8 @@ const Op = R.Op;
 const qa = @import("ui/qa.zig");
 const gw = @import("net/fake_gateway.zig");
 const mod_ui = @import("ui/moderacao.zig");
+const apelido_ui = @import("ui/apelido_servidor.zig");
+const fake_conta = @import("net/fake_conta.zig");
 const Id = @import("core/types.zig").Id;
 
 fn s(name: []const u8) Op {
@@ -236,6 +239,104 @@ fn fechou(app: *App) bool {
     return app.st.popup == .none;
 }
 
+// --- Apelido ------------------------------------------------------------------------
+
+fn apelidoDe(app: *App, guild: Id, user: Id) ?[]const u8 {
+    const f = app.store.face(guild, user) orelse return null;
+    return f.nick;
+}
+fn semApelidoDe(app: *App, guild: Id, user: Id) bool {
+    return apelidoDe(app, guild, user) == null;
+}
+/// Solto no menu (fora de um grupo): a linha dele tem a marca "menu:".
+fn apelidoSolto(app: *App) bool {
+    return app.st.popup == .menu and qa.find("menu:Mudar apelido…") != null;
+}
+fn apelidoNoServidor(app: *App) bool {
+    return apelidoSolto(app) and app.st.popup.menu.kind == .guild and qa.find("menu:Marcar como lido") != null;
+}
+fn apelidoNoNossoMenu(app: *App) bool {
+    return apelidoSolto(app) and menuOpen(app) and app.st.popup.menu.id == gw.me_id;
+}
+fn apelidoNaModeracao(app: *App) bool {
+    return menuOpen(app) and qa.find("menu-has:Mudar apelido…") != null and qa.find("menu:Mudar apelido…") == null and
+        qa.find("menu-has:Expulsar…") != null;
+}
+fn semItemApelido(app: *App) bool {
+    return menuOpen(app) and qa.find("menu-has:Mudar apelido…") == null;
+}
+fn janela(app: *App, user: Id) bool {
+    return app.st.popup == .apelido_servidor and app.st.popup.apelido_servidor.user == user and
+        qa.find("apelido-servidor") != null and qa.find("apelido-servidor-input") != null and qa.find("apelido-servidor:salvar") != null;
+}
+fn janelaPropria(app: *App) bool {
+    return janela(app, gw.me_id) and app.st.popup.apelido_servidor.guild == moderado and apelido_ui.qaApelido().len == 0 and
+        qa.find("apelido-servidor-motivo") == null and qa.find("apelido-servidor:tirar") == null;
+}
+fn proprioMudou(app: *App) bool {
+    const n = apelidoDe(app, moderado, gw.me_id) orelse return false;
+    return app.st.popup == .none and std.mem.eql(u8, fake_conta.sent.body(), "{\"nick\":\"Moderadora\"}") and std.mem.eql(u8, n, "Moderadora") and
+        std.mem.eql(u8, app.store.nameIn(moderado, gw.me_id) orelse "", "Moderadora");
+}
+fn janelaPropriaCom(app: *App) bool {
+    return janela(app, gw.me_id) and std.mem.eql(u8, apelido_ui.qaApelido(), "Moderadora") and qa.find("apelido-servidor:tirar") != null;
+}
+fn proprioTirou(app: *App) bool {
+    return app.st.popup == .none and std.mem.eql(u8, fake_conta.sent.body(), "{\"nick\":null}") and semApelidoDe(app, moderado, gw.me_id) and
+        std.mem.eql(u8, app.store.nameIn(moderado, gw.me_id) orelse "", "rsha");
+}
+fn janelaOutro(app: *App) bool {
+    return janela(app, 1002) and apelido_ui.qaApelido().len == 0 and qa.find("apelido-servidor-motivo") != null;
+}
+fn outroMudou(app: *App) bool {
+    var b: [160]u8 = undefined;
+    const want = std.fmt.bufPrint(&b, "PATCH /guilds/{d}/members/1002\n{{\"nick\":\"Novato\"}}\nX-Audit-Log-Reason: nome%20ofensivo", .{moderado}) catch return false;
+    const n = apelidoDe(app, moderado, 1002) orelse return false;
+    return reqIs(want) and app.st.popup == .none and std.mem.eql(u8, n, "Novato") and qa.find("member:1002") != null;
+}
+fn janelaOutroCom(app: *App) bool {
+    return janela(app, 1002) and std.mem.eql(u8, apelido_ui.qaApelido(), "Novato") and qa.find("apelido-servidor:tirar") != null;
+}
+fn escFechouSemPedido(app: *App) bool {
+    return app.st.popup == .none and gw.sent.mods.load(.acquire) == mods_before and std.mem.eql(u8, apelidoDe(app, moderado, 1002) orelse "", "Novato");
+}
+fn outroTirou(app: *App) bool {
+    var b: [128]u8 = undefined;
+    const want = std.fmt.bufPrint(&b, "PATCH /guilds/{d}/members/1002\n{{\"nick\":null}}\n", .{moderado}) catch return false;
+    return reqIs(want) and app.st.popup == .none and semApelidoDe(app, moderado, 1002);
+}
+fn janelaBot(app: *App) bool {
+    return janela(app, gw.bot_user) and qa.find("apelido-servidor-motivo") != null;
+}
+fn escala125(app: *App) void {
+    app.st.settings.ui_scale = 1.25;
+}
+fn escala100(app: *App) void {
+    app.st.settings.ui_scale = 1;
+}
+/// O erro, os botões e a caixa dentro da janela, e a janela dentro da tela.
+fn apelidoRecusadoGrande(app: *App) bool {
+    if (app.ui_size != 1.25 or !janela(app, gw.bot_user)) return false;
+    const w = qa.find("apelido-servidor") orelse return false;
+    if (w.y < 0 or w.bottom() > app.io.*.DisplaySize.y) return false;
+    for ([_][]const u8{ "apelido-servidor-erro", "apelido-servidor-input", "apelido-servidor-motivo", "apelido-servidor:salvar", "apelido-servidor:cancelar" }) |k| {
+        const r = qa.find(k) orelse return false;
+        if (r.x < w.x or r.right() > w.right() or r.y < w.y or r.bottom() > w.bottom()) return false;
+    }
+    // O erro acaba antes dos botões.
+    const e = qa.find("apelido-servidor-erro").?;
+    return e.bottom() <= qa.find("apelido-servidor:salvar").?.y;
+}
+fn listaDonoBot(app: *App) bool {
+    return app.st.guild == dono and qa.find("member:1012") != null;
+}
+fn apelidoRecusado(app: *App) bool {
+    var b: [128]u8 = undefined;
+    const want = std.fmt.bufPrint(&b, "PATCH /guilds/{d}/members/1012\n{{\"nick\":\"robo\"}}\n", .{dono}) catch return false;
+    return reqIs(want) and janela(app, gw.bot_user) and qa.find("apelido-servidor-erro") != null and
+        !std.mem.eql(u8, apelidoDe(app, dono, gw.bot_user) orelse "", "robo");
+}
+
 fn abrirNoTema(app: *App) void {
     mod_ui.qaAbrirExpulsar(&app.st, dono, 1002);
 }
@@ -365,5 +466,74 @@ pub const ops = [_]Op{
     expect("revogar manda DELETE e tira da lista", revogou),
     click("bans-close"),
     expect("fechar", fechou),
+
+    s("moderação: o nosso apelido, solto no menu do servidor e no nosso"),
+    run(toModerado),
+    expect("no servidor em que somos da Moderação, a lista de membros carrega", listaModerado),
+    rclick("guild-header"),
+    expect("o menu do servidor tem \"Mudar apelido…\" solto, fora dos grupos", apelidoNoServidor),
+    .{ .shot = "apelido-menu-servidor" },
+    click("menu:Mudar apelido…"),
+    expect("a janela pequena abre vazia (sem apelido), sem motivo e sem \"Tirar apelido\"", janelaPropria),
+    .{ .text = "  Moderadora " },
+    .{ .wait = 100 },
+    .{ .shot = "apelido-proprio" },
+    .{ .key = .{ .key = c.ImGuiKey_Enter } },
+    expect("Enter manda PATCH /members/@me com o apelido sem os espaços, fecha e o nome muda na hora", proprioMudou),
+    rclick("member:1000"),
+    expect("no nosso menu, \"Mudar apelido…\" solto", apelidoNoNossoMenu),
+    click("menu:Mudar apelido…"),
+    expect("abre com o apelido de agora e o botão de tirar", janelaPropriaCom),
+    click("apelido-servidor:tirar"),
+    expect("tirar manda {\"nick\":null} e o nome de sempre volta", proprioTirou),
+
+    s("moderação: o apelido dos outros, conforme a hierarquia"),
+    rclick("member:1002"),
+    expect("alguém de cargo abaixo: \"Mudar apelido…\" em Moderação", apelidoNaModeracao),
+    R.subMenu("Moderação", "Mudar apelido…"),
+    expect("a janela abre vazia, com o campo do motivo", janelaOutro),
+    .{ .text = "Novato" },
+    click("apelido-servidor-motivo"),
+    .{ .text = "nome ofensivo" },
+    .{ .wait = 100 },
+    .{ .shot = "apelido-outro" },
+    click("apelido-servidor:salvar"),
+    expect("manda PATCH /members/1002 com o apelido e o motivo em URL, e a lista mostra o novo", outroMudou),
+    rclick("member:1001"),
+    expect("o dono: sem \"Mudar apelido…\"", semItemApelido),
+    esc,
+    rclick("member:1003"),
+    expect("mesmo cargo que o nosso: sem \"Mudar apelido…\"", semItemApelido),
+    esc,
+    rclick("member:1002"),
+    R.subMenu("Moderação", "Mudar apelido…"),
+    expect("abre com o apelido novo e o botão de tirar", janelaOutroCom),
+    run(noteMods),
+    esc,
+    expect("Esc fecha sem mandar nada", escFechouSemPedido),
+    rclick("member:1002"),
+    R.subMenu("Moderação", "Mudar apelido…"),
+    expect("abre de novo", janelaOutroCom),
+    click("apelido-servidor:tirar"),
+    expect("tirar manda {\"nick\":null} e o nome de sempre volta", outroTirou),
+
+    s("moderação: o Discord recusa o apelido"),
+    run(toDono),
+    expect("no nosso servidor, o bot está na lista", listaDonoBot),
+    rclick("member:1012"),
+    R.subMenu("Moderação", "Mudar apelido…"),
+    expect("somos o dono: o apelido do bot também", janelaBot),
+    .{ .text = "robo" },
+    click("apelido-servidor:salvar"),
+    expect("sem permissão (50013): a janela explica e o apelido não muda", apelidoRecusado),
+    .{ .shot = "apelido-erro" },
+    // A janela com o erro em 125% (no QA em japonês, o texto mais largo).
+    run(escala125),
+    expect("em 125%, a janela continua com o erro e os botões", apelidoRecusadoGrande),
+    .{ .wait = 200 },
+    .{ .shot = "apelido-erro-125" },
+    run(escala100),
+    click("apelido-servidor:cancelar"),
+    expect("cancelar fecha", fechou),
     run(closePopup),
 };

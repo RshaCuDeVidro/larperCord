@@ -592,6 +592,8 @@ pub const Scope = struct {
     guild: ?Id = null,
     /// Só esta conversa (0 = qualquer uma).
     channel: Id = 0,
+    /// Com `channel`: as threads dele também (a etiqueta do canal na busca).
+    com_threads: bool = false,
     /// Quem escreveu, pelo ID: a pessoa do "de:" (ou as empatadas). null = pelo nome em
     /// `q.from()`, como o índice guardou (quem o app não carregou).
     from: ?[]const Id = null,
@@ -612,7 +614,7 @@ pub fn find(store: *const Store, q: *const sq.Query, raw: []const u8, oldest: bo
     for (ix.channels.items) |ch| {
         const cs = store.channel(ch);
         ok.appendAssumeCapacity(if (cs) |x| x.info.hasChat() and
-            (scope.channel == 0 or ch == scope.channel) and
+            (scope.channel == 0 or ch == scope.channel or (scope.com_threads and x.info.thread != null and x.info.parent == scope.channel)) and
             (scope.guild == null or x.info.guild == scope.guild.?) and
             (q.in_len == 0 or sq.containsFold(x.info.name, q.in())) else false);
     }

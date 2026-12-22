@@ -1,13 +1,17 @@
-//! Moderação: quem pode expulsar, banir, castigar e silenciar quem, e os
-//! pedidos que vão para o Discord. A regra e os pedidos são puros (testados
-//! aqui); a interface fica em ui/moderacao.zig e a rede em net/discord.zig.
+//! Moderação: quem pode expulsar, banir, castigar, silenciar e mudar o apelido de
+//! quem, e os pedidos que vão para o Discord. A regra e os pedidos são puros
+//! (testados aqui); a interface fica em ui/moderacao.zig (e ui/apelido_servidor.zig,
+//! o apelido) e a rede em net/discord.zig.
 const std = @import("std");
 const types = @import("types.zig");
 const Store = @import("store.zig").Store;
+const conta = @import("conta.zig");
 const Id = types.Id;
 const perm = types.perm;
 
-pub const Acao = enum(u8) { kick, ban, unban, timeout, untimeout, mute, unmute, deafen, undeafen };
+/// `nick`: o apelido de outra pessoa no servidor (o nosso vai pelo "Editar perfil do
+/// servidor", core/conta.zig `memberBody`).
+pub const Acao = enum(u8) { kick, ban, unban, timeout, untimeout, mute, unmute, deafen, undeafen, nick };
 
 /// O que dá para fazer com alguém agora.
 pub const Pode = packed struct(u8) {
@@ -16,7 +20,9 @@ pub const Pode = packed struct(u8) {
     timeout: bool = false,
     mute: bool = false,
     deafen: bool = false,
-    _pad: u3 = 0,
+    /// Mudar (ou tirar) o apelido dela no servidor.
+    nick: bool = false,
+    _pad: u2 = 0,
 
     pub fn algo(p: Pode) bool {
         return @as(u8, @bitCast(p)) != 0;
@@ -44,11 +50,13 @@ fn tem(p: u64, bit: u64) bool {
     return p & (bit | perm.administrator) != 0;
 }
 
-/// Como o Discord decide. Expulsar, banir e castigar: o dono age sobre todos menos ele
-/// mesmo; os outros precisam da permissão e de um cargo estritamente acima do cargo mais
-/// alto do alvo; ninguém age sobre o dono nem sobre si, e administrador não leva castigo.
-/// Silenciar e ensurdecer no servidor não olham cargo: basta a permissão no canal de voz
-/// do alvo, e vale no dono, em quem tem cargo acima e em si mesmo (tirar o próprio silêncio).
+/// Como o Discord decide. Expulsar, banir, castigar e mudar o apelido: o dono age sobre
+/// todos menos ele mesmo; os outros precisam da permissão ("Gerenciar apelidos", no
+/// apelido) e de um cargo estritamente acima do cargo mais alto do alvo; ninguém age
+/// sobre o dono nem sobre si (o próprio apelido é `podeApelidoProprio`), e administrador
+/// não leva castigo. Silenciar e ensurdecer no servidor não olham cargo: basta a
+/// permissão no canal de voz do alvo, e vale no dono, em quem tem cargo acima e em si
+/// mesmo (tirar o próprio silêncio).
 pub fn pode(q: Quem) Pode {
     if (q.alvo == 0) return .{};
     const dono = q.dono != 0 and q.me == q.dono;
@@ -61,7 +69,14 @@ pub fn pode(q: Quem) Pode {
     p.kick = dono or tem(q.perms, perm.kick_members);
     p.ban = dono or tem(q.perms, perm.ban_members);
     p.timeout = !q.alvo_admin and (dono or tem(q.perms, perm.moderate_members));
+    p.nick = dono or tem(q.perms, perm.manage_nicknames);
     return p;
+}
+
+/// O nosso apelido num servidor: "Mudar apelido", Administrador ou ser o dono (o Store
+/// já conta os dois últimos em `can`, como o Discord: core/permissoes.zig `base`).
+pub fn podeApelidoProprio(s: *const Store, guild: Id) bool {
+    return s.guild(guild) != null and s.can(guild, perm.change_nickname);
 }
 
 /// Ver e revogar banimentos: só quem pode banir.
@@ -75,7 +90,7 @@ pub fn metodo(a: Acao) [:0]const u8 {
     return switch (a) {
         .kick, .unban => "DELETE",
         .ban => "PUT",
-        .timeout, .untimeout, .mute, .unmute, .deafen, .undeafen => "PATCH",
+        .timeout, .untimeout, .mute, .unmute, .deafen, .undeafen, .nick => "PATCH",
     };
 }
 
@@ -89,8 +104,23 @@ pub fn caminho(buf: []u8, a: Acao, guild: Id, user: Id) ![]const u8 {
 /// Mensagens apagadas junto com o banimento: o Discord aceita até 7 dias.
 pub const max_apagar_s: u32 = 604_800;
 
-/// Corpo JSON (null = sem corpo). `apagar_s`: banir; `ate_s`: fim do castigo (s Unix).
-pub fn corpo(buf: []u8, a: Acao, apagar_s: u32, ate_s: i64) !?[]const u8 {
+/// Cabe o maior corpo: o apelido com 32 caracteres que viram `\u00XX` cada.
+pub const corpo_buf_len = 256;
+
+/// O apelido como vai: sem os espaços das pontas (como o nosso, em core/conta.zig).
+pub fn apelidoLimpo(apelido: []const u8) []const u8 {
+    return std.mem.trim(u8, apelido, " \t\r\n");
+}
+
+/// Cabe no limite do Discord (32 caracteres, contados como caracteres e não bytes).
+pub fn apelidoValido(apelido: []const u8) bool {
+    const n = std.unicode.utf8CountCodepoints(apelidoLimpo(apelido)) catch return false;
+    return n <= conta.max_nick;
+}
+
+/// Corpo JSON (null = sem corpo). `apagar_s`: banir; `ate_s`: fim do castigo (s Unix);
+/// `apelido`: o novo (vazio tira, e a pessoa volta ao nome de sempre).
+pub fn corpo(buf: []u8, a: Acao, apagar_s: u32, ate_s: i64, apelido: []const u8) !?[]const u8 {
     return switch (a) {
         .kick, .unban => null,
         .ban => try std.fmt.bufPrint(buf, "{{\"delete_message_seconds\":{d}}}", .{@min(apagar_s, max_apagar_s)}),
@@ -103,6 +133,13 @@ pub fn corpo(buf: []u8, a: Acao, apagar_s: u32, ate_s: i64) !?[]const u8 {
         .unmute => "{\"mute\":false}",
         .deafen => "{\"deaf\":true}",
         .undeafen => "{\"deaf\":false}",
+        .nick => blk: {
+            const limpo = apelidoLimpo(apelido);
+            if (!std.unicode.utf8ValidateSlice(limpo)) return error.InvalidUtf8;
+            if (!apelidoValido(limpo)) return error.TooLong;
+            if (limpo.len == 0) break :blk "{\"nick\":null}";
+            break :blk try std.fmt.bufPrint(buf, "{{\"nick\":{f}}}", .{std.json.fmt(limpo, .{})});
+        },
     };
 }
 
@@ -316,18 +353,88 @@ test "moderação: método, caminho e corpo" {
     var bb: [96]u8 = undefined;
     try t.expectEqualStrings("DELETE", metodo(.kick));
     try t.expectEqualStrings("/guilds/10/members/20", try caminho(&pb, .kick, 10, 20));
-    try t.expect(try corpo(&bb, .kick, 0, 0) == null);
+    try t.expect(try corpo(&bb, .kick, 0, 0, "") == null);
     try t.expectEqualStrings("PUT", metodo(.ban));
     try t.expectEqualStrings("/guilds/10/bans/20", try caminho(&pb, .ban, 10, 20));
-    try t.expectEqualStrings("{\"delete_message_seconds\":86400}", (try corpo(&bb, .ban, 86_400, 0)).?);
-    try t.expectEqualStrings("{\"delete_message_seconds\":604800}", (try corpo(&bb, .ban, 9_999_999, 0)).?);
+    try t.expectEqualStrings("{\"delete_message_seconds\":86400}", (try corpo(&bb, .ban, 86_400, 0, "")).?);
+    try t.expectEqualStrings("{\"delete_message_seconds\":604800}", (try corpo(&bb, .ban, 9_999_999, 0, "")).?);
     try t.expectEqualStrings("DELETE", metodo(.unban));
     try t.expectEqualStrings("/guilds/10/bans/20", try caminho(&pb, .unban, 10, 20));
     try t.expectEqualStrings("PATCH", metodo(.timeout));
-    try t.expectEqualStrings("{\"communication_disabled_until\":\"2026-11-07T12:34:56.000Z\"}", (try corpo(&bb, .timeout, 0, 1794054896)).?);
-    try t.expectEqualStrings("{\"communication_disabled_until\":null}", (try corpo(&bb, .untimeout, 0, 0)).?);
-    try t.expectEqualStrings("{\"mute\":true}", (try corpo(&bb, .mute, 0, 0)).?);
-    try t.expectEqualStrings("{\"deaf\":false}", (try corpo(&bb, .undeafen, 0, 0)).?);
+    try t.expectEqualStrings("{\"communication_disabled_until\":\"2026-11-07T12:34:56.000Z\"}", (try corpo(&bb, .timeout, 0, 1794054896, "")).?);
+    try t.expectEqualStrings("{\"communication_disabled_until\":null}", (try corpo(&bb, .untimeout, 0, 0, "")).?);
+    try t.expectEqualStrings("{\"mute\":true}", (try corpo(&bb, .mute, 0, 0, "")).?);
+    try t.expectEqualStrings("{\"deaf\":false}", (try corpo(&bb, .undeafen, 0, 0, "")).?);
+}
+
+test "moderação: apelido dos outros pede Gerenciar apelidos e um cargo acima" {
+    const base: Quem = .{ .me = 1, .alvo = 2, .dono = 9, .perms = perm.manage_nicknames, .meu_topo = 5, .topo_alvo = 3 };
+    const p = pode(base);
+    try t.expect(p.nick and !p.kick and !p.ban and !p.timeout);
+    // Mesmo nível não basta, nem cargo acima do nosso.
+    var igual = base;
+    igual.topo_alvo = 5;
+    try t.expect(!pode(igual).nick);
+    var acima = base;
+    acima.topo_alvo = 8;
+    try t.expect(!pode(acima).nick);
+    // "Mudar apelido" é só o nosso: sem "Gerenciar apelidos", nada.
+    var so_mudar = base;
+    so_mudar.perms = perm.change_nickname | perm.kick_members;
+    const ps = pode(so_mudar);
+    try t.expect(!ps.nick and ps.kick);
+    // Administrador tem a permissão, mas a hierarquia continua valendo.
+    var adm = base;
+    adm.perms = perm.administrator;
+    try t.expect(pode(adm).nick);
+    adm.topo_alvo = 5;
+    try t.expect(!pode(adm).nick);
+    // O alvo ser administrador não muda nada no apelido (só no castigo).
+    var alvo_adm = base;
+    alvo_adm.alvo_admin = true;
+    try t.expect(pode(alvo_adm).nick and !pode(alvo_adm).timeout);
+    // Ninguém mexe no apelido do dono, nem com tudo e o cargo mais alto.
+    const all = std.math.maxInt(u64);
+    const no_dono: Quem = .{ .me = 1, .alvo = 9, .dono = 9, .perms = all, .meu_topo = 100, .topo_alvo = 0 };
+    try t.expect(!pode(no_dono).nick);
+    // O dono muda o de qualquer um, até de quem tem cargo acima do dele, sem a permissão.
+    const dono: Quem = .{ .me = 1, .alvo = 2, .dono = 1, .perms = 0, .meu_topo = 0, .topo_alvo = 50 };
+    try t.expect(pode(dono).nick);
+    // O nosso não passa por aqui (vai pelo "Mudar apelido": podeApelidoProprio).
+    var eu = dono;
+    eu.alvo = 1;
+    try t.expect(!pode(eu).nick);
+    var eu_mod = base;
+    eu_mod.alvo = 1;
+    try t.expect(!pode(eu_mod).nick);
+}
+
+test "moderação: corpo do apelido" {
+    var pb: [96]u8 = undefined;
+    var bb: [corpo_buf_len]u8 = undefined;
+    try t.expectEqualStrings("PATCH", metodo(.nick));
+    try t.expectEqualStrings("/guilds/10/members/20", try caminho(&pb, .nick, 10, 20));
+    try t.expectEqualStrings("{\"nick\":\"Novato\"}", (try corpo(&bb, .nick, 0, 0, "  Novato \n")).?);
+    // Vazio (ou só espaços) tira o apelido.
+    try t.expectEqualStrings("{\"nick\":null}", (try corpo(&bb, .nick, 0, 0, "")).?);
+    try t.expectEqualStrings("{\"nick\":null}", (try corpo(&bb, .nick, 0, 0, " \t ")).?);
+    // Aspas, barra e controle escapados; acentos e emoji passam como estão.
+    try t.expectEqualStrings("{\"nick\":\"a\\\"b\\\\c\\u0001\"}", (try corpo(&bb, .nick, 0, 0, "a\"b\\c\x01")).?);
+    try t.expectEqualStrings("{\"nick\":\"Zé 🦎\"}", (try corpo(&bb, .nick, 0, 0, "Zé 🦎")).?);
+    // 32 caracteres de 2 bytes cabem (conta caractere, não byte); 33 não.
+    var e32: [conta.max_nick * 2]u8 = undefined;
+    for (0..conta.max_nick) |i| @memcpy(e32[i * 2 ..][0..2], "é");
+    try t.expect(apelidoValido(&e32));
+    try t.expectEqual(@as(usize, 11 + e32.len), (try corpo(&bb, .nick, 0, 0, &e32)).?.len);
+    const a33: [conta.max_nick + 1]u8 = @splat('a');
+    try t.expect(!apelidoValido(&a33));
+    try t.expectError(error.TooLong, corpo(&bb, .nick, 0, 0, &a33));
+    // 32 com espaços nas pontas: cortados antes de contar.
+    try t.expect(apelidoValido("  " ++ a33[0..conta.max_nick] ++ "  "));
+    try t.expectError(error.InvalidUtf8, corpo(&bb, .nick, 0, 0, "\xff"));
+    // Pior caso: 32 caracteres de controle, cada um virando \u00XX, ainda cabem.
+    const ctl: [conta.max_nick]u8 = @splat(0x01);
+    try t.expectEqual(@as(usize, 11 + conta.max_nick * 6), (try corpo(&bb, .nick, 0, 0, &ctl)).?.len);
 }
 
 test "moderação: hora ISO" {
@@ -403,6 +510,62 @@ test "moderação: a regra com o que o Store sabe, e o castigo na lista" {
     // Recusado: nada muda.
     try s.apply(.{ .moderated = .{ .req = 3, .guild = 5, .user = 2, .acao = .timeout, .ok = false, .ate_s = 2_000_000_000 } }, 0);
     try t.expectEqual(@as(u32, 0), s.memberInfo(5, 2).?.timeout_s);
+}
+
+test "moderação: apelido com o que o Store sabe (o nosso e o dos outros)" {
+    const ca = std.heap.c_allocator;
+    var s = Store.init(t.allocator);
+    defer s.deinit();
+    const users = try ca.alloc(types.User, 1);
+    users[0] = .{ .id = 1, .name = try ca.dupe(u8, "eu") };
+    // No 5 o dono é o 9; no 6, somos nós.
+    const guilds = try ca.alloc(types.Guild, 2);
+    guilds[0] = .{ .id = 5, .name = try ca.dupe(u8, "srv"), .acronym = try ca.dupe(u8, "S"), .owner = 9 };
+    guilds[1] = .{ .id = 6, .name = try ca.dupe(u8, "nosso"), .acronym = try ca.dupe(u8, "N"), .owner = 1 };
+    try s.apply(.{ .ready = .{ .me = 1, .users = users, .guilds = guilds, .channels = try ca.alloc(types.Channel, 0), .voice = try ca.alloc([2]Id, 0) } }, 0);
+    // Fundação (4) com Administrador; apelidos (3) gerencia os dos outros; mudar (2) só o
+    // próprio; membro (1) nada.
+    const rs = try ca.alloc(types.Role, 4);
+    rs[0] = .{ .id = 51, .guild = 5, .name = try ca.dupe(u8, "fundação"), .position = 4, .permissions = perm.administrator };
+    rs[1] = .{ .id = 52, .guild = 5, .name = try ca.dupe(u8, "apelidos"), .position = 3, .permissions = perm.manage_nicknames };
+    rs[2] = .{ .id = 53, .guild = 5, .name = try ca.dupe(u8, "mudar"), .position = 2, .permissions = perm.change_nickname };
+    rs[3] = .{ .id = 54, .guild = 5, .name = try ca.dupe(u8, "membro"), .position = 1 };
+    try s.apply(.{ .roles = .{ .guild = 5, .roles = rs } }, 0);
+    const info = struct {
+        fn f(role: Id) types.MemberInfo {
+            var mi: types.MemberInfo = .{};
+            mi.roles[0] = role;
+            mi.n_roles = 1;
+            return mi;
+        }
+    }.f;
+    try s.apply(.{ .member_info = .{ .guild = 5, .user = 2, .info = info(54) } }, 0);
+    try s.apply(.{ .member_info = .{ .guild = 5, .user = 3, .info = info(51) } }, 0);
+    try s.apply(.{ .member_info = .{ .guild = 5, .user = 4, .info = info(52) } }, 0);
+    // Só "Gerenciar apelidos": o dos outros abaixo, mas não o nosso (o Discord pede
+    // "Mudar apelido" para o próprio).
+    try s.apply(.{ .member_info = .{ .guild = 5, .user = 1, .info = info(52) } }, 0);
+    try t.expect(!podeApelidoProprio(&s, 5));
+    try t.expect(podeNoStore(&s, 5, 2).nick); // abaixo
+    try t.expect(!podeNoStore(&s, 5, 3).nick); // acima (e administrador)
+    try t.expect(!podeNoStore(&s, 5, 4).nick); // mesmo cargo
+    try t.expect(!podeNoStore(&s, 5, 9).nick); // o dono
+    try t.expect(!podeNoStore(&s, 5, 1).nick); // a gente: é o outro caminho
+    // "Mudar apelido": o nosso sim, o dos outros não.
+    try s.apply(.{ .member_info = .{ .guild = 5, .user = 1, .info = info(53) } }, 0);
+    try t.expect(podeApelidoProprio(&s, 5));
+    try t.expect(!podeNoStore(&s, 5, 2).nick);
+    // Administrador: os dois (o dos outros, ainda abaixo dele).
+    try s.apply(.{ .member_info = .{ .guild = 5, .user = 1, .info = info(51) } }, 0);
+    try t.expect(podeApelidoProprio(&s, 5));
+    try t.expect(podeNoStore(&s, 5, 2).nick and podeNoStore(&s, 5, 4).nick);
+    try t.expect(!podeNoStore(&s, 5, 3).nick and !podeNoStore(&s, 5, 9).nick);
+    // Sem nada: nem o nosso.
+    try s.apply(.{ .member_info = .{ .guild = 5, .user = 1, .info = info(54) } }, 0);
+    try t.expect(!podeApelidoProprio(&s, 5));
+    // O dono, sem cargo nenhum, muda o próprio; servidor que não conhecemos, não.
+    try t.expect(podeApelidoProprio(&s, 6));
+    try t.expect(!podeApelidoProprio(&s, 7));
 }
 
 test "moderação: erros em palavras" {

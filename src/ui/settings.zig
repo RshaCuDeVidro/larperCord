@@ -42,9 +42,12 @@ const Section = struct {
 /// já é de outra, de qual.
 var key_problem_for: ?teclas.Acao = null;
 /// O que não deu na última troca: o motivo de `pode`, ou o "Padrão" que bateria em outra ação.
-const KeyProblem = enum { sem_modificador, reservado, altgr, em_uso, padrao_em_uso };
+const KeyProblem = enum { sem_modificador, reservado, altgr, em_uso, padrao_em_uso, som_em_uso };
 var key_problem: KeyProblem = .em_uso;
 var key_problem_owner: teclas.Acao = .paleta;
+/// O som da mesa que já toca com a combinação escolhida (`.som_em_uso`).
+var key_problem_som: [64]u8 = undefined;
+var key_problem_som_len: usize = 0;
 
 pub const sections = [_]Section{
     .{ .title = "CONFIGURAÇÕES DE USUÁRIO", .title_en = "USER SETTINGS", .items = &.{
@@ -650,7 +653,13 @@ const Page = struct {
             } else if (teclas.captured(ctx.io)) |cb| {
                 key_problem_for = acao;
                 switch (kb.pode(acao, cb)) {
-                    .ok => {
+                    // Um som da mesa já toca com ela: os dois disparariam juntos.
+                    .ok => if (@import("mesa_som.zig").somDoAtalho(cb)) |nome| {
+                        key_problem = .som_em_uso;
+                        const n = @min(nome.len, key_problem_som.len);
+                        @memcpy(key_problem_som[0..n], nome[0..n]);
+                        key_problem_som_len = n;
+                    } else {
                         kb.set(acao, cb);
                         teclas.endCapture(teclas.imguiKey(cb.key));
                         key_problem_for = null;
@@ -673,7 +682,10 @@ const Page = struct {
         var lb: [64]u8 = undefined;
         const keys = teclas.label(kb, acao, &lb);
         const wait = i18n.tr("Aperte a combinação… (Esc cancela)", "Press the keys… (Esc cancels)");
-        const shown_w = if (capturing) d.width(p.font(.medium), 13, wait) + 20 else keysWidth(p, keys) + 12;
+        // Sem atalho: a ação não tem um de fábrica (parar os sons da mesa), ou a combinação
+        // padrão é de uma troca que a pessoa fez para outra ação (ui/atalhos.zig `de`).
+        const none = i18n.tr("sem atalho", "no shortcut");
+        const shown_w = if (capturing) d.width(p.font(.medium), 13, wait) + 20 else if (keys.len == 0) d.width(p.font(.medium), 13, none) + 20 else keysWidth(p, keys) + 12;
         const br: d.Rect = .{ .x = p.x + p.w - shown_w, .y = p.y + 2, .w = shown_w, .h = 32 };
         const hb = d.hit(ctx, p.id(), br);
         qa.mark(br, "keybind:{s}", .{@tagName(acao)});
@@ -686,6 +698,12 @@ const Page = struct {
             d.rect(p.dl, br, ctx.col(.accent).alpha(0.18), ctx.th.radius);
             d.border(p.dl, br, ctx.col(.accent), ctx.th.radius, 1.5);
             d.text(p.dl, p.font(.medium), 13, br.x + 10, d.centerY(br, 13), ctx.col(.text), wait);
+        } else if (keys.len == 0) {
+            qa.mark(br, "keybind-none:{s}", .{@tagName(acao)});
+            if (hb.hovered) d.rect(p.dl, br, ctx.col(.hover), ctx.th.radius);
+            d.border(p.dl, br, ctx.col(.border), ctx.th.radius, 1);
+            d.text(p.dl, p.font(.medium), 13, br.x + 10, d.centerY(br, 13), ctx.col(.muted), none);
+            d.tip(ctx, br, i18n.tr("Clique para trocar", "Click to change"), hb.hovered);
         } else {
             if (hb.hovered) d.rect(p.dl, br, ctx.col(.hover), ctx.th.radius);
             var x = br.right() - 6;
@@ -742,6 +760,7 @@ const Page = struct {
                     const o = atalhos_mod.deAcao(key_problem_owner);
                     break :blk i18n.fmt(&mb, "O padrão desta agora é o atalho de \"{s}\": troque aquele primeiro.", "Its default is now the shortcut for \"{s}\": change that one first.", .{i18n.tr(o.pt, o.en)});
                 },
+                .som_em_uso => i18n.fmt(&mb, "Essa já toca \"{s}\" na mesa de som.", "That already plays \"{s}\" on the soundboard.", .{key_problem_som[0..key_problem_som_len]}),
             };
             qa.mark(.{ .x = p.x, .y = p.y - 6, .w = p.w, .h = 18 }, "keybind-problem", .{});
             d.text(p.dl, p.font(.regular), 12.5, p.x, p.y - 6, ctx.col(.danger), msg);
@@ -1490,11 +1509,14 @@ fn page(p: *Page, previews: []const Preview) void {
             p.heading(i18n.tr("Conteúdo", "Content"));
             p.toggle(i18n.tr("Sempre mostrar spoilers", "Always show spoilers"), i18n.tr("Revela o texto ||escondido|| sem precisar clicar.", "Reveals ||hidden|| text without clicking."), &s.show_spoilers);
             p.toggle(i18n.tr("Amostras de cor", "Color swatches"), i18n.tr("Um quadradinho com a cor antes de cada #ff5500, rgb(…) e hsl(…) das mensagens, também em código. O mouse em cima mostra a cor; o clique copia o código. Número de issue (#123) e ano (#2024) não contam.", "A small square with the color before each #ff5500, rgb(…) and hsl(…) in messages, code included. Hovering shows the color; clicking copies the code. Issue numbers (#123) and years (#2024) don't count."), &s.color_swatches);
+            p.toggle(i18n.tr("Prévia de links de mensagem", "Message link previews"), i18n.tr("Embaixo de uma mensagem com o link de outra mensagem do Discord, um cartão com quem escreveu, o começo do texto, os anexos e o canal; o clique leva até ela. Quando o app ainda não tem a mensagem, pergunta ao Discord na hora em que o cartão aparece, só num canal que você pode ler.", "Under a message with a link to another Discord message, a card with who wrote it, the start of the text, the attachments and the channel; clicking jumps to it. When the app doesn't have that message yet, it asks Discord as the card appears, only in channels you can read."), &s.message_link_previews);
             p.heading(i18n.tr("Leitura", "Reading"));
             p.toggle(i18n.tr("Abrir na primeira não lida", "Open at the first unread"), i18n.tr("Canal com mensagens novas abre nelas, como no Discord. Desligado, abre no fim.", "A channel with new messages opens at them, like Discord. When off, it opens at the bottom."), &s.open_at_unread);
             p.toggle(i18n.tr("Digitando na lista de canais", "Typing in the channel list"), i18n.tr("Pontinhos no canal ou na DM onde alguém está digitando.", "Dots on the channel or DM where someone is typing."), &s.channel_typing);
             p.toggle(i18n.tr("Última mensagem no perfil", "Last message in profiles"), i18n.tr("No perfil de alguém num servidor, quando foi a última mensagem dela ali, com um clique que leva até ela. Pergunta à busca do Discord quando o perfil abre.", "In someone's profile in a server, when they last wrote there, with a click that jumps to it. Asks Discord's search when the profile opens."), &s.profile_last_message);
             p.toggle(i18n.tr("Ver o que mudou na edição", "Show what changed in edits"), i18n.tr("Numa mensagem que o app viu antes de ser editada, o \"(editado)\" mostra as mudanças palavra por palavra: o que saiu riscado em vermelho, o que entrou sublinhado em verde. Guarda as 3 últimas versões, só na memória.", "On a message the app saw before it was edited, \"(edited)\" shows the changes word by word: removed words struck through in red, added words underlined in green. Keeps the last 3 versions, in memory only."), &s.edit_diff);
+            p.toggle(i18n.tr("Recolher mensagens longas", "Collapse long messages"), i18n.tr("Uma mensagem com mais de 18 linhas, ou com um bloco de código de mais de 25, aparece cortada, esmaecendo, com \"Mostrar mais\" embaixo; \"Mostrar menos\" volta. Vale para cada mensagem até fechar o app, e a que você abriu pela busca ou por uma resposta já vem inteira.", "A message over 18 lines, or with a code block over 25, shows cut and fading, with \"Show more\" below it; \"Show less\" folds it back. It sticks for each message until you close the app, and one you opened from search or a reply shows in full."), &s.collapse_long);
+            p.toggle(i18n.tr("Duplo clique responde", "Double-click to reply"), i18n.tr("Duplo clique no espaço vazio de uma mensagem (fora das palavras, dos links, das imagens e dos botões) responde a ela; na sua, abre a edição. Na palavra, o duplo clique continua selecionando a palavra.", "Double-clicking a message's empty space (away from words, links, images and buttons) replies to it; on your own message, it starts editing. On a word, double-clicking still selects the word."), &s.double_click_reply);
             p.heading(i18n.tr("Caixa de texto", "Text box"));
             p.toggle(i18n.tr("Prévia do markdown", "Markdown preview"), i18n.tr("Com **negrito**, `código`, ||spoiler||…, mostra acima da caixa como vai ficar.", "With **bold**, `code`, ||spoilers||…, shows above the box how it will look."), &s.md_preview);
             p.toggle(i18n.tr("Barra de formatação", "Formatting bar"), i18n.tr("Com texto selecionado na caixa, uma barra aparece em cima do trecho: negrito, itálico, sublinhado, riscado, spoiler, código, bloco de código, citação e link. O mesmo botão tira.", "With text selected in the box, a bar appears above it: bold, italic, underline, strikethrough, spoiler, code, code block, quote and link. The same button removes it."), &s.md_bar);

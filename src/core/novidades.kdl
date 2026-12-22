@@ -4,8 +4,9 @@
 // Cada página: o id, a seção (uma das `section` daqui), o clipe (o nome do arquivo sem o
 // idioma: docs/novidades/<versão>/<clipe>-en.webp e -pt.webp, gravados por
 // tools/gravar_novidades.sh com os roteiros de tools/novidades/<versão>.txt) e o título e a
-// legenda em cada idioma (en e pt sempre; os outros idiomas usam o inglês quando não estão
-// aqui). `kind="changelog"`: a página com o que mudou na versão, tirada do CHANGELOG (sem
+// legenda em cada idioma (en e pt sempre; um idioma que não está aqui usa a tradução do
+// inglês no arquivo dele, i18n/<código>.kdl, como qualquer texto, ou o próprio inglês).
+// `kind="changelog"`: a página com o que mudou na versão, tirada do CHANGELOG (sem
 // clipe). `tour=#true`: o passeio pelo app que quem instala agora vê depois de entrar.
 // `news=#true`: novidade da própria versão; sai do passeio quando ele aparece numa versão
 // depois (quem instala a 0.8.5 vê o passeio sem as novidades da 0.8.1).
@@ -16,7 +17,8 @@
 // What's new card of each version. Each page: id, section, clip file name (without the
 // language: docs/novidades/<version>/<clip>-en.webp and -pt.webp, recorded by
 // tools/gravar_novidades.sh from tools/novidades/<version>.txt) and the title and caption
-// per language (en and pt always; other languages fall back to English when missing here).
+// per language (en and pt always; a language missing here uses the translation of the English
+// text in its own i18n/<code>.kdl, like any other text, or the English itself).
 // `news=#true` pages belong to that version only and leave the tour in later versions.
 
 site "https://rshacudevidro.github.io/larperCord/novidades/"
@@ -103,5 +105,47 @@ version "0.8.1" tour=#true {
     page "sound-packs" section="version" clip="sound-packs" news=#true {
         title en="Sound packs" pt="Pacotes de sons" ja="サウンドパック"
         caption en="New notification sounds made by the app itself, in packs you switch with one click: Soft, Classic and 8-bit." pt="Sons de notificação novos, feitos pelo próprio app, em pacotes que trocam com um clique: Suave, Clássico e 8-bit." ja="アプリ自身が作った新しい通知音。ソフト、クラシック、8ビットをワンクリックで切り替えられます。"
+    }
+}
+
+// A 0.8.4: só o que é dela (sem `tour`), na ordem do que mais chama atenção. O som de um
+// programa só no compartilhar a tela não tem clipe: a demonstração não tem PipeWire, e o
+// painel diria que nenhum programa está tocando.
+version "0.8.4" {
+    page "gif-captions" section="chat" clip="gif-captions" {
+        title en="Captions on GIFs" pt="Legenda nos GIFs" ja="GIFにキャプション"
+        caption en="Write on any GIF before sending it: a meme bar, a speech bubble or a shout, with a live preview." pt="Escreva em qualquer GIF antes de mandar: a faixa de meme, um balão de fala ou um grito, com a prévia ao vivo." ja="送る前にどのGIFにも文字を入れられます。ミームの帯、吹き出し、叫びの形を、プレビューを見ながら。"
+    }
+    page "image-editor" section="chat" clip="image-editor" {
+        title en="Mark up a screenshot before sending" pt="Anote o print antes de mandar" ja="送る前にスクショに書き込み"
+        caption en="The Edit button on an image you're sending: arrows, text with an outline, blur and black bars." pt="O Editar da imagem que você vai mandar: setas, texto com contorno, desfoque e tarja preta." ja="送信前の画像の「編集」で、矢印、縁取り文字、ぼかし、黒塗りが使えます。"
+    }
+    page "send-later" section="chat" clip="send-later" {
+        title en="Send later" pt="Enviar depois" ja="あとで送信"
+        caption en="Schedule a message from the send options. larperCord sends it on time while it's open." pt="Agende uma mensagem pelas opções de envio. O larperCord manda na hora, se estiver aberto." ja="送信オプションからメッセージを予約。larperCordが起動していれば、その時間に送ります。"
+    }
+    page "soundboard" section="calls" clip="soundboard" {
+        title en="A soundboard with folders" pt="Uma mesa de som com pastas" ja="フォルダ付きのサウンドボード"
+        caption en="Categories, favorites on top, sounds that loop and a speed knob, with search and drag to reorder." pt="Categorias, favoritos no topo, sons que repetem e a velocidade, com busca e arrastar para mudar a ordem." ja="カテゴリ、上に並ぶお気に入り、ループ再生、速度調整。検索とドラッグでの並べ替えも。"
+    }
+    page "role-members" section="servers" clip="role-members" {
+        title en="Who has this role?" pt="Quem tem esse cargo?" ja="このロールは誰が持ってる？"
+        caption en="Click a role mention to see its members, with search and filters. A click opens the profile." pt="Clique na menção de um cargo para ver quem tem, com busca e filtros. Um clique abre o perfil." ja="ロールのメンションをクリックすると、検索とフィルター付きでメンバーが表示されます。クリックでプロフィールへ。"
+    }
+    page "message-links" section="chat" clip="message-links" {
+        title en="Message link previews" pt="Prévia dos links de mensagem" ja="メッセージリンクのプレビュー"
+        caption en="A link to a Discord message shows who wrote it and how it starts. A click jumps to it." pt="Um link para uma mensagem do Discord mostra quem escreveu e o começo dela. Um clique leva até lá." ja="Discordのメッセージへのリンクに、送った人と本文の冒頭が表示されます。クリックでそこへ移動します。"
+    }
+    page "submenus" section="chat" clip="submenus" {
+        title en="Right-click menus with submenus" pt="Menus com submenus" ja="サブメニュー付きの右クリックメニュー"
+        caption en="The actions you use most stay on top; the rest wait in submenus that open with the mouse." pt="O que você mais usa fica em cima; o resto espera em submenus que abrem com o mouse." ja="よく使う操作は上に、そのほかはマウスを合わせると開くサブメニューにまとまります。"
+    }
+    page "color-swatches" section="chat" clip="color-swatches" {
+        title en="Color swatches" pt="Amostras de cor" ja="カラースウォッチ"
+        caption en="A color code in a message gets a square of that color. Hover to see it in hex and rgb; click to copy." pt="Um código de cor na mensagem ganha um quadradinho da cor. O mouse em cima mostra em hex e rgb; o clique copia." ja="メッセージ内のカラーコードに、その色の四角が付きます。マウスを合わせるとhexとrgbで表示、クリックでコピー。"
+    }
+    page "last-seen" section="people" clip="last-seen" {
+        title en="Last seen" pt="Visto por último" ja="最終オンライン"
+        caption en="An offline friend's profile says when larperCord last saw them online." pt="O perfil de um amigo offline diz quando o larperCord o viu online pela última vez." ja="オフラインのフレンドのプロフィールに、larperCordが最後にオンラインを見た時刻が表示されます。"
     }
 }

@@ -121,12 +121,16 @@ The official client is a whole browser dressed up as an app. On the same PC:
   9:00`). Discord has no scheduled messages for users, so larperCord sends it on time while it's open
   and connected; if it was closed or offline then, it asks when you're back (send now, another time or
   cancel) instead of sending late on its own. A strip above the box shows the channel's scheduled
-  messages, and the Scheduled tab next to saved messages lists them all to edit, send now or cancel. One
-  Discord refuses (no permission, slowmode, a deleted channel) stays there with the reason. Text only,
+  messages, and the Scheduled tab next to saved messages lists them all to edit, send now or cancel. In
+  slowmode it waits and goes out on its own; one Discord refuses (no permission, a deleted channel)
+  stays there with the reason. Text only,
   kept per account on your computer; Settings → Features turns it off.
 - **Color swatches**: `#ff5500`, `rgb(255, 85, 0)` and `hsl(…)` in a message, in code too, get a small
   square of that color; hover it for hex and rgb, click it to copy the code. Issue numbers and years
   (`#123`, `#2024`) aren't colors.
+- **Message link previews**: a link to a Discord message gets a card with who wrote it, the start of the
+  text, the attachments or a thumbnail and the channel; click it to jump there. A message the app doesn't
+  have is asked from Discord only when its card shows up, in channels you can read, once per session.
 - **A tidier message box** (optional): the microphone, send options, GIF and emoji go behind one button
   at the end of the box, shown with a click or while the mouse is over the box.
 - **Caption a GIF**: **Aa** on a GIF in the picker opens a two-column studio with live preview and a 3-tab
@@ -159,7 +163,7 @@ The official client is a whole browser dressed up as an app. On the same PC:
 - **Video volume.** The in-app player has a volume slider, remembered between runs.
 - **Soundboard.** Up to 120 WAV, MP3 or Ogg Opus sounds (up to 60 s) in a searchable grid on the voice bar
   with drag-and-drop reordering, favorites, custom categories, colors, emojis, per-sound trim, right-click
-  editing, per-tile stop, real-time **FX** (Pitch/Speed 50%–200% and Loop), file drop import, and **Find sounds**
+  editing, per-tile stop, real-time Pitch/Speed (50%–200%), loop per sound, file drop import, and **Find sounds**
   (with ✓ on already-saved sounds and play-directly-in-call): in a call they go into your microphone, after
   noise suppression, and playing one transmits even with voice activity idle or push-to-talk up (muted,
   nothing goes out). "Hear it too", "Stop all" and overlapping sounds; `larpercord ctl sound-play <name>`
@@ -212,7 +216,8 @@ The official client is a whole browser dressed up as an app. On the same PC:
   on every keystroke from a local index of the messages already on your computer, without internet
   ("hypr" already finds "hyprland"), with `from:name`, `in:channel`, `mentions:name`, `has:link`,
   `has:image`, `has:file`, `has:video`, `has:sound`, `before:` and `after:`. In a server it searches
-  that server (remove the "in:" chip to search everywhere); Enter, or a one-second pause while typing,
+  that server, and inside a channel `Ctrl+F` searches just that channel (remove the "in:" chip to widen it
+  to the server, and again to search everywhere); Enter, or a one-second pause while typing,
   adds what Discord finds (on the DM side, in that conversation or in all your DMs and group DMs at
   once). Two people with the same name are told apart (the list asks which one). Clicking a
   result jumps to the message. You can turn it off and erase it in Settings → Privacy.

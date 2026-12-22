@@ -5,6 +5,7 @@
 const std = @import("std");
 const extras = @import("../core/extras.zig");
 const presente = @import("../core/presente.zig");
+const link_mensagem = @import("../core/link_mensagem.zig");
 const challenge = @import("challenge.zig");
 const j = @import("jsonx.zig");
 const i18n = @import("../ui/i18n.zig");
@@ -126,6 +127,25 @@ pub fn execute(g: anytype, cmd: extras.Cmd) void {
             var resp = g.request("PUT", path, "{}") orelse return g.notice("sem conexão: você não entrou no servidor", "no connection: you didn't join the server", .{});
             defer resp.body.deinit(alloc);
             if (resp.status >= 300) g.noticeHttp(i18n.tr("não deu para entrar no servidor", "couldn't join the server"), &resp);
+        },
+        .mensagem_link => |x| {
+            const falhou: extras.Event = .{ .mensagem_link = .{ .channel = x.channel, .id = x.id, .estado = .falhou } };
+            const sumiu: extras.Event = .{ .mensagem_link = .{ .channel = x.channel, .id = x.id, .estado = .indisponivel } };
+            // Uma mensagem só: o `around` com limite 1 (o GET da mensagem pelo ID é só de bots).
+            const path = std.fmt.bufPrint(&pb, "/channels/{d}/messages?around={d}&limit=1", .{ x.channel, x.id }) catch return emit(g, falhou);
+            var resp = g.request("GET", path, null) orelse return emit(g, falhou);
+            defer resp.body.deinit(alloc);
+            // Canal que não existe mais, ou que a conta não pode ler.
+            if (resp.status == 403 or resp.status == 404) return emit(g, sumiu);
+            if (resp.status != 200) return emit(g, falhou);
+            var arena = std.heap.ArenaAllocator.init(alloc);
+            defer arena.deinit();
+            const v = std.json.parseFromSliceLeaky(Value, arena.allocator(), resp.body.items, .{}) catch return emit(g, falhou);
+            const mv = link_mensagem.escolher(v, x.id) orelse return emit(g, sumiu);
+            // Quem escreveu (e quem foi mencionado) entra no Store antes, para o nome e a foto.
+            g.upsertUsers(mv);
+            const m = (g.message(mv) catch return emit(g, falhou)) orelse return emit(g, sumiu);
+            emit(g, .{ .mensagem_link = .{ .channel = x.channel, .id = x.id, .estado = .ok, .msg = m } });
         },
         .recusar_pedidos => |ids| {
             // Até 50 por pedido, como o Discord aceita; os canais saem com o CHANNEL_DELETE.

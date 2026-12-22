@@ -48,6 +48,7 @@ test {
     _ = @import("core/imagem_cache.zig");
     _ = @import("core/entrada.zig");
     _ = @import("platform/debug_log.zig");
+    _ = @import("platform/window.zig");
     _ = @import("platform/secret_tool.zig");
     _ = @import("platform/spotify.zig");
     _ = @import("platform/ffmpeg_busca.zig");
@@ -91,6 +92,7 @@ test {
     _ = @import("core/volumes.zig");
     _ = @import("core/leitura.zig");
     _ = @import("core/links.zig");
+    _ = @import("core/link_mensagem.zig");
     _ = @import("core/link_seguro.zig");
     _ = @import("core/voz.zig");
     _ = @import("core/sons.zig");
@@ -217,6 +219,7 @@ test {
     _ = @import("ui/visto_texto.zig");
     _ = @import("core/i18n_cabecalho.zig");
     _ = @import("ui/atalhos.zig");
+    _ = @import("ui/mesa_estado.zig");
     _ = @import("ui/ime.zig");
     _ = @import("core/combinacao.zig");
     _ = @import("ui/syntax.zig");
@@ -231,6 +234,7 @@ test {
     _ = @import("ui/logos_conexoes.zig");
     _ = @import("ui/settings_state.zig");
     _ = @import("ui/recursos_lista.zig");
+    _ = @import("ui/mensagem_extras.zig");
     _ = @import("core/dividir.zig");
     _ = @import("core/formatar.zig");
     _ = @import("core/zip.zig");

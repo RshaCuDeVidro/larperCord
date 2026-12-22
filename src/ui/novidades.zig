@@ -140,6 +140,15 @@ const Medidas = struct {
     legenda_h: f32,
 };
 
+/// O texto de uma página no idioma da interface: o do arquivo (core/novidades.kdl traz
+/// en, pt e ja); sem ele, a tradução do inglês no arquivo do idioma (i18n/ru.kdl…, com o
+/// inglês do novidades.kdl como chave, como qualquer texto); sem ela, o inglês.
+fn texto(tx: nov.Textos, lang: []const u8) []const u8 {
+    if (tx.proprio(lang)) |s| return s;
+    const par: struct { pt: []const u8, en: []const u8 } = .{ .pt = tx.em("pt"), .en = tx.em("en") };
+    return i18n.tr(par.pt, par.en);
+}
+
 /// A altura do texto mais alto entre as páginas, na largura `w`: o título em até duas
 /// linhas e a legenda em até duas (o cartão não pula de uma página para a outra).
 fn alturasTexto(ctx: *d.Ctx, lang: []const u8, w: f32) [2]f32 {
@@ -148,8 +157,8 @@ fn alturasTexto(ctx: *d.Ctx, lang: []const u8, w: f32) [2]f32 {
     var th: f32 = 0;
     var lh: f32 = 0;
     for (lista) |p| {
-        th = @max(th, inbox.wrapText(null, tf, titulo_fs, 0, 0, w, p.titulo.em(lang), 2, ctx.col(.text)));
-        lh = @max(lh, inbox.wrapText(null, lf, legenda_fs, 0, 0, w, p.legenda.em(lang), 2, ctx.col(.text)));
+        th = @max(th, inbox.wrapText(null, tf, titulo_fs, 0, 0, w, texto(p.titulo, lang), 2, ctx.col(.text)));
+        lh = @max(lh, inbox.wrapText(null, lf, legenda_fs, 0, 0, w, texto(p.legenda, lang), 2, ctx.col(.text)));
     }
     return .{ th, lh };
 }
@@ -256,14 +265,14 @@ pub fn draw(ctx: *d.Ctx) void {
     else
         i18n.tr("Conheça o larperCord", "Get to know larperCord");
     // (Nas novidades da versão, a seção repetiria o que o título do cartão já diz.)
-    const secao_nome = if (p.novidade or p.tipo == .changelog) "" else if (m.secao(p.secao)) |s| s.nome.em(lang) else "";
+    const secao_nome = if (p.novidade or p.tipo == .changelog) "" else if (m.secao(p.secao)) |s| texto(s.nome, lang) else "";
     const rotulo = if (secao_nome.len > 0) std.fmt.bufPrint(&rb, "{s}  ·  {s}", .{ titulo_cartao, secao_nome }) catch titulo_cartao else titulo_cartao;
     _ = d.textClipped(dl, fam.get(.bold), rotulo_fs, tx, y, ctx.col(.accent).mix(ctx.col(.text), 0.25), d.upper(&ub, rotulo), tw - 40);
     y += d.fontPx(rotulo_fs) * 1.38 + 4;
     const ty = y;
     c.ImDrawList_PushClipRect(dl, d.v(card.x + 1, ty - 2), d.v(card.right() - 1, ty + md.titulo_h + 4 + md.legenda_h + 4), true);
-    _ = inbox.wrapText(dl, fam.get(.bold), titulo_fs, tx + dx, ty, tw, p.titulo.em(lang), 2, ctx.col(.text).alpha(alpha));
-    _ = inbox.wrapText(dl, fam.get(.regular), legenda_fs, tx + dx, ty + md.titulo_h + 4, tw, p.legenda.em(lang), 2, ctx.col(.text).mix(ctx.col(.muted), 0.4).alpha(alpha));
+    _ = inbox.wrapText(dl, fam.get(.bold), titulo_fs, tx + dx, ty, tw, texto(p.titulo, lang), 2, ctx.col(.text).alpha(alpha));
+    _ = inbox.wrapText(dl, fam.get(.regular), legenda_fs, tx + dx, ty + md.titulo_h + 4, tw, texto(p.legenda, lang), 2, ctx.col(.text).mix(ctx.col(.muted), 0.4).alpha(alpha));
     c.ImDrawList_PopClipRect(dl);
     qa.mark(.{ .x = tx, .y = ty, .w = tw, .h = md.titulo_h + 4 + md.legenda_h }, "whats-new-text", .{});
 

@@ -146,6 +146,9 @@ const Estado = struct {
     /// (0: nada a dizer; senão, o `som_app.AppEstado` + 1).
     som_modo: tela_som.Modo = .{},
     som_app_estado: Atomic(u8) = .init(0),
+    /// Windows, compartilhando uma janela: por que o som não é só o do programa dela (sob
+    /// `som_trava`; `.nenhum` sem). O painel avisa em vez de dizer só "tudo menos o larperCord".
+    som_recusa: tela_som.Motivo = .{},
     /// Do sistema até o pacote, para o registro (somam a captura, esta thread e a de voz).
     som_cont: tela_som.Contagem = .{},
     /// Pediram a miniatura: o próximo quadro sai reduzido em `mini_px` (sob `mutex`).
@@ -183,6 +186,7 @@ pub fn liga(o: Opcoes) void {
     e.som.perdidas = 0;
     e.som_motivo = .{};
     e.som_modo = .{};
+    e.som_recusa = .{};
     e.som_trava.unlock();
     e.som_app_estado.store(0, .release);
     _ = e.som_cont.tira();
@@ -267,6 +271,15 @@ pub fn somModo() tela_som.Modo {
     e.som_trava.lock();
     defer e.som_trava.unlock();
     return e.som_modo;
+}
+
+/// Windows, compartilhando uma janela cujo programa não foi sozinho: o porquê (o passo e o
+/// código: "IAudioClient::Initialize 0x…", "ApplicationFrameHost without the app window");
+/// `.nenhum`: foi o som do programa, uma tela inteira, ou outro sistema.
+pub fn somRecusa() tela_som.Motivo {
+    e.som_trava.lock();
+    defer e.som_trava.unlock();
+    return e.som_recusa;
 }
 
 /// Linux, com um programa escolhido: se ele está tocando, parou ou não tem stream (null:
@@ -630,6 +643,7 @@ const Trabalho = struct {
             guardaMotivo(ab.motivo);
             e.som_trava.lock();
             e.som_modo = .{};
+            e.som_recusa = .{};
             e.som_trava.unlock();
             return false;
         };
@@ -640,6 +654,7 @@ const Trabalho = struct {
         e.som_app_estado.store(0, .release);
         e.som_trava.lock();
         e.som_modo = ab.modo;
+        e.som_recusa = if (ab.modo.tipo == .processos or ab.modo.tipo == .saida_padrao) ab.antes_app else .{};
         e.som_trava.unlock();
         std.log.info("tela: som aberto{s}: {s}", .{ if (de_novo) " de novo" else "", ab.modo.texto(&b2) });
         e.som_ativo.store(true, .release);
@@ -660,6 +675,7 @@ const Trabalho = struct {
         const nome = t.som_modo.app.slice();
         switch (st) {
             .tocando => std.log.info("tela: {s} está tocando: o som dele vai", .{nome}),
+            .sem_ligacao => std.log.warn("tela: {s} está tocando, mas nenhuma ligação dele na captura está de pé: o som não chega", .{nome}),
             .quieto => std.log.info("tela: {s} parou de tocar (os streams dele estão parados)", .{nome}),
             .sumiu => std.log.info("tela: {s} não tem stream de saída agora: vai quando ele tocar de novo", .{nome}),
         }
@@ -677,6 +693,7 @@ const Trabalho = struct {
         e.som.limpa();
         e.som_motivo = m;
         e.som_modo = .{};
+        e.som_recusa = .{};
         e.som_trava.unlock();
         t.reabre.parou(agora);
         if (t.reabre.desistiu) {
@@ -711,7 +728,7 @@ const Trabalho = struct {
         t.som_perdidas = perdidas;
         if (!registra or !t.o.som) return;
         var b: [192]u8 = undefined;
-        if (t.som) |*so| if (so.contasApp()) |ca| std.log.info("tela: som de {s}: {d} streams de saída, {d} tocando, {d} ligações na nossa entrada, {d} recusadas", .{ t.som_modo.app.slice(), ca[0], ca[1], ca[2], ca[3] });
+        if (t.som) |*so| if (so.contasApp()) |ca| std.log.info("tela: som de {s}: {d} streams de saída, {d} tocando, {d} ligações de pé na nossa entrada, {d} recusadas ou desfeitas", .{ t.som_modo.app.slice(), ca[0], ca[1], ca[2], ca[3] });
         const estado = e.som_estado.load(.acquire);
         const como = if (estado == .ativo) t.som_modo.texto(&b) else somMotivo(&b);
         std.log.info("tela: som ({s}: {s}): do sistema {d} quadros em {d} pacotes ({d} em silêncio), {d} amostras perdidas com a fila cheia, {d} de 20 ms tirados pela conexão; saíram {d} pacotes; não saíram: sem captura {d}, fila vazia {d}, sem Opus {d}, sem transporte ou DAVE pronto {d}, opus_encode {d}, DAVE {d}, grande demais {d}, sendto {d}", .{

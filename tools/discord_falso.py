@@ -43,13 +43,19 @@ Control channel (same port, used by src/qa_rede.zig; all GET, answers JSON):
                                         the old token gets 4004 (a fresh IDENTIFY with T works)
   /ctl/noack                            stop acking heartbeats on the current connection
   /ctl/rate429?channel=ID&count=N&retry_after=S   next N history GETs answer 429
-  /ctl/echo?ms=N                        delay the MESSAGE_CREATE echo of a sent message
+  /ctl/echo?ms=N                        delay the MESSAGE_CREATE echo of a sent message (-1: never send it,
+                                        only the POST's 200 answers)
+  /ctl/captcha?count=N                  the next N sent messages answer 400 with an hCaptcha challenge
+  /ctl/lento?count=N&retry_after=S      the next N sent messages answer 429 code 20016 (slowmode)
   /ctl/voz?user=ID                      VOICE_STATE_UPDATE: that bot joins #voz, member and user included
   /ctl/sai?user=ID                      VOICE_STATE_UPDATE with no channel: that user leaves #voz
   /ctl/movido?channel=ID                our own VOICE_STATE_UPDATE with that channel and no op 4 from us:
                                         someone moved us (an op 4 from the app gets the same answer,
-                                        with its channel; there is no voice server, so no
-                                        VOICE_SERVER_UPDATE and the call stays "connecting")
+                                        with its channel and its self_mute/self_deaf; there is no voice
+                                        server, so no VOICE_SERVER_UPDATE and the call stays "connecting")
+  /ctl/movido?channel=ID&mute=1&deaf=1  the same with self_mute/self_deaf set: a late echo of an old op 4
+  /ctl/canal?channel=ID                 CHANNEL_UPDATE with that channel as the guild has it (a hidden one
+                                        keeps its "__hidden__" name and the 1 << 17 flag)
   /ctl/nome?user=ID&global=G&nick=N     GUILD_MEMBER_UPDATE with the full user: display name G and nickname N
                                         (empty = null), for the name history
   /ctl/indexando?guild=ID&n=N&retry_after=S   the next N searches in that guild (or DM channel) answer
@@ -152,12 +158,17 @@ state = {
     "rate429": {},
     # Sent messages that answer 403 code 40002: how many more.
     "verificar": 0,
+    # Sent messages that answer 400 with a captcha, and 429 slowmode (count, retry_after).
+    "captcha": 0,
+    "lento": {"count": 0, "retry_after": 1.0},
     # Searches still "indexing" (202), per guild or DM channel: how many more.
     "indexando": {},
     "trigger": None,
     "op8": [],
     # The channel of each op 4 (Gateway Voice State Update) the app sent, None when leaving.
     "op4": [],
+    # The same op 4s with when, the guild and self_mute/self_deaf (the op4flags check).
+    "op4d": [],
     "checks": {},
     "last_id": 0,
     # Big account (--conta grande).
@@ -499,11 +510,12 @@ def on_text(conn, data):
         on_voice(d)
 
 
-def own_voice_state(channel):
-    """Our own VOICE_STATE_UPDATE, as Discord sends it after an op 4 or a move."""
+def own_voice_state(channel, mute=False, deaf=False):
+    """Our own VOICE_STATE_UPDATE, as Discord sends it after an op 4 (with its self_mute and
+    self_deaf) or a move."""
     return dispatch("VOICE_STATE_UPDATE", {
         "user_id": str(ME), "channel_id": str(channel) if channel else None, "guild_id": str(GUILD),
-        "session_id": "voz-falsa", "deaf": False, "mute": False, "self_deaf": False, "self_mute": False,
+        "session_id": "voz-falsa", "deaf": False, "mute": False, "self_deaf": deaf, "self_mute": mute,
         "self_video": False, "suppress": False, "request_to_speak_timestamp": None,
         "member": {"user": user(ME), **member()}})
 
@@ -514,9 +526,11 @@ def on_voice(d):
         channel = int(d["channel_id"]) if d.get("channel_id") else None
     except (TypeError, ValueError):
         return
+    mute, deaf = d.get("self_mute") is True, d.get("self_deaf") is True
     with lock:
         state["op4"].append(channel)
-    own_voice_state(channel)
+        state["op4d"].append({"t": now(), "channel": channel, "guild": d.get("guild_id"), "mute": mute, "deaf": deaf})
+    own_voice_state(channel, mute, deaf)
 
 
 def supplemental():
@@ -824,6 +838,22 @@ def chk_sent(q):
     return False, f"nenhum POST com {text!r}"
 
 
+def chk_posts(q):
+    """How many POSTs to /channels/{id}/messages carried this content (any answer)."""
+    cid, text, times = q1(q, "channel"), q1(q, "text"), int(q1(q, "times", "1"))
+    n = 0
+    for r in api_requests():
+        if r["method"] != "POST" or r["path"] != f"/api/v10/channels/{cid}/messages":
+            continue
+        try:
+            b = json.loads(r["body"])
+        except ValueError:
+            continue
+        if b.get("content") == text:
+            n += 1
+    return n == times, f"{n} POST com {text!r} (esperado {times})"
+
+
 def after_trigger(kind):
     with lock:
         t = state["trigger"]
@@ -1060,9 +1090,28 @@ def chk_op4(q):
     return True, f"ok ({n})"
 
 
+def chk_op4flags(q):
+    """The last op 4: for `channel` ("null" = leaving), in the guild, with self_mute `mute` and
+    self_deaf `deaf` (0 or 1)."""
+    raw = q1(q, "channel", "null")
+    channel = None if raw == "null" else int(raw)
+    mute, deaf = q1(q, "mute", "0") == "1", q1(q, "deaf", "0") == "1"
+    with lock:
+        seen = list(state["op4d"])
+    if not seen:
+        return False, "nenhum op 4"
+    last = seen[-1]
+    if last["channel"] != channel or last["mute"] != mute or last["deaf"] != deaf:
+        return False, f"o último op 4 foi {last} (esperado canal {raw}, mudo {mute}, surdo {deaf})"
+    if channel is not None and last["guild"] != str(GUILD):
+        return False, f"o último op 4 foi com o guild_id {last['guild']!r} (esperado {GUILD})"
+    return True, f"ok ({len(seen)} op 4)"
+
+
 CHECKS = {"identify": chk_identify, "heartbeat": chk_heartbeat, "rest": chk_rest, "history": chk_history,
           "sent": chk_sent, "resume": chk_resume, "fresh": chk_fresh, "renovado": chk_renovado, "reidentificou": chk_reidentificou, "conferiu_token": chk_conferiu_token, "sessao_uso": chk_sessao_uso, "zombie": chk_zombie,
-          "ratelimit": chk_ratelimit, "no_reconnect": chk_no_reconnect, "op8": chk_op8, "op4": chk_op4}
+          "ratelimit": chk_ratelimit, "no_reconnect": chk_no_reconnect, "op8": chk_op8, "op4": chk_op4, "op4flags": chk_op4flags,
+          "posts": chk_posts}
 
 
 # --- Control actions -------------------------------------------------------------------
@@ -1132,7 +1181,12 @@ def ctl(name, q):
                 c.noack_at = now()
         return c is not None
     if name == "movido":
-        return own_voice_state(int(q1(q, "channel", str(VOZ))))
+        return own_voice_state(int(q1(q, "channel", str(VOZ))), q1(q, "mute", "0") == "1", q1(q, "deaf", "0") == "1")
+    if name == "canal":
+        for ch in guild()["channels"]:
+            if int(ch["id"]) == cid:
+                return dispatch("CHANNEL_UPDATE", {**ch, "guild_id": str(GUILD)})
+        return False
     if name == "sai":
         uid = int(q1(q, "user", str(BOT2)))
         return dispatch("VOICE_STATE_UPDATE", {**voice_state(uid), "channel_id": None, "guild_id": str(GUILD)})
@@ -1170,6 +1224,14 @@ def ctl(name, q):
     if name == "verificar":
         with lock:
             state["verificar"] = int(q1(q, "count", "1"))
+        return True
+    if name == "captcha":
+        with lock:
+            state["captcha"] = int(q1(q, "count", "1"))
+        return True
+    if name == "lento":
+        with lock:
+            state["lento"] = {"count": int(q1(q, "count", "1")), "retry_after": float(q1(q, "retry_after", "1"))}
         return True
     if name == "trafego":
         with lock:
@@ -1379,6 +1441,19 @@ class Handler(BaseHTTPRequestHandler):
                         state["verificar"] -= 1
                         return 403, {"message": "You need to verify your account in order to perform this action.",
                                      "code": 40002}, {}, None
+                    if state["captcha"] > 0:
+                        state["captcha"] -= 1
+                        return 400, {"captcha_key": ["captcha-required"], "captcha_service": "hcaptcha",
+                                     "captcha_sitekey": "a9b5fb07-92ff-493f-86fe-352a2803b3df",
+                                     "captcha_rqdata": "cXEtZmFsc28", "captcha_rqtoken": "cXEtdG9rZW4"}, {}, None
+                    lento = state["lento"]
+                    if lento["count"] > 0:
+                        lento["count"] -= 1
+                        ra = lento["retry_after"]
+                        return 429, {"message": "You are being rate limited.", "retry_after": ra, "global": False,
+                                     "code": 20016}, \
+                            {"Retry-After": str(max(1, int(ra + 0.999))), "X-RateLimit-Remaining": "0",
+                             "X-RateLimit-Reset-After": f"{ra:.3f}", "X-RateLimit-Scope": "user"}, None
                 try:
                     b = json.loads(body)
                 except ValueError:
@@ -1388,6 +1463,8 @@ class Handler(BaseHTTPRequestHandler):
 
                 def echo():
                     ms = state["echo_ms"]
+                    if ms < 0:
+                        return
                     if ms:
                         threading.Timer(ms / 1000, dispatch, ("MESSAGE_CREATE", ev)).start()
                     else:

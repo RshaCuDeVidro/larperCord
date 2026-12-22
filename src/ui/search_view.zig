@@ -95,8 +95,13 @@ fn inputRow(ctx: *d.Ctx, dl: *c.ImDrawList, ir: d.Rect) f32 {
     icons.search(dl, ir.x + 20, ir.y + input_h / 2, ctx.col(.muted).mix(ctx.col(.accent), ring).u());
     qa.mark(ir, "search-input", .{});
     var tx = ir.x + 38;
+    // A etiqueta do canal (Ctrl+F dentro dele) no lugar da do servidor; tirar a do canal
+    // traz a do servidor de volta.
+    const canal = search.channelChip(ctx);
     const here = search.scopeChip(ctx);
-    if (here != 0) tx = scopeChip(ctx, dl, ir, tx, here);
+    if (canal != 0) {
+        tx = channelChip(ctx, dl, ir, tx, canal);
+    } else if (here != 0) tx = scopeChip(ctx, dl, ir, tx, here);
     search.inputField(ctx, tx, ir.y + 6, @max(ir.right() - 36 - tx, 40));
     if (search.text().len > 0) {
         const xr: d.Rect = .{ .x = ir.right() - 34, .y = ir.y + 6, .w = 28, .h = 28 };
@@ -144,6 +149,38 @@ fn scopeChip(ctx: *d.Ctx, dl: *c.ImDrawList, ir: d.Rect, x: f32, gid: types.Id) 
     cross(dl, r.right() - 13, r.y + h / 2, 3, if (hb.hovered) ctx.col(.text) else ctx.col(.muted));
     d.tip(ctx, r, i18n.tr("Buscar em todo lugar (servidores e DMs)", "Search everywhere (servers and DMs)"), hb.hovered);
     if (hb.clicked) search.searchEverywhere(ctx);
+    return r.right() + 6;
+}
+
+/// "em: #canal ×" no começo da caixa: a busca daqui é só nele (e nas threads dele). Clicar
+/// (ou Backspace com a caixa vazia) volta para o servidor inteiro.
+fn channelChip(ctx: *d.Ctx, dl: *c.ImDrawList, ir: d.Rect, x: f32, id: types.Id) f32 {
+    const cs = ctx.store.channel(id);
+    const name = if (cs) |x_cs| x_cs.info.name else "?";
+    const thread = if (cs) |x_cs| x_cs.info.thread != null else false;
+    const font = ctx.ui.get(.regular);
+    const bold = ctx.ui.get(.semibold);
+    const label = i18n.tr("em:", "in:");
+    const h: f32 = 26;
+    const lw = d.width(font, 12, label);
+    const sigil: []const u8 = if (thread) "" else "#";
+    const sw = if (sigil.len > 0) d.width(bold, 12.5, sigil) + 2 else 0;
+    const nw = @min(d.width(bold, 12.5, name), @max(ir.w * 0.32, 40));
+    const cw = 8 + lw + 6 + sw + nw + 8 + 10 + 6;
+    const r: d.Rect = .{ .x = x, .y = ir.y + (input_h - h) / 2, .w = cw, .h = h };
+    const hb = hit(ctx, 0x5da2, r);
+    qa.mark(r, "search-channel-chip", .{});
+    d.rect(dl, r, ctx.col(.accent).alpha(if (hb.hovered) 0.28 else 0.16), h / 2);
+    d.text(dl, font, 12, r.x + 8, d.centerY(r, 12), ctx.col(.muted), label);
+    var nx = r.x + 8 + lw + 6;
+    if (sigil.len > 0) {
+        d.text(dl, bold, 12.5, nx, d.centerY(r, 12.5), ctx.col(.muted), sigil);
+        nx += sw;
+    }
+    _ = d.textClipped(dl, bold, 12.5, nx, d.centerY(r, 12.5), ctx.col(.text), name, nw);
+    cross(dl, r.right() - 13, r.y + h / 2, 3, if (hb.hovered) ctx.col(.text) else ctx.col(.muted));
+    d.tip(ctx, r, i18n.tr("Buscar no servidor inteiro", "Search the whole server"), hb.hovered);
+    if (hb.clicked) search.dropChannel(ctx);
     return r.right() + 6;
 }
 

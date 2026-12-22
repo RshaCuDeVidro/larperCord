@@ -49,6 +49,10 @@ const conta_net = @import("conta_net.zig");
 const entrada = @import("../core/entrada.zig");
 const cores_cargo = @import("../core/cores_cargo.zig");
 
+/// Só o QA: a "rede" parada, como o gateway de verdade numa reconexão (os comandos esperam
+/// na fila até ela voltar).
+pub var qa_parada = std.atomic.Value(bool).init(false);
+
 /// O que a demonstração "mandou para o Discord" (o QA confere; não há servidor
 /// para perguntar). Lido da thread da interface.
 pub const sent = struct {
@@ -69,6 +73,8 @@ pub const sent = struct {
     pub var bulks: A = .init(0);
     pub var bulk_len: A = .init(0);
     pub var arounds: A = .init(0);
+    /// Mensagens pedidas para o cartão de um link de mensagem (core/link_mensagem.zig).
+    pub var mensagem_links: A = .init(0);
     pub var pin_ops: A = .init(0);
     pub var pin_fetches: A = .init(0);
     pub var invite_fetches: A = .init(0);
@@ -79,6 +85,8 @@ pub const sent = struct {
     pub var invite_joins: A = .init(0);
     pub var searches: A = .init(0);
     pub var search_len: A = .init(0);
+    /// A última busca pediu para cuidar do próprio ritmo (`paced`: o 429 volta para ela).
+    pub var search_paced: A = .init(0);
     /// Mídia (QA_SUITE=midia): pedidos de links novos e quantos links em cada,
     /// buscas dos pacotes de figurinhas e figurinhas enviadas.
     pub var refreshes: A = .init(0);
@@ -290,6 +298,8 @@ pub const Gateway = struct {
     search_indexed: bool = false,
     voice: ?*voice_mod.Voice = null,
     voice_channel: ?Id = null,
+    /// O servidor da call (0 numa DM ou grupo, e fora de call): vai no op 4.
+    voice_guild: Id = 0,
     /// A nossa câmera ligada na call de demonstração (volta pela recepção, net/video_envia.zig Eco).
     camera_on: bool = false,
     voice_mute: bool = false,
@@ -538,6 +548,8 @@ pub const Gateway = struct {
     }
 
     pub fn stop(g: *Gateway) void {
+        // A rede parada do QA não segura o fim.
+        qa_parada.store(false, .release);
         g.commands.push(.shutdown);
         if (g.thread) |t| c.SDL_WaitThread(t, null);
         // Navegador: o que o fim da thread faria (ver `run`).
@@ -799,10 +811,24 @@ pub const Gateway = struct {
             _ = g.stopGoLive();
         };
         defer if (!sys.web) g.frecency.deinit(alloc);
+        // O QA com a rede parada (qa_falso.zig): o que chega espera aqui, como no gateway de
+        // verdade reconectando, e sai na ordem quando ela volta. A thread de voz segue sozinha.
+        var parados: std.ArrayList(ev.Command) = .empty;
+        defer parados.deinit(alloc);
         while (true) {
             const now = nowMs();
-            const wait: i32 = if (sys.web) 0 else @intCast(std.math.clamp(g.nextDeadline() - now, 1, 2000));
+            const wait: i32 = if (sys.web) 0 else if (parados.items.len > 0 or qa_parada.load(.acquire)) 20 else @intCast(std.math.clamp(g.nextDeadline() - now, 1, 2000));
             g.commands.waitDrain(&cmds, wait);
+            if (!sys.web and qa_parada.load(.acquire)) {
+                for (cmds.items) |cmd| if (cmd == .shutdown) return;
+                parados.appendSlice(alloc, cmds.items) catch {};
+                cmds.clearRetainingCapacity();
+                continue;
+            }
+            if (parados.items.len > 0) {
+                cmds.insertSlice(alloc, 0, parados.items) catch {};
+                parados.clearRetainingCapacity();
+            }
             _ = sent.commands.fetchAdd(@intCast(cmds.items.len), .monotonic);
             for (cmds.items) |cmd| switch (cmd) {
                 .shutdown => return,
@@ -886,7 +912,7 @@ pub const Gateway = struct {
                     if (try g.slowmodeRefuses(m.channel)) |left| {
                         alloc.free(m.content);
                         _ = sent.slowmode_refusals.fetchAdd(1, .monotonic);
-                        g.emit(.{ .send_failed = .{ .channel = m.channel, .nonce = m.nonce } });
+                        g.emit(.{ .send_failed = .{ .channel = m.channel, .nonce = m.nonce, .status = 429, .code = 20016, .saiu = true, .retry_ms = left } });
                         g.emit(.{ .send_cooldown = .{ .channel = m.channel, .ms = left } });
                         continue;
                     }
@@ -1012,7 +1038,8 @@ pub const Gateway = struct {
                     const shown = try jsonx.simplifyContent(alloc, m.content);
                     var raw: ?[]const u8 = null;
                     if (shown.len != m.content.len) raw = m.content else alloc.free(m.content);
-                    g.emit(.{ .message_update = .{ .channel = m.channel, .id = m.id, .content = shown, .raw = raw } });
+                    // Como o de verdade: a edição volta com o `edited_timestamp` (a dica do "(editado)").
+                    g.emit(.{ .message_update = .{ .channel = m.channel, .id = m.id, .content = shown, .raw = raw, .edited_at = @intCast(@divTrunc(nowMs(), 1000)) } });
                 },
                 .delete_message => |m| g.emit(.{ .message_delete = .{ .channel = m.channel, .id = m.id } }),
                 // O bot da demonstração (net/fake_interactions.zig).
@@ -1185,12 +1212,12 @@ pub const Gateway = struct {
                     } });
                 },
                 .join_voice => |v| {
-                    const eff_mute = v.mute or v.fake_mute or v.fake_deaf;
-                    const eff_deaf = v.deaf or v.fake_deaf;
-                    if (call_json.voiceState(&sent.op4, v.guild, v.channel, eff_mute, eff_deaf, false)) |p| sent.op4_len.store(p.len, .release);
+                    const fio = call_json.noFio(v.mute, v.deaf, v.fake_mute, v.fake_deaf);
+                    if (call_json.voiceState(&sent.op4, v.guild, v.channel, fio.mute, fio.deaf, false)) |p| sent.op4_len.store(p.len, .release);
                     g.camera_on = false;
-                    g.voice_mute = eff_mute;
-                    g.voice_deaf = eff_deaf;
+                    g.voice_guild = if (v.channel != null) v.guild else 0;
+                    g.voice_mute = fio.mute;
+                    g.voice_deaf = fio.deaf;
                     // Saindo (ou trocando) da call, a nossa transmissão acaba junto.
                     if (g.stopGoLive()) g.emit(.{ .transmissao = .{ .nossa = .{ .s = .nenhuma } } });
                     // E a que víamos.
@@ -1200,7 +1227,7 @@ pub const Gateway = struct {
                         g.emit(.{ .transmissao = .{ .situacao = .{ .user = dono, .s = .nenhuma } } });
                     };
                     if (g.voice_channel) |old| if (v.channel != old) g.leaveDemoCall(old);
-                    g.emit(.{ .voice_state = .{ .channel = v.channel, .user = me_id, .flags = .{ .self_mute = eff_mute, .self_deaf = eff_deaf } } });
+                    g.emit(.{ .voice_state = .{ .channel = v.channel, .user = me_id, .flags = .{ .self_mute = fio.mute, .self_deaf = fio.deaf } } });
                     // Saímos do canal em que só nós estávamos: a call dele acaba. Entrando
                     // num canal sem call, ela começa agora.
                     if (g.own_session) |os| if (v.channel != os.channel) {
@@ -1228,13 +1255,13 @@ pub const Gateway = struct {
                     }
                 },
                 .voice_flags => |f| {
-                    const eff_mute = f.mute or f.fake_mute or f.fake_deaf;
-                    const eff_deaf = f.deaf or f.fake_deaf;
+                    const fio = call_json.noFio(f.mute, f.deaf, f.fake_mute, f.fake_deaf);
+                    // A conexão de voz só com os de verdade; o op 4 (e o eco) com o falso por cima.
                     if (g.voice) |vc| vc.setFlags(f.mute, f.deaf);
-                    g.voice_mute = eff_mute;
-                    g.voice_deaf = eff_deaf;
-                    if (call_json.voiceState(&sent.op4, 0, g.voice_channel, eff_mute, eff_deaf, g.camera_on)) |p| sent.op4_len.store(p.len, .release);
-                    g.emit(.{ .voice_state = .{ .channel = g.voice_channel, .user = me_id, .flags = .{ .self_mute = eff_mute, .self_deaf = eff_deaf, .self_video = g.camera_on, .self_stream = g.go_live != null } } });
+                    g.voice_mute = fio.mute;
+                    g.voice_deaf = fio.deaf;
+                    if (call_json.voiceState(&sent.op4, g.voice_guild, g.voice_channel, fio.mute, fio.deaf, g.camera_on)) |p| sent.op4_len.store(p.len, .release);
+                    g.emit(.{ .voice_state = .{ .channel = g.voice_channel, .user = me_id, .flags = .{ .self_mute = fio.mute, .self_deaf = fio.deaf, .self_video = g.camera_on, .self_stream = g.go_live != null } } });
                 },
                 .camera => |on| {
                     g.camera_on = on and g.voice_channel != null;
@@ -1492,6 +1519,19 @@ pub const Gateway = struct {
         }
     }
 
+    /// GET messages?around={id}&limit=1 (o cartão de um link de mensagem): a do ID, ou
+    /// null quando o canal não tem uma com ele (depois da última, por exemplo).
+    pub fn mensagemPorId(g: *Gateway, channel: Id, id: Id) !?types.Message {
+        _ = sent.mensagem_links.fetchAdd(1, .monotonic);
+        const page = try buildAround(channel, id, g.epoch_ms);
+        var achou: ?types.Message = null;
+        for (page) |m| {
+            if (m.id == id and achou == null) achou = m else freeOne(m);
+        }
+        alloc.free(page);
+        return achou;
+    }
+
     /// Uma figurinha nossa que volta como a de verdade: imagem (ou o nome, se for Lottie).
     /// `reply_to`: o aceno respondendo a uma mensagem de entrada.
     pub fn demoSticker(g: *Gateway, channel: Id, sticker: Id, nonce: u64, reply_to: Id) !void {
@@ -1594,12 +1634,15 @@ pub const Gateway = struct {
         const n = @min(s.params.len, sent.search_params.len);
         @memcpy(sent.search_params[0..n], s.params[0..n]);
         sent.search_len.store(n, .release);
+        sent.search_paced.store(@intFromBool(s.paced), .release);
         _ = sent.searches.fetchAdd(1, .monotonic);
         if (s.guild == 0 and s.channel == 0) return g.searchDms(s);
         var term_buf: [120]u8 = undefined;
         const term = searchParam(s.params, "content", &term_buf);
         if (std.mem.eql(u8, term, "falha")) return g.emit(.{ .search_results = .{ .req = s.req, .status = .failed } });
         if (std.mem.eql(u8, term, "proibido")) return g.emit(.{ .search_results = .{ .req = s.req, .status = .forbidden } });
+        // O 429 que volta para quem cuida do próprio ritmo (a busca enquanto digita).
+        if (std.mem.eql(u8, term, "calma") and s.paced) return g.emit(.{ .search_results = .{ .req = s.req, .status = .rate_limited, .retry_ms = 3000 } });
         if (std.mem.eql(u8, term, "indexando") and !g.search_indexed) {
             g.search_indexed = true;
             return g.emit(.{ .search_results = .{ .req = s.req, .status = .indexing, .retry_ms = 1000, .indexed = 1234 } });
@@ -2077,13 +2120,13 @@ pub const Gateway = struct {
     }
 
     fn moderate(g: *Gateway, m: ev.Moderate) !void {
-        defer if (m.motivo.len > 0) alloc.free(m.motivo);
+        defer m.free(alloc);
         {
             var pb: [96]u8 = undefined;
-            var bb: [96]u8 = undefined;
+            var bb: [moderacao.corpo_buf_len]u8 = undefined;
             var rb: [moderacao.motivo_buf_len]u8 = undefined;
             const path = moderacao.caminho(&pb, m.acao, m.guild, m.user) catch "";
-            const body = (moderacao.corpo(&bb, m.acao, m.apagar_s, m.ate_s) catch null) orelse "";
+            const body = (moderacao.corpo(&bb, m.acao, m.apagar_s, m.ate_s, m.apelido) catch null) orelse "";
             const reason = moderacao.cabecalhoMotivo(&rb, m.motivo) orelse "";
             const line = std.fmt.bufPrint(&sent.mod_req, "{s} {s}\n{s}\n{s}", .{ moderacao.metodo(m.acao), path, body, reason }) catch "";
             sent.mod_len.store(line.len, .release);
@@ -2136,6 +2179,19 @@ pub const Gateway = struct {
                 try g.vflags.put(alloc, m.user, f);
                 g.emit(.{ .moderated = done });
                 g.emit(.{ .voice_member_flags = .{ .user = m.user, .flags = f } });
+            },
+            // Como o Discord: o membro com o apelido novo (vazio tira) chega pelo
+            // GUILD_MEMBER_UPDATE, que aqui vira o `member_face` dele.
+            .nick => {
+                if (!moderacao.apelidoValido(m.apelido)) {
+                    done.ok = false;
+                    done.status = 400;
+                    done.code = 50035;
+                    return g.emit(.{ .moderated = done });
+                }
+                const t = moderacao.apelidoLimpo(m.apelido);
+                g.emit(.{ .member_face = .{ .guild = m.guild, .user = m.user, .face = .{ .nick = if (t.len > 0) try alloc.dupe(u8, t) else null }, .keep_avatar = true } });
+                g.emit(.{ .moderated = done });
             },
         }
     }
@@ -2195,9 +2251,11 @@ pub const Gateway = struct {
     /// local como o de verdade (net/voice.zig `demoOp`).
     fn demoVoz(g: *Gateway, dv: @FieldType(ev.Command, "demo_voz")) !void {
         if (dv.movido != 0) if (g.voice_channel != null) {
+            // Na ordem do net/discord.zig: o nosso estado de voz sai antes de a conexão de voz
+            // saber do canal novo (o que ela anuncia depois já é da call nova).
             g.voice_channel = dv.movido;
-            if (g.voice) |vc| vc.channel.store(dv.movido, .release);
             g.emit(.{ .voice_state = .{ .channel = dv.movido, .user = me_id, .flags = .{ .self_mute = g.voice_mute, .self_deaf = g.voice_deaf }, .guild = guildOfChannel(dv.movido) } });
+            if (g.voice) |vc| vc.channel.store(dv.movido, .release);
         };
         if (dv.op == 0) return;
         const vc = g.voice orelse return;
@@ -2817,9 +2875,11 @@ const demo_vflags = [_]struct { user: Id, flags: ev.VoiceFlags }{
 };
 
 /// Servidor onde somos da Moderação (abaixo da Fundação, acima dos Membros), com
-/// as permissões de moderar: dá para ver o que aparece para quem não é dono.
+/// as permissões de moderar (e de mudar o próprio apelido e o dos outros): dá para ver o
+/// que aparece para quem não é dono.
 pub const mod_guild = 2;
-pub const mod_perms = types.perm.kick_members | types.perm.ban_members | types.perm.moderate_members | types.perm.mute_members | types.perm.deafen_members;
+pub const mod_perms = types.perm.kick_members | types.perm.ban_members | types.perm.moderate_members | types.perm.mute_members | types.perm.deafen_members |
+    types.perm.change_nickname | types.perm.manage_nicknames;
 /// Já banido do primeiro servidor quando a demonstração começa.
 pub const banned_user: Id = 1010;
 
@@ -3642,6 +3702,9 @@ fn buildHistory(channel: Id, now_ms: i64) ![]types.Message {
             .content = try alloc.dupe(u8, phrase(r.uintLessThan(usize, phrases.len))),
             .edited = r.uintLessThan(u8, 25) == 0,
         };
+        // Editada uns minutos (ou horas) depois de mandada: a dica do "(editado)" tem a hora.
+        // (Sem tirar número do sorteio: o resto da conversa fica igual.)
+        if (msgs[i].edited) msgs[i].edited_at = @intCast(@min(t + 40 + @as(i64, @intCast((channel +% @as(Id, i) *% 7919) % 9000)), @divTrunc(now_ms, 1000)));
         const gap: i64 = if (r.uintLessThan(u8, 10) == 0) r.intRangeLessThan(i64, 1800, 14000) else r.intRangeLessThan(i64, 5, 240);
         t -= gap;
     }
@@ -3975,9 +4038,89 @@ pub const code_block_msg_en = "```zig\n" ++
     "}\n" ++
     "```";
 
+/// #zig do servidor da moderação: uma mensagem longa (um bloco de código de mais de 25
+/// linhas), que a conversa mostra recolhida, com "Mostrar mais".
+pub const long_code_msg = "a fila circular inteira, pra quem pediu ontem:\n```zig\n" ++
+    "const std = @import(\"std\");\n" ++
+    "\n" ++
+    "/// Guarda as últimas `n` coisas; a mais velha sai quando a fila enche.\n" ++
+    "pub fn Fila(comptime T: type, comptime n: usize) type {\n" ++
+    "    return struct {\n" ++
+    "        itens: [n]T = undefined,\n" ++
+    "        inicio: usize = 0,\n" ++
+    "        tamanho: usize = 0,\n" ++
+    "\n" ++
+    "        const Self = @This();\n" ++
+    "\n" ++
+    "        pub fn poe(f: *Self, x: T) void {\n" ++
+    "            const fim = (f.inicio + f.tamanho) % n;\n" ++
+    "            f.itens[fim] = x;\n" ++
+    "            if (f.tamanho < n) {\n" ++
+    "                f.tamanho += 1;\n" ++
+    "            } else {\n" ++
+    "                f.inicio = (f.inicio + 1) % n;\n" ++
+    "            }\n" ++
+    "        }\n" ++
+    "\n" ++
+    "        pub fn tira(f: *Self) ?T {\n" ++
+    "            if (f.tamanho == 0) return null;\n" ++
+    "            const x = f.itens[f.inicio];\n" ++
+    "            f.inicio = (f.inicio + 1) % n;\n" ++
+    "            f.tamanho -= 1;\n" ++
+    "            return x;\n" ++
+    "        }\n" ++
+    "    };\n" ++
+    "}\n" ++
+    "\n" ++
+    "test \"a mais velha sai primeiro\" {\n" ++
+    "    var f: Fila(u8, 3) = .{};\n" ++
+    "    for ([_]u8{ 1, 2, 3, 4 }) |x| f.poe(x);\n" ++
+    "    try std.testing.expectEqual(@as(?u8, 2), f.tira());\n" ++
+    "}\n" ++
+    "```\nsem alocar nada, cabe no stack de boa";
+pub const long_code_msg_en = "the whole ring buffer, for whoever asked yesterday:\n```zig\n" ++
+    "const std = @import(\"std\");\n" ++
+    "\n" ++
+    "/// Keeps the last `n` things; the oldest goes when it's full.\n" ++
+    "pub fn Ring(comptime T: type, comptime n: usize) type {\n" ++
+    "    return struct {\n" ++
+    "        items: [n]T = undefined,\n" ++
+    "        head: usize = 0,\n" ++
+    "        len: usize = 0,\n" ++
+    "\n" ++
+    "        const Self = @This();\n" ++
+    "\n" ++
+    "        pub fn push(f: *Self, x: T) void {\n" ++
+    "            const tail = (f.head + f.len) % n;\n" ++
+    "            f.items[tail] = x;\n" ++
+    "            if (f.len < n) {\n" ++
+    "                f.len += 1;\n" ++
+    "            } else {\n" ++
+    "                f.head = (f.head + 1) % n;\n" ++
+    "            }\n" ++
+    "        }\n" ++
+    "\n" ++
+    "        pub fn pop(f: *Self) ?T {\n" ++
+    "            if (f.len == 0) return null;\n" ++
+    "            const x = f.items[f.head];\n" ++
+    "            f.head = (f.head + 1) % n;\n" ++
+    "            f.len -= 1;\n" ++
+    "            return x;\n" ++
+    "        }\n" ++
+    "    };\n" ++
+    "}\n" ++
+    "\n" ++
+    "test \"the oldest goes first\" {\n" ++
+    "    var f: Ring(u8, 3) = .{};\n" ++
+    "    for ([_]u8{ 1, 2, 3, 4 }) |x| f.push(x);\n" ++
+    "    try std.testing.expectEqual(@as(?u8, 2), f.pop());\n" ++
+    "}\n" ++
+    "```\nno allocations, fits on the stack just fine";
+
 fn demoCodeMessages(msgs: []types.Message) !void {
     const n = msgs.len;
     const texts = [_]struct { back: usize, pt: []const u8, en: []const u8 }{
+        .{ .back = 6, .pt = long_code_msg, .en = long_code_msg_en },
         .{ .back = 2, .pt = "achei o vazamento, era o cache:\n" ++ code_block_msg, .en = "found the leak, it was the cache:\n" ++ code_block_msg_en },
         .{ .back = 1, .pt = "pra medir: `valgrind --tool=massif --massif-out-file=massif.out ./zig-out/bin/larpercord --demo --no-live` e depois\n```sh\nzig build -Doptimize=ReleaseFast && ms_print massif.out | head -n 60 > relatorio-de-memoria-do-larpercord.txt\n```", .en = "to measure: `valgrind --tool=massif --massif-out-file=massif.out ./zig-out/bin/larpercord --demo --no-live` and then\n```sh\nzig build -Doptimize=ReleaseFast && ms_print massif.out | head -n 60 > larpercord-memory-report.txt\n```" },
     };

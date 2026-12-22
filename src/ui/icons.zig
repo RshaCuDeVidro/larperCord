@@ -466,3 +466,21 @@ pub fn puzzle(dl: *c.ImDrawList, cx: f32, cy: f32, col: u32) void {
     c.ImDrawList_AddCircleEx(dl, v(cx - 1, cy - 6), 2.5, col, 12, th, 0);
     c.ImDrawList_AddCircleEx(dl, v(cx + 7.5, cy + 2), 2.5, col, 12, th, 0);
 }
+
+/// Repetir (o loop de um som da mesa): um círculo quase fechado com a ponta de seta no fim,
+/// no raio `r`.
+pub fn repetir(dl: *c.ImDrawList, cx: f32, cy: f32, r: f32, col: u32) void {
+    const th: f32 = @max(r * 0.3, 1.3);
+    const a0: f32 = -pi * 0.3;
+    const a1: f32 = pi * 1.25;
+    arc(dl, cx, cy, r, a0, a1, col, th);
+    // A ponta no fim do arco, apontando para onde ele anda.
+    const ex = cx + r * @cos(a1);
+    const ey = cy + r * @sin(a1);
+    const tx = -@sin(a1);
+    const ty = @cos(a1);
+    const nx = @cos(a1);
+    const ny = @sin(a1);
+    const k = @max(r * 0.75, 2.5);
+    c.ImDrawList_AddTriangleFilled(dl, v(ex + tx * k, ey + ty * k), v(ex + nx * k * 0.7, ey + ny * k * 0.7), v(ex - nx * k * 0.7, ey - ny * k * 0.7), col);
+}

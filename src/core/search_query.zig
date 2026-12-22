@@ -433,13 +433,20 @@ pub const max_tied = 8;
 /// topo empatado não escolhe ninguém (a interface pergunta qual), nunca o primeiro achado.
 pub const Pick = struct {
     needle: []const u8,
+    /// A lista de membros do servidor aberto está inteira no app. Pela metade (um servidor
+    /// grande, que só carrega quem aparece), "não é membro" não quer dizer nada: o bot
+    /// carregado ganhava do dono não carregado, em silêncio. Sem ela, o membro não desempata
+    /// e o empate pergunta.
+    membros: bool = true,
     best: u16 = 0,
     /// Quantas ficaram no topo (as primeiras `max_tied` em `ids`).
     n: usize = 0,
     ids: [max_tied]u64 = undefined,
 
     pub fn offer(r: *Pick, p: Person) void {
-        const s = personScore(p, r.needle);
+        var pp = p;
+        if (!r.membros) pp.member = false;
+        const s = personScore(pp, r.needle);
         if (s == 0 or s < r.best) return;
         if (s > r.best) {
             r.best = s;
@@ -458,6 +465,13 @@ pub const Pick = struct {
         return r.n > 1;
     }
 
+    /// O topo é o nome, o apelido ou o @ inteiro, não só o começo ou um pedaço dele: a busca
+    /// enquanto digita só pergunta com uma pessoa assim (ou escolhida na lista). "de:ka" a
+    /// caminho de "de:kaique" não pode ir ao Discord como a única "ka…" que o app conhece.
+    pub fn exato(r: *const Pick) bool {
+        return r.best >= 30;
+    }
+
     /// As do topo (até `max_tied`).
     pub fn top(r: *const Pick) []const u64 {
         return r.ids[0..@min(r.n, max_tied)];
@@ -466,6 +480,28 @@ pub const Pick = struct {
 
 /// Buscar no Discord enquanto digita: quanto tempo parado antes de perguntar.
 pub const auto_ms: i64 = 1000;
+
+/// A busca enquanto digita levou um 429 (`seguidos`: quantos em seguida, contando este):
+/// quanto tempo ela fica sem perguntar. O que o Discord pediu (pelo menos 1 s), dobrando a
+/// cada 429 seguido, até 2 min.
+pub fn autoPausa(retry_ms: u32, seguidos: u8) i64 {
+    const base: i64 = @max(@as(i64, retry_ms), 1000);
+    const vezes: u6 = @intCast(@min(@max(seguidos, 1) - 1, 7));
+    return @min(base << vezes, 120_000);
+}
+
+/// A chave de uma pergunta ao Discord (a mesma pergunta não sai de novo, e a resposta
+/// guardada volta): o servidor, a conversa e os parâmetros. Num servidor a busca é dele
+/// inteiro, e o canal aberto não entra (o `in:` já está nos parâmetros): trocar de canal
+/// no mesmo servidor é a mesma pergunta.
+pub fn askKey(guild: u64, channel: u64, params: []const u8) u64 {
+    var h = std.hash.Wyhash.init(0x5ea4c4);
+    h.update(std.mem.asBytes(&guild));
+    const ch: u64 = if (guild != 0) 0 else channel;
+    h.update(std.mem.asBytes(&ch));
+    h.update(params);
+    return h.final() | 1;
+}
 
 /// A consulta vale uma pergunta ao Discord sozinha: 2 letras de texto, ou um filtro (o
 /// "de:" e o "menciona:" a interface ainda confere se a pessoa está resolvida).
@@ -698,6 +734,50 @@ test "de: com nomes iguais não chuta (a ordem não decide)" {
     const ninguem = pickOf("zz", &.{ dono, bot });
     try std.testing.expect(ninguem.n == 0 and ninguem.one() == null and !ninguem.tied());
     try std.testing.expectEqual(@as(u16, 0), personScore(dono, ""));
+}
+
+test "de: pela metade não escolhe ninguém em silêncio" {
+    // O dono do servidor (lista de membros pela metade: o app não o carregou) e o bot dele,
+    // carregado. Com a lista inteira, membro desempata; pela metade, não, e a lista pergunta.
+    const dono: Person = .{ .id = 1, .name = "Rsha", .username = "rshacudevidro" };
+    const bot: Person = .{ .id = 2, .name = "Rsha", .username = "rshabot", .bot = true, .member = true };
+    var inteira: Pick = .{ .needle = "rsha" };
+    for ([_]Person{ dono, bot }) |p| inteira.offer(p);
+    try std.testing.expectEqual(@as(?u64, 2), inteira.one());
+    for ([_][2]Person{ .{ dono, bot }, .{ bot, dono } }) |par| {
+        var metade: Pick = .{ .needle = "rsha", .membros = false };
+        for (par) |p| metade.offer(p);
+        try std.testing.expect(metade.tied() and metade.one() == null);
+    }
+    // Só o começo de um nome: há uma pessoa, mas não exata; o nome inteiro, o apelido ou o
+    // @ inteiro, sim.
+    const kaique: Person = .{ .id = 3, .name = "kaique", .nick = "Kaká", .username = "kaiq" };
+    const ka = pickOf("ka", &.{kaique});
+    try std.testing.expect(ka.one() != null and !ka.exato());
+    try std.testing.expect(pickOf("kaique", &.{kaique}).exato());
+    try std.testing.expect(pickOf("kaka", &.{kaique}).exato());
+    try std.testing.expect(pickOf("kaiq", &.{kaique}).exato());
+    try std.testing.expect(!pickOf("aiq", &.{kaique}).exato());
+}
+
+test "a busca enquanto digita espera depois de um 429" {
+    try std.testing.expectEqual(@as(i64, 5000), autoPausa(5000, 1));
+    // Pelo menos 1 s, e dobra a cada 429 seguido, até 2 min.
+    try std.testing.expectEqual(@as(i64, 1000), autoPausa(0, 0));
+    try std.testing.expectEqual(@as(i64, 1000), autoPausa(200, 1));
+    try std.testing.expectEqual(@as(i64, 4000), autoPausa(1000, 3));
+    try std.testing.expectEqual(@as(i64, 120_000), autoPausa(30_000, 4));
+    try std.testing.expectEqual(@as(i64, 120_000), autoPausa(1000, 255));
+}
+
+test "a pergunta de um servidor é a mesma em qualquer canal dele" {
+    const p = "content=zig&";
+    try std.testing.expectEqual(askKey(7, 70, p), askKey(7, 71, p));
+    try std.testing.expect(askKey(7, 70, p) != askKey(8, 70, p));
+    try std.testing.expect(askKey(7, 70, p) != askKey(7, 70, "content=zag&"));
+    // Numa conversa direta, a conversa é a pergunta.
+    try std.testing.expect(askKey(0, 70, p) != askKey(0, 71, p));
+    try std.testing.expect(askKey(0, 0, p) != 0);
 }
 
 test "buscar no Discord enquanto digita: o que já vale uma pergunta" {

@@ -578,6 +578,8 @@ fn present(app: *App, dd: *c.ImDrawData, clear: [4]f32) void {
     _ = c.SDL_SetRenderScale(r, dd.*.FramebufferScale.x, dd.*.FramebufferScale.y);
     _ = c.SDL_SetRenderDrawColorFloat(r, clear[0], clear[1], clear[2], clear[3]);
     _ = c.SDL_RenderClear(r);
+    // O mesmo renderizador da principal: no Vulkan, o quadro dela acaba antes (window.zig).
+    platform.depoisDeLimpar(r);
     c.cImGui_ImplSDLRenderer3_RenderDrawData(dd, r);
     const px = c.SDL_RenderReadPixels(r, null);
     _ = c.SDL_SetRenderTarget(r, prev);

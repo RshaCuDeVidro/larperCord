@@ -313,24 +313,44 @@ pub fn openOggMax(gpa: std.mem.Allocator, b: []const u8, max_ms: u32, limit: usi
 /// pcm)` devolve quantas amostras por canal pôs em `pcm` (intercaladas, com
 /// `s.channels` canais), ou null se o pacote não decodifica.
 pub fn decodeOgg(gpa: std.mem.Allocator, b: []const u8, s: *const ogg.Stream, dec: anytype) Error![]i16 {
-    const total: usize = @intCast(s.end - s.pre_skip);
-    const out = try gpa.alloc(i16, total * 2);
+    return decodeOggTrecho(gpa, b, s, dec, 0, 0);
+}
+
+/// Só o trecho de `ini_ms` a `fim_ms` (0 = até o fim), sem o pre-skip: o recorte de um som
+/// da mesa (core/mesa_som.zig) não decodifica nem guarda o resto. Começa a decodificar uns
+/// 80 ms antes (`ogg.preroll`, jogados fora) para o decodificador assentar; o que vem
+/// depois do fim nem é decodificado. Um trecho que não cabe no som vale o som inteiro.
+pub fn decodeOggTrecho(gpa: std.mem.Allocator, b: []const u8, s: *const ogg.Stream, dec: anytype, ini_ms: u32, fim_ms: u32) Error![]i16 {
+    const total: u64 = s.end - s.pre_skip;
+    const per_ms: u64 = out_rate / 1000;
+    var a: u64 = @min(@as(u64, ini_ms) * per_ms, total);
+    const b_raw: u64 = if (fim_ms > 0) @min(@as(u64, fim_ms) * per_ms, total) else total;
+    var z: u64 = if (b_raw > a) b_raw else total;
+    if (z <= a) {
+        a = 0;
+        z = total;
+    }
+    // Em amostras com o pre-skip, como a granule do Ogg Opus.
+    const g0 = s.pre_skip + a;
+    const g1 = s.pre_skip + z;
+    const out = try gpa.alloc(i16, @intCast((z - a) * 2));
     errdefer gpa.free(out);
     @memset(out, 0);
     const ch: usize = s.channels;
     var pcm: [5760 * 2]i16 = undefined;
-    for (s.packets, 0..) |pk, i| {
-        // O que vem depois do fim declarado não toca: nem decodifica.
-        if (pk.start >= s.end) break;
+    const k0: usize = if (a > 0) s.seekIndex(@intCast(@min(a / per_ms, std.math.maxInt(u32)))) else 0;
+    for (s.packets[k0..], k0..) |pk, i| {
+        // O que vem depois do fim (o declarado ou o do trecho) não toca: nem decodifica.
+        if (pk.start >= g1) break;
         const got = dec.decode(s.data(b, pk), pcm[0 .. 5760 * ch]) orelse return error.Corrupt;
         const next_start = if (i + 1 < s.packets.len) s.packets[i + 1].start else s.end;
         const p0 = pk.start;
-        const p1 = @min(p0 + @min(got, 5760), s.end, @max(next_start, p0 + 1));
-        const from = @max(p0, s.pre_skip);
+        const p1 = @min(p0 + @min(got, 5760), g1, @max(next_start, p0 + 1));
+        const from = @max(p0, g0);
         if (p1 <= from) continue;
         const first: usize = @intCast(from - p0);
         const last: usize = @intCast(p1 - p0);
-        const dst0: usize = @intCast(from - s.pre_skip);
+        const dst0: usize = @intCast(from - g0);
         for (first..last, dst0..) |src, dst| {
             const l = pcm[src * ch];
             out[dst * 2] = l;
@@ -642,6 +662,42 @@ test "Ogg Opus: tira o pre-skip e o fim cortado, mono vira estéreo" {
     try t.expectEqual(@as(i16, 500), out[(3840 - 312) * 2]);
     // O fim em rampa chega a zero.
     try t.expectEqual(@as(i16, 0), out[out.len - 1]);
+}
+
+test "Ogg Opus: só o trecho do recorte, sem decodificar o que vem antes da folga nem depois do fim" {
+    const gpa = t.allocator;
+    // 5 pacotes de 20 ms, 312 de pre-skip, fim em 4500; o trecho de 30 a 70 ms.
+    var file = try oggOf(gpa, 1, 312, 5, 4500);
+    defer file.deinit(gpa);
+    var s = try openOgg(gpa, file.items, 5000);
+    defer s.deinit(gpa);
+    // O 5º pacote não decodificaria: o arquivo inteiro falha, o trecho nem chega nele.
+    var dec: FakeOpus = .{ .channels = 1, .fail_on = 5 };
+    try t.expectError(error.Corrupt, decodeOgg(gpa, file.items, &s, &dec));
+    const out = try decodeOggTrecho(gpa, file.items, &s, &dec, 30, 70);
+    defer gpa.free(out);
+    try t.expectEqual(@as(usize, (3360 - 1440) * 2), out.len);
+    // 30 ms depois do pre-skip é a amostra 1752 da granule: o segundo pacote.
+    try t.expectEqual(@as(i16, 200), out[0]);
+    try t.expectEqual(@as(i16, 300), out[(1920 - 1752) * 2]);
+    // Um trecho que não cabe (começa depois do fim) vale o som inteiro.
+    var ok: FakeOpus = .{ .channels = 1 };
+    const all = try decodeOggTrecho(gpa, file.items, &s, &ok, 9000, 0);
+    defer gpa.free(all);
+    try t.expectEqual(@as(usize, (4500 - 312) * 2), all.len);
+
+    // 400 ms em estéreo, o trecho de 200 a 300 ms: começa 80 ms antes (pacote 6) e os
+    // primeiros pacotes nem passam pelo decodificador.
+    var long = try oggOf(gpa, 2, 0, 20, 20 * 960);
+    defer long.deinit(gpa);
+    var ls = try openOgg(gpa, long.items, 5000);
+    defer ls.deinit(gpa);
+    var first_bad: FakeOpus = .{ .channels = 2, .fail_on = 1 };
+    const mid = try decodeOggTrecho(gpa, long.items, &ls, &first_bad, 200, 300);
+    defer gpa.free(mid);
+    try t.expectEqual(@as(usize, 4800 * 2), mid.len);
+    try t.expectEqual(@as(i16, 1100), mid[0]);
+    try t.expectEqual(@as(i16, 1100), mid[1]);
 }
 
 test "Ogg Opus: longo, estragado, de outra coisa ou que não decodifica é recusado" {

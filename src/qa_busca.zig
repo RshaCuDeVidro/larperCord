@@ -384,6 +384,40 @@ fn chipOtherServer(app: *App) bool {
     return app.st.activeChannel() == gw.channelId(1, 4) and chipShown(app);
 }
 
+/// A mesma palavra no #memes, do mesmo servidor do #geral: a etiqueta do canal deixa de fora.
+var memes_zebra: Id = 0;
+fn injectMemes(app: *App) void {
+    memes_zebra = types.makeSnowflake(gw.nowMs(), 0x3c210);
+    const content = std.heap.c_allocator.dupe(u8, "qa: no memes também passou uma zebralistrada") catch return;
+    push(app, .{ .message_create = .{ .id = memes_zebra, .channel = memes, .author = 1002, .timestamp = @divTrunc(gw.nowMs(), 1000), .content = content } });
+}
+fn closeSearch(_: *App) void {
+    search.close();
+}
+fn channelChipShown(_: *App) bool {
+    return search.open and search.canal == geral and qa.find("search-channel-chip") != null and qa.find("search-scope-chip") == null;
+}
+fn zebraInGeral(_: *App) bool {
+    if (search.source != .local or search.scanning) return false;
+    return search.results.items.len == 1 and listed(scatter[0]) and !listed(memes_zebra);
+}
+fn channelAsked(_: *App) bool {
+    return done() and sent("content=zebral&") and sent("&channel_id=500005") and gw.sent.searches.load(.monotonic) == searches_before + 1;
+}
+fn serverChipBack(_: *App) bool {
+    return search.canal == 0 and !search.everywhere and qa.find("search-channel-chip") == null and qa.find("search-scope-chip") != null;
+}
+fn serverAskedAgain(app: *App) bool {
+    // Sem a etiqueta do canal: o Discord recebe a pergunta de novo, sem o canal, e o que
+    // está aqui inclui o #memes.
+    return serverChipBack(app) and done() and sent("content=zebral&") and !sent("channel_id=") and
+        gw.sent.searches.load(.monotonic) == searches_before + 2 and listed(memes_zebra) and listed(scatter[0]);
+}
+fn zebraInServer(app: *App) bool {
+    if (search.source != .local or search.scanning) return false;
+    return serverChipBack(app) and listed(scatter[0]) and listed(memes_zebra) and !listed(scatter[1]);
+}
+
 fn injectTwin(app: *App) void {
     const name = std.heap.c_allocator.dupe(u8, "kaique") catch return;
     app.store.apply(.{ .user_upsert = .{ .id = twin, .name = name, .bot = true } }, 0) catch {};
@@ -444,6 +478,77 @@ fn nothingAsked(_: *App) bool {
 }
 fn enterAsked(_: *App) bool {
     return done() and gw.sent.searches.load(.monotonic) == searches_before + 1;
+}
+
+// --- Os consertos da revisão (o ritmo, a troca de servidor, o "de:" a caminho) ------
+
+/// Segurar o Backspace: a tecla fica apertada por vários quadros (o ImGui repete).
+fn backspaceDown(app: *App) void {
+    c.ImGuiIO_AddKeyEvent(app.io, c.ImGuiKey_Backspace, true);
+}
+fn backspaceUp(app: *App) void {
+    c.ImGuiIO_AddKeyEvent(app.io, c.ImGuiKey_Backspace, false);
+}
+fn chipHeld(app: *App) bool {
+    return search.text().len == 0 and chipShown(app);
+}
+fn zebraAskedHere(_: *App) bool {
+    return done() and listed(scatter[0]);
+}
+/// Outro servidor: a resposta do Discord do servidor de antes saiu, fica o que está aqui
+/// (só a mensagem deste), e nada que o Enter abriria de lá.
+fn staleDropped(_: *App) bool {
+    return search.source == .local and search.server == .idle and search.total == 0 and
+        search.results.items.len == 1 and listed(scatter[1]) and !listed(scatter[0]) and !listed(scatter[2]);
+}
+fn toMemes(app: *App) void {
+    app.handle(.{ .open_message = .{ .channel = memes, .id = 0 } });
+}
+fn keptInMemes(app: *App) bool {
+    return autoKept(app) and app.st.activeChannel() == memes;
+}
+fn luluAsked(_: *App) bool {
+    return done() and sent("author_id=1004&") and gw.sent.searches.load(.monotonic) == searches_before + 1;
+}
+/// A que saiu sozinha pediu para cuidar do próprio ritmo, e o 429 voltou: sem erro na tela,
+/// o que está aqui fica, e ela espera.
+fn autoPaused(_: *App) bool {
+    return gw.sent.searches.load(.monotonic) == searches_before + 1 and gw.sent.search_paced.load(.acquire) == 1 and
+        search.source == .local and search.server == .idle and search.problem().len == 0 and search.autoPausedUntil() != 0;
+}
+var pause_before: i64 = 0;
+fn notePause(_: *App) void {
+    pause_before = search.autoPausedUntil();
+}
+fn stillPaused(_: *App) bool {
+    return gw.sent.searches.load(.monotonic) == searches_before + 1 and search.source == .local;
+}
+/// Passada a pausa, a mesma pergunta sai de novo; outro 429, e a pausa dobra (6 s).
+fn askedAfterPause(_: *App) bool {
+    return gw.sent.searches.load(.monotonic) == searches_before + 2 and search.autoPausedUntil() >= pause_before + 5000;
+}
+
+var rebuilds_before: u32 = 0;
+var new_people: Id = 0;
+fn noteRebuilds(_: *App) void {
+    rebuilds_before = search.rebuilds;
+}
+/// Alguém novo no Store (como a lista de membros chegando num servidor grande).
+fn newPerson(app: *App) void {
+    new_people += 1;
+    const name = std.fmt.allocPrint(std.heap.c_allocator, "qa pessoa {d}", .{new_people}) catch return;
+    app.store.apply(.{ .user_upsert = .{ .id = 1200 + new_people, .name = name } }, 0) catch {};
+}
+fn fewRebuilds(_: *App) bool {
+    return search.rebuilds -% rebuilds_before <= 1 and search.who_from.tied();
+}
+fn newKaique(app: *App) void {
+    const name = std.heap.c_allocator.dupe(u8, "kaique") catch return;
+    app.store.members.put(app.store.gpa, .{ g0, 1299 }, .{}) catch {};
+    app.store.apply(.{ .user_upsert = .{ .id = 1299, .name = name } }, 0) catch {};
+}
+fn threeTied(_: *App) bool {
+    return search.who_from.tied() and search.who_from.n == 3 and listed(twin_msg);
 }
 
 pub const ops = [_]Op{
@@ -660,11 +765,53 @@ pub const ops = [_]Op{
     .{ .run = openSearch },
     expect("reabrir traz a etiqueta de volta", chipShown),
     .{ .wait = 200 },
+    .{ .text = "ab" },
+    .{ .run = backspaceDown },
+    .{ .wait = 900 },
+    .{ .run = backspaceUp },
+    expect("segurar o Backspace apaga o texto e a etiqueta fica (a repetição da tecla não conta)", chipHeld),
     key(c.ImGuiKey_Backspace),
     expect("Backspace com a caixa vazia tira a etiqueta", chipGone),
+    .{ .text = "zebral" },
+    key(c.ImGuiKey_Enter),
+    expect("o Enter pergunta ao Discord deste servidor", zebraAskedHere),
     .{ .run = toOtherServer },
     expect("outro servidor: a etiqueta volta, com ele", chipOtherServer),
+    expect("e a resposta do Discord do servidor de antes sai: fica só o que está aqui, deste", staleDropped),
     .{ .run = toGeral },
+
+    s("busca: Ctrl+F dentro do canal"),
+    .{ .run = closeSearch },
+    .{ .run = injectMemes },
+    .{ .wait = 100 },
+    .{ .key = .{ .key = c.ImGuiKey_F, .ctrl = true } },
+    expect("Ctrl+F num canal do servidor abre a busca com a etiqueta do canal", channelChipShown),
+    .{ .text = "zebral" },
+    expect("com a etiqueta do canal, só as mensagens dele (o #memes fica de fora)", zebraInGeral),
+    .{ .wait = 150 },
+    .{ .shot = "busca-canal" },
+    .{ .run = noteSearches },
+    key(c.ImGuiKey_Enter),
+    expect("o Enter pergunta ao Discord só neste canal (channel_id)", channelAsked),
+    click("search-channel-chip"),
+    expect("tirar a etiqueta do canal traz a do servidor e pergunta de novo, sem o canal", serverAskedAgain),
+    key(c.ImGuiKey_Escape),
+    expect("Esc fecha", isClosed),
+    .{ .key = .{ .key = c.ImGuiKey_F, .ctrl = true } },
+    expect("o Ctrl+F traz a etiqueta do canal de novo", channelChipShown),
+    .{ .wait = 200 },
+    .{ .text = "zebral" },
+    expect("de novo só o #geral", zebraInGeral),
+    click("search-clear"),
+    .{ .wait = 100 },
+    key(c.ImGuiKey_Backspace),
+    .{ .text = "zebral" },
+    expect("Backspace com a caixa vazia tira a do canal: o servidor inteiro, só ele", zebraInServer),
+    click("search-clear"),
+    .{ .wait = 100 },
+    key(c.ImGuiKey_Backspace),
+    expect("o segundo Backspace tira a do servidor", chipGone),
+    key(c.ImGuiKey_Escape),
 
     s("busca: duas pessoas com o mesmo nome"),
     .{ .run = injectTwin },
@@ -700,9 +847,14 @@ pub const ops = [_]Op{
     .{ .text = "zig" },
     expect("parado um segundo, pergunta ao Discord sozinho", autoAsked),
     .{ .run = noteSearches },
+    // A busca do Discord é do servidor inteiro: outro canal dele é a mesma pergunta.
+    .{ .run = toMemes },
+    .{ .run = openSearch },
+    .{ .wait = 150 },
+    key(c.ImGuiKey_End),
     .{ .text = " " },
     .{ .wait = 1500 },
-    expect("um espaço no fim não pergunta de novo, e a resposta fica", autoKept),
+    expect("um espaço no fim não pergunta de novo, nem em outro canal do mesmo servidor: a resposta fica", keptInMemes),
     .{ .text = "x" },
     expect("mudou: pergunta de novo, com o texto novo", autoAgain),
     click("search-clear"),
@@ -715,6 +867,22 @@ pub const ops = [_]Op{
     .{ .wait = 1500 },
     expect("uma letra só não pergunta", nothingAsked),
     click("search-clear"),
+    .{ .run = noteSearches },
+    .{ .text = "from:lu" },
+    .{ .wait = 1500 },
+    expect("o começo do nome de uma pessoa só (\"from:lu\" a caminho de \"from:lulu\") não pergunta sozinho", nothingAsked),
+    .{ .text = "lu" },
+    expect("com o nome inteiro, pergunta, pelo ID dela", luluAsked),
+    click("search-clear"),
+    .{ .run = noteSearches },
+    .{ .text = "calma" },
+    expect("a que sai sozinha cuida do próprio ritmo: o 429 volta na hora, sem erro na tela, e ela espera", autoPaused),
+    .{ .run = notePause },
+    .{ .wait = 1200 },
+    expect("durante a pausa, nada sai sozinho", stillPaused),
+    .{ .expect = .{ .name = "passada a pausa, a mesma pergunta sai de novo; outro 429 dobra a pausa", .check = askedAfterPause, .timeout_ms = 6000 } },
+    click("search-clear"),
+    .{ .run = noteSearches },
     .{ .run = autoOff },
     .{ .text = "zig" },
     .{ .wait = 1500 },
@@ -724,6 +892,30 @@ pub const ops = [_]Op{
     click("search-close"),
     expect("o X do cabeçalho fecha o painel, como o Esc", isClosed),
     .{ .run = autoOn },
+
+    s("busca: gente nova no Store não refaz a lista a cada quadro"),
+    .{ .run = toGeral },
+    .{ .run = restart },
+    .{ .wait = 100 },
+    .{ .text = "from:kaique zebral" },
+    .{ .wait = 300 },
+    .{ .run = noteRebuilds },
+    .{ .run = newPerson },
+    .{ .wait = 40 },
+    .{ .run = newPerson },
+    .{ .wait = 40 },
+    .{ .run = newPerson },
+    .{ .wait = 40 },
+    .{ .run = newPerson },
+    .{ .wait = 40 },
+    .{ .run = newPerson },
+    .{ .wait = 40 },
+    .{ .run = newPerson },
+    .{ .wait = 40 },
+    expect("seis pessoas novas, uma por quadro, que não são o \"de:\": a lista daqui não é refeita a cada uma", fewRebuilds),
+    .{ .run = newKaique },
+    .{ .expect = .{ .name = "uma terceira \"kaique\" no servidor: em até um segundo o empate tem as três", .check = threeTied, .timeout_ms = 3000 } },
+    key(c.ImGuiKey_Escape),
 
     // No fim: abrir a conversa de novo traz pessoas novas para a lista, e os passos de
     // "from:" acima contam com as de antes.

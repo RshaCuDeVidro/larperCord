@@ -78,6 +78,9 @@ extern "kernel32" fn SetThreadPriority(t: ?*anyopaque, prioridade: i32) callconv
 extern "kernel32" fn GetLastError() callconv(.winapi) u32;
 extern "kernel32" fn OpenProcess(acesso: u32, herda: i32, pid: u32) callconv(.winapi) ?*anyopaque;
 extern "kernel32" fn QueryFullProcessImageNameW(h: ?*anyopaque, flags: u32, nome: [*]u16, tam: *u32) callconv(.winapi) i32;
+extern "kernel32" fn CreateToolhelp32Snapshot(flags: u32, pid: u32) callconv(.winapi) ?*anyopaque;
+extern "kernel32" fn Process32FirstW(snap: ?*anyopaque, pe: *ProcEntry) callconv(.winapi) i32;
+extern "kernel32" fn Process32NextW(snap: ?*anyopaque, pe: *ProcEntry) callconv(.winapi) i32;
 extern "user32" fn GetWindowThreadProcessId(h: ?*anyopaque, pid: ?*u32) callconv(.winapi) u32;
 extern "user32" fn EnumChildWindows(pai: ?*anyopaque, cb: *const fn (?*anyopaque, isize) callconv(.winapi) i32, lp: isize) callconv(.winapi) i32;
 extern "user32" fn GetWindowTextW(h: ?*anyopaque, buf: [*]u16, n: i32) callconv(.winapi) i32;
@@ -141,30 +144,81 @@ const Processos = struct {
     incluir: bool = false,
 };
 
-/// O programa da janela compartilhada: o pid (a raiz da árvore que vai) e o nome que o painel
-/// mostra (o executável sem o ".exe"; sem ele, o título da janela).
-pub const App = struct { pid: u32, nome: tela_som.Nome };
+/// O programa da janela compartilhada: o pid (a raiz da árvore que vai; 0, nenhum: vai tudo
+/// menos o larperCord), o nome que o painel mostra (o executável sem o ".exe"; sem ele, o
+/// título da janela) e, sem o pid, o porquê (core/som_app.zig `daJanela`) e o pid da janela.
+pub const App = struct { pid: u32, nome: tela_som.Nome = .{}, recusa: tela_som.Passo = .nenhum, pid_janela: u32 = 0 };
 
-/// O programa dono da janela `hwnd` (null: 0, ou a janela já não existe). Num app da loja a
-/// janela de cima é do ApplicationFrameHost, que não toca nada: vale o processo da janela de
-/// dentro dela.
+/// A janela compartilhada que não disse de quem é (fechou no meio): tudo menos o larperCord,
+/// com o porquê no painel.
+pub const sem_dono: App = .{ .pid = 0, .recusa = .janela_sem_app };
+
+/// O programa dono da janela `hwnd` (null: 0). Num app da loja a janela de cima é do
+/// ApplicationFrameHost, que não toca nada: vale o processo da janela de dentro dela; sem
+/// ela (o app minimizado ou suspenso), programa nenhum. A janela de quem abriu o larperCord
+/// (o Explorer, o terminal) também não: a árvore dele tem a gente, e a call voltaria.
 pub fn appDaJanela(hwnd: usize) ?App {
     if (hwnd == 0) return null;
     const h: ?*anyopaque = @ptrFromInt(hwnd);
     var pid: u32 = 0;
     _ = GetWindowThreadProcessId(h, &pid);
-    if (pid == 0) return null;
+    if (pid == 0) return sem_dono;
     var nome = nomeDoProcesso(pid);
+    var moldura_sem_app = false;
     if (som_app.ehMolduraDaLoja(nome.slice())) {
         var busca: Filha = .{ .moldura = pid };
         _ = EnumChildWindows(h, umaFilha, @bitCast(@intFromPtr(&busca)));
         if (busca.pid != 0) {
             pid = busca.pid;
             nome = nomeDoProcesso(pid);
+        } else {
+            moldura_sem_app = true;
+            nome = .{};
         }
     }
     if (nome.n == 0) nome = tituloDaJanela(h);
-    return .{ .pid = pid, .nome = nome };
+    const nosso = GetCurrentProcessId();
+    const d = som_app.daJanela(pid, nosso, moldura_sem_app, ehNossoAncestral(pid, nosso));
+    return .{ .pid = d.pid, .nome = nome, .recusa = d.recusa, .pid_janela = pid };
+}
+
+/// PROCESSENTRY32W (tlhelp32.h).
+const ProcEntry = extern struct {
+    tamanho: u32 = @sizeOf(ProcEntry),
+    uso: u32 = 0,
+    pid: u32 = 0,
+    heap: usize = 0,
+    modulo: u32 = 0,
+    threads: u32 = 0,
+    pai: u32 = 0,
+    prioridade: i32 = 0,
+    flags: u32 = 0,
+    exe: [260]u16 = @splat(0),
+};
+const TH32CS_SNAPPROCESS: u32 = 0x2;
+
+comptime {
+    if (@sizeOf(usize) == 8) std.debug.assert(@sizeOf(ProcEntry) == 568 and @offsetOf(ProcEntry, "pai") == 32);
+}
+
+/// `pid` abriu o larperCord, ou abriu quem abriu (pela foto dos processos do Toolhelp). Sem
+/// a foto, não dá para saber: não é.
+fn ehNossoAncestral(pid: u32, nosso: u32) bool {
+    if (pid == 0 or pid == nosso) return false;
+    const snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) orelse return false;
+    if (@intFromPtr(snap) == std.math.maxInt(usize)) return false;
+    defer _ = CloseHandle(snap);
+    var procs: [2048]som_app.Proc = undefined;
+    var n: usize = 0;
+    var pe: ProcEntry = .{};
+    var ok = Process32FirstW(snap, &pe) != 0;
+    while (ok and n < procs.len) {
+        procs[n] = .{ .pid = pe.pid, .pai = pe.pai };
+        n += 1;
+        pe.tamanho = @sizeOf(ProcEntry);
+        ok = Process32NextW(snap, &pe) != 0;
+    }
+    return som_app.ehAncestral(pid, nosso, procs[0..n]);
 }
 
 const Filha = struct { moldura: u32, pid: u32 = 0 };
@@ -518,18 +572,35 @@ pub const Som = struct {
         const b = buildWindows();
         const nosso = GetCurrentProcessId();
         if (b < som_app.build_processos) ab.antes = .de(.windows_antigo, @intCast(b));
+        // A janela cujo programa não pode ir sozinho: o porquê vai para o painel (o aviso).
+        if (s.app) |x| if (x.recusa != .nenhum) {
+            ab.antes_app = .de(x.recusa, @bitCast(x.pid_janela));
+        };
         var aberto: ?Aberto = null;
         var tipo: tela_som.Modo.Tipo = .nenhum;
+        // Uma ativação que passou do prazo: a próxima também passaria (no pior caso eram 2×5 s
+        // nesta espera, com a thread da tela parada).
+        var demorou = false;
         for (som_app.tentativasWindows(b, if (s.app) |x| x.pid else 0, nosso)) |tent| {
+            const motivo = switch (tent) {
+                .so_app => &ab.antes_app,
+                .menos_nos => &ab.antes,
+                .saida_inteira => &ab.motivo,
+            };
+            if (som_app.pula(tent, demorou)) {
+                motivo.* = .de(.ativacao_demorou, 0);
+                continue;
+            }
             aberto = switch (tent) {
-                .so_app => abreProcessos(.{ .pid = s.app.?.pid, .incluir = true }, ev, &ab.antes_app),
-                .menos_nos => abreProcessos(.{ .pid = nosso }, ev, &ab.antes),
-                .saida_inteira => abreSaida(ev, &ab.motivo),
+                .so_app => abreProcessos(.{ .pid = s.app.?.pid, .incluir = true }, ev, motivo),
+                .menos_nos => abreProcessos(.{ .pid = nosso }, ev, motivo),
+                .saida_inteira => abreSaida(ev, motivo),
             };
             if (aberto != null) {
                 tipo = tent.tipo();
                 break;
             }
+            if (motivo.passo == .ativacao_demorou) demorou = true;
         }
         const a = aberto orelse {
             s.ab = ab;

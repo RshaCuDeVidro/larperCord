@@ -37,6 +37,28 @@ pub fn destino(flags: ?i64, kind_i: i64, ligado: bool) Destino {
     };
 }
 
+/// O mesmo para um canal que chega com a gente na call dele (`nosso`): o de voz (ou palco)
+/// nunca fica de fora, nem com a opção desligada. Alguém nos moveu para ele, ou o Discord
+/// escondeu o canal com a gente dentro: o CHANNEL_UPDATE escondido tirava o canal da lista
+/// (o mesmo que um CHANNEL_DELETE), e a gente sumia junto.
+pub fn destinoNaCall(flags: ?i64, kind_i: i64, ligado: bool, nosso: bool) Destino {
+    const d = destino(flags, kind_i, ligado);
+    if (d == .fora and nosso and (kind_i == 2 or kind_i == 13)) return .oculto;
+    return d;
+}
+
+test "o canal escondido da nossa call fica, como oculto" {
+    const t = std.testing;
+    const h: i64 = 1 << 17;
+    try t.expectEqual(Destino.oculto, destinoNaCall(h, 2, false, true));
+    try t.expectEqual(Destino.oculto, destinoNaCall(h, 13, false, true));
+    try t.expectEqual(Destino.oculto, destinoNaCall(h, 2, true, true));
+    // Os outros seguem a regra de sempre.
+    try t.expectEqual(Destino.fora, destinoNaCall(h, 2, false, false));
+    try t.expectEqual(Destino.fora, destinoNaCall(h, 0, false, true));
+    try t.expectEqual(Destino.normal, destinoNaCall(0, 2, false, true));
+}
+
 /// Um canal de voz oculto aparece na lista? Só com a opção ligada e alguém dentro, ou
 /// sendo o da nossa call (`nosso`), com qualquer opção.
 pub fn aparece(oculto: bool, ligado: bool, pessoas: usize, nosso: bool) bool {

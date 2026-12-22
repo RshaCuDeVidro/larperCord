@@ -106,6 +106,7 @@ pub const Part = enum(u6) {
     popup_footer,
     popup_button,
     guild_bar_dm,
+    channel_draft,
 };
 
 /// `states` e `props`: nomes separados por espaço (uma entrada por linha: o
@@ -145,6 +146,7 @@ pub const partes = [_]PartSpec{
     .{ .name = "popup.footer", .states = "", .props = "bg border border-width", .desc = "the bottom band of a dialog with its buttons; border is the line above it" },
     .{ .name = "popup.button", .states = "hover", .props = "bg color border border-width radius weight", .desc = "the main button of a dialog (Save, Create, Send); the others stay plain" },
     .{ .name = "guild-bar.dm", .states = "hover", .props = "border border-width opacity", .desc = "an unread DM or group shown under the Direct Messages button (its picture and its count); opacity=0 hides them, border draws a ring around each picture" },
+    .{ .name = "channel.draft", .states = "", .props = "color opacity", .desc = "the pencil on a channel, thread or DM row with unsent text in the message box; opacity=0 hides it" },
 };
 
 pub const n_parts = partes.len;
@@ -598,6 +600,7 @@ test "partes de pessoas e servidores: plataformas, contadores e digitando" {
         \\    part "member.platform" opacity=0
         \\    part "member.count" color="@accent" weight=bold
         \\    part "channel.typing" color="#0000ff" opacity=0.5
+        \\    part "channel.draft" color="@accent" opacity=0
         \\    part "guild-bar.counter:hover" color="#ff0000"
         \\}
         \\layout { messages }
@@ -609,6 +612,9 @@ test "partes de pessoas e servidores: plataformas, contadores e digitando" {
     try testing.expectEqual(Weight.bold, tb.get(.member_count, .{}).weight.?);
     try testing.expectEqual(@as(u32, 0x00ff00), rgb(&t, tb.get(.member_count, .{}).color));
     try testing.expectEqual(@as(u32, 0x0000ff), rgb(&t, tb.get(.channel_typing, .{}).color));
+    // O lápis do rascunho: opacity=0 esconde.
+    try testing.expectEqual(@as(u32, 0x00ff00), rgb(&t, tb.get(.channel_draft, .{}).color));
+    try testing.expectEqual(@as(f32, 0), tb.get(.channel_draft, .{}).opacity);
     try testing.expect(!tb.get(.guild_bar_counter, .{}).any);
     try testing.expectEqual(@as(u32, 0xff0000), rgb(&t, tb.get(.guild_bar_counter, .{ .hover = true }).color));
     // O que a parte não tem é erro, com a linha.

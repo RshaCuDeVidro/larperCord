@@ -349,10 +349,116 @@ fn voltouVoz(app: *App) bool {
     return naCall(voz)(app) and qa.find(ctl("channel:{d}", .{oculto_vazio})) == null;
 }
 
+/// O mudo e o surdo de verdade: os do app, os que a thread de voz lê na hora (voz_audio.sh) e
+/// os do gateway (que o op 4 do READY numa sessão nova e a conexão de voz que abre depois
+/// usam). O falso não mexe em nenhum.
+fn reaisDesligados(app: *App) bool {
+    const sh = &@import("net/voz_audio.zig").sh;
+    if (app.st.muted or app.st.deafened or sh.self_mute.load(.acquire) or sh.self_deaf.load(.acquire)) return false;
+    return app.net == .real and !app.net.real.voice_mute and !app.net.real.voice_deaf;
+}
+
+fn falsoLigado(app: *App) bool {
+    return app.st.fake_deafened and !app.st.fake_muted and qa.find("voice-fake") != null and qa.find("voice-transmitting") == null;
+}
+
+/// O eco do liga chegou: a lista mostra a gente muda e surda, como os outros veem.
+fn ecoDoLiga(app: *App) bool {
+    const f = app.store.voiceFlags(me);
+    return f.self_mute and f.self_deaf;
+}
+
+/// O eco do desliga chegou: a lista mostra a gente sem mudo nem surdo, e o falso apagado.
+fn ecoDoDesliga(app: *App) bool {
+    const f = app.store.voiceFlags(me);
+    return !app.st.fake_deafened and !f.self_mute and !f.self_deaf;
+}
+
+/// Um eco atrasado (o nosso VOICE_STATE_UPDATE com mudo e surdo, depois do desliga) chegou:
+/// a lista mostra, e nada dele foi parar no mudo e no surdo de verdade. Antes, o gateway
+/// copiava os dois do eco e a próxima conexão de voz abria muda e surda de verdade.
+fn ecoSemEfeito(app: *App) bool {
+    const f = app.store.voiceFlags(me);
+    return f.self_mute and f.self_deaf and !app.st.fake_deafened and reaisDesligados(app);
+}
+
 fn foraDaCall(app: *App) bool {
     if (app.st.voice != null) return false;
     const cs = app.store.channel(voz) orelse return false;
     return std.mem.indexOfScalar(Id, cs.voice_members.items, me) == null and qa.find(ctl("voice-member:{d}:{d}", .{ voz, me })) == null;
+}
+
+// --- Mensagens agendadas pela rede de verdade ---------------------------------------------
+
+const agendada_post = "agendada confirmada pelo POST";
+const agendada_captcha = "agendada com captcha";
+const agendada_lenta = "agendada no modo lento";
+
+/// O texto da caixa vai para "quando conectar" (conectado, sai na próxima volta do laço).
+fn agendarCaixa(app: *App) void {
+    @import("app_agendadas.zig").handle(app, .{ .agendar = .{ .due_ms = 0, .caixa = true } });
+}
+
+fn agendadaCom(app: *App, texto: []const u8) ?*const @import("core/agendadas.zig").Item {
+    for (app.st.agendadas.items.items) |*it| if (std.mem.eql(u8, it.content, texto)) return it;
+    return null;
+}
+
+fn agendadaNaLista(comptime texto: []const u8) *const fn (*App) bool {
+    return struct {
+        fn f(app: *App) bool {
+            return agendadaCom(app, texto) != null;
+        }
+    }.f;
+}
+
+/// Saiu e a resposta 2xx do POST (sem o MESSAGE_CREATE, que não vem) a tirou da lista. Na
+/// 0.8.4 de antes, ela ficava "enviando" até a espera virar "pode ter saído", e o "Enviar
+/// agora" mandava de novo.
+fn saiuPeloPost(app: *App) bool {
+    return agendadaCom(app, agendada_post) == null and app.st.agendadas.items.items.len == 0;
+}
+
+/// O captcha não virou recusa final: no QA a janelinha não abre, então a rede larga o
+/// pedido guardado e a agendada fica com o motivo do captcha, sem "pode ter ido". Na 0.8.4
+/// de antes, o 400 já a marcava como recusada (HTTP 400) com o pedido ainda guardado para
+/// repetir: resolvido o captcha, saía, e o "Enviar agora" mandava de novo.
+fn ficouComCaptcha(app: *App) bool {
+    const it = agendadaCom(app, agendada_captcha) orelse return false;
+    return it.estado == .falhou and it.erro == .captcha and !it.tentou;
+}
+
+fn tiraCaptcha(app: *App) void {
+    const it = agendadaCom(app, agendada_captcha) orelse return;
+    @import("app_agendadas.zig").handle(app, .{ .cancelar = it.id });
+}
+
+/// O 429 do modo lento esperou e mandou de novo sozinho (a 0.8.4 de antes dava como falha).
+fn saiuDepoisDoLento(app: *App) bool {
+    return agendadaCom(app, agendada_lenta) == null and app.st.agendadas.items.items.len == 0;
+}
+
+// --- A busca enquanto digita e o 429 ------------------------------------------------------
+
+const search = @import("ui/search.zig");
+const depois_429_busca = "mensagem depois do 429 da busca";
+
+fn abreBuscaDigitando(app: *App) void {
+    app.last_notice_len = 0;
+    app.st.settings.search_discord_typing = true;
+    search.focusOrStart();
+}
+
+fn fechaBusca(_: *App) void {
+    search.close();
+}
+
+/// A busca que saiu sozinha levou o 429 e ele voltou na hora: nada de "pediu calma" (a fila
+/// da rede não esperou nem repetiu), nada de erro na tela, e ela espera a pausa.
+fn busca429(app: *App) bool {
+    const aviso = app.last_notice[0..app.last_notice_len];
+    if (std.mem.indexOf(u8, aviso, "calma") != null or std.mem.indexOf(u8, aviso, "slow down") != null) return false;
+    return search.autoPausedUntil() != 0 and search.source == .local and search.server == .idle and search.problem().len == 0;
 }
 
 fn naEntrada(app: *App) bool {
@@ -398,9 +504,31 @@ pub const ops = [_]Op{
     expectT("o nosso VOICE_STATE_UPDATE chega e a gente aparece embaixo de #voz", naCall(voz), 3000),
     manda("alguém nos move para o canal de voz escondido (o nosso VOICE_STATE_UPDATE, sem op 4 nosso)", ctl("/ctl/movido?channel={d}", .{oculto_vazio})),
     expectT("o canal escondido aparece na lista (cadeado, \"Canal oculto\") com a gente embaixo; #voz fica sem a gente", movidoOculto, 3000),
+    // O CHANNEL_UPDATE escondido do canal em que estamos virava um CHANNEL_DELETE, e a gente
+    // sumia da lista com ele.
+    manda("o Discord manda o CHANNEL_UPDATE escondido do canal da nossa call", ctl("/ctl/canal?channel={d}", .{oculto_vazio})),
+    .{ .wait = 800 },
+    expect("o canal da nossa call continua na lista, oculto, com a gente embaixo", movidoOculto),
     expect("nenhum op 4 para o canal escondido (quem moveu foi o Discord)", pergunta(ctl("/ctl/check/op4?channel={d}&times=0", .{oculto_vazio}))),
     manda("movidos de volta para #voz", ctl("/ctl/movido?channel={d}", .{voz})),
     expectT("a gente volta para #voz, e o canal escondido, vazio, sai da lista", voltouVoz, 3000),
+
+    // O falso ensurdecido pelo net/discord.zig de verdade: o op 4 com mudo e surdo, e um eco
+    // atrasado do op 4 do liga, chegando depois do desliga, que não pode virar mudo e surdo
+    // de verdade (a conexão de voz seguinte abria assim).
+    s("rede: falso ensurdecido"),
+    click("voice-fake-deaf"),
+    expectT("o fantasma manda o op 4 de #voz, no servidor, com self_mute e self_deaf", pergunta(ctl("/ctl/check/op4flags?channel={d}&mute=1&deaf=1", .{voz})), 3000),
+    expectT("o eco dele chega: a lista mostra a gente muda e surda, como os outros veem", ecoDoLiga, 3000),
+    expect("a faixa mostra o falso (não \"transmitindo\")", falsoLigado),
+    expect("o mudo e o surdo de verdade (do app, da thread de voz e do gateway) continuam desligados", reaisDesligados),
+    click("voice-fake-deaf"),
+    expectT("desligado, o op 4 vai sem mudo nem surdo", pergunta(ctl("/ctl/check/op4flags?channel={d}&mute=0&deaf=0", .{voz})), 3000),
+    expectT("e o eco dele chega", ecoDoDesliga, 3000),
+    manda("um eco atrasado do op 4 do liga: o nosso VOICE_STATE_UPDATE com mudo e surdo", ctl("/ctl/movido?channel={d}&mute=1&deaf=1", .{voz})),
+    expectT("o eco chega (a lista mostra mudo e surdo) e não vira mudo nem surdo de verdade", ecoSemEfeito, 3000),
+    manda("o Discord volta a mandar o nosso estado sem mudo nem surdo", ctl("/ctl/movido?channel={d}", .{voz})),
+    expectT("a lista volta, sem mudo nem surdo", ecoDoDesliga, 3000),
     click("hangup"),
     expectT("sair manda o op 4 sem canal", pergunta("/ctl/check/op4?channel=null&times=1"), 3000),
     expectT("e a gente sai da lista de #voz", foraDaCall, 3000),
@@ -461,6 +589,46 @@ pub const ops = [_]Op{
     expect("o histórico chega depois da espera", historicoLimite),
     .{ .wait = 1200 },
     expect("nenhum pedido a mais depois disso", pergunta(ctl("/ctl/check/ratelimit?channel={d}&ms=600&depois=1", .{limite}))),
+
+    // "Enviar depois" com o net/discord.zig de verdade: a confirmação pela resposta do POST,
+    // o captcha que não é recusa e o modo lento que espera (os envios duplos da revisão).
+    s("rede: mensagem agendada"),
+    click(ctl("channel:{d}", .{geral})),
+    manda("o eco do envio não vem: só a resposta 200 do POST", "/ctl/echo?ms=-1"),
+    click("composer"),
+    .{ .text = agendada_post },
+    .{ .run = agendarCaixa },
+    expect("a agendada entra na lista", agendadaNaLista(agendada_post)),
+    expectT("sai, e a resposta 2xx do POST a tira da lista sem o MESSAGE_CREATE", saiuPeloPost, 4000),
+    expect("um POST só com o texto dela", pergunta(ctl("/ctl/check/posts?channel={d}&text=agendada%20confirmada%20pelo%20POST&times=1", .{geral}))),
+    manda("o eco volta a ser na hora", "/ctl/echo?ms=0"),
+    manda("o próximo envio leva um captcha (400 com o desafio do hCaptcha)", "/ctl/captcha?count=1"),
+    click("composer"),
+    .{ .text = agendada_captcha },
+    .{ .run = agendarCaixa },
+    expectT("o captcha não vira recusa: largado (no QA a janelinha não abre), fica com o motivo do captcha e sem \"pode ter ido\"", ficouComCaptcha, 4000),
+    expect("um POST só (o do captcha; nada saiu de novo)", pergunta(ctl("/ctl/check/posts?channel={d}&text=agendada%20com%20captcha&times=1", .{geral}))),
+    .{ .run = tiraCaptcha },
+    manda("o próximo envio leva 429 do modo lento (código 20016, retry_after 1 s)", "/ctl/lento?count=1&retry_after=1"),
+    click("composer"),
+    .{ .text = agendada_lenta },
+    .{ .run = agendarCaixa },
+    expectT("o modo lento espera o retry_after e manda de novo sozinho; a segunda sai", saiuDepoisDoLento, 8000),
+    expect("dois POSTs: o do 429 e o que saiu", pergunta(ctl("/ctl/check/posts?channel={d}&text=agendada%20no%20modo%20lento&times=2", .{geral}))),
+    click(ctl("channel:{d}", .{limite})),
+    // A busca enquanto digita leva 429: antes, a fila da rede dormia o retry_after (até 30 s),
+    // mostrava "o Discord pediu calma" e segurava o envio e o histórico junto.
+    s("rede: a busca enquanto digita e o 429"),
+    manda("a próxima busca no servidor leva 429 (retry_after 5 s)", ctl("/ctl/rate429?path=/guilds/{d}/messages/search&count=1&retry_after=5", .{guild})),
+    .{ .run = abreBuscaDigitando },
+    .{ .wait = 300 },
+    .{ .text = "zz" },
+    expectT("parada um segundo, a busca sai sozinha e o 429 volta na hora: sem aviso, sem erro na tela, e ela espera", busca429, 4000),
+    .{ .run = fechaBusca },
+    click("composer"),
+    .{ .text = depois_429_busca },
+    key(c.ImGuiKey_Enter),
+    expectT("o envio não espera o 429 da busca (o limite era só dela)", temMsg(limite, depois_429_busca), 2000),
 
     // Uma sessão de pé por 60 s zera a espera entre as tentativas (net/retry.zig): sem isto,
     // depois das quedas rápidas dos trechos de cima o app espera até meio minuto para voltar

@@ -2983,6 +2983,8 @@ const ops_leitura = [_]Op{
     expect("app conecta e carrega o histórico", ready),
 } ++ @import("qa_leitura.zig").startup ++ @import("qa_leitura.zig").ops;
 const ops_voz = [_]Op{ expect("pronto", ready), click("guild:500000") } ++ @import("qa_voz.zig").ops;
+/// Falso ensurdecido e falso mudo (qa_falso.zig), no classico e no terminal.
+const ops_falso = [_]Op{ .{ .expect = .{ .name = "pronto", .check = ready, .timeout_ms = 10000 } }, click("guild:500000") } ++ @import("qa_falso.zig").ops;
 const ops_chamada = [_]Op{expect("pronto", ready)} ++ @import("qa_chamada.zig").ops;
 const ops_som_mensagem = [_]Op{expect("pronto", ready)} ++ @import("qa_som_mensagem.zig").ops;
 const ops_lsp = [_]Op{expect("pronto", ready)} ++ lsp_ops;
@@ -3476,6 +3478,7 @@ const suites = [_]struct { []const u8, []const Op }{
     .{ "leitura", &ops_leitura },
     .{ "rtl", &ops_rtl },
     .{ "voz", &ops_voz },
+    .{ "falso", &ops_falso },
     .{ "render", &@import("qa_render.zig").ops },
     .{ "render-falha", &@import("qa_render.zig").ops_fail },
     .{ "atalhos", &@import("qa_atalhos.zig").ops },
@@ -3597,6 +3600,9 @@ pub const Runner = struct {
     sweep: Sweep = .{},
     target_pos: [2]f32 = .{ 0, 0 },
     still_pos: [2]f32 = .{ -1, -1 },
+    /// A rolagem até o alvo de um clique: onde ele estava da última vez que se mexeu, e quando.
+    rolando_y: f32 = 0,
+    rolando_ms: i64 = 0,
     still_n: u8 = 0,
     mouse_set: bool = false,
     settle: u32 = 0,
@@ -3967,7 +3973,14 @@ pub const Runner = struct {
                 return false;
             };
             if (r.scrollTo(app, p, targetName(app, t, &buf))) {
-                if (now() - r.step_ms > slowed(4000)) {
+                // Desiste com o alvo parado 4 s (ou 30 s no total): numa lista longa (a página
+                // Recursos passa de 2800 pontos) e com a máquina ocupada, a rolagem ainda
+                // estava chegando quando os 4 s contados do começo do passo acabavam.
+                if (p[1] != r.rolando_y) {
+                    r.rolando_y = p[1];
+                    r.rolando_ms = now();
+                }
+                if (now() - @max(r.rolando_ms, r.step_ms) > slowed(4000) or now() - r.step_ms > slowed(30000)) {
                     r.record(false, "não consegui rolar até {s} (y={d:.0})", .{ targetName(app, t, &buf), p[1] });
                     return true;
                 }

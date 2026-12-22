@@ -52,5 +52,11 @@ pub fn execute(g: anytype, cmd: extras.Cmd) !void {
             g.emit(.{ .extras = .{ .origem_emoji = .{ .emoji = id, .estado = .ok, .info = info } } });
         },
         .entrar_servidor => g.emit(.{ .notice = try i18n.allocPrint(alloc, "a demonstração não entra em servidores novos", "the demo doesn't join new servers", .{}) }),
+        // A mensagem do link, como o `around=` do Discord: a do ID, ou nenhuma (uma depois da
+        // última do canal não existe).
+        .mensagem_link => |x| {
+            const msg = try g.mensagemPorId(x.channel, x.id);
+            g.emit(.{ .extras = .{ .mensagem_link = .{ .channel = x.channel, .id = x.id, .estado = if (msg != null) .ok else .indisponivel, .msg = msg } } });
+        },
     }
 }

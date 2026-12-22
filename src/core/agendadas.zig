@@ -29,9 +29,11 @@ pub const max_texto = 16 * 1024 - 1;
 pub const max_nome = 200;
 /// Até quando dá para agendar (366 dias).
 pub const max_adiante_ms: i64 = 366 * 86_400_000;
-/// Passou mais que isto da hora com o app aberto e conectado (o computador dormiu, o
-/// laço ficou parado): pergunta em vez de mandar atrasada.
+/// Passou mais que isto da hora (o app sem conexão, o computador dormiu, o laço ficou
+/// parado): pergunta em vez de mandar atrasada. Uma reconexão rápida não passa disso.
 pub const folga_ms: i64 = 2 * 60_000;
+/// O menor tempo de espera depois de um 429 sem `retry_after`.
+pub const espera_minima_ms: i64 = 1000;
 /// Enviando há mais que isto sem a confirmação do Discord: pergunta (pode ter ido).
 pub const espera_envio_ms: i64 = 2 * 60_000;
 /// Quantas saem de uma vez (as outras na próxima volta do laço).
@@ -57,23 +59,65 @@ pub fn horaValida(due_ms: i64, now_ms: i64) bool {
     return due_ms > now_ms and due_ms - now_ms <= max_adiante_ms;
 }
 
+/// A hora escolhida na janelinha: o dia e o minuto dos botões e, vindo da hora escrita, o
+/// instante exato dela. "2h" é daqui a 2 horas de verdade, com os segundos e sem passar pelo
+/// relógio da parede (na hora que se repete na volta do horário de verão, o dia e o minuto
+/// sozinhos davam a primeira vez dela, que pode já ter passado). O exato vale enquanto os
+/// botões não mudam.
+pub const Escolha = struct {
+    dia: i64 = 0,
+    min: i64 = 0,
+    exato: ?i64 = null,
+    exato_dia: i64 = 0,
+    exato_min: i64 = 0,
+
+    pub fn poe(e: *Escolha, zone: Zone, ms: i64) void {
+        e.dia = lembretes.localDay(zone, ms);
+        e.min = lembretes.localMinute(zone, ms);
+        e.exato = null;
+    }
+
+    pub fn poeExato(e: *Escolha, zone: Zone, ms: i64) void {
+        e.poe(zone, ms);
+        e.exato = ms;
+        e.exato_dia = e.dia;
+        e.exato_min = e.min;
+    }
+
+    pub fn due(e: *const Escolha, zone: Zone) i64 {
+        if (e.exato) |x| if (e.dia == e.exato_dia and e.min == e.exato_min) return x;
+        return lembretes.atLocal(zone, e.dia, @divFloor(e.min, 60), @mod(e.min, 60));
+    }
+};
+
+/// O jeito do idioma e do relógio de ler a hora escrita.
+pub const Jeito = struct {
+    /// "03/04" é 3 de abril (o jeito do idioma; com um número maior que 12, vale o que
+    /// fizer sentido).
+    dia_primeiro: bool = true,
+    /// "18h" sozinho é a hora do dia (em português, "às 18h"); sem, é a duração ("2h", daqui
+    /// a 2 horas). "+18h" e "em 18h" são duração nos dois.
+    h_do_dia: bool = false,
+    /// Relógio de 12 horas: "9" sem am/pm é o próximo 9 que vier (9:00 ou 21:00).
+    h12: bool = false,
+};
+
 /// A hora digitada no "ou escreva": duração ("30m", "2h", "1d", "45 min", "3 horas",
-/// "2 часа", "30分"), hora do dia ("18:30", "9", "9am", "6:30 pm", "18h30"), dia ("hoje",
-/// "amanhã", "tomorrow", "завтра", "明日") e data ("25/12", "25.12.2027", "2027-12-25"),
-/// juntos em qualquer ordem ("amanhã 9:00", "25/12 14:00"). `dia_primeiro`: "03/04" é 3 de
-/// abril (o jeito do idioma; com um número maior que 12, vale o que fizer sentido). A
+/// "2 часа", "30分"), hora do dia ("18:30", "9", "9am", "6:30 pm", "18h30", e "18h" com
+/// `h_do_dia`), dia ("hoje", "amanhã", "tomorrow", "завтра", "明日") e data ("25/12",
+/// "25.12.2027", "2027-12-25"), juntos em qualquer ordem ("amanhã 9h", "25/12 14:00"). A
 /// data com pontos é sempre dia.mês, e a de quatro dígitos na frente, ano-mês-dia.
 ///
-/// Só a hora: hoje, ou amanhã se já passou. Só o dia ou a data: às 9:00. A data sem o ano
-/// que já passou neste ano: a do ano que vem. Devolve ms UTC (pode ser no passado: quem
-/// chama diz que já passou); null = não entendeu.
-pub fn lerHorario(texto: []const u8, now_ms: i64, zone: Zone, dia_primeiro: bool) ?i64 {
+/// Só a hora: hoje, ou amanhã se já passou (com `h12` e sem am/pm, a próxima das duas). Só
+/// o dia ou a data: às 9:00. A data sem o ano que já passou neste ano: a do ano que vem.
+/// Devolve ms UTC (pode ser no passado: quem chama diz que já passou); null = não entendeu.
+pub fn lerHorario(texto: []const u8, now_ms: i64, zone: Zone, jeito: Jeito) ?i64 {
     var nb: [160]u8 = undefined;
     const t = normalizar(&nb, texto) orelse return null;
     if (t.len == 0) return null;
-    if (lerDuracao(t)) |ms| return now_ms + ms;
+    if (lerDuracao(t, jeito.h_do_dia)) |ms| return now_ms + ms;
 
-    var hora: ?[2]i64 = null;
+    var hora: ?Hora = null;
     var dia_rel: ?i64 = null;
     var data: ?[3]i64 = null; // ano (0 = sem), mês, dia
     var it = std.mem.tokenizeScalar(u8, t, ' ');
@@ -82,14 +126,15 @@ pub fn lerHorario(texto: []const u8, now_ms: i64, zone: Zone, dia_primeiro: bool
         // "9 pm": o am/pm separado vai com o número de antes.
         if (ehAmPm(tok)) return null;
         var jb: [24]u8 = undefined;
-        if (it.peek()) |prox| if (ehAmPm(prox) and tok.len + prox.len < jb.len) {
+        // "18 h": o "h" separado também (com `h_do_dia`).
+        if (it.peek()) |prox| if ((ehAmPm(prox) or (jeito.h_do_dia and std.mem.eql(u8, prox, "h"))) and tok.len + prox.len < jb.len) {
             tok = std.fmt.bufPrint(&jb, "{s}{s}", .{ tok, prox }) catch return null;
             _ = it.next();
         };
         if (palavraDia(tok)) |rel| {
             if (dia_rel != null or data != null) return null;
             dia_rel = rel;
-        } else if (lerData(tok, dia_primeiro)) |dt| {
+        } else if (lerData(tok, jeito.dia_primeiro)) |dt| {
             if (dia_rel != null or data != null) return null;
             data = dt;
         } else if (lerHora(tok)) |hm| {
@@ -99,7 +144,7 @@ pub fn lerHorario(texto: []const u8, now_ms: i64, zone: Zone, dia_primeiro: bool
     }
     const today = lembretes.localDay(zone, now_ms);
     if (data) |dt| {
-        const hm = hora orelse .{ 9, 0 };
+        const hm = if (hora) |x| x.hm else .{ 9, 0 };
         const ano_hoje = lembretes.civilFromDays(today).year;
         var ano = if (dt[0] != 0) dt[0] else ano_hoje;
         if (!dataExiste(ano, dt[1], dt[2])) return null;
@@ -112,13 +157,21 @@ pub fn lerHorario(texto: []const u8, now_ms: i64, zone: Zone, dia_primeiro: bool
         return due;
     }
     if (dia_rel) |rel| {
-        const hm = hora orelse .{ 9, 0 };
+        const hm = if (hora) |x| x.hm else .{ 9, 0 };
         return lembretes.atLocal(zone, today + rel, hm[0], hm[1]);
     }
-    const hm = hora orelse return null;
-    const hoje = lembretes.atLocal(zone, today, hm[0], hm[1]);
-    if (hoje > now_ms) return hoje;
-    return lembretes.atLocal(zone, today + 1, hm[0], hm[1]);
+    const x = hora orelse return null;
+    const hm = x.hm;
+    // Relógio de 12 horas e nada de am/pm: "9" é o próximo 9, de manhã ou de noite.
+    const outra: ?i64 = if (jeito.h12 and !x.ampm and hm[0] >= 1 and hm[0] <= 12) @mod(hm[0], 12) + @as(i64, if (hm[0] == 12) 0 else 12) else null;
+    var melhor: ?i64 = null;
+    for ([_]?i64{ hm[0], outra }) |hh| {
+        const h = hh orelse continue;
+        var due = lembretes.atLocal(zone, today, h, hm[1]);
+        if (due <= now_ms) due = lembretes.atLocal(zone, today + 1, h, hm[1]);
+        if (melhor == null or due < melhor.?) melhor = due;
+    }
+    return melhor;
 }
 
 /// Minúsculas (só ASCII), espaços juntos, "às"/"at" e vírgulas como espaço.
@@ -169,11 +222,14 @@ const unidades = [_]Unidade{
 };
 
 /// "30m", "+2h", "em 45 min", "in 3 hours", "daqui a 2 horas", "через 2 часа", "30分".
-/// Sem a unidade não é duração (o número sozinho é a hora do dia).
-fn lerDuracao(t0: []const u8) ?i64 {
+/// Sem a unidade não é duração (o número sozinho é a hora do dia). Com `h_do_dia`, "18h"
+/// sem "+", "em" ou "daqui a" na frente também não ("às 18h" em português).
+fn lerDuracao(t0: []const u8, h_do_dia: bool) ?i64 {
     var t = t0;
+    var com_prefixo = false;
     for ([_][]const u8{ "+", "in ", "em ", "daqui a ", "daqui ", "через " }) |p| if (std.mem.startsWith(u8, t, p)) {
         t = std.mem.trimStart(u8, t[p.len..], " ");
+        com_prefixo = true;
         break;
     };
     var i: usize = 0;
@@ -182,6 +238,7 @@ fn lerDuracao(t0: []const u8) ?i64 {
     const n = std.fmt.parseInt(i64, t[0..i], 10) catch return null;
     const resto = std.mem.trim(u8, t[i..], " ");
     if (resto.len == 0) return null;
+    if (h_do_dia and !com_prefixo and std.mem.eql(u8, resto, "h")) return null;
     for (unidades) |u| if (std.mem.eql(u8, resto, u.s)) {
         const ms = n * u.ms;
         if (ms <= 0 or ms > max_adiante_ms) return null;
@@ -190,8 +247,11 @@ fn lerDuracao(t0: []const u8) ?i64 {
     return null;
 }
 
-/// "18:30", "9", "9am", "6:30pm", "18h30", "12am" (meia-noite). [hora, minuto] em 24 h.
-fn lerHora(s0: []const u8) ?[2]i64 {
+/// Uma hora lida: [hora, minuto] em 24 h, e se veio com am/pm.
+const Hora = struct { hm: [2]i64, ampm: bool };
+
+/// "18:30", "9", "9am", "6:30pm", "18h30", "18h", "12am" (meia-noite).
+fn lerHora(s0: []const u8) ?Hora {
     var s = s0;
     var meio: ?bool = null; // true = pm
     for ([_]struct { []const u8, bool }{ .{ "a.m.", false }, .{ "p.m.", true }, .{ "a.m", false }, .{ "p.m", true }, .{ "am", false }, .{ "pm", true } }) |x| {
@@ -201,12 +261,13 @@ fn lerHora(s0: []const u8) ?[2]i64 {
             break;
         }
     }
-    // "18h30" e "18:30"; "18h" sozinho é duração (ver lerDuracao).
+    // "18h30", "18:30" e "18h" (o texto inteiro "18h" só chega aqui com `h_do_dia`; ver
+    // lerDuracao). "18:" não.
     const sep = std.mem.indexOfAny(u8, s, ":h");
     const hs = if (sep) |k| s[0..k] else s;
     const ms_txt = if (sep) |k| s[k + 1 ..] else "";
-    if (sep != null and ms_txt.len == 0) return null;
-    if (hs.len == 0 or hs.len > 2 or ms_txt.len > 2 or (sep != null and ms_txt.len != 2)) return null;
+    if (sep != null and ms_txt.len == 0 and s[sep.?] != 'h') return null;
+    if (hs.len == 0 or hs.len > 2 or ms_txt.len > 2 or (ms_txt.len != 0 and ms_txt.len != 2)) return null;
     for (hs) |ch| if (!std.ascii.isDigit(ch)) return null;
     for (ms_txt) |ch| if (!std.ascii.isDigit(ch)) return null;
     var h = std.fmt.parseInt(i64, hs, 10) catch return null;
@@ -217,7 +278,7 @@ fn lerHora(s0: []const u8) ?[2]i64 {
         if (h == 12) h = 0;
         if (pm) h += 12;
     } else if (h > 23) return null;
-    return .{ h, m };
+    return .{ .hm = .{ h, m }, .ampm = meio != null };
 }
 
 /// "25/12", "12/25" (com `dia_primeiro` false), "25/12/2027", "25.12", "25.12.2027",
@@ -284,6 +345,8 @@ pub const Erro = enum(u8) {
     recusada,
     /// Passou do limite de caracteres da conta.
     longa,
+    /// O Discord pediu uma verificação (captcha) e ela não foi feita: nada saiu.
+    captcha,
 };
 
 /// O motivo para o portão de envio da caixa (core/limites.zig); null = pode mandar.
@@ -361,9 +424,22 @@ pub const Item = struct {
     /// Agendada (ou mandada agora) nesta sessão: a "quando conectar" de antes de o app
     /// fechar pergunta em vez de sair.
     sessao: bool = false,
-    /// O nonce do envio em andamento (`enviando`).
+    /// O nonce do último envio. Fica depois de a espera acabar (atrasada) ou da recusa:
+    /// a confirmação que chega tarde ainda tira a mensagem da lista (nada de enviar duas
+    /// vezes). Só um envio novo troca.
     nonce: u64 = 0,
     enviando_desde_ms: i64 = 0,
+    /// O Discord pediu um captcha nesse envio: espera a pessoa resolver (ou desistir), sem
+    /// o prazo de `espera_envio_ms` (resolvido, o mesmo pedido sai de novo).
+    captcha: bool = false,
+    /// Modo lento ou limite do Discord: espera até aqui (ms) para sair, sem contar como
+    /// atraso.
+    nao_antes_ms: i64 = 0,
+
+    /// A hora de verdade de sair: a marcada, ou o fim da espera do modo lento.
+    pub fn sai(it: *const Item) i64 {
+        return @max(it.due_ms, it.nao_antes_ms);
+    }
 
     /// Precisa que a pessoa escolha (atrasou ou foi recusada).
     pub fn decidir(it: *const Item) bool {
@@ -391,6 +467,8 @@ pub const Action = union(enum) {
     abrir_lista,
 };
 
+pub const Bloqueio = enum { nenhum, outro_app, sem_trava };
+
 pub const Contagem = struct {
     total: usize = 0,
     decidir: usize = 0,
@@ -404,6 +482,9 @@ pub const Lista = struct {
     items: std.ArrayList(Item) = .empty,
     /// Conta dona da lista (cada conta tem o seu arquivo); 0 = nenhuma.
     owner: Id = 0,
+    /// Este app não manda nada da lista (a trava dela é de outro larperCord aberto, ou não
+    /// deu para travar): só mostra.
+    bloqueio: Bloqueio = .nenhum,
     next_id: u32 = 1,
 
     pub fn deinit(l: *Lista, gpa: std.mem.Allocator) void {
@@ -450,6 +531,22 @@ pub const Lista = struct {
         return false;
     }
 
+    pub const Mudanca = enum { feito, nao_existe, enviando };
+
+    /// "Cancelar envio": a que está saindo não (o Discord pode estar com ela).
+    pub fn cancelar(l: *Lista, gpa: std.mem.Allocator, id: u32) Mudanca {
+        const it = l.find(id) orelse return .nao_existe;
+        if (it.estado == .enviando) return .enviando;
+        _ = l.remove(gpa, id);
+        return .feito;
+    }
+
+    /// Dá para editar, reagendar ou mandar agora? (a que está saindo, não).
+    pub fn mudavel(l: *const Lista, id: u32) Mudanca {
+        const it = l.find(id) orelse return .nao_existe;
+        return if (it.estado == .enviando) .enviando else .feito;
+    }
+
     /// Troca o texto. false: não existe, está saindo, ou o texto ficou vazio.
     pub fn setTexto(l: *Lista, gpa: std.mem.Allocator, id: u32, texto: []const u8) !bool {
         const it = l.find(id) orelse return false;
@@ -473,6 +570,9 @@ pub const Lista = struct {
         it.http = 0;
         it.tentou = false;
         it.caixa = false;
+        it.captcha = false;
+        it.nao_antes_ms = 0;
+        // O nonce fica: a confirmação do envio de antes, se chegar, ainda a tira da lista.
         l.sort();
         return true;
     }
@@ -486,13 +586,24 @@ pub const Lista = struct {
         return true;
     }
 
-    /// O app mandou (com este nonce): espera a confirmação.
+    /// O app vai mandar (com este nonce): espera a confirmação. Quem chama grava o arquivo
+    /// antes de pedir à rede (com `attempted`: o app que fecha no meio pergunta ao abrir).
     pub fn marcarEnviando(l: *Lista, id: u32, nonce: u64, now_ms: i64) void {
         const it = l.find(id) orelse return;
         it.estado = .enviando;
         it.nonce = nonce;
         it.enviando_desde_ms = now_ms;
         it.tentou = true;
+        it.captcha = false;
+        it.nao_antes_ms = 0;
+    }
+
+    /// Modo lento ou limite do Discord antes de mandar (o portão da caixa): espera até
+    /// `ate_ms` sem contar como atraso.
+    pub fn esperar(l: *Lista, id: u32, ate_ms: i64) void {
+        const it = l.find(id) orelse return;
+        it.nao_antes_ms = ate_ms;
+        l.sort();
     }
 
     /// Nem saiu (o portão da caixa, o limite de caracteres): o motivo fica.
@@ -504,14 +615,17 @@ pub const Lista = struct {
         it.tentou = false;
     }
 
-    /// A do envio `nonce` (só a que está saindo).
+    /// A do envio `nonce`: a que está saindo, e também a que a espera já deu por atrasada,
+    /// a recusada e a reagendada depois dele (o nonce fica até um envio novo).
     pub fn porNonce(l: *const Lista, nonce: u64) ?*Item {
         if (nonce == 0) return null;
-        for (l.items.items) |*it| if (it.estado == .enviando and it.nonce == nonce) return it;
+        for (l.items.items) |*it| if (it.nonce == nonce) return it;
         return null;
     }
 
-    /// O Discord confirmou o envio `nonce`: sai da lista. O número dela (null = não era daqui).
+    /// O Discord confirmou o envio `nonce` (a resposta 2xx do POST ou o MESSAGE_CREATE com
+    /// ele): sai da lista, mesmo que a espera já a tenha dado por atrasada. O número dela
+    /// (null = não era daqui, ou já tinha saído).
     pub fn confirmar(l: *Lista, gpa: std.mem.Allocator, nonce: u64) ?u32 {
         const it = l.porNonce(nonce) orelse return null;
         const id = it.id;
@@ -519,16 +633,74 @@ pub const Lista = struct {
         return id;
     }
 
-    /// O Discord recusou (ou não respondeu) o envio `nonce`: fica com o motivo. Sem resposta
-    /// (`rede`), pode ter ido. A mensagem (null = não era daqui).
-    pub fn falhar(l: *Lista, nonce: u64, status: u16, code: u32) ?*Item {
+    /// A resposta ruim do envio (net/discord.zig `send_failed`).
+    pub const Falha = struct {
+        /// O HTTP (0 = sem resposta, ou nem pediu).
+        status: u16 = 0,
+        code: u32 = 0,
+        /// O POST chegou a sair (sem resposta, pode ter ido); false: nem foi pedido.
+        saiu: bool = false,
+        captcha: CaptchaFase = .nao,
+        /// O Discord disse quanto esperar (429).
+        retry_ms: u32 = 0,
+    };
+
+    pub const CaptchaFase = enum(u2) {
+        nao,
+        /// O Discord pediu um captcha: o pedido fica guardado até a pessoa resolver.
+        pediu,
+        /// A pessoa desistiu (ou não deu para abrir): nada saiu.
+        desistiu,
+    };
+
+    pub const Resultado = enum {
+        /// Fica com o motivo (a pessoa escolhe).
+        falhou,
+        /// Modo lento ou limite: volta a esperar e sai sozinha depois.
+        espera,
+        /// Esperando o captcha, ou a atrasada que agora se sabe que não saiu: nada a avisar.
+        quieto,
+    };
+
+    /// O Discord recusou (ou não respondeu) o envio `nonce`. O captcha pedido não é uma
+    /// recusa: a mensagem continua saindo até ele ser resolvido ou largado. O modo lento e
+    /// o limite do Discord (429) voltam a esperar o tempo que ele disse. O resto fica com o
+    /// motivo; sem resposta (`rede`), "pode ter ido" só se o POST saiu. A resposta de um
+    /// envio que a espera já deu por atrasado só tira o "pode ter ido" quando nada saiu.
+    /// null: não era daqui (ou não muda nada).
+    pub fn falhar(l: *Lista, nonce: u64, f: Falha, now_ms: i64) ?struct { it: *Item, r: Resultado } {
         const it = l.porNonce(nonce) orelse return null;
+        const erro: Erro = if (f.captcha == .desistiu) .captcha else erroDoHttp(f.status, f.code);
+        const nada_saiu = f.captcha == .desistiu or erro != .rede or !f.saiu;
+        switch (it.estado) {
+            .enviando => {},
+            .atrasada => {
+                // O captcha pedido ainda pode sair (resolvido, a confirmação a tira da lista).
+                if (!it.tentou or f.captcha == .pediu or !nada_saiu) return null;
+                it.tentou = false;
+                return .{ .it = it, .r = .quieto };
+            },
+            .agendada, .falhou => return null,
+        }
+        if (f.captcha == .pediu) {
+            it.captcha = true;
+            return .{ .it = it, .r = .quieto };
+        }
+        it.captcha = false;
+        if (erro == .modo_lento) {
+            it.estado = .agendada;
+            it.erro = .nenhum;
+            it.http = 0;
+            it.tentou = false;
+            it.nao_antes_ms = now_ms + @max(@as(i64, f.retry_ms), espera_minima_ms);
+            l.sort();
+            return .{ .it = l.porNonce(nonce).?, .r = .espera };
+        }
         it.estado = .falhou;
-        it.erro = erroDoHttp(status, code);
-        it.http = status;
-        it.tentou = it.erro == .rede;
-        it.nonce = 0;
-        return it;
+        it.erro = erro;
+        it.http = f.status;
+        it.tentou = !nada_saiu;
+        return .{ .it = it, .r = .falhou };
     }
 
     /// A lista acabou de vir do arquivo: a hora que passou com o app fechado já é atrasada,
@@ -544,6 +716,18 @@ pub const Lista = struct {
         return n;
     }
 
+    /// "Enviar depois" foi ligado de novo (Configurações → Recursos): a hora que passou com
+    /// ele desligado não sai calada, pergunta (como a do app fechado). Quantas mudaram.
+    pub fn religou(l: *Lista, now_ms: i64) usize {
+        var n: usize = 0;
+        for (l.items.items) |*it| {
+            if (it.estado != .agendada or it.caixa or it.sai() > now_ms) continue;
+            it.estado = .atrasada;
+            n += 1;
+        }
+        return n;
+    }
+
     pub const Passo = struct {
         /// Quantas de `out` saem agora.
         enviar: usize = 0,
@@ -552,22 +736,25 @@ pub const Lista = struct {
     };
 
     /// O que fazer agora. Sem conexão, nada (a hora que passar assim vira atrasada quando
-    /// ela voltar). Conectado desde `online_desde_ms`: sai a que venceu com a conexão no
-    /// ar (até `folga_ms` atrasada) e a "quando conectar" desta sessão; a que venceu antes
-    /// da conexão (o app fechado, a rede fora) e a "quando conectar" de outra sessão ficam
-    /// atrasadas; a que está saindo há mais de `espera_envio_ms` também (pode ter ido).
-    /// Os números das que saem vão para `out` (as que não couberem, na próxima volta).
-    pub fn passo(l: *Lista, now_ms: i64, conectado: bool, online_desde_ms: i64, out: []u32) Passo {
+    /// ela voltar, se passar da folga). Conectado: sai a que venceu há até `folga_ms` (o
+    /// tempo de verdade sem conexão, ou com o laço parado, que passou da hora; uma
+    /// reconexão rápida não atrasa nada) e a "quando conectar" desta sessão; a que venceu
+    /// há mais que isso e a "quando conectar" de outra sessão ficam atrasadas; a que está
+    /// saindo há mais de `espera_envio_ms` também (pode ter ido), menos a que espera um
+    /// captcha. A que espera o modo lento conta a partir do fim da espera. Os números das
+    /// que saem vão para `out` (as que não couberem, na próxima volta).
+    pub fn passo(l: *Lista, now_ms: i64, conectado: bool, out: []u32) Passo {
         var p: Passo = .{};
         if (!conectado) return p;
         for (l.items.items) |*it| switch (it.estado) {
             .agendada => {
+                if (it.nao_antes_ms > now_ms) continue;
                 const sai = if (it.caixa)
                     it.sessao
-                else if (it.due_ms > now_ms)
+                else if (it.sai() > now_ms)
                     continue
                 else
-                    it.due_ms >= online_desde_ms and now_ms - it.due_ms <= folga_ms;
+                    now_ms - it.sai() <= folga_ms;
                 if (sai) {
                     if (p.enviar < out.len) {
                         out[p.enviar] = it.id;
@@ -578,9 +765,9 @@ pub const Lista = struct {
                     p.atrasaram += 1;
                 }
             },
-            .enviando => if (now_ms - it.enviando_desde_ms > espera_envio_ms) {
+            // O nonce fica: a confirmação que chegar depois ainda a tira da lista.
+            .enviando => if (!it.captcha and now_ms - it.enviando_desde_ms > espera_envio_ms) {
                 it.estado = .atrasada;
-                it.nonce = 0;
                 p.atrasaram += 1;
             },
             .atrasada, .falhou => {},
@@ -596,8 +783,8 @@ pub const Lista = struct {
         for (l.items.items) |*it| {
             const t: i64 = switch (it.estado) {
                 // A "quando conectar" de outra sessão também: vira atrasada na hora.
-                .agendada => if (it.caixa) 0 else it.due_ms,
-                .enviando => it.enviando_desde_ms + espera_envio_ms + 1,
+                .agendada => if (it.caixa) it.nao_antes_ms else it.sai(),
+                .enviando => if (it.captcha) continue else it.enviando_desde_ms + espera_envio_ms + 1,
                 .atrasada, .falhou => continue,
             };
             if (best == null or t < best.?) best = t;
@@ -613,7 +800,7 @@ pub const Lista = struct {
             c.total += 1;
             if (it.decidir()) c.decidir += 1;
             if (it.estado == .agendada and it.caixa) c.caixa += 1;
-            if (it.estado == .agendada and !it.caixa and (c.proxima_ms == 0 or it.due_ms < c.proxima_ms)) c.proxima_ms = it.due_ms;
+            if (it.estado == .agendada and !it.caixa and (c.proxima_ms == 0 or it.sai() < c.proxima_ms)) c.proxima_ms = it.sai();
         }
         return c;
     }
@@ -623,7 +810,7 @@ pub const Lista = struct {
     }
 
     fn before(_: void, a: Item, b: Item) bool {
-        return if (a.due_ms != b.due_ms) a.due_ms < b.due_ms else a.id < b.id;
+        return if (a.sai() != b.sai()) a.sai() < b.sai() else a.id < b.id;
     }
 
     /// `{"version":1,"scheduled":[{...}]}`, com os IDs do Discord como texto. A que está
@@ -778,64 +965,64 @@ test "agendadas: ler a hora digitada" {
     const now = utcMs(2026, 11, 17, 17, 32) + 10_000;
     const z = brasilia;
     // Durações (com unidade), em vários idiomas.
-    try tt.expectEqual(@as(?i64, now + 30 * 60_000), lerHorario("30m", now, z, true));
-    try tt.expectEqual(@as(?i64, now + 2 * 3_600_000), lerHorario(" 2h ", now, z, true));
-    try tt.expectEqual(@as(?i64, now + 45 * 60_000), lerHorario("em 45 min", now, z, true));
-    try tt.expectEqual(@as(?i64, now + 3 * 3_600_000), lerHorario("in 3 hours", now, z, false));
-    try tt.expectEqual(@as(?i64, now + 2 * 3_600_000), lerHorario("через 2 часа", now, z, true));
-    try tt.expectEqual(@as(?i64, now + 30 * 60_000), lerHorario("30分", now, z, false));
-    try tt.expectEqual(@as(?i64, now + 86_400_000), lerHorario("+1d", now, z, true));
-    try tt.expectEqual(@as(?i64, null), lerHorario("0m", now, z, true));
-    try tt.expectEqual(@as(?i64, null), lerHorario("400 dias", now, z, true));
+    try tt.expectEqual(@as(?i64, now + 30 * 60_000), lerHorario("30m", now, z, .{ .dia_primeiro = true }));
+    try tt.expectEqual(@as(?i64, now + 2 * 3_600_000), lerHorario(" 2h ", now, z, .{ .dia_primeiro = true }));
+    try tt.expectEqual(@as(?i64, now + 45 * 60_000), lerHorario("em 45 min", now, z, .{ .dia_primeiro = true }));
+    try tt.expectEqual(@as(?i64, now + 3 * 3_600_000), lerHorario("in 3 hours", now, z, .{ .dia_primeiro = false }));
+    try tt.expectEqual(@as(?i64, now + 2 * 3_600_000), lerHorario("через 2 часа", now, z, .{ .dia_primeiro = true }));
+    try tt.expectEqual(@as(?i64, now + 30 * 60_000), lerHorario("30分", now, z, .{ .dia_primeiro = false }));
+    try tt.expectEqual(@as(?i64, now + 86_400_000), lerHorario("+1d", now, z, .{ .dia_primeiro = true }));
+    try tt.expectEqual(@as(?i64, null), lerHorario("0m", now, z, .{ .dia_primeiro = true }));
+    try tt.expectEqual(@as(?i64, null), lerHorario("400 dias", now, z, .{ .dia_primeiro = true }));
     // Hora do dia: hoje se ainda vem, senão amanhã.
-    try tt.expectEqual(@as(?i64, local(z, 2026, 11, 17, 18, 30)), lerHorario("18:30", now, z, true));
-    try tt.expectEqual(@as(?i64, local(z, 2026, 11, 17, 18, 30)), lerHorario("18h30", now, z, true));
-    try tt.expectEqual(@as(?i64, local(z, 2026, 11, 18, 9, 0)), lerHorario("9", now, z, true));
-    try tt.expectEqual(@as(?i64, local(z, 2026, 11, 18, 9, 0)), lerHorario("9am", now, z, false));
-    try tt.expectEqual(@as(?i64, local(z, 2026, 11, 17, 18, 30)), lerHorario("6:30 PM", now, z, false));
-    try tt.expectEqual(@as(?i64, local(z, 2026, 11, 18, 0, 0)), lerHorario("12am", now, z, false));
-    try tt.expectEqual(@as(?i64, local(z, 2026, 11, 17, 15, 0)), lerHorario("3 p.m.", now, z, false));
-    try tt.expectEqual(@as(?i64, local(z, 2026, 11, 18, 14, 0)), lerHorario("14:00", now, z, true));
+    try tt.expectEqual(@as(?i64, local(z, 2026, 11, 17, 18, 30)), lerHorario("18:30", now, z, .{ .dia_primeiro = true }));
+    try tt.expectEqual(@as(?i64, local(z, 2026, 11, 17, 18, 30)), lerHorario("18h30", now, z, .{ .dia_primeiro = true }));
+    try tt.expectEqual(@as(?i64, local(z, 2026, 11, 18, 9, 0)), lerHorario("9", now, z, .{ .dia_primeiro = true }));
+    try tt.expectEqual(@as(?i64, local(z, 2026, 11, 18, 9, 0)), lerHorario("9am", now, z, .{ .dia_primeiro = false }));
+    try tt.expectEqual(@as(?i64, local(z, 2026, 11, 17, 18, 30)), lerHorario("6:30 PM", now, z, .{ .dia_primeiro = false }));
+    try tt.expectEqual(@as(?i64, local(z, 2026, 11, 18, 0, 0)), lerHorario("12am", now, z, .{ .dia_primeiro = false }));
+    try tt.expectEqual(@as(?i64, local(z, 2026, 11, 17, 15, 0)), lerHorario("3 p.m.", now, z, .{ .dia_primeiro = false }));
+    try tt.expectEqual(@as(?i64, local(z, 2026, 11, 18, 14, 0)), lerHorario("14:00", now, z, .{ .dia_primeiro = true }));
     // Dia e hora, em qualquer ordem e com "às"/"at".
-    try tt.expectEqual(@as(?i64, local(z, 2026, 11, 18, 9, 0)), lerHorario("amanhã às 9:00", now, z, true));
-    try tt.expectEqual(@as(?i64, local(z, 2026, 11, 18, 21, 15)), lerHorario("9:15pm tomorrow", now, z, false));
-    try tt.expectEqual(@as(?i64, local(z, 2026, 11, 18, 9, 0)), lerHorario("завтра", now, z, true));
-    try tt.expectEqual(@as(?i64, local(z, 2026, 11, 18, 8, 0)), lerHorario("明日 8:00", now, z, false));
+    try tt.expectEqual(@as(?i64, local(z, 2026, 11, 18, 9, 0)), lerHorario("amanhã às 9:00", now, z, .{ .dia_primeiro = true }));
+    try tt.expectEqual(@as(?i64, local(z, 2026, 11, 18, 21, 15)), lerHorario("9:15pm tomorrow", now, z, .{ .dia_primeiro = false }));
+    try tt.expectEqual(@as(?i64, local(z, 2026, 11, 18, 9, 0)), lerHorario("завтра", now, z, .{ .dia_primeiro = true }));
+    try tt.expectEqual(@as(?i64, local(z, 2026, 11, 18, 8, 0)), lerHorario("明日 8:00", now, z, .{ .dia_primeiro = false }));
     // "hoje" com uma hora que já passou: passado (quem chama avisa).
-    try tt.expectEqual(@as(?i64, local(z, 2026, 11, 17, 10, 0)), lerHorario("hoje 10:00", now, z, true));
+    try tt.expectEqual(@as(?i64, local(z, 2026, 11, 17, 10, 0)), lerHorario("hoje 10:00", now, z, .{ .dia_primeiro = true }));
     // Datas: o jeito do idioma, os pontos, o ano na frente, o ano que vem.
-    try tt.expectEqual(@as(?i64, local(z, 2026, 12, 25, 14, 0)), lerHorario("25/12 14:00", now, z, true));
-    try tt.expectEqual(@as(?i64, local(z, 2026, 12, 25, 14, 0)), lerHorario("12/25 2pm", now, z, false));
-    try tt.expectEqual(@as(?i64, local(z, 2027, 4, 3, 9, 0)), lerHorario("03/04", now, z, true));
-    try tt.expectEqual(@as(?i64, local(z, 2027, 3, 4, 9, 0)), lerHorario("03/04", now, z, false));
+    try tt.expectEqual(@as(?i64, local(z, 2026, 12, 25, 14, 0)), lerHorario("25/12 14:00", now, z, .{ .dia_primeiro = true }));
+    try tt.expectEqual(@as(?i64, local(z, 2026, 12, 25, 14, 0)), lerHorario("12/25 2pm", now, z, .{ .dia_primeiro = false }));
+    try tt.expectEqual(@as(?i64, local(z, 2027, 4, 3, 9, 0)), lerHorario("03/04", now, z, .{ .dia_primeiro = true }));
+    try tt.expectEqual(@as(?i64, local(z, 2027, 3, 4, 9, 0)), lerHorario("03/04", now, z, .{ .dia_primeiro = false }));
     // 25/12 com o idioma de mês na frente: 25 só pode ser o dia.
-    try tt.expectEqual(@as(?i64, local(z, 2026, 12, 25, 9, 0)), lerHorario("25/12", now, z, false));
-    try tt.expectEqual(@as(?i64, local(z, 2026, 12, 1, 9, 0)), lerHorario("1.12.", now, z, false));
-    try tt.expectEqual(@as(?i64, local(z, 2027, 12, 25, 18, 0)), lerHorario("25.12.2027 18:00", now, z, false));
-    try tt.expectEqual(@as(?i64, local(z, 2027, 1, 2, 7, 5)), lerHorario("2027-01-02 07:05", now, z, true));
-    try tt.expectEqual(@as(?i64, local(z, 2027, 1, 2, 9, 0)), lerHorario("2/1/27", now, z, true));
+    try tt.expectEqual(@as(?i64, local(z, 2026, 12, 25, 9, 0)), lerHorario("25/12", now, z, .{ .dia_primeiro = false }));
+    try tt.expectEqual(@as(?i64, local(z, 2026, 12, 1, 9, 0)), lerHorario("1.12.", now, z, .{ .dia_primeiro = false }));
+    try tt.expectEqual(@as(?i64, local(z, 2027, 12, 25, 18, 0)), lerHorario("25.12.2027 18:00", now, z, .{ .dia_primeiro = false }));
+    try tt.expectEqual(@as(?i64, local(z, 2027, 1, 2, 7, 5)), lerHorario("2027-01-02 07:05", now, z, .{ .dia_primeiro = true }));
+    try tt.expectEqual(@as(?i64, local(z, 2027, 1, 2, 9, 0)), lerHorario("2/1/27", now, z, .{ .dia_primeiro = true }));
     // Sem ano e já passou neste: o do ano que vem.
-    try tt.expectEqual(@as(?i64, local(z, 2027, 11, 17, 10, 0)), lerHorario("17/11 10:00", now, z, true));
+    try tt.expectEqual(@as(?i64, local(z, 2027, 11, 17, 10, 0)), lerHorario("17/11 10:00", now, z, .{ .dia_primeiro = true }));
     // Com o ano, no passado: devolve (quem chama diz que já passou).
-    try tt.expectEqual(@as(?i64, local(z, 2025, 1, 1, 9, 0)), lerHorario("01/01/2025", now, z, true));
+    try tt.expectEqual(@as(?i64, local(z, 2025, 1, 1, 9, 0)), lerHorario("01/01/2025", now, z, .{ .dia_primeiro = true }));
     // O que não é hora.
     for ([_][]const u8{ "", "   ", "amanhã depois", "25:00", "18:60", "13pm", "0am", "31/02", "2027-13-01", "18:3", "1/2/3/4", "abc", "pm", "hoje amanhã", "9 9", "25-12" }) |s| {
-        if (lerHorario(s, now, z, true)) |v| {
+        if (lerHorario(s, now, z, .{ .dia_primeiro = true })) |v| {
             std.debug.print("'{s}' deveria falhar e deu {d}\n", .{ s, v });
             return error.TestUnexpectedResult;
         }
     }
     // "18h" sozinho é duração ("daqui a 18h"); com os minutos, hora do dia.
-    try tt.expectEqual(@as(?i64, now + 18 * 3_600_000), lerHorario("18h", now, z, true));
-    try tt.expectEqual(@as(?i64, null), lerHorario("18h30m", now, z, true));
+    try tt.expectEqual(@as(?i64, now + 18 * 3_600_000), lerHorario("18h", now, z, .{ .dia_primeiro = true }));
+    try tt.expectEqual(@as(?i64, null), lerHorario("18h30m", now, z, .{ .dia_primeiro = true }));
 }
 
 test "agendadas: hora digitada no horário de verão" {
     // Sábado 7/3/2026 às 20:00 em Nova York: amanhã às 9:00 já é EDT (13:00 UTC).
     const now = local(newYork, 2026, 3, 7, 20, 0);
-    try tt.expectEqual(@as(?i64, utcMs(2026, 3, 8, 13, 0)), lerHorario("tomorrow 9am", now, newYork, false));
+    try tt.expectEqual(@as(?i64, utcMs(2026, 3, 8, 13, 0)), lerHorario("tomorrow 9am", now, newYork, .{ .dia_primeiro = false }));
     // 2:30 do dia do pulo não existe: vira 3:30 EDT.
-    try tt.expectEqual(@as(?i64, utcMs(2026, 3, 8, 7, 30)), lerHorario("3/8 2:30", now, newYork, false));
+    try tt.expectEqual(@as(?i64, utcMs(2026, 3, 8, 7, 30)), lerHorario("3/8 2:30", now, newYork, .{ .dia_primeiro = false }));
 }
 
 test "agendadas: motivo da recusa" {
@@ -866,8 +1053,6 @@ test "agendadas: sai na hora com a conexão no ar" {
     var l: Lista = .{};
     defer l.deinit(gpa);
     const base: i64 = 1_800_000_000_000;
-    // Conectado desde antes de agendar.
-    const online = base - 3_600_000;
     const a = try l.add(gpa, sample(base + 60_000, "oi"));
     var s2 = sample(base + 3_600_000, "depois");
     s2.channel = 11;
@@ -876,18 +1061,18 @@ test "agendadas: sai na hora com a conexão no ar" {
     try tt.expectEqual(@as(?i64, base + 60_000), l.nextWake(true));
     // Sem conexão: não acorda nem faz nada.
     try tt.expectEqual(@as(?i64, null), l.nextWake(false));
-    try tt.expectEqual(@as(usize, 0), l.passo(base + 70_000, false, online, &out).enviar);
+    try tt.expectEqual(@as(usize, 0), l.passo(base + 70_000, false, &out).enviar);
     // Antes da hora, nada.
-    try tt.expectEqual(@as(usize, 0), l.passo(base + 59_999, true, online, &out).enviar);
+    try tt.expectEqual(@as(usize, 0), l.passo(base + 59_999, true, &out).enviar);
     // Na hora (e um pouco depois, dentro da folga): sai.
-    const p = l.passo(base + 61_000, true, online, &out);
+    const p = l.passo(base + 61_000, true, &out);
     try tt.expectEqual(@as(usize, 1), p.enviar);
     try tt.expectEqual(@as(usize, 0), p.atrasaram);
     try tt.expectEqual(a, out[0]);
     l.marcarEnviando(a, 4242, base + 61_000);
     try tt.expect(l.find(a).?.tentou);
     // Saindo: não sai de novo; acorda no fim da espera.
-    try tt.expectEqual(@as(usize, 0), l.passo(base + 62_000, true, online, &out).enviar);
+    try tt.expectEqual(@as(usize, 0), l.passo(base + 62_000, true, &out).enviar);
     try tt.expectEqual(@as(?i64, base + 61_000 + espera_envio_ms + 1), l.nextWake(true));
     // O Discord confirmou: sai da lista; o outro continua.
     try tt.expectEqual(@as(?u32, null), l.confirmar(gpa, 1));
@@ -900,9 +1085,11 @@ test "agendadas: sai na hora com a conexão no ar" {
     try tt.expectEqual(@as(usize, 1), cb.total);
     try tt.expectEqual(base + 3_600_000, cb.proxima_ms);
     // Recusada pelo Discord: fica, com o motivo, e não acorda mais.
-    _ = l.passo(base + 3_600_000, true, online, &out);
+    _ = l.passo(base + 3_600_000, true, &out);
     l.marcarEnviando(b, 99, base + 3_600_000);
-    const f = l.falhar(99, 403, 50013).?;
+    const fr = l.falhar(99, .{ .status = 403, .code = 50013, .saiu = true }, base + 3_600_100).?;
+    try tt.expectEqual(Lista.Resultado.falhou, fr.r);
+    const f = fr.it;
     try tt.expectEqual(Estado.falhou, f.estado);
     try tt.expectEqual(Erro.sem_permissao, f.erro);
     try tt.expect(!f.tentou);
@@ -924,22 +1111,22 @@ test "agendadas: a hora que passou sem o app pergunta" {
     var out: [lote]u32 = undefined;
     // O app conectou agora: a vencida acorda o laço na hora e fica atrasada, sem sair.
     try tt.expect(l.nextWake(true).? <= base);
-    const p = l.passo(base, true, base, &out);
+    const p = l.passo(base, true, &out);
     try tt.expectEqual(@as(usize, 0), p.enviar);
     try tt.expectEqual(@as(usize, 1), p.atrasaram);
     try tt.expectEqual(Estado.atrasada, l.find(a).?.estado);
     try tt.expect(l.find(a).?.decidir());
     try tt.expectEqual(@as(?i64, base + 30_000), l.nextWake(true));
     // A de daqui a 30 s sai na hora.
-    try tt.expectEqual(@as(usize, 1), l.passo(base + 30_000, true, base, &out).enviar);
+    try tt.expectEqual(@as(usize, 1), l.passo(base + 30_000, true, &out).enviar);
     try tt.expectEqual(b, out[0]);
     l.marcarEnviando(b, 7, base + 30_000);
 
-    // A rede caiu antes da hora e voltou depois: atrasada também.
+    // A rede caiu antes da hora e só voltou depois da folga: atrasada também.
     const c = try l.add(gpa, sample(base + 600_000, "na queda"));
-    _ = l.passo(base + 650_000, false, base, &out);
+    _ = l.passo(base + 650_000, false, &out);
     try tt.expectEqual(Estado.agendada, l.find(c).?.estado);
-    const q = l.passo(base + 700_000, true, base + 690_000, &out);
+    const q = l.passo(base + 600_000 + folga_ms + 1, true, &out);
     try tt.expectEqual(@as(usize, 0), q.enviar);
     try tt.expectEqual(Estado.atrasada, l.find(c).?.estado);
     // O envio de `b` ficou sem confirmação além da espera: atrasada, e pode ter ido.
@@ -949,7 +1136,7 @@ test "agendadas: a hora que passou sem o app pergunta" {
     // Com a conexão no ar o tempo todo, mas o laço parado (o computador dormiu): passou da
     // folga, pergunta.
     const e = try l.add(gpa, sample(base + 1_000_000, "dormiu"));
-    _ = l.passo(base + 1_000_000 + folga_ms + 1, true, base, &out);
+    _ = l.passo(base + 1_000_000 + folga_ms + 1, true, &out);
     try tt.expectEqual(Estado.atrasada, l.find(e).?.estado);
 
     // "Enviar agora" numa atrasada: sai na próxima volta conectada.
@@ -957,8 +1144,8 @@ test "agendadas: a hora que passou sem o app pergunta" {
     try tt.expectEqual(Estado.agendada, l.find(a).?.estado);
     try tt.expect(!l.find(a).?.tentou);
     try tt.expectEqual(@as(?i64, 0), l.nextWake(true));
-    try tt.expectEqual(@as(usize, 0), l.passo(base + 2_000_000, false, base, &out).enviar);
-    try tt.expectEqual(@as(usize, 1), l.passo(base + 2_000_001, true, base + 2_000_001, &out).enviar);
+    try tt.expectEqual(@as(usize, 0), l.passo(base + 2_000_000, false, &out).enviar);
+    try tt.expectEqual(@as(usize, 1), l.passo(base + 2_000_001, true, &out).enviar);
     try tt.expectEqual(a, out[0]);
 }
 
@@ -976,10 +1163,10 @@ test "agendadas: quando conectar" {
     s2.caixa = true;
     const b = try l.add(gpa, s2);
     var out: [lote]u32 = undefined;
-    try tt.expectEqual(@as(usize, 0), l.passo(base + 5000, false, 0, &out).enviar);
+    try tt.expectEqual(@as(usize, 0), l.passo(base + 5000, false, &out).enviar);
     try tt.expectEqual(@as(usize, 2), l.contagem(10).caixa);
     // Conectou: a desta sessão sai, mesmo depois da hora em que foi escrita.
-    const p = l.passo(base + 300_000, true, base + 299_000, &out);
+    const p = l.passo(base + 300_000, true, &out);
     try tt.expectEqual(@as(usize, 1), p.enviar);
     try tt.expectEqual(a, out[0]);
     try tt.expectEqual(@as(usize, 1), p.atrasaram);
@@ -994,12 +1181,12 @@ test "agendadas: muitas de uma vez saem em lotes, na ordem" {
     var ids: [lote + 2]u32 = undefined;
     for (&ids, 0..) |*id, i| id.* = try l.add(gpa, sample(base + @as(i64, @intCast(lote + 2 - i)), "x"));
     var out: [lote]u32 = undefined;
-    const p = l.passo(base + 10, true, 0, &out);
+    const p = l.passo(base + 10, true, &out);
     try tt.expectEqual(@as(usize, lote), p.enviar);
     // A que vence antes sai antes (a última inserida tem a hora mais cedo).
     try tt.expectEqual(ids[ids.len - 1], out[0]);
     for (out[0..p.enviar], 0..) |id, k| l.marcarEnviando(id, 100 + k, base + 10);
-    try tt.expectEqual(@as(usize, 2), l.passo(base + 11, true, 0, &out).enviar);
+    try tt.expectEqual(@as(usize, 2), l.passo(base + 11, true, &out).enviar);
     try tt.expectError(error.Cheia, blk: {
         var cheia: Lista = .{};
         defer cheia.deinit(gpa);
@@ -1026,7 +1213,7 @@ test "agendadas: gravar e ler de volta, e o arquivo estragado" {
     s4.guild_name = "";
     const e = try l.add(gpa, s4);
     l.marcarEnviando(b, 5, base);
-    _ = l.falhar(5, 404, 10003);
+    _ = l.falhar(5, .{ .status = 404, .code = 10003, .saiu = true }, base);
     l.marcarEnviando(c, 6, base);
     var out: std.ArrayList(u8) = .empty;
     defer out.deinit(gpa);
@@ -1136,4 +1323,274 @@ test "agendadas: editar e cancelar" {
     try tt.expect(l.remove(gpa, a));
     try tt.expect(!l.remove(gpa, a));
     try tt.expect(!l.reagendar(a, 5000));
+}
+
+test "agendadas: \"18h\" em português é a hora do dia, e o relógio de 12 horas" {
+    // Terça, 17/11/2026, 14:32:10 em Brasília.
+    const now = utcMs(2026, 11, 17, 17, 32) + 10_000;
+    const z = brasilia;
+    const pt: Jeito = .{ .h_do_dia = true };
+    // "18h", "às 18h", "18 h": hoje às 18:00; "9h" já passou: amanhã.
+    try tt.expectEqual(@as(?i64, local(z, 2026, 11, 17, 18, 0)), lerHorario("18h", now, z, pt));
+    try tt.expectEqual(@as(?i64, local(z, 2026, 11, 17, 18, 0)), lerHorario("às 18h", now, z, pt));
+    try tt.expectEqual(@as(?i64, local(z, 2026, 11, 17, 18, 0)), lerHorario("18 h", now, z, pt));
+    try tt.expectEqual(@as(?i64, local(z, 2026, 11, 18, 9, 0)), lerHorario("9h", now, z, pt));
+    // "amanhã 9h" (recusado antes) e "25/12 18h".
+    try tt.expectEqual(@as(?i64, local(z, 2026, 11, 18, 9, 0)), lerHorario("amanhã 9h", now, z, pt));
+    try tt.expectEqual(@as(?i64, local(z, 2026, 12, 25, 18, 0)), lerHorario("25/12 18h", now, z, pt));
+    // "+18h", "em 18h" e "daqui a 18h": duração.
+    try tt.expectEqual(@as(?i64, now + 18 * 3_600_000), lerHorario("+18h", now, z, pt));
+    try tt.expectEqual(@as(?i64, now + 18 * 3_600_000), lerHorario("em 18h", now, z, pt));
+    try tt.expectEqual(@as(?i64, now + 18 * 3_600_000), lerHorario("daqui a 18h", now, z, pt));
+    // As outras unidades continuam duração ("2 horas", "30m").
+    try tt.expectEqual(@as(?i64, now + 2 * 3_600_000), lerHorario("2 horas", now, z, pt));
+    try tt.expectEqual(@as(?i64, now + 30 * 60_000), lerHorario("30m", now, z, pt));
+    // Fora do português, "18h" sozinho continua sendo daqui a 18 horas; com o dia, a hora.
+    try tt.expectEqual(@as(?i64, now + 18 * 3_600_000), lerHorario("18h", now, z, .{}));
+    try tt.expectEqual(@as(?i64, local(z, 2026, 11, 18, 9, 0)), lerHorario("tomorrow 9h", now, z, .{}));
+    for ([_][]const u8{ "24h", "18:", "h", "às", "18hh" }) |s| {
+        if (lerHorario(s, now, z, pt)) |v| {
+            std.debug.print("'{s}' deveria falhar e deu {d}\n", .{ s, v });
+            return error.TestUnexpectedResult;
+        }
+    }
+    // Relógio de 12 horas, sem am/pm: o próximo. Às 14:32, "9" é 21:00 de hoje (não 9:00 de
+    // amanhã), "3" é 15:00, "2" é 2:00 de amanhã (14:00 já passou) e "12" é meia-noite.
+    const h12: Jeito = .{ .dia_primeiro = false, .h12 = true };
+    try tt.expectEqual(@as(?i64, local(z, 2026, 11, 17, 21, 0)), lerHorario("9", now, z, h12));
+    try tt.expectEqual(@as(?i64, local(z, 2026, 11, 17, 21, 30)), lerHorario("9:30", now, z, h12));
+    try tt.expectEqual(@as(?i64, local(z, 2026, 11, 17, 15, 0)), lerHorario("3", now, z, h12));
+    try tt.expectEqual(@as(?i64, local(z, 2026, 11, 18, 2, 0)), lerHorario("2", now, z, h12));
+    try tt.expectEqual(@as(?i64, local(z, 2026, 11, 18, 0, 0)), lerHorario("12", now, z, h12));
+    // Com am/pm, o que foi escrito; "14:00" não é ambíguo; com o dia, a hora como está.
+    try tt.expectEqual(@as(?i64, local(z, 2026, 11, 18, 9, 0)), lerHorario("9am", now, z, h12));
+    try tt.expectEqual(@as(?i64, local(z, 2026, 11, 18, 14, 0)), lerHorario("14:00", now, z, h12));
+    try tt.expectEqual(@as(?i64, local(z, 2026, 11, 18, 9, 0)), lerHorario("tomorrow 9", now, z, h12));
+    // No relógio de 24 horas, "9" continua 9:00.
+    try tt.expectEqual(@as(?i64, local(z, 2026, 11, 18, 9, 0)), lerHorario("9", now, z, .{}));
+}
+
+test "agendadas: a duração escrita fica exata (segundos e a hora que se repete)" {
+    // Domingo 1º/11/2026 às 1:10:30 EDT em Nova York: às 2:00 EDT o relógio volta para 1:00.
+    const now = utcMs(2026, 11, 1, 5, 10) + 30_000;
+    var e: Escolha = .{};
+    // "1h": 1:10:30 de novo, agora EST. O dia e o minuto davam o primeiro 1:10 (já passou).
+    const ms = lerHorario("1h", now, newYork, .{}).?;
+    try tt.expectEqual(now + 3_600_000, ms);
+    e.poeExato(newYork, ms);
+    try tt.expectEqual(now + 3_600_000, e.due(newYork));
+    try tt.expect(horaValida(e.due(newYork), now));
+    // "30m" com os segundos.
+    e.poeExato(newYork, now + 30 * 60_000);
+    try tt.expectEqual(now + 30 * 60_000, e.due(newYork));
+    // Mexeu nos botões: vale o dia e o minuto.
+    e.min += 5;
+    try tt.expectEqual(lembretes.atLocal(newYork, e.dia, @divFloor(e.min, 60), @mod(e.min, 60)), e.due(newYork));
+    // Voltou para o mesmo minuto: o exato de novo.
+    e.min -= 5;
+    try tt.expectEqual(now + 30 * 60_000, e.due(newYork));
+    // Pelos botões (sem exato): o minuto cheio.
+    e.poe(newYork, now + 30 * 60_000);
+    try tt.expectEqual(utcMs(2026, 11, 1, 5, 40), e.due(newYork));
+}
+
+test "agendadas: uma reconexão rápida não atrasa nada" {
+    const gpa = tt.allocator;
+    var l: Lista = .{};
+    defer l.deinit(gpa);
+    const base: i64 = 1_800_000_000_000;
+    const a = try l.add(gpa, sample(base, "na reconexão"));
+    var out: [lote]u32 = undefined;
+    // A hora chegou com a conexão fora (um RESUMED de 3 s): nada sai sem conexão.
+    try tt.expectEqual(@as(usize, 0), l.passo(base + 1000, false, &out).enviar);
+    // Voltou 3 s depois: sai, não fica atrasada.
+    const p = l.passo(base + 3000, true, &out);
+    try tt.expectEqual(@as(usize, 1), p.enviar);
+    try tt.expectEqual(@as(usize, 0), p.atrasaram);
+    try tt.expectEqual(a, out[0]);
+}
+
+test "agendadas: a confirmação pelo POST e a que chega depois da espera" {
+    const gpa = tt.allocator;
+    var l: Lista = .{};
+    defer l.deinit(gpa);
+    const base: i64 = 1_800_000_000_000;
+    const a = try l.add(gpa, sample(base, "demorou"));
+    var out: [lote]u32 = undefined;
+    _ = l.passo(base, true, &out);
+    l.marcarEnviando(a, 31, base);
+    // A espera acabou sem a resposta (o pedido parado na fila da rede): atrasada, com o nonce.
+    _ = l.passo(base + espera_envio_ms + 1, true, &out);
+    try tt.expectEqual(Estado.atrasada, l.find(a).?.estado);
+    try tt.expectEqual(@as(u64, 31), l.find(a).?.nonce);
+    // O pedido saiu depois e o Discord respondeu 2xx: sai da lista (o "Enviar agora" não
+    // duplica mais).
+    try tt.expectEqual(@as(?u32, a), l.confirmar(gpa, 31));
+    try tt.expect(l.find(a) == null);
+
+    // Reagendada depois de atrasar, a confirmação de antes ainda a tira da lista.
+    const b = try l.add(gpa, sample(base, "reagendada"));
+    _ = l.passo(base, true, &out);
+    l.marcarEnviando(b, 32, base);
+    _ = l.passo(base + espera_envio_ms + 1, true, &out);
+    try tt.expect(l.reagendar(b, base + 3_600_000));
+    try tt.expectEqual(@as(?u32, b), l.confirmar(gpa, 32));
+
+    // Recusada: o nonce fica, e uma confirmação atrasada (a recusa era de outra tentativa)
+    // também tira.
+    const c = try l.add(gpa, sample(base, "recusada"));
+    _ = l.passo(base, true, &out);
+    l.marcarEnviando(c, 33, base);
+    _ = l.falhar(33, .{ .status = 500, .saiu = true }, base);
+    try tt.expectEqual(Estado.falhou, l.find(c).?.estado);
+    try tt.expectEqual(@as(?u32, c), l.confirmar(gpa, 33));
+    // Um envio novo troca o nonce: a confirmação do de antes não acha mais.
+    const e = try l.add(gpa, sample(base, "nova"));
+    l.marcarEnviando(e, 34, base);
+    _ = l.falhar(34, .{ .status = 500, .saiu = true }, base);
+    try tt.expect(l.enviarAgora(e, base));
+    l.marcarEnviando(e, 35, base);
+    try tt.expectEqual(@as(?u32, null), l.confirmar(gpa, 34));
+    try tt.expectEqual(@as(?u32, e), l.confirmar(gpa, 35));
+}
+
+test "agendadas: o captcha não é recusa" {
+    const gpa = tt.allocator;
+    var l: Lista = .{};
+    defer l.deinit(gpa);
+    const base: i64 = 1_800_000_000_000;
+    const a = try l.add(gpa, sample(base, "com captcha"));
+    var out: [lote]u32 = undefined;
+    _ = l.passo(base, true, &out);
+    l.marcarEnviando(a, 40, base);
+    // O 400 do captcha: continua saindo, sem motivo, sem aviso.
+    const r = l.falhar(40, .{ .status = 400, .saiu = true, .captcha = .pediu }, base).?;
+    try tt.expectEqual(Lista.Resultado.quieto, r.r);
+    try tt.expectEqual(Estado.enviando, l.find(a).?.estado);
+    try tt.expect(!l.find(a).?.decidir());
+    // A pessoa demora para resolver: a espera de 2 min não vale (nada de "atrasada" e de
+    // "Enviar agora" duplicando quando o captcha resolvido mandar).
+    _ = l.passo(base + 10 * espera_envio_ms, true, &out);
+    try tt.expectEqual(Estado.enviando, l.find(a).?.estado);
+    try tt.expectEqual(@as(?i64, null), l.nextWake(true));
+    // Resolveu: o mesmo pedido saiu (2xx), e a confirmação tira da lista.
+    try tt.expectEqual(@as(?u32, a), l.confirmar(gpa, 40));
+
+    // Desistiu do captcha: não saiu, e o motivo é o captcha (não "pode ter ido").
+    const b = try l.add(gpa, sample(base, "desistiu"));
+    _ = l.passo(base, true, &out);
+    l.marcarEnviando(b, 41, base);
+    _ = l.falhar(41, .{ .status = 400, .saiu = true, .captcha = .pediu }, base);
+    const d = l.falhar(41, .{ .captcha = .desistiu }, base + 5000).?;
+    try tt.expectEqual(Lista.Resultado.falhou, d.r);
+    try tt.expectEqual(Estado.falhou, d.it.estado);
+    try tt.expectEqual(Erro.captcha, d.it.erro);
+    try tt.expect(!d.it.tentou);
+    // Vai e volta no arquivo.
+    var buf: std.ArrayList(u8) = .empty;
+    defer buf.deinit(gpa);
+    try l.write(gpa, &buf);
+    var back: Lista = .{};
+    defer back.deinit(gpa);
+    try back.read(gpa, buf.items);
+    try tt.expectEqual(Erro.captcha, back.find(b).?.erro);
+}
+
+test "agendadas: o modo lento e o limite do Discord esperam em vez de falhar" {
+    const gpa = tt.allocator;
+    var l: Lista = .{};
+    defer l.deinit(gpa);
+    const base: i64 = 1_800_000_000_000;
+    const a = try l.add(gpa, sample(base, "no modo lento"));
+    var out: [lote]u32 = undefined;
+    _ = l.passo(base, true, &out);
+    l.marcarEnviando(a, 50, base);
+    // 429 com o código do modo lento: volta a esperar os 30 s que o Discord disse.
+    const r = l.falhar(50, .{ .status = 429, .code = 20016, .saiu = true, .retry_ms = 30_000 }, base + 100).?;
+    try tt.expectEqual(Lista.Resultado.espera, r.r);
+    const it = l.find(a).?;
+    try tt.expectEqual(Estado.agendada, it.estado);
+    try tt.expect(!it.decidir() and !it.tentou);
+    try tt.expectEqual(@as(?i64, base + 30_100), l.nextWake(true));
+    try tt.expectEqual(@as(usize, 0), l.passo(base + 30_000, true, &out).enviar);
+    // Acabou a espera: sai (a hora marcada passou há mais que a folga, mas a espera não é
+    // atraso).
+    const p = l.passo(base + 30_100, true, &out);
+    try tt.expectEqual(@as(usize, 1), p.enviar);
+    try tt.expectEqual(@as(usize, 0), p.atrasaram);
+    // Um 429 sem quanto esperar: pelo menos `espera_minima_ms`.
+    l.marcarEnviando(a, 51, base + 30_100);
+    _ = l.falhar(51, .{ .status = 429, .saiu = true }, base + 30_200);
+    try tt.expectEqual(@as(?i64, base + 30_200 + espera_minima_ms), l.nextWake(true));
+    // (A de cima sai da lista: o Discord aceitou.)
+    try tt.expectEqual(@as(?u32, a), l.confirmar(gpa, 51));
+    // O portão da caixa (o modo lento contado aqui): esperar até o fim dele.
+    const b = try l.add(gpa, sample(base + 100_000, "portão"));
+    l.esperar(b, base + 100_000 + 5 * folga_ms);
+    try tt.expectEqual(@as(usize, 0), l.passo(base + 100_000 + folga_ms + 1, true, &out).atrasaram);
+    try tt.expectEqual(Estado.agendada, l.find(b).?.estado);
+    // A espera com a conexão caída por muito tempo depois dela: aí sim, atrasada.
+    _ = l.passo(base + 100_000 + 5 * folga_ms + folga_ms + 1, true, &out);
+    try tt.expectEqual(Estado.atrasada, l.find(b).?.estado);
+}
+
+test "agendadas: sem resposta só é \"pode ter ido\" quando o POST saiu" {
+    const gpa = tt.allocator;
+    var l: Lista = .{};
+    defer l.deinit(gpa);
+    const base: i64 = 1_800_000_000_000;
+    const a = try l.add(gpa, sample(base, "na fila"));
+    const b = try l.add(gpa, sample(base + 1, "saiu"));
+    var out: [lote]u32 = undefined;
+    _ = l.passo(base + 1, true, &out);
+    l.marcarEnviando(a, 60, base);
+    l.marcarEnviando(b, 61, base);
+    // O pedido nem saiu (largado na fila, a conta saiu): não saiu, e o cartão diz isso.
+    const ra = l.falhar(60, .{ .saiu = false }, base + 10).?;
+    try tt.expectEqual(Erro.rede, ra.it.erro);
+    try tt.expect(!ra.it.tentou);
+    // Saiu e a resposta não veio: pode ter ido.
+    const rb = l.falhar(61, .{ .saiu = true }, base + 10).?;
+    try tt.expect(rb.it.tentou);
+    // Atrasada pela espera ("pode ter ido") e a resposta chega dizendo que nada saiu.
+    const c = try l.add(gpa, sample(base, "atrasou"));
+    _ = l.passo(base, true, &out);
+    l.marcarEnviando(c, 62, base);
+    _ = l.passo(base + espera_envio_ms + 1, true, &out);
+    try tt.expect(l.find(c).?.tentou);
+    try tt.expectEqual(@as(?Lista.Resultado, .quieto), if (l.falhar(62, .{ .status = 403, .code = 50013, .saiu = true }, base)) |x| x.r else null);
+    try tt.expect(!l.find(c).?.tentou);
+    try tt.expectEqual(Estado.atrasada, l.find(c).?.estado);
+}
+
+test "agendadas: ligado de novo, a hora que passou desligado pergunta" {
+    const gpa = tt.allocator;
+    var l: Lista = .{};
+    defer l.deinit(gpa);
+    const a = try l.add(gpa, sample(1000, "passou"));
+    const b = try l.add(gpa, sample(9000, "ainda vem"));
+    var s3 = sample(500, "quando conectar");
+    s3.caixa = true;
+    s3.sessao = true;
+    const c = try l.add(gpa, s3);
+    try tt.expectEqual(@as(usize, 1), l.religou(5000));
+    try tt.expectEqual(Estado.atrasada, l.find(a).?.estado);
+    try tt.expectEqual(Estado.agendada, l.find(b).?.estado);
+    try tt.expectEqual(Estado.agendada, l.find(c).?.estado);
+}
+
+test "agendadas: cancelar e editar enquanto sai" {
+    const gpa = tt.allocator;
+    var l: Lista = .{};
+    defer l.deinit(gpa);
+    const a = try l.add(gpa, sample(1000, "saindo"));
+    try tt.expectEqual(Lista.Mudanca.feito, l.mudavel(a));
+    l.marcarEnviando(a, 1, 1000);
+    try tt.expectEqual(Lista.Mudanca.enviando, l.cancelar(gpa, a));
+    try tt.expectEqual(Lista.Mudanca.enviando, l.mudavel(a));
+    try tt.expect(l.find(a) != null);
+    try tt.expectEqual(Lista.Mudanca.nao_existe, l.cancelar(gpa, 999));
+    _ = l.falhar(1, .{ .status = 403, .saiu = true }, 1000);
+    try tt.expectEqual(Lista.Mudanca.feito, l.cancelar(gpa, a));
+    try tt.expect(l.find(a) == null);
 }

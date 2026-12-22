@@ -388,8 +388,11 @@ pub fn fakeVoiceButton(ctx: *d.Ctx, dl: *c.ImDrawList, br: d.Rect) void {
     if (hb.right) ctx.act(.toggle_fake_mute);
 
     var kb: [48]u8 = undefined;
-    var tb: [140]u8 = undefined;
-    const keys = @import("teclas.zig").label(&ctx.st.teclas, .ensurdecer_falso, &kb);
+    // Em russo e japonês o texto passa de 140 bytes.
+    var tb: [256]u8 = undefined;
+    const teclas_l = @import("teclas.zig").label(&ctx.st.teclas, .ensurdecer_falso, &kb);
+    // Sem atalho: a combinação padrão é de uma troca que a pessoa fez para outra ação.
+    const keys = if (teclas_l.len > 0) teclas_l else i18n.tr("sem atalho", "no shortcut");
     const tip = if (fd)
         i18n.fmt(&tb, "Falso ensurdecido ligado ({s}) · botão direito: falso mudo", "Fake Deafen on ({s}) · right-click: Fake Mute", .{keys})
     else if (fm)

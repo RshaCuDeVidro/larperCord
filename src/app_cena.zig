@@ -22,8 +22,10 @@
 //!   paira:<marca>    deixa o mouse em cima da marca
 //!   espera:<n>       espera n quadros
 //!   pausa:<ms>       espera ms milissegundos (os clipes: o quadro demora mais gravando)
-//!   mesa             põe uns sons de mentira na mesa de som (nome, duração e atalho; o
-//!                    arquivo é o MP3 da demonstração, em qa-out/mesa) para o painel dela
+//!   mesa[:nova]      põe uns sons de mentira na mesa de som (nome, duração e atalho; o
+//!                    arquivo é o MP3 da demonstração, em qa-out/mesa) para o painel dela;
+//!                    `mesa:nova` também com as categorias, os emojis, as cores, um favorito
+//!                    e um som que repete (a mesa da 0.8.4)
 //!   texto:<texto>    digita, uma letra a cada 55 ms (no campo com foco)
 //!   tecla:<tecla>    aperta e solta: enter, esc, tab, up, down, left, right, backspace,
 //!                    delete, space, home, end, pgup, pgdn, f1 a f12, uma letra ou um
@@ -32,7 +34,10 @@
 //!                    Backspace, Tab e espaço, que só acompanham o que é digitado)
 //!   mouse:<x>,<y>    leva o mouse até o ponto (pontos da interface)
 //!   aperta, solta    aperta e solta o botão esquerdo onde o mouse está (com `mouse:`
-//!                    no meio, um arrasto)
+//!                    ou `em:` no meio, um arrasto)
+//!   em:<marca>:<fx>,<fy>  leva o mouse até um ponto da marca (0,0: o canto de cima à
+//!                    esquerda; 1,1: o de baixo à direita), para arrastar ou clicar num
+//!                    lugar exato dela com `aperta` e `solta` (o editor de imagem)
 //!   visor:<endereço> abre a imagem no visualizador ("demo:texto": o bilhete com texto;
 //!                    "file://<caminho>": um print de verdade, que dá para ler um pedaço)
 //!   roda:<n>         n voltas da roda onde o mouse está (negativo: para baixo)
@@ -41,8 +46,11 @@
 //!   tema:<nome>      troca de tema
 //!   novidades:<tour|versão>[:<página>]  abre o cartão de novidades
 //!   fala:<pessoa>:<0|1>  alguém da call começa ou para de falar
+//!   status:<pessoa>:<online|idle|dnd|offline>  a pessoa muda de status (fica offline…)
 //!   chega:<pessoa>:<texto>  alguém manda uma mensagem na conversa aberta
-//!   chegaem:<canal>:<pessoa>:<texto>  o mesmo, em outro canal (o que está aberto fica)
+//!   chegaem:<canal>:<pessoa>:<texto>  o mesmo, em outro canal (o que está aberto fica);
+//!                    no texto, `<msg:@N>` vira o link da N-ésima mensagem a partir do fim
+//!                    da conversa aberta (discord.com/channels/…, a prévia do link)
 //!   apaga:@N         alguém apaga a mensagem @N (o registro de mensagens guarda)
 //!   vence            o que vai se apagar sozinho vence em 3 s
 //!   anexa:<arquivo>  põe o arquivo na bandeja da conversa aberta, como soltá-lo na janela
@@ -236,9 +244,41 @@ fn executa(app: *App, p: []const u8, settled: bool) bool {
     }
     // `aperta` e `solta`: o botão esquerdo onde o mouse está (com `mouse:` no meio, um arrasto).
     if (eql(u8, nome, "aperta") or eql(u8, nome, "solta")) {
-        if (fase == 0) c.ImGuiIO_AddMouseButtonEvent(app.io, 0, eql(u8, nome, "aperta"));
+        if (fase == 0) {
+            c.ImGuiIO_AddMouseButtonEvent(app.io, 0, eql(u8, nome, "aperta"));
+            // Gravando, o aperto aparece na seta, como num clique.
+            if (gravando() and eql(u8, nome, "aperta")) {
+                clique_ms = nowMs();
+                clique_em = .{ app.io.*.MousePos.x, app.io.*.MousePos.y };
+            }
+        }
         fase = 1;
-        return quadros > 2;
+        return if (gravando()) nowMs() - passo_ms >= apertado_ms else quadros > 2;
+    }
+    // `em:<marca>:<fx>,<fy>`: o mouse até aquele ponto da marca (deslizando, gravando).
+    if (eql(u8, nome, "em")) {
+        const k = std.mem.lastIndexOfScalar(u8, arg, ':') orelse return true;
+        switch (fase) {
+            0 => {
+                var mb: [64]u8 = undefined;
+                const m = marca(app, &mb, arg[0..k]);
+                const r = qa.find(m) orelse {
+                    if (desiste()) std.log.warn("cena: a marca {s} não apareceu; o passo foi pulado", .{m});
+                    return desiste();
+                };
+                var it = std.mem.splitScalar(u8, arg[k + 1 ..], ',');
+                const fx = std.fmt.parseFloat(f32, it.next() orelse "0.5") catch 0.5;
+                const fy = std.fmt.parseFloat(f32, it.next() orelse "0.5") catch 0.5;
+                ate = .{ r.x + r.w * fx, r.y + r.h * fy };
+                fase = if (moverAte(app, ate[0], ate[1], 0)) 2 else 1;
+            },
+            1 => if (moverAte(app, ate[0], ate[1], 1)) {
+                fase = 2;
+                chegou_ms = nowMs();
+            },
+            else => return if (gravando()) nowMs() - chegou_ms >= 60 else quadros > 2,
+        }
+        return false;
     }
     // `visor:<endereço>`: abre a imagem no visualizador (a da demonstração com texto é
     // "demo:texto", para ler um pedaço dela; "file://<caminho>", o print de uma tela de
@@ -258,7 +298,7 @@ fn executa(app: *App, p: []const u8, settled: bool) bool {
         return true;
     }
     if (eql(u8, nome, "mesa")) {
-        if (fase == 0) mesaDeMentira();
+        if (fase == 0) mesaDeMentira(eql(u8, arg, "nova"));
         fase = 1;
         return quadros > 2;
     }
@@ -357,6 +397,13 @@ fn executa(app: *App, p: []const u8, settled: bool) bool {
         empurra(app, .{ .voice_speaking = .{ .user = uid, .speaking = on } });
         return true;
     }
+    if (eql(u8, nome, "status")) {
+        var it = std.mem.splitScalar(u8, arg, ':');
+        const uid = id(it.next() orelse "");
+        const st = std.meta.stringToEnum(types.Status, it.next() orelse "") orelse .offline;
+        empurra(app, .{ .presence_update = .{ .user = uid, .status = st } });
+        return true;
+    }
     if (eql(u8, nome, "chega") or eql(u8, nome, "chegaem")) {
         var resto = arg;
         // `chegaem`: o canal vem primeiro.
@@ -371,7 +418,7 @@ fn executa(app: *App, p: []const u8, settled: bool) bool {
         const cs = app.store.channel(ch) orelse return true;
         const items = cs.messages.items;
         const ts = if (items.len > 0) items[items.len - 1].msg.timestamp + 5 else @divTrunc(gw.nowMs(), 1000);
-        const content = std.heap.c_allocator.dupe(u8, resto[k + 1 ..]) catch return true;
+        const content = linksDeMensagem(app, resto[k + 1 ..]) catch return true;
         empurra(app, .{ .message_create = .{ .id = types.makeSnowflake(gw.nowMs(), 0x7e000 + @as(u64, passo)), .channel = ch, .author = id(resto[0..k]), .timestamp = ts, .content = content } });
         if (ch_em == null) app.st.scrollOf(ch).stick_bottom = true;
         return true;
@@ -509,6 +556,32 @@ fn executa(app: *App, p: []const u8, settled: bool) bool {
         else => return if (gravando()) nowMs() - chegou_ms >= depois_ms else quadros > 12,
     }
     return false;
+}
+
+/// O texto de `chega` com cada `<msg:@N>` trocado pelo link da mensagem (da conversa
+/// aberta), como quem copia o link de uma mensagem e cola.
+fn linksDeMensagem(app: *App, texto: []const u8) ![]u8 {
+    const gpa = std.heap.c_allocator;
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(gpa);
+    var resto = texto;
+    while (std.mem.indexOf(u8, resto, "<msg:@")) |i| {
+        const fim = std.mem.indexOfScalarPos(u8, resto, i, '>') orelse break;
+        try out.appendSlice(gpa, resto[0..i]);
+        var mb: [64]u8 = undefined;
+        const alvo = marca(app, &mb, resto[i + 5 .. fim]);
+        const ch = app.st.activeChannel() orelse 0;
+        const g = if (app.store.channel(ch)) |cs| cs.info.guild else 0;
+        var lb: [160]u8 = undefined;
+        const link = if (g != 0)
+            try std.fmt.bufPrint(&lb, "https://discord.com/channels/{d}/{d}/{s}", .{ g, ch, alvo })
+        else
+            try std.fmt.bufPrint(&lb, "https://discord.com/channels/@me/{d}/{s}", .{ ch, alvo });
+        try out.appendSlice(gpa, link);
+        resto = resto[fim + 1 ..];
+    }
+    try out.appendSlice(gpa, resto);
+    return out.toOwnedSlice(gpa);
 }
 
 fn empurra(app: *App, e: @import("core/event.zig").Event) void {
@@ -728,7 +801,7 @@ fn cor(r: u8, g: u8, b: u8, a: f32) u32 {
 
 /// Os sons do print da mesa de som. Nos prints as configurações nem são lidas, então nada
 /// disso vai para o settings.kdl de ninguém; o arquivo fica em qa-out/mesa.
-fn mesaDeMentira() void {
+fn mesaDeMentira(nova: bool) void {
     const mesa_ui = @import("ui/mesa_som.zig");
     const comb = @import("core/combinacao.zig");
     const sons = [_]struct { nome: []const u8, ms: u32, key: ?[]const u8 }{
@@ -745,6 +818,26 @@ fn mesaDeMentira() void {
         const i = mesa_ui.cfg.add(x.nome, "demonstracao.mp3") orelse break;
         mesa_ui.cfg.sounds[i].ms = x.ms;
         if (x.key) |k| mesa_ui.cfg.sounds[i].key = comb.Combinacao.parse(k);
+    }
+    // A mesa da 0.8.4: categorias (as abas), emojis, cores, um favorito (sobe para o
+    // começo) e um som que repete (o ícone no cartão).
+    if (nova) {
+        const extras = [_]struct { cat: []const u8, emoji: []const u8, color: u32 = 0, fav: bool = false, loop: bool = false }{
+            .{ .cat = "Memes", .emoji = "🧠", .color = 0x9B59B6 },
+            .{ .cat = "Memes", .emoji = "💥", .fav = true },
+            .{ .cat = "Memes", .emoji = "😩" },
+            .{ .cat = "Hype", .emoji = "😂", .color = 0xF1C40F },
+            .{ .cat = "Hype", .emoji = "📱" },
+            .{ .cat = "Hype", .emoji = "🥁", .color = 0x3498DB },
+            .{ .cat = "Lo-fi", .emoji = "🐈", .color = 0x2ECC71, .loop = true },
+        };
+        for (mesa_ui.cfg.slice(), extras[0..mesa_ui.cfg.slice().len]) |*snd, x| {
+            snd.setCat(x.cat);
+            snd.setEmoji(x.emoji);
+            snd.color = x.color;
+            snd.favorite = x.fav;
+            snd.loop = x.loop;
+        }
     }
     mesa_ui.cfg.dirty = false;
     var pb: [600]u8 = undefined;

@@ -4,6 +4,7 @@
 //! - `Action`: interface -> app (o que o usuário fez).
 //! Strings dentro de `Event` são alocadas com `std.heap.c_allocator` e
 //! passam a pertencer ao Store.
+const std = @import("std");
 const types = @import("types.zig");
 const envio = @import("envio.zig");
 const polls = @import("polls.zig");
@@ -77,9 +78,33 @@ pub const PollVote = struct { channel: Id, id: Id, answers: [polls.max_answers]u
 /// reações com `burst`) ou, com `answer` > 0, quem votou nessa opção da enquete.
 pub const PeopleQuery = struct { channel: Id, id: Id, emoji: types.Reaction = .{}, burst: bool = false, answer: u32 = 0 };
 /// Moderação (core/moderacao.zig). `apagar_s`: mensagens apagadas ao banir;
-/// `ate_s`: fim do castigo (s Unix). `motivo` (registro de auditoria) é alocado
-/// com o c_allocator; vazio = sem motivo.
-pub const Moderate = struct { req: u32, guild: Id, user: Id, acao: moderacao.Acao, apagar_s: u32 = 0, ate_s: i64 = 0, motivo: []const u8 = "" };
+/// `ate_s`: fim do castigo (s Unix). `motivo` (registro de auditoria) e `apelido` (o
+/// novo, no `nick`; vazio tira) são alocados com o c_allocator; vazio = sem.
+pub const Moderate = struct {
+    req: u32,
+    guild: Id,
+    user: Id,
+    acao: moderacao.Acao,
+    apagar_s: u32 = 0,
+    ate_s: i64 = 0,
+    motivo: []const u8 = "",
+    apelido: []const u8 = "",
+
+    /// Solta os textos (`gpa`: o c_allocator de quem montou).
+    pub fn free(m: Moderate, gpa: std.mem.Allocator) void {
+        if (m.motivo.len > 0) gpa.free(m.motivo);
+        if (m.apelido.len > 0) gpa.free(m.apelido);
+    }
+
+    /// Uma cópia com os próprios textos. Sem memória, o motivo (opcional) vai vazio, mas
+    /// o apelido não: vazio tiraria o apelido em vez de mudar.
+    pub fn copia(m: Moderate, gpa: std.mem.Allocator) !Moderate {
+        var x = m;
+        x.apelido = if (m.apelido.len > 0) try gpa.dupe(u8, m.apelido) else "";
+        x.motivo = if (m.motivo.len > 0) gpa.dupe(u8, m.motivo) catch "" else "";
+        return x;
+    }
+};
 /// Como terminou: `status` HTTP (0 = nem chegou) e o `code` do erro do Discord.
 pub const Moderated = struct { req: u32, guild: Id, user: Id, acao: moderacao.Acao, ok: bool, status: u16 = 0, code: u32 = 0, ate_s: i64 = 0 };
 /// Um banimento: quem (já no Store como usuário) e o motivo (alocado).
@@ -104,6 +129,15 @@ pub const ReplyRef = struct {
 
 /// Um canal de voz com call e quando ela começou (s Unix), do CHANNEL_INFO.
 pub const VoiceStart = struct { channel: Id, start_s: i64 };
+
+/// O captcha num envio de mensagem (`send_failed`).
+pub const CaptchaEnvio = enum(u2) {
+    nao,
+    /// O Discord pediu: o pedido ficou guardado e sai de novo se a pessoa resolver.
+    pediu,
+    /// A pessoa largou (ou a janelinha não abriu, ou outro captcha tomou o lugar): nada saiu.
+    desistiu,
+};
 
 pub const Event = union(enum) {
     ready: Ready,
@@ -137,10 +171,17 @@ pub const Event = union(enum) {
     /// inteira (uma edição); os cargos alocados com o c_allocator.
     /// `atts_full`: `attachments` é a lista inteira (o Discord mandou o campo, mesmo vazio);
     /// sem ela, uma lista só com imagens de links junta com os arquivos que já havia.
-    message_update: struct { channel: Id, id: Id, content: ?[]const u8, raw: ?[]const u8 = null, embeds: ?[]types.Embed = null, attachments: ?[]types.Attachment = null, atts_full: bool = false, local: bool = false, pinned: ?bool = null, flags: ?u32 = null, mentions: ?struct { me: bool = false, everyone: bool = false, roles: []const Id = &.{} } = null },
+    message_update: struct { channel: Id, id: Id, content: ?[]const u8, raw: ?[]const u8 = null, edited_at: ?u32 = null, embeds: ?[]types.Embed = null, attachments: ?[]types.Attachment = null, atts_full: bool = false, local: bool = false, pinned: ?bool = null, flags: ?u32 = null, mentions: ?struct { me: bool = false, everyone: bool = false, roles: []const Id = &.{} } = null },
     /// O Discord não aceitou (ou não recebeu) uma mensagem nossa. `status`: o HTTP da
     /// recusa (0 = sem resposta, ou nem chegou a pedir); `code`: o do corpo do erro (0 = sem).
-    send_failed: struct { channel: Id, nonce: u64, status: u16 = 0, code: u32 = 0 },
+    /// `saiu`: o POST chegou a ser feito (sem resposta, pode ter ido); false, nem saiu da
+    /// fila. `captcha`: o Discord pediu um captcha e o pedido ficou guardado para repetir
+    /// (`pediu`: ainda pode sair; `desistiu`: a pessoa largou, nada saiu). `retry_ms`: o
+    /// quanto esperar de um 429.
+    send_failed: struct { channel: Id, nonce: u64, status: u16 = 0, code: u32 = 0, saiu: bool = false, captcha: CaptchaEnvio = .nao, retry_ms: u32 = 0 },
+    /// O Discord aceitou o POST da mensagem nossa com este nonce (a resposta 2xx, antes do
+    /// MESSAGE_CREATE, que pode demorar ou não vir): as agendadas confirmam por aqui.
+    message_posted: struct { channel: Id, nonce: u64 },
     /// Quanto de cada arquivo de um envio já subiu (core/subida.zig).
     upload_progress: @import("subida.zig").Progresso,
     /// O envio cancelado parou antes de a mensagem ser pedida (e o que tinha subido foi
@@ -400,7 +441,6 @@ pub const VoiceFlags = packed struct(u8) {
 };
 
 test "flags iniciais da call: transmitir sem estar mudo também vai" {
-    const std = @import("std");
     try std.testing.expect((VoiceFlags{ .self_stream = true }).worthSending());
     // A mão levantada num palco também (a plateia vê quem pediu para falar).
     try std.testing.expect((VoiceFlags{ .hand = true }).worthSending());

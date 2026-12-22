@@ -33,6 +33,12 @@ fn sendLaterOn(ctx: *d.Ctx) bool {
     return ctx.st.settings.send_later;
 }
 
+/// "Falso ensurdecido" ligado (Configurações → Voz ou Recursos): desligado, os comandos
+/// dele não fazem nada.
+fn fakeDeafenOn(ctx: *d.Ctx) bool {
+    return ctx.st.settings.fake_deafen;
+}
+
 /// A conversa aberta aceita enquete (Store.canSendPoll).
 fn pollHere(ctx: *d.Ctx) bool {
     const ch = ctx.st.activeChannel() orelse return false;
@@ -163,8 +169,8 @@ const commands = [_]Command{
     }.f },
     .{ .pt = "Mutar / desmutar microfone", .en = "Mute / unmute microphone", .run = simple(.toggle_mute) },
     .{ .pt = "Ensurdecer / ouvir", .en = "Deafen / undeafen", .run = simple(.toggle_deafen) },
-    .{ .pt = "Falso ensurdecido", .en = "Fake Deafen", .run = simple(.toggle_fake_deafen) },
-    .{ .pt = "Falso mudo", .en = "Fake Mute", .run = simple(.toggle_fake_mute) },
+    .{ .pt = "Falso ensurdecido", .en = "Fake Deafen", .run = simple(.toggle_fake_deafen), .when = fakeDeafenOn },
+    .{ .pt = "Falso mudo", .en = "Fake Mute", .run = simple(.toggle_fake_mute), .when = fakeDeafenOn },
     .{ .pt = "Sair da call", .en = "Leave call", .run = simple(.leave_voice) },
     .{ .pt = "Entrar em um servidor por convite", .en = "Join a server with an invite", .run = struct {
         fn f(ctx: *d.Ctx) void {
@@ -212,6 +218,7 @@ const toggle_names = [_]struct { field: []const u8, pt: []const u8, en: []const 
     .{ .field = "split_long", .pt = "Dividir mensagens longas", .en = "Split long messages" },
     .{ .field = "mention_button", .pt = "Botão de mencionar", .en = "Mention button" },
     .{ .field = "color_swatches", .pt = "Amostras de cor", .en = "Color swatches" },
+    .{ .field = "message_link_previews", .pt = "Prévia de links de mensagem", .en = "Message link previews" },
     .{ .field = "gif_caption", .pt = "Legenda nos GIFs", .en = "Caption GIFs" },
     .{ .field = "composer_hide_icons", .pt = "Esconder os ícones da caixa", .en = "Hide the message box icons" },
     .{ .field = "composer_icons_hover", .pt = "Mostrar os ícones com o mouse em cima da caixa", .en = "Show the icons while hovering the box" },
@@ -220,6 +227,8 @@ const toggle_names = [_]struct { field: []const u8, pt: []const u8, en: []const 
     .{ .field = "self_destruct", .pt = "Mensagens que se apagam", .en = "Self-destructing messages" },
     .{ .field = "send_later", .pt = "Enviar depois", .en = "Send later" },
     .{ .field = "edit_diff", .pt = "Ver o que mudou na edição", .en = "Show what changed in edits" },
+    .{ .field = "collapse_long", .pt = "Recolher mensagens longas", .en = "Collapse long messages" },
+    .{ .field = "double_click_reply", .pt = "Duplo clique responde", .en = "Double-click to reply" },
     .{ .field = "talk_time", .pt = "Tempo de fala nas calls", .en = "Talk time in calls" },
     .{ .field = "profile_history", .pt = "Histórico de nomes", .en = "Name history" },
     .{ .field = "call_history", .pt = "Histórico das calls", .en = "Call history" },

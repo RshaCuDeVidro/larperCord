@@ -115,6 +115,9 @@ pub var dm_todas = false;
 /// continua buscando um servidor por vez (a linha de situação diz).
 pub var everywhere = false;
 var everywhere_guild: Id = 0;
+/// A etiqueta do canal (o Ctrl+F dentro de um canal de servidor): a busca daqui é só nele e
+/// nas threads dele. Tirar volta para a do servidor. 0 = sem.
+pub var canal: Id = 0;
 /// Onde a lista daqui que está na tela procurou (mudou de conversa ou de servidor: refaz).
 var shown_place: Place = .{};
 
@@ -123,14 +126,26 @@ var shown_place: Place = .{};
 var edited_ms: i64 = 0;
 /// O último pedido que saiu (a busca enquanto digita não repete a mesma pergunta).
 var sent_key: u64 = 0;
-/// O pedido a caminho (mesmo o que não vale mais: a rede faz um de cada vez).
-var inflight: struct { req: u32 = 0, key: u64 = 0, at_ms: i64 = 0 } = .{};
+/// O pedido a caminho (mesmo o que não vale mais: a rede faz um de cada vez). `auto`: saiu
+/// sozinho, enquanto digitava.
+var inflight: struct { req: u32 = 0, key: u64 = 0, at_ms: i64 = 0, auto: bool = false } = .{};
+/// A busca enquanto digita levou 429: não pergunta sozinha antes disto (ms), e quantos 429
+/// seguidos (a espera dobra). O Enter não espera.
+var auto_pausa_ms: i64 = 0;
+var auto_429: u8 = 0;
+/// Onde a pergunta ao Discord que está na tela (ou a caminho) busca: um servidor inteiro, uma
+/// conversa direta, ou (os dois 0) todas as DMs.
+const Scope = struct { guild: Id = 0, channel: Id = 0 };
+var asked_scope: Scope = .{};
+/// Quantas vezes a lista daqui foi refeita (o QA confere que gente nova chegando no Store
+/// não refaz a lista a cada quadro).
+pub var rebuilds: u32 = 0;
 /// A última resposta do Discord: voltar à mesma pergunta (um espaço no fim, desfazer o que
 /// digitou) mostra ela de novo sem perguntar; tirar a etiqueta do servidor junta de novo.
 var kept: ?struct { hits: []ev.SearchHit, total: u32, key: u64, offset: u32 } = null;
 
 /// Onde procurar neste computador: um servidor (0 = as DMs), uma conversa ou todo lugar.
-pub const Place = struct { guild: ?Id = null, channel: Id = 0 };
+pub const Place = struct { guild: ?Id = null, channel: Id = 0, com_threads: bool = false };
 
 /// Quem é o "de:" (ou o "menciona:") da consulta: a pessoa escolhida na lista, ou a única
 /// que o nome escolhe. Empatadas no topo, ninguém: a interface pergunta qual.
@@ -141,6 +156,8 @@ pub const Who = struct {
     picked: bool = false,
     /// Quantas o nome escolhe (0 = ninguém que o app conhece; mais de 1 = empate).
     n: usize = 0,
+    /// A única escolhida pelo nome, o apelido ou o @ inteiro (não só o começo dele).
+    exact: bool = false,
     ids: [sq.max_tied]Id = undefined,
 
     pub fn tied(x: *const Who) bool {
@@ -152,9 +169,10 @@ pub const Who = struct {
 };
 pub var who_from: Who = .{};
 pub var who_mentions: Who = .{};
-/// O Store e o servidor de quando `who_*` foi resolvido (mudou: resolve de novo).
+/// O Store e o servidor de quando `who_*` foi resolvido (mudou: resolve de novo), e quando.
 var who_users: usize = 0;
 var who_guild: Id = 0;
+var who_ms: i64 = 0;
 
 /// A pessoa escolhida nas sugestões para o filtro, com o valor como ficou no texto: enquanto
 /// o texto disser o mesmo, é ela, mesmo com outra pessoa do mesmo nome.
@@ -193,6 +211,23 @@ pub fn scopeChip(ctx: *const d.Ctx) Id {
     return if (everywhere) 0 else serverHere(ctx);
 }
 
+/// A etiqueta do canal na caixa (0 = sem): só num canal do servidor de agora. No lugar
+/// dela, a do servidor.
+pub fn channelChip(ctx: *const d.Ctx) Id {
+    if (canal == 0 or everywhere or dmLado(ctx)) return 0;
+    const cs = ctx.store.channel(canal) orelse return 0;
+    return if (cs.info.guild == serverHere(ctx)) canal else 0;
+}
+
+/// O canal aberto, se a busca pode ficar só nele: um canal de servidor com conversa.
+fn canalAqui(ctx: *const d.Ctx) Id {
+    if (dmLado(ctx)) return 0;
+    const ch = ctx.st.activeChannel() orelse return 0;
+    const cs = ctx.store.channel(ch) orelse return 0;
+    if (cs.info.guild == 0 or !cs.info.hasChat()) return 0;
+    return ch;
+}
+
 /// Onde a busca daqui procura agora.
 fn localPlace(ctx: *const d.Ctx) Place {
     if (dmLado(ctx)) {
@@ -200,7 +235,18 @@ fn localPlace(ctx: *const d.Ctx) Place {
         return .{ .guild = 0, .channel = ctx.st.activeChannel() orelse 0 };
     }
     if (everywhere) return .{};
-    return .{ .guild = serverHere(ctx) };
+    const ch = channelChip(ctx);
+    return .{ .guild = serverHere(ctx), .channel = ch, .com_threads = ch != 0 };
+}
+
+/// Tirou a etiqueta do canal: a busca volta a ser no servidor inteiro (a etiqueta dele
+/// aparece). Com a resposta do Discord na tela, pergunta de novo, agora sem o canal.
+pub fn dropChannel(ctx: *d.Ctx) void {
+    refocusEnd();
+    if (canal == 0) return;
+    canal = 0;
+    if (source == .server and server != .idle) return askServer(ctx);
+    placeChanged(ctx, false);
 }
 
 /// Tirou a etiqueta do servidor: em todo lugar neste computador. A resposta do Discord que
@@ -209,6 +255,7 @@ pub fn searchEverywhere(ctx: *d.Ctx) void {
     refocusEnd();
     if (everywhere or dmLado(ctx)) return;
     everywhere = true;
+    canal = 0;
     everywhere_guild = serverHere(ctx);
     placeChanged(ctx, true);
 }
@@ -228,10 +275,17 @@ pub fn setDmTodas(ctx: *d.Ctx, v: bool) void {
     if (source == .server and server != .idle) askServer(ctx);
 }
 
-/// Ctrl+F: abre; com o painel aberto, volta para a caixa de texto; com ela ativa, fecha.
-pub fn toggle() void {
-    if (!open) return start();
+/// Ctrl+F: abre (num canal de servidor, já com a etiqueta dele); com o painel aberto, volta
+/// para a caixa de texto; com ela ativa, fecha.
+pub fn toggle(ctx: *const d.Ctx) void {
+    if (!open) return startHere(ctx);
     if (input_active) close() else refocus();
+}
+
+/// Abre a busca só no canal aberto (o Ctrl+F), ou no servidor quando não é um canal dele.
+pub fn startHere(ctx: *const d.Ctx) void {
+    start();
+    canal = canalAqui(ctx);
 }
 
 /// A caixa do cabeçalho: abre, ou volta para a caixa de texto.
@@ -254,6 +308,7 @@ fn refocusEnd() void {
 pub fn start() void {
     open = true;
     everywhere = false;
+    canal = 0;
     picked_from = .{};
     picked_mentions = .{};
     who_from = .{};
@@ -322,6 +377,7 @@ fn firstTerm(q: *const sq.Query) []const u8 {
 
 /// `keep`: a lista só cresceu ou mudou por baixo; a seleção fica onde estava.
 fn rebuild(ctx: *d.Ctx, keep: bool) void {
+    rebuilds +%= 1;
     clearResults();
     if (!keep) {
         selected = 0;
@@ -348,9 +404,12 @@ fn rebuild(ctx: *d.Ctx, keep: bool) void {
 /// o nome), para as duas contas falarem da mesma pessoa.
 fn localScope(ctx: *const d.Ctx, q: *const sq.Query) busca.Scope {
     const pl = localPlace(ctx);
+    // Um "em:" escrito vale mais que a etiqueta do canal.
+    const chip = pl.com_threads and q.in_len > 0;
     return .{
         .guild = pl.guild,
-        .channel = pl.channel,
+        .channel = if (chip) 0 else pl.channel,
+        .com_threads = pl.com_threads and !chip,
         .from = if (q.from_len > 0) idsOf(&who_from) else null,
         .mentions = if (q.mentions_len > 0) idsOf(&who_mentions) else null,
     };
@@ -392,7 +451,7 @@ fn resolveOne(ctx: *const d.Ctx, p: *Picked, needle: []const u8) Who {
         return out;
     }
     const guild = serverHere(ctx);
-    var r: sq.Pick = .{ .needle = needle };
+    var r: sq.Pick = .{ .needle = needle, .membros = membersComplete(ctx, guild) };
     var it = ctx.store.users.valueIterator();
     while (it.next()) |u| {
         // Webhook não é uma conta: o Discord não busca pelo autor dele.
@@ -401,8 +460,30 @@ fn resolveOne(ctx: *const d.Ctx, p: *Picked, needle: []const u8) Who {
     }
     out.n = r.n;
     for (r.top(), 0..) |id, i| out.ids[i] = id;
-    if (r.one()) |id| out.id = id;
+    if (r.one()) |id| {
+        out.id = id;
+        out.exact = r.exato();
+    }
     return out;
+}
+
+/// O app tem a lista de membros inteira do servidor? (Só então "membro" desempata o "de:".)
+/// Guardada até a lista ou o servidor mudarem.
+var members_seen: struct { guild: Id = 0, count: usize = 0, total: u32 = 0, complete: bool = false } = .{};
+
+fn membersComplete(ctx: *const d.Ctx, guild: Id) bool {
+    if (guild == 0) return false;
+    const of_guild: u32 = if (ctx.store.guild(guild)) |g| g.member_count else 0;
+    if (of_guild == 0) return false;
+    const count = ctx.store.members.count();
+    if (members_seen.guild == guild and members_seen.count == count and members_seen.total == of_guild) return members_seen.complete;
+    var n: usize = 0;
+    var it = ctx.store.members.keyIterator();
+    while (it.next()) |k| {
+        if (k[0] == guild) n += 1;
+    }
+    members_seen = .{ .guild = guild, .count = count, .total = of_guild, .complete = n >= of_guild };
+    return members_seen.complete;
 }
 
 /// Resolve o "de:" e o "menciona:" de `q` (com o Store e o servidor de agora).
@@ -411,6 +492,7 @@ fn resolve(ctx: *const d.Ctx, q: *const sq.Query) void {
     who_mentions = resolveOne(ctx, &picked_mentions, q.mentions());
     who_users = ctx.store.users.count();
     who_guild = serverHere(ctx);
+    who_ms = ctx.now_ms;
 }
 
 /// A pessoa escolhida nas sugestões para o filtro, com o valor que entrou no texto.
@@ -600,8 +682,13 @@ pub fn frame(ctx: *d.Ctx) void {
         busca.startLoad(true);
         rebuild(ctx, false);
     }
-    // Outro servidor: a etiqueta dele volta (a busca daqui é nele de novo).
+    // Outro servidor: a etiqueta dele volta (a busca daqui é nele de novo), e a do canal sai.
     if (everywhere and serverHere(ctx) != everywhere_guild) everywhere = false;
+    if (canal != 0 and channelChip(ctx) == 0) canal = 0;
+    // Outro servidor (ou outra conversa direta): a resposta do Discord que está na tela, ou
+    // a caminho, era de lá, e o Enter abriria uma mensagem dela. Sai; fica o que está aqui, e
+    // o Enter pergunta a este.
+    if (source == .server and !std.meta.eql(scopeNow(ctx), asked_scope)) dropAnswer(ctx);
     const arrived = busca.poll();
     scanning = busca.loading();
     // Lendo numa thread: confere de novo daqui a pouco, sem esperar evento.
@@ -610,25 +697,66 @@ pub fn frame(ctx: *d.Ctx) void {
     // lista daqui acompanha.
     const place_moved = !std.meta.eql(localPlace(ctx), shown_place);
     // Gente nova no Store (ou outro servidor): quem é o "de:" pode ter mudado.
-    const people_moved = (view_query.from_len > 0 or view_query.mentions_len > 0) and
-        (ctx.store.users.count() != who_users or serverHere(ctx) != who_guild);
+    const people_moved = peopleMoved(ctx);
     if (source == .local and (arrived or place_moved or people_moved or busca.generation() != shown_gen)) {
         rebuild(ctx, !place_moved);
     } else if (place_moved) {
         shown_place = localPlace(ctx);
-    } else if (people_moved) resolve(ctx, &view_query);
+    }
     autoAsk(ctx);
+}
+
+/// Com "de:" ou "menciona:", quem é a pessoa mudou? Outro servidor resolve na hora. Gente
+/// nova no Store (num servidor grande, a cada quadro enquanto a lista de membros chega)
+/// resolve no máximo uma vez por segundo, e só conta se a pessoa (ou o empate) mudou.
+fn peopleMoved(ctx: *d.Ctx) bool {
+    if (view_query.from_len == 0 and view_query.mentions_len == 0) return false;
+    const guild = serverHere(ctx);
+    if (ctx.store.users.count() == who_users and guild == who_guild) return false;
+    if (guild == who_guild and ctx.now_ms - who_ms < 1000) {
+        anim.at(who_ms + 1000);
+        return false;
+    }
+    const from_before = who_from;
+    const mentions_before = who_mentions;
+    resolve(ctx, &view_query);
+    return !samePerson(&from_before, &who_from) or !samePerson(&mentions_before, &who_mentions);
+}
+
+fn samePerson(a: *const Who, b: *const Who) bool {
+    return a.id == b.id and a.picked == b.picked and a.exact == b.exact and a.n == b.n and std.mem.eql(Id, a.top(), b.top());
+}
+
+/// Onde a pergunta ao Discord buscaria agora (como `prepare` monta o pedido).
+fn scopeNow(ctx: *const d.Ctx) Scope {
+    if (dmTodas(ctx)) return .{};
+    if (dmLado(ctx)) return .{ .channel = ctx.st.activeChannel() orelse 0 };
+    return .{ .guild = serverHere(ctx) };
+}
+
+/// A resposta do Discord (ou a que vinha) não vale aqui: volta para o que está neste
+/// computador.
+fn dropAnswer(ctx: *d.Ctx) void {
+    req_id +%= 1;
+    source = .local;
+    server = .idle;
+    total = 0;
+    offset = 0;
+    problem_len = 0;
+    arrow_moved = false;
+    rebuild(ctx, false);
 }
 
 /// Buscar no Discord enquanto digita: depois de `sq.auto_ms` parado, se a consulta já vale
 /// uma pergunta, não espera escolher entre duas pessoas e mudou desde a última que saiu.
+/// Depois de um 429, espera a pausa (`auto_pausa_ms`).
 fn autoAsk(ctx: *d.Ctx) void {
     if (edited_ms == 0) return;
     if (!ctx.st.settings.search_discord_typing or source != .local or server != .idle or arrow_moved) {
         edited_ms = 0;
         return;
     }
-    const due = edited_ms + sq.auto_ms;
+    const due = @max(edited_ms + sq.auto_ms, auto_pausa_ms);
     if (ctx.now_ms < due) return anim.at(due);
     // A resposta de uma pergunta velha ainda vem (a rede faz uma de cada vez): espera ela,
     // que acorda a tela quando chega.
@@ -705,7 +833,12 @@ pub fn inputField(ctx: *d.Ctx, x: f32, y: f32, width: f32) void {
     was_active = input_active;
     input_active = c.ImGui_IsItemActive();
     if (edited) onEdited(ctx);
-    if (was_empty and input_active and c.ImGui_IsKeyPressed(c.ImGuiKey_Backspace) and scopeChip(ctx) != 0) searchEverywhere(ctx);
+    // A do canal primeiro (volta a do servidor); depois a do servidor (em todo lugar). Só o
+    // aperto, não a repetição: segurar o Backspace para apagar o texto não leva a etiqueta
+    // junto quando a caixa esvazia.
+    if (was_empty and input_active and c.ImGui_IsKeyPressedEx(c.ImGuiKey_Backspace, false)) {
+        if (channelChip(ctx) != 0) dropChannel(ctx) else if (scopeChip(ctx) != 0) searchEverywhere(ctx);
+    }
 }
 
 /// O texto mudou: volta para o que está neste computador, e o Discord fica para o Enter (ou
@@ -726,6 +859,7 @@ fn onEdited(ctx: *d.Ctx) void {
     const k = keyNow(ctx, &q);
     if (k != 0 and inflight.req != 0 and k == inflight.key) {
         req_id = inflight.req;
+        asked_scope = scopeNow(ctx);
         source = .server;
         server = .loading;
         edited_ms = 0;
@@ -735,6 +869,7 @@ fn onEdited(ctx: *d.Ctx) void {
         return;
     }
     if (k != 0) if (kept) |kp| if (kp.key == k and kp.offset == 0) {
+        asked_scope = scopeNow(ctx);
         source = .server;
         server = .done;
         total = kp.total;
@@ -871,11 +1006,7 @@ const How = enum { enter, auto, retry };
 const Prepared = struct { r: ev.SearchRequest, key: u64 };
 
 fn keyOf(r: *const ev.SearchRequest) u64 {
-    var h = std.hash.Wyhash.init(0x5ea4c4);
-    h.update(std.mem.asBytes(&r.guild));
-    h.update(std.mem.asBytes(&r.channel));
-    h.update(r.params);
-    return h.final() | 1;
+    return sq.askKey(r.guild, r.channel, r.params);
 }
 
 /// A pergunta que o texto de agora faria (a página 0, na ordem de agora); 0 = nenhuma.
@@ -941,6 +1072,10 @@ fn prepare(ctx: *d.Ctx, q: *const sq.Query, loud: bool) ?Prepared {
             if (loud) setProblem("Não achei o canal \"{s}\" neste servidor.", "Couldn't find channel \"{s}\" in this server.", .{q.in()});
             return null;
         };
+    } else if (!everywhere) {
+        // A etiqueta do canal (o Ctrl+F): o Discord busca só nele.
+        const chip = channelChip(ctx);
+        if (chip != 0) ids.channel = chip;
     }
     var buf: [1024]u8 = undefined;
     const params = sq.apiParams(&buf, q, ids, sort, offset) orelse {
@@ -980,9 +1115,17 @@ fn send(ctx: *d.Ctx, how: How) void {
         if (how == .enter and tiedFilter() != null) refocusEnd();
         return;
     };
-    // Enquanto digita, a mesma pergunta não sai de novo.
-    if (how == .auto and p.key == sent_key) return alloc.free(p.r.params);
+    // Enquanto digita, a mesma pergunta não sai de novo, e o "de:" e o "menciona:" só com a
+    // pessoa escolhida na lista ou com o nome inteiro (o começo de um nome a caminho de
+    // outro não é ninguém ainda).
+    if (how == .auto and (p.key == sent_key or !personSure(&q))) return alloc.free(p.r.params);
     sent(ctx, src, q, p, how);
+}
+
+fn personSure(q: *const sq.Query) bool {
+    if (q.from_len > 0 and !(who_from.picked or who_from.exact)) return false;
+    if (q.mentions_len > 0 and !(who_mentions.picked or who_mentions.exact)) return false;
+    return true;
 }
 
 /// O pedido sai (o `req` é o daqui) e a tela passa a esperar o Discord.
@@ -990,8 +1133,12 @@ fn sent(ctx: *d.Ctx, src: []const u8, q: sq.Query, p: Prepared, how: How) void {
     req_id +%= 1;
     var rq = p.r;
     rq.req = req_id;
+    // A que sai sozinha cuida do próprio ritmo: um 429 volta na hora (sem esperar e repetir
+    // na fila da rede, sem aviso, sem segurar o envio e o histórico) e ela espera a pausa.
+    rq.paced = how == .auto;
     ctx.act(.{ .search_messages = rq });
-    inflight = .{ .req = req_id, .key = p.key, .at_ms = ctx.now_ms };
+    inflight = .{ .req = req_id, .key = p.key, .at_ms = ctx.now_ms, .auto = how == .auto };
+    asked_scope = .{ .guild = rq.guild, .channel = if (rq.guild != 0) 0 else rq.channel };
     sent_key = p.key;
     edited_ms = 0;
     // Tentando de novo porque o Discord ainda indexava: a tela continua explicando isso.
@@ -1055,7 +1202,10 @@ fn takeDelivered(ctx: *d.Ctx) void {
     const r = delivered orelse return;
     delivered = null;
     const key = inflight.key;
+    const was_auto = r.req == inflight.req and inflight.auto;
     if (r.req == inflight.req) inflight = .{};
+    // O limite vale mesmo para a resposta que já não está na tela.
+    if (was_auto) autoLimit(ctx, r);
     if (r.req != req_id or r.status != .ok) freeHits(r.hits);
     if (r.req != req_id) return;
     switch (r.status) {
@@ -1075,8 +1225,38 @@ fn takeDelivered(ctx: *d.Ctx) void {
             retry_at_ms = ctx.now_ms + @max(r.retry_ms, 1000);
         },
         .forbidden => server = .forbidden,
-        .failed, .rate_limited => serverFailed(ctx),
+        .failed => serverFailed(ctx),
+        .rate_limited => if (was_auto) autoBack(ctx) else serverFailed(ctx),
     }
+}
+
+/// A busca enquanto digita e o limite do Discord: um 429 para ela pelo que ele pediu
+/// (dobrando a cada 429 seguido, core/search_query.zig `autoPausa`); uma resposta boa zera.
+fn autoLimit(ctx: *d.Ctx, r: ev.SearchResults) void {
+    switch (r.status) {
+        .rate_limited => {
+            auto_429 +|= 1;
+            auto_pausa_ms = ctx.now_ms + sq.autoPausa(r.retry_ms, auto_429);
+        },
+        .ok => auto_429 = 0,
+        else => {},
+    }
+}
+
+/// O 429 de uma pergunta que saiu sozinha: sem aviso nem erro na tela, volta ao que está
+/// neste computador, e a mesma pergunta sai de novo depois da pausa.
+fn autoBack(ctx: *d.Ctx) void {
+    source = .local;
+    server = .idle;
+    total = 0;
+    sent_key = 0;
+    edited_ms = ctx.now_ms;
+    rebuild(ctx, false);
+}
+
+/// Até quando a busca enquanto digita espera um 429 (o QA confere).
+pub fn autoPausedUntil() i64 {
+    return auto_pausa_ms;
 }
 
 /// Sem resposta: fica o que está neste computador, com um aviso.

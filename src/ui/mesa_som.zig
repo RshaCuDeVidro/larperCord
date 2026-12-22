@@ -2,7 +2,11 @@
 //! da pessoa), a seção dela em Configurações → Voz (pôr, renomear, volume, atalho e
 //! tirar), os atalhos dentro da janela e o que o `larpercord ctl` chama. A lista mora
 //! aqui (`cfg`) e vai para o settings.kdl (core/mesa_som.zig); quem toca é
-//! net/mesa_audio.zig, pela thread dos sons e, numa call, pela thread de voz.
+//! net/mesa_audio.zig, pela thread que decodifica e, numa call, pela thread de voz.
+//!
+//! Tudo o que fica de um quadro para o outro aponta para um som pelo lugar fixo dele
+//! (`Sound.id`), nunca pela posição na lista (ui/mesa_estado.zig): o editor, o menu do
+//! botão direito, o arraste, a troca de atalho, o que toca e a duração descoberta.
 const std = @import("std");
 const c = @import("c");
 const d = @import("draw.zig");
@@ -14,10 +18,12 @@ const inbox = @import("inbox.zig");
 const forum = @import("forum.zig");
 const dropdown = @import("dropdown.zig");
 const teclas = @import("teclas.zig");
+const atalhos = @import("atalhos.zig");
 const popup = @import("popup.zig");
 const moldura = @import("moldura.zig");
 const state = @import("state.zig");
 const S = @import("settings_state.zig");
+const estado = @import("mesa_estado.zig");
 const mesa = @import("../core/mesa_som.zig");
 const comb = @import("../core/combinacao.zig");
 const dobrar = @import("../core/busca_opcoes.zig").dobrar;
@@ -42,24 +48,17 @@ pub fn blocked(ctx_st: *const state.State, server_muted: bool) bool {
     return ctx_st.voice != null and (ctx_st.muted or ctx_st.deafened or server_muted);
 }
 
-/// Velocidade/pitch global da sessão (50..200%, 100 = normal) e repetição (loop).
+/// Velocidade/pitch da sessão (50..200%, 100 = normal), em tempo real: vale também para o
+/// que já está tocando (net/mesa_audio.zig `velocidade`, lida a cada bloco).
 var fx_pitch: u16 = 100;
-var fx_loop: bool = false;
 
 pub fn fxRate() f32 {
     return @as(f32, @floatFromInt(std.math.clamp(fx_pitch, 50, 200))) / 100.0;
 }
 
-pub fn fxLoop() bool {
-    return fx_loop;
-}
-
-/// Já existe um som na mesa com este nome (para o ✓ em Buscar sons entre sessões).
-pub fn hasSoundNamed(name: []const u8) bool {
-    const q = std.mem.trim(u8, name, " \t\r\n");
-    if (q.len == 0) return false;
-    for (cfg.constSlice()) |*s| if (std.ascii.eqlIgnoreCase(s.name(), q)) return true;
-    return false;
+/// Algum som da mesa veio deste endereço de Buscar sons (o ✓ entre sessões).
+pub fn hasSoundFrom(url: []const u8) bool {
+    return cfg.findSrc(url) != null;
 }
 
 /// Toca o som `i` da lista: numa call, para dentro do microfone; fora dela, só para você.
@@ -76,19 +75,19 @@ pub fn playEx(st: *const state.State, i: usize, server_muted: bool, local_only: 
     const snd = &cfg.sounds[i];
     var req: mesa_audio.Req = .{
         .gain = snd.gain(),
-        .rate = fxRate(),
-        .loop = if (local_only) false else fx_loop,
+        .loop = if (local_only) false else snd.loop,
         .local_only = local_only,
         .trim_start_ms = snd.trim_start_ms,
         .trim_end_ms = snd.trim_end_ms,
-        .slot = @intCast(i),
+        .slot = snd.id,
+        .gen = mesa_audio.vezDoLugar(snd.id),
         .overlap = if (local_only) true else s.soundboard_overlap,
     };
     var pb: [600]u8 = undefined;
     const path = mesa_audio.soundPath(&pb, snd.file()) orelse return .bad_name;
     if (!req.setPath(path)) return .bad_name;
     // Parado pelo botão dele antes: o pedido novo toca.
-    mesa_audio.liberarLugar(i);
+    mesa_audio.liberarLugar(snd.id);
     if (!mesa_audio.request(req)) return .busy;
     voz_audio.wakeBoard();
     return .ok;
@@ -96,6 +95,12 @@ pub fn playEx(st: *const state.State, i: usize, server_muted: bool, local_only: 
 
 pub fn stopAll() void {
     mesa_audio.stopAll();
+    voz_audio.wakeBoard();
+}
+
+/// Para só o som de lugar fixo `id`.
+fn pararSom(id: u8) void {
+    mesa_audio.pararLugar(id);
     voz_audio.wakeBoard();
 }
 
@@ -121,26 +126,31 @@ fn playUiEx(ctx: *d.Ctx, i: usize, local_only: bool) void {
 
 // --- A cada quadro ---------------------------------------------------------------------
 
-/// Esperando a combinação nova de um som (Configurações → Voz).
-var capturing: ?usize = null;
+/// O painel entre os quadros: o editor, o menu, o arraste (ui/mesa_estado.zig).
+var painel: estado.Painel = .{};
+/// Esperando a combinação nova de um som (Configurações → Voz ou o editor do painel).
+var capturing: ?estado.Captura = null;
 
-/// Os atalhos de cada som (com a janela em foco), a troca de atalho e os avisos de som
-/// que não abriu. Na lista de atalhos do app (ui/root.zig). true: a tecla era da troca e
-/// nenhum outro atalho dispara neste quadro.
-pub fn keys(ctx: *d.Ctx) bool {
+fn frameAgora() i64 {
+    return c.ImGui_GetFrameCount();
+}
+
+/// A cada quadro, antes dos atalhos (ui/root.zig): os volumes e a velocidade para quem
+/// mistura, a duração que quem decodifica descobriu, os avisos de som que não abriu, os
+/// arquivos que terminaram de entrar na mesa e a gravação da lista.
+pub fn cuidar(ctx: *d.Ctx) void {
     const s = &ctx.st.settings;
     mesa_audio.monitor.store(s.soundboard_monitor, .monotonic);
     const g = mesa.Ganhos.dePct(s.soundboard_volume, s.soundboard_monitor_volume);
     mesa_audio.ganho_mic.store(g.mic, .monotonic);
     mesa_audio.ganho_ouvir.store(g.ouvir, .monotonic);
-    // A duração que a thread dos sons descobriu ao tocar fica no som (o cartão mostra).
-    for (cfg.slice(), 0..) |*snd, i| {
-        const ms = mesa_audio.duracao[i].swap(0, .acq_rel);
-        if (ms != 0 and snd.ms != ms) {
-            snd.ms = ms;
-            cfg.dirty = true;
-        }
-    }
+    mesa_audio.velocidade.store(fxRate(), .monotonic);
+    // A duração que quem decodifica descobriu ao tocar fica no som (o cartão mostra).
+    for (cfg.slice()) |*snd| if (mesa_audio.tomarDuracao(snd.id)) |ms| if (snd.ms != ms) {
+        snd.ms = ms;
+        cfg.dirty = true;
+    };
+    colherImportacoes(ctx);
     // A lista mudou (pôs, tirou, renomeou, volume, atalho): vai para o settings.kdl.
     if (cfg.dirty and !c.ImGui_IsMouseDown(0)) {
         cfg.dirty = false;
@@ -148,8 +158,15 @@ pub fn keys(ctx: *d.Ctx) bool {
     }
     const failed = mesa_audio.failed.swap(0, .acq_rel);
     if (failed != 0) failNotice(ctx, failed);
-    if (capturing) |i| {
-        if (!s.open or s.page != .voz or i >= cfg.n) {
+}
+
+/// Os atalhos de cada som (com a janela em foco) e a troca de atalho. Na lista de atalhos
+/// do app (ui/root.zig). true: a tecla era da troca e nenhum outro atalho dispara neste
+/// quadro.
+pub fn keys(ctx: *d.Ctx) bool {
+    const s = &ctx.st.settings;
+    if (capturing) |cap| {
+        if (!estado.capturaViva(cap, &cfg, s.open and s.page == .voz, &painel, frameAgora())) {
             capturing = null;
             return false;
         }
@@ -161,30 +178,80 @@ pub fn keys(ctx: *d.Ctx) bool {
         const cb = teclas.captured(ctx.io) orelse return true;
         capturing = null;
         teclas.endCapture(teclas.imguiKey(cb.key));
+        const i = cfg.indexOf(cap.id) orelse return true;
         var kb: [32]u8 = undefined;
-        if (!cb.usable()) {
-            ctx.st.showToast(ctx.now_ms, true, "use Ctrl, Alt ou uma tecla F: {s} dispararia ao digitar", "use Ctrl, Alt or an F key: {s} would fire while typing", .{cb.format(&kb)});
-        } else if (ctx.st.teclas.dono(cb, null)) |a| {
-            const at = @import("atalhos.zig").deAcao(a);
-            ctx.st.showToast(ctx.now_ms, true, "{s} já é de \"{s}\"", "{s} is already \"{s}\"", .{ cb.format(&kb), i18n.tr(at.pt, at.en) });
-        } else if (cfg.keyOwner(cb, i)) |o| {
-            ctx.st.showToast(ctx.now_ms, true, "{s} já toca \"{s}\"", "{s} already plays \"{s}\"", .{ cb.format(&kb), cfg.sounds[o].name() });
-        } else {
-            cfg.sounds[i].key = cb;
-            cfg.dirty = true;
+        // As mesmas regras dos atalhos do app: nada que dispararia ao digitar, que já é de
+        // outra coisa (copiar, colar, desfazer, apagar por palavra, ir para a aba N) nem o AltGr.
+        switch (atalhos.Personalizados.sozinha(cb)) {
+            .sem_modificador => ctx.st.showToast(ctx.now_ms, true, "use Ctrl, Alt ou uma tecla F: {s} dispararia ao digitar", "use Ctrl, Alt or an F key: {s} would fire while typing", .{cb.format(&kb)}),
+            .reservado => ctx.st.showToast(ctx.now_ms, true, "{s} já é de outra coisa do app (copiar, colar, desfazer…)", "{s} already belongs to something else in the app (copy, paste, undo…)", .{cb.format(&kb)}),
+            .altgr => ctx.st.showToast(ctx.now_ms, true, "{s} é o AltGr em muitos teclados: dispararia ao digitar", "{s} is AltGr on many keyboards: it would fire while typing", .{cb.format(&kb)}),
+            .em_uso, .ok => if (ctx.st.teclas.dono(cb, null)) |a| {
+                const at = atalhos.deAcao(a);
+                ctx.st.showToast(ctx.now_ms, true, "{s} já é de \"{s}\"", "{s} is already \"{s}\"", .{ cb.format(&kb), i18n.tr(at.pt, at.en) });
+            } else if (cfg.keyOwner(cb, i)) |o| {
+                ctx.st.showToast(ctx.now_ms, true, "{s} já toca \"{s}\"", "{s} already plays \"{s}\"", .{ cb.format(&kb), cfg.sounds[o].name() });
+            } else {
+                cfg.sounds[i].key = cb;
+                cfg.dirty = true;
+            },
         }
         return true;
     }
     if (!s.voice_soundboard or cfg.n == 0) return false;
-    // Digitando num campo (a caixa de texto, a busca): Ctrl+letra é do campo.
-    if (ctx.io.*.WantTextInput and !ctx.io.*.KeyCtrl and !ctx.io.*.KeyAlt) return false;
-    for (cfg.constSlice(), 0..) |*snd, i| if (snd.key) |cb| if (teclas.hit(ctx.io, cb, false)) playUi(ctx, i);
+    // Digitando num campo (a caixa de texto, a busca): só Ctrl ou Alt disparam, e nunca o
+    // que edita texto (colar não toca um som na call).
+    const digitando = ctx.io.*.WantTextInput;
+    const looping = mesa_audio.loopingMask();
+    for (cfg.constSlice(), 0..) |*snd, i| if (snd.key) |cb| if (teclas.hit(ctx.io, cb, false)) {
+        if (digitando and !atalhos.somDigitando(cb)) continue;
+        // Em loop: o atalho dele para (em vez de empilhar outro por cima).
+        if (looping.has(snd.id)) pararSom(snd.id) else playUi(ctx, i);
+    };
     return false;
 }
 
+/// A troca de atalho no editor do painel fica com o Esc (só cancela a troca, o painel
+/// continua aberto: ui/popup.zig).
+pub fn ownsEsc() bool {
+    const cap = capturing orelse return false;
+    return cap.onde == .painel;
+}
+
+/// Os atalhos dos sons, depois de ler o settings.kdl (e as trocas das ações): os que as
+/// regras de agora recusam (copiar, colar, AltGr…) ou que uma ação do app usa saem.
+pub fn conferirAtalhos(kb: *const atalhos.Personalizados) void {
+    for (cfg.slice()) |*snd| if (snd.key) |cb| {
+        if (atalhos.Personalizados.sozinha(cb) != .ok or kb.dono(cb, null) != null) snd.key = null;
+    };
+}
+
+/// O som que já toca com esta combinação (Configurações → Atalhos de teclado avisa).
+pub fn somDoAtalho(cb: comb.Combinacao) ?[]const u8 {
+    const i = cfg.keyOwner(cb, null) orelse return null;
+    return cfg.sounds[i].name();
+}
+
+/// O nome do último som tocado direto na call por Buscar sons (para o aviso, se não tocar).
+var busca_nome: [mesa.name_max]u8 = undefined;
+var busca_nome_len: usize = 0;
+
+pub fn lembrarNomeBusca(nome: []const u8) void {
+    const n = @min(nome.len, busca_nome.len);
+    @memcpy(busca_nome[0..n], nome[0..n]);
+    busca_nome_len = n;
+}
+
 fn failNotice(ctx: *d.Ctx, failed: u32) void {
-    const slot = (failed >> 8) -| 1;
-    const name = if (slot < cfg.n) cfg.sounds[slot].name() else "?";
+    const slot: usize = (failed >> 8) -| 1;
+    // O som pelo lugar fixo; o tocado direto de Buscar sons pelo nome guardado. Um som que
+    // já saiu da lista não ganha aviso.
+    const name = if (slot == mesa_audio.busca_call_slot)
+        (if (busca_nome_len > 0) busca_nome[0..busca_nome_len] else return)
+    else if (slot < mesa.max_sounds)
+        (if (cfg.indexOf(@intCast(slot))) |i| cfg.sounds[i].name() else return)
+    else
+        return;
     switch (failed & 0xff) {
         1 => ctx.st.showToast(ctx.now_ms, true, "\"{s}\" passa de 10 MB", "\"{s}\" is over 10 MB", .{name}),
         2 => ctx.st.showToast(ctx.now_ms, true, "\"{s}\" passa de 60 s", "\"{s}\" is longer than 60 s", .{name}),
@@ -192,6 +259,7 @@ fn failNotice(ctx: *d.Ctx, failed: u32) void {
         4, 5 => ctx.st.showToast(ctx.now_ms, true, "\"{s}\" está estragado ou não tem som", "\"{s}\" is damaged or has no sound", .{name}),
         6 => ctx.st.showToast(ctx.now_ms, true, "o arquivo de \"{s}\" sumiu da pasta da mesa", "the file for \"{s}\" is gone from the soundboard folder", .{name}),
         mesa_audio.falha_saida => ctx.st.showToast(ctx.now_ms, true, "não há saída de som para tocar \"{s}\"", "there's no sound output to play \"{s}\"", .{name}),
+        mesa_audio.falha_fora_call => ctx.st.showToast(ctx.now_ms, true, "\"{s}\" não tocou: você saiu da call", "\"{s}\" didn't play: you left the call", .{name}),
         else => ctx.st.showToast(ctx.now_ms, true, "sem memória para tocar \"{s}\"", "out of memory playing \"{s}\"", .{name}),
     }
 }
@@ -206,12 +274,15 @@ pub fn open(ctx: *d.Ctx, x: f32, y: f32) void {
 var grid_scroll: f32 = 0;
 /// O volume aberto embaixo das abas (o botão do alto-falante).
 var vol_aberto = false;
-/// Os efeitos (velocidade/pitch e loop) abertos embaixo das abas.
+/// A velocidade/pitch aberta embaixo das abas.
 var fx_aberto = false;
 /// Mexeu num volume: grava quando soltar o mouse.
 var vol_mudou = false;
-/// Quando cada botão foi clicado (o pulinho).
+/// Quando cada botão foi clicado (o pulinho), pelo lugar fixo.
 var clicado_ms: [mesa.max_sounds]i64 = @splat(0);
+/// Onde o painel foi desenhado por último: um arquivo solto em cima dele entra na mesa;
+/// fora dele, vai para onde iria sem o painel (o anexo da conversa).
+var painel_rect: d.Rect = .{ .x = 0, .y = 0, .w = 0, .h = 0 };
 
 /// Busca local em "Seus sons".
 var busca_local: [65]u8 = @splat(0);
@@ -219,21 +290,16 @@ var busca_local: [65]u8 = @splat(0);
 var cat_filtro: [mesa.cat_max + 1]u8 = @splat(0);
 var cat_filtro_len: usize = 0;
 
-/// Arraste para reordenar botões direto na grade.
-const DragSom = struct {
-    idx: usize,
-    start: c.ImVec2,
-    active: bool = false,
-};
-var drag_som: ?DragSom = null;
+/// Onde o arraste para reordenar começou e se já passou de um clique (o som arrastado é
+/// `painel.arraste`, pelo lugar fixo).
+var drag_start: c.ImVec2 = .{ .x = 0, .y = 0 };
+var drag_ativo = false;
 
-/// Menu de contexto (botão direito) num som da grade.
-var ctx_menu_idx: ?usize = null;
+/// O menu do botão direito num som da grade (o som é `painel.menu`).
 var ctx_menu_anchor: d.Rect = .{ .x = 0, .y = 0, .w = 1, .h = 1 };
 var ctx_menu_key: u8 = 0;
 
-/// Editor rápido de um som (aberto pelo botão direito -> Editar som…).
-var edit_idx: ?usize = null;
+/// Os textos do editor rápido (o som é `painel.editando`).
 var edit_nome: [mesa.name_max + 1]u8 = @splat(0);
 var edit_emoji: [mesa.emoji_max + 1]u8 = @splat(0);
 var edit_cat: [mesa.cat_max + 1]u8 = @splat(0);
@@ -247,6 +313,12 @@ const cols: usize = 3;
 const tile_h: f32 = 64;
 const gap: f32 = 8;
 const rodape_h: f32 = 98;
+/// O rodapé da aba Buscar sons (o "Parar tudo").
+const rodape_busca_h: f32 = 46;
+/// As categorias: a altura de uma linha de chips e o espaço entre eles.
+const chip_h: f32 = 24;
+const chip_gap: f32 = 5;
+const max_cats = 32;
 
 const cores_som = [_]u32{ 0, 0xE74C3C, 0xE67E22, 0xF1C40F, 0x2ECC71, 0x1ABC9C, 0x3498DB, 0x9B59B6, 0xFF5599 };
 const emojis_rapidos = [_][]const u8{ "🔥", "💀", "💨", "🎺", "😂", "🔊" };
@@ -257,9 +329,9 @@ fn topoCorpo() f32 {
     return moldura.cab_h + 12 + abas_h + 12 + extra;
 }
 
-fn abrirEditor(i: usize) void {
-    if (i >= cfg.n) return;
-    edit_idx = i;
+fn abrirEditor(id: u8) void {
+    const i = cfg.indexOf(id) orelse return;
+    painel.editando = id;
     vol_aberto = false;
     fx_aberto = false;
     edit_trim_drag = 0;
@@ -272,24 +344,16 @@ fn abrirEditor(i: usize) void {
     @memcpy(edit_cat[0..s.cat_len], s.cat());
 }
 
-fn salvarEditorTextos(i: usize) void {
-    if (i >= cfg.n) return;
-    const s = &cfg.sounds[i];
-    const nm = std.mem.trim(u8, std.mem.sliceTo(&edit_nome, 0), " \t\r\n");
-    if (nm.len > 0 and !std.mem.eql(u8, nm, s.name())) {
-        s.setName(nm);
-        cfg.dirty = true;
-    }
-    const em = std.mem.trim(u8, std.mem.sliceTo(&edit_emoji, 0), " \t\r\n");
-    if (!std.mem.eql(u8, em, s.emoji())) {
-        s.setEmoji(em);
-        cfg.dirty = true;
-    }
-    const ct = std.mem.trim(u8, std.mem.sliceTo(&edit_cat, 0), " \t\r\n");
-    if (!std.mem.eql(u8, ct, s.cat())) {
-        s.setCat(ct);
-        cfg.dirty = true;
-    }
+/// Grava os textos do editor no som dele, pelo lugar fixo (core/mesa_som.zig `editar`).
+fn salvarEditorTextos(id: u8) void {
+    _ = cfg.editar(id, std.mem.sliceTo(&edit_nome, 0), std.mem.sliceTo(&edit_emoji, 0), std.mem.sliceTo(&edit_cat, 0));
+}
+
+fn fecharEditor() void {
+    painel.editando = null;
+    if (capturing) |cap| if (cap.onde == .painel) {
+        capturing = null;
+    };
 }
 
 fn temFavoritos() bool {
@@ -297,14 +361,15 @@ fn temFavoritos() bool {
     return false;
 }
 
-/// Coleta categorias únicas existentes nos sons (em ordem de aparição).
-fn coletarCategorias(out: *[16][]const u8) usize {
+/// Coleta categorias únicas existentes nos sons (em ordem de aparição), sem diferença de
+/// maiúsculas nem de acentos.
+fn coletarCategorias(out: *[max_cats][]const u8) usize {
     var n: usize = 0;
     for (cfg.constSlice()) |*s| {
         const ct = s.cat();
         if (ct.len == 0) continue;
         const ja = for (out[0..n]) |e| {
-            if (std.ascii.eqlIgnoreCase(e, ct)) break true;
+            if (mesa.mesmaCategoria(e, ct)) break true;
         } else false;
         if (ja) continue;
         if (n >= out.len) break;
@@ -314,13 +379,17 @@ fn coletarCategorias(out: *[16][]const u8) usize {
     return n;
 }
 
+fn filtroFavoritos() bool {
+    return cat_filtro_len == 1 and cat_filtro[0] == 1;
+}
+
 /// Monta a lista de índices visíveis em `out` (favoritos primeiro, filtrado por busca e categoria).
 fn montarVisiveis(out: *[mesa.max_sounds]usize) usize {
     const q_raw = std.mem.trim(u8, std.mem.sliceTo(&busca_local, 0), " \t\r\n");
     var qb: [128]u8 = undefined;
     const q = dobrar(&qb, null, q_raw);
     const cf = cat_filtro[0..cat_filtro_len];
-    const so_fav = cf.len == 1 and cf[0] == 1;
+    const so_fav = filtroFavoritos();
     var n: usize = 0;
     // Passada 0 = favoritos, passada 1 = demais.
     for (0..2) |pass| {
@@ -328,7 +397,7 @@ fn montarVisiveis(out: *[mesa.max_sounds]usize) usize {
         if (so_fav and !want_fav) continue;
         for (cfg.constSlice(), 0..) |*s, i| {
             if (s.favorite != want_fav) continue;
-            if (!so_fav and cf.len > 0 and !std.ascii.eqlIgnoreCase(s.cat(), cf)) continue;
+            if (!so_fav and cf.len > 0 and !mesa.mesmaCategoria(s.cat(), cf)) continue;
             if (q.len > 0) {
                 var nb: [128]u8 = undefined;
                 var cb: [64]u8 = undefined;
@@ -344,25 +413,40 @@ fn montarVisiveis(out: *[mesa.max_sounds]usize) usize {
     return n;
 }
 
-/// O painel: as abas, o volume/efeitos, busca, categorias, a grade de sons e o rodapé.
+/// Um arquivo solto na janela em (x, y) (os pontos da interface) vai para a mesa: só em
+/// cima do painel aberto. Fora dele, vai para onde iria sem o painel.
+pub fn recebeSoltar(st: *const state.State, x: f32, y: f32) bool {
+    if (st.popup != .mesa_som) return false;
+    // Os eventos chegam antes do desenho do quadro: vale o do quadro anterior.
+    if (!painel.aberto(frameAgora())) return false;
+    return painel_rect.contains(x, y);
+}
+
+/// O painel: as abas, o volume/velocidade, busca, categorias, a grade de sons e o rodapé.
 pub fn draw(ctx: *d.Ctx, x: f32, y: f32) void {
     const s = &ctx.st.settings;
-    if (edit_idx) |ei| if (ei >= cfg.n) {
-        edit_idx = null;
-    };
-    const editando = edit_idx != null;
+    // Fechou (Esc, clique fora) e abriu de novo: o editor, o menu e o arraste de antes saem.
+    if (painel.quadro(frameAgora())) {
+        drag_ativo = false;
+        edit_trim_drag = 0;
+        if (capturing) |cap| if (cap.onde == .painel) {
+            capturing = null;
+        };
+    }
+    painel.conferir(&cfg);
+    const editando = painel.editando != null;
     const find = !editando and busca.aba == 1;
 
-    var cats: [16][]const u8 = undefined;
+    var cats: [max_cats][]const u8 = undefined;
     const n_cats = coletarCategorias(&cats);
     const tem_fav = temFavoritos();
     const mostra_cats = cfg.n > 0 and (tem_fav or n_cats > 0);
-    if (cat_filtro_len == 1 and cat_filtro[0] == 1 and !tem_fav) {
+    if (filtroFavoritos() and !tem_fav) {
         cat_filtro_len = 0;
-    } else if (cat_filtro_len > 0 and !(cat_filtro_len == 1 and cat_filtro[0] == 1)) {
+    } else if (cat_filtro_len > 0 and !filtroFavoritos()) {
         const cf = cat_filtro[0..cat_filtro_len];
         const ok = for (cats[0..n_cats]) |ct| {
-            if (std.ascii.eqlIgnoreCase(ct, cf)) break true;
+            if (mesa.mesmaCategoria(ct, cf)) break true;
         } else false;
         if (!ok) cat_filtro_len = 0;
     }
@@ -376,16 +460,21 @@ pub fn draw(ctx: *d.Ctx, x: f32, y: f32) void {
         .titulo = i18n.tr("Nenhum som ainda", "No sounds yet"),
         .texto = i18n.tr("Ponha um com Adicionar som… ou arraste um áudio para cá.", "Add one with Add sound… or drop an audio file here."),
     };
-    const filtro_h: f32 = if (cfg.n > 0) (38 + (if (mostra_cats) @as(f32, 32) else 0)) else 0;
+    const area_w = largura - 2 * moldura.pad;
+    // As categorias quebram de linha (nunca passam da borda): a altura vem das linhas.
+    const linhas_cats: usize = if (mostra_cats) categorias(ctx, null, 0, 0, area_w, tem_fav, cats[0..n_cats]) else 0;
+    const cats_h: f32 = if (linhas_cats > 0) @as(f32, @floatFromInt(linhas_cats)) * (chip_h + chip_gap) + 3 else 0;
+    const filtro_h: f32 = if (cfg.n > 0) 38 + cats_h else 0;
     const grid_h = if (cfg.n == 0) moldura.alturaVazio(ctx, largura, vazio) else if (n_vis == 0) @as(f32, 72) else @as(f32, @floatFromInt(rows)) * (tile_h + gap) - gap;
     const corpo = topoCorpo();
     const h = if (editando)
-        @min(@as(f32, 540), max_h)
+        @min(@as(f32, 580), max_h)
     else if (find)
-        @min(@as(f32, 560) + (if (vol_aberto) vol_h + 10 else if (fx_aberto) fx_h + 10 else 0), max_h)
+        @min(@as(f32, 560) + rodape_busca_h + (if (vol_aberto) vol_h + 10 else if (fx_aberto) fx_h + 10 else 0), max_h)
     else
         @min(corpo + filtro_h + grid_h + 14 + rodape_h, max_h);
     const r = popup.lugar(ctx, x, y, largura, h, .{});
+    painel_rect = r;
     const dl = popup.beginWindow("##soundboard", r);
     defer c.ImGui_End();
     qa.mark(r, "soundboard-card", .{});
@@ -408,20 +497,24 @@ pub fn draw(ctx: *d.Ctx, x: f32, y: f32) void {
         .fechar = .{ .id = id_panel, .marca = "soundboard-close" },
     });
     if (top.fechou) {
-        edit_idx = null;
-        drag_som = null;
+        fecharEditor();
+        painel.arraste = null;
+        painel.menu = null;
         return popup.close(ctx);
     }
 
-    if (edit_idx) |ei| {
-        return editorSom(ctx, dl, r, top.y, ei, cats[0..n_cats]);
+    if (painel.editando) |eid| {
+        return editorSom(ctx, dl, r, top.y, eid, cats[0..n_cats]);
     }
 
-    // As abas embaixo do cabeçalho e, na ponta direita, FX (pitch/loop) e volume.
+    // As abas embaixo do cabeçalho e, na ponta direita, a velocidade e o volume.
     busca.abas(ctx, dl, r.x + moldura.pad, top.y);
     const vol_r: d.Rect = .{ .x = r.right() - moldura.pad - 34, .y = top.y, .w = 34, .h = abas_h };
     botaoVolume(ctx, dl, vol_r);
-    botaoFx(ctx, dl, .{ .x = vol_r.x - 6 - 52, .y = top.y, .w = 52, .h = abas_h });
+    var vb: [16]u8 = undefined;
+    const fx_lbl = estado.rotuloVelocidade(&vb, fx_pitch);
+    const fx_w = @max(d.width(ctx.ui.get(.semibold), 11.5, fx_lbl) + 20, 44);
+    botaoFx(ctx, dl, .{ .x = vol_r.x - 6 - fx_w, .y = top.y, .w = fx_w, .h = abas_h }, fx_lbl);
     if (vol_aberto) painelVolume(ctx, dl, .{ .x = r.x + moldura.pad, .y = top.y + abas_h + 10, .w = r.w - 2 * moldura.pad, .h = vol_h });
     if (fx_aberto) painelFx(ctx, dl, .{ .x = r.x + moldura.pad, .y = top.y + abas_h + 10, .w = r.w - 2 * moldura.pad, .h = fx_h });
     if (vol_mudou and !c.ImGui_IsMouseDown(0)) {
@@ -429,7 +522,17 @@ pub fn draw(ctx: *d.Ctx, x: f32, y: f32) void {
         ctx.act(.save_settings);
     }
     var y_corpo = r.y + corpo;
-    if (find) return busca.painel(ctx, dl, .{ .x = r.x + moldura.pad, .y = y_corpo, .w = r.w - 2 * moldura.pad, .h = r.bottom() - y_corpo - 14 });
+    const playing = mesa_audio.playingMask();
+    if (find) {
+        busca.painel(ctx, dl, .{ .x = r.x + moldura.pad, .y = y_corpo, .w = r.w - 2 * moldura.pad, .h = r.bottom() - y_corpo - 14 - rodape_busca_h });
+        // O "Parar tudo" também aqui: um som tocado direto na call (ou em loop) para daqui.
+        const stop_l = i18n.tr("Parar tudo", "Stop all");
+        const stop_r: d.Rect = .{ .x = r.x + moldura.pad, .y = r.bottom() - rodape_busca_h + 2, .w = moldura.larguraBotao(ctx, stop_l), .h = 32 };
+        qa.mark(stop_r, "soundboard-find-stop", .{});
+        if (moldura.botao(ctx, dl, id_panel + 0x103, stop_r, stop_l, if (playing.any()) .perigo else .secundario, true)) stopAll();
+        if (playing.any()) anim.every(if (anim.on(.voz)) 50 else 500);
+        return;
+    }
 
     // Busca local e abas de categorias/favoritos em "Seus sons".
     if (cfg.n > 0) {
@@ -438,13 +541,13 @@ pub fn draw(ctx: *d.Ctx, x: f32, y: f32) void {
         _ = forum.textInput(ctx, dl, sr, "##mesa-busca-local", i18n.trZ("Buscar nos seus sons…", "Search your sounds…").ptr, &busca_local, 0);
         y_corpo += 38;
         if (mostra_cats) {
-            barraCategorias(ctx, dl, r.x + moldura.pad, y_corpo, r.w - 2 * moldura.pad, tem_fav, cats[0..n_cats]);
-            y_corpo += 32;
+            _ = categorias(ctx, dl, r.x + moldura.pad, y_corpo, area_w, tem_fav, cats[0..n_cats]);
+            y_corpo += cats_h;
         }
     }
 
     const usable = s.voice_soundboard and !muted;
-    const playing = mesa_audio.playingMask();
+    const looping = mesa_audio.loopingMask();
     const andamento = anim.on(.voz);
     if (playing.any()) anim.every(if (andamento) 50 else 500);
     const tw = (r.w - 2 * moldura.pad - gap * @as(f32, @floatFromInt(cols - 1))) / @as(f32, @floatFromInt(cols));
@@ -458,32 +561,34 @@ pub fn draw(ctx: *d.Ctx, x: f32, y: f32) void {
 
     // Atualiza estado do drag-and-drop na grade.
     const pode_arrastar = std.mem.trim(u8, std.mem.sliceTo(&busca_local, 0), " ").len == 0 and cat_filtro_len == 0 and !dropdown.anyOpen();
-    if (!pode_arrastar) drag_som = null;
-    if (drag_som) |*dg| {
-        if (!dg.active and !c.ImGui_IsMouseDown(0)) {
-            drag_som = null;
+    if (!pode_arrastar) painel.arraste = null;
+    if (painel.arraste == null) drag_ativo = false;
+    if (painel.arraste != null) {
+        if (!drag_ativo and !c.ImGui_IsMouseDown(0)) {
+            painel.arraste = null;
         } else {
-            if (!dg.active) {
-                const dx = ctx.mouse.x - dg.start.x;
-                const dy = ctx.mouse.y - dg.start.y;
-                if (dx * dx + dy * dy >= 36) dg.active = true;
+            if (!drag_ativo) {
+                const dx = ctx.mouse.x - drag_start.x;
+                const dy = ctx.mouse.y - drag_start.y;
+                if (dx * dx + dy * dy >= 36) drag_ativo = true;
             }
-            if (dg.active and c.ImGui_IsKeyPressed(c.ImGuiKey_Escape)) drag_som = null;
+            if (drag_ativo and c.ImGui_IsKeyPressed(c.ImGuiKey_Escape)) painel.arraste = null;
         }
     }
-    const arrastando = if (drag_som) |dg| dg.active else false;
+    const arrastando = painel.arraste != null and drag_ativo;
 
     const max_scroll = @max(grid_h - grid.h, 0);
     if (ctx.hovering(grid) and ctx.io.*.MouseWheel != 0 and !dropdown.anyOpen()) grid_scroll -= ctx.io.*.MouseWheel * 40;
     grid_scroll = std.math.clamp(grid_scroll, 0, max_scroll);
 
     var alvo_vis: ?usize = null;
-    var stop_clicked: ?usize = null;
+    var stop_clicked: ?u8 = null;
 
     // O recorte deixa a sombra do botão apertado e a borda de 2 pontos aparecerem inteiras.
     c.ImDrawList_PushClipRect(dl, d.v(grid.x, grid.y - 3), d.v(grid.right(), grid.bottom() + 3), true);
     for (vis[0..n_vis], 0..) |i, vi| {
         const snd = &cfg.sounds[i];
+        const sid = snd.id;
         const col = vi % cols;
         const row = vi / cols;
         const tr: d.Rect = .{ .x = r.x + moldura.pad + @as(f32, @floatFromInt(col)) * (tw + gap), .y = grid.y - grid_scroll + @as(f32, @floatFromInt(row)) * (tile_h + gap), .w = tw, .h = tile_h };
@@ -491,69 +596,69 @@ pub fn draw(ctx: *d.Ctx, x: f32, y: f32) void {
         if (tr.bottom() <= grid.y or tr.y >= grid.bottom()) continue;
         if (tr.y + tr.h / 2 < grid.y or tr.y + tr.h / 2 > grid.bottom()) continue;
 
-        const on = playing.has(i);
+        const on = playing.has(sid);
         var stop_hit = false;
         const stop_r: d.Rect = .{ .x = tr.right() - 22, .y = tr.y + 4, .w = 18, .h = 18 };
         if (on and !arrastando) {
-            const sh = d.hit(ctx, id_panel + 0x200 + i, stop_r);
+            const sh = d.hit(ctx, id_panel + 0x200 + @as(usize, sid), stop_r);
             qa.mark(stop_r, "soundboard-tile-stop:{d}", .{i});
             if (sh.clicked) {
                 stop_hit = true;
-                stop_clicked = i;
+                stop_clicked = sid;
             }
         }
 
-        const hb = d.hit(ctx, id_panel + 1 + i, tr);
+        const hb = d.hit(ctx, id_panel + 1 + @as(usize, sid), tr);
         qa.mark(tr, "soundboard-tile:{d}", .{i});
         if (on) qa.mark(tr, "soundboard-playing:{d}", .{i});
+        if (snd.loop) qa.mark(tr, "soundboard-loop:{d}", .{i});
         if (arrastando and tr.contains(ctx.mouse.x, ctx.mouse.y)) alvo_vis = vi;
 
-        const sendo_arrastado = arrastando and drag_som != null and drag_som.?.idx == i;
+        const sendo_arrastado = arrastando and painel.arraste.? == sid;
         const alvo_aqui = arrastando and alvo_vis != null and alvo_vis.? == vi and !sendo_arrastado;
-        cartao(ctx, dl, snd, i, tr, hb, on, usable, andamento, sendo_arrastado, alvo_aqui, stop_r);
+        cartao(ctx, dl, snd, tr, hb, on, looping.has(sid), usable, andamento, sendo_arrastado, alvo_aqui, stop_r);
         if (!arrastando) d.tip(ctx, tr, snd.name(), hb.hovered and !(on and ctx.hovering(stop_r)));
         if (on and !arrastando) d.tip(ctx, stop_r, i18n.tr("Parar este som", "Stop this sound"), ctx.hovering(stop_r));
 
         if (pode_arrastar and hb.hovered and c.ImGui_IsMouseClicked(0) and !(on and ctx.hovering(stop_r))) {
-            drag_som = .{ .idx = i, .start = ctx.mouse };
+            painel.arraste = sid;
+            drag_ativo = false;
+            drag_start = ctx.mouse;
         }
         if (hb.clicked and !stop_hit and !arrastando) {
-            clicado_ms[i] = ctx.now_ms;
+            clicado_ms[sid] = ctx.now_ms;
             playUi(ctx, i);
         }
         if (hb.right and !arrastando) {
-            ctx_menu_idx = i;
+            painel.menu = sid;
             ctx_menu_anchor = .{ .x = ctx.mouse.x, .y = ctx.mouse.y, .w = 1, .h = 1 };
             dropdown.toggle(@intFromPtr(&ctx_menu_key));
         }
     }
     c.ImDrawList_PopClipRect(dl);
 
-    if (stop_clicked) |si| {
-        mesa_audio.pararLugar(si);
-        voz_audio.wakeBoard();
-    }
+    if (stop_clicked) |sid| pararSom(sid);
 
-    if (drag_som) |dg| if (dg.active) {
+    // Soltou: o som arrastado vai para o lugar do alvo. Nada para de tocar: o que toca
+    // segue pelo lugar fixo, não pela posição.
+    if (painel.arraste) |aid| if (drag_ativo) {
         if (!c.ImGui_IsMouseDown(0)) {
             if (alvo_vis) |av| if (av < n_vis) {
                 const dest_idx = vis[av];
-                if (dest_idx != dg.idx and dg.idx < cfg.n and dest_idx < cfg.n) {
-                    const fav_dest = cfg.sounds[dest_idx].favorite;
-                    cfg.sounds[dg.idx].favorite = fav_dest;
-                    cfg.moveTo(dg.idx, dest_idx);
-                    stopAll();
-                    for (&mesa_audio.duracao) |*x2| x2.store(0, .release);
-                }
+                if (cfg.indexOf(aid)) |from| if (dest_idx != from and dest_idx < cfg.n) {
+                    cfg.sounds[from].favorite = cfg.sounds[dest_idx].favorite;
+                    cfg.moveTo(from, dest_idx);
+                };
             };
-            drag_som = null;
+            painel.arraste = null;
+            drag_ativo = false;
         } else {
             c.ImGui_SetMouseCursor(c.ImGuiMouseCursor_Hand);
-            if (dg.idx < cfg.n) fantasmaSom(ctx, &cfg.sounds[dg.idx], tw);
+            if (cfg.indexOf(aid)) |from| fantasmaSom(ctx, &cfg.sounds[from], tw);
         }
     };
 
-    if (ctx_menu_idx) |ci| menuContextoSom(ctx, ci, playing.has(ci));
+    if (painel.menu) |mid| menuContextoSom(ctx, mid, playing.has(mid));
 
     rodape(ctx, dl, r, playing.any());
 }
@@ -569,67 +674,67 @@ fn fantasmaSom(ctx: *d.Ctx, snd: *const mesa.Sound, tw: f32) void {
     _ = d.textClipped(fg, ctx.ui.get(.semibold), 13, rect.x + 12, d.centerY(rect, 13), ctx.col(.text), titulo, rect.w - 24);
 }
 
-fn barraCategorias(ctx: *d.Ctx, dl: *c.ImDrawList, x0: f32, y: f32, w: f32, tem_fav: bool, cats: []const []const u8) void {
-    var x = x0;
-    const fim = x0 + w;
+/// Os chips de "Todos", "★ Favoritos" e cada categoria, em linhas que quebram em vez de
+/// passar da borda. Sem `dl`, só mede: devolve quantas linhas.
+fn categorias(ctx: *d.Ctx, dl: ?*c.ImDrawList, x0: f32, y0: f32, w: f32, tem_fav: bool, cats: []const []const u8) usize {
     const f = ctx.ui.get(.medium);
-    {
-        const lbl = i18n.tr("Todos", "All");
-        const cw = d.width(f, 11.5, lbl) + 18;
-        const r: d.Rect = .{ .x = x, .y = y, .w = cw, .h = 24 };
-        const hb = d.hit(ctx, id_panel + 0x160, r);
-        const on = cat_filtro_len == 0;
-        d.rect(dl, r, if (on) ctx.col(.accent).alpha(0.2) else if (hb.hovered) ctx.col(.hover) else ctx.col(.rail).alpha(0.5), 12);
-        d.border(dl, r, if (on) ctx.col(.accent) else ctx.col(.border), 12, 1);
-        d.text(dl, f, 11.5, r.x + 9, d.centerY(r, 11.5), if (on) ctx.col(.text) else ctx.col(.muted), lbl);
+    var rotulos: [max_cats + 2][]const u8 = undefined;
+    var n: usize = 0;
+    rotulos[n] = i18n.tr("Todos", "All");
+    n += 1;
+    if (tem_fav) {
+        rotulos[n] = i18n.tr("★ Favoritos", "★ Favorites");
+        n += 1;
+    }
+    const primeiro_cat = n;
+    for (cats) |ct| {
+        rotulos[n] = ct;
+        n += 1;
+    }
+    var larg: [max_cats + 2]f32 = undefined;
+    for (rotulos[0..n], 0..) |l, k| larg[k] = @min(d.width(f, 11.5, l) + 18, w);
+    var xs: [max_cats + 2]f32 = undefined;
+    var linhas: [max_cats + 2]u8 = undefined;
+    const n_linhas = estado.quebrar(larg[0..n], w, chip_gap, xs[0..n], linhas[0..n]);
+    const lista = dl orelse return n_linhas;
+    for (rotulos[0..n], 0..) |lbl, k| {
+        const r: d.Rect = .{ .x = x0 + xs[k], .y = y0 + @as(f32, @floatFromInt(linhas[k])) * (chip_h + chip_gap), .w = larg[k], .h = chip_h };
+        const hb = d.hit(ctx, id_panel + 0x160 + k, r);
+        const on = if (k == 0)
+            cat_filtro_len == 0
+        else if (tem_fav and k == 1)
+            filtroFavoritos()
+        else
+            cat_filtro_len > 0 and !filtroFavoritos() and mesa.mesmaCategoria(cat_filtro[0..cat_filtro_len], lbl);
+        qa.mark(r, "soundboard-cat:{d}", .{k});
+        d.rect(lista, r, if (on) ctx.col(.accent).alpha(0.2) else if (hb.hovered) ctx.col(.hover) else ctx.col(.rail).alpha(0.5), 12);
+        d.border(lista, r, if (on) ctx.col(.accent) else ctx.col(.border), 12, 1);
+        const lw = d.textClipped(lista, f, 11.5, r.x + 9, d.centerY(r, 11.5), if (on) ctx.col(.text) else ctx.col(.muted), lbl, r.w - 18);
+        if (lw >= r.w - 19) d.tip(ctx, r, lbl, hb.hovered);
         if (hb.clicked) {
-            cat_filtro_len = 0;
+            if (k == 0) {
+                cat_filtro_len = 0;
+            } else if (k < primeiro_cat) {
+                cat_filtro[0] = 1;
+                cat_filtro_len = 1;
+            } else {
+                const m = @min(lbl.len, mesa.cat_max);
+                @memcpy(cat_filtro[0..m], lbl[0..m]);
+                cat_filtro_len = m;
+            }
             grid_scroll = 0;
         }
-        x += cw + 5;
     }
-    if (tem_fav and x < fim - 40) {
-        const lbl = i18n.tr("★ Favoritos", "★ Favorites");
-        const cw = @min(d.width(f, 11.5, lbl) + 18, fim - x);
-        const r: d.Rect = .{ .x = x, .y = y, .w = cw, .h = 24 };
-        const hb = d.hit(ctx, id_panel + 0x161, r);
-        const on = cat_filtro_len == 1 and cat_filtro[0] == 1;
-        d.rect(dl, r, if (on) ctx.col(.accent).alpha(0.2) else if (hb.hovered) ctx.col(.hover) else ctx.col(.rail).alpha(0.5), 12);
-        d.border(dl, r, if (on) ctx.col(.accent) else ctx.col(.border), 12, 1);
-        _ = d.textClipped(dl, f, 11.5, r.x + 9, d.centerY(r, 11.5), if (on) ctx.col(.text) else ctx.col(.muted), lbl, r.w - 18);
-        if (hb.clicked) {
-            cat_filtro[0] = 1;
-            cat_filtro_len = 1;
-            grid_scroll = 0;
-        }
-        x += cw + 5;
-    }
-    for (cats, 0..) |ct, ci| {
-        if (x >= fim - 36) break;
-        const cw = @min(d.width(f, 11.5, ct) + 18, fim - x);
-        const r: d.Rect = .{ .x = x, .y = y, .w = cw, .h = 24 };
-        const hb = d.hit(ctx, id_panel + 0x162 + ci, r);
-        const on = cat_filtro_len > 0 and !(cat_filtro_len == 1 and cat_filtro[0] == 1) and std.ascii.eqlIgnoreCase(cat_filtro[0..cat_filtro_len], ct);
-        d.rect(dl, r, if (on) ctx.col(.accent).alpha(0.2) else if (hb.hovered) ctx.col(.hover) else ctx.col(.rail).alpha(0.5), 12);
-        d.border(dl, r, if (on) ctx.col(.accent) else ctx.col(.border), 12, 1);
-        _ = d.textClipped(dl, f, 11.5, r.x + 9, d.centerY(r, 11.5), if (on) ctx.col(.text) else ctx.col(.muted), ct, r.w - 18);
-        if (hb.clicked) {
-            const n = @min(ct.len, mesa.cat_max);
-            @memcpy(cat_filtro[0..n], ct[0..n]);
-            cat_filtro_len = n;
-            grid_scroll = 0;
-        }
-        x += cw + 5;
-    }
+    return n_linhas;
 }
 
-fn menuContextoSom(ctx: *d.Ctx, i: usize, playing: bool) void {
-    if (i >= cfg.n) {
-        ctx_menu_idx = null;
+fn menuContextoSom(ctx: *d.Ctx, id: u8, playing: bool) void {
+    const i = cfg.indexOf(id) orelse {
+        painel.menu = null;
         return;
-    }
+    };
     const key = @intFromPtr(&ctx_menu_key);
-    const n_rows: f32 = if (playing) 5 else 4;
+    const n_rows: f32 = if (playing) 6 else 5;
     if (dropdown.begin(ctx, key, ctx_menu_anchor, 195, n_rows * 29)) |dd_c| {
         var dd = dd_c;
         defer dd.end();
@@ -647,8 +752,18 @@ fn menuContextoSom(ctx: *d.Ctx, i: usize, playing: bool) void {
             const row = dd.row(29, false);
             _ = d.textClipped(dd.dl, f, 13, row.rect.x + 10, d.centerY(row.rect, 13), ctx.col(.text), i18n.tr("Parar", "Stop"), row.rect.w - 20);
             if (row.hit.clicked) {
-                mesa_audio.pararLugar(i);
-                voz_audio.wakeBoard();
+                pararSom(id);
+                dropdown.close();
+            }
+        }
+        {
+            const row = dd.row(29, snd.loop);
+            qa.mark(row.rect, "soundboard-ctx-loop", .{});
+            icons.repetir(dd.dl, row.rect.x + 18, d.centerY(row.rect, 0), 5.5, (if (snd.loop) ctx.col(.accent) else ctx.col(.muted)).u());
+            _ = d.textClipped(dd.dl, f, 13, row.rect.x + 32, d.centerY(row.rect, 13), ctx.col(.text), i18n.tr("Repetir (Loop)", "Loop"), row.rect.w - 42);
+            if (row.hit.clicked) {
+                snd.loop = !snd.loop;
+                cfg.dirty = true;
                 dropdown.close();
             }
         }
@@ -668,7 +783,7 @@ fn menuContextoSom(ctx: *d.Ctx, i: usize, playing: bool) void {
             qa.mark(row.rect, "soundboard-ctx-edit", .{});
             _ = d.textClipped(dd.dl, f, 13, row.rect.x + 10, d.centerY(row.rect, 13), ctx.col(.text), i18n.tr("Editar som…", "Edit sound…"), row.rect.w - 20);
             if (row.hit.clicked) {
-                abrirEditor(i);
+                abrirEditor(id);
                 dropdown.close();
             }
         }
@@ -677,7 +792,7 @@ fn menuContextoSom(ctx: *d.Ctx, i: usize, playing: bool) void {
             _ = d.textClipped(dd.dl, f, 13, row.rect.x + 10, d.centerY(row.rect, 13), ctx.col(.danger), i18n.tr("Remover som", "Remove sound"), row.rect.w - 20);
             if (row.hit.clicked) {
                 remove(i);
-                ctx_menu_idx = null;
+                painel.menu = null;
                 dropdown.close();
             }
         }
@@ -695,15 +810,16 @@ fn duracaoDec(buf: []u8, ms: u32) []const u8 {
     return std.fmt.bufPrint(buf, "{d}.{d}s", .{ d10 / 10, d10 % 10 }) catch "";
 }
 
-/// Um botão da grade: o nome (com emoji/cor opcional), a duração, o atalho, botão de parar
-/// individual quando tocando e a barra de andamento.
-fn cartao(ctx: *d.Ctx, dl: *c.ImDrawList, snd: *const mesa.Sound, i: usize, tr0: d.Rect, hb: d.Hit, on: bool, usable: bool, andamento: bool, arrastado: bool, alvo_drop: bool, stop_r: d.Rect) void {
+/// Um botão da grade: o nome (com emoji/cor opcional), a duração (de relógio, na velocidade
+/// de agora), o atalho, o loop, o botão de parar quando tocando e a barra de andamento.
+fn cartao(ctx: *d.Ctx, dl: *c.ImDrawList, snd: *const mesa.Sound, tr0: d.Rect, hb: d.Hit, on: bool, em_loop: bool, usable: bool, andamento: bool, arrastado: bool, alvo_drop: bool, stop_r: d.Rect) void {
+    const sid = snd.id;
     const mov = anim.g(.hover);
-    const k = mov.to(anim.id("mesa-tile", i), if (hb.hovered and usable and !arrastado) 1 else 0, 22);
+    const k = mov.to(anim.id("mesa-tile", sid), if (hb.hovered and usable and !arrastado) 1 else 0, 22);
     var esc: f32 = 1;
     if (mov.live() and usable and !arrastado) {
-        const press = mov.to(anim.id("mesa-aperto", i), if (hb.held) 1 else 0, 30);
-        esc = anim.pressScale(press) * anim.pop(mov.sinceLinear(clicado_ms[i], 320), 0.05);
+        const press = mov.to(anim.id("mesa-aperto", sid), if (hb.held) 1 else 0, 30);
+        esc = anim.pressScale(press) * anim.pop(mov.sinceLinear(clicado_ms[sid], 320), 0.05);
     }
     const tr: d.Rect = .{ .x = tr0.x + tr0.w * (1 - esc) / 2, .y = tr0.y + tr0.h * (1 - esc) / 2, .w = tr0.w * esc, .h = tr0.h * esc };
     const rad = @min(moldura.raio(ctx, .dialogo) - 4, 10);
@@ -729,20 +845,29 @@ fn cartao(ctx: *d.Ctx, dl: *c.ImDrawList, snd: *const mesa.Sound, i: usize, tr0:
         d.rect(dl, .{ .x = tr.x + 2, .y = tr.y + 8, .w = 3, .h = tr.h - 16 }, d.Rgba.hex(snd.color).alpha(fade), 1.5);
     }
 
-    const ix = tr.x + (if (snd.color != 0) @as(f32, 12) else 10);
-    const right_pad: f32 = if (on) 24 else if (snd.favorite) 18 else 10;
-    const iw = @max(tr.right() - right_pad - ix, 12);
-    var nb: [96]u8 = undefined;
-    const titulo = if (snd.emoji_len > 0) (std.fmt.bufPrint(&nb, "{s} {s}", .{ snd.emoji(), snd.name() }) catch snd.name()) else snd.name();
-    _ = d.textClipped(dl, ctx.ui.get(.semibold), 12.5, ix, tr.y + 10, ctx.col(.text).alpha(fade), titulo, iw);
-
+    // Os ícones do canto, da direita para a esquerda: parar (tocando) ou ★, e o loop.
+    var canto = tr.right() - 6;
     if (on) {
         const hov_stop = ctx.hovering(stop_r);
         d.rect(dl, stop_r, if (hov_stop) ctx.col(.danger) else ctx.col(.accent).alpha(0.28), 5);
         d.rect(dl, .{ .x = stop_r.x + 5.5, .y = stop_r.y + 5.5, .w = 7, .h = 7 }, if (hov_stop) d.Rgba.white else ctx.col(.text), 1.2);
+        canto = stop_r.x - 3;
     } else if (snd.favorite) {
         d.text(dl, ctx.ui.get(.semibold), 10.5, tr.right() - 16, tr.y + 9, ctx.col(.accent).alpha(0.85 * fade), "★");
+        canto = tr.right() - 18;
     }
+    if (snd.loop) {
+        // Aceso enquanto repete; apagado quando só está marcado para repetir.
+        const lc = if (em_loop) ctx.col(.accent) else ctx.col(.muted).alpha(0.85 * fade);
+        icons.repetir(dl, canto - 7, tr.y + 15, 5, lc.u());
+        canto -= 17;
+    }
+
+    const ix = tr.x + (if (snd.color != 0) @as(f32, 12) else 10);
+    const iw = @max(canto - 2 - ix, 12);
+    var nb: [96]u8 = undefined;
+    const titulo = if (snd.emoji_len > 0) (std.fmt.bufPrint(&nb, "{s} {s}", .{ snd.emoji(), snd.name() }) catch snd.name()) else snd.name();
+    _ = d.textClipped(dl, ctx.ui.get(.semibold), 12.5, ix, tr.y + 10, ctx.col(.text).alpha(fade), titulo, iw);
 
     // A linha de baixo: o atalho na direita, a duração no que sobra.
     const ly = tr.y + 34;
@@ -757,8 +882,9 @@ fn cartao(ctx: *d.Ctx, dl: *c.ImDrawList, snd: *const mesa.Sound, i: usize, tr0:
         _ = d.textClipped(dl, ctx.ui.get(.medium), 10.5, kr.x + 5, d.centerY(kr, 10.5), ctx.col(.muted).alpha(fade), kt, kr.w - 10);
         fim = kr.x - 6;
     }
-    const prog = if (on) mesa_audio.progressoDe(i) else null;
-    const eff_ms = snd.effectiveMs();
+    const prog = if (on) mesa_audio.progressoDe(sid) else null;
+    // O tempo de relógio: a 2x, um som de 8 s passa em 4 s.
+    const eff_ms = estado.msRelogio(snd.effectiveMs(), fx_pitch);
     if (eff_ms > 0) {
         var b1: [16]u8 = undefined;
         var b2: [16]u8 = undefined;
@@ -775,30 +901,23 @@ fn cartao(ctx: *d.Ctx, dl: *c.ImDrawList, snd: *const mesa.Sound, i: usize, tr0:
     };
 }
 
-/// O botão FX (velocidade/pitch e loop) ao lado do alto-falante.
-fn botaoFx(ctx: *d.Ctx, dl: *c.ImDrawList, br: d.Rect) void {
+/// O botão da velocidade/pitch ao lado do alto-falante: mostra a de agora ("1x", "1.25x").
+fn botaoFx(ctx: *d.Ctx, dl: *c.ImDrawList, br: d.Rect, lbl: []const u8) void {
     const hb = d.hit(ctx, id_panel + 0x121, br);
     qa.mark(br, "soundboard-fx", .{});
-    const ativo = fx_pitch != 100 or fx_loop;
+    const ativo = fx_pitch != 100;
     d.rect(dl, br, if (fx_aberto or ativo) ctx.col(.accent).alpha(0.2) else if (hb.hovered) ctx.col(.hover) else ctx.col(.rail).alpha(0.5), 13);
     d.border(dl, br, if (fx_aberto or ativo) ctx.col(.accent) else ctx.col(.border), 13, 1);
-    var lb: [16]u8 = undefined;
-    const lbl = if (fx_pitch != 100)
-        std.fmt.bufPrint(&lb, "{d}.{d}x", .{ fx_pitch / 100, (fx_pitch % 100) / 10 }) catch "FX"
-    else if (fx_loop)
-        "Loop"
-    else
-        "FX";
     const f = ctx.ui.get(.semibold);
     d.text(dl, f, 11.5, br.x + (br.w - d.width(f, 11.5, lbl)) / 2, d.centerY(br, 11.5), if (fx_aberto or ativo) ctx.col(.text) else ctx.col(.muted), lbl);
-    d.tip(ctx, br, i18n.tr("Velocidade / Pitch e Loop", "Speed / Pitch & Loop"), hb.hovered);
+    d.tip(ctx, br, i18n.tr("Pitch / Vel.", "Pitch / Speed"), hb.hovered);
     if (hb.clicked) {
         fx_aberto = !fx_aberto;
         if (fx_aberto) vol_aberto = false;
     }
 }
 
-/// Painel recolhível de Pitch/Velocidade e Loop.
+/// Painel recolhível da velocidade/pitch. Vale na hora, também para o que já está tocando.
 fn painelFx(ctx: *d.Ctx, dl: *c.ImDrawList, pr: d.Rect) void {
     d.rect(dl, pr, ctx.col(.text).alpha(0.035), 9);
     d.border(dl, pr, ctx.col(.border), 9, 1);
@@ -813,6 +932,7 @@ fn painelFx(ctx: *d.Ctx, dl: *c.ImDrawList, pr: d.Rect) void {
     const tr: d.Rect = .{ .x = pr.x + 12 + lw + 12, .y = y1 + 12, .w = @max(pr.w - 24 - lw - 12 - vw - 12, 40), .h = 4 };
     const hr: d.Rect = .{ .x = tr.x - 8, .y = tr.y - 10, .w = tr.w + 16, .h = tr.h + 20 };
     const hb = d.hit(ctx, id_panel + 0x140, hr);
+    qa.mark(hr, "soundboard-pitch", .{});
     if (hb.held) {
         const k = std.math.clamp((ctx.mouse.x - tr.x) / tr.w, 0, 1);
         fx_pitch = @intFromFloat(@round(50.0 + k * 150.0));
@@ -843,20 +963,12 @@ fn painelFx(ctx: *d.Ctx, dl: *c.ImDrawList, pr: d.Rect) void {
         if (ph.clicked) fx_pitch = p.v;
         cx += cw + 5;
     }
-    const loop_l = i18n.tr("Repetir (Loop)", "Loop");
-    const lw2 = d.width(f, 11.5, loop_l) + 26;
-    const lr: d.Rect = .{ .x = pr.right() - 12 - lw2, .y = y2, .w = lw2, .h = 24 };
-    const lh = d.hit(ctx, id_panel + 0x148, lr);
-    qa.mark(lr, "soundboard-loop", .{});
-    d.rect(dl, lr, if (fx_loop) ctx.col(.accent).alpha(0.2) else if (lh.hovered) ctx.col(.hover) else ctx.col(.rail).alpha(0.5), 12);
-    d.border(dl, lr, if (fx_loop) ctx.col(.accent) else ctx.col(.border), 12, 1);
-    d.circle(dl, lr.x + 11, lr.y + 12, 4, if (fx_loop) ctx.col(.accent) else ctx.col(.faint));
-    d.text(dl, f, 11.5, lr.x + 20, d.centerY(lr, 11.5), if (fx_loop) ctx.col(.text) else ctx.col(.muted), loop_l);
-    if (lh.clicked) fx_loop = !fx_loop;
 }
 
-/// Editor completo de um som dentro do próprio painel (nome, volume, atalho, cor, emoji, categoria e recorte).
-fn editorSom(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, y0: f32, i: usize, cats: []const []const u8) void {
+/// Editor completo de um som dentro do próprio painel (nome, volume, atalho, loop, cor,
+/// emoji, categoria e recorte). `id`: o lugar fixo do som.
+fn editorSom(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, y0: f32, id: u8, cats: []const []const u8) void {
+    const i = cfg.indexOf(id) orelse return fecharEditor();
     const snd = &cfg.sounds[i];
     const x = r.x + moldura.pad;
     const w = r.w - 2 * moldura.pad;
@@ -872,9 +984,8 @@ fn editorSom(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, y0: f32, i: usize, cats:
     d.text(dl, fb, 12.5, back_r.x + 9, d.centerY(back_r, 12.5), ctx.col(.text), back_l);
     d.text(dl, fb, 13.5, back_r.right() + 12, d.centerY(back_r, 13.5), ctx.col(.text), i18n.tr("Editar som", "Edit sound"));
     if (bh.clicked) {
-        salvarEditorTextos(i);
-        edit_idx = null;
-        return;
+        salvarEditorTextos(id);
+        return fecharEditor();
     }
     y += 36;
 
@@ -893,7 +1004,7 @@ fn editorSom(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, y0: f32, i: usize, cats:
     d.border(dl, prev_r, ctx.col(.accent), 12, 1);
     d.text(dl, fb, 11.5, prev_r.x + 9, d.centerY(prev_r, 11.5), ctx.col(.text), prev_l);
     if (ph.clicked) {
-        salvarEditorTextos(i);
+        salvarEditorTextos(id);
         playUiEx(ctx, i, true);
     }
     const vtr: d.Rect = .{ .x = x, .y = y + 24, .w = w, .h = 4 };
@@ -918,14 +1029,17 @@ fn editorSom(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, y0: f32, i: usize, cats:
     d.text(dl, f, 11.5, x + hw + 10, y, ctx.col(.muted), i18n.tr("Categoria", "Category"));
     y += 17;
     var kb: [32]u8 = undefined;
-    const waiting = capturing != null and capturing.? == i;
+    const waiting = if (capturing) |cap| cap.id == id and cap.onde == .painel else false;
     const klbl = if (waiting) i18n.tr("aperte as teclas…", "press keys…") else if (snd.key) |cb| cb.format(&kb) else i18n.tr("sem atalho", "no shortcut");
     const kr: d.Rect = .{ .x = x, .y = y, .w = hw, .h = 30 };
     const kh = d.hit(ctx, id_panel + 0x304, kr);
+    qa.mark(kr, "soundboard-edit-key", .{});
+    if (waiting) qa.mark(kr, "soundboard-edit-key-waiting", .{});
     d.rect(dl, kr, ctx.col(.rail).mix(ctx.col(.elevated), if (kh.hovered) 0.4 else 0.2), 7);
     d.border(dl, kr, if (waiting) ctx.col(.accent) else ctx.col(.border), 7, if (waiting) 2 else 1);
     _ = d.textClipped(dl, f, 12.5, kr.x + 10, d.centerY(kr, 12.5), if (waiting) ctx.col(.accent) else if (snd.key != null) ctx.col(.text) else ctx.col(.faint), klbl, kr.w - 18);
-    if (kh.clicked) capturing = if (waiting) null else i;
+    d.tip(ctx, kr, i18n.tr("Clique para escolher; botão direito tira", "Click to choose; right-click removes it"), kh.hovered and !waiting);
+    if (kh.clicked) capturing = if (waiting) null else .{ .id = id, .onde = .painel };
     if (kh.right and snd.key != null) {
         snd.key = null;
         cfg.dirty = true;
@@ -933,15 +1047,18 @@ fn editorSom(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, y0: f32, i: usize, cats:
     _ = forum.textInput(ctx, dl, .{ .x = x + hw + 10, .y = y, .w = hw, .h = 30 }, "##mesa-edit-cat", i18n.trZ("Ex: Memes", "e.g. Memes").ptr, &edit_cat, 0);
     y += 36;
     if (cats.len > 0) {
-        var cx = x;
+        // As categorias que já existem, em linhas que quebram (nunca passam da borda).
+        var larg: [max_cats]f32 = undefined;
+        for (cats, 0..) |ct, ci| larg[ci] = @min(d.width(f, 11, ct) + 14, w);
+        var xs: [max_cats]f32 = undefined;
+        var linhas: [max_cats]u8 = undefined;
+        const n_linhas = estado.quebrar(larg[0..cats.len], w, 4, xs[0..cats.len], linhas[0..cats.len]);
         for (cats, 0..) |ct, ci| {
-            const cw = d.width(f, 11, ct) + 14;
-            if (cx + cw > x + w) break;
-            const cr: d.Rect = .{ .x = cx, .y = y, .w = cw, .h = 20 };
-            const ch = d.hit(ctx, id_panel + 0x310 + ci, cr);
+            const cr: d.Rect = .{ .x = x + xs[ci], .y = y + @as(f32, @floatFromInt(linhas[ci])) * 24, .w = larg[ci], .h = 20 };
+            const ch = d.hit(ctx, id_panel + 0x380 + ci, cr);
             d.rect(dl, cr, if (ch.hovered) ctx.col(.hover) else ctx.col(.rail).alpha(0.55), 10);
             d.border(dl, cr, ctx.col(.border), 10, 1);
-            d.text(dl, f, 11, cr.x + 7, d.centerY(cr, 11), ctx.col(.muted), ct);
+            _ = d.textClipped(dl, f, 11, cr.x + 7, d.centerY(cr, 11), ctx.col(.muted), ct, cr.w - 14);
             if (ch.clicked) {
                 @memset(&edit_cat, 0);
                 const n = @min(ct.len, mesa.cat_max);
@@ -949,9 +1066,27 @@ fn editorSom(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, y0: f32, i: usize, cats:
                 snd.setCat(ct);
                 cfg.dirty = true;
             }
-            cx += cw + 4;
         }
-        y += 26;
+        y += @as(f32, @floatFromInt(n_linhas)) * 24 + 2;
+    }
+
+    // Repetir: o loop deste som (o atalho dele para o loop; "Parar tudo" também).
+    {
+        const loop_l = i18n.tr("Repetir (Loop)", "Loop");
+        const lw2 = d.width(f, 11.5, loop_l) + 34;
+        const lr: d.Rect = .{ .x = x, .y = y, .w = @min(lw2, w), .h = 24 };
+        const lh = d.hit(ctx, id_panel + 0x348, lr);
+        qa.mark(lr, "soundboard-edit-loop", .{});
+        d.rect(dl, lr, if (snd.loop) ctx.col(.accent).alpha(0.2) else if (lh.hovered) ctx.col(.hover) else ctx.col(.rail).alpha(0.5), 12);
+        d.border(dl, lr, if (snd.loop) ctx.col(.accent) else ctx.col(.border), 12, 1);
+        icons.repetir(dl, lr.x + 14, lr.y + 12, 5, (if (snd.loop) ctx.col(.accent) else ctx.col(.faint)).u());
+        _ = d.textClipped(dl, f, 11.5, lr.x + 26, d.centerY(lr, 11.5), if (snd.loop) ctx.col(.text) else ctx.col(.muted), loop_l, lr.w - 32);
+        d.tip(ctx, lr, i18n.tr("Toca de novo até você parar: o atalho dele, o quadrado do cartão ou Parar tudo.", "Plays again until you stop it: its shortcut, the tile's square or Stop all."), lh.hovered);
+        if (lh.clicked) {
+            snd.loop = !snd.loop;
+            cfg.dirty = true;
+        }
+        y += 32;
     }
 
     d.text(dl, f, 11.5, x, y, ctx.col(.muted), i18n.tr("Cor e emoji", "Color & emoji"));
@@ -1056,8 +1191,8 @@ fn editorSom(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, y0: f32, i: usize, cats:
     const ok_w = moldura.larguraBotao(ctx, ok_l);
     const ok_r: d.Rect = .{ .x = r.right() - moldura.pad - ok_w, .y = r.bottom() - 46, .w = ok_w, .h = 32 };
     if (moldura.botao(ctx, dl, id_panel + 0x345, ok_r, ok_l, .primario, true)) {
-        salvarEditorTextos(i);
-        edit_idx = null;
+        salvarEditorTextos(id);
+        fecharEditor();
     }
 }
 
@@ -1190,7 +1325,7 @@ var picking = false;
 var pick_cancelled = std.atomic.Value(bool).init(false);
 
 pub fn startPick(ctx: *d.Ctx) void {
-    if (cfg.n == mesa.max_sounds) return ctx.st.showToast(ctx.now_ms, true, "a mesa já tem {d} sons", "the soundboard already has {d} sounds", .{mesa.max_sounds});
+    if (cfg.n + importando() >= mesa.max_sounds) return ctx.st.showToast(ctx.now_ms, true, "a mesa já tem {d} sons", "the soundboard already has {d} sounds", .{mesa.max_sounds});
     picking = true;
     pick_cancelled.store(false, .release);
     ctx.act(.pick_board_sound);
@@ -1205,49 +1340,141 @@ pub fn pollCancel() void {
     if (pick_cancelled.swap(false, .acq_rel)) picking = false;
 }
 
-/// O seletor devolveu um arquivo: confere, copia para a pasta da mesa e põe na lista.
-/// true: o arquivo era daqui.
+/// O seletor devolveu um arquivo: ele entra na mesa (por trás, `importar`). true: o arquivo
+/// era daqui.
 pub fn takePicked(st: *state.State, now_ms: i64, path: [:0]const u8) bool {
     if (!picking) return false;
     picking = false;
-    _ = importFile(st, now_ms, path);
+    importar(st, now_ms, path);
     return true;
 }
 
-/// Importa um arquivo de áudio local (pelo seletor ou arrastado para o painel da mesa).
-pub fn importFile(st: *state.State, now_ms: i64, path: [:0]const u8) bool {
-    if (cfg.n == mesa.max_sounds) {
-        st.showToast(now_ms, true, "a mesa já tem {d} sons", "the soundboard already has {d} sounds", .{mesa.max_sounds});
+/// Um arquivo entrando na mesa: lido, conferido e copiado numa thread (um arquivo de 10 MB
+/// num disco lento não trava a interface); a interface só põe na lista quando acaba
+/// (`colherImportacoes`, a cada quadro).
+const Importacao = struct {
+    /// 0: livre; 1: a thread trabalhando; 2: pronta para a interface.
+    estado: std.atomic.Value(u8) = .init(0),
+    path_buf: [4096]u8 = undefined,
+    path_len: usize = 0,
+    /// O nome da cópia na pasta da mesa, já reservado (nenhuma outra importação o pega).
+    nome_buf: [mesa.file_max]u8 = undefined,
+    nome_len: usize = 0,
+    ms: u32 = 0,
+    erro: ?mesa_audio.LoadError = null,
+    /// A cópia não foi gravada (o disco recusou).
+    nao_gravou: bool = false,
+
+    fn path(im: *const Importacao) [:0]const u8 {
+        return im.path_buf[0..im.path_len :0];
+    }
+
+    fn nome(im: *const Importacao) []const u8 {
+        return im.nome_buf[0..im.nome_len];
+    }
+};
+
+var importacoes: [4]Importacao = @splat(.{});
+
+/// Quantas estão a caminho (contam para o teto da mesa).
+fn importando() usize {
+    var n: usize = 0;
+    for (&importacoes) |*im| {
+        if (im.estado.load(.acquire) != 0) n += 1;
+    }
+    return n;
+}
+
+/// Os nomes já usados: os da lista e os das cópias ainda sendo gravadas.
+const Tomados = struct {
+    pub fn usesFile(_: Tomados, name: []const u8) bool {
+        if (cfg.usesFile(name)) return true;
+        for (&importacoes) |*im| {
+            if (im.estado.load(.acquire) != 0 and std.mem.eql(u8, im.nome(), name)) return true;
+        }
         return false;
     }
-    const bytes = mesa_audio.readFile(path) catch |e| {
-        importFailed(st, now_ms, e);
-        return false;
+};
+
+/// Um arquivo de áudio local (pelo seletor ou solto em cima do painel) entra na mesa, por trás.
+pub fn importar(st: *state.State, now_ms: i64, path: [:0]const u8) void {
+    if (cfg.n + importando() >= mesa.max_sounds) return st.showToast(now_ms, true, "a mesa já tem {d} sons", "the soundboard already has {d} sounds", .{mesa.max_sounds});
+    const im = for (&importacoes) |*x| {
+        if (x.estado.load(.acquire) == 0) break x;
+    } else return st.showToast(now_ms, true, "espere os sons que estão entrando na mesa", "wait for the sounds being added to the soundboard", .{});
+    if (path.len >= im.path_buf.len) return st.showToast(now_ms, true, "não consegui ler o arquivo", "couldn't read the file", .{});
+    var nb: [mesa.file_max]u8 = undefined;
+    const name = mesa.copyName(&nb, path, Tomados{});
+    if (name.len == 0) return st.showToast(now_ms, true, "não consegui copiar o arquivo para a pasta do larperCord", "couldn't copy the file into larperCord's folder", .{});
+    im.* = .{};
+    @memcpy(im.path_buf[0..path.len], path);
+    im.path_buf[path.len] = 0;
+    im.path_len = path.len;
+    @memcpy(im.nome_buf[0..name.len], name);
+    im.nome_len = name.len;
+    im.estado.store(1, .release);
+    const t = c.SDL_CreateThread(importarMain, "mesa-importa", im) orelse {
+        // Sem thread: faz aqui mesmo (é raro, e o arquivo entra do mesmo jeito).
+        _ = importarMain(im);
+        return;
+    };
+    c.SDL_DetachThread(t);
+    var db: [mesa.name_max]u8 = undefined;
+    st.showToast(now_ms, false, "pondo na mesa: {s}…", "adding to the soundboard: {s}…", .{mesa.displayName(&db, path)});
+}
+
+/// Na thread: lê, confere (só o cabeçalho: o formato e a duração) e grava a cópia.
+fn importarMain(arg: ?*anyopaque) callconv(.c) c_int {
+    const im: *Importacao = @ptrCast(@alignCast(arg.?));
+    defer im.estado.store(2, .release);
+    const bytes = mesa_audio.readFile(im.path()) catch |e| {
+        im.erro = e;
+        return 0;
     };
     defer c.SDL_free(@constCast(bytes.ptr));
-    const ms = mesa.check(std.heap.c_allocator, bytes, mesa.max_ms) catch |e| {
-        importFailed(st, now_ms, e);
-        return false;
+    im.ms = mesa.check(std.heap.c_allocator, bytes, mesa.max_ms) catch |e| {
+        im.erro = e;
+        return 0;
     };
-    var nb: [mesa.file_max]u8 = undefined;
-    const name = mesa.copyName(&nb, path, &cfg);
     var pb: [600]u8 = undefined;
-    const dst = mesa_audio.soundPath(&pb, name) orelse {
-        st.showToast(now_ms, true, "não consegui copiar o arquivo para a pasta do larperCord", "couldn't copy the file into larperCord's folder", .{});
-        return false;
+    const dst = mesa_audio.soundPath(&pb, im.nome()) orelse {
+        im.nao_gravou = true;
+        return 0;
     };
     if (std.mem.lastIndexOfScalar(u8, dst, '/')) |slash| _ = fsutil.ensureDir(dst[0..slash]);
     // Pelo SDL: nome com acento funciona também no Windows.
     if (!c.SDL_SaveFile(dst.ptr, bytes.ptr, bytes.len)) {
         _ = c.SDL_RemovePath(dst.ptr);
-        st.showToast(now_ms, true, "não consegui copiar o arquivo para a pasta do larperCord", "couldn't copy the file into larperCord's folder", .{});
-        return false;
+        im.nao_gravou = true;
     }
-    var db: [mesa.name_max]u8 = undefined;
-    const shown = mesa.displayName(&db, path);
-    if (cfg.add(shown, name)) |i| cfg.sounds[i].ms = ms;
-    st.showToast(now_ms, false, "som novo na mesa: {s}", "new sound on the soundboard: {s}", .{shown});
-    return true;
+    return 0;
+}
+
+/// A cada quadro: as importações que acabaram entram na lista (ou dizem por que não).
+fn colherImportacoes(ctx: *d.Ctx) void {
+    for (&importacoes) |*im| {
+        if (im.estado.load(.acquire) != 2) continue;
+        defer im.estado.store(0, .release);
+        if (im.erro) |e| {
+            importFailed(ctx.st, ctx.now_ms, e);
+            continue;
+        }
+        if (im.nao_gravou) {
+            ctx.st.showToast(ctx.now_ms, true, "não consegui copiar o arquivo para a pasta do larperCord", "couldn't copy the file into larperCord's folder", .{});
+            continue;
+        }
+        var db: [mesa.name_max]u8 = undefined;
+        const shown = mesa.displayName(&db, im.path());
+        const i = cfg.add(shown, im.nome()) orelse {
+            // Lotou enquanto isso (Buscar sons pôs outro): a cópia não fica órfã.
+            var pb: [600]u8 = undefined;
+            if (mesa_audio.soundPath(&pb, im.nome())) |p| _ = c.SDL_RemovePath(p.ptr);
+            ctx.st.showToast(ctx.now_ms, true, "a mesa já tem {d} sons", "the soundboard already has {d} sounds", .{mesa.max_sounds});
+            continue;
+        };
+        cfg.sounds[i].ms = im.ms;
+        ctx.st.showToast(ctx.now_ms, false, "som novo na mesa: {s}", "new sound on the soundboard: {s}", .{shown});
+    }
 }
 
 fn importFailed(st: *state.State, now_ms: i64, e: mesa_audio.LoadError) void {
@@ -1262,12 +1489,12 @@ fn importFailed(st: *state.State, now_ms: i64, e: mesa_audio.LoadError) void {
     }
 }
 
-/// Tira o som `i` e, se ninguém mais usa, a cópia dele.
+/// Tira o som `i` e, se ninguém mais usa, a cópia dele. Só ele para de tocar: os outros
+/// seguem pelo lugar fixo deles.
 fn remove(i: usize) void {
     if (i >= cfg.n) return;
-    stopAll();
-    // Os lugares andam: nada do que a thread dos sons mediu vale mais para eles.
-    for (&mesa_audio.duracao) |*x| x.store(0, .release);
+    mesa_audio.esquecerLugar(cfg.sounds[i].id);
+    voz_audio.wakeBoard();
     var fb: [mesa.file_max]u8 = undefined;
     const file = cfg.sounds[i].file();
     @memcpy(fb[0..file.len], file);
@@ -1279,7 +1506,8 @@ fn remove(i: usize) void {
 
 // --- Configurações → Voz -----------------------------------------------------------------
 
-var renaming: ?usize = null;
+/// O som sendo renomeado (o lugar fixo dele).
+var renaming: ?u8 = null;
 var rename_buf: [mesa.name_max + 1:0]u8 = @splat(0);
 var rename_focus = false;
 
@@ -1321,9 +1549,10 @@ pub fn section(p: anytype) void {
 fn soundRow(p: anytype, i: usize) bool {
     const ctx = p.ctx;
     const snd = &cfg.sounds[i];
+    const sid = snd.id;
     const y0 = p.y;
-    const base = id_page + i * 8;
-    const playing = mesa_audio.playingMask().has(i);
+    const base = id_page + @as(usize, sid) * 8;
+    const playing = mesa_audio.playingMask().has(sid);
 
     // Tocar; tocando, vira parar, com o anel de quanto já foi.
     const play_r: d.Rect = .{ .x = p.x, .y = y0, .w = 36, .h = 36 };
@@ -1334,7 +1563,7 @@ fn soundRow(p: anytype, i: usize) bool {
     d.circle(p.dl, cx, cy, 16, (if (playing) ctx.col(.online) else ctx.col(.accent)).mix(d.Rgba.white, if (ph.hovered) 0.1 else 0));
     if (playing) {
         d.rect(p.dl, .{ .x = cx - 5, .y = cy - 5, .w = 10, .h = 10 }, ctx.col(.accent_text), 2);
-        if (anim.on(.voz)) if (mesa_audio.progressoDe(i)) |k| {
+        if (anim.on(.voz)) if (mesa_audio.progressoDe(sid)) |k| {
             const a0 = -std.math.pi / 2.0;
             c.ImDrawList_PathArcTo(p.dl, d.v(cx, cy), 19, a0, a0 + std.math.clamp(k, 0, 1) * std.math.tau, 40);
             c.ImDrawList_PathStroke(p.dl, ctx.col(.online).u(), 2.5, 0);
@@ -1343,10 +1572,7 @@ fn soundRow(p: anytype, i: usize) bool {
     } else c.ImDrawList_AddTriangleFilled(p.dl, d.v(cx - 4, cy - 7), d.v(cx - 4, cy + 7), d.v(cx + 7, cy), ctx.col(.accent_text).u());
     d.tip(ctx, play_r, if (playing) i18n.tr("Parar", "Stop") else i18n.tr("Tocar", "Play"), ph.hovered);
     if (ph.clicked) {
-        if (playing) {
-            mesa_audio.pararLugar(i);
-            voz_audio.wakeBoard();
-        } else playUi(ctx, i);
+        if (playing) pararSom(sid) else playUi(ctx, i);
     }
 
     // Tirar.
@@ -1361,7 +1587,7 @@ fn soundRow(p: anytype, i: usize) bool {
 
     // O atalho: clique para trocar, botão direito tira.
     var kb: [32]u8 = undefined;
-    const waiting = capturing != null and capturing.? == i;
+    const waiting = if (capturing) |cap| cap.id == sid and cap.onde == .pagina else false;
     const key_label = if (waiting) i18n.tr("aperte a combinação…", "press the keys…") else if (snd.key) |cb| cb.format(&kb) else i18n.tr("sem atalho", "no shortcut");
     const kw = @max(d.width(p.font(.medium), 13, key_label) + 24, 96);
     const key_r: d.Rect = .{ .x = del_r.x - 8 - kw, .y = y0 + 3, .w = kw, .h = 30 };
@@ -1371,7 +1597,7 @@ fn soundRow(p: anytype, i: usize) bool {
     d.border(p.dl, key_r, if (waiting) ctx.col(.accent) else ctx.col(.border), ctx.th.radius, if (waiting) 2 else 1);
     _ = d.textClipped(p.dl, p.font(.medium), 13, key_r.x + 12, d.centerY(key_r, 13), if (waiting) ctx.col(.accent) else if (snd.key != null) ctx.col(.text) else ctx.col(.faint), key_label, key_r.w - 20);
     d.tip(ctx, key_r, i18n.tr("Clique para escolher; botão direito tira", "Click to choose; right-click removes it"), kh.hovered);
-    if (kh.clicked) capturing = if (waiting) null else i;
+    if (kh.clicked) capturing = if (waiting) null else .{ .id = sid, .onde = .pagina };
     if (kh.right and snd.key != null) {
         snd.key = null;
         cfg.dirty = true;
@@ -1381,7 +1607,7 @@ fn soundRow(p: anytype, i: usize) bool {
     const name_x = play_r.right() + 12;
     const name_w = @max(key_r.x - 12 - name_x, 40);
     const name_r: d.Rect = .{ .x = name_x, .y = y0 + 3, .w = name_w, .h = 30 };
-    if (renaming != null and renaming.? == i) {
+    if (renaming != null and renaming.? == sid) {
         const fs: f32 = 15;
         c.ImGui_PushFontFloat(p.font(.medium), fs * d.text_scale);
         c.ImGui_SetCursorScreenPos(d.v(name_r.x, name_r.y + 2));
@@ -1411,7 +1637,7 @@ fn soundRow(p: anytype, i: usize) bool {
         p.markText(.{ .x = name_r.x + 6, .y = name_r.y + 6, .w = lw, .h = 18 });
         d.tip(ctx, name_r, i18n.tr("Clique para renomear", "Click to rename"), nh.hovered);
         if (nh.clicked) {
-            renaming = i;
+            renaming = sid;
             rename_focus = true;
             @memset(&rename_buf, 0);
             @memcpy(rename_buf[0..snd.name().len], snd.name());
@@ -1445,8 +1671,10 @@ fn soundRow(p: anytype, i: usize) bool {
     d.line(p.dl, p.x, p.y - 6, p.x + p.w, p.y - 6, ctx.col(.border), 1);
     p.y += 8;
     if (dh.clicked) {
-        if (renaming != null) renaming = null;
-        capturing = null;
+        if (renaming != null and renaming.? == sid) renaming = null;
+        if (capturing) |cap| if (cap.id == sid) {
+            capturing = null;
+        };
         remove(i);
         return true;
     }

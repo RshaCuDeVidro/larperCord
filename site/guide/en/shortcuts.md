@@ -15,7 +15,7 @@ In **Settings → Keybinds**, click the keys of a shortcut marked ✎ and press 
 - has no `Ctrl` or `Alt` (an `F` key alone is fine), since it would fire while you type;
 - is `Ctrl+Alt` with a letter, number or symbol, which is AltGr on many keyboards.
 
-**Default** puts a shortcut back. A changed shortcut has one combination, and it's saved in `settings.kdl` as a line like `keybind "paleta" "Ctrl+J"`. Tips that mention a shortcut, like the ones on the mute and deafen buttons, show your current keys.
+**Default** puts a shortcut back. A changed shortcut has one combination, and it's saved in `settings.kdl` as a line like `keybind "paleta" "Ctrl+J"`. A combination you chose wins over a default: when an update gives a new shortcut a default you already use for something else, yours stays, and the new one shows **no shortcut** until that combination is free again. Tips that mention a shortcut, like the ones on the mute and deafen buttons, show your current keys.
 
 ![Settings → Keybinds with the command palette changed to Ctrl+J](shot:f-atalhos)
 

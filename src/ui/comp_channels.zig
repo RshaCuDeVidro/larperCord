@@ -528,7 +528,7 @@ fn row(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, variant: Variant, cs: any
     var tb: [96]u8 = undefined;
     const timer = voice_timer.measure(ctx, cs, &tb, if (variant == .tree) fs - 2 else @max(fs - 3, 10));
     // Alguém digitando ali: os pontinhos no fim da linha (o nome encolhe para caber).
-    const typing_w = typingWidth(ctx, cs);
+    const typing_w = marcasWidth(ctx, cs);
     // As partes do tema (theme/parts.zig): a linha, o sinal de não lida e o selo das menções.
     const pst: parts.States = .{ .hover = hb.hovered, .selected = selected, .unread = lit, .mention = pings > 0, .muted = muted_ch };
     const il = parts.look(ctx, .channel_item, pst);
@@ -569,7 +569,7 @@ fn row(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, variant: Variant, cs: any
                 parts.mark(ur, .channel_unread, .{});
             }
             if (pings > 0) badge(ctx, dl, fam, rr.right() - 6, rr.y + rr.h / 2, pings, bl);
-            _ = typingDots(ctx, dl, cs, rr.right() - 6 - badge_w, rr.y + rr.h / 2, hb.hovered);
+            _ = marcas(ctx, dl, cs, rr.right() - 6 - badge_w, rr.y + rr.h / 2, hb.hovered);
         },
         .pills => {
             const pr = rr;
@@ -598,7 +598,7 @@ fn row(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, variant: Variant, cs: any
                 d.circle(dl, pr.right() - 14, pr.y + pr.h / 2, 4, parts.colorOr(ctx, ul.color, ctx.col(.accent)));
                 parts.mark(.{ .x = pr.right() - 18, .y = pr.y + pr.h / 2 - 4, .w = 8, .h = 8 }, .channel_unread, .{});
             }
-            _ = typingDots(ctx, dl, cs, pr.right() - 10 - ind, pr.y + pr.h / 2, hb.hovered);
+            _ = marcas(ctx, dl, cs, pr.right() - 10 - ind, pr.y + pr.h / 2, hb.hovered);
         },
         .tree => {
             if (!custom_bg) {
@@ -625,7 +625,7 @@ fn row(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, variant: Variant, cs: any
                 d.text(dl, fam.get(.bold), fs - 1, rr.right() - 14, d.centerY(rr, fs - 1), parts.colorOr(ctx, ul.color, ctx.col(.accent)), "●");
                 parts.mark(.{ .x = rr.right() - 14, .y = rr.y, .w = 10, .h = rr.h }, .channel_unread, .{});
             }
-            _ = typingDots(ctx, dl, cs, rr.right() - 4 - ind, rr.y + rr.h / 2, hb.hovered);
+            _ = marcas(ctx, dl, cs, rr.right() - 4 - ind, rr.y + rr.h / 2, hb.hovered);
         },
     }
     fade.end();
@@ -749,6 +749,47 @@ fn chatButton(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, h: d.Hit, variant: Vari
 }
 
 // --- Digitando na lista -----------------------------------------------------------
+
+/// O fim da linha de uma conversa: os pontinhos de quem digita encostados em `right` e,
+/// antes deles, o lápis do rascunho. Devolve a largura dos dois.
+fn marcas(ctx: *d.Ctx, dl: *c.ImDrawList, cs: anytype, right: f32, cy: f32, hovered: bool) f32 {
+    const tw = typingDots(ctx, dl, cs, right, cy, hovered);
+    return tw + draftPencil(ctx, dl, cs.info.id, right - tw, cy, hovered);
+}
+
+fn marcasWidth(ctx: *const d.Ctx, cs: anytype) f32 {
+    return typingWidth(ctx, cs) + draftWidth(ctx, cs.info.id);
+}
+
+// --- Rascunho na lista ------------------------------------------------------------------
+
+/// Largura do lápis do rascunho (com o espaço antes): 0 quando não há.
+const draft_space: f32 = 18;
+
+/// A conversa tem texto não enviado guardado (ui/rascunhos.zig) e não é a da caixa agora
+/// (essa mostra o próprio texto). É do rascunho por canal, sem opção à parte; a parte
+/// `channel.draft` do tema esconde com `opacity=0`.
+pub fn draftWidth(ctx: *const d.Ctx, id: Id) f32 {
+    if (id == 0 or id == ctx.st.drafts.current or ctx.st.drafts.get(id) == null) return 0;
+    if (parts.look(ctx, .channel_draft, .{}).opacity <= 0.01) return 0;
+    return draft_space;
+}
+
+/// O lápis encostado em `right`, na altura `cy`; com o mouse em cima, a dica. Devolve a
+/// largura.
+pub fn draftPencil(ctx: *d.Ctx, dl: *c.ImDrawList, id: Id, right: f32, cy: f32, hovered: bool) f32 {
+    const dw = draftWidth(ctx, id);
+    if (dw == 0) return 0;
+    const look = parts.look(ctx, .channel_draft, .{});
+    const col = parts.colorOr(ctx, look.color, ctx.col(.muted)).alpha(look.opacity);
+    const cx = right - dw / 2 - 1;
+    icons.pencil(dl, cx, cy, 0.55, col.u());
+    const r: d.Rect = .{ .x = cx - 7, .y = cy - 8, .w = 14, .h = 16 };
+    parts.mark(r, .channel_draft, .{});
+    qa.mark(r, "row-draft:{d}", .{id});
+    if (hovered and ctx.hovering(r)) d.tip(ctx, r, i18n.tr("Rascunho não enviado", "Unsent draft"), true);
+    return dw;
+}
 
 /// Largura dos pontinhos de "digitando" (com o espaço antes): 0 quando não há.
 const typing_space: f32 = 22;
@@ -1034,9 +1075,10 @@ pub fn voiceBarHeight(tty: bool) f32 {
     return if (tty) 40 else 74;
 }
 
-/// O que dizer na última linha da faixa de voz: um problema (em vermelho), ou
-/// se estamos transmitindo agora.
-const VoiceLine = struct { text: []const u8, tone: enum { danger, on, quiet } };
+/// O que dizer na última linha da faixa de voz: um problema (em vermelho), se estamos
+/// transmitindo agora, ou o falso ensurdecido/mudo calado (`fake`: os outros veem você surdo
+/// ou mudo, e nada sai do microfone agora; não é "transmitindo").
+const VoiceLine = struct { text: []const u8, tone: enum { danger, on, quiet, fake } };
 
 fn voiceLine(ctx: *d.Ctx, buf: []u8) VoiceLine {
     const f = ctx.store.voiceFlags(ctx.store.me);
@@ -1048,10 +1090,12 @@ fn voiceLine(ctx: *d.Ctx, buf: []u8) VoiceLine {
     if (ctx.st.muted) return .{ .text = i18n.tr("Mudo", "Muted"), .tone = .quiet };
     const speaking = ctx.store.isSpeaking(ctx.store.me, ctx.now_ms);
     if (ctx.st.settings.fake_deafen and ctx.st.fake_deafened) {
-        return .{ .text = if (speaking) i18n.tr("Falso surdo · Transmitindo", "Fake deafened · Transmitting") else i18n.tr("Falso ensurdecido", "Fake Deafen"), .tone = .on };
+        if (speaking) return .{ .text = i18n.tr("Falso surdo · Transmitindo", "Fake deafened · Transmitting"), .tone = .on };
+        return .{ .text = i18n.tr("Falso ensurdecido", "Fake Deafen"), .tone = .fake };
     }
     if (ctx.st.settings.fake_deafen and ctx.st.fake_muted) {
-        return .{ .text = if (speaking) i18n.tr("Falso mudo · Transmitindo", "Fake muted · Transmitting") else i18n.tr("Falso mudo", "Fake Mute"), .tone = .on };
+        if (speaking) return .{ .text = i18n.tr("Falso mudo · Transmitindo", "Fake muted · Transmitting"), .tone = .on };
+        return .{ .text = i18n.tr("Falso mudo", "Fake Mute"), .tone = .fake };
     }
     if (speaking) return .{ .text = i18n.tr("Transmitindo", "Transmitting"), .tone = .on };
     if (ctx.st.settings.voice_ptt) {
@@ -1111,9 +1155,12 @@ fn voicePanel(ctx: *d.Ctx, fam: *d.Family, r: d.Rect, vc: Id, tty: bool) void {
         .danger => ctx.col(.danger),
         .on => ctx.col(.online),
         .quiet => ctx.col(.muted),
+        // A cor do fantasma ligado (ui/device_menu.zig `fakeVoiceButton`).
+        .fake => if (ctx.st.fake_muted) ctx.col(.idle) else ctx.col(.accent),
     };
     if (vl.tone == .danger) qa.mark(r, "voice-warning", .{});
     if (vl.tone == .on) qa.mark(r, "voice-transmitting", .{});
+    if (vl.tone == .fake) qa.mark(r, "voice-fake", .{});
     if (connected and ping > 0) qa.mark(r, "voice-ping", .{});
     // A última linha leva à página de voz.
     const line_h: f32 = if (tty) 18 else 22;
@@ -1130,8 +1177,12 @@ fn voicePanel(ctx: *d.Ctx, fam: *d.Family, r: d.Rect, vc: Id, tty: bool) void {
         ctx.st.settings.page = .voz;
         ctx.act(.open_settings);
     }
-    // Botão direito em qualquer lugar da faixa: microfone e saída de uma vez.
-    if (ctx.hovering(r) and c.ImGui_IsMouseClicked(1) and c.ImGui_IsWindowHovered(c.ImGuiHoveredFlags_RootAndChildWindows)) devices.open(ctx, .both, lr);
+    // Botão direito em qualquer lugar da faixa: microfone e saída de uma vez. No fantasma do
+    // falso ensurdecido (o [fd] no terminal) ele é o falso mudo, e na mesa de som tocando ele
+    // para os sons, e só: o menu abre no fim, fora deles.
+    const rclick_faixa = ctx.hovering(r) and c.ImGui_IsMouseClicked(1) and c.ImGui_IsWindowHovered(c.ImGuiHoveredFlags_RootAndChildWindows);
+    var fake_hover = false;
+    var sons_hover = false;
     d.tip(ctx, lr, i18n.tr("Configurações de voz · botão direito: dispositivos", "Voice settings · right-click: devices"), lh.hovered);
     if (tty) {
         const fs = ctx.th.font_size - 2;
@@ -1165,16 +1216,29 @@ fn voicePanel(ctx: *d.Ctx, fam: *d.Family, r: d.Rect, vc: Id, tty: bool) void {
         const leave_x = mix_x + mix_w + sp;
         d.text(ctx.dl, bold, fs, view_x, r.y + 3, if (ctx.st.call_view) ctx.col(.accent) else col, view_t);
         if (board_t.len > 0) {
-            d.text(ctx.dl, bold, fs, board_x, r.y + 3, col, board_t);
+            // Um som em loop acende o [sons] (o botão direito para tudo).
+            const mesa_audio = @import("../net/mesa_audio.zig");
+            const tocando = mesa_audio.playingMask().any();
+            const em_loop = mesa_audio.loopingMask().any();
+            d.text(ctx.dl, bold, fs, board_x, r.y + 3, if (em_loop) ctx.col(.accent) else if (tocando) ctx.col(.online) else col, board_t);
             const board_r: d.Rect = .{ .x = board_x - sp / 2, .y = r.y, .w = board_w, .h = 22 };
             qa.mark(board_r, "voice-soundboard", .{});
-            if (d.hitRaw(ctx, board_r).clicked) popup.abrirEm(ctx, .{ .mesa_som = .{ .x = r.x + 4, .y = r.y - 320 } }, board_r);
+            if (em_loop) qa.mark(board_r, "voice-soundboard-loop", .{});
+            const bh = d.hitRaw(ctx, board_r);
+            sons_hover = tocando and ctx.hovering(board_r);
+            if (tocando) {
+                anim.every(200);
+                d.tip(ctx, board_r, if (em_loop) i18n.tr("Um som repetindo: botão direito para parar", "A sound is looping: right-click to stop") else i18n.tr("Botão direito para parar os sons", "Right-click to stop the sounds"), bh.hovered);
+            }
+            if (bh.right and tocando) @import("mesa_som.zig").stopAll();
+            if (bh.clicked) popup.abrirEm(ctx, .{ .mesa_som = .{ .x = r.x + 4, .y = r.y - 320 } }, board_r);
         }
         if (fake_t.len > 0) {
             const fon = ctx.st.fake_deafened or ctx.st.fake_muted;
             d.text(ctx.dl, bold, fs, fake_x, r.y + 3, if (fon) ctx.col(.accent) else col, fake_t);
             const fake_r: d.Rect = .{ .x = fake_x - sp / 2, .y = r.y, .w = fake_tw, .h = 22 };
             qa.mark(fake_r, "voice-fake-deaf", .{});
+            fake_hover = ctx.hovering(fake_r);
             const fh = d.hitRaw(ctx, fake_r);
             if (fh.clicked) ctx.act(.toggle_fake_deafen);
             if (fh.right) ctx.act(.toggle_fake_mute);
@@ -1191,6 +1255,7 @@ fn voicePanel(ctx: *d.Ctx, fam: *d.Family, r: d.Rect, vc: Id, tty: bool) void {
         qa.mark(mix_r, "voice-mixer", .{});
         if (d.hitRaw(ctx, mix_r).clicked) popup.abrirEm(ctx, .{ .mixer = .{ .x = r.x + 4, .y = r.y - 300 } }, mix_r);
         _ = d.textClipped(ctx.dl, fam.get(.regular), fs, r.x + 10, lr.y + 1, vl_col, vl.text, r.w - 20);
+        if (rclick_faixa and !fake_hover and !sons_hover) devices.open(ctx, .both, lr);
         return;
     }
     d.line(ctx.dl, r.x + 8, r.bottom() - 0.5, r.right() - 8, r.bottom() - 0.5, ctx.col(.border), 1);
@@ -1219,8 +1284,9 @@ fn voicePanel(ctx: *d.Ctx, fam: *d.Family, r: d.Rect, vc: Id, tty: bool) void {
     // A última linha: transmitindo, aperte para falar ou o problema.
     if (lh.hovered) d.rect(ctx.dl, lr, ctx.col(.hover), ctx.th.radius);
     const dot_y = lr.y + line_h / 2;
-    if (vl.tone == .quiet) {
-        c.ImDrawList_AddCircleEx(ctx.dl, d.v(r.x + 18, dot_y), 3.5, vl_col.alpha(0.7).u(), 0, 1.4, 0);
+    if (vl.tone == .quiet or vl.tone == .fake) {
+        // Um anel: nada sai do microfone agora (o falso calado também, na cor do fantasma).
+        c.ImDrawList_AddCircleEx(ctx.dl, d.v(r.x + 18, dot_y), 3.5, vl_col.alpha(if (vl.tone == .fake) 1 else 0.7).u(), 0, 1.4, 0);
     } else d.circle(ctx.dl, r.x + 18, dot_y, 4, vl_col);
     // O ping fica à direita da mesma linha, na cor da qualidade.
     var ping_w: f32 = 0;
@@ -1242,6 +1308,7 @@ fn voicePanel(ctx: *d.Ctx, fam: *d.Family, r: d.Rect, vc: Id, tty: bool) void {
     if (fake_w > 0) {
         const fr: d.Rect = .{ .x = rx_btn, .y = lr.y, .w = line_h, .h = line_h };
         qa.mark(fr, "voice-fake-deaf", .{});
+        fake_hover = ctx.hovering(fr);
         devices.fakeVoiceButton(ctx, ctx.dl, fr);
         rx_btn += fake_w;
     }
@@ -1251,18 +1318,33 @@ fn voicePanel(ctx: *d.Ctx, fam: *d.Family, r: d.Rect, vc: Id, tty: bool) void {
         qa.mark(sr, "voice-soundboard", .{});
         const sk = anim.to(anim.id("voice-soundboard", 0), if (sh.hovered) 1 else 0, 24);
         d.rect(ctx.dl, sr, ctx.col(.hover).alpha(sk * 1.5), ctx.th.radius);
-        const playing = @import("../net/mesa_audio.zig").playingMask().any();
+        const mesa_audio = @import("../net/mesa_audio.zig");
+        const playing = mesa_audio.playingMask().any();
+        // Um som em loop: a última tecla vira o símbolo de repetir, aceso.
+        const em_loop = mesa_audio.loopingMask().any();
         const sink = if (playing) ctx.col(.online) else ctx.col(.muted).mix(ctx.col(.text), sk);
         for (0..4) |pi| {
             const qx = sr.x + 4 + @as(f32, @floatFromInt(pi % 2)) * 8;
             const qy = sr.y + 4 + @as(f32, @floatFromInt(pi / 2)) * 8;
             const pad: d.Rect = .{ .x = qx, .y = qy, .w = 6, .h = 6 };
-            if (playing and pi == 0) d.rect(ctx.dl, pad, sink, 1.5) else d.border(ctx.dl, pad, sink, 1.5, 1.3);
+            if (em_loop and pi == 3) {
+                icons.repetir(ctx.dl, qx + 3, qy + 3, 3.4, ctx.col(.accent).u());
+            } else if (playing and pi == 0) d.rect(ctx.dl, pad, sink, 1.5) else d.border(ctx.dl, pad, sink, 1.5, 1.3);
         }
+        if (em_loop) qa.mark(sr, "voice-soundboard-loop", .{});
         if (playing) anim.every(200);
-        d.tip(ctx, sr, i18n.tr("Mesa de som", "Soundboard"), sh.hovered);
+        const dica = if (em_loop)
+            i18n.tr("Mesa de som: um som repetindo (botão direito para parar)", "Soundboard: a sound is looping (right-click to stop)")
+        else if (playing)
+            i18n.tr("Mesa de som (botão direito para parar os sons)", "Soundboard (right-click to stop the sounds)")
+        else
+            i18n.tr("Mesa de som", "Soundboard");
+        d.tip(ctx, sr, dica, sh.hovered);
+        sons_hover = playing and ctx.hovering(sr);
+        if (sh.right and playing) @import("mesa_som.zig").stopAll();
         if (sh.clicked) popup.abrirEm(ctx, .{ .mesa_som = .{ .x = r.x + 4, .y = r.y - 320 } }, sr);
     }
+    if (rclick_faixa and !fake_hover and !sons_hover) devices.open(ctx, .both, lr);
     // Mixer: três faders.
     const mr: d.Rect = .{ .x = r.right() - 80, .y = r.y + 9, .w = 32, .h = 32 };
     const mh = d.hitRaw(ctx, mr);
@@ -1455,7 +1537,7 @@ fn dmList(ctx: *d.Ctx, n: *const kdl.Node, fam: *d.Family, variant: Variant, r_i
         const name_col = nameInk(ctx, selected, dm_lit, dm_muted, hb.hovered);
         const name = if (group) cs.info.name else ctx.store.friendNick(u.?.id) orelse u.?.name;
         // Alguém digitando na conversa: os pontinhos no fim da linha.
-        const typing_w = typingWidth(ctx, cs);
+        const typing_w = marcasWidth(ctx, cs);
         if (tree) {
             if (selected and !slide) d.rect(dl, rr, ctx.col(.accent), 0) else if (hb.hovered and !(selected and slide)) d.rect(dl, rr, ctx.col(.hover), 0);
             var buf: [96]u8 = undefined;
@@ -1466,7 +1548,7 @@ fn dmList(ctx: *d.Ctx, n: *const kdl.Node, fam: *d.Family, variant: Variant, r_i
                 std.fmt.bufPrint(&buf, "{s} {s} @{s}{s}", .{ branch, w.statusGlyph(u.?.status), name, w.botSuffix(u) }) catch name;
             if (u != null and u.?.bot) qa.mark(rr, "bot-tag:{d}", .{u.?.id});
             _ = d.textClipped(dl, fam.get(if (dm_lit or selected) .bold else .regular), fs - 1, rr.x + 4, d.centerY(rr, fs - 1), name_col.mix(ctx.col(.accent_text), cov), t, rr.w - 8 - typing_w);
-            _ = typingDots(ctx, dl, cs, rr.right() - 4, rr.y + rr.h / 2, hb.hovered);
+            _ = marcas(ctx, dl, cs, rr.right() - 4, rr.y + rr.h / 2, hb.hovered);
         } else {
             const radius = if (variant == .pills) rr.h / 2 else ctx.th.radius;
             if (k > 0.01) d.rect(dl, rr, if (variant == .pills and selected and !slide) ctx.col(.accent) else ctx.col(.selected).alpha(k), radius);
@@ -1498,7 +1580,7 @@ fn dmList(ctx: *d.Ctx, n: *const kdl.Node, fam: *d.Family, variant: Variant, r_i
             if (dm_pings > 0) {
                 badgeAt(ctx, dl, fam, rr.right() - 6, rr.y + rr.h / 2, dm_pings);
             } else if (dot) d.circle(dl, rr.right() - 12, rr.y + rr.h / 2, 4, ctx.col(.danger));
-            _ = typingDots(ctx, dl, cs, rr.right() - 6 - right_w, rr.y + rr.h / 2, hb.hovered);
+            _ = marcas(ctx, dl, cs, rr.right() - 6 - right_w, rr.y + rr.h / 2, hb.hovered);
         }
         y += row_h;
     }

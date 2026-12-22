@@ -221,6 +221,7 @@ pub const perm = struct {
     pub const deafen_members: u64 = 1 << 23;
     pub const move_members: u64 = 1 << 24;
     pub const change_nickname: u64 = 1 << 26;
+    pub const manage_nicknames: u64 = 1 << 27;
     pub const manage_roles: u64 = 1 << 28;
     pub const manage_threads: u64 = 1 << 34;
     pub const create_public_threads: u64 = 1 << 35;
@@ -702,6 +703,10 @@ pub const Message = struct {
     /// Mensagem que esta responde (0 = nenhuma).
     reply_to: Id = 0,
     edited: bool = false,
+    /// Quando foi editada pela última vez (o `edited_timestamp`), em segundos desde 1970;
+    /// 0 = não se sabe (o "(editado)" fica sem a data na dica). Num u32 (até 2106): cabe
+    /// na sobra do alinhamento, sem crescer a mensagem.
+    edited_at: u32 = 0,
     attachments: []const Attachment = &.{},
     embeds: []const Embed = &.{},
     /// Mensagem de sistema (entrou, saiu, chamada, fixou…): `content` já
