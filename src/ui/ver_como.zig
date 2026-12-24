@@ -30,7 +30,7 @@ pub fn draw(ctx: *d.Ctx) void {
     const volta = i18n.tr("Voltar ao normal", "Back to normal");
     const bw = inbox.buttonWidth(ctx, volta);
     const w = @min(d.width(fam.get(.semibold), 13.5, t) + bw + 44, ctx.win.w - 24);
-    const p: d.Rect = .{ .x = ctx.win.x + (ctx.win.w - w) / 2, .y = ctx.win.y + 8, .w = w, .h = 38 };
+    const p: d.Rect = .{ .x = ctx.win.x + (ctx.win.w - w) / 2, .y = ctx.win.y + 56, .w = w, .h = 38 };
     c.ImGui_SetNextWindowPos(d.v(p.x, p.y), 0);
     c.ImGui_SetNextWindowSize(d.v(p.w, p.h), 0);
     _ = c.ImGui_Begin("##ver-como", null, c.ImGuiWindowFlags_NoDecoration | c.ImGuiWindowFlags_NoBackground |

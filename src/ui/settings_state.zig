@@ -462,6 +462,8 @@ pub const Settings = struct {
     soundboard_duck_level: u8 = 30,
     /// Contar quando cada som tocou, para "Recentes" e "Mais tocados" (só neste computador).
     soundboard_history: bool = true,
+    /// Guardar na memória os últimos segundos de cada pessoa da call ("Gravar vozes").
+    soundboard_record: bool = false,
     /// O painel: em lista em vez de grade, e o tamanho que a pessoa deixou.
     soundboard_list: bool = false,
     soundboard_w: i16 = 780,

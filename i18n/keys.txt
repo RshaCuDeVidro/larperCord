@@ -157,6 +157,7 @@
 [view]
 [voice message]
 _files
+A "View" button on text files, spreadsheets and PDFs. PDFs open in an isolated process, with no access to your files or the internet (on Linux, this needs poppler).
 a '}' is missing
 A .zip with what each sound uses and your sound files, to take to another computer or share with someone.
 a /* comment that isn't closed
@@ -165,17 +166,20 @@ A bot or integration role: it can't be assigned by hand or deleted.
 A box with the server, who's online and a join button, to put on a website.
 A button on .zip files in the chat lists what's inside, downloading only the end of the file, and downloads a single file from it without the whole zip.
 A call from these people doesn't ring, doesn't pop up over everything and doesn't become a notification; the call stays in the conversation, to join if you want.
+a card number
 A channel for Discord's updates to moderators
 A channel shows up twice.
 a channel that's gone
 A channel with new messages opens at them, like Discord. When off, it opens at the bottom.
 a channel you can't see
+a CNPJ (Brazilian company number)
 A colored strip with the server name above the channels.
 A Community server can't leave the rules or updates channel empty.
 A Community server gets the welcome screen, rules screening, onboarding questions, announcement channels and insights. Discord asks for a few things first:
 A Community server must scan media from all members.
 A Community server needs at least the "Low" verification level.
 A copy goes without the GPS, the camera model and the rest hidden in the file (JPEG, PNG, WebP, MP4 and MOV). The file on your computer stays as it is.
+a CPF (Brazilian ID number)
 A curtain of light in the theme colors behind the cards. Still: generated once.
 A downloaded file doesn't match: nothing was installed.
 a few seconds
@@ -211,6 +215,7 @@ A notice with the message and its author, in a moderators' channel.
 A pack swaps every sound at once: the new message, the trigger and the call sounds (Voice page). A sound with your own file keeps the file.
 A picture from your computer behind the theme. It stays here: nothing goes online.
 a plural form is a text in quotes
+a private key
 A question before accepting an invite.
 A question has at most 50 options.
 A red squiggle under misspelled words, checked once you stop typing; right-click one for suggestions and "Add to dictionary". Skips code, links, mentions and emoji. Uses the system dictionary for the interface (or system) language.
@@ -230,6 +235,7 @@ A soft plucked string
 a sound
 a sound in the pack is over 2 MB
 A sound is looping: right-click to stop
+A soundboard tab to save the last seconds of one person in the call as a sound. Only in memory until you save.
 a sticker
 A still phosphor radar behind the windows.
 A strip of light at the top of each card, like real glass.
@@ -366,6 +372,7 @@ Always on
 Always show spoilers
 An @ on the bar that shows when you hover someone else's message: their mention goes in the box, at the cursor.
 An @ on the message bar puts a mention of whoever wrote it in the box, at the cursor.
+an access token or key
 An answer is over 55 characters.
 an argument can't have a line break
 An easy-to-remember address like discord.gg/your-server. It comes with server boost level 3.
@@ -433,6 +440,8 @@ ASCII logo
 Ask again next time
 Ask before deleting again
 Ask during onboarding
+Asks before sending a card number, ID number, private key or token. The check happens only on this computer.
+Asks before sending a message with a card number, ID number, private key or token. The check happens only on this computer.
 Asks GitHub for a new version when the app opens.
 Asks GitHub for the latest version when the app opens. No account data is sent.
 Asleep
@@ -491,6 +500,7 @@ Back
 Back to chat
 Back to chat (Esc)
 Back to grid
+Back to normal
 Back to the main window
 Back to the previous size
 Back to the sounds
@@ -639,6 +649,8 @@ Category Overview
 Category “{s}”: not synced (the channel has its own overwrites)
 Category “{s}”: synced (the channel's overwrites are the category's)
 Cave
+Cells copied from a spreadsheet become a block with aligned columns. A button above the box goes back to plain text.
+Cells copied from Excel, LibreOffice or Google Sheets become an aligned table in the message.
 Center
 CHANGE
 Change
@@ -854,6 +866,7 @@ Conversation exported: {s} · {d} files in the folder next to it
 Conversation exported: {s} · {d} files in the folder next to it, {d} stayed as links
 Conversation exported: {s} · {d} files stayed as links
 Copied
+copied
 copied ✓
 Copies as text the version, system, renderer and graphics card, RAM by part, frame time, CPU per thread, FFmpeg and the caches, to paste in an issue. No token, names or messages. The same comes as JSON from the larpercord ctl stats command.
 Copy
@@ -866,6 +879,7 @@ Copy Image
 Copy JSON
 Copy JSON API Link
 Copy key
+Copy lines
 Copy Link
 Copy link
 Copy Message ID
@@ -873,6 +887,7 @@ Copy Message Link
 Copy report
 Copy Selection
 Copy Server ID
+Copy table
 Copy Text
 Copy Text from Image
 Copy the file path
@@ -925,6 +940,7 @@ couldn't delete the thread
 Couldn't download Discord's game list; trying again in an hour. Your list below still works.
 Couldn't download FFmpeg. Check your connection and try again.
 couldn't download the audio
+Couldn't download the file (no connection, or the link expired: try again in a moment).
 couldn't download the image
 Couldn't download the image.
 couldn't download the sound
@@ -1007,6 +1023,7 @@ Couldn't open that image: was it deleted or moved?
 couldn't open the call UDP
 Couldn't open the check. The request was left as it was.
 couldn't open the conversation
+couldn't open the file
 couldn't open the floating window
 couldn't open the image
 couldn't open the profile from that link
@@ -1014,6 +1031,7 @@ couldn't open the voice connection
 couldn't open the zip
 Couldn't open this GIF.
 couldn't paste the image
+couldn't paste the text as a file
 couldn't pin
 couldn't play the audio
 Couldn't play the video
@@ -1038,6 +1056,7 @@ Couldn't read the zip.
 couldn't read this audio
 Couldn't read this file
 Couldn't read this part.
+Couldn't read this PDF: it may be damaged, password-protected or too heavy.
 couldn't record the audio
 Couldn't redeem it.
 couldn't remove from the group
@@ -1062,6 +1081,7 @@ couldn't save the onboarding answers
 couldn't save the pack: {s}
 couldn't save the personal dictionary
 couldn't save the profile
+couldn't save the recording
 couldn't save the server profile
 couldn't save the status
 couldn't save the status to the account
@@ -1431,6 +1451,7 @@ Don't Ring for Calls
 Don't ring for calls from
 Don't scan
 Don't show this again (turn it back on in Privacy)
+Don't warn me again
 DONE
 Done
 done
@@ -1867,6 +1888,7 @@ Glasses
 Glow
 Glyph atlas (Dear ImGui)
 Glyphs (FreeType)
+Go back and edit
 Go idle automatically
 Go Live
 Go to a channel, server, DM, theme, action or option…
@@ -1906,6 +1928,7 @@ HAS
 has
 has a link, image, file…
 hasn't accepted the rules
+hasn't spoken yet
 Hat
 Have an invite already?
 Headers
@@ -2017,6 +2040,7 @@ In calls, removes from the mic the others' voices coming out of your speakers, b
 In calls, removes from your mic the others' voices coming out of your speakers. Runs on this computer.
 in Credential Manager
 In mutual servers and your DM · through Discord's search, one place at a time
+In Server Settings → Roles: channels and buttons appear as they do for someone with only that role.
 In someone's profile in a server, when they last wrote there, with a click that jumps to it. Asks Discord's search when the profile opens.
 in the call
 In the call: what the others hear. You: "Hear it too", sounds outside a call and the Find sounds previews.
@@ -2152,6 +2176,7 @@ Its own side panel
 Japan
 Javanese
 Join
+Join a call
 join a call to play sounds
 Join a call to share your screen.
 Join a call to turn on your camera.
@@ -2180,12 +2205,14 @@ just now
 just you
 Just you here
 just you here
+Just you in the call
 KDL syntax error
 KDL themes that rearrange the whole interface, reloaded on save.
 Keep messages on disk
 Keep these codes somewhere safe: each one works once instead of the app's code, if you lose your phone.
 Keeps secrets
 Kept on this computer only, in the settings folder ("Clear cache" doesn't touch them). Only what Discord already sends to the open app goes in: nothing extra is requested for them.
+Kept only in memory, gone when you leave the call.
 Key
 key
 Key from the email
@@ -2352,6 +2379,7 @@ Log Out
 Log Out All Known Devices
 Logging out disconnects and deletes this account's token from this computer (other saved accounts stay).
 Login (optional)
+Long text becomes a file
 longer than 60 s
 Look
 Look inside .zip files
@@ -2408,6 +2436,7 @@ Mascot
 Mascot files
 mascot reloaded: {s}
 Masthead
+Math in the box
 math symbols
 Matrix
 MAX USES
@@ -2471,6 +2500,7 @@ Message unavailable
 message unpinned
 Message {s}{s}
 Message {s}{s} · self-destructs in {s}
+message.txt
 Messages
 Messages ({d})
 Messages arriving, yours going from sending to sent, reactions, images fading in, the loading placeholder, "typing" and a deleted message closing up.
@@ -2752,6 +2782,7 @@ No reminders.
 No requests yet.
 No requests yet. They show up here while the Inspector is open.
 No results
+no results
 No role below yours
 no role grants it, no overwrite allows it
 No role with that name.
@@ -2918,6 +2949,7 @@ One item can only be answered in the official app.
 one line per change (status, unread, call)
 One of the actions isn't allowed for this kind of rule.
 One of the emoji isn't an emoji.
+one person's voice, straight from the call
 Online
 ONLINE — {d}
 Online, idle and do-not-disturb as a ring around the picture.
@@ -3005,6 +3037,7 @@ opening the conversation… send it again once it opens
 Opening the gateway connection
 opening the keyring…
 Opening the microphone…
+Opening…
 opens a Discord link or a channel ID
 Opens addresses in the browser when you click something of its own
 Opens larperCord when the computer starts, optionally minimized to the tray.
@@ -3035,6 +3068,7 @@ out of memory for the poll
 out of memory opening the pack
 out of memory opening the sound
 out of memory playing "{s}"
+out of memory saving the recording
 Out of memory.
 Outgoing Friend Request
 Outline
@@ -3083,9 +3117,14 @@ Password without a login: fill in the login too.
 Passwords and API keys in the system keyring, kept apart per plugin
 Paste
 Paste a copied image
+Paste as text
+Paste more than fits in a message and it becomes an attached .txt, with a button to paste it as text anyway.
+Paste spreadsheet tables
 Paste the token in the field above.
+Paste unformatted
 Paste your Discord account token to get started.
 Paste your token here
+Pasting more than fits in a message attaches a .txt instead of filling the box. A button above it pastes it as text anyway.
 Pause
 Pause Activity
 Pause invites indefinitely
@@ -3326,15 +3365,22 @@ Recent and most played
 Recent and most played sounds
 RECENT SEARCHES
 Reconnecting to Discord…
+Record
 Record a voice message  ({s})
 Record audio
 Record audio (again: send)
 Record audio button
 Record audio: it goes as a file, no voice message permission here  ({s})
+Record the voices in your call
+Record voices
+Record voices on the soundboard
+Record Voice…
 recording discarded: you joined a call
 recording discarded: you left the conversation
 Recording is off.
 recording too short: nothing was sent
+Recording {s}  {d}:{d:0>2}
+recording…
 Records only while the Inspector is open (click to always record)
 Rect
 Rectangle
@@ -3556,6 +3602,7 @@ Save Style
 Save tabs as a set
 Save tabs as a set…
 Save Tabs as Set…
+save the last {d} s
 Save to Downloads
 Save Topic
 Save Welcome Screen
@@ -3568,9 +3615,11 @@ Saved messages and reminders sync with the official app ("Save for later"). Note
 Saved messages on your Discord account
 Saved to Downloads: {s}
 saved to mascots/{s}.kdl
+saved to the soundboard: {s}
 saved ✓
 Saved: {s}
 Saved: {s} (the preview; for the original GIF, turn on Settings → Privacy → Animate Tenor and Giphy GIFs)
+Saves the last seconds of one person in the call, apart from the others, as a soundboard sound.
 Save…
 Saving a .kdl in themes/ or %APPDATA%\\larpercord\\themes applies it right away. A new folder only counts after restarting the app.
 Saving a .kdl in themes/ or ~/.config/larpercord/themes applies it right away. A new folder only counts after restarting the app.
@@ -3624,6 +3673,7 @@ Search features
 Search friends to add
 Search GIFs
 Search images on the web
+Search in file
 Search JSON
 Search members
 Search messages
@@ -3682,6 +3732,7 @@ Send a random welcome message when someone joins this server.
 Send Again
 Send again
 Send an alert
+Send anyway?
 Send as an .ogg file  (Enter)
 Send as {d} messages
 Send Code
@@ -3899,10 +3950,12 @@ Soft
 Software (slow, no graphics card)
 Solid
 Solve the captcha in the window that opened. It closes by itself when you're done.
+Someone
 someone
 Someone joined your call
 Someone left your call
 Someone reacts to your message
+Someone said something too good? Save the last 5, 15 or 30 seconds of just one person, or hit Record. Their voice comes apart from the others and becomes a sound, ready to trim and add effects.
 Someone starts a Go Live
 someone's volume in the call, in percent (like the mixer)
 Somewhere Else
@@ -3985,9 +4038,12 @@ Stickers
 Still connecting: your message stays in the box and you can send it once connected.
 still opening the keyring…
 Still phosphor contour lines behind the panels.
+still saving the other one
 Still stars behind the panels (generated once, costs nothing).
 Stop
+Stop  {d}:{d:0>2}
 Stop all
+Stop and save
 Stop Preview
 Stop Reading
 Stop Streaming
@@ -4049,6 +4105,7 @@ System default
 System libraries
 System Messages Channel
 System messages channel
+Tab replaces the math with the result
 Tab set in use: click to switch or leave
 tab set renamed to “{s}”
 tab set “{s}” deleted
@@ -4081,6 +4138,7 @@ Test microphone
 Test: this is how this trigger alerts you.
 TEXT
 Text
+Text and code with search, formatted Markdown, spreadsheets (.csv and .xlsx) you can copy to Excel, and PDF pages.
 Text box
 Text Channel Permissions
 Text Channels
@@ -4217,6 +4275,7 @@ The ffmpeg.exe in {s} is a static build: a single program without the libraries 
 The file didn't open: playing the classic one
 the file for "{s}" is gone from the soundboard folder
 the file has no sound
+The file is bigger: only the beginning is shown here.
 the file is damaged or incomplete
 the file is over 10 MB
 the file is over 2 MB
@@ -4254,6 +4313,7 @@ The link text said: {s}
 The mention limit is 1 to 50.
 the message can't be empty
 The message isn't sent; the author sees the notice below (or Discord's default).
+The message seems to contain {s}. Everyone in this chat will be able to see and copy it.
 the message will delete itself in {s}
 the microphone didn't open (see Settings → Voice)
 The microphone didn't open. Check the device above and the system permission.
@@ -4347,12 +4407,15 @@ The stream ended.
 The stream is full.
 The stream was stopped.
 The system asks which screen or window to share.
+The system didn't provide the isolation the app requires to open someone else's PDF. Open it in the browser.
 The system is asking for less motion right now: animations are stopped.
 The system leaves animations on.
 the system stopped sharing the screen
+The table became an aligned block
 The test tone
 the text changed: right-click the word again
 The text is a regular expression (case-insensitive), instead of whole words.
+The text was over a message's limit and became a file
 The theme's animated backgrounds (stars, rain, waves…).
 The three dots show up as a bubble in the chat.
 The three holes at the edge of the page.
@@ -4406,6 +4469,7 @@ This conversation
 This deletes from this computer your settings, your themes, mascots, sounds and plugins, drafts and saved messages, the conversation cache, the downloaded FFmpeg, the debug logs and the saved accounts, along with the tokens kept in the keyring. It can't be undone. Your Discord account doesn't change, and the program stays installed.
 This device
 This device · {s}
+This doesn't look like a spreadsheet, or it's damaged.
 This doesn't look like a zip (or its end is damaged).
 This downloads {d} MB from {s}, a third-party project unrelated to larperCord. The app checks the file's SHA-256 and keeps only what it needs, about {d} MB on disk. Once installed, FFmpeg runs inside the app whenever a video plays.
 This emoji is from a private server.
@@ -4416,6 +4480,7 @@ this emoji requires Nitro: it's animated or from another server
 this emoji's server only lets some roles use it
 this FFmpeg has no H.264 or VP8 encoder
 This FFmpeg has no H.264 or VP8 encoder (install libx264 or libvpx).
+This file is too big to view here. Download it to open it.
 This GIF only exists as a video (MP4), and opening video needs FFmpeg, which wasn't found. You can pick it in Settings → Chat → Videos.
 This gift has already been redeemed.
 This gift has expired.
@@ -4432,6 +4497,7 @@ This is the beginning of your conversation with {s}.
 This is the start of #{s}.
 This is the start of the chat of ♪{s}.
 This is the start of the thread {s}
+This isn't a text file.
 This item can only be answered in the official Discord app.
 This key only works while the larperCord window is focused. To use it while another window is focused, pick another one, like a letter, F13 to F24 or a side mouse button.
 This link is taking you to:
@@ -4457,6 +4523,7 @@ This server is at level {d}.
 This server requires two-factor authentication for moderation.
 This server requires two-factor authentication for this.
 This server's active invite links. Revoking one turns it off right away.
+This sheet is empty.
 this sound is longer than 60 s: it doesn't fit the soundboard
 this sound is over 10 MB: it doesn't fit the soundboard
 this sound isn't available (the server lost its boost level)
@@ -4512,6 +4579,7 @@ To include older messages, scroll up in the conversation before exporting. Nothi
 To report a problem: turn it on, make the problem happen and send the file. Stays on until you turn it off or close the app.
 To show the codes, Discord checks your password and sends a key to your email.
 To talk here, complete the server's rules.
+To view PDFs here, install poppler (package poppler or poppler-utils).
 Today
 today
 Today at {s}
@@ -4618,6 +4686,8 @@ two-factor authentication enabled
 Two-factor authentication is on
 two-factor authentication removed
 Type
+Type =350*12 and press Tab: the math becomes the result. Understands percentages (=200+10%) and parentheses.
+Type =350*12 and press Tab: the math becomes the result. Works with + - * / ^, parentheses, percentages (=200+10%) and sqrt().
 type a word or phrase
 Type part of a name.
 type the {s} command before turning it on
@@ -4798,15 +4868,20 @@ View Banner
 View banner
 View call
 View Channels
+View files in the chat
 View Full Profile
 View Icon
 View Picture
 View picture
 View Profile
 View Reactions
+View server as a role
+View Server As Role
 View Server Insights
 View Threads
 View Your Stream
+Viewing {s} as @everyone
+Viewing {s} as the {s} role
 Viking
 Vim navigation
 Vim-style navigation
@@ -4832,6 +4907,7 @@ Voice Settings
 Voice settings · right-click: devices
 Voice volume
 Voice: received / sent
+Voices
 Volume
 Volume for you
 Volume for you. Click to not hear them in a call
@@ -4864,6 +4940,7 @@ Waits for you to come back
 Wallpaper
 Wanders around the window
 Wants to message you
+Warn about sensitive data
 Warn before joining a server
 warning
 Warnings
@@ -4952,6 +5029,7 @@ Who can send you a friend request
 Who has each role, from the server menu or by clicking a role mention. With Manage Server, the full list from Discord.
 Who joined and left each voice channel, when and for how long ("Call history" in the channel's menu). Only what the app saw while it was open; anyone still in the call when it closed is marked. One file per month; months older than 90 days are removed.
 WHO USED TO BE CALLED…
+Whoever is with you shows up here, their voice ready to become a sound.
 Whole
 whole number
 Why remember?
@@ -5168,6 +5246,7 @@ Zoom out
 {d} Mutual Servers
 {d} new sounds on the soundboard
 {d} of {d} slots
+{d} of {d} · Enter goes to the next
 {d} on Discord · {d} on this computer
 {d} on this computer
 {d} online
@@ -5180,6 +5259,7 @@ Zoom out
 {d} requests · {d} to the API · {s} received · {d} ms waiting on the rate limit
 {d} results
 {d} s
+{d} s of speech kept
 {d} scheduled messages
 {d} scheduled messages didn't go out: choose what to do
 {d} scheduled messages paused: they stay saved, and when you turn this back on the ones whose time passed ask first.
@@ -5279,6 +5359,7 @@ Zoom out
 {s} has FFmpeg {d} (libavformat {d}), and the app only works with FFmpeg {s}.
 {s} has FFmpeg {d}, but it didn't load.
 {s} has part of FFmpeg {d}: {s} is missing.
+{s} hasn't said anything yet
 {s} in #{s}: {s}
 {s} in {s}
 {s} in {s}{s}

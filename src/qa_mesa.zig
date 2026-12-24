@@ -126,7 +126,13 @@ fn contou(_: *App) bool {
     return som("Mentalista").vezes > 0 and som("Mentalista").ultima > 1_600_000_000;
 }
 fn soTocados(_: *App) bool {
-    return tem("soundboard-tile:0") and !tem("soundboard-tile:4");
+    // Na tela, exatamente os que já tocaram (o "ao acaso" pode ter posto mais um).
+    for (mesa_ui.cfg.constSlice(), 0..) |*x, i| {
+        var b: [32]u8 = undefined;
+        const k = std.fmt.bufPrint(&b, "soundboard-tile:{d}", .{i}) catch return false;
+        if (tem(k) != (x.vezes > 0)) return false;
+    }
+    return true;
 }
 fn volCall(app: *App) bool {
     const v = app.st.settings.soundboard_volume;
@@ -512,7 +518,126 @@ pub const ops = [_]Op{
     expect("Esc fecha tudo", fechado),
     .{ .resize = .{ 1280, 800 } },
     wait(200),
+
+    s("mesa: gravar vozes"),
+    run(abrirNoCanto),
+    wait(200),
+    click("soundboard-tab:3"),
+    wait(200),
+    expect("vem desligado, com o botão de ligar na própria aba", vozesDesligadas),
+    shot("mesa-vozes-convite"),
+    run(falar),
+    expect("desligado, nada é guardado", nadaGuardado),
+    click("voice-rec-on"),
+    wait(200),
+    expect("ligou ali mesmo", vozesLigadas),
+    run(falar),
+    wait(300),
+    expect("a voz de cada pessoa fica guardada", vozGuardada),
+    .{ .hover = .{ .mark = "voice-rec-last:0:15" } },
+    wait(200),
+    shot("mesa-vozes"),
+    click("voice-rec-last:0:5"),
+    expect("os últimos 5 s viram um som da mesa", vozSalva),
+    expect("e abrem no editor", editor),
+    wait(300),
+    shot("mesa-vozes-editor"),
+    esc,
+    esc,
+    run(abrirNoCanto),
+    wait(200),
+    click("soundboard-tab:3"),
+    wait(200),
+    click("voice-rec-btn:0"),
+    run(falar),
+    wait(300),
+    shot("mesa-vozes-gravando"),
+    esc,
+    wait(200),
+    expect("com a mesa fechada, a faixa mostra que está gravando", faixaGravando),
+    shot("mesa-vozes-faixa"),
+    click("voice-rec-stop"),
+    expect("parar salva o que foi falado", segundaVoz),
+    run(sairDaCall),
+    wait(300),
+    expect("sair da call apaga o que estava na memória", nadaGuardado),
 };
+
+const mem = @import("net/voz_memoria.zig");
+var vozes_antes: usize = 0;
+fn vozesDesligadas(app: *App) bool {
+    return !app.st.settings.soundboard_record and tem("voice-rec-on");
+}
+fn vozesLigadas(app: *App) bool {
+    return app.st.settings.soundboard_record and tem("voice-rec:0") and !tem("voice-rec-on");
+}
+fn nadaGuardado(_: *App) bool {
+    var b: [mem.max_pessoas]u64 = undefined;
+    return mem.quem(&b).len == 0;
+}
+/// 20 s de "fala" (um tom que sobe e desce), em Opus de verdade, de cada um que está na call.
+fn falar(app: *App) void {
+    const cs = app.store.channel(app.st.voice orelse return) orelse return;
+    vozes_antes = mesa_ui.cfg.n;
+    var err: c_int = 0;
+    const enc = c.opus_encoder_create(48_000, 2, c.OPUS_APPLICATION_VOIP, &err) orelse return;
+    defer c.opus_encoder_destroy(enc);
+    const agora = @import("net/fake_gateway.zig").nowMs();
+    var fase: f32 = 0;
+    for (0..1000) |i| {
+        const t = @as(f32, @floatFromInt(i)) / 50;
+        const forca = @abs(@sin(t * 2.1) * @cos(t * 0.7));
+        var pcm: [960 * 2]i16 = undefined;
+        for (0..960) |k| {
+            fase += (180 + 90 * @sin(t * 3)) * std.math.tau / 48_000;
+            const v: i16 = @trunc(@sin(fase) * forca * 12_000);
+            pcm[k * 2] = v;
+            pcm[k * 2 + 1] = v;
+        }
+        var q: [1500]u8 = undefined;
+        const n = c.opus_encode(enc, &pcm, 960, &q, q.len);
+        if (n <= 0) return;
+        for (cs.voice_members.items) |u| if (u != app.store.me)
+            mem.nota(u, q[0..@intCast(n)], @intCast(i * 960), agora + 1, -55 + forca * 48);
+    }
+}
+fn vozGuardada(app: *App) bool {
+    const cs = app.store.channel(app.st.voice orelse return false) orelse return false;
+    var o: [30]u8 = undefined;
+    for (cs.voice_members.items) |u| if (u != app.store.me) {
+        const ms = mem.ver(u, 30_000, &o);
+        if (ms < 19_900 or ms > 20_100) return false;
+    };
+    return cs.voice_members.items.len > 1;
+}
+fn vozSalva(_: *App) bool {
+    if (mesa_ui.cfg.n != vozes_antes + 1) return false;
+    const x = &mesa_ui.cfg.sounds[mesa_ui.cfg.n - 1];
+    return x.ms >= 4900 and x.ms <= 5000 and x.cat().len > 0 and wavCerto(x, 100);
+}
+fn segundaVoz(_: *App) bool {
+    if (mesa_ui.cfg.n != vozes_antes + 1) return false;
+    const x = &mesa_ui.cfg.sounds[mesa_ui.cfg.n - 1];
+    return x.ms >= 19_800 and wavCerto(x, 100);
+}
+/// O arquivo abre pela mesma porta dos outros sons e tem som dentro, não silêncio.
+fn wavCerto(x: *const mesa.Sound, folga: u32) bool {
+    var pb: [600]u8 = undefined;
+    const bytes = mesa_audio.readFile(mesa_audio.soundPath(&pb, x.file()) orelse return false) catch return false;
+    defer c.SDL_free(@constCast(bytes.ptr));
+    const ms = mesa.check(std.heap.c_allocator, bytes, mesa.max_ms) catch return false;
+    if (ms + folga < x.ms or ms > x.ms + folga) return false;
+    var pico: u16 = 0;
+    var i: usize = 44;
+    while (i + 1 < bytes.len) : (i += 2) pico = @max(pico, @abs(std.mem.readInt(i16, bytes[i..][0..2], .little)));
+    return pico > 5000;
+}
+fn faixaGravando(_: *App) bool {
+    return tem("voice-rec-stop");
+}
+fn sairDaCall(app: *App) void {
+    app.st.voice = null;
+}
 
 fn abrirNovo(_: *App) void {
     @import("ui/mesa_editor.zig").abrir(som("Risada nova").id);

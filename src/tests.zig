@@ -189,7 +189,7 @@ test {
     _ = @import("core/relogio_gravacao.zig");
     _ = @import("core/cursor_cena.zig");
     _ = @import("net/limits_json.zig");
-    _ = @import("core/calculo.zig");
+    _ = @import("core/voz_memoria.zig");
     _ = @import("theme/kdl.zig");
     _ = @import("theme/color.zig");
     _ = @import("theme/parts.zig");

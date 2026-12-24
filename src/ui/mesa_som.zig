@@ -209,6 +209,7 @@ pub fn cuidar(ctx: *d.Ctx) void {
         cfg.dirty = true;
     };
     colherImportacoes(ctx);
+    @import("gravar_voz.zig").cuidar(ctx);
     // A lista mudou (pôs, tirou, renomeou, volume, atalho): vai para o settings.kdl.
     if (uso_mudou) {
         uso_mudou = false;
@@ -508,6 +509,28 @@ fn importarMain(arg: ?*anyopaque) callconv(.c) c_int {
 }
 
 /// A cada quadro: as importações que acabaram entram na lista (ou dizem por que não).
+/// Um nome de arquivo que ninguém usa na pasta da mesa.
+pub fn arquivoLivre(buf: []u8, nome: []const u8) []const u8 {
+    return mesa.copyName(buf, nome, Tomados{});
+}
+
+pub fn cheia() bool {
+    return cfg.n + importando() >= mesa.max_sounds;
+}
+
+/// Um som já gravado na pasta entra na lista, na pasta `cat`. Devolve o lugar fixo dele.
+pub fn porPronto(ctx: *d.Ctx, nome: []const u8, arquivo: []const u8, ms: u32, cat: []const u8) ?u8 {
+    const i = cfg.add(nome, arquivo) orelse {
+        var pb: [600]u8 = undefined;
+        if (mesa_audio.soundPath(&pb, arquivo)) |p| _ = c.SDL_RemovePath(p.ptr);
+        ctx.st.showToast(ctx.now_ms, true, "a mesa já tem {d} sons", "the soundboard already has {d} sounds", .{mesa.max_sounds});
+        return null;
+    };
+    cfg.sounds[i].ms = ms;
+    if (cfg.garantirPasta(cat) != null) cfg.sounds[i].setCat(cat);
+    return cfg.sounds[i].id;
+}
+
 fn colherImportacoes(ctx: *d.Ctx) void {
     comecarImportacoes();
     if (importando() > 0) anim.every(100);
@@ -591,6 +614,7 @@ pub fn section(p: anytype) void {
     if (!s.voice_soundboard) return;
     p.toggle(i18n.tr("Ouvir também", "Hear it too"), i18n.tr("Numa call, o som também toca nos seus fones. Fora de uma call ele sempre toca só para você.", "In a call, the sound also plays in your headphones. Outside a call it always plays only for you."), &s.soundboard_monitor);
     p.toggle(i18n.tr("Um por cima do outro", "Overlap sounds"), i18n.tr("Um som novo toca junto com o que já está tocando (até 8). Desligado, ele corta o anterior.", "A new sound plays along with the one already playing (up to 8). Off, it cuts the previous one."), &s.soundboard_overlap);
+    p.toggle(i18n.tr("Gravar vozes", "Record voices"), i18n.tr("Uma aba na mesa para salvar os últimos segundos de uma pessoa da call como um som. Só na memória até você salvar.", "A soundboard tab to save the last seconds of one person in the call as a sound. Only in memory until you save."), &s.soundboard_record);
     p.toggle(i18n.tr("Fila", "Queue"), i18n.tr("Um som novo espera o que toca acabar. Os que têm modo próprio (segurar, por cima…) não esperam.", "A new sound waits for the one playing to finish. Sounds with their own mode (hold, overlap…) don't wait."), &s.soundboard_queue);
     p.toggle(i18n.tr("Baixar o microfone enquanto um som toca", "Lower your mic while a sound plays"), i18n.tr("Numa call, a sua voz fica mais baixa que o som e volta sozinha quando ele acaba.", "In a call, your voice gets quieter than the sound and comes back when it ends."), &s.soundboard_duck);
     if (s.soundboard_duck) {

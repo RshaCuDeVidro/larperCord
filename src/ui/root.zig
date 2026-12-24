@@ -280,6 +280,7 @@ pub fn frame(ctx: *d.Ctx, placed: *std.ArrayList(layout.Placed), previews: []con
     // "Vendo como o cargo…" (ui/ver_como.zig).
     sc = insp.scope("view-as", ctx.win, null, 0, false);
     @import("ver_como.zig").draw(ctx);
+    @import("gravar_voz.zig").draw(ctx);
     insp.endScope(sc, 0);
     // "Explicar permissões…" (ui/permissoes_ver.zig): só existe aberta.
     sc = insp.scope("permissions", ctx.win, null, 0, false);

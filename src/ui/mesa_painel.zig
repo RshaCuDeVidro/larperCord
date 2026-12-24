@@ -25,6 +25,7 @@ const pecas = @import("mesa_pecas.zig");
 const editor = @import("mesa_editor.zig");
 const busca = @import("sons_busca_ui.zig");
 const discord = @import("sons_discord.zig");
+const vozes = @import("gravar_voz.zig");
 const ui = @import("mesa_som.zig");
 const mesa = @import("../core/mesa_som.zig");
 const mesa_audio = @import("../net/mesa_audio.zig");
@@ -42,7 +43,7 @@ const cartao_h: f32 = 74;
 const cartao_min: f32 = 148;
 const linha_h: f32 = 42;
 
-const Secao = enum { todos, favoritos, recentes, mais, pasta, internet, discord };
+const Secao = enum { todos, favoritos, recentes, mais, pasta, vozes, internet, discord };
 
 var secao: Secao = .todos;
 /// A pasta aberta (`secao == .pasta`).
@@ -116,6 +117,11 @@ pub fn ownsEsc() bool {
     return ui.painel.aberto(ui.frameAgora()) and (nomeando != null or marcando or arrastando);
 }
 
+/// Direto nas vozes (o menu de uma pessoa da call).
+pub fn irParaVozes() void {
+    secao = .vozes;
+}
+
 fn abrirSecao(ctx: *d.Ctx, nova: Secao, i: usize) void {
     if (nova == .discord and secao != .discord) discord.abrirNoPainel(ctx);
     secao = nova;
@@ -161,7 +167,9 @@ pub fn draw(ctx: *d.Ctx, x: f32, y: f32) void {
 
     const muted = ui.blocked(ctx.st, ui.serverMuted(ctx));
     const aviso_dc = if (secao == .discord) discord.aviso(ctx) else null;
-    const sub = if (secao == .discord)
+    const sub = if (secao == .vozes)
+        i18n.tr("a voz de uma pessoa só, direto da call", "one person's voice, straight from the call")
+    else if (secao == .discord)
         aviso_dc orelse i18n.tr("sons do Discord: todo mundo na call ouve", "Discord sounds: everyone in the call hears them")
     else if (!s.voice_soundboard)
         i18n.tr("desligada em Configurações → Recursos", "turned off in Settings → Features")
@@ -171,7 +179,7 @@ pub fn draw(ctx: *d.Ctx, x: f32, y: f32) void {
         i18n.tr("toca para dentro do seu microfone", "plays into your microphone")
     else
         i18n.tr("fora de uma call: só você ouve", "not in a call: only you hear it");
-    const ruim = if (secao == .discord) aviso_dc != null else muted or !s.voice_soundboard;
+    const ruim = secao != .vozes and if (secao == .discord) aviso_dc != null else muted or !s.voice_soundboard;
     const top = moldura.dialogo(ctx, dl, r, .{
         .icone = .mesa,
         .titulo = i18n.tr("Mesa de som", "Soundboard"),
@@ -218,6 +226,7 @@ pub fn draw(ctx: *d.Ctx, x: f32, y: f32) void {
     switch (secao) {
         .internet => busca.painel(ctx, dl, .{ .x = area.x + pad, .y = area.y, .w = area.w - 2 * pad, .h = area.h }),
         .discord => discord.conteudo(ctx, dl, area, false),
+        .vozes => vozes.conteudo(ctx, dl, area),
         else => biblioteca(ctx, dl, area, s.voice_soundboard and !muted),
     }
     menuSom(ctx);
@@ -294,6 +303,7 @@ fn nomeSecao(sec: Secao, i: usize) []const u8 {
         .recentes => i18n.tr("Recentes", "Recent"),
         .mais => i18n.tr("Mais tocados", "Most played"),
         .pasta => if (i < ui.cfg.n_pastas) ui.cfg.pastas[i].nome() else "",
+        .vozes => i18n.tr("Gravar vozes", "Record voices"),
         .internet => i18n.tr("Buscar na internet", "Search the internet"),
         .discord => i18n.tr("Sons do Discord", "Discord sounds"),
     };
@@ -323,6 +333,10 @@ fn iconeSecao(ctx: *d.Ctx, dl: *c.ImDrawList, sec: Secao, i: usize, cx: f32, cy:
         .pasta => {
             const p = if (i < ui.cfg.n_pastas) ui.cfg.pastas[i].cor else 0;
             icons.folder(dl, cx, cy, (if (p != 0) d.Rgba.hex(p) else ctx.col(.muted)).u());
+        },
+        .vozes => {
+            c.ImDrawList_AddCircleEx(dl, d.v(cx, cy), 6.5, cor.u(), 0, 1.5, 0);
+            d.circle(dl, cx, cy, 3, cor);
         },
         .internet => icons.globe(dl, cx, cy, 6.5, 1.5, cor.u()),
         .discord => @import("palco.zig").onda(dl, cx, cy, cor.u()),
@@ -373,13 +387,15 @@ fn lateral(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect) void {
         if (item(ctx, dl, id_panel + 0xA0 + k, ir, f.sec, 0, solta).clicked) abrirSecao(ctx, f.sec, 0);
     }
     y += 8;
-    const pe = r.bottom() - 8 - 2 * item_h;
+    const pe = r.bottom() - 8 - 3 * item_h;
     // Em baixo, os sons que não são da mesa.
     d.rect(dl, .{ .x = x + 4, .y = pe - 5, .w = w - 8, .h = 1 }, ctx.col(.border), 0);
-    for ([_]Secao{ .internet, .discord }, 0..) |sec, k| {
-        const ir: d.Rect = .{ .x = x, .y = pe + @as(f32, @floatFromInt(k)) * item_h, .w = w, .h = item_h };
+    for ([_]Secao{ .internet, .discord, .vozes }, 0..) |sec, k| {
+        // As vozes em cima; a marca de cada uma não muda (os roteiros do tour usam).
+        const lugar: f32 = if (sec == .vozes) 0 else @floatFromInt(k + 1);
+        const ir: d.Rect = .{ .x = x, .y = pe + lugar * item_h, .w = w, .h = item_h };
         qa.mark(ir, "soundboard-tab:{d}", .{k + 1});
-        if (item(ctx, dl, id_panel + 0xA8 + k, ir, sec, 0, false).clicked) abrirSecao(ctx, sec, 0);
+        if (item(ctx, dl, id_panel + 0xA8 + if (sec == .vozes) @as(usize, 4) else k, ir, sec, 0, false).clicked) abrirSecao(ctx, sec, 0);
     }
     if (pe - 8 - y < 24) return;
 
@@ -472,7 +488,7 @@ fn seletor(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect) void {
     icons.chevron(dl, r.right() - 15, r.y + r.h / 2, ctx.col(.muted).u(), if (dropdown.isOpen(key)) 1 else 0);
     if (hb.clicked) dropdown.toggle(key);
     const n = ui.cfg.n_pastas;
-    if (dropdown.begin(ctx, key, r, r.w, @as(f32, @floatFromInt(fixas.len + n + 2)) * item_h)) |aberto| {
+    if (dropdown.begin(ctx, key, r, r.w, @as(f32, @floatFromInt(fixas.len + n + 3)) * item_h)) |aberto| {
         var dd = aberto;
         defer dd.end();
         for (fixas, 0..) |f, k| {
@@ -483,6 +499,7 @@ fn seletor(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect) void {
             var mb: [32]u8 = undefined;
             linhaSecao(ctx, &dd, .pasta, i, std.fmt.bufPrint(&mb, "soundboard-cat:{d}", .{i + 2}) catch "", id_pasta + i);
         }
+        linhaSecao(ctx, &dd, .vozes, 0, "soundboard-tab:3", id_panel + 0xAC);
         linhaSecao(ctx, &dd, .internet, 0, "soundboard-tab:1", id_panel + 0xA8);
         linhaSecao(ctx, &dd, .discord, 0, "soundboard-tab:2", id_panel + 0xA9);
     }

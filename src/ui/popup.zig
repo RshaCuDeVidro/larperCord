@@ -520,6 +520,8 @@ fn dmWith(ctx: *d.Ctx, uid: Id) ?Id {
     return null;
 }
 const id_mute_local: u8 = 39;
+/// "Gravar a voz…": abre a mesa de som nas vozes (ui/gravar_voz.zig).
+const id_gravar_voz: u8 = 98;
 /// "Marcar como não lida" no menu de um canal (167) e, no menu de alguém com DM, "Marcar
 /// como lido" e "Marcar como não lida" da conversa (168 e 169): longe dos 160 a 166 da
 /// moderação e dos 170+ do servidor.
@@ -763,6 +765,7 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
             if (voice_items) {
                 add(&items, &n, .{ .label = "Volume do usuário", .en = "User Volume", .id = id_volume, .sep = true, .grupo = .voz });
                 add(&items, &n, .{ .label = "Silenciar para mim", .en = "Mute for Me", .id = id_mute_local, .on = ctx.st.volumes.isMuted(id), .grupo = .voz });
+                if (ctx.st.settings.voice_soundboard) add(&items, &n, .{ .label = "Gravar a voz…", .en = "Record Voice…", .id = id_gravar_voz, .grupo = .voz });
             }
             // AO VIVO na call com a gente: assistir à transmissão, ou parar (ui/video_chamada.zig).
             if (@import("video_chamada.zig").itemMenu(ctx, id)) |it| add(&items, &n, it);
@@ -1605,6 +1608,10 @@ fn choose(ctx: *d.Ctx, kind: state.MenuKind, id: Id, item: u8, r: d.Rect) void {
         22 => ctx.act(.{ .open_dm = id }),
         // Como o botão do mixer: o volume guardado fica, tirar o silêncio volta a ele.
         id_mute_local => ctx.act(.{ .set_voice_mute = .{ .user = id, .mute = !st.volumes.isMuted(id) } }),
+        id_gravar_voz => {
+            @import("mesa_painel.zig").irParaVozes();
+            st.popup = .{ .mesa_som = .{ .x = r.x, .y = r.y } };
+        },
         24 => if (ctx.store.user(id)) |u| copyFmt(ctx, "{s}", .{u.name}),
         28 => st.popup = .{ .menu = .{ .kind = .voice_move, .id = id, .x = r.x + r.w - 8, .y = r.y + r.h - 70 } },
         id_apps => if (kind == .message or kind == .user) {

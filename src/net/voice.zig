@@ -2182,6 +2182,8 @@ const Worker = struct {
             src.jitter.last_ts = ts;
             return;
         }
+        // "Gravar vozes" (o nível é o do quadro anterior: só serve para a onda na tela).
+        if (w.v.tipo == .call) @import("voz_memoria.zig").nota(src.user, frame, ts, now, src.shown_db);
         const st = src.stream orelse return;
         const queued_ms = queuedMs(st);
         const prev_seq = src.jitter.last_seq;
