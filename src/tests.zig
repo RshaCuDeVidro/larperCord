@@ -190,6 +190,7 @@ test {
     _ = @import("core/cursor_cena.zig");
     _ = @import("net/limits_json.zig");
     _ = @import("core/voz_memoria.zig");
+    _ = @import("core/estudio.zig");
     _ = @import("theme/kdl.zig");
     _ = @import("theme/color.zig");
     _ = @import("theme/parts.zig");
