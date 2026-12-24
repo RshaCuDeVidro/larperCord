@@ -121,6 +121,8 @@ fn panelK(key: u64, on: bool) f32 {
 }
 
 pub fn frame(ctx: *d.Ctx, placed: *std.ArrayList(layout.Placed), previews: []const Preview) void {
+    // O código sai na família monoespaçada (ui/rich.zig).
+    @import("rich.zig").mono = ctx.mono;
     // A tecla e a bandeira desenhadas pela fonte de emoji (ui/emoji_lig.zig).
     @import("emoji_lig.zig").setSource(ctx.images.renderer, ctx.fonts.emoji);
     const vp = c.ImGui_GetMainViewport();
@@ -270,6 +272,14 @@ pub fn frame(ctx: *d.Ctx, placed: *std.ArrayList(layout.Placed), previews: []con
     // O que tem dentro de um .zip (ui/zip_ver.zig): só existe aberto.
     sc = insp.scope("zip", ctx.win, null, 0, false);
     @import("zip_ver.zig").draw(ctx);
+    insp.endScope(sc, 0);
+    // Um texto, planilha ou PDF da conversa (ui/ver_arquivo.zig): só existe aberto.
+    sc = insp.scope("file", ctx.win, null, 0, false);
+    @import("ver_arquivo.zig").draw(ctx);
+    insp.endScope(sc, 0);
+    // "Vendo como o cargo…" (ui/ver_como.zig).
+    sc = insp.scope("view-as", ctx.win, null, 0, false);
+    @import("ver_como.zig").draw(ctx);
     insp.endScope(sc, 0);
     // "Explicar permissões…" (ui/permissoes_ver.zig): só existe aberta.
     sc = insp.scope("permissions", ctx.win, null, 0, false);

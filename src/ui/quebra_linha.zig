@@ -136,6 +136,44 @@ fn expectFileiras(linha: []const u8, n: usize, esperado: []const []const u8) !vo
     for (esperado, out[0..k]) |e, o| try std.testing.expectEqualStrings(e, o);
 }
 
+/// A próxima linha com texto de um `código` a partir de `pos`: as quebras puladas antes dela e
+/// onde ela fica. null = só sobraram quebras (ou nada).
+pub fn linhaDeCodigo(s: []const u8, pos: usize) ?struct { ini: usize, fim: usize, quebras: u8 } {
+    var i = pos;
+    var quebras: u8 = 0;
+    while (i < s.len and (s[i] == '\n' or s[i] == '\r')) : (i += 1) {
+        if (s[i] == '\n') quebras +|= 1;
+    }
+    if (i >= s.len) return null;
+    const nl = std.mem.indexOfScalarPos(u8, s, i, '\n') orelse s.len;
+    return .{ .ini = i, .fim = if (nl > i and nl < s.len and s[nl - 1] == '\r') nl - 1 else nl, .quebras = quebras };
+}
+
+pub fn quebrasEm(s: []const u8) u8 {
+    return @intCast(@min(std.mem.count(u8, s, "\n"), 255));
+}
+
+test "código com quebras de linha: uma linha por vez, contando as quebras" {
+    const t = std.testing;
+    const s = "\nDomain: x\n\nStatus: ok\r\nfim\n";
+    const a = linhaDeCodigo(s, 0).?;
+    try t.expectEqualStrings("Domain: x", s[a.ini..a.fim]);
+    try t.expectEqual(@as(u8, 1), a.quebras);
+    const b = linhaDeCodigo(s, a.fim).?;
+    try t.expectEqualStrings("Status: ok", s[b.ini..b.fim]);
+    try t.expectEqual(@as(u8, 2), b.quebras);
+    const f = linhaDeCodigo(s, b.fim).?;
+    try t.expectEqualStrings("fim", s[f.ini..f.fim]);
+    try t.expectEqual(@as(u8, 1), f.quebras);
+    try t.expect(linhaDeCodigo(s, f.fim) == null);
+    try t.expectEqual(@as(u8, 1), quebrasEm(s[f.fim..]));
+    // Sem quebra nenhuma: o trecho inteiro, de uma vez.
+    const u = linhaDeCodigo("um dois", 0).?;
+    try t.expectEqual(@as(usize, 7), u.fim);
+    try t.expect(linhaDeCodigo("um dois", 7) == null);
+    try t.expect(linhaDeCodigo("", 0) == null);
+}
+
 test "quebra de linha: no último espaço que cabe, sem os espaços nas pontas" {
     try std.testing.expectEqual(Quebra{ .fim = 3, .prox = 4 }, onde("foo bar baz", 6));
     // Cai bem no espaço: a palavra inteira fica, os espaços somem da quebra.

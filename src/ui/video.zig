@@ -1211,7 +1211,7 @@ fn controls(ctx: *d.Ctx, dl: *c.ImDrawList, p: *Player, b: Bar, failed: bool) bo
     return full_clicked;
 }
 
-fn speakerIcon(dl: *c.ImDrawList, cx: f32, cy: f32, s: f32, col: d.Rgba, volume: u8) void {
+pub fn speakerIcon(dl: *c.ImDrawList, cx: f32, cy: f32, s: f32, col: d.Rgba, volume: u8) void {
     d.rect(dl, .{ .x = cx - 8 * s, .y = cy - 3 * s, .w = 4 * s, .h = 6 * s }, col, 0);
     c.ImDrawList_AddTriangleFilled(dl, d.v(cx - 5 * s, cy - 3 * s), d.v(cx + 1 * s, cy - 8 * s), d.v(cx + 1 * s, cy + 8 * s), col.u());
     c.ImDrawList_AddTriangleFilled(dl, d.v(cx - 5 * s, cy - 3 * s), d.v(cx + 1 * s, cy + 8 * s), d.v(cx - 5 * s, cy + 3 * s), col.u());

@@ -260,6 +260,10 @@ fn responder(app: *App, alvo: n.Alvo, texto: []const u8) void {
     const now_ms = now();
     const cs = app.store.channel(alvo.canal) orelse
         return naoEnviada(app, alvo, texto, i18n.tr("Essa conversa não está disponível nesta conta.", "That conversation isn't available on this account."));
+    // Responder é de verdade: o "ver como cargo" (só a tela) não tranca a conversa.
+    if (app.store.ver_como) |v| if (v.guild == cs.info.guild) {
+        app.store.ver_como = null;
+    };
     if (!app.store.canAccess(&cs.info))
         return naoEnviada(app, alvo, texto, i18n.tr("Você não tem acesso a essa conversa.", "You don't have access to that conversation."));
     // As regras da caixa de texto: castigo, permissão, quarentena, modo lento, conectando.

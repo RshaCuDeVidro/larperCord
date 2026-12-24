@@ -308,6 +308,8 @@ const tMp3Wave = markAudio("audio-wave:", gw.audio_mp3);
 const tOggPlay = markAudio("audio-play:", gw.audio_ogg);
 const tOggWave = markAudio("audio-wave:", gw.audio_ogg);
 const tOggSpeed = markAudio("audio-speed:", gw.audio_ogg);
+const tOggMute = markAudio("audio-mute:", gw.audio_ogg);
+const tOggVol = markAudio("audio-vol:", gw.audio_ogg);
 const tOggCard = markAudio("audio-card:", gw.audio_ogg);
 const tWavPlay = markAudio("audio-play:", gw.audio_wav);
 /// Sem o FFmpeg (o CI não tem), o FLAC é cartão de arquivo e não há o que tocar: o
@@ -315,6 +317,22 @@ const tWavPlay = markAudio("audio-play:", gw.audio_wav);
 fn tFlacPlay(app: *App, buf: []u8) []const u8 {
     if (!ffmpeg.tem()) return "";
     return markOf(buf, "audio-play:", idOf(app, gw.audio_flac));
+}
+
+fn volMudo(app: *App) bool {
+    return app.st.settings.audio_volume == 0 and audio_player.info().ganho == 0;
+}
+fn volCheio(app: *App) bool {
+    return app.st.settings.audio_volume == 100 and audio_player.info().ganho == 1;
+}
+/// No meio da barra: metade do volume, um quarto do ganho (a curva do vídeo).
+fn volMetade(app: *App) bool {
+    const v = app.st.settings.audio_volume;
+    return v >= 44 and v <= 56 and audio_player.info().ganho > 0.15 and audio_player.info().ganho < 0.35;
+}
+fn volDeVolta(app: *App) void {
+    app.st.settings.audio_volume = 100;
+    audio_player.mudarVolume(100);
 }
 
 fn jumpMp3(app: *App) void {
@@ -860,6 +878,14 @@ pub const ops = [_]Op{
     .{ .shot = "midia-audio-2x" },
     dyn(tOggSpeed),
     expect("mais um clique volta a 1x", speed100),
+    dyn(tOggMute),
+    expect("o alto-falante silencia o áudio tocando", volMudo),
+    dyn(tOggMute),
+    expect("e devolve o volume de antes", volCheio),
+    .{ .click = .{ .dyn_at = .{ .f = tOggVol, .fx = 0.5, .fy = 0.5 } } },
+    expect("clicar no meio da barra de volume: metade, valendo na hora", volMetade),
+    .{ .shot = "midia-audio-volume" },
+    .{ .run = volDeVolta },
     // De volta ao começo (em 2x o fim chega logo).
     .{ .click = .{ .dyn_at = .{ .f = tOggWave, .fx = 0.02, .fy = 0.5 } } },
     expect("o Ogg continua tocando do começo", oggNearStart),

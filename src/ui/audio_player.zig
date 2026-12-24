@@ -24,6 +24,7 @@ const images = @import("images.zig");
 const types = @import("../core/types.zig");
 const onda = @import("../core/audio_onda.zig");
 const bandas = @import("../core/audio_bandas.zig");
+const S = @import("settings_state.zig");
 const media_refresh = @import("../core/media_refresh.zig");
 const voz_audio = @import("../net/voz_audio.zig");
 const platform = @import("../platform/window.zig");
@@ -92,6 +93,8 @@ const Run = struct {
     /// Pedido de busca (ms; -1 = nenhum).
     seek_ms: Atomic(i64) = .init(-1),
     speed: Atomic(u16) = .init(100),
+    /// O volume do cartão, já como ganho (0–1); a mensagem de voz fica em 1.
+    volume: Atomic(f32) = .init(1),
     /// A interface quer as faixas do visualizador (está na tela, animando).
     viz: Atomic(bool) = .init(false),
     bands: [bandas.n]Atomic(u8) = @splat(.init(0)),
@@ -214,7 +217,7 @@ fn play(r: *Run) !void {
     const out = c.SDL_OpenAudioDeviceStream(voz_audio.outputDevice(), &spec, null, null) orelse
         c.SDL_OpenAudioDeviceStream(c.SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, null, null) orelse return error.Audio;
     defer c.SDL_DestroyAudioStream(out);
-    var gain = voz_audio.sh.out_gain.load(.monotonic);
+    var gain = voz_audio.sh.out_gain.load(.monotonic) * r.volume.load(.monotonic);
     _ = c.SDL_SetAudioStreamGain(out, gain);
     var speed = r.speed.load(.acquire);
     _ = c.SDL_SetAudioStreamFrequencyRatio(out, @as(f32, @floatFromInt(speed)) / 100);
@@ -258,7 +261,7 @@ fn play(r: *Run) !void {
             speed = sp;
             _ = c.SDL_SetAudioStreamFrequencyRatio(out, @as(f32, @floatFromInt(speed)) / 100);
         }
-        const g = voz_audio.sh.out_gain.load(.monotonic);
+        const g = voz_audio.sh.out_gain.load(.monotonic) * r.volume.load(.monotonic);
         if (g != gain) {
             gain = g;
             _ = c.SDL_SetAudioStreamGain(out, gain);
@@ -537,6 +540,7 @@ pub fn tocar(ctx: *d.Ctx, alvo: Alvo, from_ms: u32, frac: f32) bool {
         .start_frac = frac,
         .pos_ms = .init(from_ms),
         .speed = .init(if (alvo.tipo == .arquivo) velocidades[vel_idx] else 100),
+        .volume = .init(if (alvo.tipo == .arquivo) S.videoGain(ctx.st.settings.audio_volume) else 1),
     };
     _ = live.fetchAdd(1, .acq_rel);
     const t = c.SDL_CreateThread(worker, "audio", r) orelse {
@@ -732,6 +736,11 @@ pub fn trocarVelocidade() void {
     if (run) |r| if (kind == .arquivo) r.speed.store(velocidades[vel_idx], .release);
 }
 
+/// O volume dos arquivos de áudio mudou: vale na hora para o que está tocando.
+pub fn mudarVolume(volume: u8) void {
+    if (run) |r| if (kind == .arquivo) r.volume.store(S.videoGain(volume), .monotonic);
+}
+
 /// As barras do visualizador (0–1), já suavizadas neste quadro.
 pub fn barras() *const [bandas.n]f32 {
     return &viz;
@@ -825,6 +834,8 @@ pub const Info = struct {
     dur_ms: u32,
     has_file: bool,
     speed: u16,
+    /// O ganho do que toca (0–1).
+    ganho: f32,
     falha: Falha,
     failed_key: u64,
     viz_frames: u32,
@@ -846,6 +857,7 @@ pub fn info() Info {
         .dur_ms = dur_ms,
         .has_file = blob != null,
         .speed = if (run) |r| r.speed.load(.acquire) else velocidade(),
+        .ganho = if (run) |r| r.volume.load(.monotonic) else 1,
         .falha = falha,
         .failed_key = failed_key,
         .viz_frames = qa_viz_frames,

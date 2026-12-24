@@ -289,7 +289,7 @@ fn buildZip(gpa: std.mem.Allocator, files: []const TestFile, comment: []const u8
         var owned: ?[]u8 = null;
         defer if (owned) |o| gpa.free(o);
         if (f.deflate) {
-            var z: std.Io.Writer.Allocating = .init(gpa);
+            var z: std.Io.Writer.Allocating = try .initCapacity(gpa, 64);
             defer z.deinit();
             const window = try gpa.alloc(u8, std.compress.flate.max_window_len);
             defer gpa.free(window);

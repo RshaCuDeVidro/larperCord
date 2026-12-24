@@ -548,6 +548,8 @@ fn editor(p: *ui.Pg, eu: sv.Eu, r: types.Role, editavel: bool) void {
         }
         p.y += 8;
     }
+    p.divisoria();
+    if (p.botao(i18n.tr("Ver o servidor como este cargo", "View Server As Role"), .suave, true)) @import("ver_como.zig").entrar(p.ctx, ui.guild, r.id);
     if (!everyone and sv.podeApagarCargo(eu, r)) {
         p.divisoria();
         if (p.botao(i18n.tr("Excluir cargo", "Delete Role"), .perigo, true)) dialogos.abrir(ctx, .apagar_cargo, r.id);

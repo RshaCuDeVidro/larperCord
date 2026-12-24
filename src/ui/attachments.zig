@@ -294,8 +294,11 @@ fn fileCard(ctx: *d.Ctx, dl: *c.ImDrawList, a: *const Attachment, r: d.Rect, alp
     // "Ver conteúdo" num .zip (Configurações → Recursos): a área do botão vem antes da do
     // cartão, que fica embaixo dele.
     const zip_ver = @import("zip_ver.zig");
-    const peek = ctx.st.settings.zip_peek and a.size > 0 and zip_ver.isZip(a.filename) and !ctx.pip;
-    const peek_label = i18n.tr("Ver conteúdo", "See contents");
+    const e_zip = zip_ver.isZip(a.filename);
+    const ver_arquivo = @import("ver_arquivo.zig");
+    const ver_tipo = if (!e_zip and ctx.st.settings.file_view) ver_arquivo.tipoDe(a.filename) else null;
+    const peek = a.size > 0 and !ctx.pip and (ver_tipo != null or (e_zip and ctx.st.settings.zip_peek));
+    const peek_label = if (e_zip) i18n.tr("Ver conteúdo", "See contents") else i18n.tr("Ver", "View");
     const peek_w = if (peek) d.width(fam.get(.semibold), 12.5, peek_label) + 22 else 0;
     const peek_r: d.Rect = .{ .x = r.right() - peek_w - 12, .y = r.y + (r.h - 28) / 2, .w = peek_w, .h = 28 };
     const peek_hb: ?d.Hit = if (peek) d.hit(ctx, hid ^ 0x21F0_0000, peek_r) else null;
@@ -307,11 +310,14 @@ fn fileCard(ctx: *d.Ctx, dl: *c.ImDrawList, a: *const Attachment, r: d.Rect, alp
     const text_room = r.w - 64 - (if (peek) peek_w + 12 else 0);
     _ = d.textClipped(dl, fam.get(.semibold), 14, r.x + 50, r.y + 11, ctx.col(.link).alpha(alpha), a.filename, text_room);
     if (peek_hb) |ph| {
-        qa.mark(peek_r, "zip-peek:{d}", .{msg_id});
+        if (e_zip) qa.mark(peek_r, "zip-peek:{d}", .{msg_id}) else qa.mark(peek_r, "file-view:{d}", .{msg_id});
         d.rect(dl, peek_r, ctx.col(.accent).alpha((if (ph.hovered) @as(f32, 0.3) else 0.18) * alpha), 14);
         d.text(dl, fam.get(.semibold), 12.5, peek_r.x + 11, d.centerY(peek_r, 12.5), ctx.col(.text).alpha(alpha), peek_label);
-        d.tip(ctx, peek_r, i18n.tr("Lista os arquivos baixando só o fim do zip", "Lists the files by downloading only the end of the zip"), ph.hovered);
-        if (ph.clicked) zip_ver.open(ctx, media_refresh.global.resolve(a.url), a.size, a.filename);
+        if (e_zip) d.tip(ctx, peek_r, i18n.tr("Lista os arquivos baixando só o fim do zip", "Lists the files by downloading only the end of the zip"), ph.hovered);
+        if (ph.clicked) {
+            const link = media_refresh.global.resolve(a.url);
+            if (ver_tipo) |t| ver_arquivo.open(ctx, t, link, a.size, a.filename) else zip_ver.open(ctx, link, a.size, a.filename);
+        }
     }
     var buf: [32]u8 = undefined;
     var lb: [128]u8 = undefined;

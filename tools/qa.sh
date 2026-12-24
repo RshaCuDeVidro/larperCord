@@ -53,6 +53,8 @@ QA_SUITE=envio run "envio" $bin --qa --theme classico
 # Um tema da pasta do usuário que estende outro (extends, vars) e recarrega quando a base muda.
 QA_SUITE=tema-herda run "tema que estende outro" $bin --qa --theme classico
 QA_SUITE=limites run "limites" $bin --qa --theme classico
+QA_SUITE=caixa run "caixa" $bin --qa --theme classico
+QA_SUITE=ver run "ver arquivos" $bin --qa --theme classico
 # Pedidos de mensagem e grupo: aceitar, recusar e sair mudam a lista de DMs para o resto.
 QA_SUITE=social run "social" $bin --qa --theme classico
 QA_SUITE=midia run "midia" $bin --qa --theme classico

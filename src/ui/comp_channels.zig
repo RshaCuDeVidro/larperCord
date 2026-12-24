@@ -684,7 +684,7 @@ fn row(ctx: *d.Ctx, dl: *c.ImDrawList, fam: *d.Family, variant: Variant, cs: any
                 else => {
                     const ax = rr.x + 40;
                     const acy = y2 + 13;
-                    if (speaking) movimento.speakingRing(dl, ax, acy, 12.5, 2, ctx.col(.online), movimento.speakingPulse(ctx, uid));
+                    if (speaking) movimento.speakingRing(dl, ax, acy, 12.5, 2, ctx.col(.online), movimento.speakingPulse(ctx, uid, 100));
                     w.avatarIn(ctx, dl, ch.guild, ax, acy, 21, uid, .circle, null, 1);
                     var icons_w = voiceFlagIcons(ctx, dl, vf, vr.right() - 6, acy);
                     if (selo_r) |sr| {

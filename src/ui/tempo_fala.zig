@@ -84,7 +84,7 @@ fn encoberto(ctx: *const d.Ctx) bool {
     const st = ctx.st;
     return st.popup != .none or st.settings.open or st.viewer != null or st.palette.open or
         @import("search.zig").open or @import("interact.zig").anyOpen() or
-        @import("servidor.zig").aberto or @import("permissoes_ver.zig").aberto or @import("zip_ver.zig").isOpen() or
+        @import("servidor.zig").aberto or @import("permissoes_ver.zig").aberto or @import("zip_ver.zig").isOpen() or @import("ver_arquivo.zig").isOpen() or
         @import("chamada.zig").ring_channel != 0;
 }
 

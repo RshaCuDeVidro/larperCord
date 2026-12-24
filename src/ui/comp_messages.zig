@@ -29,6 +29,7 @@ const vim = @import("vim.zig");
 const ime = @import("ime.zig");
 const popup = @import("popup.zig");
 const mosaic = @import("mosaic.zig");
+const ajudas = @import("caixa_ajudas.zig");
 const autocomplete = @import("autocomplete.zig");
 const emoji_img = @import("emoji_img.zig");
 const sigil = @import("comp_chat.zig").sigil;
@@ -2405,6 +2406,8 @@ fn inputCallback(data: [*c]c.ImGuiInputTextCallbackData) callconv(.c) c_int {
         c.ImGuiInputTextCallbackData_DeleteChars(data, 0, data.*.BufTextLen);
         c.ImGuiInputTextCallbackData_InsertChars(data, 0, &st.input, null);
     }
+    // Um colar que não é o do ImGui e a conta com Tab (ui/caixa_ajudas.zig).
+    ajudas.noCallback(data, st);
     // Texto em conversão do IME: entra e sai do buffer ativo aqui, depois de o
     // ImGui já ter encaixado o texto decidido (ui/ime.zig).
     ime.applyCallback(data);
@@ -2591,7 +2594,7 @@ fn submitSplit(ctx: *d.Ctx) void {
     const st = ctx.st;
     const len = std.mem.indexOfScalar(u8, &st.input, 0) orelse st.input.len;
     const s = std.mem.trim(u8, st.input[0..len], " \t\r\n");
-    if (s.len == 0) return;
+    if (s.len == 0 or ajudas.segurar(ctx, s)) return;
     const owned = st.gpa.dupe(u8, s) catch return;
     ctx.act(.{ .send_split = owned });
     @memset(&st.input, 0);
@@ -2785,7 +2788,7 @@ pub fn composer(ctx: *d.Ctx, n: *const kdl.Node, r_in: d.Rect) void {
     const sending = if (st.split_status) |ss| ss.channel == ch_id else false;
     // Prévia do markdown, acima de tudo que fica preso na caixa.
     {
-        const typing_gap: f32 = if ((d.pflag(n, "typing", true) and cs.typing.items.len > 0) or limit.slowmode_s > 0 or limit.reason.cooling() or cnt.shown or sending) 22 else 6;
+        const typing_gap: f32 = if ((d.pflag(n, "typing", true) and cs.typing.items.len > 0) or limit.slowmode_s > 0 or limit.reason.cooling() or cnt.shown or sending or ajudas.temLinha()) 22 else 6;
         const inset: f32 = if (pill) 18 else 0;
         md_preview.draw(ctx, dl, fam, r.x + inset, top - tray_h - typing_gap, r.w - inset * 2, typing_gap);
         const preview_h = md_preview.height(st);
@@ -2795,7 +2798,8 @@ pub fn composer(ctx: *d.Ctx, n: *const kdl.Node, r_in: d.Rect) void {
     if (d.pflag(n, "typing", true)) typingLine(ctx, dl, fam, cs, r.x + (if (prompt) @as(f32, 10) else 6), top - 19);
     // Modo lento: na mesma linha, à direita. O contador, à esquerda dele.
     const counter_right = send_limits.slowmodeLabel(ctx, fam, limit, r.right() - (if (pill) @as(f32, 24) else 6), top - 19);
-    if (cnt.shown or sending) counterRow(ctx, fam, ch_id, cnt, counter_right - (if (counter_right < r.right() - 30) @as(f32, 14) else 0), top - 19);
+    const linha_right = ajudas.linha(ctx, fam, counter_right - (if (counter_right < r.right() - 30) @as(f32, 14) else 0), top - 19);
+    if (cnt.shown or sending) counterRow(ctx, fam, ch_id, cnt, linha_right, top - 19);
 
     // Gravando áudio: a barra da gravação no lugar da caixa e dos botões. O texto
     // escrito fica guardado e volta quando ela acaba.
@@ -3102,6 +3106,8 @@ pub fn composer(ctx: *d.Ctx, n: *const kdl.Node, r_in: d.Rect) void {
     if (active and st.input[0] == 0 and c.ImGui_IsKeyPressed(c.ImGuiKey_UpArrow)) st.edit_last = true;
     if (keep) st.input = kept;
     vim.composer_active = active;
+    ajudas.quadro(ctx, active, ch_id);
+    if (ajudas.tomarEnvio()) submit(ctx);
     ime.endComposer(active);
     // Perdeu o foco no meio de uma conversão: o ImGui acabou de copiar o buffer
     // com ela para o st.input. Tira o texto em conversão de lá.
@@ -3174,6 +3180,8 @@ fn submit(ctx: *d.Ctx) void {
             return;
         }
     }
+    // Um cartão, CPF, chave ou token no texto: pergunta antes de mandar.
+    if (s.len > 0 and ajudas.segurar(ctx, s)) return;
     if (s.len > 0 or (st.uploads.items.len > 0 and st.editing == 0)) {
         const owned = st.gpa.dupe(u8, s) catch return;
         ctx.act(if (st.editing != 0) .{ .save_edit = owned } else .{ .send_message = owned });

@@ -158,6 +158,8 @@ pub const Popup = union(enum) {
     /// "Saindo do larperCord": um link mascarado ou de um cartão, antes do navegador (o
     /// endereço fica em ui/link_confirm.zig).
     link_confirm,
+    /// "Enviar mesmo assim?": o texto tem um cartão, CPF, chave ou token (ui/caixa_ajudas.zig).
+    sensivel,
     /// O apelido que damos a um amigo (ui/extras.zig).
     apelido_amigo: struct { user: Id },
     /// "Mudar apelido…": o nosso (`user` = nós) ou o de alguém num servidor

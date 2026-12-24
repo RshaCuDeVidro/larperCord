@@ -208,6 +208,9 @@ pub fn main(init: std.process.Init.Minimal) !void {
             // padrão ("-") ou no argumento; o resultado sai numa linha e o processo acaba.
             const tipo: @import("platform/webview_proto.zig").Tipo = if (std.mem.eql(u8, arg, "--webview-captcha")) .captcha else .login;
             @import("platform/webview.zig").main(tipo, it.next() orelse "-");
+        } else if (@import("platform/pdf.zig").disponivel and std.mem.eql(u8, arg, "--pdf-caixa")) {
+            // Só o próprio app chama (platform/pdf.zig): entra na jaula e vira o leitor de PDF.
+            @import("platform/pdf.zig").filho(it.next() orelse return fail("--pdf-caixa precisa da página"));
         } else if (std.mem.eql(u8, arg, "--apagar-resto")) {
             // Só o próprio app chama (platform/apagar.zig): o que o Windows não deixou
             // apagar com o app aberto sai depois que ele fecha.

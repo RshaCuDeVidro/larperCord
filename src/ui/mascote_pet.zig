@@ -886,6 +886,7 @@ fn secs(now: i64, ms: i64) f32 {
 fn hidden(ctx: *d.Ctx) bool {
     const st = ctx.st;
     return !st.settings.mascot_pet or st.settings.open or st.viewer != null or @import("novidades.zig").isOpen() or
+        @import("zip_ver.zig").isOpen() or @import("ver_arquivo.zig").isOpen() or
         ctx.now_ms - slot_ms > 250 or ctx.now_ms < s.hide_until;
 }
 
@@ -2367,7 +2368,7 @@ pub fn draw(ctx: *d.Ctx) void {
 fn escFree(ctx: *d.Ctx) bool {
     const st = ctx.st;
     const typing_box = ctx.io.*.WantTextInput and !(@import("vim.zig").composer_active and st.input[0] == 0);
-    return st.popup == .none and !st.palette.open and st.viewer == null and !st.settings.open and !@import("novidades.zig").isOpen() and
+    return st.popup == .none and !st.palette.open and st.viewer == null and !st.settings.open and !@import("novidades.zig").isOpen() and !@import("ver_arquivo.zig").isOpen() and
         !@import("search.zig").open and !@import("interact.zig").anyOpen() and !@import("dropdown.zig").ownsEsc() and
         st.reply_to == 0 and st.editing == 0 and st.selection.empty() and !@import("autocomplete.zig").open() and
         !@import("ime.zig").isComposing() and !typing_box;

@@ -3401,6 +3401,8 @@ const ops_midia = [_]Op{expect("carrega e mostra a conversa", ready)} ++ @import
 const ops_convites = [_]Op{expect("carrega e mostra a conversa", ready)} ++ @import("qa_convites.zig").ops;
 const ops_envio = [_]Op{expect("carrega e mostra a conversa", ready)} ++ @import("qa_envio.zig").ops;
 const ops_gravar = [_]Op{expect("carrega e mostra a conversa", ready)} ++ @import("qa_gravar.zig").ops;
+const ops_ver = [_]Op{expect("carrega e mostra a conversa", ready)} ++ @import("qa_ver.zig").ops;
+const ops_caixa = [_]Op{expect("carrega e mostra a conversa", ready)} ++ @import("qa_caixa.zig").ops;
 const ops_limites = [_]Op{expect("carrega e mostra a conversa", ready)} ++ @import("qa_limites.zig").ops;
 const ops_conta = [_]Op{expect("carrega e mostra a conversa", ready)} ++ @import("qa_conta.zig").ops;
 const ops_social = [_]Op{expect("carrega e mostra a conversa", ready)} ++ @import("qa_social.zig").ops;
@@ -3521,6 +3523,8 @@ const suites = [_]struct { []const u8, []const Op }{
     .{ "envio", &ops_envio },
     .{ "gravar-audio", &ops_gravar },
     .{ "limites", &ops_limites },
+    .{ "caixa", &ops_caixa },
+    .{ "ver", &ops_ver },
     .{ "conta", &ops_conta },
     .{ "social", &ops_social },
     .{ "presenca", &ops_presenca },
@@ -4164,7 +4168,7 @@ pub const Runner = struct {
                     1 => {
                         // Como no laço do app: com a lista do autocompletar
                         // aberta, a tecla é dela e o campo de texto não vê.
-                        if (!pip_mode and autocomplete.takeImGuiKey(k.key, k.shift, k.ctrl)) r.sub = 2 else c.ImGuiIO_AddKeyEvent(evIo(app), k.key, true);
+                        if (!pip_mode and (autocomplete.takeImGuiKey(k.key, k.shift, k.ctrl) or @import("ui/caixa_ajudas.zig").takeImGuiKey(k.key, k.shift, k.ctrl))) r.sub = 2 else c.ImGuiIO_AddKeyEvent(evIo(app), k.key, true);
                     },
                     2 => c.ImGuiIO_AddKeyEvent(evIo(app), k.key, false),
                     3 => {

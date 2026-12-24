@@ -1,0 +1,239 @@
+//! QA de "Ver" nos arquivos da conversa (QA_SUITE=ver; ui/ver_arquivo.zig): texto com busca e
+//! cópia, Markdown, planilhas e PDF (com o PDF aberto na jaula de platform/pdf_caixa.c).
+const std = @import("std");
+const c = @import("c");
+const App = @import("app.zig").App;
+const qa = @import("ui/qa.zig");
+const ver = @import("ui/ver_arquivo.zig");
+const pdf = @import("platform/pdf.zig");
+const sys = @import("platform/sys.zig");
+const R = @import("qa_runner.zig");
+const Op = R.Op;
+
+fn s(name: []const u8) Op {
+    return .{ .section = name };
+}
+fn click(k: []const u8) Op {
+    return .{ .click = .{ .mark = k } };
+}
+fn expect(name: []const u8, f: *const fn (*App) bool) Op {
+    return .{ .expect = .{ .name = name, .check = f, .timeout_ms = 20_000 } };
+}
+fn key(k: c_int) Op {
+    return .{ .key = .{ .key = k } };
+}
+fn abre(comptime nome: []const u8, comptime bytes: []const u8) Op {
+    return .{ .run = struct {
+        fn f(_: *App) void {
+            _ = ver.openBytes(nome, bytes);
+        }
+    }.f };
+}
+fn tem(comptime marca: []const u8) *const fn (*App) bool {
+    return struct {
+        fn f(_: *App) bool {
+            return qa.find(marca) != null;
+        }
+    }.f;
+}
+fn fechado(_: *App) bool {
+    return !ver.isOpen() and qa.find("file-view") == null;
+}
+fn clip(comptime quer: []const u8) *const fn (*App) bool {
+    return struct {
+        fn f(_: *App) bool {
+            const z = c.SDL_GetClipboardText() orelse return false;
+            defer c.SDL_free(z);
+            return std.mem.eql(u8, std.mem.span(z), quer);
+        }
+    }.f;
+}
+fn achou(comptime n: usize) *const fn (*App) bool {
+    return struct {
+        fn f(_: *App) bool {
+            return ver.qaAchados() == n;
+        }
+    }.f;
+}
+fn pagina(comptime n: u32) *const fn (*App) bool {
+    return struct {
+        fn f(_: *App) bool {
+            if (!pdf.disponivel) return true;
+            const p = ver.qaPagina() orelse return false;
+            // A4 de pé, com o lado maior no tamanho pedido.
+            return p.n == n and p.h == pdf.lado and p.w > p.h * 0.70 and p.w < p.h * 0.72;
+        }
+    }.f;
+}
+
+const codigo = blk: {
+    @setEvalBranchQuota(400_000);
+    var t: []const u8 = "const std = @import(\"std\");\n/* um\n   comentário */\npub fn main() void {\n    const x = 42; // aqui\n}\n";
+    for (0..200) |i| t = t ++ std.fmt.comptimePrint("// linha {d}\n", .{i});
+    break :blk t ++ "const fim = \"ALVO\";\n";
+};
+
+/// O servidor de demonstração não manda o @everyone, que todo servidor de verdade tem.
+fn comoTodos(app: *App) void {
+    const g = app.st.guild;
+    if (app.store.roles.get(g) == null) {
+        const nome = app.store.gpa.dupe(u8, "@everyone") catch return;
+        app.store.roles.put(app.store.gpa, g, .{ .id = g, .guild = g, .name = nome, .permissions = 1 << 10 }) catch return;
+    }
+    antes_perm = app.store.permissions(g);
+    app.store.ver_como = .{ .guild = g, .cargo = g };
+}
+var antes_perm: u64 = 0;
+fn soDeTodos(app: *App) bool {
+    const g = app.st.guild;
+    const todos = app.store.roles.get(g) orelse return false;
+    const agora = app.store.permissions(g);
+    return agora & ~todos.permissions == 0 and agora != antes_perm;
+}
+fn voltei(app: *App) bool {
+    return app.store.ver_como == null and qa.find("ver-como") == null and app.store.permissions(app.st.guild) == antes_perm;
+}
+
+/// Arquivos feitos para derrubar, travar ou enganar o visualizador, um por quadro de teste.
+const hostis = [_]struct { nome: []const u8, bytes: []const u8 }{
+    .{ .nome = "links.md", .bytes = "[a](file:///etc/passwd) [b](javascript:alert(1)) [c](smb://x/y) ![d](https://x.example/p.png) <@123456789012345678> @everyone [e](https://discord.com@mal.example)" },
+    .{ .nome = "fundo.md", .bytes = blk: {
+        @setEvalBranchQuota(100_000);
+        const p: [6000]u8 = @splat('>');
+        const q: [6000]u8 = @splat('*');
+        const r: [3000]u8 = @splat('[');
+        const t: [3000]u8 = @splat('`');
+        break :blk &p ++ "\n\n" ++ &q ++ "\n\n" ++ &r ++ "\n\n" ++ &t;
+    } },
+    .{ .nome = "canos.md", .bytes = "|" ++ &@as([3000]u8, @splat('|')) ++ "\n|---|\n|" ++ &@as([3000]u8, @splat('|')) },
+    .{ .nome = "bidi.md", .bytes = "\u{202E}fdp.exe\u{202C} \u{2066}x \u{0627}\u{0644} **\u{202E}\u{0301}\u{0301}**\n" },
+    .{ .nome = "invalido.md", .bytes = "# \xff\xfe\x80\xc3 \xed\xa0\x80 **\xf0\x9f** `\xe2\x80`" },
+    .{ .nome = "linha.json", .bytes = &@as([200_000]u8, @splat('{')) },
+    .{ .nome = "formula.csv", .bytes = "=cmd|' /C calc'!A0,@SUM(1),\"=1\n+2\"\n\"sem fim" },
+    .{ .nome = "virgulas.csv", .bytes = &@as([50_000]u8, @splat(',')) },
+    .{ .nome = "linhas.csv", .bytes = &@as([50_000]u8, @splat('\n')) },
+    .{ .nome = "vazio.csv", .bytes = "\n" },
+    .{ .nome = "zip.xlsx", .bytes = "PK\x05\x06" ++ "\x00\x00\x00\x00\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\x7f\x00\x00" },
+    .{ .nome = "aninhado.pdf", .bytes = "%PDF-1.7\n1 0 obj " ++ &@as([20_000]u8, @splat('[')) ++ "\ntrailer<</Root 1 0 R>>" },
+};
+var hostil: usize = 0;
+var hostil_quadros: u32 = 0;
+fn passaHostis(_: *App) bool {
+    // Cada um fica aberto alguns quadros, rolado e com busca, antes do próximo.
+    if (hostil_quadros == 0) {
+        if (hostil == hostis.len) {
+            ver.close();
+            return true;
+        }
+        if (!ver.openBytes(hostis[hostil].nome, hostis[hostil].bytes)) return false;
+    }
+    hostil_quadros += 1;
+    if (hostil_quadros > 20 and !ver.qaTrabalhando()) {
+        hostil += 1;
+        hostil_quadros = 0;
+    }
+    return false;
+}
+
+/// Windows: o ataque dentro da jaula, com um arquivo da pessoa de isca.
+var fugas: std.ArrayList(u8) = .empty;
+fn ataca(_: *App) void {
+    if (comptime !sys.windows) return;
+    const isca = "qa-out/isca-pdf.txt";
+    _ = c.SDL_SaveFile(isca, "segredo", 7);
+    var b: [1024]u8 = undefined;
+    const cwd = c.SDL_GetCurrentDirectory() orelse return;
+    defer c.SDL_free(cwd);
+    const cam = std.fmt.bufPrint(&b, "{s}{s}", .{ std.mem.span(cwd), isca }) catch return;
+    pdf.qaAtaque(cam, &fugas) catch |e| fugas.print(std.heap.c_allocator, "falhou: {t}", .{e}) catch {};
+    std.debug.print("{s}\n", .{fugas.items});
+}
+fn ninguemFugiu(_: *App) bool {
+    if (comptime !sys.windows) return true;
+    return std.mem.indexOf(u8, fugas.items, "ESCAPOU") == null and std.mem.count(u8, fugas.items, "barrado") == 11 and std.mem.endsWith(u8, fugas.items, "FIM\n");
+}
+
+pub const ops = [_]Op{
+    s("ver: arquivos hostis"),
+    .{ .expect = .{ .name = "nenhum derruba nem trava o app", .check = passaHostis, .timeout_ms = 60_000 } },
+    expect("e a janela fecha", fechado),
+    .{ .run = ataca },
+    expect("nada sai da jaula do PDF (Windows)", ninguemFugiu),
+    s("ver como cargo"),
+    .{ .run = comoTodos },
+    expect("a faixa avisa", tem("ver-como-sair")),
+    expect("as permissões ficam as do @everyone", soDeTodos),
+    .{ .shot = "ver-como-cargo" },
+    click("ver-como-sair"),
+    expect("\"Voltar ao normal\" volta", voltei),
+
+    s("ver: texto"),
+    abre("main.zig", codigo),
+    expect("o código abre com as linhas", tem("file-line:4")),
+    .{ .shot = "ver-codigo" },
+    click("file-search"),
+    .{ .text = "alvo" },
+    expect("a busca acha sem ligar para maiúsculas", achou(1)),
+    expect("e rola até a linha", tem("file-line:207")),
+    .{ .shot = "ver-busca" },
+    click("file-copy"),
+    expect("\"Copiar tudo\" copia o arquivo inteiro", clip(codigo)),
+    key(c.ImGuiKey_Escape),
+    expect("Esc fecha", fechado),
+    abre("falso.txt", "MZ\x00\x01\x02"),
+    expect("um binário com nome de texto é recusado", tem("file-failed")),
+    click("file-close"),
+    expect("o X fecha", fechado),
+
+    s("ver: markdown"),
+    abre("LEIAME.md", "# Título\n\nUm **negrito**, `código` e [um link](https://example.com).\n\n#### Fundo\n\n- [x] feito\n- [ ] falta\n\n---\n\n| Nome | Qtd |\n|---|--:|\n| Pão | 12 |\n\n```zig\nconst a = 1;\n```\n"),
+    expect("o Markdown aparece em blocos", tem("file-block:6")),
+    .{ .wait = 150 },
+    .{ .shot = "ver-markdown" },
+    key(c.ImGuiKey_Escape),
+    expect("Esc fecha", fechado),
+
+    s("ver: planilhas"),
+    abre("precos.csv", "Produto;Preço;Obs\nMaçã;1,50;\"verde; pequena\"\nPão;12,00;\n"),
+    expect("o .csv vira tabela", tem("file-cell:2:1")),
+    .{ .shot = "ver-csv" },
+    click("file-copy"),
+    expect("e copia no formato do Excel", clip("Produto\tPreço\tObs\nMaçã\t1,50\tverde; pequena\nPão\t12,00\t\n")),
+    key(c.ImGuiKey_Escape),
+    abre("dados.xlsx", @embedFile("qa_arquivos/planilha.xlsx")),
+    expect("o .xlsx abre com as abas", tem("file-tab:2")),
+    expect("e as células da primeira", tem("file-cell:0:1")),
+    .{ .shot = "ver-xlsx" },
+    click("file-tab:2"),
+    expect("a outra aba troca a tabela", struct {
+        fn f(_: *App) bool {
+            const t = ver.qaTabela();
+            return t.linhas.len == 1 and t.linhas[0].len == 1 and std.mem.eql(u8, t.linhas[0][0], "7");
+        }
+    }.f),
+    key(c.ImGuiKey_Escape),
+    abre("mentira.xlsx", "PK\x03\x04 nada disso"),
+    expect("um .xlsx falso é recusado", tem("file-failed")),
+    key(c.ImGuiKey_Escape),
+
+    s("ver: pdf"),
+    abre("conta.pdf", @embedFile("qa_arquivos/bom.pdf")),
+    expect("a primeira página aparece, desenhada fora do app", pagina(1)),
+    .{ .shot = "ver-pdf" },
+    key(c.ImGuiKey_RightArrow),
+    expect("a seta vai para a segunda", pagina(2)),
+    key(c.ImGuiKey_End),
+    expect("End vai para a última", pagina(3)),
+    key(c.ImGuiKey_Escape),
+    expect("Esc fecha", fechado),
+    abre("javascript.pdf", @embedFile("qa_arquivos/js.pdf")),
+    expect("um PDF com JavaScript e \"abrir programa\" só mostra a página", pagina(1)),
+    key(c.ImGuiKey_Escape),
+    abre("estragado.pdf", "%PDF-1.7\n1 0 obj <</Type/Catalog/Pages 1 0 R>> endobj trailer<</Root 1 0 R>>"),
+    expect("um PDF estragado diz que não deu", tem("file-failed")),
+    key(c.ImGuiKey_Escape),
+    abre("mentira.pdf", "#!/bin/sh\necho oi"),
+    expect("o que não é PDF nem chega ao leitor", tem("file-failed")),
+    key(c.ImGuiKey_Escape),
+    expect("e fecha", fechado),
+};

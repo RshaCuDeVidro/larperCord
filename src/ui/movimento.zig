@@ -40,12 +40,13 @@ pub fn voiceLevel(me: types.Id, uid: types.Id) ?f32 {
 }
 
 /// O pulso do anel de quem fala (0..1, com a voz). Enquanto alguém fala na tela e a janela
-/// está em foco, pede um quadro a cada 50 ms (20 por segundo bastam para um anel); calou,
-/// o anel some e os quadros param.
-pub fn speakingPulse(ctx: *d.Ctx, uid: types.Id) f32 {
+/// está em foco, pede um quadro a cada `ms`: cada um redesenha a janela inteira, e era o que
+/// mais gastava numa call. O anel pequeno da lista cresce 1,5 px, e 10 por segundo bastam; o
+/// da grade, 15. Calou, o anel some e os quadros param.
+pub fn speakingPulse(ctx: *d.Ctx, uid: types.Id, ms: i64) f32 {
     if (!anim.on(.voz)) return 0;
     const lv = voiceLevel(ctx.store.me, uid) orelse return 0;
-    if (ctx.st.window_focused) anim.every(50);
+    if (ctx.st.window_focused) anim.every(ms);
     return lv;
 }
 

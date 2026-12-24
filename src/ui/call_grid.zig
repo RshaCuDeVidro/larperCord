@@ -185,7 +185,7 @@ fn tile(ctx: *d.Ctx, dl: *c.ImDrawList, look: Look, guild: Id, uid: Id, r: d.Rec
     const cy = r.y + r.h * 0.42;
     if (speaking) {
         d.border(dl, r.inset(1, 1), ctx.col(.online), radius, 3);
-        if (!sobre_imagem) ring(dl, look.shape, cx, cy, av, ctx.col(.online), movimento.speakingPulse(ctx, uid));
+        if (!sobre_imagem) ring(dl, look.shape, cx, cy, av, ctx.col(.online), movimento.speakingPulse(ctx, uid, 66));
         qa.mark(r, "grid-speaking:{d}", .{uid});
     }
     const name = ctx.store.nameIn(guild, uid) orelse "?";
@@ -513,7 +513,7 @@ fn peoplePalco(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect, cs: *ChannelState, tt
         if (hb.clicked or hb.right) openMenu(ctx, uid);
         const cx = cr.x + cr.w / 2;
         const speaking = ctx.store.isSpeaking(uid, ctx.now_ms);
-        if (speaking) movimento.speakingRing(dl, cx, cr.y + 30, 26, 2, ctx.col(.online), movimento.speakingPulse(ctx, uid));
+        if (speaking) movimento.speakingRing(dl, cx, cr.y + 30, 26, 2, ctx.col(.online), movimento.speakingPulse(ctx, uid, 66));
         w.avatarAt(ctx, dl, guild, cx, cr.y + 30, 48, uid, look.shape, null, 1, .{ .animate = false, .request = photo_px });
         const vf = ctx.store.voiceFlags(uid);
         if (vf.hand) {

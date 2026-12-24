@@ -55,6 +55,7 @@ const temporarios = @import("platform/temporarios.zig");
 const subida = @import("core/subida.zig");
 const app_salvas = @import("app_salvas.zig");
 const artwork = @import("core/artwork.zig");
+const ajudas = @import("ui/caixa_ajudas.zig");
 const autocomplete = @import("ui/autocomplete.zig");
 const ime = @import("ui/ime.zig");
 const interact = @import("ui/interact.zig");
@@ -907,6 +908,8 @@ pub const App = struct {
         @import("ui/exportar.zig").shutdown();
         // A lista de um .zip aberta: a thread dela para antes do curl sair.
         @import("ui/zip_ver.zig").close();
+        @import("ui/ver_arquivo.zig").close();
+        ajudas.shutdown();
         app_dividir.reset();
         // O clipe de GIF sendo feito para e a lista dele é gravada (antes das imagens: a
         // thread dele usa o libcurl).
@@ -1190,6 +1193,25 @@ pub const App = struct {
         if (!saved) std.log.warn("colar: não salvou {s}: {s}", .{ path, std.mem.span(c.SDL_GetError()) });
         if (!saved) return app.st.showToast(now(), true, "não consegui colar a imagem", "couldn't paste the image", .{});
         app.attachFile(path);
+    }
+
+    /// Texto colado grande demais para uma mensagem (ui/caixa_ajudas.zig): um .txt na bandeja.
+    fn pasteTextFile(app: *App, texto: []u8) void {
+        var pbuf: [1100]u8 = undefined;
+        const path = temporarios.novo(&pbuf, i18n.tr("mensagem.txt", "message.txt")) orelse return falhouTexto(app, texto);
+        if (!c.SDL_SaveFile(path.ptr, texto.ptr, texto.len)) return falhouTexto(app, texto);
+        const antes = app.st.uploads.items.len;
+        app.attachFile(path);
+        if (app.st.uploads.items.len == antes) {
+            temporarios.apagar(path);
+            return std.heap.c_allocator.free(texto);
+        }
+        ajudas.virouArquivo(texto, path, app.st.activeChannel() orelse 0);
+    }
+
+    fn falhouTexto(app: *App, texto: []u8) void {
+        std.heap.c_allocator.free(texto);
+        app.st.showToast(now(), true, "não consegui colar o texto como arquivo", "couldn't paste the text as a file", .{});
     }
 
     /// Volta ao estado de antes do login: sem conta, sem abas, sem nada.
@@ -3398,6 +3420,7 @@ pub const App = struct {
                 u.editavel = true;
             },
             .paste_image => app.pasteImage(),
+            .paste_text_file => |t| app.pasteTextFile(t),
             .send_recording => |rec| app.sendRecording(rec),
             .toggle_inbox => {
                 st.palette.open = false;
@@ -4691,7 +4714,7 @@ pub const App = struct {
                         continue;
                     }
                     // Com a lista do autocompletar aberta, setas, Tab, Enter e Esc são dela.
-                    const for_list = e.type == c.SDL_EVENT_KEY_DOWN and autocomplete.takeSdlKey(e.key.key, e.key.mod);
+                    const for_list = e.type == c.SDL_EVENT_KEY_DOWN and (autocomplete.takeSdlKey(e.key.key, e.key.mod) or ajudas.takeSdlKey(e.key.key, e.key.mod));
                     // The mouse comes in window pixels; ImGui works in points (see NewFrame).
                     if (e.type == c.SDL_EVENT_MOUSE_MOTION) {
                         const s = app.uiScale();
@@ -5396,7 +5419,7 @@ pub const App = struct {
             if ((e.type >= c.SDL_EVENT_WINDOW_FIRST and e.type <= c.SDL_EVENT_WINDOW_LAST) or
                 e.type == c.SDL_EVENT_RENDER_TARGETS_RESET or e.type == c.SDL_EVENT_RENDER_DEVICE_RESET) app.gate.redraw();
             if (e.type == c.SDL_EVENT_RENDER_TARGETS_RESET or e.type == c.SDL_EVENT_RENDER_DEVICE_RESET) @import("ui/camada.zig").invalidate();
-            const for_list = e.type == c.SDL_EVENT_KEY_DOWN and autocomplete.takeSdlKey(e.key.key, e.key.mod);
+            const for_list = e.type == c.SDL_EVENT_KEY_DOWN and (autocomplete.takeSdlKey(e.key.key, e.key.mod) or ajudas.takeSdlKey(e.key.key, e.key.mod));
             if (e.type == c.SDL_EVENT_MOUSE_MOTION) {
                 const s = app.uiScale();
                 e.motion.x /= s;

@@ -171,8 +171,22 @@ const Words = struct {
                 it.pos = nl + 1;
                 return it.take(.{ .text = s[start..nl], .span = sp, .space_after = false });
             }
+            // `Código` com quebras de linha dentro: uma linha por vez, cada uma na sua fileira. Inteiro,
+            // o texto descia por cima das mensagens de baixo e só uma linha contava na altura.
+            if (sp.flags.code) {
+                const l = quebra.linhaDeCodigo(s, it.pos) orelse {
+                    it.breaks +|= quebra.quebrasEm(s[@min(it.pos, s.len)..]);
+                    it.si += 1;
+                    it.pos = 0;
+                    continue;
+                };
+                it.breaks +|= l.quebras;
+                it.pos = l.fim;
+                const space = l.fim >= s.len and it.si + 1 < it.spans.len and it.spans[it.si + 1].text.len > 0 and it.spans[it.si + 1].text[0] == ' ';
+                return it.take(.{ .text = s[l.ini..l.fim], .span = sp, .space_after = space });
+            }
             // Inteiro (o endereço não quebra); link com texto quebra como texto.
-            if (isMarker(sp) or sp.flags.code or (sp.flags.link and sp.url.len == 0) or sp.mention != .none or sp.emoji != 0 or colorWord(sp)) {
+            if (isMarker(sp) or (sp.flags.link and sp.url.len == 0) or sp.mention != .none or sp.emoji != 0 or colorWord(sp)) {
                 if (it.pos > 0) {
                     it.si += 1;
                     it.pos = 0;
@@ -368,8 +382,13 @@ fn drawSwatch(dl: *c.ImDrawList, th: anytype, x: f32, y: f32, size: f32, cor: co
     }
 }
 
+/// A família monoespaçada do tema (a tela põe a cada quadro): código sai nela, com as colunas
+/// alinhadas.
+pub var mono: ?*d.Family = null;
+
 fn fontFor(o: Opts, sp: *const md.Span) *c.ImFont {
     const f = sp.flags;
+    if (f.code or f.block) if (mono) |m| return m.get(.regular);
     if (f.code) return o.family.get(.medium);
     if (sp.mention != .none) return o.family.get(.semibold);
     if (f.bold or f.head != 0) return o.family.get(.bold);
@@ -1123,7 +1142,7 @@ fn drawEmoji(dl: *c.ImDrawList, sp: *const md.Span, x: f32, y: f32, o: Opts, mou
 }
 
 /// Cores do realce, tiradas do tema (funcionam no claro e no escuro).
-fn tokenColor(th: anytype, k: syntax.Kind, plain: d.Rgba, on_accent: bool) d.Rgba {
+pub fn tokenColor(th: anytype, k: syntax.Kind, plain: d.Rgba, on_accent: bool) d.Rgba {
     // Em cima da cor de destaque (bolha própria) só o comentário muda.
     if (on_accent) return if (k == .comment) plain.alpha(plain.a * 0.6) else plain;
     const ink = th.c(.text);

@@ -188,7 +188,7 @@ test {
     _ = @import("core/relogio_gravacao.zig");
     _ = @import("core/cursor_cena.zig");
     _ = @import("net/limits_json.zig");
-    _ = @import("core/conta.zig");
+    _ = @import("core/calculo.zig");
     _ = @import("theme/kdl.zig");
     _ = @import("theme/color.zig");
     _ = @import("theme/parts.zig");
@@ -237,8 +237,15 @@ test {
     _ = @import("ui/recursos_lista.zig");
     _ = @import("ui/mensagem_extras.zig");
     _ = @import("core/dividir.zig");
+    _ = @import("core/calculo.zig");
+    _ = @import("core/sensivel.zig");
+    _ = @import("core/tabela_texto.zig");
     _ = @import("core/formatar.zig");
     _ = @import("core/zip.zig");
+    _ = @import("core/ppm.zig");
+    _ = @import("core/planilha.zig");
+    _ = @import("core/md_arquivo.zig");
+    _ = @import("ui/ver_arquivo_tipos.zig");
     _ = @import("core/busca_imagem.zig");
     _ = @import("ui/guild_color.zig");
     _ = @import("ui/device_pick.zig");

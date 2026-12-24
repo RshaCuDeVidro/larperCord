@@ -436,6 +436,9 @@ pub const Store = struct {
     reply_refs: std.AutoHashMapUnmanaged(Id, event.ReplyRef) = .empty,
     /// Todos os nossos cargos em cada servidor (para as exceções dos canais).
     my_roles: std.AutoHashMapUnmanaged(Id, []Id) = .empty,
+    /// "Ver o servidor como este cargo" (ui/ver_como.zig): só a tela muda. O cargo igual ao
+    /// servidor é o @everyone.
+    ver_como: ?struct { guild: Id, cargo: Id } = null,
     /// Servidores onde o nosso membro está pendente: falta passar pelas regras (core/entrada.zig).
     pending_guilds: std.AutoHashMapUnmanaged(Id, void) = .empty,
     /// Servidores cujo começo das calls já foi pedido nesta sessão (op 43), e se o
@@ -2832,7 +2835,19 @@ pub const Store = struct {
     pub fn permissions(s: *const Store, guild_id: Id) u64 {
         if (s.guild(guild_id) == null) return 0;
         var buf: [max_cargos_perm]permissoes.Cargo = undefined;
-        return permissoes.base(s.entradaPerm(guild_id, s.me, &buf), null);
+        const minhas = permissoes.base(s.entradaPerm(guild_id, s.me, &buf), null);
+        const e = s.entradaComo(guild_id, &buf) orelse return minhas;
+        return minhas & permissoes.base(e, null);
+    }
+
+    /// Alguém só com o cargo de "ver como", se é neste servidor. O resultado nunca passa do
+    /// que a gente pode de verdade (quem chama junta os dois).
+    fn entradaComo(s: *const Store, guild_id: Id, buf: []permissoes.Cargo) ?permissoes.Entrada {
+        const v = s.ver_como orelse return null;
+        if (v.guild != guild_id) return null;
+        const n: usize = if (v.cargo == guild_id) 0 else 1;
+        if (n == 1) buf[0] = .{ .id = v.cargo, .perms = if (s.roles.get(v.cargo)) |r| r.permissions else null };
+        return .{ .guild = guild_id, .membro = 0, .everyone = if (s.roles.get(guild_id)) |r| r.permissions else null, .cargos = buf[0..n] };
     }
 
     /// Nossas permissões num canal: as do servidor com as exceções do canal
@@ -2846,8 +2861,10 @@ pub const Store = struct {
         // Thread não tem exceções próprias: vale o que vale no canal pai.
         if (ch.thread != null) if (ch.parent) |pid| if (s.channel(pid)) |pcs| return s.channelPermissions(&pcs.info);
         var buf: [max_cargos_perm]permissoes.Cargo = undefined;
-        const e = s.entradaPerm(ch.guild, s.me, &buf);
-        return permissoes.noCanal(e, .{ .kind = ch.kind, .overwrites = ch.overwrites }, null).canal;
+        const canal: permissoes.Canal = .{ .kind = ch.kind, .overwrites = ch.overwrites };
+        const minhas = permissoes.noCanal(s.entradaPerm(ch.guild, s.me, &buf), canal, null).canal;
+        const e = s.entradaComo(ch.guild, &buf) orelse return minhas;
+        return minhas & permissoes.noCanal(e, canal, null).canal;
     }
 
     /// Num canal de voz ou de palco, sem "Conectar" o resto também não vale (as

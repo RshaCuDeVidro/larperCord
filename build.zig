@@ -431,6 +431,10 @@ pub fn build(b: *std.Build) void {
     mod.addIncludePath(b.path("third_party/stb"));
     mod.addCSourceFile(.{ .file = b.path("third_party/stb/stb_image.c"), .flags = &.{"-O2"} });
     if (tls_chrome) mod.addCSourceFile(.{ .file = b.path("src/platform/tls_chrome.c"), .flags = &.{"-O2"} });
+    // A jaula em que um PDF é aberto (src/platform/pdf.zig): só no Linux.
+    if (mod.resolved_target.?.result.os.tag == .linux and !mod.resolved_target.?.result.abi.isAndroid())
+        mod.addCSourceFile(.{ .file = b.path("src/platform/pdf_caixa.c"), .flags = &.{ "-std=gnu11", "-O2" } });
+    if (windows) mod.addCSourceFile(.{ .file = b.path("src/platform/pdf_caixa_win.c"), .flags = if (qa) &.{ "-std=gnu11", "-O2", "-DLARPER_QA" } else &.{ "-std=gnu11", "-O2" } });
 
     // Voz: DAVE (E2EE) + MLS. Compilado junto porque só é usado quando
     // alguém entra numa chamada; parado, não custa CPU.

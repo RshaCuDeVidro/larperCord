@@ -84,6 +84,19 @@ jobs:
           $p = Start-Process -FilePath bin\larpercord.exe -ArgumentList '--qa','--theme','classico' -NoNewWindow -Wait -PassThru -RedirectStandardOutput qa-out\ffmpeg-out.txt -RedirectStandardError qa-out\ffmpeg-err.txt
           Get-Content qa-out\ffmpeg-out.txt,qa-out\ffmpeg-err.txt -ErrorAction SilentlyContinue | Select-String -Pattern 'passaram|falharam|^\s+- \[|panic' | ForEach-Object { $_.Line }
           exit $p.ExitCode
+      # "Ver" nos arquivos: o PDF aberto no AppContainer (src/platform/pdf_caixa_win.c) e o
+      # ataque de dentro dele, que não pode ler, gravar, usar a rede nem abrir programa.
+      - name: File viewer and PDF sandbox
+        shell: pwsh
+        env:
+          SDL_VIDEO_DRIVER: windows
+          LARPER_RENDERER: software
+          QA_SUITE: ver
+          QA_SLOW: "3"
+        run: |
+          $p = Start-Process -FilePath bin\larpercord.exe -ArgumentList '--qa','--theme','classico' -NoNewWindow -Wait -PassThru -RedirectStandardOutput qa-out\ver-out.txt -RedirectStandardError qa-out\ver-err.txt
+          Get-Content qa-out\ver-out.txt,qa-out\ver-err.txt -ErrorAction SilentlyContinue | Select-String -Pattern 'passaram|falharam|^\s+- \[|panic|ESCAPOU|barrado' | ForEach-Object { $_.Line }
+          exit $p.ExitCode
       # "Apagar todos os dados" com as pastas de mentira em qa-out\apagar (como tools/qa_apagar.sh):
       # um arquivo só leitura, uma junção para fora (sai a junção, nunca o que ela aponta) e
       # outro programa ao lado. O Gerenciador de Credenciais de verdade nunca é tocado no QA.

@@ -244,6 +244,14 @@ pub const Settings = struct {
     /// Mensagem maior que o limite da conta: a caixa oferece mandar em várias, cortadas
     /// entre parágrafos e frases (core/dividir.zig, app_dividir.zig).
     split_long: bool = true,
+    /// Texto colado que não cabe numa mensagem vira um .txt na bandeja (ui/caixa_ajudas.zig).
+    paste_to_file: bool = true,
+    /// Tabela copiada de uma planilha vira um bloco alinhado (core/tabela_texto.zig).
+    paste_table: bool = true,
+    /// "=350*12" e Tab na caixa: o resultado (core/conta.zig).
+    calc_tab: bool = true,
+    /// Pergunta antes de mandar um cartão, CPF, chave ou token (core/sensivel.zig).
+    sensitive_warning: bool = true,
     /// O @ na barra que aparece com o mouse em cima da mensagem de outra pessoa: a
     /// menção dela vai para a caixa, onde está o cursor.
     mention_button: bool = true,
@@ -280,6 +288,8 @@ pub const Settings = struct {
     /// "Ver o que tem dentro" nos .zip da conversa: só o fim do arquivo é baixado
     /// (core/zip.zig, net/zip_rede.zig).
     zip_peek: bool = true,
+    /// "Ver" nos arquivos de texto, planilhas e PDFs da conversa (ui/ver_arquivo.zig).
+    file_view: bool = true,
     /// "Apagar depois de…" no menu da nossa mensagem e na caixa (core/autodestruir.zig).
     /// Desligado, nada novo é marcado; as já marcadas continuam até a hora.
     self_destruct: bool = true,
@@ -538,6 +548,8 @@ pub const Settings = struct {
 
     /// Volume dos vídeos em % (0..100; 0 = mudo).
     video_volume: u8 = 100,
+    /// Volume dos áudios da conversa (o cartão com a forma de onda) em % (0..100; 0 = mudo).
+    audio_volume: u8 = 100,
 
     // Erros no código (ui/settings_lsp.zig): uma linguagem de core/lsp.zig `known`
     // em cada par. Tudo desligado por padrão; ligar é sempre a pessoa quem faz.
@@ -1173,6 +1185,8 @@ test "volume dos vídeos e fechar para a bandeja vão e voltam" {
     try std.testing.expect(s.close_to_tray);
     try std.testing.expectEqual(@as(u8, 100), s.video_volume);
     s.video_volume = 35;
+    try std.testing.expectEqual(@as(u8, 100), s.audio_volume);
+    s.audio_volume = 40;
     s.close_to_tray = false;
     var out: std.ArrayList(u8) = .empty;
     defer out.deinit(std.testing.allocator);
@@ -1183,6 +1197,7 @@ test "volume dos vídeos e fechar para a bandeja vão e voltam" {
     var back: Settings = .{};
     apply(&back, &nodes[0]);
     try std.testing.expectEqual(@as(u8, 35), back.video_volume);
+    try std.testing.expectEqual(@as(u8, 40), back.audio_volume);
     try std.testing.expect(!back.close_to_tray);
     // Arquivo antigo: os padrões. Volta para a bandeja ligada e som cheio.
     const old = try kdl.parse(arena.allocator(), "settings compact=#true\n", null);
