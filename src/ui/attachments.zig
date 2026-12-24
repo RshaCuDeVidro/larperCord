@@ -713,6 +713,27 @@ pub fn viewer(ctx: *d.Ctx) void {
             } else ctx.st.showToast(ctx.now_ms, true, "não deu para ler a imagem", "couldn't read the image", .{});
         }
     }
+    // Legendar a imagem aberta (ui/legenda_gif.zig): o visualizador fecha e a janela abre. Numa
+    // janela estreita, sem lugar para ele, fica o do menu da imagem.
+    if (ctx.st.settings.gif_caption and @import("legenda_gif.zig").serve(v.name[0..v.name_len], url)) {
+        const label = i18n.tr("Legendar", "Caption");
+        const tw = d.width(fam.get(.medium), 13, label);
+        const br: d.Rect = .{ .x = bx - tw - 24, .y = by + 2, .w = tw + 24, .h = 32 };
+        if (br.x >= win.x + 16) {
+            bx = br.x - 8;
+            const hb = d.hit(ctx, 0x7130, br);
+            qa.mark(br, "viewer:Legendar", .{});
+            d.rect(dl, br, d.Rgba.white.alpha((if (hb.hovered) @as(f32, 0.16) else 0.08) * k), 6);
+            d.text(dl, fam.get(.medium), 13, br.x + 12, d.centerY(br, 13), d.Rgba.white.alpha(0.95 * k), label);
+            if (hb.clicked) {
+                var pb: salvar.PickBuf = .{};
+                const p = exportar_ui.viewerPick(url, v.name[0..v.name_len], &pb);
+                @import("legenda_gif.zig").abrirMidia(ctx, p.url, url, p.name);
+                ctx.st.viewer = null;
+                return;
+            }
+        }
+    }
     // A legenda no que sobra à esquerda dos botões (numa janela estreita, os botões ganham).
     const room = bx - (win.x + 24) - 8;
     if (room > 40) {

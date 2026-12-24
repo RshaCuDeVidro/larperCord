@@ -509,6 +509,9 @@ const id_report: u8 = 143;
 /// Salvar a mídia clicada e exportar a conversa (ui/exportar.zig).
 const id_save_as: u8 = 18;
 const id_save_downloads: u8 = 19;
+/// Legendar a imagem clicada (ui/legenda_gif.zig).
+/// (De 200 em diante são os itens dos plugins.)
+const id_caption: u8 = 189;
 const id_export: u8 = 55;
 
 /// A DM com essa pessoa, se já existe.
@@ -666,6 +669,7 @@ fn menu(ctx: *d.Ctx, kind: state.MenuKind, id: Id, x: f32, y: f32) void {
             if (media) {
                 add(&items, &n, .{ .label = "Salvar…", .en = "Save…", .id = id_save_as });
                 add(&items, &n, .{ .label = "Salvar em Downloads", .en = "Save to Downloads", .id = id_save_downloads });
+                if (ctx.st.settings.gif_caption and exportar_ui.targetCaptionable()) add(&items, &n, .{ .label = "Legendar…", .en = "Caption…", .id = id_caption });
             }
             add(&items, &n, .{ .label = "Responder", .en = "Reply", .id = 1, .sep = media });
             if (own) add(&items, &n, .{ .label = "Editar mensagem", .en = "Edit Message", .id = 2 });
@@ -1634,6 +1638,7 @@ fn choose(ctx: *d.Ctx, kind: state.MenuKind, id: Id, item: u8, r: d.Rect) void {
         },
         id_save_as => exportar_ui.saveAsTarget(ctx),
         id_save_downloads => exportar_ui.saveTargetToDownloads(ctx),
+        id_caption => exportar_ui.captionTarget(ctx),
         id_export => if (kind == .user) {
             if (dmWith(ctx, id)) |ch| exportar_ui.open(ctx, ch);
         } else exportar_ui.open(ctx, id),

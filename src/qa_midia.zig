@@ -966,10 +966,11 @@ pub const ops = [_]Op{
     .{ .wait = 150 },
     click("gif-caption:0"),
     .{ .expect = .{ .name = "reabrindo, o texto continua lá", .check = legendaGuardou, .timeout_ms = 150000 } },
+    // Segura antes de mexer: parado, o estúdio já faz o arquivo sozinho (o tamanho mostrado).
+    .{ .run = segurarLegenda },
     click("gif-caption-tab:2"),
     click("gif-caption-rep:reverso"),
     expect("o reverso fica escolhido", legendaReverso),
-    .{ .run = segurarLegenda },
     click("gif-caption-send"),
     expect("Enviar começa a fazer o GIF", legendaFazendo),
     click("guild:500000"),

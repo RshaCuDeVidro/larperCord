@@ -851,6 +851,17 @@ pub fn saveTargetToDownloads(ctx: *d.Ctx) void {
     saveToDownloads(ctx, &target.req.pick);
 }
 
+/// A mídia clicada é uma imagem que a legenda abre (ui/legenda_gif.zig).
+pub fn targetCaptionable() bool {
+    const p = &target.req.pick;
+    return !p.page and @import("legenda_gif.zig").serve(p.name, p.url);
+}
+
+pub fn captionTarget(ctx: *d.Ctx) void {
+    const p = &target.req.pick;
+    @import("legenda_gif.zig").abrirMidia(ctx, p.url, "", p.name);
+}
+
 pub fn saveAs(ctx: *d.Ctx, p: salvar.Pick) void {
     if (!available()) return;
     pending_save.set(p);

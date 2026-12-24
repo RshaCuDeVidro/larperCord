@@ -498,6 +498,8 @@ struct LarperTT {
     float px;
     int px_key;
     LarperTTAdv cache[LARPER_TT_CACHE];
+    // A fonte de emoji (colorida), aberta na mesma biblioteca: uma thread, uma biblioteca.
+    FT_Face emoji;
 };
 
 extern "C" void* larper_tt_novo() {
@@ -515,6 +517,7 @@ extern "C" void larper_tt_fim(void* p) {
     LarperTT* t = (LarperTT*)p;
     if (t == NULL) return;
     for (int i = 0; i < t->n; i++) FT_Done_Face(t->faces[i]);
+    if (t->emoji != NULL) FT_Done_Face(t->emoji);
     FT_Done_FreeType(t->lib);
     free(t);
 }
@@ -539,6 +542,18 @@ extern "C" int larper_tt_face(void* p, const void* data, long size, int index, b
     t->px = 0;
     t->px_key = 0;
     return t->n++;
+}
+
+// A fonte dos emoji da legenda. A face que volta serve em larper_emoji_glyph_index, _gsub e
+// _render, e fecha com a biblioteca (larper_tt_fim). NULL: não abriu.
+extern "C" void* larper_tt_emoji(void* p, const void* data, long size, int index) {
+    LarperTT* t = (LarperTT*)p;
+    if (t == NULL) return NULL;
+    if (t->emoji != NULL) return t->emoji;
+    FT_Face face = NULL;
+    if (FT_New_Memory_Face(t->lib, (const FT_Byte*)data, (FT_Long)size, index, &face) != 0) return NULL;
+    t->emoji = face;
+    return face;
 }
 
 extern "C" void larper_tt_tamanho(void* p, float px) {
