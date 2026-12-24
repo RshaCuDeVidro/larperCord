@@ -17,6 +17,7 @@ const moldura = @import("moldura.zig");
 const pick = @import("emoji_picker.zig");
 const emoji_img = @import("emoji_img.zig");
 const palco_ui = @import("palco.zig");
+const pecas = @import("mesa_pecas.zig");
 const types = @import("../core/types.zig");
 const sons = @import("../core/sons_discord.zig");
 const ve = @import("../core/voz_eventos.zig");
@@ -42,6 +43,12 @@ pub fn abrir(ctx: *d.Ctx, x: f32, y: f32) void {
 pub fn abrirEm(ctx: *d.Ctx, alvo: d.Rect) void {
     abrir(ctx, alvo.x + alvo.w / 2 - 200, alvo.y - 490);
     popup.abrirEm(ctx, ctx.st.popup, alvo);
+}
+
+/// O que falta pedir quando a mesa de som abre os sons do Discord no painel dela.
+pub fn abrirNoPainel(ctx: *d.Ctx) void {
+    rolagem = 0;
+    pedir(ctx);
 }
 
 fn pedir(ctx: *d.Ctx) void {
@@ -102,7 +109,6 @@ fn emojiDo(ctx: *d.Ctx, dl: *c.ImDrawList, som: *const sons.Som, box: d.Rect, al
 }
 
 pub fn draw(ctx: *d.Ctx, x: f32, y: f32) void {
-    const s = &ctx.store.ve;
     const wd: f32 = 400;
     const h = @min(@as(f32, 480), @max(ctx.win.h - 24, 200));
     const r = popup.lugar(ctx, x, y, wd, h, .{});
@@ -122,9 +128,65 @@ pub fn draw(ctx: *d.Ctx, x: f32, y: f32) void {
     });
     if (top.fechou) return popup.close(ctx);
 
-    const sr: d.Rect = .{ .x = r.x + moldura.pad, .y = top.y, .w = r.w - 2 * moldura.pad, .h = 32 };
+    conteudo(ctx, dl, .{ .x = r.x, .y = top.y, .w = r.w, .h = r.bottom() - top.y - 8 }, popup.appearing);
+}
+
+/// O volume dos sons do Discord aqui (o que os outros ouvem é com eles): o alto-falante liga
+/// e desliga, a barra muda na hora. São as mesmas opções de Configurações → Voz.
+fn volume(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect) void {
+    const s = &ctx.st.settings;
+    const mudo = !s.discord_sounds or s.discord_sounds_volume == 0;
+    d.rect(dl, r, ctx.col(.text).alpha(0.035), if (ctx.th.radius < 1) 0 else 9);
+    d.border(dl, r, ctx.col(.border), if (ctx.th.radius < 1) 0 else 9, 1);
+    const br: d.Rect = .{ .x = r.x + 6, .y = r.y + (r.h - 28) / 2, .w = 28, .h = 28 };
+    if (pecas.botaoIcone(ctx, dl, id_panel + 0x801, br, .falante, false, if (mudo) i18n.tr("Ligar os sons do Discord aqui", "Turn Discord sounds on here") else i18n.tr("Desligar os sons do Discord aqui", "Turn Discord sounds off here"), "dc-soundboard-mute")) {
+        if (mudo) {
+            s.discord_sounds = true;
+            if (s.discord_sounds_volume == 0) s.discord_sounds_volume = 100;
+        } else s.discord_sounds = false;
+        ctx.act(.save_settings);
+    }
+    if (mudo) d.line(dl, br.x + 7, br.bottom() - 7, br.right() - 7, br.y + 7, ctx.col(.danger), 1.8);
+    const f = ctx.ui.get(.medium);
+    const lbl = i18n.tr("Volume para você", "Volume for you");
+    const lw = @min(d.width(f, 12.5, lbl), r.w * 0.4);
+    _ = d.textClipped(dl, f, 12.5, br.right() + 10, d.centerY(r, 12.5), ctx.col(.muted), lbl, lw);
+    const fb = ctx.ui.get(.semibold);
+    const pw = d.width(fb, 12.5, "100%");
+    const tr: d.Rect = .{ .x = br.right() + 10 + lw + 16, .y = r.y + r.h / 2 - 2.5, .w = @max(r.right() - 12 - pw - 14 - (br.right() + 10 + lw + 16), 30), .h = 5 };
+    const v = @as(f32, @floatFromInt(s.discord_sounds_volume)) / 100;
+    if (pecas.barra(ctx, dl, id_panel + 0x802, tr, v, .{ .marca = "dc-soundboard-volume", .apagada = mudo })) |k| {
+        s.discord_sounds_volume = @intFromFloat(@round(k * 100));
+        // Mexer na barra liga: ninguém arrasta o volume de algo que quer desligado.
+        s.discord_sounds = true;
+        volume_mudou = true;
+    }
+    if (volume_mudou and !c.ImGui_IsMouseDown(0)) {
+        volume_mudou = false;
+        ctx.act(.save_settings);
+    }
+    var vb: [8]u8 = undefined;
+    const vt = std.fmt.bufPrint(&vb, "{d}%", .{if (s.discord_sounds) s.discord_sounds_volume else 0}) catch "";
+    d.text(dl, fb, 12.5, r.right() - 12 - d.width(fb, 12.5, vt), d.centerY(r, 12.5), ctx.col(if (mudo) .faint else .text), vt);
+}
+
+var volume_mudou = false;
+
+/// Por que nada sai agora, para quem desenha os sons fora do popup deles (null: sai).
+pub fn aviso(ctx: *const d.Ctx) ?[]const u8 {
+    const b = bloqueio(ctx);
+    return if (b == .nenhum) null else textoBloqueio(b);
+}
+
+/// O volume, a busca e os sons em `r` (o popup daqui, ou a mesa de som: ui/mesa_painel.zig).
+pub fn conteudo(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect, focar: bool) void {
+    const s = &ctx.store.ve;
+    const b = bloqueio(ctx);
+    const vr: d.Rect = .{ .x = r.x + moldura.pad, .y = r.y, .w = r.w - 2 * moldura.pad, .h = 40 };
+    volume(ctx, dl, vr);
+    const sr: d.Rect = .{ .x = r.x + moldura.pad, .y = vr.bottom() + 8, .w = r.w - 2 * moldura.pad, .h = 32 };
     qa.mark(sr, "dc-soundboard-search", .{});
-    if (popup.appearing) c.ImGui_SetKeyboardFocusHere();
+    if (focar) c.ImGui_SetKeyboardFocusHere();
     _ = forum.textInput(ctx, dl, sr, "##sons-busca", i18n.trZ("Buscar sons", "Search sounds").ptr, &busca_buf, 0);
     const consulta = std.mem.sliceTo(&busca_buf, 0);
 
@@ -132,12 +194,12 @@ pub fn draw(ctx: *d.Ctx, x: f32, y: f32) void {
     const premium = ctx.store.premium_type != 0;
     const p: u64 = if (ctx.st.voice) |vc| if (ctx.store.channel(vc)) |cs| palco_ui.perms(ctx, cs) else 0 else 0;
 
-    const area: d.Rect = .{ .x = r.x, .y = sr.bottom() + 8, .w = r.w, .h = r.bottom() - sr.bottom() - 16 };
+    const area: d.Rect = .{ .x = r.x, .y = sr.bottom() + 8, .w = r.w, .h = @max(r.bottom() - sr.bottom() - 8, 0) };
     if (ctx.hovering(area) and ctx.io.*.MouseWheel != 0) rolagem -= ctx.io.*.MouseWheel * 40;
     c.ImDrawList_PushClipRect(dl, d.v(area.x, area.y), d.v(area.right(), area.bottom()), true);
     defer c.ImDrawList_PopClipRect(dl);
     var yy = area.y - rolagem;
-    const cols: usize = 3;
+    const cols: usize = @intFromFloat(std.math.clamp(@floor((r.w - 32 + 8) / (112 + 8)), 2, 8));
     const gap: f32 = 8;
     const tile_h: f32 = 44;
     const tw = (r.w - 32 - gap * @as(f32, @floatFromInt(cols - 1))) / @as(f32, @floatFromInt(cols));

@@ -163,6 +163,11 @@ QA_SUITE=escritas run "escritas" $bin --qa --theme classico
 printf '<?xml version="1.0"?>\n<fontconfig><cachedir>%s/qa-out/fc-cache</cachedir></fontconfig>\n' "$PWD" > qa-out/sem-fontes.conf
 QA_SUITE=sem-fontes FONTCONFIG_FILE="$PWD/qa-out/sem-fontes.conf" run "sem fontes" $bin --qa --theme classico
 QA_SUITE=voice run "mixer da call" $bin --qa --theme classico
+# A mesa de som: pastas, busca, tocar, fila, arrastar, marcar, o editor, a internet (amostras) e
+# a janela estreita. O som toca no tempo certo sem sair em lugar nenhum.
+QA_SUITE=mesa SDL_AUDIO_DRIVER=dummy run "mesa de som" $bin --qa --theme classico
+QA_SUITE=mesa QA_PREFIX=claro- SDL_AUDIO_DRIVER=dummy run "mesa de som (claro)" $bin --qa --theme classico --mode claro
+QA_SUITE=mesa QA_PREFIX=terminal- SDL_AUDIO_DRIVER=dummy run "mesa de som (terminal)" $bin --qa --theme terminal
 # Falso ensurdecido e falso mudo: o op 4, a thread de voz só com o de verdade, o fantasma e o
 # botão direito dele, desligar a função por cada caminho, a paleta e o mudo com a rede parada.
 QA_SUITE=falso run "falso ensurdecido" $bin --qa --theme classico

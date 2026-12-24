@@ -445,6 +445,17 @@ pub const Settings = struct {
     voice_soundboard: bool = true,
     soundboard_monitor: bool = true,
     soundboard_overlap: bool = false,
+    /// Um som novo espera o que toca acabar (com o "um por cima do outro" desligado).
+    soundboard_queue: bool = false,
+    /// Baixar o seu microfone enquanto um som toca na call, e quanto dele fica (%).
+    soundboard_duck: bool = false,
+    soundboard_duck_level: u8 = 30,
+    /// Contar quando cada som tocou, para "Recentes" e "Mais tocados" (só neste computador).
+    soundboard_history: bool = true,
+    /// O painel: em lista em vez de grade, e o tamanho que a pessoa deixou.
+    soundboard_list: bool = false,
+    soundboard_w: i16 = 780,
+    soundboard_h: i16 = 600,
     /// O volume geral da mesa (0 a 100%): o que vai para o microfone numa call (o que os
     /// outros ouvem) e o que você ouve (o "ouvir também", o som fora da call e as prévias de
     /// Buscar sons). O de cada som continua no dele.
@@ -1047,6 +1058,9 @@ test "configurações de voz vão e voltam (volume acima de 3x e nome com acento
     s.voice_echo = false;
     s.voice_sounds = false;
     s.soundboard_volume = 35;
+    s.soundboard_queue = true;
+    s.soundboard_duck_level = 55;
+    s.soundboard_w = 910;
     s.soundboard_monitor_volume = 0;
     var out: std.ArrayList(u8) = .empty;
     defer out.deinit(std.testing.allocator);
@@ -1067,6 +1081,9 @@ test "configurações de voz vão e voltam (volume acima de 3x e nome com acento
     try std.testing.expectEqual(@as(u8, 0), back.voice_denoise);
     try std.testing.expect(!back.voice_echo);
     try std.testing.expectEqual(@as(u8, 35), back.soundboard_volume);
+    try std.testing.expect(back.soundboard_queue);
+    try std.testing.expectEqual(@as(u8, 55), back.soundboard_duck_level);
+    try std.testing.expectEqual(@as(i16, 910), back.soundboard_w);
     try std.testing.expectEqual(@as(u8, 0), back.soundboard_monitor_volume);
     // Arquivo antigo, sem nada disso: os padrões.
     const old = try kdl.parse(arena.allocator(), "settings compact=#true\n", null);

@@ -200,8 +200,12 @@ A message with the whole word (any case) counts as a mention.
 A message with this many unique mentions (members and roles), or more, triggers the rule.
 A monitor, phone, globe or gamepad next to the name: where each person is connected from.
 A name is required.
+A new sound cuts the one playing
 A new sound plays along with the one already playing (up to 8). Off, it cuts the previous one.
-A new sound plays along with the one already playing, instead of cutting it.
+A new sound plays along with the others (up to 8)
+A new sound waits for the one playing to finish
+A new sound waits for the one playing to finish, instead of cutting it.
+A new sound waits for the one playing to finish. Sounds with their own mode (hold, overlap…) don't wait.
 A notice when an unusual number of people join at once or DM spam shows up.
 A notice with the message and its author, in a moderators' channel.
 A pack swaps every sound at once: the new message, the trigger and the call sounds (Voice page). A sound with your own file keeps the file.
@@ -283,7 +287,6 @@ Add Friend
 Add Friend Nickname
 ADD FRIENDS
 Add Member
-Add one with Add sound… or drop an audio file here.
 Add Option
 Add Question
 Add Reaction
@@ -293,13 +296,16 @@ Add role
 Add Role…
 Add Rule
 Add running process
+Add sound files from your computer (or drop them here)
 Add sound…
 Add Super Reaction
 Add to dictionary
 Add to Favorites
+Add to favorites
 Add to Folder…
 Add to the soundboard
 adding to the soundboard: {s}…
+adding {d} sounds to the soundboard…
 Address
 Address, link or place
 Adds it to the programs that open with Windows (Task Manager also shows and turns it off).
@@ -336,6 +342,7 @@ All sound except larperCord
 All sound except larperCord, not just the window's: {s}
 All sound, the call included
 All sound, the call included, not just the window's: {s}
+All sounds
 All users
 All your friends are already here.
 Allocated / free not returned
@@ -485,6 +492,8 @@ Back to chat
 Back to chat (Esc)
 Back to grid
 Back to the main window
+Back to the previous size
+Back to the sounds
 Back to the text box
 Back to voting
 Back to {s}
@@ -508,6 +517,7 @@ banner color saved
 banner removed
 Bans
 Ban…
+Bass
 Be right back
 Beanie
 before
@@ -559,6 +569,7 @@ Bow
 Bow tie
 Braille
 Brazil
+Brings this sound to the same loudness as the other evened-out ones
 Browse Channels
 Browse Channels…
 Bubble
@@ -576,7 +587,6 @@ By default the app follows your system language. Changes apply right away.
 by {s} · {s}.kdl
 Bypass Slowmode
 cache cleared
-Call
 Call History
 Call history
 call history deleted
@@ -628,6 +638,7 @@ Category name
 Category Overview
 Category “{s}”: not synced (the channel has its own overwrites)
 Category “{s}”: synced (the channel's overwrites are the category's)
+Cave
 Center
 CHANGE
 Change
@@ -713,6 +724,7 @@ Clear All
 Clear cache ({s})
 Clear Custom Status
 Clear search
+Clear selection (Esc)
 Clear status
 Clear the console
 Clear the list
@@ -731,6 +743,7 @@ Click again to remove
 Click again: the old codes stop working
 Click an annotation to pick it; drag to move it, Delete removes it, double-click a text to edit it.
 Click the GIF to aim the cutout's tail (text is optional).
+Click the sounds
 Click to add a note
 Click to change
 click to change
@@ -779,7 +792,6 @@ Collapse threads
 collapsed message
 Colophon
 Color
-Color & emoji
 COLOR FILTER
 Color swatches
 Colorful backdrop
@@ -1024,6 +1036,7 @@ couldn't read the settings
 Couldn't read the zip (no connection, or the link expired: try again in a moment).
 Couldn't read the zip.
 couldn't read this audio
+Couldn't read this file
 Couldn't read this part.
 couldn't record the audio
 Couldn't redeem it.
@@ -1083,6 +1096,7 @@ Couldn't write the update files.
 Couldn't write to ~/.config/autostart.
 Counters in the server bar
 Counts how long each person talked, you included, from the green speaking ring. When you leave the call, a summary with bars; during it, from the button on the call bar. Stays in memory only and never leaves your computer.
+Counts what you play to build these two lists on the soundboard. Only on this computer.
 Cover image
 Covers its ears at ALL CAPS, covers its eyes at a ||spoiler||, puts on glasses to review a code block, holds a scroll for a long message (and pulls back worried near the limit), points at the lists for @ and #, opens a tiny terminal for / at the start and offers tea when you delete a lot. And it has a few secrets. All worked out from the text on your computer.
 Cowboy
@@ -1101,6 +1115,7 @@ Create Event…
 Create Expressions
 Create Invite
 Create My Own
+Create one and drag sounds into it.
 Create one for me
 Create Poll
 Create Polls
@@ -1145,10 +1160,12 @@ Custom Time…
 Customize
 Customize Your Server
 Custom…
+Cut
 Cutie
 Cutout
 Cuts between paragraphs, sentences or words and sends them in order, waiting out slowmode
 Cuts lows below 90 Hz: wind, fans, mains hum.
+Cuts, mixes or queues, as set at the bottom of the panel
 Cyclops
 Cyrillic
 damaged or empty file
@@ -1211,6 +1228,7 @@ Delete Role
 Delete Rule
 Delete Server
 Delete Server…
+Delete sound
 Delete Tab Set
 Delete Template
 Delete the category {s}? Its channels stay, without a category. This can't be undone.
@@ -1363,6 +1381,8 @@ Discord sent the verification email again
 Discord Soundboard
 Discord soundboard
 Discord soundboard volume
+Discord sounds
+Discord sounds: everyone in the call hears them
 Discord too: API, images, videos and the gateway (from the next connection). Voice calls always connect directly.
 Discord updated its Terms of Service and Privacy Policy.
 Discord wants a captcha before your account can continue.
@@ -1436,8 +1456,10 @@ Downloading Discord's game list…
 Downloading FFmpeg: {d}%
 Downloading the GIF…
 Downloading {s}… {d}%
+Downloading…
 Downloads again the images of the loaded messages in the open conversation, at a size good for reading, even with the option off. Pauses during a call.
 Downloads from their site, which sees your IP (the official app does too). Off: still preview via Discord.
+Drag a sound here, or right-click one.
 Drag from the start to the tip; hold Shift for 45° angles.
 Drag over the image to read just that part · Esc leaves
 Drag over the image to read the text in just that part, with this computer's Tesseract (T)
@@ -1445,6 +1467,7 @@ Drag over what you want to hide: it turns into a black bar.
 Drag over what you want to hide: it turns into a heavy blur, for good.
 Drag over what you want to hide: it turns into big blocks, for good.
 Drag over what you want to highlight.
+Drag sounds onto its name, or drop files here.
 Drag the bubble to move it, or click the GIF to aim the tail.
 Drag the edge between panels to resize the channel list, the member list and split view. Double-click an edge to go back to the theme's default.
 Drag to crop; the corners and edges adjust it.
@@ -1458,6 +1481,9 @@ Drop above or below another category
 Drop between the channels
 Drop here
 Drop on a voice channel
+Drop to add to "{s}"
+Drop to add to the soundboard
+Drop WAV, MP3 or Ogg files here, or find one on the internet.
 Dropdown
 due {s}
 DURATION
@@ -1466,7 +1492,6 @@ During a raid: nobody new joins with an invite, or non-friends can't DM people h
 E.g. 21:30 instead of 9:30 PM.
 E.g. \\bcs2?\\b
 E.g. kaio and juan together
-e.g. Memes
 E.g. notify-send "{title}" "{text}"
 E.g. spoiler, a topic
 E.g. your name, a project, "good morning"
@@ -1491,6 +1516,7 @@ Ear size
 earlier message (not in this file)
 Earring
 Ears
+Echo
 Echo cancellation
 Edit
 Edit alt text
@@ -1515,7 +1541,6 @@ Edit Server Profile
 Edit Server Profile…
 Edit Server…
 Edit Sound
-Edit sound
 Edit sound…
 Edit sticker
 Edit Thread
@@ -1539,12 +1564,14 @@ EMOJI
 Emoji
 Emoji (optional)
 emoji added to favorites
+Emoji and color
 Emoji and stickers
 Emoji and text
 emoji removed from favorites
 Emoji Server
 emoji_name
 empty = your username
+Empty folder
 Empty response.
 en-US
 Enable
@@ -1647,6 +1674,8 @@ Eye spacing
 Eyes
 Face
 Fade
+Fade in
+Fade out
 failed
 Failed. Try again
 Fair connection to the voice server
@@ -1658,6 +1687,7 @@ Fake Mute
 Fake Mute on · click: Fake Deafen ({s})
 Fake muted · Transmitting
 False
+Favorite
 Favorite  (right-click the emoji)
 Favorite GIFs kept to open instantly: {d}, {s} on disk.
 FAVORITES
@@ -1692,7 +1722,6 @@ FILTERS
 Filters
 Final results
 Find or start a conversation
-Find sounds
 Find text inside images
 First seen on {s}
 First, Discord sends a code to your current email, to check it's yours.
@@ -1730,6 +1759,7 @@ folder saved: applies the next time the app starts
 Folder Settings
 Folder Settings…
 Folder: {s}
+FOLDERS
 Follow
 Follow #{s}
 Follow Channel…
@@ -1753,10 +1783,10 @@ For direct messages and mentions, when you're not looking at the conversation.
 For other members the app keeps only their first 6 roles: if this person has more, some may be missing.
 For this, Discord only accepts a security key (WebAuthn), which this app doesn't use. Do it in the official app or website, or turn on another way to confirm on the account.
 For videos above 720p, uses the graphics card (VA-API on Linux, D3D11VA on Windows) when FFmpeg offers it. Opening the card costs memory, so smaller ones stay on the CPU, which handles them cheaply. With NVIDIA's VA-API driver on Linux, only a video shown large (like the stream in place of the grid, or fullscreen) goes to the card: that driver loads CUDA, which stays in memory until the app closes.
-For you
 Forest
 Forget the folder
 Forget trusted domains
+Forget what I played
 Forgets the screen the system remembered.
 FORMAT
 Formatting bar
@@ -1798,8 +1828,8 @@ From someone's menu: everything they sent in your mutual servers and DM, in one 
 From the file
 From the Shop
 from {s}
+From {s} to {s}, plays {s}
 from {s} · {s}
-Full
 Full fit
 Fullscreen
 Fullscreen (F)
@@ -1913,6 +1943,7 @@ hint
 History
 Hit area
 Hm, didn't work. Double check that the username is correct.
+Hold
 Hold {s} to talk
 Holiday hats
 Holographic
@@ -1927,6 +1958,7 @@ How long the call in each voice channel has been going.
 HOW MANY FRIENDS
 How many friends are online and how many servers you're in, under the Direct Messages button.
 HOW MANY PEOPLE
+How much of your mic stays
 How to update
 How to write a mascot
 HTTP, HTTPS, SOCKS5 or SOCKS5h proxy, with a login and password if it asks for one. Tor: SOCKS5h, 127.0.0.1, port 9050. Pasting the full URL into the address fills in every field.
@@ -1971,9 +2003,11 @@ In 3 hours
 In 30 minutes
 In a call
 In a call the microphone is in use: leave the call to record audio.
-In a call, the sound also plays in your headphones.
 In a call, the sound also plays in your headphones. Outside a call it always plays only for you.
 In a call, whoever turns on their camera shows up on video in their tile instead of the picture. Off, the video doesn't even arrive: Discord stops sending it.
+In a call, you don't hear the sounds. Click to hear them
+In a call, your mic gets quieter while a soundboard sound plays, then comes back.
+In a call, your voice gets quieter than the sound and comes back when it ends.
 in a channel
 In a Community server the filter covers everyone and verification is at least "Low".
 In a folder next to it: profile pictures and images the app already downloaded. Nothing is downloaded now; the rest stays as links.
@@ -2168,6 +2202,7 @@ Kitty :3
 Label
 Language
 Lao
+Large panel
 Large text
 larper.attach: channel not found
 larper.attach: no channel open
@@ -2333,6 +2368,8 @@ Loop
 Low
 low
 Lower Hand
+Lower the mic during sounds
+Lower your mic while a sound plays
 Lowers the sound while the mic only picks up background noise.
 Lua scripts that add features to the app, no rebuild needed. In the browser demo they run alongside the page: a stuck plugin holds up the screen until the instruction limit stops it.
 Lua scripts that add features to the app, no rebuild needed. They run on a thread of their own: a slow or stuck plugin can't hold up the interface.
@@ -2471,6 +2508,7 @@ Missing access.
 missing or invalid number
 Missing permissions (or the role is above yours).
 Missing permissions: their role may be above yours.
+Mix
 Mixed: each sound with what was chosen for it (the rows below and the Voice page).
 Mobile
 Mode
@@ -2483,11 +2521,13 @@ Monocle
 Monthly on the {s} {s}
 More
 more
+More options
 More options in Animations
 More than one person goes by "{s}": pick in the list. Click to remove the filter.
 More than one person goes by "{s}": pick one in the list
 More tweaks
 Most members
+Most played
 MOTION
 Motion
 mouse button {d}
@@ -2502,9 +2542,12 @@ Move down
 Move Members
 Move to Audience
 Move to Category…
+Move to folder…
 Move to {s}
 Move To…
+Move to…
 Move Up
+Move up
 Move up (checked first)
 Move {s}
 Movies
@@ -2568,6 +2611,7 @@ New
 New Category
 New email
 New Folder
+New folder
 New larperCord version: {s}
 New line
 New message
@@ -2659,11 +2703,13 @@ No ears
 no embedded links here
 No emoji
 No emoji yet.
+No favorites
 No feature matches "{s}".
 no FFmpeg, opened in the browser. To play here: Settings → Chat → Videos
 No file
 no file
 No files yet. "Save as file" makes the first one.
+No folder
 No font in this app yet, so these show as ?: {s}.
 No fonts found on the system.
 No frames yet.
@@ -2678,7 +2724,7 @@ No limit
 No link previews
 No longer bundled with the app: {s}. They keep working; archiving only moves them out of the folder, nothing is deleted.
 no longer ignoring {s}
-No matching sounds.
+No matching sounds
 No media is scanned.
 No message requests.
 No messages · created {s}
@@ -2723,6 +2769,7 @@ No sound from the microphone.
 no sound output
 No sounds
 No sounds for "{s}".
+no sounds here to pick from
 No sounds here.
 No sounds with that name
 No sounds yet
@@ -2773,6 +2820,7 @@ None yet.
 None: click to choose
 None: members of all your servers can send you direct messages.
 Normal
+normal
 not a .zip the app can open
 Not a field, shown as text: {s}
 not a text channel
@@ -2813,6 +2861,8 @@ Nothing in this frame matches.
 Nothing matches the filter.
 Nothing on this computer
 Nothing pinned in this channel.
+Nothing played yet
+Nothing playing right now
 nothing to mark: everything was already read
 Nothing to undo
 Nothing yet. People who join and leave this channel while the app is open show up here.
@@ -2904,6 +2954,7 @@ Only when I'm not in that channel
 Only while the window is unfocused or hidden in the tray.
 Only works while the larperCord window is focused: outside it the app can't see the key.
 Only you can see this ·
+Only you hear it
 Only you see {s}'s nickname, in your DMs and friends list.
 Opaque background
 Open
@@ -2972,6 +3023,7 @@ Orbit system
 Origin
 Original message could not be loaded
 Original message was deleted
+Original sound
 Other color (RRGGBB code)
 Other files
 Others see "typing…" while you write.
@@ -3084,14 +3136,13 @@ Piece
 Pill
 Pin Message
 Pin Messages
-Pin to favorites
 Pin to Top
 PINNED
 pinned
 Pinned messages
 pinned or not
 Pirate
-Pitch / Speed
+Pitch (low or high)
 Pixel
 pixel, steam deck
 Pixelate
@@ -3102,6 +3153,8 @@ Play a sample
 Play audio
 Play directly in the call
 Play Discord soundboard sounds
+Play one at random
+Play one of these at random
 Play or pause the audio under the mouse
 Play or pause the fullscreen video
 Play video
@@ -3112,8 +3165,10 @@ Playing
 playing here needs FFmpeg
 plays a soundboard sound by name (in a call, into your microphone)
 Plays again until you stop it: its shortcut, the tile's square or Stop all.
+Plays along with everything, even itself
 Plays back what you say, with the filters. Use headphones to avoid feedback.
 plays into your microphone
+Plays only while the button or key is held
 Plays with the interface
 Plays with the mouse
 Plugin panels
@@ -3154,6 +3209,8 @@ press the keys…
 Press the keys… (Esc cancels)
 presses or releases (for shortcuts without a key release)
 presses push to talk (until ptt-up)
+Pressing again starts it over
+Pressing again stops it
 PREVIEW
 Preview
 Preview (only you)
@@ -3206,10 +3263,13 @@ quarantines
 QUESTION
 Question {d}
 Questions
+Queue
+queued
 QUICK STYLE
 Quit
 Quote
 Radar backdrop
+Radio
 Raid alerts
 Raises a quiet voice and lowers a loud one, close to everyone else's level.
 RAM (private)
@@ -3240,6 +3300,7 @@ Read up to
 Reading
 Reading Discord's game list…
 Reading the list of files (only the end of the zip)…
+Reading the sound…
 reading the text from the image…
 reading {d} images, one at a time
 Reading…
@@ -3253,12 +3314,16 @@ Reads your messages and talks to the internet. Only turn it on if you trust who 
 Ready to redeem.
 Ready-made looks
 Real transparency
+Really delete?
 Reason
 REASON (OPTIONAL)
 REASON FOR UNBANNING (OPTIONAL)
 Reason: {s}
 Received / sent
 RECENT
+Recent
+Recent and most played
+Recent and most played sounds
 RECENT SEARCHES
 Reconnecting to Discord…
 Record a voice message  ({s})
@@ -3314,10 +3379,12 @@ Remove Colors
 Remove cover
 Remove Embeds
 Remove Folder
+Remove folder (keeps the sounds)
 Remove from Favorites
 Remove from Favorites  (right-click the emoji)
 Remove from Folder
 Remove from Saved
+Remove from the queue
 Remove from the soundboard
 Remove Icon
 Remove Link
@@ -3346,6 +3413,7 @@ Remove {s}'s timeout?
 Remove “{s}” from the message
 removed from saved
 Removes hiss and background noise from this person's sound, only here. Uses a little CPU while they talk.
+Removes the trim, volume and effects
 Removes the wallpaper: yours shows behind the window, blurred by your compositor on Linux.
 Removing a connection also removes you from servers you joined through it.
 Removing…
@@ -3353,6 +3421,7 @@ Rename
 Rename tab set
 Rename Tab Set…
 Rename the tab set…
+Rename…
 Renderer
 Repeat
 Repeats
@@ -3464,6 +3533,7 @@ Runs after a delay, only while it's on
 Sad
 Safety Notifications Channel
 Safety Setup
+Same as board
 Sand garden
 Sans
 Santa hat
@@ -3541,6 +3611,7 @@ Search a voice channel or server…
 Search again
 Search bar
 Search by name or ID
+Search by name, folder or emoji, or search the internet.
 Search by text, component, color or mark
 Search channel or server
 Search channels
@@ -3567,6 +3638,7 @@ Search Settings (while they're open)
 Search SoundButtonsWorld
 Search sounds
 Search stickers
+Search the internet
 Search the web
 Search the whole server
 Search this list…
@@ -3598,6 +3670,7 @@ Select an element on screen ({s})
 Select an element to inspect
 Select one answer
 Select one or more answers
+Select several (or Ctrl+click)
 SELECTION
 self-destruct canceled
 Self-destruct stays on in this channel until you turn it off.
@@ -3726,6 +3799,8 @@ Shout
 Show
 show
 Show All Channels
+Show as a grid
+Show as a list
 Show avatars
 Show Boost Progress Bar
 Show cursor
@@ -3844,6 +3919,7 @@ Sound stopped, reopening: {s}
 Sound stopped: {s}
 Soundboard
 Soundboard (right-click to stop the sounds)
+Soundboard queue
 Soundboard settings
 soundboard updated
 Soundboard volume in the call
@@ -3864,6 +3940,9 @@ Speech, cloud…
 speech-dispatcher voice, through its own output.
 SPEED
 Speed
+Speed (keeps the pitch)
+Speed and pitch: {d}%
+Speed of everything that plays
 Spellcheck
 Split long messages
 Spoiler
@@ -4253,9 +4332,12 @@ the sound file is damaged or empty
 The sound is longer than 5.2 seconds.
 the sound is longer than 60 s
 the sound is longer than {d} s
+the soundboard already has {d} folders
 the soundboard already has {d} sounds
+The soundboard counts what you play to build these two lists. Only on this computer.
 the soundboard is off (Settings → Features)
 the soundboard's sounds, as JSON
+The sounds you play show up here.
 The speaking ring, call tiles moving to their new places, people joining and leaving a voice channel, the call panel and call reactions.
 the stage didn't change: {s}
 The start is in the past.
@@ -4285,7 +4367,6 @@ The video encoder didn't open.
 the voice mode isn't push to talk (Settings → Voice)
 The voice server didn't accept video in this call.
 the voice session is no longer valid; join the call again.
-The volume of the sounds going into your microphone: what the others hear.
 The window asks for attention until you come back.
 the zig folks too: https://discord.gg/zigbr
 The {d} open tabs go into the set. While it's in use, whatever you open or close is saved in it.
@@ -4303,6 +4384,7 @@ Then Discord sends a link to confirm the new email.
 There are at most 15 questions.
 There are at most 16 rules.
 There are no pending friend requests.
+there's already a folder with that name
 There's already a set with that name.
 There's no camera in the browser.
 there's no sound output to play "{s}"
@@ -4434,6 +4516,7 @@ Today
 today
 Today at {s}
 Together in a call
+Toggle
 Token
 token saved to Credential Manager
 token saved to the system keyring
@@ -4463,6 +4546,7 @@ Too many requests right now: try again later.
 too many shapes (at most 256)
 too many sounds queued
 Too many tries: wait a little.
+Too short to trim
 Too short.
 Too small.
 Toothy grin
@@ -4498,7 +4582,6 @@ Trigger
 Trigger fired
 Triggered
 Triggers
-Trim: {s} – {s} ({s})
 True
 Trust {s} links from now on
 Try Again
@@ -4511,6 +4594,8 @@ Tuesday
 Tufts
 Tunnel map
 Turn all off
+Turn Discord sounds off here
+Turn Discord sounds on here
 Turn off
 Turn Off Camera
 Turn Off Data Saver
@@ -4652,6 +4737,7 @@ Use External Apps
 Use External Emoji
 Use External Sounds
 Use External Stickers
+Use it all
 use PNG, APNG or GIF
 use PNG, JPG, GIF or WEBP
 Use roles to group your server members and assign permissions. You can only change roles below your highest one.
@@ -4747,11 +4833,12 @@ Voice settings · right-click: devices
 Voice volume
 Voice: received / sent
 Volume
+Volume for you
+Volume for you. Click to not hear them in a call
+Volume in the call: what others hear
 Volume you hear
 volume {d}%
 volume {d}% · uploaded by {s}
-Volume: call {d}%, for you {d}%
-Volume: {d}%
 Vote
 votes unknown
 Voting…
@@ -4789,6 +4876,7 @@ watch takes --waybar or --format json|waybar|text
 Watching
 Watching 
 Watching stuff
+WAV, MP3 or Ogg Opus, up to 10 MB and 60 s each.
 WAV, MP3 or Ogg Opus, up to 10 MB and 60 s. The file is copied into larperCord's mesa folder, in the settings; it's the same for every account.
 Wavy
 Web
@@ -4820,7 +4908,6 @@ What the corner mascot does on its own has its own options, on the Mascot page.
 What the interface asked the app
 What the server is about
 WHAT TO SHARE
-What you hear: "Hear it too" in a call, sounds outside a call and the Find sounds previews.
 What you pick changes the channels and roles you get here.
 What's going on here?
 What's it about?
@@ -4841,6 +4928,7 @@ when inside when
 When it opens with the computer, only the tray icon shows, already connected. With no tray at that moment, the window shows.
 When off, everything appears and disappears at once. It's the same option as "Reduce motion" in Accessibility, the other way around.
 When off, links are only underlined on hover.
+When pressed
 When someone in the call plays a sound from Discord's soundboard (you too), it plays here, through the call output. Deafened, nothing plays.
 When someone joins the call, each person's volume shows up here.
 When someone mentions you, it shows up here.
@@ -5018,7 +5106,6 @@ Your own sounds played into your microphone in a call, from the button on the vo
 Your own sounds played into your microphone in a call, from the voice bar, shortcuts or larpercord ctl.
 Your permissions in this channel let you skip slowmode.
 Your screen or window's own size, up to 4K.
-Your sounds
 Your status, mic and headphones, connection, theme, RAM and clock, tucked away at the bottom.
 Your Stream
 Your stream ended
@@ -5079,6 +5166,7 @@ Zoom out
 {d} more…
 {d} Mutual Friends
 {d} Mutual Servers
+{d} new sounds on the soundboard
 {d} of {d} slots
 {d} on Discord · {d} on this computer
 {d} on this computer
@@ -5096,6 +5184,7 @@ Zoom out
 {d} scheduled messages didn't go out: choose what to do
 {d} scheduled messages paused: they stay saved, and when you turn this back on the ones whose time passed ask first.
 {d} seconds ago
+{d} selected
 {d} sounds
 {d} stickers
 {d} tabs
@@ -5320,7 +5409,6 @@ Zoom out
 ● connected
 ● demo
 ◐  Idle
-★ Favorites
 ⚡ {d}.{d:0>2} ms/frame
 ✕ failed
 🍓 You picked: **{s}**

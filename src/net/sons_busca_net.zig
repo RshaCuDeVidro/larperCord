@@ -36,6 +36,8 @@ pub const Pedido = struct {
     gen: u32 = 0,
     /// As respostas guardadas no lugar da rede (demonstração e QA).
     falso: bool = false,
+    /// Onde anotar o andamento do download (`andamento`; null: ninguém mostra).
+    vaga: ?u8 = null,
     /// A busca (lista).
     busca: core.Pedido = .{},
     /// O som (prévia e adicionar) e o nome dele no site (adicionar).
@@ -86,6 +88,10 @@ pub const Resultado = struct {
         r.som = &.{};
     }
 };
+
+/// Quanto de cada download já chegou, em milésimos (0: ainda não se sabe o tamanho).
+pub const max_vagas = 4;
+pub var andamento: [max_vagas]Atomic(u16) = @splat(.init(0));
 
 pub const max_prontos = 16;
 /// Pedidos no ar ao mesmo tempo (a interface pede bem menos: uma lista, uma prévia e
@@ -369,8 +375,11 @@ const Sink = struct {
     }
 };
 
-fn progresso(ud: ?*anyopaque, _: c.curl_off_t, _: c.curl_off_t, _: c.curl_off_t, _: c.curl_off_t) callconv(.c) c_int {
+fn progresso(ud: ?*anyopaque, total: c.curl_off_t, veio: c.curl_off_t, _: c.curl_off_t, _: c.curl_off_t) callconv(.c) c_int {
     const p: *const Pedido = @ptrCast(@alignCast(ud.?));
+    if (p.vaga) |v| if (total > 0 and v < max_vagas) {
+        andamento[v].store(@intCast(std.math.clamp(@divTrunc(@min(veio, total) * 1000, total), 0, 1000)), .monotonic);
+    };
     return if (obsoleto(p)) 1 else 0;
 }
 

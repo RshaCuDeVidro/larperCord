@@ -1,4 +1,4 @@
-//! A aba "Buscar sons" do painel da mesa de som (ui/mesa_som.zig): os botões de som do
+//! "Buscar na internet", no painel da mesa de som (ui/mesa_som.zig): os botões de som do
 //! MyInstants e do SoundButtonsWorld (core/sons_busca.zig lê, net/sons_busca_net.zig pede).
 //! O site, a região do MyInstants (Brasil com o app em português, senão Estados Unidos; dá
 //! para trocar), as categorias, a busca (espera a pessoa parar de digitar) e "Carregar
@@ -35,9 +35,6 @@ const id_base: usize = 0xE6000;
 const max_itens = 480;
 const max_adds = 3;
 
-/// A aba aberta no painel: 0 os seus sons, 1 buscar sons.
-pub var aba: u8 = 0;
-
 const Estado = enum { parado, carregando, pronto, falhou };
 
 var consulta: core.Pedido = .{};
@@ -72,6 +69,7 @@ var adds_len: [max_adds]usize = @splat(0);
 comptime {
     // O endereço de um som da busca cabe inteiro no som da mesa (o ✓ compara por ele).
     std.debug.assert(core.url_max <= mesa.src_max);
+    std.debug.assert(max_adds <= rede.max_vagas);
 }
 
 var visto: c_int = -10;
@@ -421,6 +419,7 @@ fn tocarNaCallBytes(ctx: *d.Ctx, bytes: []const u8) void {
         .call_only = true,
         .slot = mesa_audio.busca_call_slot,
         .overlap = ctx.st.settings.soundboard_overlap,
+        .fila = ctx.st.settings.soundboard_queue,
     })) {
         ca.free(copia);
         return ctx.st.showToast(ctx.now_ms, true, "sons demais na fila", "too many sounds queued", .{});
@@ -480,6 +479,13 @@ fn adicionando(url: []const u8) bool {
     return false;
 }
 
+/// Quanto do download de `url` já chegou (0 a 1).
+fn andamentoAdd(url: []const u8) f32 {
+    for (&adds, adds_len, 0..) |*u, n, i| if (n > 0 and std.mem.eql(u8, u[0..n], url))
+        return @as(f32, @floatFromInt(rede.andamento[i].load(.monotonic))) / 1000;
+    return 0;
+}
+
 fn soltarAdd(url: []const u8) void {
     for (&adds, &adds_len) |*u, *n| if (n.* > 0 and std.mem.eql(u8, u[0..n.*], url)) {
         n.* = 0;
@@ -493,7 +499,8 @@ fn adicionar(ctx: *d.Ctx, it: *const core.Item) void {
     const slot = for (adds_len, 0..) |n, i| {
         if (n == 0) break i;
     } else return ctx.st.showToast(ctx.now_ms, true, "espere os sons que estão baixando", "wait for the sounds that are downloading", .{});
-    var p: rede.Pedido = .{ .tarefa = .adicionar, .falso = falso(ctx) };
+    var p: rede.Pedido = .{ .tarefa = .adicionar, .falso = falso(ctx), .vaga = @intCast(slot) };
+    rede.andamento[slot].store(0, .monotonic);
     if (!p.setUrl(it.audio)) return;
     p.setNome(it.nome);
     if (!rede.pedir(p)) return ctx.st.showToast(ctx.now_ms, true, "não deu para começar o download", "couldn't start the download", .{});
@@ -533,24 +540,6 @@ fn salvar(ctx: *d.Ctx, nome: []const u8, url: []const u8, bytes: []const u8) voi
 
 // --- Desenho --------------------------------------------------------------------------------
 
-/// As duas abas no alto do painel ("Seus sons" e "Buscar sons").
-pub fn abas(ctx: *d.Ctx, dl: *c.ImDrawList, x: f32, y: f32) void {
-    const nomes = [_][]const u8{ i18n.tr("Seus sons", "Your sounds"), i18n.tr("Buscar sons", "Find sounds") };
-    var bx = x;
-    for (nomes, 0..) |nome, i| {
-        const w = d.width(ctx.ui.get(.semibold), 12.5, nome) + 24;
-        const r: d.Rect = .{ .x = bx, .y = y, .w = w, .h = 26 };
-        bx += w + 6;
-        const hb = d.hit(ctx, id_base + 0x10 + i, r);
-        qa.mark(r, "soundboard-tab:{d}", .{i});
-        const on = aba == i;
-        d.rect(dl, r, if (on) ctx.col(.accent).alpha(0.2) else if (hb.hovered) ctx.col(.hover) else ctx.col(.rail).alpha(0.5), 13);
-        d.border(dl, r, if (on) ctx.col(.accent) else ctx.col(.border), 13, 1);
-        d.text(dl, ctx.ui.get(.semibold), 12.5, r.x + 12, d.centerY(r, 12.5), if (on) ctx.col(.text) else ctx.col(.muted), nome);
-        if (hb.clicked) aba = @intCast(i);
-    }
-}
-
 fn caixa(ctx: *d.Ctx, dl: *c.ImDrawList, id: usize, r: d.Rect, label: []const u8, key: usize, mark: []const u8) bool {
     const open = dropdown.isOpen(key);
     const hb = d.hit(ctx, id, r);
@@ -588,7 +577,7 @@ pub fn painel(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect) void {
     }
     if (src == .myinstants and r.right() - x > 60) {
         const reg = regiao(ctx);
-        const rr: d.Rect = .{ .x = x + 4, .y = y, .w = r.right() - x - 4, .h = 26 };
+        const rr: d.Rect = .{ .x = x + 4, .y = y, .w = @min(r.right() - x - 4, 220), .h = 26 };
         const key = @intFromPtr(&dd_regiao);
         if (caixa(ctx, dl, id_base + 4, rr, i18n.tr(nomes_regiao[reg].pt, nomes_regiao[reg].en), key, "sons-busca-regiao")) dropdown.toggle(key);
         if (dropdown.begin(ctx, key, rr, @max(rr.w, 170), @as(f32, @floatFromInt(core.regioes.len)) * 28)) |dd_c| {
@@ -664,15 +653,17 @@ fn listaSons(ctx: *d.Ctx, dl: *c.ImDrawList, area: d.Rect) void {
     defer c.ImDrawList_PopClipRect(dl);
     const gap: f32 = 8;
     const tile_h: f32 = 46;
-    const tw = (area.w - gap) / 2;
+    // Quantas colunas cabem com o nome ainda legível.
+    const cols: usize = @intFromFloat(std.math.clamp(@floor((area.w + gap) / (205 + gap)), 1, 6));
+    const tw = (area.w - gap * @as(f32, @floatFromInt(cols - 1))) / @as(f32, @floatFromInt(cols));
     const top = area.y - rolagem;
     for (lista.items, 0..) |*it, i| {
-        const tr: d.Rect = .{ .x = area.x + @as(f32, @floatFromInt(i % 2)) * (tw + gap), .y = top + @as(f32, @floatFromInt(i / 2)) * (tile_h + gap), .w = tw, .h = tile_h };
+        const tr: d.Rect = .{ .x = area.x + @as(f32, @floatFromInt(i % cols)) * (tw + gap), .y = top + @as(f32, @floatFromInt(i / cols)) * (tile_h + gap), .w = tw, .h = tile_h };
         // Fora da área à vista: nem desenha nem recebe clique.
         if (tr.y + tr.h / 2 < area.y or tr.y + tr.h / 2 > area.bottom()) continue;
         tile(ctx, dl, it, i, tr);
     }
-    var yy = top + @as(f32, @floatFromInt((lista.items.len + 1) / 2)) * (tile_h + gap);
+    var yy = top + @as(f32, @floatFromInt((lista.items.len + cols - 1) / cols)) * (tile_h + gap);
     const fs: f32 = 12.5;
     const msg_w = area.w;
     if (!iniciada) {
@@ -768,9 +759,16 @@ fn tile(ctx: *d.Ctx, dl: *c.ImDrawList, it: *const core.Item, i: usize, tr: d.Re
         d.line(dl, acx - 5, acy, acx - 1, acy + 4, ctx.col(.online), 2);
         d.line(dl, acx - 1, acy + 4, acx + 6, acy - 4, ctx.col(.online), 2);
     } else if (indo) {
-        girando(ctx, dl, acx, acy, 6, ctx.col(.muted));
+        // O anel enche com o que já chegou; antes de o site dizer o tamanho, gira.
+        const k = andamentoAdd(it.audio);
+        if (k > 0) {
+            c.ImDrawList_AddCircleEx(dl, d.v(acx, acy), 7, ctx.col(.border).u(), 0, 2.4, 0);
+            c.ImDrawList_PathArcTo(dl, d.v(acx, acy), 7, -std.math.pi / 2.0, -std.math.pi / 2.0 + k * std.math.tau, 24);
+            c.ImDrawList_PathStroke(dl, ctx.col(.accent).u(), 2.4, 0);
+            anim.every(50);
+        } else girando(ctx, dl, acx, acy, 6, ctx.col(.muted));
     } else icons.plus(dl, acx, acy, 6, (if (ah.hovered) ctx.col(.accent_text) else ctx.col(.text)).u());
-    d.tip(ctx, ar, if (feito) i18n.tr("Já está na mesa", "Already on the soundboard") else i18n.tr("Pôr na mesa de som", "Add to the soundboard"), ah.hovered);
+    d.tip(ctx, ar, if (feito) i18n.tr("Já está na mesa", "Already on the soundboard") else if (indo) i18n.tr("Baixando…", "Downloading…") else i18n.tr("Pôr na mesa de som", "Add to the soundboard"), ah.hovered);
     if (ah.clicked and !feito and !indo) adicionar(ctx, it);
 
     // Numa call: botãozinho de microfone para tocar direto na call sem precisar salvar.
