@@ -20,6 +20,7 @@ const apng = @import("apng.zig");
 const ffmpeg = @import("../platform/ffmpeg.zig");
 const proxy = @import("../net/proxy.zig");
 const enderecos = @import("../net/enderecos.zig");
+const rede_mudou = @import("../net/rede_mudou.zig");
 const janela = @import("../core/janela.zig");
 const quadros = @import("../core/gif_quadros.zig");
 const gif_stream = @import("gif_stream.zig");
@@ -1392,6 +1393,16 @@ fn fetchCore(curl: *?*c.CURL, url: [:0]const u8, sink: Sink, stop: *std.atomic.V
         return false;
     }
     _ = fetches.fetchAdd(1, .monotonic);
+    // A rede mudou (VPN) depois do último download deste handle: a conexão guardada nele morreu.
+    const rede = rede_mudou.geracao.load(.acquire);
+    if (curl.*) |velho| {
+        var dele: ?*anyopaque = null;
+        _ = c.curl_easy_getinfo(velho, c.CURLINFO_PRIVATE, &dele);
+        if (@intFromPtr(dele) != rede) {
+            c.curl_easy_cleanup(velho);
+            curl.* = null;
+        }
+    }
     if (curl.* == null) {
         curlGlobalInit();
         curl.* = c.curl_easy_init();
@@ -1406,6 +1417,7 @@ fn fetchCore(curl: *?*c.CURL, url: [:0]const u8, sink: Sink, stop: *std.atomic.V
     while (true) : (hops += 1) {
         var t: Transfer = .{ .sink = sink, .h = h, .ok_status = if (range != null) 206 else 200 };
         c.curl_easy_reset(h);
+        _ = c.curl_easy_setopt(h, c.CURLOPT_PRIVATE, @as(?*anyopaque, @ptrFromInt(rede)));
         @import("../platform/sys.zig").curlTls(h);
         // No QA da conta grande o CDN é o Discord de mentira local (net/enderecos.zig).
         var local_buf: [2200]u8 = undefined;

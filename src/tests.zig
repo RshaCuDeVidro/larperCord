@@ -177,6 +177,7 @@ test {
     _ = @import("core/voice_timer.zig");
     _ = @import("net/voice_info_json.zig");
     _ = @import("net/voz_movido.zig");
+    _ = @import("net/rede_mudou.zig");
     _ = @import("net/saida_servidor.zig");
     _ = @import("net/registro_rede.zig");
     _ = @import("net/tls_ja4.zig");

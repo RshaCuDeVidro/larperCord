@@ -29,6 +29,7 @@ const monoMs = @import("fake_gateway.zig").monoMs;
 const j = @import("jsonx.zig");
 const moderacao = @import("../core/moderacao.zig");
 const retry_mod = @import("retry.zig");
+const rede_mudou = @import("rede_mudou.zig");
 const Retry = retry_mod.Retry;
 const timeline = @import("../platform/timeline.zig");
 const i18n = @import("../ui/i18n.zig");
@@ -161,6 +162,11 @@ pub const Gateway = struct {
     voice_wait_until: i64 = 0,
     /// Alguém nos moveu de canal há pouco: uma queda agora pede o canal de novo.
     voice_moved: voz_movido.Movido = .{},
+    /// A call caiu por causa da rede (net/rede_mudou.zig): pede o canal de novo.
+    voz_volta: rede_mudou.Volta = .{},
+    rede: rede_mudou.Vigia = .{},
+    /// A conexão morreu com a rede: a do REST, aberta pela mesma rede, também não serve.
+    rede_morta: bool = false,
     /// Status escolhido (também vai no IDENTIFY de uma sessão nova).
     status: types.Status = .online,
     /// Status personalizado e o resto da conta (net/conta_net.zig).
@@ -524,6 +530,7 @@ pub const Gateway = struct {
             if (g.stopping) break;
             // Fora do socket (já fechado): a pergunta à API não roda de dentro do serviceWs.
             if (result == .token_em_duvida) result = g.decide4004();
+            if (g.rede_morta) g.novoRest();
             const lived: ?i64 = if (g.ws_ready) nowMs() - g.ws_ready_ms else null;
             g.ws_ready = false;
             retry.sessionEnded(lived);
@@ -554,15 +561,15 @@ pub const Gateway = struct {
                 .retry => {
                     g.emit(.{ .status = .reconnecting });
                     const proxy_gen = proxy.generation();
-                    g.sleepServing(enderecos.espera(retry.next(random)));
-                    // Proxy novo: as esperas começam de novo do mínimo.
-                    if (proxy.generation() != proxy_gen) retry = .{};
+                    const rede_nova = g.esperaRede(enderecos.espera(retry.next(random)));
+                    // Proxy novo, ou a rede mudou ou voltou: as esperas começam de novo do mínimo.
+                    if (rede_nova or proxy.generation() != proxy_gen) retry = .{};
                 },
                 .reconnect => {
                     g.emit(.{ .status = .reconnecting });
                     // O Discord pediu depois de uma sessão estável: volta logo. Caindo sem parar:
                     // nada de um IDENTIFY por segundo.
-                    g.sleepServing(enderecos.espera(if (retry.fresh) 1000 + random.uintLessThan(u32, 500) else retry.next(random)));
+                    if (g.esperaRede(enderecos.espera(if (retry.fresh) 1000 + random.uintLessThan(u32, 500) else retry.next(random)))) retry = .{};
                 },
                 .new_session => {
                     // Sessão inválida/expirada: o Discord manda esperar de
@@ -639,6 +646,33 @@ pub const Gateway = struct {
             // Uma espera de rate limit não pode deixar o gateway surdo.
             g.serviceWs();
         }
+    }
+
+    /// A espera entre duas tentativas de conectar. Acaba antes (true) quando a rede do
+    /// computador muda ou volta: a VPN trocou, e não faz sentido esperar até um minuto.
+    fn esperaRede(g: *Gateway, ms: u32) bool {
+        const until = nowMs() + ms;
+        const proxy_gen = proxy.generation();
+        while (!g.stopping and proxy.generation() == proxy_gen) {
+            const falta = until - nowMs();
+            if (falta <= 0) break;
+            g.sleepServing(@intCast(@min(falta, rede_mudou.intervalo_ms)));
+            if (g.rede.passo(nowMs()) != .nada) {
+                g.novoRest();
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// Larga as conexões guardadas do REST: um pedido por uma que morreu com a rede de antes
+    /// só falhava no limite de 20 s. Só fora de um pedido.
+    fn novoRest(g: *Gateway) void {
+        g.rede_morta = false;
+        _ = rede_mudou.geracao.fetchAdd(1, .release);
+        if (g.rest) |h| c.curl_easy_cleanup(h);
+        g.rest = c.curl_easy_init();
+        if (g.rest) |h| sys.curlTls(h);
     }
 
     /// Executa o que ficou na fila durante a reconexão/rate limit.
@@ -723,6 +757,7 @@ pub const Gateway = struct {
             const rc = c.curl_ws_recv(h, &buf, buf.len, &got, &meta);
             if (rc == c.CURLE_AGAIN) break;
             if (rc != c.CURLE_OK) {
+                g.rede_morta = true;
                 g.ws_end = .retry;
                 return;
             }
@@ -764,8 +799,9 @@ pub const Gateway = struct {
         const now = nowMs();
         if (g.next_hb == std.math.maxInt(i64)) {
             if (now >= g.hello_until) g.ws_end = .retry;
-        } else if (now >= g.next_hb) {
+        } else if (now >= g.next_hb or (g.ws_ready and !g.acked and now - g.hb_sent_at >= ack_max_ms)) {
             if (!g.acked) {
+                g.rede_morta = true;
                 g.ws_end = .reconnect; // conexão "zumbi"
                 return;
             }
@@ -775,6 +811,10 @@ pub const Gateway = struct {
         // O que esperava o teto de envio e já tem vez.
         g.flushOutbox();
     }
+
+    /// Um heartbeat sem resposta há tanto tempo: a conexão morreu, sem esperar o próximo
+    /// (são ~41 s entre eles).
+    const ack_max_ms: i64 = 20_000;
 
     const End = enum {
         /// Falha passageira (rede, 429...): tenta de novo com espera crescente.
@@ -814,6 +854,12 @@ pub const Gateway = struct {
         _ = c.curl_easy_setopt(h, c.CURLOPT_CONNECT_ONLY, @as(c_long, 2));
         _ = c.curl_easy_setopt(h, c.CURLOPT_USERAGENT, web_user_agent.ptr);
         _ = c.curl_easy_setopt(h, c.CURLOPT_CONNECTTIMEOUT, @as(c_long, 15));
+        // A rede que some sem avisar (a VPN trocou de servidor com o mesmo endereço): o sistema
+        // confere a conexão calada e a derruba em ~30 s. (Um curl sem o KEEPCNT só o ignora.)
+        _ = c.curl_easy_setopt(h, c.CURLOPT_TCP_KEEPALIVE, @as(c_long, 1));
+        _ = c.curl_easy_setopt(h, c.CURLOPT_TCP_KEEPIDLE, @as(c_long, 15));
+        _ = c.curl_easy_setopt(h, c.CURLOPT_TCP_KEEPINTVL, @as(c_long, 5));
+        if (@hasDecl(c, "CURLOPT_TCP_KEEPCNT")) _ = c.curl_easy_setopt(h, c.CURLOPT_TCP_KEEPCNT, @as(c_long, 3));
         // Navegador manda Origin também no handshake do WebSocket.
         {
             var hs_headers: ?*c.struct_curl_slist = null;
@@ -880,6 +926,11 @@ pub const Gateway = struct {
             if (g.stopping) return .reconnect;
             g.voiceTick();
             if (g.ws_end) |e| return e;
+            if (g.rede.passo(nowMs()) == .mudou) {
+                if (debug_log.isOn()) std.log.info("gateway: a rede do computador mudou; conectando de novo", .{});
+                g.rede_morta = true;
+                return .reconnect;
+            }
 
             // Dorme até chegar algo no socket, um comando ou o próximo
             // heartbeat. Em call, a thread de voz é conferida 20x por segundo.
@@ -5375,6 +5426,12 @@ pub const Gateway = struct {
                     if (g.voice_wait_until == 0) g.voice_wait_until = nowMs() + 5000;
                 },
                 .fatal => {
+                    if (vc.caiu_rede.load(.acquire)) {
+                        // O pedido do canal precisa do gateway de pé: espera ele voltar (numa
+                        // sessão nova, o READY já entra na call de novo).
+                        if (!g.ws_ready) return;
+                        g.voz_volta.caiu(nowMs());
+                    }
                     g.killVoice();
                     g.voice_wait_until = 0;
                     g.voiceLost();
@@ -5385,7 +5442,7 @@ pub const Gateway = struct {
                 },
             }
         }
-        if (g.voice_wait_until != 0 and nowMs() >= g.voice_wait_until) {
+        if (g.voice_wait_until != 0 and g.ws_ready and nowMs() >= g.voice_wait_until) {
             g.voice_wait_until = 0;
             if (g.voice == null and g.voice_channel != 0) {
                 g.voice_endpoint_len = 0;
@@ -5398,10 +5455,10 @@ pub const Gateway = struct {
 
     /// A voz terminou de vez. Logo depois de alguém nos mover, pede o canal
     /// novo de novo (op 4) e espera o VOICE_SERVER_UPDATE que vem em resposta;
-    /// senão avisa o app, que sai da call.
+    /// caindo por causa da rede, também (algumas vezes). Senão avisa o app, que sai da call.
     fn voiceLost(g: *Gateway) void {
-        if (g.voice_channel != 0 and g.me != 0 and g.voice_moved.takeRejoin(nowMs())) {
-            std.log.info("voz: caiu logo depois de sermos movidos; pedindo o canal de novo", .{});
+        if (g.voice_channel != 0 and g.me != 0 and (g.voice_moved.takeRejoin(nowMs()) or g.voz_volta.pede(nowMs()))) {
+            std.log.info("voz: caiu com a rede ou logo depois de sermos movidos; pedindo o canal de novo", .{});
             g.voice_endpoint_len = 0;
             std.crypto.secureZero(u8, &g.voice_token);
             g.voice_token_len = 0;

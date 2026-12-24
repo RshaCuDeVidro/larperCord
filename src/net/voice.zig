@@ -56,6 +56,7 @@ const web = @import("web_client.zig");
 const voz = @import("../core/voz.zig");
 const ruido = @import("../core/ruido.zig");
 const nivel = @import("../core/nivel.zig");
+const rede_mudou = @import("rede_mudou.zig");
 const voz_audio = @import("voz_audio.zig");
 const mesa = @import("../core/mesa_som.zig");
 const mesa_audio = @import("mesa_audio.zig");
@@ -164,6 +165,9 @@ pub const Voice = struct {
     /// A sessão já abriu (op 4) e fechou o handshake: uma queda depois disto não é mais
     /// a troca de canal que nos trouxe até aqui.
     ready: std.atomic.Value(bool) = .init(false),
+    /// Terminou (`fatal`) por causa da rede, com a call já aberta antes: quem abriu pede o
+    /// canal de novo em vez de sair da call.
+    caiu_rede: std.atomic.Value(bool) = .init(false),
     thread: ?*c.SDL_Thread = null,
     volume_mutex: ?*c.SDL_Mutex = null,
     volumes: std.AutoHashMapUnmanaged(Id, f32) = .empty,
@@ -382,6 +386,9 @@ const Worker = struct {
     connected: bool = false,
     resuming: bool = false,
     end: ?End = null,
+    /// A sessão já abriu alguma vez: uma queda daqui em diante é da rede, e insiste mais.
+    ja_conectou: bool = false,
+    rede: rede_mudou.Vigia = .{},
     dave: ?Dave = null,
     /// Versão do DAVE que o servidor pediu no op 4 (0 = chamada sem E2EE).
     dave_ver: u16 = 0,
@@ -478,9 +485,23 @@ const Worker = struct {
         }
         w.prepararVideo();
         var tries: u8 = 0;
+        // Desde quando a call está fora do ar (0 = está de pé).
+        var fora_ms: i64 = 0;
         while (!w.v.stopping.load(.acquire)) {
+            const insiste = w.ja_conectou and w.v.tipo == .call;
+            // Outra rede enquanto estava fora do ar: o UDP de antes não serve para retomar.
+            if (w.rede.passo(nowMs()) == .mudou and w.ja_conectou) w.doZero();
             if (!w.connectWs(url)) {
-                tries += 1;
+                tries +|= 1;
+                if (insiste) {
+                    if (fora_ms == 0) fora_ms = nowMs();
+                    if (nowMs() - fora_ms >= fora_max_ms) {
+                        w.v.caiu_rede.store(true, .release);
+                        return .fatal;
+                    }
+                    w.pause(@min(@as(i64, tries) * 1000, 5000));
+                    continue;
+                }
                 if (tries > 3) {
                     w.v.notice("não consegui abrir a conexão de voz", "couldn't open the voice connection", .{});
                     return .fatal;
@@ -495,26 +516,32 @@ const Worker = struct {
             const how = w.loop();
             w.closeWs();
             // Ficou de pé um bom tempo: esta queda não é a mesma de antes.
-            if (nowMs() - opened_ms >= 30_000) tries = 0;
+            if (nowMs() - opened_ms >= 30_000) {
+                tries = 0;
+                fora_ms = 0;
+            }
+            const caiu = how == .refazer or how == .resume_ws;
+            if (caiu and w.ja_conectou and w.v.tipo == .call) {
+                if (fora_ms == 0) fora_ms = nowMs();
+                if (nowMs() - fora_ms >= fora_max_ms) {
+                    w.v.caiu_rede.store(true, .release);
+                    return .fatal;
+                }
+            }
             switch (how) {
                 .stop => return .stopped,
                 .fatal => return .fatal,
                 .moved => return .moved,
                 .refazer => {
-                    // Do zero: sem resumir, sem a chave e sem o grupo do DAVE de antes.
-                    dbg("abrindo de novo para anunciar o vídeo", .{});
-                    w.resuming = false;
-                    w.have_secret = false;
-                    w.connected = false;
-                    if (w.dave) |*d| d.deinit();
-                    w.dave = null;
-                    w.dave_ver = 0;
-                    w.prepararVideo();
+                    w.doZero();
                     w.v.status(.connecting);
+                    // Na primeira, já; caindo de novo em seguida, com calma.
+                    w.pause(@min(@as(i64, tries) * 500, 5000));
+                    tries +|= 1;
                 },
                 .resume_ws => {
-                    tries += 1;
-                    if (tries > 3) {
+                    tries +|= 1;
+                    if (tries > 3 and !(w.ja_conectou and w.v.tipo == .call)) {
                         w.v.notice("a call caiu e não voltou", "the call dropped and didn't come back", .{});
                         return .fatal;
                     }
@@ -522,11 +549,29 @@ const Worker = struct {
                     w.resuming = w.have_secret;
                     dbg("reconectando (tentativa {d}, resume={})", .{ tries, w.resuming });
                     w.v.status(.connecting);
-                    w.pause(@as(i64, tries) * 500);
+                    w.pause(@min(@as(i64, tries) * 500, 5000));
                 },
             }
         }
         return .stopped;
+    }
+
+    /// Quanto uma call já aberta tenta voltar sozinha com a rede fora (trocar de VPN leva mais
+    /// que os poucos segundos das três tentativas de antes).
+    const fora_max_ms: i64 = 2 * 60_000;
+
+    /// A próxima conexão abre do zero: sem resumir, sem a chave e sem o grupo do DAVE de
+    /// antes (anunciar o vídeo, ou a rede que mudou: o servidor manda o som para o endereço
+    /// que a gente deu ao abrir).
+    fn doZero(w: *Worker) void {
+        dbg("abrindo de novo, do zero", .{});
+        w.resuming = false;
+        w.have_secret = false;
+        w.connected = false;
+        if (w.dave) |*d| d.deinit();
+        w.dave = null;
+        w.dave_ver = 0;
+        w.prepararVideo();
     }
 
     /// A demonstração: o áudio da call sem a call. Mesmo caminho até a hora de
@@ -774,14 +819,20 @@ const Worker = struct {
 
     fn tick(w: *Worker, now: i64) void {
         if (now >= w.next_hb) {
-            // Dois heartbeats sem resposta: a conexão morreu sem avisar.
+            // Dois heartbeats sem resposta: a conexão morreu sem avisar. O caminho mudou (a
+            // VPN trocou de servidor), e o UDP de antes pode ter morrido junto: do zero.
             if (!w.hb_acked) {
                 dbg("heartbeat sem resposta", .{});
-                w.end = .resume_ws;
+                w.end = .refazer;
                 return;
             }
             w.heartbeat();
             w.next_hb = now + w.hb_interval;
+        }
+        if (w.ja_conectou and w.rede.passo(now) == .mudou) {
+            dbg("a rede do computador mudou", .{});
+            w.end = .refazer;
+            return;
         }
         const call = w.v.tipo == .call;
         const envia_tela = w.v.tipo == .tela_envio;
@@ -1337,6 +1388,12 @@ const Worker = struct {
                 break :blk .fatal;
             },
             4006, 4009 => blk: {
+                // Com a call já aberta (a rede ficou fora e a sessão venceu): entra de novo
+                // sozinho (net/discord.zig `voiceLost`).
+                if (w.ja_conectou and w.v.tipo == .call) {
+                    w.v.caiu_rede.store(true, .release);
+                    break :blk .fatal;
+                }
                 w.v.notice("a sessão de voz não vale mais; entre na call de novo.", "the voice session is no longer valid; join the call again.", .{});
                 break :blk .fatal;
             },
@@ -1549,6 +1606,10 @@ const Worker = struct {
                 return;
             }
         }
+        if (w.ja_conectou and w.v.tipo == .call) {
+            w.end = .refazer;
+            return;
+        }
         w.v.notice("a call não respondeu ao UDP (firewall/NAT?)", "the call didn't answer on UDP (firewall/NAT?)", .{});
         w.end = .fatal;
     }
@@ -1597,6 +1658,7 @@ const Worker = struct {
         if (w.v.tipo == .call) w.announceSpeaking();
         w.announceVideo();
         w.connected = true;
+        w.ja_conectou = true;
         w.next_frame = nowMs();
         w.next_keepalive = nowMs();
         w.v.status(.connected);
