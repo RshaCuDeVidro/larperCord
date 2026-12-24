@@ -1093,7 +1093,7 @@ pub const App = struct {
     /// Um som para a mesa de som (ui/mesa_som.zig). Cancelar avisa, como o de cima.
     fn pickBoardSound(app: *App) void {
         if (app.opts.qa) return;
-        c.SDL_ShowOpenFileDialog(pickedBoardCb, app, app.win.window, &board_filters, board_filters.len, null, false);
+        c.SDL_ShowOpenFileDialog(pickedBoardCb, app, app.win.window, &board_filters, board_filters.len, null, true);
     }
 
     /// Fora da pilha: o seletor do Windows lê os filtros na thread dele, depois daqui.
@@ -4750,6 +4750,7 @@ pub const App = struct {
                         _ = c.SDL_GetWindowSizeInPixels(w, &pw, &ph);
                         std.log.info("tela cheia: {s}, {d}x{d} px, escala {d:.2}, renderizador {s}", .{ if (e.type == c.SDL_EVENT_WINDOW_ENTER_FULLSCREEN) "entrou" else "saiu", pw, ph, platform.contentScale(w), if (c.SDL_GetRendererName(app.win.renderer)) |v| std.mem.span(v) else "?" });
                     };
+                    if (e.type == c.SDL_EVENT_DROP_POSITION) @import("ui/mesa_som.zig").arquivoSobre(e.drop.x / app.uiScale(), e.drop.y / app.uiScale(), now());
                     // Solto em cima do painel da mesa de som: o som entra nela (lido e copiado por
                     // trás). Fora dele, mesmo com o painel aberto, vai para onde iria sem ele.
                     if (e.type == c.SDL_EVENT_DROP_FILE and @import("ui/mesa_som.zig").recebeSoltar(&app.st, e.drop.x / app.uiScale(), e.drop.y / app.uiScale())) {

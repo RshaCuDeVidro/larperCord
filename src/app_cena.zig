@@ -801,7 +801,7 @@ fn cor(r: u8, g: u8, b: u8, a: f32) u32 {
 
 /// Os sons do print da mesa de som. Nos prints as configurações nem são lidas, então nada
 /// disso vai para o settings.kdl de ninguém; o arquivo fica em qa-out/mesa.
-fn mesaDeMentira(nova: bool) void {
+pub fn mesaDeMentira(nova: bool) void {
     const mesa_ui = @import("ui/mesa_som.zig");
     const comb = @import("core/combinacao.zig");
     const sons = [_]struct { nome: []const u8, ms: u32, key: ?[]const u8 }{
@@ -837,6 +837,10 @@ fn mesaDeMentira(nova: bool) void {
             snd.color = x.color;
             snd.favorite = x.fav;
             snd.loop = x.loop;
+        }
+        // As pastas com cor, e o que já tocou (Recentes e Mais tocados).
+        for ([_][]const u8{ "Memes", "Hype", "Lo-fi" }, [_]u32{ 0x9B59B6, 0xE67E22, 0x1ABC9C }) |nome, tinta| {
+            if (mesa_ui.cfg.garantirPasta(nome)) |i| mesa_ui.cfg.pastas[i].cor = tinta;
         }
     }
     mesa_ui.cfg.dirty = false;

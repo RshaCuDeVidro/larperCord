@@ -24,6 +24,7 @@ const S = @import("../ui/settings_state.zig");
 const fsutil = @import("../platform/fsutil.zig");
 const ptt_global = @import("../platform/ptt_global.zig");
 const mesa = @import("../core/mesa_som.zig");
+const efeitos = @import("../core/mesa_efeitos.zig");
 const mesa_audio = @import("mesa_audio.zig");
 
 const alloc = std.heap.c_allocator;
@@ -972,12 +973,13 @@ const Helper = struct {
         var list: [mesa_audio.max_reqs]mesa_audio.Clip = undefined;
         const n = mesa_audio.takeLocal(&list);
         for (list[0..n]) |cl| {
-            h.board_mix.startEx(cl.pcm, cl.gain, cl.slot, cl.overlap, cl.loop, cl.fx);
+            h.board_mix.tocar(cl.pcm, cl.opcoes());
             _ = mesa_audio.played_local.fetchAdd(1, .monotonic);
         }
         if (!h.board_mix.active()) {
             mesa_audio.local_playing.store(.zero, .monotonic);
             mesa_audio.local_looping.store(.zero, .monotonic);
+            mesa_audio.local_fila.store(.zero, .monotonic);
             // O fim que já estava na fila toca até acabar.
             if (h.board) |s| if (c.SDL_GetAudioStreamQueued(s) <= 0) {
                 c.SDL_DestroyAudioStream(s);
@@ -1004,6 +1006,7 @@ const Helper = struct {
         mesa_audio.publicarProgresso(&h.board_mix);
         mesa_audio.local_playing.store(h.board_mix.playingMask(), .monotonic);
         mesa_audio.local_looping.store(h.board_mix.loopingMask(), .monotonic);
+        mesa_audio.local_fila.store(h.board_mix.filaMask(), .monotonic);
     }
 
     /// A prévia de Buscar sons (ui/sons_busca_ui.zig): decodificada pela thread que
@@ -1198,7 +1201,7 @@ fn decodeStep() void {
             mesa_audio.descartar();
             continue;
         };
-        const cl: mesa_audio.Clip = .{ .pcm = pcm, .gain = r.gain, .loop = r.loop, .fx = r.fx, .slot = r.slot, .overlap = r.overlap, .at_ms = nowMs() };
+        const cl: mesa_audio.Clip = .{ .pcm = pcm, .gain = r.gain, .loop = r.loop, .fx = r.fx, .slot = r.slot, .overlap = r.overlap, .fila = r.fila, .recomeca = r.recomeca, .at_ms = nowMs() };
         if (in_call.load(.acquire) and !r.local_only) {
             _ = mesa_audio.entregar(cl, .call, pegos.gen);
         } else if (r.call_only) {
@@ -1208,12 +1211,29 @@ fn decodeStep() void {
             mesa_audio.noteCode(r.slot, mesa_audio.falha_fora_call);
         } else _ = mesa_audio.entregar(cl, .local, pegos.gen);
     }
+    if (mesa_audio.takeOnda()) |o| fazerOnda(o);
     if (mesa_audio.takePrevia()) |pedida| {
         defer alloc.free(pedida.bytes);
         const pcm = mesa.decodeBytes(alloc, pedida.bytes, mesa.max_ms, OpusDec) catch |e|
             return mesa_audio.previaFalhou(pedida.gen, mesa_audio.errorCode(e));
         mesa_audio.previaPronta(pcm, pedida.gen);
     }
+}
+
+/// A forma de onda que o editor da mesa pediu: o arquivo inteiro, só para desenhar.
+fn fazerOnda(pedida: mesa_audio.Onda) void {
+    var o = pedida;
+    o.falhou = true;
+    defer mesa_audio.entregarOnda(o);
+    var pb: [600]u8 = undefined;
+    const path = mesa_audio.soundPath(&pb, o.nome()) orelse return;
+    const bytes = mesa_audio.readFile(path) catch return;
+    defer c.SDL_free(@constCast(bytes.ptr));
+    const tr = mesa.decodeTrecho(alloc, bytes, mesa.max_ms, 0, 0, OpusDec) catch return;
+    defer alloc.free(tr.pcm);
+    mesa.picos(tr.pcm, &o.picos);
+    o.ms = tr.total_ms;
+    o.falhou = false;
 }
 
 /// Um som que só tocaria na call chegou fora dela, antes de decodificar: não toca só para
@@ -1234,6 +1254,11 @@ fn semDecodificar() void {
         mesa_audio.descartar();
     }
     if (pegos.n > 0) mesa_audio.noteFailure(list[0].slot, error.OutOfMemory);
+    if (mesa_audio.takeOnda()) |o| {
+        var falha = o;
+        falha.falhou = true;
+        mesa_audio.entregarOnda(falha);
+    }
     if (mesa_audio.takePrevia()) |p| {
         alloc.free(p.bytes);
         mesa_audio.previaFalhou(p.gen, mesa_audio.errorCode(error.OutOfMemory));
@@ -1263,7 +1288,12 @@ fn decodeBoard(r: *const mesa_audio.Req) ?[]i16 {
         return null;
     };
     mesa_audio.notarDuracao(r.slot, r.gen, tr.total_ms);
-    return tr.pcm;
+    // A velocidade, o efeito e os fades aqui, uma vez só: quem mistura recebe pronto.
+    return efeitos.processar(alloc, tr.pcm, r.aj) catch |e| {
+        alloc.free(tr.pcm);
+        mesa_audio.noteFailure(r.slot, e);
+        return null;
+    };
 }
 
 /// Os sons de `m` não têm onde tocar (a saída de som não abriu): a prévia e o primeiro som
@@ -1279,6 +1309,11 @@ fn semSaida(m: *const mesa.Mixer) void {
 pub fn wakeBoard() void {
     ensureDecoder();
     ensureThread();
+}
+
+/// Só quem decodifica (a forma de onda do editor não toca nada).
+pub fn wakeDecoder() void {
+    ensureDecoder();
 }
 
 /// WAV ou Ogg Opus (pelo começo do arquivo) inteiro, a 48 kHz estéreo.

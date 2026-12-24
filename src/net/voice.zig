@@ -687,6 +687,7 @@ const Worker = struct {
         if (call) {
             mesa_audio.call_playing.store(.zero, .monotonic);
             mesa_audio.call_looping.store(.zero, .monotonic);
+            mesa_audio.call_fila.store(.zero, .monotonic);
         }
         w.sons_saida.deinit();
         if (call) sons_audio.limpar();
@@ -1819,7 +1820,7 @@ const Worker = struct {
                 alloc.free(cl.pcm);
                 continue;
             }
-            w.board.startEx(cl.pcm, cl.gain, cl.slot, cl.overlap, cl.loop, cl.fx);
+            w.board.tocar(cl.pcm, cl.opcoes());
             _ = mesa_audio.played_call.fetchAdd(1, .monotonic);
         }
     }
@@ -1828,6 +1829,8 @@ const Worker = struct {
     /// seus fones com "Tocar também para mim". true: há som (o quadro vai para a call).
     fn boardMix(w: *Worker, pcm: *[frame_samples * channels]i16, mic_on: bool, blocked: bool) bool {
         if (!w.board.active()) {
+            // O microfone volta aos poucos ao volume dele, se um som o abaixou.
+            w.board.ajustarMic(pcm, 1);
             w.publishBoard();
             if (w.board_mon) |st| if (c.SDL_GetAudioStreamQueued(st) <= 0) {
                 c.SDL_DestroyAudioStream(st);
@@ -1835,6 +1838,7 @@ const Worker = struct {
             };
             return false;
         }
+        w.board.duck = mesa_audio.mic_com_som.load(.monotonic);
         const want_mon = mesa_audio.monitor.load(.monotonic) and w.out.dev != 0 and !w.deaf_applied;
         var mon: [frame_samples * channels]i16 = undefined;
         const on = w.board.mixFrame(pcm, mic_on, blocked, if (want_mon) &mon else null, mesa_audio.ganhos());
@@ -1857,6 +1861,7 @@ const Worker = struct {
     fn publishBoard(w: *Worker) void {
         // Um loop trocado por um som comum no mesmo lugar não muda o que toca.
         mesa_audio.call_looping.store(w.board.loopingMask(), .monotonic);
+        mesa_audio.call_fila.store(w.board.filaMask(), .monotonic);
         const mask = w.board.playingMask();
         if (mask.eql(w.board_mask)) return;
         w.board_mask = mask;

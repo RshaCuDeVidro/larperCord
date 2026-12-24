@@ -15,6 +15,7 @@
 const std = @import("std");
 const c = @import("c");
 const mesa = @import("../core/mesa_som.zig");
+const efeitos = @import("../core/mesa_efeitos.zig");
 const fsutil = @import("../platform/fsutil.zig");
 
 const alloc = std.heap.c_allocator;
@@ -44,6 +45,10 @@ pub const Req = struct {
     /// se o lugar não passou para outro som enquanto isso.
     gen: u32 = 0,
     overlap: bool = false,
+    fila: bool = false,
+    recomeca: bool = false,
+    /// O que quem decodifica faz com o som antes de entregar (core/mesa_efeitos.zig).
+    aj: efeitos.Ajustes = .{},
 
     pub fn path(r: *const Req) [:0]const u8 {
         return r.path_buf[0..r.path_len :0];
@@ -66,7 +71,13 @@ pub const Clip = struct {
     fx: bool = true,
     slot: u8,
     overlap: bool,
+    fila: bool = false,
+    recomeca: bool = false,
     at_ms: i64,
+
+    pub fn opcoes(cl: *const Clip) mesa.Opcoes {
+        return .{ .gain = cl.gain, .slot = cl.slot, .overlap = cl.overlap, .loop = cl.loop, .fx = cl.fx, .fila = cl.fila, .recomeca = cl.recomeca };
+    }
 };
 
 /// Máscara atômica de 128 bits (dois `Atomic(u64)`), sem depender de atômico de 128 bits.
@@ -113,6 +124,11 @@ pub var local_playing: AtomicMask = .{};
 /// O que está tocando em loop (o cartão, o botão da faixa de voz e o atalho do som).
 pub var call_looping: AtomicMask = .{};
 pub var local_looping: AtomicMask = .{};
+/// O que espera a vez na fila.
+pub var call_fila: AtomicMask = .{};
+pub var local_fila: AtomicMask = .{};
+/// Quanto do microfone fica enquanto um som toca na call (1 = todo).
+pub var mic_com_som: Atomic(f32) = .init(1);
 /// "Tocar também para mim" (Configurações → Voz), aplicado pela interface a cada quadro.
 pub var monitor: Atomic(bool) = .init(true);
 /// O último som que não abriu: o lugar + 1 (0 = nenhum) e o motivo, para o aviso.
@@ -330,11 +346,66 @@ pub fn loopingMask() mesa.Mask {
     return call_looping.load(.monotonic).orWith(local_looping.load(.monotonic));
 }
 
+pub fn filaMask() mesa.Mask {
+    return call_fila.load(.monotonic).orWith(local_fila.load(.monotonic));
+}
+
+// --- A forma de onda do editor ------------------------------------------------------------
+
+pub const onda_n = 480;
+
+/// O contorno do arquivo inteiro de um som. `nome`: o arquivo na pasta da mesa.
+pub const Onda = struct {
+    nome_buf: [mesa.file_max]u8 = undefined,
+    nome_len: u8 = 0,
+    picos: [onda_n]u8 = @splat(0),
+    ms: u32 = 0,
+    falhou: bool = false,
+
+    pub fn nome(o: *const Onda) []const u8 {
+        return o.nome_buf[0..o.nome_len];
+    }
+};
+
+/// Pedida (só o nome vale) e pronta: uma de cada, a nova no lugar da velha.
+var onda_pedida: ?Onda = null;
+var onda_pronta: ?Onda = null;
+
+/// A interface pede a do arquivo `nome` (quem chama acorda quem decodifica).
+pub fn pedirOnda(nome: []const u8) void {
+    if (nome.len > mesa.file_max) return;
+    var o: Onda = .{ .nome_len = @intCast(nome.len) };
+    @memcpy(o.nome_buf[0..nome.len], nome);
+    c.SDL_LockSpinlock(&lock);
+    defer c.SDL_UnlockSpinlock(&lock);
+    onda_pedida = o;
+}
+
+pub fn takeOnda() ?Onda {
+    c.SDL_LockSpinlock(&lock);
+    defer c.SDL_UnlockSpinlock(&lock);
+    defer onda_pedida = null;
+    return onda_pedida;
+}
+
+pub fn entregarOnda(o: Onda) void {
+    c.SDL_LockSpinlock(&lock);
+    defer c.SDL_UnlockSpinlock(&lock);
+    onda_pronta = o;
+}
+
+pub fn colherOnda() ?Onda {
+    c.SDL_LockSpinlock(&lock);
+    defer c.SDL_UnlockSpinlock(&lock);
+    defer onda_pronta = null;
+    return onda_pronta;
+}
+
 // --- A prévia de Buscar sons ------------------------------------------------------------
 
 /// O lugar da prévia no mixer de fora da call (longe dos `mesa.max_sounds` da lista). Ela
 /// toca sempre só para você, também numa call: nunca vai para a thread de voz.
-pub const previa_slot: u8 = 127;
+pub const previa_slot: u8 = mesa.slot_previa;
 /// O lugar de um som tocado direto de "Buscar sons" para a call sem salvar na lista.
 pub const busca_call_slot: u8 = 126;
 /// O arquivo inteiro esperando quem decodifica (uma prévia por vez: a nova solta a velha).
@@ -394,7 +465,7 @@ pub fn previaPendente() bool {
 pub fn paraDecodificar() bool {
     c.SDL_LockSpinlock(&lock);
     defer c.SDL_UnlockSpinlock(&lock);
-    return n_reqs > 0 or previa_bytes != null;
+    return n_reqs > 0 or previa_bytes != null or onda_pedida != null;
 }
 
 /// Quem decodifica pega a prévia pedida (e fica dona dos bytes), com o número da vez dela.

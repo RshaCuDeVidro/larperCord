@@ -10,6 +10,7 @@
 //!     categorias que quebram de linha em vez de passar da borda.
 const std = @import("std");
 const mesa = @import("../core/mesa_som.zig");
+const dobrar = @import("../core/busca_opcoes.zig").dobrar;
 
 /// De onde veio a troca de atalho de um som.
 pub const Onde = enum { pagina, painel };
@@ -111,6 +112,103 @@ pub fn quebrar(larguras: []const f32, w: f32, gap: f32, x: []f32, linha: []u8) u
     return if (larguras.len == 0) 0 else @as(usize, l) + 1;
 }
 
+// --- O que a biblioteca mostra --------------------------------------------------------------
+
+pub const Vista = enum { todos, favoritos, recentes, mais, pasta };
+
+/// Quantos entram em "Recentes" e "Mais tocados".
+pub const max_uso = 30;
+
+/// As posições na lista do que aparece, na ordem da tela: os favoritos primeiro e o resto na
+/// ordem da pessoa; em "Recentes" e "Mais tocados", pelo uso. `texto`: a busca (nome, pasta
+/// ou emoji, sem acento nem maiúscula).
+pub fn visiveis(cfg: *const mesa.Config, vista: Vista, pasta: usize, texto: []const u8, out: *[mesa.max_sounds]usize) usize {
+    const cru = std.mem.trim(u8, texto, " \t\r\n");
+    var qb: [128]u8 = undefined;
+    const q = dobrar(&qb, null, cru);
+    var n: usize = 0;
+    const por_uso = vista == .recentes or vista == .mais;
+    for (0..2) |vez| {
+        if (vez == 1 and (vista == .favoritos or por_uso)) break;
+        for (cfg.constSlice(), 0..) |*s, i| {
+            if (!por_uso and s.favorite != (vez == 0)) continue;
+            if (vista == .recentes and s.ultima == 0) continue;
+            if (vista == .mais and s.vezes == 0) continue;
+            if (vista == .pasta and !cfg.naPasta(s, pasta)) continue;
+            if (q.len > 0 and !casa(s, q, cru)) continue;
+            out[n] = i;
+            n += 1;
+        }
+    }
+    if (por_uso) {
+        std.mem.sort(usize, out[0..n], Uso{ .cfg = cfg, .mais = vista == .mais }, Uso.antes);
+        n = @min(n, max_uso);
+    }
+    return n;
+}
+
+fn casa(s: *const mesa.Sound, q: []const u8, cru: []const u8) bool {
+    var nb: [128]u8 = undefined;
+    var cb: [64]u8 = undefined;
+    return std.mem.indexOf(u8, dobrar(&nb, null, s.name()), q) != null or
+        (s.cat_len > 0 and std.mem.indexOf(u8, dobrar(&cb, null, s.cat()), q) != null) or
+        (s.emoji_len > 0 and std.mem.indexOf(u8, s.emoji(), cru) != null);
+}
+
+const Uso = struct {
+    cfg: *const mesa.Config,
+    mais: bool,
+
+    fn antes(u: Uso, a: usize, b: usize) bool {
+        const x = &u.cfg.sounds[a];
+        const y = &u.cfg.sounds[b];
+        if (u.mais and x.vezes != y.vezes) return x.vezes > y.vezes;
+        if (x.ultima != y.ultima) return x.ultima > y.ultima;
+        return a < b;
+    }
+};
+
+/// Um dos `n` à vista, sem repetir o de antes (`ultimo`) quando há outro. `sorte`: qualquer
+/// número ao acaso.
+pub fn sortear(vis: []const usize, ids: anytype, ultimo: ?u8, sorte: u32) ?usize {
+    if (vis.len == 0) return null;
+    var k = sorte % vis.len;
+    if (vis.len > 1 and ultimo != null and ids.sounds[vis[k]].id == ultimo.?) k = (k + 1) % vis.len;
+    return vis[k];
+}
+
+/// A seleção de Shift+clique: tudo o que está na tela entre `de` e `ate` (posições em `vis`).
+pub fn faixa(cfg: *const mesa.Config, vis: []const usize, de: usize, ate: usize) mesa.Mask {
+    var m: mesa.Mask = .{};
+    if (vis.len == 0) return m;
+    const a = @min(de, ate);
+    const b = @min(@max(de, ate), vis.len - 1);
+    if (a <= b) for (vis[a .. b + 1]) |i| m.set(cfg.sounds[i].id);
+    return m;
+}
+
+// --- O tamanho do painel ---------------------------------------------------------------------
+
+pub const min_w: f32 = 400;
+pub const min_h: f32 = 400;
+pub const max_w: f32 = 1200;
+pub const max_h: f32 = 1000;
+/// Daqui para cima, as pastas ficam numa coluna ao lado; abaixo, numa lista que abre.
+pub const largo_w: f32 = 620;
+
+pub const Tamanho = struct { w: f32, h: f32 };
+
+/// O tamanho do painel numa janela de `win_w` por `win_h`: o que a pessoa deixou, ou quase a
+/// janela toda (`grande`), sem passar dela nem ficar menor do que dá para usar.
+pub fn tamanho(win_w: f32, win_h: f32, w: f32, h: f32, grande: bool) Tamanho {
+    const cabe_w = @max(win_w - 16, 240);
+    // Em cima do botão da faixa de voz sobra a janela menos ela.
+    const cabe_h = @max(win_h - 72, 200);
+    const qw = if (grande) max_w else std.math.clamp(w, min_w, max_w);
+    const qh = if (grande) max_h else std.math.clamp(h, min_h, max_h);
+    return .{ .w = @min(qw, cabe_w), .h = @min(qh, cabe_h) };
+}
+
 // --- Testes --------------------------------------------------------------------------------
 
 const t = std.testing;
@@ -199,4 +297,55 @@ test "mesa de som: as categorias quebram de linha em vez de passar da borda" {
     try t.expectEqual(@as(f32, 0), x[3]);
     for (larg, x, linha) |cw, cx, l| if (l < 2) try t.expect(cx + cw <= 200);
     try t.expectEqual(@as(usize, 0), quebrar(&.{}, 200, 5, &x, &linha));
+}
+
+test "mesa de som: o que aparece em cada vista, com a busca sem acento" {
+    var cfg: mesa.Config = .{};
+    const nomes = [_][]const u8{ "Buzina", "Ação", "Risada", "Trovão" };
+    for (nomes) |n| _ = cfg.add(n, "a.mp3").?;
+    cfg.sounds[2].favorite = true;
+    cfg.sounds[3].setCat("Clima");
+    cfg.sounds[3].setEmoji("⛈");
+    const clima = cfg.garantirPasta("clima").?;
+    cfg.sounds[0].vezes = 5;
+    cfg.sounds[0].ultima = 100;
+    cfg.sounds[1].vezes = 9;
+    cfg.sounds[1].ultima = 50;
+    cfg.sounds[3].vezes = 5;
+    cfg.sounds[3].ultima = 300;
+    var o: [mesa.max_sounds]usize = undefined;
+    const Ver = struct {
+        fn f(quer: []const usize, tem: []const usize) !void {
+            try t.expectEqualSlices(usize, quer, tem);
+        }
+    };
+    try Ver.f(&.{ 2, 0, 1, 3 }, o[0..visiveis(&cfg, .todos, 0, "", &o)]);
+    try Ver.f(&.{2}, o[0..visiveis(&cfg, .favoritos, 0, "", &o)]);
+    try Ver.f(&.{ 3, 0, 1 }, o[0..visiveis(&cfg, .recentes, 0, "", &o)]);
+    try Ver.f(&.{ 1, 3, 0 }, o[0..visiveis(&cfg, .mais, 0, "", &o)]);
+    try Ver.f(&.{3}, o[0..visiveis(&cfg, .pasta, clima, "", &o)]);
+    try Ver.f(&.{1}, o[0..visiveis(&cfg, .todos, 0, " acao ", &o)]);
+    try Ver.f(&.{3}, o[0..visiveis(&cfg, .todos, 0, "CLIMA", &o)]);
+    try Ver.f(&.{3}, o[0..visiveis(&cfg, .mais, 0, "⛈", &o)]);
+    try Ver.f(&.{}, o[0..visiveis(&cfg, .favoritos, 0, "buzina", &o)]);
+}
+
+test "mesa de som: o som ao acaso não repete o de antes, e a seleção com Shift pega a faixa" {
+    var cfg: mesa.Config = .{};
+    for (0..4) |_| _ = cfg.add("x", "a.mp3").?;
+    const vis = [_]usize{ 3, 1, 0 };
+    for (0..50) |k| try t.expect(sortear(&vis, &cfg, 1, @intCast(k)).? != 1);
+    try t.expectEqual(@as(?usize, 1), sortear(vis[1..2], &cfg, 1, 7));
+    try t.expect(sortear(&.{}, &cfg, null, 7) == null);
+    const m = faixa(&cfg, &vis, 2, 1);
+    try t.expect(m.has(1) and m.has(0) and !m.has(3));
+    try t.expect(!faixa(&cfg, &.{}, 0, 3).any());
+    try t.expect(faixa(&cfg, &vis, 1, 90).has(0));
+}
+
+test "mesa de som: o painel cabe na janela e guarda o tamanho da pessoa" {
+    try t.expectEqual(Tamanho{ .w = 780, .h = 600 }, tamanho(1280, 720, 780, 600, false));
+    try t.expectEqual(Tamanho{ .w = 484, .h = 528 }, tamanho(500, 600, 780, 600, false));
+    try t.expectEqual(Tamanho{ .w = min_w, .h = min_h }, tamanho(1280, 720, -5, 0, false));
+    try t.expectEqual(Tamanho{ .w = max_w, .h = 648 }, tamanho(1280, 720, 780, 600, true));
 }

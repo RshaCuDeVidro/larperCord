@@ -25,6 +25,7 @@ const arq = @import("som_arquivo.zig");
 const pcm_dec = @import("audio_pcm.zig");
 const quoted = @import("filtros.zig").quoted;
 const dobrar = @import("busca_opcoes.zig").dobrar;
+const efeitos = @import("mesa_efeitos.zig");
 
 pub const rate: u32 = 48_000;
 pub const channels = 2;
@@ -42,6 +43,10 @@ pub const name_max = 64;
 pub const file_max = 96;
 pub const emoji_max = 16;
 pub const cat_max = 24;
+/// Pastas (as categorias) na mesa.
+pub const max_pastas = 32;
+/// O lugar da prévia de Buscar sons no mixer: ela não segura a fila da mesa.
+pub const slot_previa: u8 = 127;
 /// O endereço de onde o som veio (Buscar sons): o `url_max` de core/sons_busca.zig.
 pub const src_max = 600;
 
@@ -93,6 +98,50 @@ pub const Mask = struct {
 
 // --- A lista -------------------------------------------------------------------------
 
+/// O que acontece ao tocar de novo um som que já toca (e "segurar", que toca só enquanto o
+/// botão ou a tecla está apertada). `mesa`: como está no painel (corta, junta ou fila).
+pub const Toque = enum(u8) {
+    mesa,
+    recomecar,
+    parar,
+    cima,
+    segurar,
+
+    /// Os nomes no settings.kdl: não mudam.
+    pub fn kdl(q: Toque) []const u8 {
+        return switch (q) {
+            .mesa => "board",
+            .recomecar => "restart",
+            .parar => "stop",
+            .cima => "overlap",
+            .segurar => "hold",
+        };
+    }
+
+    pub fn deKdl(v: []const u8) ?Toque {
+        for (std.enums.values(Toque)) |q| if (std.mem.eql(u8, q.kdl(), v)) return q;
+        return null;
+    }
+};
+
+/// Uma pasta da mesa: o nome (os sons apontam para ela pelo nome, `Sound.cat`) e a cor.
+/// Pode ficar vazia; as que os sons usam sem estar declaradas entram ao ler.
+pub const Pasta = struct {
+    nome_buf: [cat_max]u8 = undefined,
+    nome_len: u8 = 0,
+    cor: u32 = 0,
+
+    pub fn nome(p: *const Pasta) []const u8 {
+        return p.nome_buf[0..p.nome_len];
+    }
+
+    fn setNome(p: *Pasta, v: []const u8) void {
+        const n = cut(v, cat_max);
+        @memcpy(p.nome_buf[0..n], v[0..n]);
+        p.nome_len = @intCast(n);
+    }
+};
+
 pub const Sound = struct {
     name_buf: [name_max]u8 = undefined,
     name_len: u8 = 0,
@@ -128,6 +177,13 @@ pub const Sound = struct {
     /// na mesa" compara por ele (dois sons do site podem ter o mesmo nome).
     src_buf: [src_max]u8 = undefined,
     src_len: u16 = 0,
+    /// Velocidade, tom, efeito, volume igualado e começo e fim suaves (core/mesa_efeitos.zig).
+    aj: efeitos.Ajustes = .{},
+    toque: Toque = .mesa,
+    /// Quantas vezes tocou e quando foi a última (segundos desde 1970; 0 = nunca): "Recentes"
+    /// e "Mais tocados".
+    vezes: u32 = 0,
+    ultima: i64 = 0,
 
     pub fn name(s: *const Sound) []const u8 {
         return s.name_buf[0..s.name_len];
@@ -193,6 +249,11 @@ pub const Sound = struct {
         return if (end > s.trim_start_ms) end - s.trim_start_ms else s.ms;
     }
 
+    /// Quanto dura tocando: o recorte, com a velocidade dele e a cauda do efeito.
+    pub fn tocaMs(s: *const Sound) u32 {
+        return efeitos.duracaoMs(s.effectiveMs(), s.aj);
+    }
+
     /// O ganho que vai para o mixer.
     pub fn gain(s: *const Sound) f32 {
         return @as(f32, @floatFromInt(@min(s.volume, 200))) / 100;
@@ -210,6 +271,8 @@ fn cut(s: []const u8, max: usize) usize {
 pub const Config = struct {
     sounds: [max_sounds]Sound = undefined,
     n: usize = 0,
+    pastas: [max_pastas]Pasta = undefined,
+    n_pastas: usize = 0,
     /// Mudou desde a última gravação (quem grava zera).
     dirty: bool = false,
 
@@ -219,6 +282,67 @@ pub const Config = struct {
 
     pub fn constSlice(c: *const Config) []const Sound {
         return c.sounds[0..c.n];
+    }
+
+    pub fn listaPastas(c: *const Config) []const Pasta {
+        return c.pastas[0..c.n_pastas];
+    }
+
+    /// A pasta com este nome (sem diferença de maiúsculas nem de acentos).
+    pub fn acharPasta(c: *const Config, nome: []const u8) ?usize {
+        if (nome.len == 0) return null;
+        for (c.listaPastas(), 0..) |*p, i| if (mesmaCategoria(p.nome(), nome)) return i;
+        return null;
+    }
+
+    /// A pasta com este nome, criada se não há. null: nome vazio, ou pastas demais.
+    pub fn garantirPasta(c: *Config, nome_in: []const u8) ?usize {
+        const nome = std.mem.trim(u8, nome_in, " \t\r\n");
+        // Pelo nome já cortado: um comprido não cria uma pasta igual a cada vez.
+        const curto = nome[0..cut(nome, cat_max)];
+        if (curto.len == 0) return null;
+        if (c.acharPasta(curto)) |i| return i;
+        if (c.n_pastas == max_pastas) return null;
+        c.pastas[c.n_pastas] = .{};
+        c.pastas[c.n_pastas].setNome(curto);
+        c.n_pastas += 1;
+        c.dirty = true;
+        return c.n_pastas - 1;
+    }
+
+    /// Troca o nome da pasta `i`, e os sons dela vão junto. false: nome vazio ou de outra.
+    pub fn renomearPasta(c: *Config, i: usize, nome_in: []const u8) bool {
+        if (i >= c.n_pastas) return false;
+        const aparado = std.mem.trim(u8, nome_in, " \t\r\n");
+        const nome = aparado[0..cut(aparado, cat_max)];
+        if (nome.len == 0) return false;
+        if (c.acharPasta(nome)) |o| if (o != i) return false;
+        for (c.slice()) |*s| if (c.naPasta(s, i)) s.setCat(nome);
+        c.pastas[i].setNome(nome);
+        c.dirty = true;
+        return true;
+    }
+
+    /// Tira a pasta; os sons dela ficam na mesa, sem pasta.
+    pub fn removerPasta(c: *Config, i: usize) void {
+        if (i >= c.n_pastas) return;
+        for (c.slice()) |*s| if (c.naPasta(s, i)) s.setCat("");
+        std.mem.copyForwards(Pasta, c.pastas[i .. c.n_pastas - 1], c.pastas[i + 1 .. c.n_pastas]);
+        c.n_pastas -= 1;
+        c.dirty = true;
+    }
+
+    pub fn naPasta(c: *const Config, s: *const Sound, i: usize) bool {
+        return i < c.n_pastas and s.cat_len > 0 and mesmaCategoria(s.cat(), c.pastas[i].nome());
+    }
+
+    /// Põe os sons de `ids` na pasta `i` (null: em nenhuma).
+    pub fn porNaPasta(c: *Config, ids: Mask, i: ?usize) void {
+        const nome = if (i) |k| (if (k < c.n_pastas) c.pastas[k].nome() else return) else "";
+        for (c.slice()) |*s| if (ids.has(s.id) and !std.mem.eql(u8, s.cat(), nome)) {
+            s.setCat(nome);
+            c.dirty = true;
+        };
     }
 
     /// Um som novo no fim, com o primeiro lugar fixo livre. null: a lista está cheia.
@@ -275,6 +399,7 @@ pub const Config = struct {
         const ct = std.mem.trim(u8, cat_in, ws);
         if (!std.mem.eql(u8, ct, s.cat())) {
             s.setCat(ct);
+            _ = c.garantirPasta(s.cat());
             c.dirty = true;
         }
         return true;
@@ -306,6 +431,27 @@ pub const Config = struct {
         }
         c.sounds[to] = item;
         c.dirty = true;
+    }
+
+    /// Leva os sons de `ids` para onde está o som `alvo` (soltar uma seleção na grade), juntos
+    /// e na ordem em que estavam. Como em `moveTo`: descendo, ficam depois dele; subindo, antes.
+    pub fn moverIds(c: *Config, ids: Mask, alvo: u8) void {
+        if (ids.has(alvo)) return;
+        var ordem: [max_sounds]u8 = undefined;
+        var n: usize = 0;
+        for (c.constSlice()) |*s| if (ids.has(s.id)) {
+            ordem[n] = s.id;
+            n += 1;
+        };
+        var antes: ?u8 = null;
+        for (ordem[0..n]) |id| {
+            const de = c.indexOf(id) orelse continue;
+            const p = c.indexOf(antes orelse alvo) orelse return;
+            // Depois do anterior: o lugar dele + 1, que é o próprio lugar dele quando quem
+            // vem sai de cima (tudo desce um).
+            c.moveTo(de, if (antes == null or de < p) p else p + 1);
+            antes = id;
+        }
     }
 
     /// O som pelo nome, para o `larpercord ctl sound-play`: o nome inteiro (sem
@@ -342,6 +488,12 @@ pub const Config = struct {
 
     /// As linhas do settings.kdl.
     pub fn write(c: *const Config, out: *std.ArrayList(u8), gpa: std.mem.Allocator) !void {
+        for (c.listaPastas()) |*p| {
+            try out.appendSlice(gpa, "soundboard-folder ");
+            try quoted(out, gpa, p.nome());
+            if (p.cor != 0) try out.print(gpa, " color={d}", .{p.cor & 0xFFFFFF});
+            try out.append(gpa, '\n');
+        }
         for (c.constSlice()) |*s| {
             try out.appendSlice(gpa, "soundboard-sound ");
             try quoted(out, gpa, s.name());
@@ -362,6 +514,15 @@ pub const Config = struct {
             if (s.trim_start_ms > 0) try out.print(gpa, " trim_start={d}", .{s.trim_start_ms});
             if (s.trim_end_ms > 0) try out.print(gpa, " trim_end={d}", .{s.trim_end_ms});
             if (s.loop) try out.appendSlice(gpa, " loop=true");
+            if (s.aj.igualar) try out.appendSlice(gpa, " level=true");
+            if (s.aj.vel != 100) try out.print(gpa, " speed={d}", .{s.aj.vel});
+            if (s.aj.tom != 0) try out.print(gpa, " pitch={d}", .{s.aj.tom});
+            if (s.aj.efeito != .nenhum) try out.print(gpa, " effect=\"{s}\"", .{s.aj.efeito.kdl()});
+            if (s.aj.fade_in_ms > 0) try out.print(gpa, " fade_in={d}", .{s.aj.fade_in_ms});
+            if (s.aj.fade_out_ms > 0) try out.print(gpa, " fade_out={d}", .{s.aj.fade_out_ms});
+            if (s.toque != .mesa) try out.print(gpa, " press=\"{s}\"", .{s.toque.kdl()});
+            if (s.vezes > 0) try out.print(gpa, " plays={d}", .{s.vezes});
+            if (s.ultima > 0) try out.print(gpa, " last={d}", .{s.ultima});
             if (s.src_len > 0) {
                 try out.appendSlice(gpa, " src=");
                 try quoted(out, gpa, s.src());
@@ -378,6 +539,14 @@ pub const Config = struct {
     /// Um nó do settings.kdl. false: não é nosso. Arquivo com caminho (editado à mão)
     /// ou atalho que dispararia ao digitar ficam de fora.
     pub fn applyNode(c: *Config, n: *const kdl.Node) bool {
+        if (std.mem.eql(u8, n.name, "soundboard-folder")) {
+            const nome = if (n.arg(0)) |a| a.asString() orelse "" else "";
+            if (c.garantirPasta(nome)) |i| if (n.num("color")) |v| {
+                c.pastas[i].cor = @intFromFloat(limite(v, 0, 0xFFFFFF));
+            };
+            c.dirty = false;
+            return true;
+        }
         if (!std.mem.eql(u8, n.name, "soundboard-sound")) return false;
         const file_name = n.str("file") orelse return true;
         if (!safeName(file_name) or c.n == max_sounds) return true;
@@ -405,6 +574,17 @@ pub const Config = struct {
             s.trim_start_ms = 0;
             s.trim_end_ms = 0;
         }
+        if (n.flag("level")) |b| s.aj.igualar = b;
+        if (n.num("speed")) |v| s.aj.vel = @intFromFloat(limite(v, efeitos.vel_min, efeitos.vel_max));
+        if (n.num("pitch")) |v| s.aj.tom = @intFromFloat(limite(v, -efeitos.tom_max, efeitos.tom_max));
+        if (n.str("effect")) |v| s.aj.efeito = efeitos.Efeito.deKdl(v) orelse .nenhum;
+        if (n.num("fade_in")) |v| s.aj.fade_in_ms = @intFromFloat(limite(v, 0, efeitos.fade_max));
+        if (n.num("fade_out")) |v| s.aj.fade_out_ms = @intFromFloat(limite(v, 0, efeitos.fade_max));
+        if (n.str("press")) |v| s.toque = Toque.deKdl(v) orelse .mesa;
+        if (n.num("plays")) |v| s.vezes = @intFromFloat(limite(v, 0, 1_000_000));
+        if (n.num("last")) |v| s.ultima = @intFromFloat(limite(v, 0, 1 << 40));
+        // Listas de antes das pastas: a categoria do som vira uma.
+        _ = c.garantirPasta(s.cat());
         if (n.str("key")) |k| if (comb.Combinacao.parse(k)) |cb| if (cb.usable() and c.keyOwner(cb, i) == null) {
             s.key = cb;
         };
@@ -412,6 +592,11 @@ pub const Config = struct {
         return true;
     }
 };
+
+/// Um número do settings.kdl (que a pessoa pode ter editado) dentro dos limites.
+fn limite(v: f64, lo: f64, hi: f64) f64 {
+    return if (std.math.isNan(v)) lo else std.math.clamp(@round(v), lo, hi);
+}
 
 /// As duas categorias são a mesma: sem diferença de maiúsculas nem de acentos, em qualquer
 /// escrita (o mesmo dobrar da busca: "MÚSICA" e "musica", "МЕМЫ" e "мемы").
@@ -727,6 +912,23 @@ pub fn trimPcm(gpa: std.mem.Allocator, pcm: []i16, start_ms: u32, end_ms: u32) E
     return out;
 }
 
+/// O contorno do som para a forma de onda do editor: o pico de cada pedaço (0 a 255), com o
+/// mais alto do som em 255 (um som baixo também se vê inteiro).
+pub fn picos(pcm: []const i16, out: []u8) void {
+    @memset(out, 0);
+    const n = pcm.len / channels;
+    if (n == 0 or out.len == 0) return;
+    var maior: u32 = 1;
+    for (pcm) |x| maior = @max(maior, @abs(x));
+    for (out, 0..) |*o, i| {
+        const a = i * n / out.len;
+        const b = @max((i + 1) * n / out.len, a + 1);
+        var p: u32 = 0;
+        for (pcm[a * channels .. @min(b, n) * channels]) |x| p = @max(p, @abs(x));
+        o.* = @intCast(p * 255 / maior);
+    }
+}
+
 /// Um som tocando: o PCM (48 kHz estéreo, do mixer, que solta no fim), onde está, o
 /// ganho, se segue a velocidade/pitch da mesa e se repete em loop.
 pub const Voice = struct {
@@ -740,6 +942,22 @@ pub const Voice = struct {
     loop: bool = false,
     slot: u8 = 0,
     seq: u32 = 0,
+    /// Na fila: começa quando o que toca acabar (`Mixer.andarFila`).
+    espera: bool = false,
+};
+
+/// Como um som entra no mixer (`Mixer.tocar`).
+pub const Opcoes = struct {
+    gain: f32 = 1,
+    slot: u8 = 0,
+    /// Junto com o que já toca (senão, corta).
+    overlap: bool = false,
+    loop: bool = false,
+    fx: bool = false,
+    /// Espera a vez em vez de cortar.
+    fila: bool = false,
+    /// O mesmo som já tocando recomeça (os outros seguem o `overlap`).
+    recomeca: bool = false,
 };
 
 pub const Mixer = struct {
@@ -749,6 +967,10 @@ pub const Mixer = struct {
     /// A velocidade/pitch da mesa (0,5 a 2), que quem mistura lê a cada bloco
     /// (net/mesa_audio.zig `velocidade`): as vozes com `fx` mudam na hora, também no meio.
     rate: f32 = 1,
+    /// Quanto do microfone fica enquanto um som toca (1 = todo), e o de agora, que chega lá
+    /// aos poucos: de uma vez, a voz estalaria.
+    duck: f32 = 1,
+    mic_g: f32 = 1,
 
     pub fn init(gpa: std.mem.Allocator) Mixer {
         return .{ .gpa = gpa };
@@ -767,8 +989,19 @@ pub const Mixer = struct {
     /// Com repetição (`loop`) e seguindo a velocidade da mesa (`fx`). Um som em loop não se
     /// empilha com ele mesmo, nem com "um por cima do outro": pedido de novo, recomeça.
     pub fn startEx(m: *Mixer, pcm: []i16, gain: f32, slot: u8, overlap: bool, loop: bool, fx: bool) void {
-        if (!overlap) m.stopAll();
-        if (loop) m.stopSlot(slot);
+        m.tocar(pcm, .{ .gain = gain, .slot = slot, .overlap = overlap, .loop = loop, .fx = fx });
+    }
+
+    pub fn tocar(m: *Mixer, pcm: []i16, o: Opcoes) void {
+        const espera = o.fila and m.ocupado();
+        if (!espera) {
+            if (!o.overlap and !o.fila) m.stopAll();
+            if (o.loop or o.recomeca) m.stopSlot(o.slot);
+        } else if (m.livre() == null) {
+            // Fila cheia: quem já esperava não perde a vez.
+            m.gpa.free(pcm);
+            return;
+        }
         if (pcm.len < channels) {
             m.gpa.free(pcm);
             return;
@@ -789,12 +1022,42 @@ pub const Mixer = struct {
         m.seq +%= 1;
         m.voices[i] = .{
             .pcm = pcm,
-            .gain = std.math.clamp(gain, 0, 2),
-            .fx = fx,
-            .loop = loop,
-            .slot = slot,
+            .gain = std.math.clamp(o.gain, 0, 2),
+            .fx = o.fx,
+            .loop = o.loop,
+            .slot = o.slot,
             .seq = m.seq,
+            .espera = espera,
         };
+    }
+
+    fn livre(m: *const Mixer) ?usize {
+        for (m.voices, 0..) |v, i| if (v == null) return i;
+        return null;
+    }
+
+    /// Algum som da mesa toca ou espera (a prévia de Buscar sons não conta).
+    fn ocupado(m: *const Mixer) bool {
+        for (m.voices) |v| if (v) |x| if (x.slot != slot_previa) return true;
+        return false;
+    }
+
+    /// Nada da mesa tocando: o primeiro da fila começa.
+    fn andarFila(m: *Mixer) void {
+        var prox: ?usize = null;
+        for (m.voices, 0..) |v, i| if (v) |x| {
+            if (x.slot == slot_previa) continue;
+            if (!x.espera) return;
+            if (prox == null or x.seq < m.voices[prox.?].?.seq) prox = i;
+        };
+        if (prox) |i| m.voices[i].?.espera = false;
+    }
+
+    /// Um bit por som esperando a vez.
+    pub fn filaMask(m: *const Mixer) Mask {
+        var mask: Mask = .{};
+        for (m.voices) |v| if (v) |x| if (x.espera) mask.set(x.slot);
+        return mask;
     }
 
     fn drop(m: *Mixer, i: usize) void {
@@ -818,7 +1081,7 @@ pub const Mixer = struct {
     /// no mesmo lugar (um por cima do outro), o mais novo.
     pub fn progresso(m: *const Mixer, slot: u8) ?f32 {
         var best: ?Voice = null;
-        for (m.voices) |v| if (v) |x| if (x.slot == slot) {
+        for (m.voices) |v| if (v) |x| if (x.slot == slot and !x.espera) {
             if (best == null or x.seq > best.?.seq) best = x;
         };
         const b = best orelse return null;
@@ -846,7 +1109,7 @@ pub const Mixer = struct {
     /// Um bit por som tocando (o lugar fixo dele).
     pub fn playingMask(m: *const Mixer) Mask {
         var mask: Mask = .{};
-        for (m.voices) |v| if (v) |x| mask.set(x.slot);
+        for (m.voices) |v| if (v) |x| if (!x.espera) mask.set(x.slot);
         return mask;
     }
 
@@ -854,7 +1117,7 @@ pub const Mixer = struct {
     /// que para em vez de tocar de novo).
     pub fn loopingMask(m: *const Mixer) Mask {
         var mask: Mask = .{};
-        for (m.voices) |v| if (v) |x| if (x.loop) mask.set(x.slot);
+        for (m.voices) |v| if (v) |x| if (x.loop and !x.espera) mask.set(x.slot);
         return mask;
     }
 
@@ -865,9 +1128,14 @@ pub const Mixer = struct {
         var any = false;
         const out_frames = out.len / channels;
         const speed: f64 = std.math.clamp(m.rate, 0.5, 2.0);
+        m.andarFila();
+        const tem_fila = m.filaMask().any();
         for (0..max_voices) |i| {
             const v = &(m.voices[i] orelse continue);
             any = true;
+            if (v.espera) continue;
+            // Com outro na fila, o que repete termina esta volta e dá a vez.
+            const repete = v.loop and !(tem_fila and v.slot != slot_previa);
             const n_frames = v.pcm.len / channels;
             const step: f64 = if (v.fx) speed else 1;
             if (@abs(step - 1.0) <= 0.001) {
@@ -876,7 +1144,7 @@ pub const Mixer = struct {
                 while (f < out_frames) {
                     var idx: usize = @intFromFloat(v.pos);
                     if (idx >= n_frames) {
-                        if (!v.loop) break;
+                        if (!repete) break;
                         idx = 0;
                     }
                     const k = @min(n_frames - idx, out_frames - f);
@@ -888,12 +1156,12 @@ pub const Mixer = struct {
                 const total: f64 = @floatFromInt(n_frames);
                 for (0..out_frames) |f| {
                     if (v.pos >= total) {
-                        if (!v.loop) break;
+                        if (!repete) break;
                         v.pos = @mod(v.pos, total);
                     }
                     const idx: usize = @min(@as(usize, @intFromFloat(v.pos)), n_frames - 1);
                     const frac: f32 = @floatCast(v.pos - @as(f64, @floatFromInt(idx)));
-                    const next = if (idx + 1 < n_frames) idx + 1 else if (v.loop) 0 else idx;
+                    const next = if (idx + 1 < n_frames) idx + 1 else if (repete) 0 else idx;
                     const l0: f32 = @floatFromInt(v.pcm[idx * 2]);
                     const r0: f32 = @floatFromInt(v.pcm[idx * 2 + 1]);
                     const l1: f32 = @floatFromInt(v.pcm[next * 2]);
@@ -903,9 +1171,24 @@ pub const Mixer = struct {
                     v.pos += step;
                 }
             }
-            if (!v.loop and v.pos >= @as(f64, @floatFromInt(n_frames))) m.drop(i);
+            if (!repete and v.pos >= @as(f64, @floatFromInt(n_frames))) m.drop(i);
         }
         return any;
+    }
+
+    /// Leva o volume do microfone até `alvo` dentro do quadro: desce em uns 60 ms quando um som
+    /// começa e volta em uns 300 ms depois do fim. Sem nada a mudar, não toca em `pcm`.
+    pub fn ajustarMic(m: *Mixer, pcm: []i16, alvo_in: f32) void {
+        const alvo = std.math.clamp(alvo_in, 0, 1);
+        const de = m.mic_g;
+        if (de == 1 and alvo == 1) return;
+        const ate = if (alvo < de) @max(alvo, de - 0.34) else @min(alvo, de + 0.07);
+        const n: f32 = @floatFromInt(@max(pcm.len / channels, 1));
+        for (pcm, 0..) |*x, i| {
+            const k = @as(f32, @floatFromInt(i / channels + 1)) / n;
+            x.* = @intFromFloat(@round(@as(f32, @floatFromInt(x.*)) * (de + (ate - de) * k)));
+        }
+        m.mic_g = ate;
     }
 
     /// Um quadro da call. `pcm`: o microfone já tratado (supressor, filtros). `mic_on`:
@@ -921,8 +1204,12 @@ pub const Mixer = struct {
         }
         var snd: [frame_len]f32 = undefined;
         const n = @min(pcm.len, snd.len);
-        if (!m.render(snd[0..n])) return false;
+        if (!m.render(snd[0..n])) {
+            m.ajustarMic(pcm, 1);
+            return false;
+        }
         if (!mic_on) @memset(pcm, 0);
+        m.ajustarMic(pcm, m.duck);
         mixInto(pcm[0..n], snd[0..n], g.mic);
         if (monitor) |mon| toI16(mon[0..@min(mon.len, n)], snd[0..n], g.ouvir);
         return true;
@@ -1548,4 +1835,205 @@ test "mesa de som: achar pelo nome, nomes de cópia e de exibição" {
     c.remove(0);
     try t.expectEqual(@as(usize, 2), c.n);
     try t.expectEqualStrings("Buzina", c.sounds[0].name());
+}
+
+test "mesa de som: pastas com cor, vazias também, vão e voltam; as categorias de antes viram pastas" {
+    const gpa = t.allocator;
+    var arena = std.heap.ArenaAllocator.init(gpa);
+    defer arena.deinit();
+    var c: Config = .{};
+    _ = c.add("A", "a.mp3").?;
+    _ = c.add("B", "b.mp3").?;
+    _ = c.add("C", "c.mp3").?;
+    const memes = c.garantirPasta("  Memes ").?;
+    try t.expectEqual(memes, c.garantirPasta("MEMES").?);
+    try t.expect(c.garantirPasta("   ") == null);
+    c.pastas[memes].cor = 0x3498DB;
+    _ = c.garantirPasta("Vazia").?;
+    var ids: Mask = .{};
+    ids.set(0);
+    ids.set(2);
+    c.porNaPasta(ids, memes);
+    try t.expectEqualStrings("Memes", c.sounds[0].cat());
+    try t.expectEqualStrings("", c.sounds[1].cat());
+    // Nome de outra pasta não; o novo leva os sons junto.
+    try t.expect(!c.renomearPasta(memes, "vazia"));
+    try t.expect(c.renomearPasta(memes, "Zoeira"));
+    try t.expectEqualStrings("Zoeira", c.sounds[2].cat());
+
+    var out: std.ArrayList(u8) = .empty;
+    defer out.deinit(gpa);
+    try c.write(&out, gpa);
+    var back: Config = .{};
+    for (try kdl.parse(arena.allocator(), out.items, null)) |*n| try t.expect(back.applyNode(n));
+    try t.expect(!back.dirty);
+    try t.expectEqual(@as(usize, 2), back.n_pastas);
+    try t.expectEqual(@as(u32, 0x3498DB), back.pastas[0].cor);
+    try t.expectEqualStrings("Vazia", back.pastas[1].nome());
+    back.removerPasta(0);
+    try t.expectEqual(@as(usize, 3), back.n);
+    try t.expectEqualStrings("", back.sounds[0].cat());
+
+    // Uma lista de antes: só `cat=` no som.
+    var velha: Config = .{};
+    for (try kdl.parse(arena.allocator(), "soundboard-sound \"x\" file=\"x.mp3\" cat=\"Música\"\nsoundboard-sound \"y\" file=\"y.mp3\" cat=\"musica\"\n", null)) |*n| _ = velha.applyNode(n);
+    try t.expectEqual(@as(usize, 1), velha.n_pastas);
+    try t.expectEqualStrings("Música", velha.pastas[0].nome());
+    try t.expect(velha.naPasta(&velha.sounds[1], 0));
+}
+
+test "mesa de som: os ajustes, o modo e o uso de cada som vão e voltam; número absurdo fica no limite" {
+    const gpa = t.allocator;
+    var arena = std.heap.ArenaAllocator.init(gpa);
+    defer arena.deinit();
+    var c: Config = .{};
+    _ = c.add("A", "a.mp3").?;
+    const aj: efeitos.Ajustes = .{ .igualar = true, .vel = 130, .tom = -4, .efeito = .caverna, .fade_in_ms = 200, .fade_out_ms = 900 };
+    c.sounds[0].aj = aj;
+    c.sounds[0].toque = .segurar;
+    c.sounds[0].vezes = 12;
+    c.sounds[0].ultima = 1_790_000_000;
+    c.sounds[0].ms = 2600;
+    try t.expectEqual(@as(u32, 2000 + 1600), c.sounds[0].tocaMs());
+    var out: std.ArrayList(u8) = .empty;
+    defer out.deinit(gpa);
+    try c.write(&out, gpa);
+    var back: Config = .{};
+    for (try kdl.parse(arena.allocator(), out.items, null)) |*n| _ = back.applyNode(n);
+    try t.expectEqual(aj, back.sounds[0].aj);
+    try t.expectEqual(Toque.segurar, back.sounds[0].toque);
+    try t.expectEqual(@as(u32, 12), back.sounds[0].vezes);
+    try t.expectEqual(@as(i64, 1_790_000_000), back.sounds[0].ultima);
+    // Um som sem nada disso não ganha nenhuma propriedade nova na linha.
+    out.clearRetainingCapacity();
+    var simples: Config = .{};
+    _ = simples.add("A", "a.mp3").?;
+    try simples.write(&out, gpa);
+    try t.expectEqualStrings("soundboard-sound \"A\" file=\"a.mp3\" id=0 volume=100\n", out.items);
+
+    var mau: Config = .{};
+    for (try kdl.parse(arena.allocator(), "soundboard-sound \"x\" file=\"x.mp3\" speed=99999 pitch=-300 effect=\"nada\" fade_in=1e30 press=\"?\" plays=-5 last=1e300\n", null)) |*n| _ = mau.applyNode(n);
+    const s = &mau.sounds[0];
+    try t.expectEqual(efeitos.vel_max, s.aj.vel);
+    try t.expectEqual(-efeitos.tom_max, s.aj.tom);
+    try t.expectEqual(efeitos.Efeito.nenhum, s.aj.efeito);
+    try t.expectEqual(efeitos.fade_max, s.aj.fade_in_ms);
+    try t.expectEqual(Toque.mesa, s.toque);
+    try t.expectEqual(@as(u32, 0), s.vezes);
+}
+
+test "mesa de som: na fila, um som espera o outro acabar, na ordem; o que repete dá a vez" {
+    const gpa = t.allocator;
+    var m = Mixer.init(gpa);
+    defer m.deinit();
+    var q: [frame_len]f32 = undefined;
+    m.tocar(try clip(gpa, 960 * 2, 100), .{ .slot = 1, .fila = true, .loop = true });
+    // A prévia toca à parte: não segura a fila nem é cortada por ela.
+    m.tocar(try clip(gpa, 960 * 40, 7), .{ .slot = slot_previa, .overlap = true });
+    try t.expect(m.render(&q));
+    try t.expectEqual(@as(f32, 107), q[0]);
+    m.tocar(try clip(gpa, 960, 200), .{ .slot = 2, .fila = true });
+    m.tocar(try clip(gpa, 960, 300), .{ .slot = 3, .fila = true });
+    try t.expect(m.filaMask().has(2) and m.filaMask().has(3));
+    try t.expect(!m.playingMask().has(2) and m.progresso(2) == null);
+    // O loop acaba a volta (mais um quadro) e sai.
+    const quer = [_]f32{ 107, 207, 307, 7 };
+    for (quer) |v| {
+        try t.expect(m.render(&q));
+        try t.expectEqual(v, q[0]);
+        try t.expectEqual(v, q[frame_len - 1]);
+    }
+    try t.expect(!m.filaMask().any());
+    // Cheia: o novo é que não entra.
+    for (0..max_voices + 3) |i| m.tocar(try clip(gpa, 960 * 3, 1), .{ .slot = @intCast(i), .fila = true });
+    try t.expect(m.playingMask().any() or m.filaMask().has(0));
+    try t.expect(!m.filaMask().has(max_voices));
+    // Parar um que espera tira ele da fila.
+    var um: Mask = .{};
+    um.set(4);
+    m.stopMask(um);
+    try t.expect(!m.filaMask().has(4));
+}
+
+test "mesa de som: recomeçar só corta o mesmo som" {
+    const gpa = t.allocator;
+    var m = Mixer.init(gpa);
+    defer m.deinit();
+    var q: [frame_len]f32 = undefined;
+    m.tocar(try clip(gpa, 9600, 100), .{ .slot = 1, .overlap = true });
+    m.tocar(try clip(gpa, 9600, 10), .{ .slot = 2, .overlap = true });
+    _ = m.render(&q);
+    m.tocar(try clip(gpa, 9600, 100), .{ .slot = 1, .overlap = true, .recomeca = true });
+    try t.expectEqual(@as(f32, 0), m.progresso(1).?);
+    try t.expect(m.progresso(2).? > 0);
+    _ = m.render(&q);
+    try t.expectEqual(@as(f32, 110), q[0]);
+}
+
+test "mesa de som: o microfone abaixa enquanto o som toca e volta sem degrau" {
+    const gpa = t.allocator;
+    var m = Mixer.init(gpa);
+    defer m.deinit();
+    m.duck = 0.25;
+    m.start(try clip(gpa, 960 * 10, 0), 1, 0, false);
+    var antes: i32 = 10_000;
+    var maior: i32 = 0;
+    for (0..30) |k| {
+        var pcm: [frame_len]i16 = @splat(10_000);
+        const som = m.mixFrame(&pcm, true, false, null, .{});
+        try t.expectEqual(k < 10, som);
+        for (0..960) |i| {
+            maior = @max(maior, @as(i32, @intCast(@abs(@as(i32, pcm[i * 2]) - antes))));
+            antes = pcm[i * 2];
+        }
+        if (k == 5) try t.expectEqual(@as(i32, 2500), antes);
+    }
+    try t.expect(maior <= 4);
+    try t.expectEqual(@as(i32, 10_000), antes);
+    try t.expectEqual(@as(f32, 1), m.mic_g);
+    // Sem a opção, nada muda.
+    m.duck = 1;
+    m.start(try clip(gpa, 960, 0), 1, 0, false);
+    var pcm: [frame_len]i16 = @splat(123);
+    _ = m.mixFrame(&pcm, true, false, null, .{});
+    for (pcm) |x| try t.expectEqual(@as(i16, 123), x);
+}
+
+test "mesa de som: a forma de onda acompanha o som, também num curto e num mudo" {
+    const gpa = t.allocator;
+    const p = try clip(gpa, 1000, 0);
+    defer gpa.free(p);
+    for (500..1000) |i| p[i * 2] = -2000;
+    p[999 * 2] = -32768;
+    var o: [100]u8 = undefined;
+    picos(p, &o);
+    try t.expectEqual(@as(u8, 0), o[49]);
+    try t.expectEqual(@as(u8, 15), o[50]);
+    try t.expectEqual(@as(u8, 255), o[99]);
+    picos(p[0..6], &o);
+    try t.expectEqual(@as(u8, 0), o[0]);
+    picos(&.{}, &o);
+    var curto = [_]i16{ 5, 5, 0, 0 };
+    picos(&curto, &o);
+    try t.expectEqual(@as(u8, 255), o[0]);
+    try t.expectEqual(@as(u8, 0), o[99]);
+}
+
+test "mesa de som: uma seleção solta em cima de um som vai junta e na ordem" {
+    var c: Config = .{};
+    for ("ABCDEF") |ch| _ = c.add(&.{ch}, "a.mp3").?;
+    var ids: Mask = .{};
+    ids.set(0); // A
+    ids.set(2); // C
+    const Ver = struct {
+        fn f(cfg: *const Config, quer: []const u8) !void {
+            for (quer, cfg.constSlice()) |q, *s| try t.expectEqual(q, s.name()[0]);
+        }
+    };
+    c.moverIds(ids, 4); // em E: descendo, depois dele
+    try Ver.f(&c, "BDEACF");
+    c.moverIds(ids, 1); // em B: subindo, antes dele
+    try Ver.f(&c, "ACBDEF");
+    c.moverIds(ids, 2); // em cima de um deles mesmo: nada
+    try Ver.f(&c, "ACBDEF");
 }
