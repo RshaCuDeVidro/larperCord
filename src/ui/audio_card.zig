@@ -20,7 +20,7 @@ const player = @import("audio_player.zig");
 const fonte = @import("audio_fonte.zig");
 
 /// Altura do cartão na conversa.
-pub const altura: f32 = 92;
+pub const altura: f32 = 96;
 const largura_max: f32 = 440;
 
 pub fn largura(avail: f32) f32 {
@@ -120,7 +120,8 @@ pub fn draw(ctx: *d.Ctx, dl: *c.ImDrawList, a: *const types.Attachment, r: d.Rec
         onda.tempo(&tb2, total_txt);
     const tf = fam.get(.medium);
     const tw = d.width(tf, 12, tlabel);
-    const wr: d.Rect = .{ .x = x0, .y = r.y + 50, .w = @max(right - tw - 12 - x0, 40), .h = 30 };
+    const slot_w = @max(tw, d.width(tf, 12, "0:00"));
+    const wr: d.Rect = .{ .x = x0, .y = r.y + 57, .w = @max(right - slot_w - 12 - x0, 40), .h = 27 };
     const step: f32 = 4;
     const n_bars: usize = @intFromFloat(@max(8, @floor(wr.w / step)));
 
@@ -187,14 +188,17 @@ pub fn draw(ctx: *d.Ctx, dl: *c.ImDrawList, a: *const types.Attachment, r: d.Rec
         std.fmt.bufPrint(&mb, "{s} · {s}", .{ size_txt, fname }) catch size_txt
     else
         size_txt;
-    d.text(dl, fam.get(.regular), 12, x0, r.y + 31, ctx.col(if (v.falha != .nenhuma) .danger else .faint).alpha(alpha), meta);
+    const row2_cy = r.y + 42;
+    const mf = fam.get(.regular);
+    d.text(dl, mf, 12, x0, d.centerY(.{ .x = x0, .y = row2_cy - 10, .w = 10, .h = 20 }, 12), ctx.col(if (v.falha != .nenhuma) .danger else .faint).alpha(alpha), meta);
+    const meta_right = x0 + d.width(mf, 12, meta);
 
-    // O volume, à direita da linha do tamanho.
-    const vol_x = audio_volume.barra(ctx, dl, right, r.y + 40, if (r.w >= 300) 64 else 40, ids, msg_id, alpha);
+    // A cápsula de volume, alinhada à linha de tamanho/formato.
+    const vol_x = audio_volume.barra(ctx, dl, right, row2_cy, if (r.w >= 320) 56 else 38, key, msg_id, alpha);
 
-    // O visualizador: à esquerda do volume, enquanto toca.
-    if (v.mine and r.w >= 380) {
-        const vr: d.Rect = .{ .x = vol_x - 10 - 84, .y = r.y + 34, .w = 84, .h = 12 };
+    // O visualizador: à esquerda do volume, enquanto toca, sem encostar no texto.
+    if (v.mine and vol_x - 10 - 76 > meta_right + 10) {
+        const vr: d.Rect = .{ .x = vol_x - 10 - 76, .y = row2_cy - 6, .w = 76, .h = 12 };
         if (viz_on or std.mem.max(f32, player.barras()) > 0.01) player.desenharFila(dl, vr, ctx.col(.accent).alpha(alpha));
         qa.mark(vr, "audio-viz:{d}", .{msg_id});
     }

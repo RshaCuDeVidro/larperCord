@@ -1,0 +1,27 @@
+# Os roteiros dos clipes do cartão de novidades da 0.8.5 (tools/gravar_novidades.sh 0.8.5).
+# Uma linha por clipe:
+#   clipe | argumentos do app | roteiro (passos de src/app_cena.zig)
+# na demonstração, fora da tela, no tema clássico escuro, numa janela de 1280x720 pontos;
+# `grava:x,y,w,h` é o pedaço que vira clipe, sempre 16:9 (1280 → 0,75; 1200 → 0,8;
+# 1129,412 → 0,85; 1066,667 → 0,9; 960 → 1; 800 → 1,2; 711,111 → 1,35; 640 → 1,5).
+#
+# Deixados de fora da demonstração:
+# - Arrastar arquivos para fora: exige soltar numa pasta ou outro programa fora da janela.
+# - Calls mais leves, menos memória no Wayland e vídeo convertido na placa: otimizações internas.
+
+# --- Calls ---
+soundboard-editor | | voz+clique:voice-view+mesa:nova+pausa:500+clique:voice-soundboard+pausa:600+grava:0,45,1066.667,600+pausa:250+direito:soundboard-tile:0+pausa:300+clique:soundboard-ctx-edit+pausa:400+em:soundboard-edit-trim:0:0.5,0.5+aperta+em:soundboard-edit-wave:0.22,0.5+solta+pausa:300+clique:soundboard-edit-effect:1+pausa:500+clique:soundboard-edit-effect:4+pausa:500+clique:soundboard-edit-test+pausa:650+clique:soundboard-edit-done+pausa:450+para
+voices | | voz+clique:voice-view+mesa:nova+pausa:500+clique:voice-soundboard+pausa:500+grava:0,45,1066.667,600+pausa:300+clique:soundboard-tab:3+pausa:500+clique:voice-rec-on+pausa:200+vozes+pausa:1100+clique:voice-rec-last:0:5+pausa:1600+para
+studio | | voz+clique:voice-view+mesa:nova+pausa:500+clique:voice-soundboard+pausa:500+clique:soundboard-studio+pausa:500+grava:0,0,1200,675+pausa:250+clique:studio-sound:0+pausa:300+clique:studio-sound:1+pausa:300+em:studio-clip:1:0.5,0.5+aperta+em:studio-track:1:0.35,0.5+solta+pausa:300+clique:studio-fx:0+pausa:300+clique:studio-fx-pick:2+pausa:350+clique:studio-play+pausa:1600+para
+
+# --- Conversa ---
+compress | | canal:500005+pausa:400+anexa:{raiz}/tools/novidades/0.8.4-conversa-{pt|en}.png+pausa:600+grava:80,45,1200,675+pausa:250+clique:upload-comprimir:0+pausa:800+clique:comprimir:formato:2+pausa:700+em:comprimir:qualidade:0.45,0.5+aperta+solta+pausa:900+clique:comprimir:ok+pausa:900+para
+gif-studio | | canal:500005+pausa:300+clique:composer-gif+pausa:400+paira:gif:0+pausa:150+clique:gif-caption:0+pausa:600+grava:80,22.5,1200,675+pausa:200+clique:gif-caption-text+texto:{deploy na sexta|friday deploy}+pausa:350+clique:gif-caption-style:neon+pausa:500+clique:gif-caption-add+pausa:250+texto:{sem testes!!|no tests!!}+pausa:350+em:gif-caption-preview:0.5,0.82+aperta+em:gif-caption-preview:0.5,0.22+solta+pausa:400+clique:gif-caption-style:fala+pausa:800+para
+file-viewer | | canal:500005+pausa:400+grava:40,22.5,1200,675+pausa:300+arquivo:{raiz}/tools/novidades/0.8.5-notas-{pt|en}.md+pausa:2200+clique:file-close+pausa:350+arquivo:{raiz}/tools/novidades/0.8.5-planilha-{pt|en}.csv+pausa:1800+clique:file-cell:1:0+pausa:1400+para
+downloads | | desliga:menu_submenus+canal:500005+pausa:400+mouse:700,400+roda:3+pausa:400+grava:150.588,0,1129.412,635.294+pausa:300+direito:att:@5:0+pausa:400+clique:menu:Salvar em Downloads+pausa:2500+para
+code-image | | srv:502000+canal:502010+pausa:500+grava:150.588,42.353,1129.412,635.294+pausa:300+paira:msg:@2+pausa:200+clique:code-image:#1+pausa:600+clique:code-image-bg:1+pausa:600+clique:code-image-bg:2+pausa:600+clique:code-image-numbers+pausa:500+clique:code-image-attach+pausa:1100+para
+composer-helpers | | canal:500005+pausa:400+grava:270,150,960,540+pausa:250+clique:composer+texto:=350*12+pausa:600+tecla:tab+pausa:1100+tecla:ctrl-a+tecla:backspace+pausa:250+texto:{meu cartão 4111 1111 1111 1111|my card 4111 1111 1111 1111}+pausa:250+tecla:enter+pausa:1800+clique:sensivel-voltar+pausa:600+para
+audio-volume | | canal:500008+pausa:400+anexa:{raiz}/src/ui/demo_audio.mp3+pausa:250+tecla:enter+pausa:500+grava:250,210,800,450+pausa:250+clique:voice-play:@4+pausa:500+em:audio-vol:@4:0.85,0.5+aperta+em:audio-vol:@4:0.42,0.5+solta+pausa:600+clique:audio-play:@1+pausa:500+clique:audio-mute:@1+pausa:600+clique:audio-mute:@1+pausa:800+para
+
+# --- Servidores ---
+view-as-role | | desliga:menu_submenus+srv:500000+canal:500005+pausa:400+clique:guild-header+pausa:250+clique:menu:Configurações do servidor…+pausa:500+clique:sv-aba:Cargos+pausa:400+grava:0,0,1280,720+pausa:250+clique:sv-cargo:500903+pausa:250+mouse:760,420+roda:-45+pausa:300+clique:button:{Ver o servidor como este cargo|View Server As Role}+pausa:2000+clique:ver-como-sair+pausa:900+para

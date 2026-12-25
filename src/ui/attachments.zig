@@ -59,7 +59,7 @@ pub fn blockHeight(list: []const Attachment, avail: f32, has_text: bool, msg_id:
         if (!shown(a)) continue;
         if (n > 0) h += gap;
         n += 1;
-        h += if (a.isImage()) imageSize(a, avail)[1] else if (audio_card.mostra(a, msg_id, i)) audio_card.altura else file_h;
+        h += if (a.isImage()) imageSize(a, avail)[1] else if (a.voice) voice_msg.altura else if (audio_card.mostra(a, msg_id, i)) audio_card.altura else file_h;
     }
     return if (n == 0) 0 else h;
 }
@@ -68,7 +68,7 @@ pub fn blockHeight(list: []const Attachment, avail: f32, has_text: bool, msg_id:
 pub fn blockWidth(list: []const Attachment, avail: f32, msg_id: types.Id) f32 {
     var w: f32 = 0;
     for (list, 0..) |*a, i| if (shown(a)) {
-        w = @max(w, if (a.isImage()) imageSize(a, avail)[0] else if (audio_card.mostra(a, msg_id, i)) audio_card.largura(avail) else fileWidth(avail));
+        w = @max(w, if (a.isImage()) imageSize(a, avail)[0] else if (a.voice) voice_msg.largura(avail) else if (audio_card.mostra(a, msg_id, i)) audio_card.largura(avail) else fileWidth(avail));
     };
     return w;
 }
@@ -98,7 +98,7 @@ pub fn draw(ctx: *d.Ctx, dl: *c.ImDrawList, m: *const StoredMessage, x: f32, y_i
         const r: d.Rect = if (a.isImage()) blk: {
             const sz = imageSize(a, avail);
             break :blk .{ .x = x, .y = y, .w = sz[0], .h = sz[1] };
-        } else if (audio) .{ .x = x, .y = y, .w = audio_card.largura(avail), .h = audio_card.altura } else .{ .x = x, .y = y, .w = fileWidth(avail), .h = file_h };
+        } else if (a.voice) .{ .x = x, .y = y, .w = voice_msg.largura(avail), .h = voice_msg.altura } else if (audio) .{ .x = x, .y = y, .w = audio_card.largura(avail), .h = audio_card.altura } else .{ .x = x, .y = y, .w = fileWidth(avail), .h = file_h };
         // Spoiler e sensível: a capa no lugar (nada é baixado até o clique).
         if (cover.hidden(ctx, m.msg.id, a.spoiler, a.sensitive)) |k| {
             cover.draw(ctx, dl, r, k, hid, m.msg.id, alpha);

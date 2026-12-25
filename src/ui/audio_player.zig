@@ -540,7 +540,7 @@ pub fn tocar(ctx: *d.Ctx, alvo: Alvo, from_ms: u32, frac: f32) bool {
         .start_frac = frac,
         .pos_ms = .init(from_ms),
         .speed = .init(if (alvo.tipo == .arquivo) velocidades[vel_idx] else 100),
-        .volume = .init(S.videoGain(ctx.st.settings.audio_volume)),
+        .volume = .init(S.videoGain(@import("audio_volume.zig").de(alvo.key))),
     };
     _ = live.fetchAdd(1, .acq_rel);
     const t = c.SDL_CreateThread(worker, "audio", r) orelse {
@@ -734,6 +734,10 @@ pub fn velocidade() u16 {
 pub fn trocarVelocidade() void {
     vel_idx = (vel_idx + 1) % velocidades.len;
     if (run) |r| if (kind == .arquivo) r.speed.store(velocidades[vel_idx], .release);
+}
+
+pub fn ativo() u64 {
+    return active;
 }
 
 /// O volume dos áudios (cartões e mensagens de voz) mudou: vale na hora para o que está tocando.

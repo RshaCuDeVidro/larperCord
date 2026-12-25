@@ -66,6 +66,8 @@
 //!   qr               a entrada pelo celular com um código de demonstração (o print
 //!                    nunca fala com o Discord: clicar no QR também cai aqui)
 //!   mascote          o mascote do canto parado em casa, sem seguir o mouse
+//!   vozes            injeta 20 s de voz Opus de mentira em net/voz_memoria para quem está na call
+//!   arquivo:<caminho> abre um arquivo local no visualizador de arquivos (ui/ver_arquivo.zig)
 //!   grava[:x,y,w,h | :@<marca>]  começa a gravar (a janela inteira, o recorte, ou a marca
 //!                    com uma margem)
 //!   para             para de gravar
@@ -502,6 +504,28 @@ fn executa(app: *App, p: []const u8, settled: bool) bool {
         @import("ui/mascote_pet.zig").qaHome();
         return true;
     }
+    if (eql(u8, nome, "vozes")) {
+        if (fase == 0) {
+            vozesDeMentira(app);
+            fase = 1;
+        }
+        return quadros > 2;
+    }
+    if (eql(u8, nome, "arquivo")) {
+        if (fase == 0 and arg.len > 0) {
+            var pb: [600]u8 = undefined;
+            if (std.fmt.bufPrintSentinel(&pb, "{s}", .{arg}, 0)) |z| {
+                var size: usize = 0;
+                if (c.SDL_LoadFile(z.ptr, &size)) |raw| {
+                    defer c.SDL_free(raw);
+                    const bytes = @as([*]const u8, @ptrCast(raw))[0..size];
+                    _ = @import("ui/ver_arquivo.zig").openBytes(std.fs.path.basename(arg), bytes);
+                }
+            } else |_| {}
+            fase = 1;
+        }
+        return curto(12, 250);
+    }
     const botao: ?c_int = if (eql(u8, nome, "clique")) 0 else if (eql(u8, nome, "direito")) 1 else if (eql(u8, nome, "paira")) null else return true;
     switch (fase) {
         0 => {
@@ -850,6 +874,36 @@ pub fn mesaDeMentira(nova: bool) void {
     _ = @import("platform/fsutil.zig").ensureDir("qa-out/mesa");
     const mp3 = @import("core/audio_pcm.zig").demo_mp3;
     _ = c.SDL_SaveFile(path.ptr, mp3.ptr, mp3.len);
+}
+
+/// 20 s de "fala" em Opus de verdade para cada pessoa da call (para o clipe de Vozes).
+fn vozesDeMentira(app: *App) void {
+    const cs = app.store.channel(app.st.voice orelse return) orelse return;
+    const mem = @import("net/voz_memoria.zig");
+    mem.ligado.store(true, .monotonic);
+    var err: c_int = 0;
+    const enc = c.opus_encoder_create(48_000, 2, c.OPUS_APPLICATION_VOIP, &err) orelse return;
+    defer c.opus_encoder_destroy(enc);
+    const agora = gw.nowMs();
+    var fase_som: f32 = 0;
+    for (0..1000) |i| {
+        const t = @as(f32, @floatFromInt(i)) / 50;
+        const forca = @abs(@sin(t * 2.1) * @cos(t * 0.7));
+        var pcm: [960 * 2]i16 = undefined;
+        for (0..960) |k| {
+            fase_som += (180 + 90 * @sin(t * 3)) * std.math.tau / 48_000;
+            const v: i16 = @trunc(@sin(fase_som) * forca * 12_000);
+            pcm[k * 2] = v;
+            pcm[k * 2 + 1] = v;
+        }
+        var q: [1500]u8 = undefined;
+        const n = c.opus_encode(enc, &pcm, 960, &q, q.len);
+        if (n <= 0) return;
+        for (cs.voice_members.items, 0..) |u, idx| if (u != app.store.me) {
+            const mod = 0.55 + 0.45 * @abs(@sin(t * (1.4 + @as(f32, @floatFromInt(idx)) * 0.6)));
+            mem.nota(u, q[0..@intCast(n)], @intCast(i * 960), agora + 1, -55 + forca * mod * 48);
+        };
+    }
 }
 
 /// A marca com o `@N` trocado pelo ID da mensagem; o que vem depois dos números fica

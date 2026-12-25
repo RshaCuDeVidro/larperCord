@@ -338,6 +338,7 @@ fn volMetade(app: *App) bool {
 }
 fn volDeVolta(app: *App) void {
     app.st.settings.audio_volume = 100;
+    @import("ui/audio_volume.zig").limpar();
     audio_player.mudarVolume(100);
 }
 

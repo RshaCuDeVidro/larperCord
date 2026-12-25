@@ -149,3 +149,54 @@ version "0.8.4" {
         caption en="An offline friend's profile says when larperCord last saw them online." pt="O perfil de um amigo offline diz quando o larperCord o viu online pela última vez." ja="オフラインのフレンドのプロフィールに、larperCordが最後にオンラインを見た時刻が表示されます。"
     }
 }
+
+// A 0.8.5: mesa de som refeita, Vozes, Estúdio, compressão, legenda de GIF refeita, ver
+// arquivos na conversa, baixar pelo app, código como imagem, ver como cargo, ajudas da caixa
+// e volume nos áudios. Arrastar para fora (precisa de outra janela do sistema) e melhorias
+// só de desempenho/memória ficam sem clipe.
+version "0.8.5" {
+    page "soundboard-editor" section="calls" clip="soundboard-editor" {
+        title en="Soundboard rebuilt, with a sound editor" pt="Mesa de som refeita, com editor de áudio" ja="新しくなったサウンドボードと音声エディター"
+        caption en="Colored folders, queue, multi-select and a waveform editor with trim, fades, pitch and effects like echo, cave and radio." pt="Pastas coloridas, fila, seleção múltipla e um editor com a onda para cortar, fades, tom e efeitos como eco, caverna e rádio." ja="色付きフォルダ、キュー、複数選択に加え、波形でトリムやフェード、エコー・ラジオなどのエフェクトをかけられます。"
+    }
+    page "voices" section="calls" clip="voices" {
+        title en="Clip someone's voice in a call" pt="Grave a voz de quem está na call" ja="通話中の声をクリップ保存"
+        caption en="Save the last 5, 15 or 30 seconds of a single person in the call as a soundboard sound. Off by default; nothing is saved unless you ask." pt="Salve os últimos 5, 15 ou 30 segundos de uma pessoa só da call como um som da mesa. Vem desligado e nada é salvo sem você pedir." ja="通話中の特定の人の直近5・15・30秒をサウンドボードの音として保存できます。初期設定はオフで、操作するまで保存されません。"
+    }
+    page "studio" section="calls" clip="studio" {
+        title en="Soundboard Studio" pt="Estúdio da mesa de som" ja="サウンドボード・スタジオ"
+        caption en="An eight-track timeline to mix your sounds and clipped voices, with per-track effects, trim, split and undo." pt="Uma linha do tempo de oito faixas para juntar seus sons e vozes gravadas, com efeito por faixa, corte, divisão e desfazer." ja="8トラックのタイムラインで音や録音した声を組み合わせ、トラックごとのエフェクト、分割、取り消しができます。"
+    }
+    page "compress" section="chat" clip="compress" {
+        title en="Compress large attachments right here" pt="Comprima anexos grandes aqui mesmo" ja="大きな添付ファイルをアプリ内で圧縮"
+        caption en="Images, GIFs and videos over Discord's limit open a before-and-after window with format, quality, resolution and trim." pt="Imagens, GIFs e vídeos acima do limite do Discord abrem uma janela com antes e depois, formato, qualidade, resolução e corte." ja="Discordの上限を超える画像・GIF・動画は、前後比較しながら形式・画質・解像度・トリムを調整して圧縮できます。"
+    }
+    page "gif-studio" section="chat" clip="gif-studio" {
+        title en="Redesigned GIF and image captioning" pt="Legenda de GIF e imagem refeita" ja="新しくなったGIF・画像キャプション"
+        caption en="A bigger preview with a timeline, fifteen styles and up to six draggable text layers, for GIFs and chat images." pt="Prévia maior com linha do tempo, quinze estilos prontos e até seis textos soltos que você arrasta, em GIFs e imagens." ja="タイムライン付きの大きなプレビュー、15種類のスタイル、最大6つの動かせるテキストをGIFや画像に入れられます。"
+    }
+    page "file-viewer" section="chat" clip="file-viewer" {
+        title en="View files right in the chat" pt="Veja arquivos direto na conversa" ja="チャット内でファイルをそのまま表示"
+        caption en="Text and code with search, formatted Markdown, spreadsheets (.csv and .xlsx) and sandboxed PDFs, with text selection." pt="Texto e código com busca, Markdown formatado, planilhas (.csv e .xlsx) e PDFs isolados, tudo com seleção de texto." ja="検索付きテキストやコード、整形されたMarkdown、表計算(.csv/.xlsx)、隔離されたPDFをテキスト選択付きで開けます。"
+    }
+    page "downloads" section="chat" clip="downloads" {
+        title en="Download files inside the app" pt="Baixe arquivos pelo próprio app" ja="アプリ内でファイルをダウンロード"
+        caption en="Click a file or save media to download it right here with progress, a queue and quick buttons to open it." pt="Clique num arquivo ou salve uma mídia para baixar aqui mesmo, com andamento, fila e botões para abrir na hora." ja="ファイルやメディアをアプリ内でそのまま保存。進捗やキュー表示と、すぐ開けるボタンが付きます。"
+    }
+    page "code-image" section="chat" clip="code-image" {
+        title en="Code blocks as images" pt="Blocos de código como imagem" ja="コードブロックを画像に"
+        caption en="The Image button on any code block renders a PNG in your theme's colors, ready to copy, attach or save." pt="O botão Imagem nos blocos de código gera um PNG com as cores do seu tema, pronto para copiar, anexar ou salvar." ja="コードブロックの「画像」ボタンから、テーマの色でPNGを作成してコピー・添付・保存できます。"
+    }
+    page "view-as-role" section="servers" clip="view-as-role" {
+        title en="View server as a role" pt="Ver o servidor como um cargo" ja="ロールとしてサーバーを表示"
+        caption en="In Server Settings → Roles, preview channels and buttons as someone who only has that role." pt="Em Configurações do servidor → Cargos, veja os canais e botões como para quem só tem aquele cargo." ja="サーバー設定のロールから、そのロールだけを持つ人にチャンネルやボタンがどう見えるか確認できます。"
+    }
+    page "composer-helpers" section="chat" clip="composer-helpers" {
+        title en="A smarter message box" pt="Uma caixa de mensagem mais esperta" ja="より賢くなった入力欄"
+        caption en="Turn =350*12 into the answer with Tab, paste tables aligned, and get warned before sending a card number, ID or token." pt="Transforme =350*12 no resultado com Tab, cole tabelas alinhadas e receba aviso antes de mandar cartão, CPF ou token." ja="=350*12をTabで計算結果に変換、表の整形貼り付け、カード番号やトークン送信前の警告に対応しました。"
+    }
+    page "audio-volume" section="chat" clip="audio-volume" {
+        title en="Volume bar on voice and audio" pt="Barra de volume nos áudios" ja="音声メッセージとオーディオに音量バー"
+        caption en="Voice messages, audio attachments and Discord soundboard sounds now have their own volume slider and mute button." pt="Mensagens de voz, arquivos de áudio e sons da mesa do Discord agora têm barra de volume e botão de silenciar." ja="音声メッセージ、オーディオ添付ファイル、Discordサウンドボードの音に音量バーとミュートが付きました。"
+    }
+}
