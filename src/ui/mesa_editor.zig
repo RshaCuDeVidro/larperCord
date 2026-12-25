@@ -471,7 +471,7 @@ fn som(ctx: *d.Ctx, dl: *c.ImDrawList, snd: *mesa.Sound, x: f32, y0: f32, w: f32
     return y;
 }
 
-fn nomeEfeito(e: efeitos.Efeito) []const u8 {
+pub fn nomeEfeito(e: efeitos.Efeito) []const u8 {
     return switch (e) {
         .nenhum => i18n.tr("Nenhum", "None"),
         .eco => i18n.tr("Eco", "Echo"),

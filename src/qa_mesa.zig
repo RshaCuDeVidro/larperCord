@@ -558,6 +558,56 @@ pub const ops = [_]Op{
     shot("mesa-vozes-faixa"),
     click("voice-rec-stop"),
     expect("parar salva o que foi falado", segundaVoz),
+    s("mesa: estúdio"),
+    run(abrirNoCanto),
+    wait(200),
+    click("soundboard-studio"),
+    wait(200),
+    expect("abre no lugar da mesa", estudioAberto),
+    shot("estudio-vazio"),
+    click("studio-sound:1"),
+    click("studio-track:1"),
+    click("studio-sound:3"),
+    click("studio-track:2"),
+    run(vozNoEstudio),
+    wait(1500),
+    expect("três sons em três faixas, cada um com a onda", tresFaixas),
+    shot("estudio"),
+    drag(at("studio-clip:0", 0.5, 0.6), at("studio-track:4", 0.5, 0.5)),
+    expect("arrastar muda de faixa e de lugar", arrastou),
+    .{ .key = .{ .key = c.ImGuiKey_Z, .ctrl = true } },
+    expect("Ctrl+Z volta", desfez),
+    drag(at("studio-clip:2", 0.995, 0.6), at("studio-clip:2", 0.5, 0.6)),
+    expect("puxar a ponta corta", cortou),
+    click("studio-solo:2"),
+    expect("solo", solo2),
+    click("studio-fx:2"),
+    wait(150),
+    click("studio-fx-pick:1"),
+    expect("a faixa ganha eco", eco2),
+    drag(at("studio-sound:0", 0.5, 0.5), at("studio-track:5", 0.4, 0.5)),
+    expect("um som arrastado da lista cai onde soltou", caiu),
+    click("studio-split"),
+    click("studio-solo:2"),
+    click("studio-play"),
+    expect("toca", tocaEstudio),
+    wait(700),
+    shot("estudio-tocando"),
+    expect("o cursor anda", cursorAnda),
+    click("studio-play"),
+    expect("e para", paraEstudio),
+    run(contaSons),
+    click("studio-save"),
+    expect("salvar cria um som novo na mesa, com áudio de verdade", misturaSalva),
+    esc,
+    esc,
+    expect("Esc volta à mesa", estudioFechado),
+    run(releProjeto),
+    expect("e o projeto continua lá ao abrir de novo", mesmoProjeto),
+    run(tiraSomUsado),
+    expect("apagar um som da mesa tira ele das faixas", semOSom),
+    esc,
+    wait(200),
     run(sairDaCall),
     wait(300),
     expect("sair da call apaga o que estava na memória", nadaGuardado),
@@ -644,4 +694,93 @@ fn abrirNovo(_: *App) void {
 }
 fn abrirNoCanto(app: *App) void {
     app.st.popup = .{ .mesa_som = .{ .x = 300, .y = 640 } };
+}
+
+const estudio = @import("ui/estudio.zig");
+fn estudioAberto(_: *App) bool {
+    return estudio.aberto and tem("studio-play") and tem("studio-track:0");
+}
+fn estudioFechado(_: *App) bool {
+    return !estudio.aberto and tem("soundboard-studio");
+}
+/// A última voz gravada, na faixa escolhida.
+fn vozNoEstudio(app: *App) void {
+    _ = app;
+    const x = &mesa_ui.cfg.sounds[mesa_ui.cfg.n - 1];
+    _ = estudio.proj.por(x.id, x.ms, 2, 0);
+}
+fn tresFaixas(_: *App) bool {
+    const l = estudio.proj.lista();
+    if (l.len != 3) return false;
+    for (l, 0..) |*k, i| if (k.faixa != i or k.dur() < 500 or !estudio.qaTemOnda(k.som)) return false;
+    return true;
+}
+fn arrastou(_: *App) bool {
+    const k = &estudio.proj.clipes[0];
+    return k.faixa == 4 and k.pos > 0;
+}
+fn desfez(_: *App) bool {
+    const k = &estudio.proj.clipes[0];
+    return k.faixa == 0 and k.pos == 0;
+}
+fn cortou(_: *App) bool {
+    const k = &estudio.proj.clipes[2];
+    return k.dur() > 8000 and k.dur() < 12_000;
+}
+fn solo2(_: *App) bool {
+    return estudio.proj.faixas[2].solo;
+}
+fn eco2(_: *App) bool {
+    return estudio.proj.faixas[2].efeito == .eco;
+}
+fn caiu(_: *App) bool {
+    for (estudio.proj.lista()) |*k| if (k.faixa == 5 and k.pos > 1000 and k.som == mesa_ui.cfg.sounds[0].id) return true;
+    return false;
+}
+var onde_estava: u32 = 0;
+fn tocaEstudio(_: *App) bool {
+    onde_estava = estudio.qaOnde();
+    return mesa_audio.previa_estado.load(.acquire) == 2;
+}
+fn cursorAnda(_: *App) bool {
+    return estudio.qaOnde() > onde_estava + 300;
+}
+fn paraEstudio(_: *App) bool {
+    return mesa_audio.previa_estado.load(.acquire) == 0;
+}
+fn contaSons(_: *App) void {
+    vozes_antes = mesa_ui.cfg.n;
+}
+fn misturaSalva(_: *App) bool {
+    if (mesa_ui.cfg.n != vozes_antes + 1) return false;
+    const x = &mesa_ui.cfg.sounds[mesa_ui.cfg.n - 1];
+    var pb: [600]u8 = undefined;
+    const bytes = mesa_audio.readFile(mesa_audio.soundPath(&pb, x.file()) orelse return false) catch return false;
+    defer c.SDL_free(@constCast(bytes.ptr));
+    const ca = std.heap.c_allocator;
+    const tr = mesa.decodeTrecho(ca, bytes, mesa.max_ms, 0, 0, @import("net/voz_audio.zig").OpusDec) catch return false;
+    defer ca.free(tr.pcm);
+    var pico: u16 = 0;
+    for (tr.pcm) |v| pico = @max(pico, @abs(v));
+    // O eco da faixa 3 dá a cauda.
+    const esperado = estudio.proj.dur() + 1400;
+    return pico > 3000 and tr.total_ms + 60 > esperado and tr.total_ms < esperado + 60;
+}
+var guardado: @import("core/estudio.zig").Projeto = .{};
+fn releProjeto(_: *App) void {
+    guardado = estudio.proj;
+    estudio.qaEsquecer();
+    estudio.abrir();
+}
+fn mesmoProjeto(_: *App) bool {
+    if (estudio.proj.n != guardado.n or guardado.n < 4) return false;
+    for (estudio.proj.lista(), guardado.lista()) |a, b| if (!std.meta.eql(a, b)) return false;
+    return std.meta.eql(estudio.proj.faixas, guardado.faixas);
+}
+fn tiraSomUsado(_: *App) void {
+    mesa_ui.remove(mesa_ui.cfg.indexOf(estudio.proj.clipes[0].som).?);
+}
+fn semOSom(_: *App) bool {
+    for (estudio.proj.lista()) |*k| if (k.som == guardado.clipes[0].som) return false;
+    return estudio.proj.n > 0;
 }

@@ -26,6 +26,7 @@ const editor = @import("mesa_editor.zig");
 const busca = @import("sons_busca_ui.zig");
 const discord = @import("sons_discord.zig");
 const vozes = @import("gravar_voz.zig");
+const estudio = @import("estudio.zig");
 const ui = @import("mesa_som.zig");
 const mesa = @import("../core/mesa_som.zig");
 const mesa_audio = @import("../net/mesa_audio.zig");
@@ -114,7 +115,7 @@ pub fn pastaAberta() []const u8 {
 
 /// O Esc é do que está aberto dentro do painel (o nome de uma pasta, os marcados).
 pub fn ownsEsc() bool {
-    return ui.painel.aberto(ui.frameAgora()) and (nomeando != null or marcando or arrastando);
+    return ui.painel.aberto(ui.frameAgora()) and (estudio.aberto or nomeando != null or marcando or arrastando);
 }
 
 /// Direto nas vozes (o menu de uma pessoa da call).
@@ -157,7 +158,7 @@ pub fn draw(ctx: *d.Ctx, x: f32, y: f32) void {
     if (secao == .pasta and pasta >= cfg.n_pastas) secao = .todos;
     if ((secao == .recentes or secao == .mais) and !s.soundboard_history) secao = .todos;
 
-    const t = estado.tamanho(ctx.win.w, ctx.win.h, @floatFromInt(s.soundboard_w), @floatFromInt(s.soundboard_h), grande);
+    const t = estado.tamanho(ctx.win.w, ctx.win.h, @floatFromInt(s.soundboard_w), @floatFromInt(s.soundboard_h), grande or estudio.aberto);
     const r = popup.lugar(ctx, x, y, t.w, t.h, .{});
     painel_rect = r;
     const dl = popup.beginWindow("##soundboard", r);
@@ -186,9 +187,10 @@ pub fn draw(ctx: *d.Ctx, x: f32, y: f32) void {
         .sub = sub,
         .sub_cor = if (ruim) ctx.col(.danger) else null,
         .fechar = .{ .id = id_panel, .marca = "soundboard-close" },
-        .direita = 74,
+        .direita = 74 + larguraEstudio(ctx) + 8,
     });
     if (top.fechou) {
+        if (estudio.aberto) estudio.fechar();
         ui.painel.editando = null;
         return popup.close(ctx);
     }
@@ -203,7 +205,22 @@ pub fn draw(ctx: *d.Ctx, x: f32, y: f32) void {
         }
     }
 
+    if (!estudio.aberto) {
+        // O modo avançado (ui/estudio.zig).
+        const el = i18n.tr("Estúdio", "Studio");
+        const ew = larguraEstudio(ctx);
+        const er: d.Rect = .{ .x = r.right() - pad + 6 - 30 - 36 - 36 - 8 - ew, .y = r.y + (moldura.cab_h - 28) / 2, .w = ew, .h = 28 };
+        qa.mark(er, "soundboard-studio", .{});
+        const eh = pecas.chip(ctx, dl, id_panel + 3, er, el, false);
+        d.tip(ctx, er, i18n.tr("Modo avançado: junte sons e vozes em faixas", "Advanced mode: combine sounds and voices on tracks"), eh.hovered);
+        if (eh.clicked) {
+            ui.painel.editando = null;
+            estudio.abrir();
+        }
+    }
+
     const topo = top.faixa.bottom();
+    if (estudio.aberto) return estudio.draw(ctx, dl, .{ .x = r.x, .y = topo, .w = r.w, .h = r.bottom() - topo });
     if (ui.painel.editando) |id| return editor.draw(ctx, dl, .{ .x = r.x, .y = topo, .w = r.w, .h = r.bottom() - topo }, id);
 
     const largo = r.w >= estado.largo_w;
@@ -278,6 +295,10 @@ fn beiradas(ctx: *d.Ctx, r: d.Rect) void {
         s.soundboard_h = @intFromFloat(r.h);
         grande = false;
     }
+}
+
+fn larguraEstudio(ctx: *const d.Ctx) f32 {
+    return pecas.larguraChip(ctx, i18n.tr("Estúdio", "Studio"));
 }
 
 fn cursor(no_x: bool, no_y: bool, acima: bool) void {

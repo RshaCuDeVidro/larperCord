@@ -210,6 +210,9 @@ pub fn cuidar(ctx: *d.Ctx) void {
     };
     colherImportacoes(ctx);
     @import("gravar_voz.zig").cuidar(ctx);
+    // Fecharam a mesa com o estúdio aberto: ele para e guarda.
+    const estudio = @import("estudio.zig");
+    if (estudio.aberto and !painel.aberto(frameAgora())) estudio.fechar();
     // A lista mudou (pôs, tirou, renomeou, volume, atalho): vai para o settings.kdl.
     if (uso_mudou) {
         uso_mudou = false;
@@ -586,6 +589,7 @@ fn importFailed(st: *state.State, now_ms: i64, e: mesa_audio.LoadError) void {
 /// seguem pelo lugar fixo deles.
 pub fn remove(i: usize) void {
     if (i >= cfg.n) return;
+    @import("estudio.zig").tirarSom(cfg.sounds[i].id);
     mesa_audio.esquecerLugar(cfg.sounds[i].id);
     voz_audio.wakeBoard();
     var fb: [mesa.file_max]u8 = undefined;

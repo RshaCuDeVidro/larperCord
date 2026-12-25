@@ -444,6 +444,20 @@ pub fn previa(bytes: []u8) void {
     previa_estado.store(1, .release);
 }
 
+/// O mesmo com o som já decodificado (o estúdio): `pcm` é do c_allocator, e quem toca solta.
+pub fn previaPcm(pcm: []i16) void {
+    c.SDL_LockSpinlock(&lock);
+    defer c.SDL_UnlockSpinlock(&lock);
+    if (previa_bytes) |old| alloc.free(old);
+    if (previa_pcm) |old| alloc.free(old);
+    previa_bytes = null;
+    previa_pcm = pcm;
+    previa_pcm_gen = previa_parar.fetchAdd(1, .acq_rel) +% 1;
+    previa_tem.store(true, .release);
+    previa_falhou.store(0, .release);
+    previa_estado.store(1, .release);
+}
+
 /// Para a prévia (a que toca e a que ia tocar); os sons da lista continuam.
 pub fn pararPrevia() void {
     c.SDL_LockSpinlock(&lock);
