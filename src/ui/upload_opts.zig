@@ -69,6 +69,23 @@ pub fn cardButtons(ctx: *d.Ctx, dl: *c.ImDrawList, i: usize, u: *Upload, pr: d.R
     eye(dl, sr.x + sr.w / 2, sr.y + sr.h / 2, if (u.spoiler) ctx.col(.accent_text) else ctx.col(.text), u.spoiler);
     d.tip(ctx, sr, if (u.spoiler) i18n.tr("Tirar o spoiler", "Remove spoiler") else i18n.tr("Marcar como spoiler", "Mark as spoiler"), sh.hovered);
     if (sh.clicked) u.spoiler = !u.spoiler;
+    // Comprimir (ui/comprimir.zig): duas setas se encontrando.
+    if (u.comprime and @import("comprimir.zig").ligado(ctx.st)) {
+        const kr: d.Rect = .{ .x = sr.right() + 4, .y = ar.y, .w = 24, .h = 18 };
+        const kh = d.hit(ctx, 0x7D60 + i, kr);
+        qa.mark(kr, "upload-comprimir:{d}", .{i});
+        d.rect(dl, kr, ctx.col(.overlay).alpha(if (kh.hovered) 1 else 0.85), radius);
+        const cx = kr.x + kr.w / 2;
+        const cy = kr.y + kr.h / 2;
+        const col = ctx.col(.text);
+        for ([_]f32{ -1, 1 }) |s| {
+            d.line(dl, cx + s * 8, cy, cx + s * 2, cy, col, 1.4);
+            d.line(dl, cx + s * 2, cy, cx + s * 4.8, cy - 2.8, col, 1.4);
+            d.line(dl, cx + s * 2, cy, cx + s * 4.8, cy + 2.8, col, 1.4);
+        }
+        d.tip(ctx, kr, i18n.tr("Comprimir", "Compress"), kh.hovered);
+        if (kh.clicked) ctx.act(.{ .comprimir_upload = i });
+    }
 }
 
 fn load(alt: []const u8) void {

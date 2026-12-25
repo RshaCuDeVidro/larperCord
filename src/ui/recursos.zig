@@ -148,6 +148,19 @@ fn card(p: anytype, r: lista.Recurso, i: usize, name: []const u8, desc: []const 
         p.w = save_w;
     }
 
+    // Comprimir sem perguntar mora no cartão da compressão.
+    if (std.mem.eql(u8, r.id, "comprimir") and on) {
+        const save_x = p.x;
+        const save_w = p.w;
+        p.x = x;
+        p.w = w;
+        p.y = y;
+        p.toggle(i18n.tr("Comprimir sem perguntar", "Compress without asking"), i18n.tr("Passou do limite, já comprime para caber, com o andamento em cima da caixa. Você ainda manda a mensagem.", "Over the limit, it compresses to fit right away, with progress above the box. You still send the message."), &s.comprimir_sozinho);
+        y = p.y;
+        p.x = save_x;
+        p.w = save_w;
+    }
+
     // Os prazos do "Apagar depois de…" moram no cartão (ui/autodestruir.zig lê).
     if (std.mem.eql(u8, r.id, "autodestruir") and on) y = prazosAutodestruir(p, x, y, w);
 

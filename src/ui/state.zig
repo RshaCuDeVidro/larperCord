@@ -98,6 +98,8 @@ pub const Popup = union(enum) {
     recorte_foto,
     /// Legendar um GIF do seletor (ui/legenda_gif.zig; o estado fica lá).
     legenda_gif,
+    /// Comprimir anexos (ui/comprimir.zig; o estado fica lá).
+    comprimir,
     /// "Editar perfil do servidor": apelido, pronomes, bio, foto e banner de lá
     /// (ui/perfil_servidor.zig).
     perfil_servidor: struct { guild: Id },
@@ -222,6 +224,8 @@ pub const Upload = struct {
     /// Uma imagem parada que o editor abre (JPEG, PNG sem animação, BMP): ganha o
     /// botão Editar no cartão (ui/editor_imagem.zig).
     editavel: bool = false,
+    /// Um tipo que a compressão conhece (core/compressao.zig): ganha o botão no cartão.
+    comprime: bool = false,
 
     pub fn name(u: *const Upload) []const u8 {
         return std.fs.path.basename(u.path);
@@ -393,6 +397,8 @@ pub const State = struct {
     toast: Toast = .{},
     viewer: ?Viewer = null,
     uploads: std.ArrayList(Upload) = .empty,
+    /// Quanto pode ter um arquivo na conversa aberta (app_comprimir.zig mantém).
+    limite_anexo: u64 = @import("../core/compressao.zig").limite_base,
     /// Contador de "geração" do tema (invalida caches de layout).
     theme_gen: u8 = 0,
     nonce: u64 = 1,

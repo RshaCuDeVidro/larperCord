@@ -2998,6 +2998,9 @@ const ops_ctl = [_]Op{expect("pronto", ready)} ++ @import("qa_ctl.zig").ops;
 const ops_legenda = [_]Op{expect("pronto", ready)} ++ @import("qa_legenda.zig").ops;
 const ops_imagem = [_]Op{expect("pronto", ready)} ++ @import("qa_imagem.zig").ops;
 const ops_mesa = [_]Op{expect("pronto", ready)} ++ @import("qa_mesa.zig").ops;
+const ops_comprimir = [_]Op{expect("pronto", ready)} ++ @import("qa_comprimir.zig").ops;
+const ops_comprimir_tema = [_]Op{expect("pronto", ready)} ++ @import("qa_comprimir.zig").ops_tema;
+const ops_comprimir_sem = [_]Op{expect("pronto", ready)} ++ @import("qa_comprimir.zig").ops_sem;
 const ops_imagem_tema = [_]Op{expect("pronto", ready)} ++ @import("qa_imagem.zig").ops_tema;
 const ops_idioma = [_]Op{expect("pronto", ready)} ++ @import("qa_idioma.zig").ops;
 const ops_inspetor = [_]Op{expect("pronto", ready)} ++ @import("qa_inspetor.zig").ops;
@@ -3498,6 +3501,9 @@ const suites = [_]struct { []const u8, []const Op }{
     .{ "imagem", &ops_imagem },
     .{ "legenda", &ops_legenda },
     .{ "imagem-tema", &ops_imagem_tema },
+    .{ "comprimir", &ops_comprimir },
+    .{ "comprimir-tema", &ops_comprimir_tema },
+    .{ "comprimir-sem-ffmpeg", &ops_comprimir_sem },
     .{ "idioma", &ops_idioma },
     .{ "inspetor", &ops_inspetor },
     .{ "arrastar", &ops_arrastar },

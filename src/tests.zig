@@ -45,6 +45,7 @@ test {
     _ = @import("core/legenda_gif.zig");
     _ = @import("core/legenda_projeto.zig");
     _ = @import("ui/legenda_copiar.zig");
+    _ = @import("core/compressao.zig");
     _ = @import("core/gif_mosaico.zig");
     _ = @import("core/imagem_mostrada.zig");
     _ = @import("core/imagem_cache.zig");

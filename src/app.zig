@@ -66,6 +66,7 @@ const app_conjuntos = @import("app_conjuntos.zig");
 const app_lembretes = @import("app_lembretes.zig");
 const app_agendadas = @import("app_agendadas.zig");
 const app_pastas = @import("app_pastas.zig");
+const app_comprimir = @import("app_comprimir.zig");
 const app_dividir = @import("app_dividir.zig");
 const app_autodestruir = @import("app_autodestruir.zig");
 const app_tempo_fala = @import("app_tempo_fala.zig");
@@ -504,6 +505,7 @@ pub const App = struct {
         // A figurinha como imagem: uma thread só dela, nem a da interface nem a da rede.
         figurinha_imagem.init(app.win.wake_type);
         @import("ui/legenda_gif.zig").init(app.win.wake_type);
+        @import("ui/comprimir.zig").init(app.win.wake_type);
         // Buscar sons da mesa de som: nada roda até a aba abrir.
         @import("net/sons_busca_net.zig").init(app.win.wake_type);
 
@@ -681,6 +683,7 @@ pub const App = struct {
         @import("ui/editor_imagem.zig").dropTexture();
         @import("ui/recorte_foto.zig").dropTexture();
         @import("ui/legenda_gif.zig").dropTexture();
+        @import("ui/comprimir.zig").dropTexture();
         // Windows: o ícone do balão é desta janela (o próximo usa a do ícone da bandeja).
         sys.toastExpire(0, true);
         c.cImGui_ImplSDLRenderer3_Shutdown();
@@ -901,6 +904,8 @@ pub const App = struct {
         // A legenda de um GIF sendo feita (o arquivo dela mora na pasta temporária, e a
         // thread usa o libcurl).
         @import("ui/legenda_gif.zig").shutdown();
+        // Um anexo sendo comprimido: para (e mata o ffmpeg) antes de a pasta temporária sair.
+        @import("ui/comprimir.zig").shutdown();
         // Buscar sons: os pedidos no ar param antes do curl sair.
         @import("net/sons_busca_net.zig").shutdown();
         temporarios.limparTudo();
@@ -1007,9 +1012,6 @@ pub const App = struct {
 
     // --- Anexos ----------------------------------------------------------------
 
-    /// Limite do Discord para quem não tem Nitro.
-    const max_upload = envio.max_upload;
-
     fn clearUploads(app: *App) void {
         for (app.st.uploads.items) |u| dropUpload(u);
         app.st.uploads.clearRetainingCapacity();
@@ -1017,42 +1019,16 @@ pub const App = struct {
 
     /// Tira um arquivo da bandeja. O de imagem colada ou editada era só nosso: apaga.
     fn dropUpload(u: @import("ui/state.zig").Upload) void {
+        @import("ui/comprimir.zig").largarArquivo(u.path);
         if (types.isPastedFile(u.path)) temporarios.apagar(u.path);
         std.heap.c_allocator.free(u.path);
         if (u.alt.len > 0) std.heap.c_allocator.free(u.alt);
     }
 
-    /// Coloca um arquivo na bandeja da próxima mensagem.
+    /// Coloca um arquivo na bandeja da próxima mensagem (ou na janela de comprimir, se passou
+    /// do limite).
     pub fn attachFile(app: *App, path: []const u8) void {
-        const st = &app.st;
-        if (st.uploads.items.len >= 10) return st.showToast(now(), true, "no máximo 10 arquivos por mensagem", "at most 10 files per message", .{});
-        const z = std.heap.c_allocator.dupeSentinel(u8, path, 0) catch return;
-        var info: c.SDL_PathInfo = undefined;
-        if (!c.SDL_GetPathInfo(z.ptr, &info) or info.type != c.SDL_PATHTYPE_FILE) {
-            std.heap.c_allocator.free(z);
-            return st.showToast(now(), true, "não consegui abrir esse arquivo", "couldn't open that file", .{});
-        }
-        if (info.size > max_upload) {
-            std.heap.c_allocator.free(z);
-            return st.showToast(now(), true, "arquivo maior que 10 MB (limite do Discord sem Nitro)", "file larger than 10 MB (Discord's limit without Nitro)", .{});
-        }
-        var up: @import("ui/state.zig").Upload = .{ .path = z, .size = info.size };
-        // Imagem? Lê só as dimensões (para reservar o espaço na conversa).
-        var size: usize = 0;
-        if (c.SDL_LoadFile(z.ptr, &size)) |data| {
-            defer c.SDL_free(data);
-            var w: c_int = 0;
-            var h: c_int = 0;
-            var comp: c_int = 0;
-            if (c.stbi_info_from_memory(@ptrCast(data), @intCast(size), &w, &h, &comp) != 0 and w > 0 and h > 0) {
-                up.width = @intCast(@min(w, 65535));
-                up.height = @intCast(@min(h, 65535));
-                // Imagem parada: ganha o Editar (cortar e esconder pedaços).
-                up.editavel = @import("core/imagem_edicao.zig").podeEditar(@as([*]const u8, @ptrCast(data))[0..size]);
-            }
-        }
-        st.uploads.append(app.gpa, up) catch std.heap.c_allocator.free(z);
-        st.focus_input = true;
+        app_comprimir.anexar(app, path);
     }
 
     fn pickedCb(data: ?*anyopaque, list: [*c]const [*c]const u8, _: c_int) callconv(.c) void {
@@ -1259,6 +1235,7 @@ pub const App = struct {
         app.colecionaveis_asked = false;
         app.profile_asks.clearRetainingCapacity();
         app.clearUploads();
+        @import("ui/comprimir.zig").reset();
         app.st.viewer = null;
         app.st.saved.clear(app.gpa);
         app.st.saved.owner = 0;
@@ -2354,6 +2331,7 @@ pub const App = struct {
         const ch = st.activeChannel() orelse return;
         // Não dá para mandar agora: o texto continua na caixa.
         if (!app.sendAllowed(ch)) return app.keepDraft(text);
+        if (!app_comprimir.podeEnviar(app, ch)) return app.keepDraft(text);
         // O que foi escolhido na lista vira a menção exata (pelo ID).
         const chosen = mentions.expand(app.gpa, &app.store, app.guildOfChannel(ch), text, autocomplete.tokens()) catch return;
         defer app.gpa.free(chosen);
@@ -3437,7 +3415,11 @@ pub const App = struct {
                 u.height = r.height;
                 // O editor de imagem não abre GIF (a legenda faz um).
                 u.editavel = !std.ascii.endsWithIgnoreCase(r.path, ".gif");
+                u.comprime = true;
+                // O PNG editado passou do limite: a janela de comprimir abre com ele.
+                if (u.size > st.limite_anexo) app_comprimir.daBandeja(app, r.index);
             },
+            .comprimir_upload => |i| app_comprimir.daBandeja(app, i),
             .paste_image => app.pasteImage(),
             .paste_text_file => |t| app.pasteTextFile(t),
             .send_recording => |rec| app.sendRecording(rec),
@@ -4854,6 +4836,7 @@ pub const App = struct {
             if (gif_clips.pump(&app.images, &app.store)) bg_dirty = true;
             if (app.pumpStickerImages()) bg_dirty = true;
             if (app.pumpCaptionGif()) bg_dirty = true;
+            if (app_comprimir.pump(app)) bg_dirty = true;
             // Texto dentro das imagens: o que foi lido e o que as threads de mídia guardaram.
             @import("app_ocr.zig").pump(app);
             if (app.images.takeCopied()) |ok| {
@@ -5472,6 +5455,7 @@ pub const App = struct {
         if (gif_clips.pump(&app.images, &app.store)) wl.bg_dirty = true;
         if (app.pumpStickerImages()) wl.bg_dirty = true;
         if (app.pumpCaptionGif()) wl.bg_dirty = true;
+        if (app_comprimir.pump(app)) wl.bg_dirty = true;
         const due = @min(@min(@min(app.images.next_frame_ms, anim.next_wake_ms), @min(@min(app.sub_wait.due(), app_pastas.due()), app_dividir.due())), @min(@min(@min(anim.clock_wake_ms, app_autodestruir.wakeAt(app)), app_salvas.wakeAt(app)), app_agendadas.wakeAt(app)));
         if (wl.pending == 0 and !wl.bg_dirty and !wl.was_active and !app.login.visible() and now_ms < due and wl.shot == null) return true;
         wl.bg_dirty = false;
