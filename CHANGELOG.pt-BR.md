@@ -17,6 +17,7 @@
 - Mensagens de voz e arquivos de áudio têm barra de volume (#63), e os sons da mesa do próprio Discord também.
 - Calls mais leves: o cancelamento de eco descansa enquanto ninguém mais fala, e a redução de ruído descansa com o seu quarto quieto, sem cortar o começo da sua fala.
 - Menos memória no Linux com Wayland: o app não carrega mais a parte do driver de vídeo que é do X11. Com NVIDIA, a primeira abertura (ou a seguinte a uma atualização do driver) segura uns 35 MB a menos até fechar. Uma barra de servidores comprida também custa menos para desenhar.
+- Vídeo grande gasta menos processador: no OpenGL e no Direct3D, a placa de vídeo agora converte as cores das calls, das transmissões e dos vídeos das mensagens (uma transmissão em 1080p numa janela grande foi de uns 68% para 48% de um núcleo). No Vulkan, a conversão continua no processador. Vídeos marcados com a cor de HD (BT.709) ou com a faixa cheia agora aparecem com a cor certa.
 
 **Correções**
 - Quando a rede muda (ligar ou desligar a VPN, trocar de Wi-Fi), o app percebe, reconecta e volta para a call em que você estava.
