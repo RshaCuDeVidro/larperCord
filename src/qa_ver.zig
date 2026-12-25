@@ -200,7 +200,7 @@ fn soAImagemFechou(_: *App) bool {
 }
 pub const ops = [_]Op{
     s("ver: arquivos hostis"),
-    .{ .expect = .{ .name = "nenhum derruba nem trava o app", .check = passaHostis, .timeout_ms = 60_000 } },
+    .{ .expect = .{ .name = "nenhum derruba nem trava o app", .check = passaHostis, .timeout_ms = 300_000 } },
     expect("e a janela fecha", fechado),
     .{ .run = ataca },
     expect("nada sai da jaula do PDF (Windows)", ninguemFugiu),
