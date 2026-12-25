@@ -219,6 +219,9 @@ pub const Capture = struct {
     floor: NoiseFloor = .{},
     gate: Gate = .{},
 
+    /// Mais baixo que isto é uma sala vazia, com qualquer limiar.
+    const quieto_db: f32 = -58;
+
     pub fn process(cap: *Capture, pcm: []i16, cfg: Cfg) Result {
         var vad: ?f32 = null;
         var rms: f32 = 0;
@@ -229,7 +232,10 @@ pub const Capture = struct {
             .passa_altas => if (cfg.highpass) cap.hp.process(pcm),
             .eco => _ = cap.aec.process(pcm, cfg.far, cfg.echo),
             .supressor => {
-                const ns = cap.ns.process(pcm, cfg.denoise);
+                // O supressor só tira som: o que chega abaixo do limiar já não abriria o
+                // microfone, e num quarto quieto ele descansa.
+                const lim = (if (cfg.auto) cap.floor.threshold() else cfg.threshold_db) - 1;
+                const ns = cap.ns.processAcima(pcm, cfg.denoise, @min(quieto_db, lim));
                 vad = ns.vad;
                 // Ligou ou desligou no meio: o fundo mudou de patamar de uma vez, e subir
                 // devagar deixaria o ruído abrindo o microfone por muitos segundos.
@@ -238,7 +244,8 @@ pub const Capture = struct {
             .nivel => {
                 rms = rmsOf(pcm);
                 db = dbOf(rms);
-                cap.floor.update(db);
+                // Parado, o silêncio que ele entrega não é o fundo de verdade.
+                if (!cap.ns.parado) cap.floor.update(db);
                 th = if (cfg.auto) cap.floor.threshold() else cfg.threshold_db;
             },
             .porta => if (cfg.gate) cap.gate.process(pcm, db, cap.floor.db + Gate.margin_db),

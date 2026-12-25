@@ -15,6 +15,8 @@
 - View the server as a role: in Server Settings → Roles, channels and buttons appear as they do for someone with only that role.
 - The message box: text too long for a message can become a .txt file, a table pasted from a spreadsheet stays aligned, a sum such as `=350*12` turns into its result with Tab, and larperCord asks before sending a card number, a CPF or CNPJ, a private key or a token (checked only on this computer).
 - Audio messages and files have a volume bar (#63), and so do the sounds of Discord's own soundboard.
+- Lighter calls: echo cancellation rests while nobody else is talking, and noise suppression rests while your room is quiet, without cutting the start of what you say.
+- Less memory on Linux with Wayland: the app no longer loads the graphics driver's X11 part. With NVIDIA, the first time you open it (or after a driver update) holds about 35 MB less until you close it. A long server bar also costs less to draw.
 
 **Fixes**
 - When the network changes (turning a VPN on or off, switching Wi-Fi), the app notices and reconnects, and goes back to the call you were in.

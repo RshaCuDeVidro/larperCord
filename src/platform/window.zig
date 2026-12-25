@@ -2,6 +2,7 @@
 //! É a única parte que conhece o SDL e o backend gráfico; um backend por
 //! software (wl_shm, sem GPU) entraria aqui sem mexer no resto.
 const std = @import("std");
+const mem_tune = @import("mem_tune.zig");
 const builtin = @import("builtin");
 const sys = @import("sys.zig");
 const c = @import("c");
@@ -96,30 +97,45 @@ pub const Window = struct {
             return error.SdlInit;
         }
         errdefer c.SDL_Quit();
+        preferOpenGlSemGlx();
         // Navegador: o canvas fica opaco (transparente, apareceria a página por trás).
         var wflags = c.SDL_WINDOW_RESIZABLE | c.SDL_WINDOW_HIGH_PIXEL_DENSITY | (if (sys.web) 0 else c.SDL_WINDOW_TRANSPARENT);
         // LARPER_HIDDEN=1: janela escondida (medir desempenho com a GPU de verdade). Aberto
         // com --hidden (app_iniciar.zig), ela também nasce escondida.
         if (start_hidden or c.SDL_getenv("LARPER_HIDDEN") != null) wflags |= c.SDL_WINDOW_HIDDEN;
-        const window = c.SDL_CreateWindow(title, w, h, wflags) orelse return error.SdlWindow;
-        errdefer c.SDL_DestroyWindow(window);
-        // On Windows the requested size is in pixels: at 150% the window would open at 2/3 size.
-        const s = contentScale(window);
-        if (s != 1) openScaled(window, w, h, s);
-        if (decodeIcon(icon_64)) |icon| {
-            _ = c.SDL_SetWindowIcon(window, icon);
-            c.SDL_DestroySurface(icon);
-        }
+        var window = try criarJanela(title, w, h, wflags);
+        errdefer if (window) |x| c.SDL_DestroyWindow(x);
         // LARPER_RENDERER escolhe o backend do SDL (opengl, vulkan, gpu, software) e vale
         // mais que as configurações. O escolhido lá que não abrir (driver sumiu, outra
         // placa) não impede o app de abrir: fica o automático, e as Configurações avisam.
         const env = c.SDL_getenv("LARPER_RENDERER");
         const name = env orelse wanted;
+        const antes_kb = if (mem_tune.heap()) |m| m.used_kb else 0;
         var made = c.SDL_CreateRenderer(window, name);
         if (made == null and env == null and name != null) {
             std.log.warn("renderizador {s} não abriu ({s}); usando o automático", .{ std.mem.span(name.?), c.SDL_GetError() });
             renderer_fallback = true;
             made = c.SDL_CreateRenderer(window, null);
+        }
+        const pediu_software = name != null and std.mem.eql(u8, std.mem.span(name.?), "software");
+        if (sem_glx and !pediu_software and (made == null or c.SDL_strcmp(c.SDL_GetRendererName(made), "software") == 0)) {
+            // Não abriu com ela: do jeito de sempre.
+            sem_glx = false;
+            _ = c.SDL_ResetHint(c.SDL_HINT_OPENGL_LIBRARY);
+            if (made) |m| c.SDL_DestroyRenderer(m);
+            made = c.SDL_CreateRenderer(window, name) orelse c.SDL_CreateRenderer(window, null);
+        }
+        if (made != null and guardouCompilador(antes_kb, if (mem_tune.heap()) |m| m.used_kb else 0)) {
+            // Nada foi desenhado ainda (no Wayland a janela nem apareceu).
+            const usado = c.SDL_GetRendererName(made.?);
+            c.SDL_DestroyRenderer(made.?);
+            made = null;
+            c.SDL_DestroyWindow(window.?);
+            window = null;
+            mem_tune.trim();
+            window = try criarJanela(title, w, h, wflags);
+            made = c.SDL_CreateRenderer(window, usado) orelse c.SDL_CreateRenderer(window, null);
+            std.log.info("o driver de vídeo guardou o que compilou na abertura; janela criada de novo para soltar", .{});
         }
         const renderer = made orelse return error.SdlRenderer;
         if (c.SDL_GetRendererName(renderer)) |rn| {
@@ -395,6 +411,50 @@ pub fn decodeIcon(png: []const u8) ?*c.SDL_Surface {
     const borrowed = c.SDL_CreateSurfaceFrom(iw, ih, c.SDL_PIXELFORMAT_RGBA32, px, iw * 4) orelse return null;
     defer c.SDL_DestroySurface(borrowed);
     return c.SDL_DuplicateSurface(borrowed);
+}
+
+fn criarJanela(title: [*:0]const u8, w: c_int, h: c_int, flags: c.SDL_WindowFlags) !?*c.SDL_Window {
+    const window = c.SDL_CreateWindow(title, w, h, flags) orelse return error.SdlWindow;
+    // On Windows the requested size is in pixels: at 150% the window would open at 2/3 size.
+    const s = contentScale(window);
+    if (s != 1) openScaled(window, w, h, s);
+    if (decodeIcon(icon_64)) |icon| {
+        _ = c.SDL_SetWindowIcon(window, icon);
+        c.SDL_DestroySurface(icon);
+    }
+    return window;
+}
+
+/// Na primeira abertura (ou depois de atualizar o driver), o da NVIDIA compila os shaders ao
+/// criar o renderizador e fica com uns 49 MB do compilador até a janela ser destruída, a
+/// sessão inteira. Com o cache em disco já feito são uns 8 MB: criando a janela de novo, uma
+/// vez só, a memória volta (uns 150 ms a mais só nessa abertura).
+fn guardouCompilador(antes_kb: u32, depois_kb: u32) bool {
+    return @import("builtin").os.tag == .linux and depois_kb -| antes_kb > 30 * 1024;
+}
+
+test "janela criada de novo só quando o driver guardou muito" {
+    const linux = @import("builtin").os.tag == .linux;
+    try std.testing.expectEqual(linux, guardouCompilador(2_000, 60_000));
+    try std.testing.expect(!guardouCompilador(2_000, 10_500));
+    try std.testing.expect(!guardouCompilador(0, 0));
+    try std.testing.expect(!guardouCompilador(60_000, 2_000));
+}
+
+/// No Wayland o OpenGL abre pelo EGL, e a `libGL.so.1` que o SDL carrega traz junto o GLX, que
+/// é do X11 (na NVIDIA, uns 3 MB só do app e mais uns 20 de biblioteca). A `libOpenGL.so.0` do
+/// glvnd tem as mesmas funções sem ele. Quem escolheu a biblioteca na mão continua com a dela.
+var sem_glx = false;
+
+fn preferOpenGlSemGlx() void {
+    if (@import("builtin").os.tag != .linux) return;
+    const driver = c.SDL_GetCurrentVideoDriver() orelse return;
+    if (!std.mem.eql(u8, std.mem.span(driver), "wayland")) return;
+    if (c.SDL_GetHint(c.SDL_HINT_OPENGL_LIBRARY) != null or c.SDL_getenv("LARPER_GLX") != null) return;
+    const lib = c.SDL_LoadObject("libOpenGL.so.0") orelse return;
+    defer c.SDL_UnloadObject(lib);
+    if (c.SDL_LoadFunction(lib, "glDrawArrays") == null) return;
+    sem_glx = c.SDL_SetHint(c.SDL_HINT_OPENGL_LIBRARY, "libOpenGL.so.0");
 }
 
 /// Em máquinas só com GPU NVIDIA, o glvnd carrega também o EGL do Mesa (e o

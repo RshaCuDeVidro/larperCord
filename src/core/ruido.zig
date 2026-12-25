@@ -138,6 +138,16 @@ pub const Supressor = struct {
     /// O quadro anterior saiu cru. Ligar agora tem que ser sem emenda.
     passing: bool = false,
     zero_run: u32 = 0,
+    /// Quadros seguidos abaixo do limiar de `processAcima`, e se o motor já parou por isso.
+    baixo: u32 = 0,
+    parado: bool = false,
+    /// O fim do que passou com o motor parado, para ele ouvir antes de voltar (assim o
+    /// começo da palavra não sai cortado). Só existe parado.
+    passado: ?*[voz.frame_samples * 2]f32 = null,
+
+    /// 600 ms: mais que o rabo da detecção de voz (`voz.Talk.voice_tail_ms`), então nada do
+    /// que se perde ia para a call.
+    const baixo_frames = 30;
 
     /// Depois disto (100 ms), o motor já aprendeu o bastante para valer.
     const warm_frames = 5;
@@ -204,6 +214,46 @@ pub const Supressor = struct {
         return out;
     }
 
+    /// Como `process`, mas o motor para com o som mais baixo que `limiar_db` por 600 ms: um
+    /// quarto quieto, onde nada chegaria a abrir o microfone. A saída fica em silêncio, e no
+    /// primeiro quadro acima do limiar ele volta já aquecido.
+    pub fn processAcima(s: *Supressor, pcm: []i16, mode: Mode, limiar_db: f32) Out {
+        const valendo = s.state != null and mode.engine() == s.engine and s.mix == 1 and s.warm == 0;
+        s.baixo = if (valendo and pcm.len == voz.frame_len and voz.dbOf(voz.rmsOf(pcm)) < limiar_db) s.baixo +| 1 else 0;
+        if (s.baixo > baixo_frames) {
+            if (s.passado == null) s.passado = std.heap.c_allocator.create([voz.frame_samples * 2]f32) catch null;
+            const h = s.passado orelse return s.process(pcm, mode);
+            if (s.parado) {
+                @memcpy(h[0..voz.frame_samples], h[voz.frame_samples..]);
+                toMono(pcm, h[voz.frame_samples..]);
+                @memset(pcm, 0);
+                return .{ .vad = 0 };
+            }
+            // O último quadro dele some até o silêncio.
+            s.parado = true;
+            @memset(h, 0);
+            toMono(pcm, h[voz.frame_samples..]);
+            const o = s.process(pcm, mode);
+            for (pcm, 0..) |*v, i| v.* = toI16(@as(f32, @floatFromInt(v.*)) * (1 - @as(f32, @floatFromInt(i + 1)) / voz.frame_len));
+            return o;
+        }
+        if (s.parado) {
+            s.parado = false;
+            s.zero_run = 0;
+            if (s.passado) |h| {
+                if (valendo) {
+                    const e = s.engine.?;
+                    var lixo: [voz.frame_samples]f32 = undefined;
+                    var i: usize = 0;
+                    while (i + e.frame <= h.len) : (i += e.frame) _ = e.process(s.state.?, &lixo, h[i..].ptr);
+                }
+                std.heap.c_allocator.destroy(h);
+                s.passado = null;
+            }
+        }
+        return s.process(pcm, mode);
+    }
+
     /// Solta o estado (mudo, microfone fechado, fim da call). Sem custo até a
     /// próxima vez que o microfone voltar.
     pub fn release(s: *Supressor) void {
@@ -211,6 +261,7 @@ pub const Supressor = struct {
             s.engine.?.destroy(st);
             _ = live.fetchSub(1, .monotonic);
         }
+        if (s.passado) |h| std.heap.c_allocator.destroy(h);
         s.* = .{};
     }
 
@@ -418,4 +469,59 @@ test "silêncio digital para de chamar o motor, continua silêncio e volta sem s
     }
     try t_eq(@as(u32, 0), s.zero_run);
     try t_expect(voz.rmsOf(&pcm) < 300);
+}
+
+test "quarto quieto: o motor para, e a volta é igual à de quem nunca parou" {
+    var para: Supressor = .{};
+    defer para.release();
+    var nunca: Supressor = .{};
+    defer nunca.release();
+    var ruido_a: Noise = .{};
+    var fase: f32 = 0;
+    var a: [voz.frame_len]i16 = undefined;
+    var parou: u32 = 0;
+    var dif: f64 = 0;
+    var tudo: f64 = 0;
+    for (0..260) |q| {
+        // 3 s de sala quieta (uns -70 dB), 1 s de som alto, e a sala quieta de novo.
+        ruido_a.fill(&a, 15);
+        if (q >= 150 and q < 200) {
+            var som: [voz.frame_len]i16 = undefined;
+            sine(&som, 220, 5000, &fase);
+            for (&a, som) |*v, x| v.* += x;
+        }
+        var b = a;
+        const ra = para.processAcima(&a, .rnnoise, -58);
+        const rb = nunca.process(&b, .rnnoise);
+        if (para.parado) {
+            parou += 1;
+            // Nada que a call mandaria foi perdido.
+            try t_expect(voz.dbOf(voz.rmsOf(&b)) < -58);
+            if (q > 40 and q < 150) for (a) |v| try t_eq(@as(i16, 0), v);
+        }
+        if (q >= 150 and q < 200) {
+            try t_expect(!para.parado);
+            try t_expect(ra.vad != null and rb.vad != null);
+            for (a, b) |x, y| {
+                const d: f64 = @as(f64, @floatFromInt(x)) - @as(f64, @floatFromInt(y));
+                dif += d * d;
+                tudo += @as(f64, @floatFromInt(y)) * @as(f64, @floatFromInt(y));
+            }
+        }
+    }
+    try t_expect(parou > 130);
+    // Diferença de menos de 10% da energia (o estado dele não é idêntico, e não precisa ser).
+    try t_expect(tudo > 0 and dif < tudo * 0.1);
+}
+
+test "quarto quieto: mudo com o motor parado não deixa nada" {
+    var s: Supressor = .{};
+    var pcm: [voz.frame_len]i16 = @splat(3);
+    for (0..60) |_| {
+        @memset(&pcm, 3);
+        _ = s.processAcima(&pcm, .rnnoise, -58);
+    }
+    try t_expect(s.parado and s.passado != null);
+    s.release();
+    try t_expect(s.state == null and s.passado == null and !s.parado);
 }

@@ -15,6 +15,8 @@
 - Ver o servidor como um cargo: em Configurações do servidor → Cargos, os canais e botões aparecem como para quem só tem aquele cargo.
 - A caixa de mensagem: um texto que não cabe numa mensagem pode virar um .txt, uma tabela colada de uma planilha fica alinhada, uma conta como `=350*12` vira o resultado com Tab, e o larperCord pergunta antes de mandar um número de cartão, CPF, CNPJ, chave privada ou token (a conferência é só neste computador).
 - Mensagens de voz e arquivos de áudio têm barra de volume (#63), e os sons da mesa do próprio Discord também.
+- Calls mais leves: o cancelamento de eco descansa enquanto ninguém mais fala, e a redução de ruído descansa com o seu quarto quieto, sem cortar o começo da sua fala.
+- Menos memória no Linux com Wayland: o app não carrega mais a parte do driver de vídeo que é do X11. Com NVIDIA, a primeira abertura (ou a seguinte a uma atualização do driver) segura uns 35 MB a menos até fechar. Uma barra de servidores comprida também custa menos para desenhar.
 
 **Correções**
 - Quando a rede muda (ligar ou desligar a VPN, trocar de Wi-Fi), o app percebe, reconecta e volta para a call em que você estava.

@@ -239,10 +239,24 @@ pub const Cancelador = struct {
     /// aos poucos. Vindo do mudo, já começa valendo.
     passing: bool = false,
     zero_run: u32 = 0,
+    /// Blocos seguidos com a saída calada, e se o som já está passando direto.
+    calado: u32 = 0,
+    direto: bool = false,
+    /// Os dois últimos blocos do microfone. O pré-processador entrega o som um bloco depois:
+    /// passando direto, sai com o mesmo atraso (a troca não tem emenda), e na volta os dois
+    /// passam por ele antes, para ele continuar de onde o som está.
+    hist: [2][bloco]i16 = @splat(@splat(0)),
+    /// Blocos que o SpeexDSP tratou (testes).
+    tratados: u32 = 0,
 
     /// Blocos seguidos de silêncio digital dos dois lados antes de parar de chamar o
     /// SpeexDSP (os filtros dele decairiam até números subnormais, que custam caro).
     const zero_blocks = 8;
+    /// Blocos seguidos com a saída da call calada antes de o microfone passar direto, sem o
+    /// SpeexDSP: 1 s, bem mais que a cauda de eco que ele cobre. Sem som na caixa não há eco.
+    const calado_blocks = 100;
+    /// A saída está calada até este valor (de 32768): um resto de mistura que não se ouve.
+    const calado_max = 2;
 
     pub const Out = struct {
         /// Este quadro fez a transição com o som cru.
@@ -280,6 +294,29 @@ pub const Cancelador = struct {
         var i: usize = 0;
         while (i < n) : (i += bloco) {
             const f = if (want) ref[i..][0..bloco] else &zeros;
+            const perto = mono[i..][0..bloco];
+            defer {
+                s.hist[0] = s.hist[1];
+                s.hist[1] = perto.*;
+            }
+            s.calado = if (quieto(f)) s.calado +| 1 else 0;
+            if (s.calado > calado_blocks) {
+                if (!s.direto) {
+                    s.direto = true;
+                    s.tratar(perto, f, wet[i..][0..bloco]);
+                    cruzar(wet[i..][0..bloco], &s.hist[1], .entra);
+                } else @memcpy(wet[i..][0..bloco], &s.hist[1]);
+                continue;
+            }
+            if (s.direto) {
+                s.direto = false;
+                s.zero_run = 0;
+                var lixo: [bloco]i16 = undefined;
+                for (&s.hist) |*h| s.tratar(h, &zeros, &lixo);
+                s.tratar(perto, f, wet[i..][0..bloco]);
+                cruzar(wet[i..][0..bloco], &s.hist[1], .sai);
+                continue;
+            }
             if (allZero(mono[i..][0..bloco]) and allZero(f)) {
                 s.zero_run +|= 1;
                 if (s.zero_run > zero_blocks) {
@@ -287,8 +324,7 @@ pub const Cancelador = struct {
                     continue;
                 }
             } else s.zero_run = 0;
-            speex_echo_cancellation(s.echo.?, mono[i..].ptr, f.ptr, wet[i..].ptr);
-            _ = speex_preprocess_run(s.pre.?, wet[i..].ptr);
+            s.tratar(perto, f, wet[i..][0..bloco]);
         }
 
         const from = s.mix;
@@ -301,6 +337,28 @@ pub const Cancelador = struct {
             s.passing = true;
         }
         return .{ .switched = from != to };
+    }
+
+    fn tratar(s: *Cancelador, mic: *const [bloco]i16, far: *const [bloco]i16, out: *[bloco]i16) void {
+        speex_echo_cancellation(s.echo.?, mic, far, out);
+        _ = speex_preprocess_run(s.pre.?, out);
+        s.tratados +%= 1;
+    }
+
+    fn quieto(b: *const [bloco]i16) bool {
+        for (b) |v| if (v > calado_max or v < -calado_max) return false;
+        return true;
+    }
+
+    /// Passa de `out` para `cru` (entra) ou de `cru` para `out` (sai) ao longo do bloco.
+    fn cruzar(out: *[bloco]i16, cru: *const [bloco]i16, como: enum { entra, sai }) void {
+        for (out, cru, 1..) |*o, v, i| {
+            const k = @as(f32, @floatFromInt(i)) / bloco;
+            const m = if (como == .entra) k else 1 - k;
+            const a: f32 = @floatFromInt(o.*);
+            const b: f32 = @floatFromInt(v);
+            o.* = @intFromFloat(@round(a + (b - a) * m));
+        }
     }
 
     fn criar(s: *Cancelador) bool {
@@ -729,4 +787,74 @@ test "eco: silêncio digital dos dois lados para de chamar o SpeexDSP e continua
     }
     try tt.expect(c.zero_run > Cancelador.zero_blocks);
     try tt.expect(c.echo != null);
+}
+
+test "eco: com a saída calada o microfone passa direto, sem emenda, e a volta não tem eco" {
+    // Outro lado: 6 s falando, 3 s calado, 3 s falando de novo. Perto: sempre falando baixo
+    // no meio, e nada nas pontas, para medir só o eco.
+    var s: Cancelador = .{};
+    defer s.release();
+    const total = 48000 * 12;
+    const far = try tt.allocator.alloc(i16, total);
+    defer tt.allocator.free(far);
+    var r: Rand = .{};
+    var st: f32 = 0;
+    for (far, 0..) |*v, t| v.* = if (t < 48000 * 6 or t >= 48000 * 9) falaLonge(&r, &st, t) else 0;
+    var voltou_eco: f64 = 0;
+    var voltou_saida: f64 = 0;
+    var ultimo: i32 = 0;
+    var salto: i32 = 0;
+    var parados: u32 = 0;
+    var t0: usize = 0;
+    while (t0 < total) : (t0 += voz.frame_samples) {
+        var pcm: [voz.frame_len]i16 = undefined;
+        for (0..voz.frame_samples) |i| {
+            const t = t0 + i;
+            const perto: f32 = if (t >= 48000 * 65 / 10 and t < 48000 * 88 / 10) falaPerto(t) else 0;
+            const v: i16 = @intFromFloat(std.math.clamp(ecoDe(far, t) + perto, -32768, 32767));
+            pcm[i * 2] = v;
+            pcm[i * 2 + 1] = v;
+        }
+        const antes = s.tratados;
+        _ = s.process(&pcm, far[t0..][0..voz.frame_samples], true);
+        if (s.tratados == antes) parados += 1;
+        for (0..voz.frame_samples) |i| {
+            const t = t0 + i;
+            const o: i32 = pcm[i * 2];
+            // Em volta da parada (7 s) com a voz passando: nenhum degrau.
+            if (t > 48000 * 68 / 10 and t < 48000 * 87 / 10) salto = @max(salto, @as(i32, @intCast(@abs(o - ultimo))));
+            ultimo = o;
+            // O primeiro meio segundo de eco da volta.
+            if (t >= 48000 * 9 + eco_atraso and t < 48000 * 95 / 10) {
+                voltou_eco += ecoDe(far, t) * ecoDe(far, t);
+                voltou_saida += @as(f64, @floatFromInt(o)) * @as(f64, @floatFromInt(o));
+            }
+        }
+    }
+    // Uns 2 dos 3 s calados sem tratar nada (mais o silêncio digital das pontas).
+    try tt.expect(parados >= 95 and parados <= 120);
+    try tt.expect(salto < 1200);
+    // O filtro não esqueceu a sala: mais de 15 dB já no começo.
+    try tt.expect(voltou_eco > 0);
+    try tt.expect(voltou_saida * 31 < voltou_eco);
+}
+
+test "eco: parado, o som sai igual ao que entrou, um bloco depois" {
+    var s: Cancelador = .{};
+    defer s.release();
+    const far: [voz.frame_samples]i16 = @splat(0);
+    var antes: [bloco]i16 = @splat(0);
+    for (0..80) |q| {
+        var pcm: [voz.frame_len]i16 = undefined;
+        for (0..voz.frame_samples) |i| @memset(pcm[i * 2 ..][0..2], @intFromFloat(falaPerto(q * voz.frame_samples + i)));
+        var fim: [bloco]i16 = undefined;
+        for (&fim, 0..) |*v, i| v.* = pcm[(bloco + i) * 2];
+        const meio = pcm[0];
+        _ = s.process(&pcm, &far, true);
+        if (q > 55) {
+            for (antes, 0..) |v, i| try tt.expectEqual(v, pcm[i * 2]);
+            try tt.expectEqual(meio, pcm[bloco * 2]);
+        }
+        antes = fim;
+    }
 }

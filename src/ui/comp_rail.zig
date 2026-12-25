@@ -252,7 +252,16 @@ fn folderGlyph(dl: *c.ImDrawList, cx: f32, cy: f32, s: f32, col: d.Rgba) void {
     d.rect(dl, .{ .x = cx - s, .y = cy - s * 0.35, .w = s * 2, .h = s * 1.2 }, col, s * 0.2);
 }
 
+/// Este quadro desenha também os servidores rolados para fora: arrastando (os lugares de
+/// todos contam), e de tempos em tempos, para a imagem deles não ser solta por falta de uso
+/// (images.idle_ms) e aparecer sem piscar quando a barra rolar.
+var todos = true;
+var todos_ms: i64 = std.math.minInt(i64) / 2;
+const todos_cada_ms = @import("images.zig").idle_ms / 3;
+
 fn verticalBar(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect, shape: w.Shape) void {
+    todos = pastas_ui.dragged() != null or ctx.now_ms - todos_ms >= todos_cada_ms or ctx.now_ms < todos_ms;
+    if (todos) todos_ms = ctx.now_ms;
     const size = d.pnum(n, "size", 48);
     const step = size + 8;
     const dl = d.beginRegion(ctx, "##guilds", r, c.ImGuiWindowFlags_NoScrollbar);
@@ -526,6 +535,10 @@ fn glyph(ctx: *d.Ctx, dl: *c.ImDrawList, g: *const types.Guild, cx: f32, cy: f32
 fn icon(ctx: *d.Ctx, dl: *c.ImDrawList, ref: ?GuildRef, cx: f32, y: f32, size: f32, shape: w.Shape, ind: Indicator, bar: d.Rect) void {
     const n: usize = if (ref) |gr| gr.i + 1 else 0;
     const ir: d.Rect = .{ .x = cx - size / 2, .y = y, .w = size, .h = size };
+    if (ref != null and ind == .left and !todos and (ir.bottom() < bar.y - size or ir.y > bar.bottom() + size)) {
+        // Rolado para fora da barra: só a marca do QA.
+        return qa.mark(ir, "guild:{d}", .{ref.?.g.id});
+    }
     const hb = d.hit(ctx, n, ir);
     qa.mark(ir, "guild:{d}", .{if (ref) |gr| gr.g.id else 0});
     if (ref) |gr| pastas_ui.slot(.{ .item = .{ .guild = gr.g.id }, .parent = gr.parent, .rect = ir }, hb);

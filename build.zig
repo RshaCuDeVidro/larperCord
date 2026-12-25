@@ -79,6 +79,10 @@ fn addSpeexdsp(b: *std.Build, m: *std.Build.Module) void {
         .flags = &.{
             "-std=gnu99",
             "-O2",
+            // Somas em qualquer ordem (vetorizadas). O NaN continua valendo: é por ele que o
+            // cancelador percebe que se perdeu e recomeça.
+            "-ffast-math",
+            "-fno-finite-math-only",
             "-fno-sanitize=undefined",
             "-DHAVE_CONFIG_H",
             inc(b, "third_party/speexdsp/compat"),
