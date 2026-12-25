@@ -168,7 +168,9 @@ pub fn draw(ctx: *d.Ctx, x: f32, y: f32) void {
 
     const muted = ui.blocked(ctx.st, ui.serverMuted(ctx));
     const aviso_dc = if (secao == .discord) discord.aviso(ctx) else null;
-    const sub = if (secao == .vozes)
+    const sub = if (estudio.aberto)
+        i18n.tr("estúdio: junte sons e vozes em faixas; só você ouve", "studio: combine sounds and voices on tracks; only you hear it")
+    else if (secao == .vozes)
         i18n.tr("a voz de uma pessoa só, direto da call", "one person's voice, straight from the call")
     else if (secao == .discord)
         aviso_dc orelse i18n.tr("sons do Discord: todo mundo na call ouve", "Discord sounds: everyone in the call hears them")
@@ -180,7 +182,7 @@ pub fn draw(ctx: *d.Ctx, x: f32, y: f32) void {
         i18n.tr("toca para dentro do seu microfone", "plays into your microphone")
     else
         i18n.tr("fora de uma call: só você ouve", "not in a call: only you hear it");
-    const ruim = secao != .vozes and if (secao == .discord) aviso_dc != null else muted or !s.voice_soundboard;
+    const ruim = !estudio.aberto and secao != .vozes and if (secao == .discord) aviso_dc != null else muted or !s.voice_soundboard;
     const top = moldura.dialogo(ctx, dl, r, .{
         .icone = .mesa,
         .titulo = i18n.tr("Mesa de som", "Soundboard"),

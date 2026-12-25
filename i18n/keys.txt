@@ -64,6 +64,7 @@
 **{s}**'s poll **{s}** has ended with no winner ({d} votes).
 **{s}**'s poll **{s}** has ended: **{s}** won with {d} of {d} votes.
 **{s}**'s poll has ended.
++
 + Add a note
 + Add answer
 +{d}
@@ -303,6 +304,7 @@ Add Role…
 Add Rule
 Add running process
 Add sound files from your computer (or drop them here)
+Add sounds to the soundboard or record a voice to use here.
 Add sound…
 Add Super Reaction
 Add to dictionary
@@ -320,6 +322,7 @@ Administrator
 Administrator grants every permission and bypasses channel overwrites.
 Administrator: has every permission, and nothing after changes that
 Advanced
+Advanced mode: combine sounds and voices on tracks
 Advanced Permissions
 after
 after a date
@@ -503,6 +506,7 @@ Back to grid
 Back to normal
 Back to the main window
 Back to the previous size
+Back to the soundboard
 Back to the sounds
 Back to the text box
 Back to voting
@@ -587,6 +591,7 @@ Bubble shadow
 BUBBLE SHAPE
 Bubbles
 Buck teeth
+Build your mix
 Built with
 Built-in theme: copy it to the themes folder to edit it.
 Bunny
@@ -743,6 +748,7 @@ Clear the list
 Clear this color
 Click
 Click a frame to see its content.
+Click a sound or drag it onto a track. Combine voices, cut, repeat and save it as a new sound.
 Click again to confirm
 Click again to decline all
 Click again to delete
@@ -754,6 +760,7 @@ Click again to log out all the others
 Click again to remove
 Click again: the old codes stop working
 Click an annotation to pick it; drag to move it, Delete removes it, double-click a text to edit it.
+Click or drag onto a track
 Click the GIF to aim the cutout's tail (text is optional).
 Click the sounds
 Click to add a note
@@ -1075,6 +1082,7 @@ couldn't save the favorite emoji
 couldn't save the favorite GIF
 couldn't save the file
 couldn't save the folders
+couldn't save the mix
 couldn't save the new token: sign in again next time
 couldn't save the note
 couldn't save the onboarding answers
@@ -1161,6 +1169,8 @@ CRT effect
 Crystal
 Ctrl+Alt with a letter, number or symbol is AltGr on many keyboards: it would fire while typing.
 Ctrl+Click
+Ctrl+Shift+Z
+Ctrl+Z
 current
 CURRENT ACTIVITY
 Current channel
@@ -1181,6 +1191,7 @@ Customize
 Customize Your Server
 Custom…
 Cut
+Cut at the cursor (S)
 Cutie
 Cutout
 Cuts between paragraphs, sentences or words and sends them in order, waiting out slowmode
@@ -1507,6 +1518,7 @@ Drop to add to the soundboard
 Drop WAV, MP3 or Ogg files here, or find one on the internet.
 Dropdown
 due {s}
+Duplicate
 DURATION
 during
 During a raid: nobody new joins with an invite, or non-friends can't DM people here. Up to 24 hours.
@@ -1747,6 +1759,7 @@ Find text inside images
 First seen on {s}
 First, Discord sends a code to your current email, to check it's yours.
 Fit
+Fit everything on screen (F)
 Fit to screen (Ctrl+0). The mouse wheel zooms; the middle button, or Space and drag, moves the view.
 Fixed rules applied to the text as you send; the plugin doesn't see what you write
 Flagged by Discord as sensitive. Click to show.
@@ -2298,6 +2311,7 @@ Leave Thread
 Leave “{s}”
 Leaving larperCord
 Left
+left
 left tab set “{s}”
 Left while the app was disconnected: the leave time is when it noticed.
 Less memory costs a little network and CPU: what left is fetched again when it comes back on screen, and big GIFs skip frames.
@@ -2539,6 +2553,7 @@ missing or invalid number
 Missing permissions (or the role is above yours).
 Missing permissions: their role may be above yours.
 Mix
+Mix {d}
 Mixed: each sound with what was chosen for it (the rows below and the Voice page).
 Mobile
 Mode
@@ -2570,6 +2585,7 @@ Move
 Move Down
 Move down
 Move Members
+move the cursor over the clip to split it
 Move to Audience
 Move to Category…
 Move to folder…
@@ -2787,6 +2803,7 @@ No role below yours
 no role grants it, no overwrite allows it
 No role with that name.
 No roles match these filters.
+no room left: up to {d} clips and 60 s
 No rules yet.
 No running process matches that.
 No saved messages yet.
@@ -2798,6 +2815,7 @@ no shortcut
 No slots left: a higher boost level gives more.
 No sound from the microphone.
 no sound output
+no sound output to play on
 No sounds
 No sounds for "{s}".
 no sounds here to pick from
@@ -3102,6 +3120,8 @@ pack exported, but {d} sound file(s) weren't in the folder
 Padding
 Page {d} of {d}
 Palette, actions first
+Pan: center
+Pan: {d}% {s}
 Panel
 Panel: {s}
 Parent
@@ -3192,6 +3212,7 @@ Play a sample
 Play audio
 Play directly in the call
 Play Discord soundboard sounds
+Play just for you (space)
 Play one at random
 Play one of these at random
 Play or pause the audio under the mouse
@@ -3295,6 +3316,7 @@ published to the servers following the channel
 Purple
 Push to talk
 Push to talk: choose a shortcut
+put a sound on a track first
 Puts text in the message box when you ask; never sends it
 QA mark
 QUALITY
@@ -3389,6 +3411,7 @@ Red margin
 Redeem
 Redeemed! Enjoy.
 Redeeming…
+Redo
 Redo (Ctrl+Shift+Z)
 Reduce motion
 Reduces steady noise: fans, hiss, air conditioning. Delays your mic by 20 ms.
@@ -3447,6 +3470,7 @@ Remove sound
 Remove spoiler
 Remove Style
 Remove Super Reaction
+Remove the selected clip (Del)
 Remove This Emoji
 Remove this filter
 Remove this person's reaction
@@ -3470,6 +3494,7 @@ Rename the tab set…
 Rename…
 Renderer
 Repeat
+Repeat right after (Ctrl+D)
 Repeats
 Replay the opening
 Reply
@@ -3527,6 +3552,7 @@ Revoke
 Revoking…
 Rich Presence: couldn't open discord-ipc (is the official Discord using all of them?)
 Right
+right
 right button
 Right eye
 Right now they open in {s}. The button switches them to larperCord.
@@ -3604,6 +3630,7 @@ Save tabs as a set…
 Save Tabs as Set…
 save the last {d} s
 Save to Downloads
+Save to soundboard
 Save Topic
 Save Welcome Screen
 Save Widget
@@ -3949,6 +3976,7 @@ So the app uses the FFmpeg it found elsewhere.
 Soft
 Software (slow, no graphics card)
 Solid
+Solo: only soloed tracks play
 Solve the captcha in the window that opened. It closes by itself when you're done.
 Someone
 someone
@@ -3978,6 +4006,7 @@ soundboard updated
 Soundboard volume in the call
 Soundboard: a sound is looping (right-click to stop)
 Sounds
+SOUNDS AND VOICES
 Source
 Space
 Space helmet
@@ -3997,6 +4026,7 @@ Speed (keeps the pitch)
 Speed and pitch: {d}%
 Speed of everything that plays
 Spellcheck
+Split
 Split long messages
 Spoiler
 spoiler
@@ -4042,6 +4072,7 @@ still saving the other one
 Still stars behind the panels (generated once, costs nothing).
 Stop
 Stop  {d}:{d:0>2}
+Stop (space)
 Stop all
 Stop and save
 Stop Preview
@@ -4069,6 +4100,8 @@ Streaming
 Strikethrough
 Stroke
 Structured data (IDs, times, attachments, replies), for programs.
+Studio
+studio: combine sounds and voices on tracks; only you hear it
 Style
 Submit
 Submit Report
@@ -4635,6 +4668,7 @@ Total minutes
 total minutes
 Total seconds
 total seconds
+Tracks
 Transfer Ownership
 Transfer Ownership…
 Transfer Server Ownership
@@ -4915,6 +4949,7 @@ Volume in the call: what others hear
 Volume you hear
 volume {d}%
 volume {d}% · uploaded by {s}
+Volume: {d}%
 Vote
 votes unknown
 Voting…
@@ -5194,7 +5229,9 @@ your-server
 Zip64 (over 4 GB or 65535 files): the app doesn't read that format.
 Zoom
 Zoom in
+Zoom in (Ctrl+wheel)
 Zoom out
+Zoom out (Ctrl+wheel)
 {0s} {2d:0>2}/{1d:0>2}
 {1d:0>2}/{0d:0>2} {2s}
 {1d:0>2}/{0d:0>2}/{2d} {3s}
@@ -5468,6 +5505,7 @@ Zoom out
 ↑↓ pick  ·  pause or Enter: search Discord  ·  Esc close
 ↓ Received
 ↩ reply
+−
 − closer · + farther apart
 − inward · + outward
 − left one higher · + right one higher

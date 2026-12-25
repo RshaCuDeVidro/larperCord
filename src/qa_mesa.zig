@@ -577,7 +577,7 @@ pub const ops = [_]Op{
     expect("arrastar muda de faixa e de lugar", arrastou),
     .{ .key = .{ .key = c.ImGuiKey_Z, .ctrl = true } },
     expect("Ctrl+Z volta", desfez),
-    drag(at("studio-clip:2", 0.995, 0.6), at("studio-clip:2", 0.5, 0.6)),
+    drag(at("studio-clip:1", 0.98, 0.6), at("studio-track:1", 0.06, 0.6)),
     expect("puxar a ponta corta", cortou),
     click("studio-solo:2"),
     expect("solo", solo2),
@@ -588,6 +588,9 @@ pub const ops = [_]Op{
     drag(at("studio-sound:0", 0.5, 0.5), at("studio-track:5", 0.4, 0.5)),
     expect("um som arrastado da lista cai onde soltou", caiu),
     click("studio-split"),
+    click("studio-fit"),
+    wait(100),
+    expect("ajustar põe tudo na tela", cabeTudo),
     click("studio-solo:2"),
     click("studio-play"),
     expect("toca", tocaEstudio),
@@ -724,14 +727,19 @@ fn desfez(_: *App) bool {
     return k.faixa == 0 and k.pos == 0;
 }
 fn cortou(_: *App) bool {
-    const k = &estudio.proj.clipes[2];
-    return k.dur() > 8000 and k.dur() < 12_000;
+    const k = &estudio.proj.clipes[1];
+    return k.pos == 0 and k.de == 0 and k.dur() > 600 and k.dur() < 1500;
 }
 fn solo2(_: *App) bool {
     return estudio.proj.faixas[2].solo;
 }
 fn eco2(_: *App) bool {
     return estudio.proj.faixas[2].efeito == .eco;
+}
+fn cabeTudo(_: *App) bool {
+    const k = qa.find("studio-clip:2") orelse return false;
+    const t = qa.find("studio-track:2") orelse return false;
+    return k.right() <= t.right() and k.w > t.w * 0.8;
 }
 fn caiu(_: *App) bool {
     for (estudio.proj.lista()) |*k| if (k.faixa == 5 and k.pos > 1000 and k.som == mesa_ui.cfg.sounds[0].id) return true;

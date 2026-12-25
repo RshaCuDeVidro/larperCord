@@ -46,6 +46,8 @@ var cursor: u32 = 0;
 var ms_px: f32 = 20;
 var de_ms: f32 = 0;
 var rolagem_faixas: f32 = 0;
+/// Pediram para caber tudo (a largura só se sabe ao desenhar). Ao abrir, também.
+var ajustar = false;
 var rolagem_lib: f32 = 0;
 var lib_estreita = false;
 var dd_efeito: [core.max_faixas]u8 = @splat(0);
@@ -79,6 +81,7 @@ var ondas: [mesa.max_sounds]audio.Onda = @splat(.{});
 pub fn abrir() void {
     aberto = true;
     ler();
+    ajustar = proj.n > 0;
 }
 
 pub fn fechar() void {
@@ -343,6 +346,7 @@ fn teclas(ctx: *d.Ctx) void {
     if (ctrl and c.ImGui_IsKeyPressed(c.ImGuiKey_Y)) voltar(ctx, true);
     if (ctrl and c.ImGui_IsKeyPressedEx(c.ImGuiKey_D, false)) duplicar(ctx);
     if (!ctrl and c.ImGui_IsKeyPressedEx(c.ImGuiKey_S, false)) dividir(ctx);
+    if (!ctrl and c.ImGui_IsKeyPressedEx(c.ImGuiKey_F, false)) ajustar = true;
     if (c.ImGui_IsKeyPressedEx(c.ImGuiKey_Home, false)) irPara(0);
 }
 
@@ -417,6 +421,7 @@ fn barraDeCima(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect) void {
         .{ .pt = "Refazer", .en = "Redo", .dica_pt = "Ctrl+Shift+Z", .dica_en = "Ctrl+Shift+Z", .marca = "studio-redo" },
         .{ .pt = "−", .en = "−", .dica_pt = "Afastar (Ctrl+roda)", .dica_en = "Zoom out (Ctrl+wheel)", .marca = "studio-zoom-out" },
         .{ .pt = "+", .en = "+", .dica_pt = "Aproximar (Ctrl+roda)", .dica_en = "Zoom in (Ctrl+wheel)", .marca = "studio-zoom-in" },
+        .{ .pt = "Ajustar", .en = "Fit", .dica_pt = "Caber tudo na tela (F)", .dica_en = "Fit everything on screen (F)", .marca = "studio-fit" },
     };
     if (r.w < 760) {
         const l = if (lib_estreita) i18n.tr("Faixas", "Tracks") else i18n.tr("Sons", "Sounds");
@@ -443,7 +448,8 @@ fn barraDeCima(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect) void {
             3 => voltar(ctx, false),
             4 => voltar(ctx, true),
             5 => zoom(1.4, null),
-            else => zoom(1.0 / 1.4, null),
+            6 => zoom(1.0 / 1.4, null),
+            else => ajustar = true,
         };
     }
 }
@@ -509,6 +515,11 @@ fn linhaDoTempo(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect) void {
         if (ctx.io.*.KeyCtrl) zoom(if (roda > 0) 1.0 / 1.2 else 1.2, ctx.mouse.x - area.x) else if (ctx.io.*.KeyShift or total_h <= area.h) de_ms -= roda * 60 * ms_px else rolagem_faixas -= roda * 40;
     }
     if (dentro and ctx.io.*.MouseWheelH != 0) de_ms -= ctx.io.*.MouseWheelH * 60 * ms_px;
+    if (ajustar) {
+        ajustar = false;
+        de_ms = 0;
+        ms_px = std.math.clamp(@as(f32, @floatFromInt(@max(proj.dur(), 2000))) * 1.05 / @max(area.w, 1), 1, 200);
+    }
     const visivel = area.w * ms_px;
     // Tocando, a tela acompanha o cursor.
     const agora: f32 = @floatFromInt(onde());
