@@ -76,6 +76,7 @@ fn baixar(ctx: *d.Ctx, a: *const types.Attachment, key: u64) void {
         ctx.st.showToast(ctx.now_ms, false, "arquivo de demonstração", "demo file", .{});
         return;
     }
+    if (@import("attachments.zig").baixaAqui(ctx)) return @import("exportar.zig").saveToDownloads(ctx, &.{ .url = link, .name = a.filename });
     // Link vencido: pede o novo e abre quando ele chegar.
     const ro = res.requestOpen(link, @divTrunc(ctx.now_ms, 1000));
     if (ro.pending) {

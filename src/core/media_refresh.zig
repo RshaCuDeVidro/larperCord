@@ -73,6 +73,8 @@ pub const State = struct {
     /// Clique em algo vencido (abrir arquivo, tocar): abre quando o novo chegar.
     open_hash: u64 = 0,
     open_ready: bool = false,
+    /// Pedidos mandados e ainda sem resposta.
+    em_voo: u32 = 0,
 
     /// A mídia `url` falhou na tela. Entra no próximo pedido se o link venceu
     /// (ou não tem assinatura) e ainda não foi pedido nesta sessão. true = o lote estava vazio: quem
@@ -107,6 +109,13 @@ pub const State = struct {
         return .{ .pending = true, .notify = notify };
     }
 
+    /// O link de `url` venceu e o novo ainda pode chegar? Vários podem esperar ao mesmo tempo
+    /// (a fila de downloads), ao contrário do `requestOpen`, em que vale o último clique.
+    pub fn esperando(s: *const State, url: []const u8, now_s: i64) bool {
+        return !s.alias.contains(url) and refreshable(url) and expired(url, now_s) and
+            s.tried.contains(hashOf(url)) and (s.pending.items.len > 0 or s.em_voo > 0);
+    }
+
     /// O link novo de `url` chegou depois de um `requestOpen`? (Uma vez só.)
     pub fn takeOpen(s: *State, url: []const u8) bool {
         if (!s.open_ready or s.open_hash != hashOf(url)) return false;
@@ -118,12 +127,15 @@ pub const State = struct {
     /// O pedido a mandar (a lista e os textos passam para quem chama).
     pub fn takeBatch(s: *State) ?[]const []const u8 {
         if (s.pending.items.len == 0) return null;
-        return s.pending.toOwnedSlice(alloc) catch null;
+        const urls = s.pending.toOwnedSlice(alloc) catch return null;
+        s.em_voo += 1;
+        return urls;
     }
 
     /// A resposta: assume a lista e os textos.
     pub fn deliver(s: *State, pairs: []const Pair) void {
         defer if (pairs.len > 0) alloc.free(pairs);
+        s.em_voo -|= 1;
         for (pairs) |p| {
             const keep = validTarget(p.original, p.refreshed) and !s.alias.contains(p.original);
             if (keep) {
@@ -304,4 +316,32 @@ test "GIF favorito antigo: anexo sem assinatura é renovável e conta como venci
     alloc.free(b2);
     s.deliver(try parse("{\"refreshed_urls\":[{\"original\":\"" ++ outro ++ "\",\"refreshed\":\"" ++ outro ++ "\"}]}"));
     try std.testing.expectEqualStrings(outro, s.resolve(outro));
+}
+
+test "media_refresh: vários cliques em links vencidos esperam juntos, e sem resposta nenhum fica preso" {
+    var s: State = .{};
+    defer s.deinit();
+    const a = "https://cdn.discordapp.com/attachments/1/2/a.pdf?ex=10&is=1&hm=1";
+    const b = "https://cdn.discordapp.com/attachments/1/3/b.pdf?ex=10&is=1&hm=1";
+    const d = "https://cdn.discordapp.com/attachments/1/4/d.pdf?ex=10&is=1&hm=1";
+    try std.testing.expect(!s.esperando(a, 5000)); // ninguém pediu ainda
+    try std.testing.expect(s.note(a, 5000));
+    _ = s.note(b, 5000);
+    try std.testing.expect(s.esperando(a, 5000) and s.esperando(b, 5000));
+    const l1 = s.takeBatch().?;
+    defer freeBatch(l1);
+    _ = s.note(d, 5000);
+    const l2 = s.takeBatch().?;
+    defer freeBatch(l2);
+    // O primeiro lote só trouxe um: o que tem link novo segue, os outros esperam o segundo.
+    const pares = try alloc.alloc(Pair, 1);
+    pares[0] = .{ .original = try alloc.dupe(u8, a), .refreshed = try alloc.dupe(u8, "https://cdn.discordapp.com/attachments/1/2/a.pdf?ex=7fffffff&is=2&hm=2") };
+    s.deliver(pares);
+    try std.testing.expect(!s.esperando(a, 5000) and s.esperando(d, 5000));
+    s.deliver(&.{});
+    try std.testing.expect(!s.esperando(b, 5000) and !s.esperando(d, 5000));
+}
+fn freeBatch(l: []const []const u8) void {
+    for (l) |u| alloc.free(u);
+    alloc.free(l);
 }

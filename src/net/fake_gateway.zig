@@ -1496,6 +1496,12 @@ pub const Gateway = struct {
                     _ = sent.refresh_len.fetchAdd(@intCast(urls.len), .monotonic);
                     var pairs: std.ArrayList(media_refresh.Pair) = .empty;
                     for (urls) |u| {
+                        // Os arquivos vencidos do QA (qa_exportar.zig): o mesmo, com assinatura nova.
+                        if (std.mem.endsWith(u8, u, "?ex=qa&is=qa&hm=qa")) {
+                            const novo = try std.fmt.allocPrint(alloc, "{s}?ex={x}&is=1&hm=1", .{ std.mem.sliceTo(u, '?'), @divTrunc(nowMs(), 1000) + 86_400 });
+                            try pairs.append(alloc, .{ .original = try alloc.dupe(u8, u), .refreshed = novo });
+                            continue;
+                        }
                         const rest = if (std.mem.startsWith(u8, u, "demo:expired:")) u["demo:expired:".len..] else continue;
                         const base = std.mem.sliceTo(rest, '?');
                         const fresh = try std.fmt.allocPrint(alloc, "demo:{s}?ex={x}&is={x}&hm=qa", .{ base, @divTrunc(nowMs(), 1000) + 86_400, @divTrunc(nowMs(), 1000) });

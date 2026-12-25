@@ -34,6 +34,7 @@ const version = @import("../core/version.zig");
 const job_mod = @import("../net/exportar.zig");
 const zip_rede = @import("../net/zip_rede.zig");
 const msg_cache = @import("../net/msg_cache.zig");
+const media_refresh = @import("../core/media_refresh.zig");
 const pastas = @import("../platform/pastas.zig");
 const platform = @import("../platform/window.zig");
 const sys = @import("../platform/sys.zig");
@@ -899,7 +900,10 @@ fn startZip(ctx: *d.Ctx, p: *const salvar.Pick, path: []const u8, peca: zip_rede
 }
 
 /// Um arquivo esperando a vez: um por vez é baixado, na ordem dos cliques.
-const Fila = struct { req: SaveReq, dir: [600]u8 = undefined, dir_len: usize = 0 };
+/// `desde_ms` > 0: o link venceu, e o novo foi pedido nessa hora.
+const Fila = struct { req: SaveReq, dir: [600]u8 = undefined, dir_len: usize = 0, desde_ms: i64 = 0 };
+/// Sem resposta até aqui, tenta com o link que tem (o erro aparece no cartão).
+const espera_link_ms = 8000;
 const max_fila = 30;
 var fila: std.ArrayList(*Fila) = .empty;
 
@@ -952,12 +956,17 @@ pub fn saveToDownloads(ctx: *d.Ctx, p: *const salvar.Pick) void {
     if (!available()) return;
     var db: [600]u8 = undefined;
     const dir = pastaDe(ctx, &db, p.name) orelse return semPasta(ctx);
-    if (save_job != null) {
+    const res = &media_refresh.global;
+    const agora_s = @divTrunc(ctx.now_ms, 1000);
+    if (res.note(p.url, agora_s)) ctx.act(.refresh_media);
+    const espera = res.esperando(p.url, agora_s);
+    if (save_job != null or espera) {
         if (fila.items.len >= max_fila) return ctx.st.showToast(ctx.now_ms, true, "muitos arquivos na fila: espere alguns terminarem", "too many files queued: wait for some to finish", .{});
         const f = alloc.create(Fila) catch return;
         f.* = .{ .req = .{ .pick = p.* } };
         f.req.set(p.*);
         f.dir_len = copyInto(&f.dir, dir).len;
+        if (espera) f.desde_ms = ctx.now_ms;
         fila.append(alloc, f) catch return alloc.destroy(f);
         return;
     }
@@ -967,11 +976,21 @@ pub fn saveToDownloads(ctx: *d.Ctx, p: *const salvar.Pick) void {
 
 /// O próximo da fila (o nome livre só se sabe agora: dois iguais podem estar nela).
 fn proximo(ctx: *d.Ctx) void {
-    while (save_job == null and fila.items.len > 0) {
-        const f = fila.orderedRemove(0);
+    const res = &media_refresh.global;
+    var i: usize = 0;
+    while (save_job == null and i < fila.items.len) {
+        const f = fila.items[i];
+        if (f.desde_ms > 0 and ctx.now_ms - f.desde_ms < espera_link_ms and res.esperando(f.req.pick.url, @divTrunc(ctx.now_ms, 1000))) {
+            i += 1; // o link deste ainda não chegou: o de trás passa na frente
+            anim.every(100);
+            continue;
+        }
+        _ = fila.orderedRemove(i);
         defer alloc.destroy(f);
+        var pick = f.req.pick;
+        pick.url = res.resolve(pick.url);
         var pb: [1100]u8 = undefined;
-        startSave(ctx, &f.req.pick, caminhoLivre(&pb, f.dir[0..f.dir_len], f.req.pick.name) orelse continue, true);
+        startSave(ctx, &pick, caminhoLivre(&pb, f.dir[0..f.dir_len], f.req.pick.name) orelse continue, true);
     }
 }
 
@@ -1031,6 +1050,8 @@ fn baseName(path: []const u8) []const u8 {
 }
 
 fn pollJobs(ctx: *d.Ctx) void {
+    // Quem esperava um link novo começa quando ele chega.
+    if (fila.items.len > 0) proximo(ctx);
     if (export_job) |j| if (j.finished()) {
         const phase = j.phase.load(.acquire);
         const ok_files = j.media_ok.load(.acquire);

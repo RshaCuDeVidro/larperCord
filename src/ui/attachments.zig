@@ -337,21 +337,21 @@ fn fileCard(ctx: *d.Ctx, dl: *c.ImDrawList, a: *const Attachment, r: d.Rect, alp
     if (hb.clicked) {
         const link = res.resolve(a.url);
         if (std.mem.startsWith(u8, link, "https://")) {
-            // Link vencido: pede o novo e abre quando ele chegar.
+            // Link vencido: pede o novo e baixa ou abre quando ele chegar.
+            if (baixaAqui(ctx)) return exportar_ui.saveToDownloads(ctx, &.{ .url = link, .name = a.filename });
             const ro = res.requestOpen(link, @divTrunc(ctx.now_ms, 1000));
             if (ro.pending) {
                 if (ro.notify) ctx.act(.refresh_media);
-            } else baixarOuAbrir(ctx, a, link);
+            } else openUrl(link);
         } else ctx.st.showToast(ctx.now_ms, false, "arquivo de demonstração", "demo file", .{});
     }
-    if (res.open_ready and res.takeOpen(a.url)) baixarOuAbrir(ctx, a, res.resolve(a.url));
+    if (res.open_ready and res.takeOpen(a.url)) openUrl(res.resolve(a.url));
     if (hb.right and msg_id != 0) mediaMenu(ctx, msg_id, a);
 }
 
-/// O clique num arquivo: baixa aqui (com o andamento em cima da tela) ou abre no navegador.
-fn baixarOuAbrir(ctx: *d.Ctx, a: *const Attachment, link: []const u8) void {
-    if (!ctx.st.settings.download_inside or !exportar_ui.available()) return openUrl(link);
-    exportar_ui.saveToDownloads(ctx, &.{ .url = link, .name = a.filename });
+/// O clique num arquivo baixa aqui (com o andamento em cima da tela) ou abre no navegador?
+pub fn baixaAqui(ctx: *d.Ctx) bool {
+    return ctx.st.settings.download_inside and exportar_ui.available();
 }
 
 /// Botão de play no meio de uma prévia de vídeo.

@@ -38,6 +38,16 @@ fn tresSalvos(app: *App) bool {
     return !ui.busy() and ui.naFila() == 0 and E.savedFile(home ++ "/Baixados/qa-relatorio-1.pdf", .fake)(app) and
         E.savedFile(home ++ "/Baixados/qa-relatorio-2.pdf", .fake)(app) and E.savedFile(home ++ "/Baixados/qa-relatorio-3.pdf", .fake)(app);
 }
+/// O link do teste já venceu: cada um dos três tem que sair com o novo.
+fn linksNovos(_: *App) bool {
+    inline for (.{ "1", "2", "3" }) |n| {
+        const a = std.heap.c_allocator;
+        const b = E.load(a, home ++ "/Baixados/qa-relatorio-" ++ n ++ ".pdf") orelse return false;
+        defer a.free(b);
+        if (std.mem.indexOf(u8, b, "ex=") == null or std.mem.indexOf(u8, b, "ex=qa") != null) return false;
+    }
+    return true;
+}
 fn semNavegador(_: *App) bool {
     return @import("ui/attachments.zig").last_opened_len == 0;
 }
@@ -190,6 +200,7 @@ pub const ops = [_]Op{
     expect("três cliques: um baixa e dois esperam", duasNaFila),
     .{ .shot = "arquivos-fila" },
     .{ .expect = .{ .name = "os três ficam em Downloads, cada um com o seu nome", .check = tresSalvos, .timeout_ms = 6000 } },
+    expect("cada um com o link novo, no lugar do vencido", linksNovos),
     expect("e o navegador não abriu", semNavegador),
     run(rapido),
     .{ .click = .{ .dyn = alvo } },
