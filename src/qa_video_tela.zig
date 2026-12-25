@@ -20,6 +20,7 @@ const Op = R.Op;
 const qa = @import("ui/qa.zig");
 const video = @import("ui/video.zig");
 const ffmpeg = @import("platform/ffmpeg.zig");
+const video_cor = @import("core/video_cor.zig");
 const types = @import("core/types.zig");
 
 fn s(name: []const u8) Op {
@@ -191,8 +192,11 @@ fn fullRes(app: *App) bool {
     const ds = app.io.*.DisplaySize;
     const fb = app.io.*.DisplayFramebufferScale.x;
     const box = [2]u32{ @min(video.full_max_w, px(ds.x * fb)), @min(video.full_max_h, px(ds.y * fb)) };
-    const out = video.fitSize(v.src_w, v.src_h, box[0], box[1]);
-    if (debug()) std.debug.print("[tela cheia] teto {d}x{d} (esperado {d}x{d}), saída {d}x{d} (esperada {d}x{d}), textura {d}x{d}, anel {d} KB\n", .{ v.box_w, v.box_h, box[0], box[1], v.w, v.h, out[0], out[1], v.tex_w, v.tex_h, v.ring_bytes / 1024 });
+    const cabe = video.fitSize(v.src_w, v.src_h, box[0], box[1]);
+    // Em YUV a imagem sobe do tamanho do vídeo e a placa reduz, se não gastar mais memória.
+    if (v.formato != .rgba and !video_cor.direto(v.src_w, v.src_h, cabe[0], cabe[1])) return false;
+    const out = if (v.formato == .rgba) cabe else video_cor.par(v.src_w, v.src_h);
+    if (debug()) std.debug.print("[tela cheia] teto {d}x{d} (esperado {d}x{d}), saída {d}x{d} (esperada {d}x{d}), textura {d}x{d} {t}, anel {d} KB\n", .{ v.box_w, v.box_h, box[0], box[1], v.w, v.h, out[0], out[1], v.tex_w, v.tex_h, v.formato, v.ring_bytes / 1024 });
     return v.box_w == box[0] and v.box_h == box[1] and v.w == out[0] and v.h == out[1] and
         v.tex_w == out[0] and v.tex_h == out[1] and v.ring_bytes <= 3 * ffmpeg.rgbaSize(video.full_max_w, video.full_max_h);
 }
@@ -268,7 +272,7 @@ fn backToInline(_: *App) bool {
     const v = video.info();
     if (debug()) std.debug.print("[tela cheia] de volta: teto {d}x{d}, saída {d}x{d}, textura {d}x{d}, anel {d} KB\n", .{ v.box_w, v.box_h, v.w, v.h, v.tex_w, v.tex_h, v.ring_bytes / 1024 });
     return v.box_w == inline_box[0] and v.box_h == inline_box[1] and v.w == inline_out[0] and v.h == inline_out[1] and
-        v.tex_w == inline_out[0] and v.tex_h == inline_out[1] and v.ring_bytes == 3 * ffmpeg.rgbaSize(inline_out[0], inline_out[1]);
+        v.tex_w == inline_out[0] and v.tex_h == inline_out[1] and v.ring_bytes == 3 * video_cor.bytes(v.formato, inline_out[0], inline_out[1]);
 }
 
 fn videoFullOn(app: *App) bool {

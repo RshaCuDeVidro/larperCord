@@ -1,8 +1,9 @@
 //! As imagens do vídeo das calls, entre a rede e a tela. A thread de voz (net/voice.zig,
 //! por net/video_recebe.zig) entrega cada quadro já montado e sem o DAVE; uma thread por
-//! vídeo decodifica com o FFmpeg (platform/ffmpeg_video.zig) e deixa a última imagem em
-//! RGBA, no tamanho em que a tela desenha; a tela (ui/video_chamada.zig) sobe essa imagem
-//! para uma textura.
+//! vídeo decodifica com o FFmpeg (platform/ffmpeg_video.zig) e deixa a última imagem com os
+//! planos YUV como vieram (a placa converte e reduz) ou, quando a placa não aceita ou o
+//! vídeo é bem maior que o lugar dele (core/video_cor.zig), em RGBA no tamanho em que a
+//! tela desenha; a tela (ui/video_chamada.zig) sobe essa imagem para uma textura.
 //!
 //! Só decodifica o que aparece: a tela marca cada quadro de vídeo que desenhou (`ver`), e
 //! o que ficou um tempo sem ser desenhado (outra conversa aberta, a janela minimizada ou
@@ -13,6 +14,7 @@
 const std = @import("std");
 const c = @import("c");
 const rtp = @import("../core/video_rtp.zig");
+const video_cor = @import("../core/video_cor.zig");
 const ffv = @import("../platform/ffmpeg_video.zig");
 const ffmpeg = @import("../platform/ffmpeg.zig");
 const Id = @import("../core/types.zig").Id;
@@ -75,8 +77,10 @@ const Vaga = struct {
     n: usize = 0,
     thread: ?*c.SDL_Thread = null,
     parar: bool = false,
-    /// A última imagem pronta (RGBA) e o tamanho dela; `gen` sobe a cada uma.
+    /// A última imagem pronta, o formato e o tamanho dela; `gen` sobe a cada uma.
     px: []u8 = &.{},
+    formato: video_cor.Formato = .rgba,
+    cor: video_cor.Cor = .{},
     w: u32 = 0,
     h: u32 = 0,
     gen: u32 = 0,
@@ -163,14 +167,14 @@ pub fn info(k: Chave) Info {
     return .{ .status = v.status, .src_w = v.src_w, .src_h = v.src_h, .imagens = v.imagens, .hw = v.hw };
 }
 
-/// Chama `f(ctx, px, w, h)` com a imagem de `k`, se ela mudou desde `gen` (sob o lock: `f`
+/// Chama `f(ctx, imagem)` com a imagem de `k`, se ela mudou desde `gen` (sob o lock: `f`
 /// só copia). Devolve a geração de agora.
-pub fn comImagem(k: Chave, gen: u32, ctx: anytype, comptime f: fn (@TypeOf(ctx), []const u8, u32, u32) void) u32 {
+pub fn comImagem(k: Chave, gen: u32, ctx: anytype, comptime f: fn (@TypeOf(ctx), video_cor.Imagem) void) u32 {
     lock();
     defer unlock();
     const v = achar(k) orelse return gen;
     if (v.gen == gen or v.px.len == 0 or v.w == 0) return v.gen;
-    f(ctx, v.px, v.w, v.h);
+    f(ctx, .{ .px = v.px, .w = v.w, .h = v.h, .formato = v.formato, .cor = v.cor });
     return v.gen;
 }
 
@@ -273,6 +277,7 @@ pub fn publicar(k: Chave, px: []const u8, w: u32, h: u32, src_w: u32, src_h: u32
     }
     if (v.px.len == need) {
         @memcpy(v.px[0 .. @as(usize, w) * h * 4], px[0 .. @as(usize, w) * h * 4]);
+        v.formato = .rgba;
         v.w = w;
         v.h = h;
         v.src_w = src_w;
@@ -474,9 +479,13 @@ const Decodificando = struct {
             return;
         }
         const cx = v.caixa.load(.monotonic);
-        const out = ffv.caber(src[0], src[1], @intCast(cx >> 32), @intCast(cx & 0xFFFF_FFFF));
+        var out = ffv.caber(src[0], src[1], @intCast(cx >> 32), @intCast(cx & 0xFFFF_FFFF));
         if (out[0] == 0) return;
-        const need = ffv.rgbaSize(out[0], out[1]);
+        // Os planos como vieram, se a placa aceita: uma cópia, sem converter nem reduzir.
+        const planos = if (video_cor.na_placa.load(.monotonic) and video_cor.direto(src[0], src[1], out[0], out[1])) d.planos() else null;
+        if (planos != null) out = video_cor.par(src[0], src[1]);
+        const formato: video_cor.Formato = if (planos) |p| p.formato else .rgba;
+        const need = video_cor.bytes(formato, out[0], out[1]);
         if (t.back.len != need) {
             if (t.back.len > 0) alloc.free(t.back);
             t.back = alloc.alloc(u8, need) catch {
@@ -484,7 +493,9 @@ const Decodificando = struct {
                 return;
             };
         }
-        if (!d.toRgba(t.back, out[0], out[1])) return;
+        if (planos) |p| {
+            if (!video_cor.copia(t.back, p)) return;
+        } else if (!d.toRgba(t.back, out[0], out[1])) return;
         lock();
         // Troca: a imagem nova vai para a vaga, a velha volta para ser reescrita.
         const velha = v.px;
@@ -493,6 +504,8 @@ const Decodificando = struct {
             if (velha.len > 0) alloc.free(velha);
             break :blk &.{};
         };
+        v.formato = formato;
+        v.cor = if (planos) |p| p.cor else .{};
         v.w = out[0];
         v.h = out[1];
         v.src_w = src[0];

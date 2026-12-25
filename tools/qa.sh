@@ -95,6 +95,7 @@ fi
 # decodificação no tamanho da tela; depois num tema claro, em japonês e em 125%. Sem
 # FFmpeg (a CI), só confere que não aparece botão.
 QA_SUITE=video-tela run "vídeo em tela cheia" $bin --qa --theme classico
+QA_SUITE=video-cor run "a cor dos vídeos em YUV" $bin --qa --theme classico
 QA_SUITE=video-tela-tema QA_PREFIX=papel-claro-ja- run "vídeo em tela cheia (japonês, 125%)" $bin --qa --theme papel --mode claro --lang ja
 # Partes do tema (theme/parts.zig): três temas feitos na hora com o mesmo bloco parts (cozy,
 # irc e bolhas; canais discord, tree e pills; membros discord e tty; caixa box, prompt e pill),

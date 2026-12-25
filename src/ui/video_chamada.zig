@@ -9,8 +9,8 @@
 //! fundo do quadro de quem transmite na grade da call enquanto não assistimos. O endereço só
 //! é pedido de lá, enquanto aparece.
 //!
-//! As imagens vêm de net/video_quadros.zig, decodificadas noutra thread e já no tamanho em
-//! que são desenhadas; aqui só sobem para uma textura. Só pede imagem o que é desenhado:
+//! As imagens vêm de net/video_quadros.zig, decodificadas noutra thread; aqui só sobem
+//! para uma textura (ui/textura_video.zig). Só pede imagem o que é desenhado:
 //! um quadro de vídeo fora da tela (outra conversa, a janela minimizada ou na bandeja)
 //! deixa de ser marcado e a rede para de montar e decodificar o vídeo dele.
 const std = @import("std");
@@ -25,6 +25,8 @@ const S = @import("settings_state.zig");
 const ffmpeg = @import("../platform/ffmpeg.zig");
 const sys = @import("../platform/sys.zig");
 const quadros = @import("../net/video_quadros.zig");
+const video_cor = @import("../core/video_cor.zig");
+const tv = @import("textura_video.zig");
 const voice = @import("../net/voice.zig");
 const tr = @import("../core/transmissao.zig");
 const types = @import("../core/types.zig");
@@ -45,9 +47,7 @@ const Tex = struct {
     chave: quadros.Chave = .{ .origem = .camera, .user = 0 },
     /// A textura é de um renderizador (a janela flutuante pode desenhar o mesmo vídeo).
     renderer: ?*c.SDL_Renderer = null,
-    tex: ?*c.SDL_Texture = null,
-    w: u32 = 0,
-    h: u32 = 0,
+    t: tv.Tex = .{},
     gen: u32 = 0,
     usado_ms: i64 = 0,
 };
@@ -65,7 +65,7 @@ pub fn takeChanged() bool {
 /// A janela foi para a bandeja (o app solta o que é da placa de vídeo).
 pub fn dropTextures() void {
     for (&texs) |*t| {
-        if (t.tex) |x| c.SDL_DestroyTexture(x);
+        t.t.solta();
         t.* = .{};
     }
 }
@@ -80,9 +80,8 @@ const parada_ms: i64 = 15_000;
 pub fn soltarParadas(now_ms: i64) bool {
     var solto = false;
     for (&texs) |*t| {
-        const x = t.tex orelse continue;
-        if (now_ms - t.usado_ms <= parada_ms) continue;
-        c.SDL_DestroyTexture(x);
+        if (t.t.tex == null or now_ms - t.usado_ms <= parada_ms) continue;
+        t.t.solta();
         t.* = .{};
         solto = true;
     }
@@ -95,7 +94,7 @@ fn texDe(k: quadros.Chave, renderer: ?*c.SDL_Renderer, now: i64) *Tex {
         if (t.usado_ms != 0 and t.renderer == renderer and t.chave.origem == k.origem and t.chave.user == k.user) return t;
         if (t.usado_ms < velha.usado_ms) velha = t;
     }
-    if (velha.tex) |x| c.SDL_DestroyTexture(x);
+    velha.t.solta();
     velha.* = .{ .chave = k, .renderer = renderer, .usado_ms = now };
     return velha;
 }
@@ -104,16 +103,8 @@ const Upload = struct {
     t: *Tex,
     renderer: ?*c.SDL_Renderer,
 
-    fn subir(u: Upload, px: []const u8, w: u32, h: u32) void {
-        const t = u.t;
-        if (t.tex == null or t.w != w or t.h != h) {
-            if (t.tex) |x| c.SDL_DestroyTexture(x);
-            t.tex = c.SDL_CreateTexture(u.renderer, c.SDL_PIXELFORMAT_RGBA32, c.SDL_TEXTUREACCESS_STREAMING, @intCast(w), @intCast(h));
-            if (t.tex) |x| _ = c.SDL_SetTextureScaleMode(x, c.SDL_SCALEMODE_LINEAR);
-            t.w = if (t.tex != null) w else 0;
-            t.h = if (t.tex != null) h else 0;
-        }
-        if (t.tex) |x| _ = c.SDL_UpdateTexture(x, null, px.ptr, @intCast(w * 4));
+    fn subir(u: Upload, img: video_cor.Imagem) void {
+        tv.sobe(&u.t.t, u.renderer, img);
         changed = true;
     }
 };
@@ -126,6 +117,7 @@ fn imagem(ctx: *d.Ctx, dl: *c.ImDrawList, k: quadros.Chave, r: d.Rect, radius: f
     const scale = ctx.io.*.DisplayFramebufferScale.x;
     const pw: u32 = @intFromFloat(std.math.clamp(r.w * scale, 2, 3840));
     const ph: u32 = @intFromFloat(std.math.clamp(r.h * scale, 2, 2160));
+    tv.confere(ctx.images.renderer);
     quadros.ver(k, pw, ph, ctx.images.wake_type);
     const t = texDe(k, ctx.images.renderer, ctx.now_ms);
     t.usado_ms = ctx.now_ms;
@@ -138,9 +130,9 @@ fn imagem(ctx: *d.Ctx, dl: *c.ImDrawList, k: quadros.Chave, r: d.Rect, radius: f
         quadros.arrumar();
     }
     const inf = quadros.info(k);
-    if (t.tex) |x| if (t.w > 0) {
-        const vw: f32 = @floatFromInt(t.w);
-        const vh: f32 = @floatFromInt(t.h);
+    if (t.t.tex) |x| if (t.t.w > 0) {
+        const vw: f32 = @floatFromInt(t.t.w);
+        const vh: f32 = @floatFromInt(t.t.h);
         const s = @min(r.w / vw, r.h / vh);
         const out: d.Rect = .{ .x = r.x + (r.w - vw * s) / 2, .y = r.y + (r.h - vh * s) / 2, .w = vw * s, .h = vh * s };
         const ref: c.ImTextureRef = .{ ._TexData = null, ._TexID = @intFromPtr(x) };

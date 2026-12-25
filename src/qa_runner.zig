@@ -3020,6 +3020,7 @@ const ops_arrastar = [_]Op{expect("pronto", ready)} ++ @import("qa_arrastar.zig"
 const ops_voz_lista = [_]Op{expect("pronto", ready)} ++ @import("qa_voz_lista.zig").ops;
 const ops_notificacao = [_]Op{expect("pronto", ready)} ++ @import("qa_notificacao.zig").ops;
 const ops_video_tela = [_]Op{expect("pronto", ready)} ++ @import("qa_video_tela.zig").ops;
+const ops_video_cor = [_]Op{expect("pronto", ready)} ++ @import("qa_video_cor.zig").ops;
 const ops_video_tela_tema = [_]Op{expect("pronto", ready)} ++ @import("qa_video_tela.zig").ops_tema;
 const ops_bandeja_sair = [_]Op{ expect("pronto", ready), click("guild:500000") } ++ qa_bandeja.ops_no_tray;
 const ops_bandeja_menu = [_]Op{ expect("pronto", ready), click("guild:500000") } ++ qa_bandeja.ops_quit;
@@ -3524,6 +3525,7 @@ const suites = [_]struct { []const u8, []const Op }{
     .{ "mesa", &ops_mesa },
     .{ "notificacao", &ops_notificacao },
     .{ "video-tela", &ops_video_tela },
+    .{ "video-cor", &ops_video_cor },
     .{ "video-tela-tema", &ops_video_tela_tema },
     .{ "bandeja-sair", &ops_bandeja_sair },
     .{ "bandeja-menu", &ops_bandeja_menu },

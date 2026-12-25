@@ -49,10 +49,14 @@ pub const Camera = struct {
     anunciada: bool = false,
     /// Pediram um quadro-chave (PLI): a amostra volta ao começo, que é um.
     quer_chave: bool = false,
+    /// O arquivo de LARPER_DEMO_TELA (nosso, para medir); senão, a amostra de dentro.
+    arquivo: ?[]u8 = null,
+    passo_ms: i64 = quadro_ms,
     pacotes: std.ArrayList(amostras.Pacote) = .empty,
 
     /// `tela`: a transmissão (VP8); senão, a câmera (H.264).
     pub fn init(user: Id, tela: bool) Camera {
+        if (tela) if (deArquivo(user)) |c| return c;
         const codec: rtp.Codec = if (tela) .vp8 else .h264;
         const dados = if (tela) amostras.tela_vp8 else amostras.camera_h264;
         return .{
@@ -64,8 +68,28 @@ pub const Camera = struct {
         };
     }
 
+    /// LARPER_DEMO_TELA=/caminho.h264 (Annex B, sem quadros B) troca a transmissão da
+    /// demonstração, a 50 qps: mede o vídeo grande de uma call sem precisar de uma.
+    fn deArquivo(user: Id) ?Camera {
+        const caminho = @import("c").SDL_getenv("LARPER_DEMO_TELA") orelse return null;
+        var len: usize = 0;
+        const p = @import("c").SDL_LoadFile(caminho, &len) orelse return null;
+        defer @import("c").SDL_free(p);
+        const dados = alloc.dupe(u8, @as([*]const u8, @ptrCast(p))[0..len]) catch return null;
+        return .{
+            .user = user,
+            .codec = .h264,
+            .dados = dados,
+            .arquivo = dados,
+            .passo_ms = 15, // A volta da thread é de 20 ms: folga para não pular uma.
+            .quadros = amostras.Quadros.init(.h264, dados),
+            .ssrc = @truncate(user *% 7919 +% 77),
+        };
+    }
+
     pub fn deinit(c: *Camera) void {
         c.limpa();
+        if (c.arquivo) |a| alloc.free(a);
         c.pacotes.deinit(alloc);
     }
 
@@ -95,7 +119,7 @@ pub const Camera = struct {
         if (!c.anunciada) c.anuncia(vr);
         vr.tick(now, Claro{ .cam = c });
         if (now < c.prox_ms) return;
-        c.prox_ms = now + quadro_ms;
+        c.prox_ms = now + c.passo_ms;
         if (c.quer_chave) {
             c.quer_chave = false;
             c.quadros = amostras.Quadros.init(c.codec, c.dados);
@@ -108,6 +132,6 @@ pub const Camera = struct {
         c.limpa();
         amostras.empacota(alloc, c.codec, q, 1100, &c.seq, c.ts, &c.pacotes) catch return;
         for (c.pacotes.items) |p| vr.pacote(c.pt(), c.ssrc, p.seq, p.ts, p.marker, p.dados, now, Claro{ .cam = c });
-        c.ts +%= 9000;
+        c.ts +%= @intCast(c.passo_ms * 90);
     }
 };
