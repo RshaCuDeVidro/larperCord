@@ -1,5 +1,26 @@
 # What changed in each version
 
+## 0.8.5
+
+**Highlights**
+- The larperCord soundboard was rebuilt: colored folders, favorites, recent and most played, a queue, picking several sounds at once, and a panel you can resize. Each sound has an editor with its waveform to trim, fades, speed, pitch, evened volume and effects (echo, cave, bass, radio, robot, reverse). There's also hold to play, a random sound, and lowering your microphone while a sound plays.
+- **Voices** in the soundboard: record one person in the call, on their own. Get their last 5, 15 or 30 seconds, or start recording, and it becomes a soundboard sound. Off by default; you turn it on in that tab. While it's on, the last moments of each person stay in memory only, and nothing is saved until you ask.
+- **Studio**, the soundboard's advanced mode: eight tracks on a timeline for your sounds and recorded voices. Drag, trim, split, duplicate, undo, snap and zoom; each track has volume, pan, mute, solo and an effect. Play it just for you, and save the result as a new sound of up to 60 seconds. The originals don't change and the project is kept.
+- Files over Discord's limit can be compressed right here: images, GIFs and videos open a window with before and after, format, quality, resolution, frame rate, trimming and sound. The limit is the one for that chat (your Nitro and the server's boosts). Videos need the ffmpeg program.
+- The GIF caption tool was redone: a large preview with a timeline, fifteen ready styles, up to six loose texts you drag on the picture, color emoji, when each text shows, cropping, rotation, speed and quality, with undo. It also captions images from the chat, from the upload tray and from your computer.
+- View files in the chat: text and code with search, formatted Markdown, spreadsheets (.csv and .xlsx) you can copy to Excel, and PDF pages. A PDF is opened in an isolated process with no access to your files or the internet (on Linux, this needs poppler).
+- Download inside the app: clicking a file downloads it here, with progress, a queue and cancel, to Downloads or a folder per server or per type. Settings → Chat → Files brings back opening it in the browser.
+- Drag images and files out of the chat to a folder or another program (Windows, and Linux on Wayland).
+- Code as an image: the **Image** button on code blocks makes a PNG with your theme's colors, to copy, attach or save.
+- View the server as a role: in Server Settings → Roles, channels and buttons appear as they do for someone with only that role.
+- The message box: text too long for a message can become a .txt file, a table pasted from a spreadsheet stays aligned, a sum such as `=350*12` turns into its result with Tab, and larperCord asks before sending a card number, a CPF or CNPJ, a private key or a token (checked only on this computer).
+- Audio messages and files have a volume bar (#63), and so do the sounds of Discord's own soundboard.
+
+**Fixes**
+- When the network changes (turning a VPN on or off, switching Wi-Fi), the app notices and reconnects, and goes back to the call you were in.
+- Inline code with line breaks no longer draws over the rest of the message.
+- GIFs with a background color no longer show it where the first frame draws nothing.
+
 ## 0.8.4
 
 **Highlights**

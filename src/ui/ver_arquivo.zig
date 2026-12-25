@@ -194,6 +194,9 @@ pub fn draw(ctx: *d.Ctx) void {
         const planilha_ = j.tipo == .csv or j.tipo == .xlsx;
         const rot = if (planilha_) i18n.tr("Copiar tabela", "Copy table") else if (sel_a != null) i18n.tr("Copiar linhas", "Copy lines") else i18n.tr("Copiar tudo", "Copy all");
         if (botao(ctx, dl, &right, r.y + 11, 0x2E102, "file-copy", rot) or (sel_a != null and c.ImGui_GetIO().*.KeyCtrl and c.ImGui_IsKeyPressed(c.ImGuiKey_C) and !c.ImGui_IsAnyItemActive())) copiar(ctx, j);
+        // As linhas escolhidas, ou o arquivo do começo (a janela da imagem corta o que passar).
+        if (!planilha_ and ctx.st.settings.code_image and
+            botao(ctx, dl, &right, r.y + 11, 0x2E103, "file-image", i18n.tr("Imagem", "Image"))) imagem(ctx, j);
     }
     _ = d.textClipped(dl, fam.get(.bold), 16, r.x + 18, r.y + 15, ctx.col(.text), name_buf[0..name_len], @max(right - r.x - 26, 20));
 
@@ -252,6 +255,20 @@ fn botao(ctx: *d.Ctx, dl: *c.ImDrawList, right: *f32, y: f32, id: usize, comptim
     qa.mark(r, marca, .{});
     right.* = r.x - 8;
     return inbox.button(ctx, dl, id, r, rot, false);
+}
+
+fn imagem(ctx: *d.Ctx, j: *arquivo_ver.Trabalho) void {
+    var out: std.ArrayList(u8) = .empty;
+    defer out.deinit(gpa);
+    const de = if (sel_a) |a| @min(a, sel_b) else 0;
+    const ate = if (sel_a) |a| @max(a, sel_b) + 1 else j.linhas.len;
+    if (de >= j.linhas.len) return;
+    // Uma linha a mais que o limite, para a janela saber que cortou.
+    for (j.linhas[de..@min(ate, de + codigo_imagem.max_linhas + 1, j.linhas.len)]) |l| {
+        out.appendSlice(gpa, l) catch return;
+        out.append(gpa, '\n') catch return;
+    }
+    codigo_imagem.open(ctx, out.items, tipos.lingua(name_buf[0..name_len]));
 }
 
 fn copiar(ctx: *d.Ctx, j: *arquivo_ver.Trabalho) void {

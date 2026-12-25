@@ -35,6 +35,7 @@ var aberta = false;
 var surgindo = false;
 var fundo: usize = 0;
 var numeros = false;
+var rolagem: f32 = 0;
 
 const Destino = enum { copiar, anexar, salvar };
 /// Um pedido andando: desenha uma vez para as letras entrarem na textura delas, e na segunda
@@ -97,6 +98,7 @@ pub fn abrir(st_: anytype, codigo: []const u8, l: syntax.Lang) void {
     lang = l;
     aberta = true;
     surgindo = true;
+    rolagem = 0;
     st_.focus_input = false;
 }
 
@@ -346,14 +348,17 @@ pub fn draw(ctx: *d.Ctx) void {
     qa.mark(nr, "code-image-numbers", .{});
     if (pecas.chip(ctx, dl, 0x2F118, nr, nl, numeros).clicked and pedido == null) numeros = !numeros;
 
-    // A prévia inteira, do tamanho que couber.
+    // A prévia inteira, se der para ler; um código comprido mostra o que couber, e a roda anda.
     const rod_h: f32 = 60;
     const area: d.Rect = .{ .x = r.x + 18, .y = y + 38, .w = r.w - 36, .h = r.bottom() - rod_h - y - 50 };
     const m = medida(ctx);
-    const k = @min(@min(area.w / m[0], area.h / m[1]), 1);
+    const k = @min(area.w / m[0], @max(area.h / m[1], 0.6), 1);
+    const sobra = @max(m[1] * k - area.h, 0);
+    if (sobra > 0 and ctx.hovering(area)) rolagem -= ctx.io.*.MouseWheel * 60;
+    rolagem = std.math.clamp(rolagem, 0, sobra);
     d.rect(dl, area, ctx.col(.rail).alpha(0.5), @min(ctx.th.radius, 8));
     c.ImDrawList_PushClipRect(dl, d.v(area.x, area.y), d.v(area.right(), area.bottom()), true);
-    desenhar(ctx, dl, area.x + (area.w - m[0] * k) / 2, area.y + (area.h - m[1] * k) / 2, k);
+    desenhar(ctx, dl, area.x + (area.w - m[0] * k) / 2, if (sobra > 0) area.y - rolagem else area.y + (area.h - m[1] * k) / 2, k);
     c.ImDrawList_PopClipRect(dl);
 
     const livre = pedido == null;

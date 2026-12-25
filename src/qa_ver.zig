@@ -153,6 +153,12 @@ fn ninguemFugiu(_: *App) bool {
     return std.mem.indexOf(u8, fugas.items, "ESCAPOU") == null and std.mem.count(u8, fugas.items, "barrado") == 11 and std.mem.endsWith(u8, fugas.items, "FIM\n");
 }
 
+fn imagemAberta(_: *App) bool {
+    return @import("ui/codigo_imagem.zig").isOpen() and qa.find("code-image-copy") != null;
+}
+fn soAImagemFechou(_: *App) bool {
+    return !@import("ui/codigo_imagem.zig").isOpen() and ver.isOpen();
+}
 pub const ops = [_]Op{
     s("ver: arquivos hostis"),
     .{ .expect = .{ .name = "nenhum derruba nem trava o app", .check = passaHostis, .timeout_ms = 60_000 } },
@@ -178,6 +184,11 @@ pub const ops = [_]Op{
     .{ .shot = "ver-busca" },
     click("file-copy"),
     expect("\"Copiar tudo\" copia o arquivo inteiro", clip(codigo)),
+    click("file-image"),
+    expect("\"Imagem\" abre o arquivo como imagem", imagemAberta),
+    .{ .shot = "ver-imagem" },
+    key(c.ImGuiKey_Escape),
+    expect("Esc fecha só a imagem", soAImagemFechou),
     key(c.ImGuiKey_Escape),
     expect("Esc fecha", fechado),
     abre("falso.txt", "MZ\x00\x01\x02"),

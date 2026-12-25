@@ -1,5 +1,26 @@
 # O que mudou em cada versão
 
+## 0.8.5
+
+**Destaques**
+- A mesa de som do larperCord foi refeita: pastas coloridas, favoritos, recentes e mais tocados, fila, escolher vários sons de uma vez e um painel que muda de tamanho. Cada som tem um editor com a onda para cortar, fades, velocidade, tom, volume nivelado e efeitos (eco, caverna, grave, rádio, robô, ao contrário). Também dá para segurar para tocar, sortear um som e abaixar o seu microfone enquanto um som toca.
+- **Vozes** na mesa de som: grave uma pessoa só da call. Pegue os últimos 5, 15 ou 30 segundos dela, ou comece a gravar, e isso vira um som da mesa. Vem desligado, e você liga na própria aba. Com ela ligada, os últimos momentos de cada pessoa ficam só na memória, e nada é salvo sem você pedir.
+- **Estúdio**, o modo avançado da mesa: oito faixas numa linha do tempo para os seus sons e as vozes gravadas. Arraste, puxe as pontas, divida, duplique, desfaça, com ímã e zoom; cada faixa tem volume, lado, mudo, solo e um efeito. Toque só para você e salve como um som novo de até 60 segundos. Os originais não mudam, e o projeto fica guardado.
+- Arquivos acima do limite do Discord podem ser comprimidos aqui mesmo: imagens, GIFs e vídeos abrem uma janela com antes e depois, formato, qualidade, resolução, quadros por segundo, corte e som. O limite é o daquela conversa (o seu Nitro e os impulsos do servidor). Vídeo precisa do programa ffmpeg.
+- A legenda de GIF foi refeita: prévia grande com linha do tempo, quinze estilos prontos, até seis textos soltos que você arrasta na imagem, emoji coloridos, quando cada texto aparece, corte, giro, velocidade e qualidade, com desfazer. Também legenda imagens da conversa, da bandeja de anexos e do computador.
+- Ver arquivos na conversa: texto e código com busca, Markdown formatado, planilhas (.csv e .xlsx) com cópia para o Excel e páginas de PDF. O PDF é aberto num processo isolado, sem acesso aos seus arquivos nem à internet (no Linux, precisa do poppler).
+- Baixar pelo app: o clique num arquivo baixa ele aqui, com andamento, fila e cancelar, em Downloads ou numa pasta por servidor ou por tipo. Configurações → Chat → Arquivos volta a abrir no navegador.
+- Arraste imagens e arquivos da conversa para uma pasta ou outro programa (Windows, e Linux no Wayland).
+- Código como imagem: o botão **Imagem** nos blocos de código faz um PNG com as cores do seu tema, para copiar, anexar ou salvar.
+- Ver o servidor como um cargo: em Configurações do servidor → Cargos, os canais e botões aparecem como para quem só tem aquele cargo.
+- A caixa de mensagem: um texto que não cabe numa mensagem pode virar um .txt, uma tabela colada de uma planilha fica alinhada, uma conta como `=350*12` vira o resultado com Tab, e o larperCord pergunta antes de mandar um número de cartão, CPF, CNPJ, chave privada ou token (a conferência é só neste computador).
+- Mensagens de voz e arquivos de áudio têm barra de volume (#63), e os sons da mesa do próprio Discord também.
+
+**Correções**
+- Quando a rede muda (ligar ou desligar a VPN, trocar de Wi-Fi), o app percebe, reconecta e volta para a call em que você estava.
+- Código entre crases com quebra de linha não desenha mais por cima do resto da mensagem.
+- GIFs com cor de fundo não mostram mais essa cor onde o primeiro quadro não desenha nada.
+
 ## 0.8.4
 
 **Destaques**

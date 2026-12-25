@@ -313,7 +313,7 @@ const n_cdn = 6;
 var injected: [n_cdn]Id = @splat(0);
 
 /// Arquivos (não imagens: a conversa não baixa nada deles) com endereço da CDN.
-fn inject(app: *App) void {
+pub fn inject(app: *App) void {
     const ca = std.heap.c_allocator;
     for (&injected, 0..) |*slot, i| {
         const id = types.makeSnowflake(gw.nowMs(), 0x3e000 + i);

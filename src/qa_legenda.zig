@@ -356,6 +356,7 @@ pub const ops = [_]Op{
     run(limparBandeja),
     s("uma imagem da conversa"),
     click("channel:500008"),
+    .{ .wait = 1500 },
     run(exportar.jumpTo("aurora.png")),
     expect("a foto aparece", exportar.attShown("aurora.png")),
     // As imagens de cima ainda chegam e empurram a conversa: pula de novo depois de assentar.

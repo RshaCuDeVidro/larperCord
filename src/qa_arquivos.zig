@@ -193,6 +193,8 @@ pub const ops = [_]Op{
     click("guild:500000"),
     run(E.setup),
     run(vaiMidia),
+    .{ .wait = 1500 },
+    run(E.inject),
     .{ .wait = 300 },
     run(E.jumpTo(pdf)),
     expect("o arquivo aparece", E.attShown(pdf)),
@@ -240,6 +242,9 @@ pub const ops = [_]Op{
     run(solta),
     .{ .wait = 200 },
     expect("soltar antes da hora cancela", nadaSaiu),
+    run(E.jumpTo("aurora.png")),
+    .{ .wait = 1500 },
+    // As imagens de cima chegam e empurram a conversa: pula de novo.
     run(E.jumpTo("aurora.png")),
     expect("a foto aparece", E.attShown("aurora.png")),
     .{ .wait = 400 },
