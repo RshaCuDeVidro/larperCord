@@ -20,6 +20,7 @@
 - Quando a rede muda (ligar ou desligar a VPN, trocar de Wi-Fi), o app percebe, reconecta e volta para a call em que você estava.
 - Código entre crases com quebra de linha não desenha mais por cima do resto da mensagem.
 - GIFs com cor de fundo não mostram mais essa cor onde o primeiro quadro não desenha nada.
+- Plugins mandam mensagem e anexam arquivo no chat de um canal de voz: o Dados e outros falhavam ali com "canal não encontrado" (#64).
 
 ## 0.8.4
 

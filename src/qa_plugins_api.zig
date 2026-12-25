@@ -93,6 +93,7 @@ const plugin_a =
     \\larper.command("/qa-other-edit", function() larper.edit(alvo, "não pode") end)
     \\larper.command("/qa-delete", function() larper.delete(proprio) end)
     \\larper.command("/qa-attach", function() larper.attach(nil) end)
+    \\larper.command("/qa-voz", function() larper.send(nil, "dado no chat da voz") end)
     \\larper.command("/qa-timer", function() larper.after(0.05, function() larper.react(alvo, "👍") end) end)
 ;
 
@@ -117,6 +118,24 @@ const plugin_c =
     \\  if info.button == "left" and info.keys.backspace then larper.delete(msg) end
     \\end)
 ;
+
+/// O primeiro canal de voz do servidor aberto em que dá para escrever.
+var canal_voz: types.Id = 0;
+fn paraVoz(app: *App) void {
+    for (app.store.channelsOf(app.st.guild)) |id| if (app.store.channel(id)) |cs| {
+        if (cs.info.kind != .voice or !app.store.canSend(&cs.info)) continue;
+        canal_voz = id;
+        return app.openChannel(id, false);
+    };
+}
+fn naVoz(app: *App) bool {
+    return canal_voz != 0 and app.st.activeChannel() == canal_voz;
+}
+fn foiNaVoz(app: *App) bool {
+    const cs = app.store.channel(canal_voz) orelse return false;
+    for (cs.messages.items) |*m| if (std.mem.eql(u8, m.msg.content, "dado no chat da voz")) return true;
+    return false;
+}
 
 fn plugin(app: *App, name: []const u8) ?*Plugin {
     for (app.plugins.list.items) |p| if (std.mem.eql(u8, p.name, name)) return p;
@@ -367,6 +386,11 @@ fn rememberPicks(_: *App) void {
 fn askingAttach(app: *App) bool {
     const ask = plugin_confirm.current() orelse return false;
     return app.st.popup == .plugin_confirm and ask == .attach and ask.attach == geral;
+}
+
+fn perguntaNaVoz(app: *App) bool {
+    const ask = plugin_confirm.current() orelse return false;
+    return app.st.popup == .plugin_confirm and ask == .attach and ask.attach == canal_voz;
 }
 
 fn picked(app: *App) bool {
@@ -646,6 +670,14 @@ pub const ops = [_]Op{
     expect("larper.attach pergunta antes de abrir o seletor", askingAttach),
     click("plugin-confirm-yes"),
     expect("confirmado, o seletor de arquivos do app é chamado", picked),
+    run(paraVoz),
+    expect("o chat de um canal de voz abre", naVoz),
+} ++ cmd("/qa-voz") ++ [_]Op{
+    expect("larper.send manda no chat do canal de voz (#64)", foiNaVoz),
+} ++ cmd("/qa-attach") ++ [_]Op{
+    expect("e larper.attach também vale ali", perguntaNaVoz),
+    .{ .key = .{ .key = c.ImGuiKey_Escape } },
+    run(toGeral),
 } ++ cmd("/qa-timer") ++ [_]Op{
     expect("uma ação num temporizador é recusada, com erro para o plugin", timerRefused),
 } ++ cmd("/qa-thread") ++ [_]Op{

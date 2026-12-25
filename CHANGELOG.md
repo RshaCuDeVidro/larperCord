@@ -19,6 +19,7 @@
 **Fixes**
 - When the network changes (turning a VPN on or off, switching Wi-Fi), the app notices and reconnects, and goes back to the call you were in.
 - Inline code with line breaks no longer draws over the rest of the message.
+- Plugins can send messages and attach files in the chat of a voice channel: Dice and others failed there with "channel not found" (#64).
 - GIFs with a background color no longer show it where the first frame draws nothing.
 
 ## 0.8.4

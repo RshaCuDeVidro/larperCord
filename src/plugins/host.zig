@@ -237,7 +237,8 @@ fn send(ctx: *anyopaque, channel: u64, text: []const u8, reply_to: u64) bool {
     }
     if (ch == 0) ch = app.st.activeChannel() orelse return false;
     const cs = app.store.channel(ch) orelse return false;
-    if (cs.info.kind != .text) return false;
+    // O chat de um canal de voz também é conversa (#64).
+    if (!cs.info.hasChat()) return false;
     app.sendWith(ch, text, reply_to, false);
     return true;
 }
@@ -303,7 +304,7 @@ fn action(ctx: *anyopaque, _: []const u8, title: []const u8, a: *const engine.Ac
         .attach => |x| {
             const ch = if (x.channel != 0) x.channel else app.st.activeChannel() orelse return i18n.tr("larper.attach: nenhum canal aberto", "larper.attach: no channel open");
             const cs = app.store.channel(ch) orelse return i18n.tr("larper.attach: canal não encontrado", "larper.attach: channel not found");
-            if (cs.info.kind != .text) return i18n.tr("larper.attach: esse canal não aceita mensagens", "larper.attach: that channel doesn't take messages");
+            if (!cs.info.hasChat()) return i18n.tr("larper.attach: esse canal não aceita mensagens", "larper.attach: that channel doesn't take messages");
             if (cs.info.guild != 0 and app.store.channelPermissions(&cs.info) & types.perm.attach_files == 0) return i18n.tr("larper.attach: sem permissão para anexar arquivos neste canal", "larper.attach: no permission to attach files in this channel");
             // O arquivo vai para a caixa desse canal: ele abre antes da pergunta.
             if (app.st.activeChannel() != ch) app.openChannel(ch, false);
