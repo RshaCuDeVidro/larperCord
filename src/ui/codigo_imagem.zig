@@ -136,18 +136,19 @@ fn calha(ctx: *d.Ctx, k: f32) f32 {
     if (!numeros) return 0;
     var b: [12]u8 = undefined;
     const n = std.fmt.bufPrint(&b, "{d}", .{linhas.items.len}) catch "0";
-    return (d.width(ctx.mono.get(.regular), fs, n) + 18) * k;
+    return d.width(ctx.mono.get(.regular), fs * k, n) + 18 * k;
 }
 
-/// O tamanho da imagem, sem ampliar.
-fn medida(ctx: *d.Ctx) [2]f32 {
+/// O tamanho da imagem, sem ampliar. A letra anda em pixels inteiros: a largura é a do tamanho
+/// em que ela vai ser desenhada (`k`), senão uma linha comprida passa da moldura.
+fn medida(ctx: *d.Ctx, k: f32) [2]f32 {
     var w: f32 = 260;
-    for (fileiras.items) |f| w = @max(w, d.width(ctx.mono.get(.regular), fs, linhas.items[f.linha][f.de..f.ate]));
-    return .{ @ceil(w + calha(ctx, 1) + 2 * (dentro + borda)), @ceil(@as(f32, @floatFromInt(fileiras.items.len)) * alt + topo + dentro + 2 * borda) };
+    for (fileiras.items) |f| w = @max(w, d.width(ctx.mono.get(.regular), fs * k, linhas.items[f.linha][f.de..f.ate]) / k);
+    return .{ @ceil(w + calha(ctx, k) / k + 2 * (dentro + borda)), @ceil(@as(f32, @floatFromInt(fileiras.items.len)) * alt + topo + dentro + 2 * borda) };
 }
 
 fn desenhar(ctx: *d.Ctx, dl: *c.ImDrawList, x: f32, y: f32, k: f32) void {
-    const m = medida(ctx);
+    const m = medida(ctx, k);
     const f = fundos[fundo];
     const vazado = fundo == fundos.len - 1;
     if (!vazado) {
@@ -206,15 +207,15 @@ fn desenhar(ctx: *d.Ctx, dl: *c.ImDrawList, x: f32, y: f32, k: f32) void {
 }
 
 fn escala(ctx: *d.Ctx) f32 {
-    const m = medida(ctx);
-    return @min(2, 8000 / @max(m[0], m[1]));
+    const m1 = medida(ctx, 1);
+    return @min(2, 8000 / @max(m1[0], m1[1]));
 }
 
 /// Monta a lista do arquivo e pede que ela vá para uma textura neste quadro.
 fn retratar(ctx: *d.Ctx, dl: *c.ImDrawList) void {
     const l = &retrato_dl;
     const k = escala(ctx);
-    const m = medida(ctx);
+    const m = medida(ctx, k);
     px_w = @trunc(@ceil(m[0] * k));
     px_h = @trunc(@ceil(m[1] * k));
     l._Data = c.ImGui_GetDrawListSharedData();
@@ -351,8 +352,10 @@ pub fn draw(ctx: *d.Ctx) void {
     // A prévia inteira, se der para ler; um código comprido mostra o que couber, e a roda anda.
     const rod_h: f32 = 60;
     const area: d.Rect = .{ .x = r.x + 18, .y = y + 38, .w = r.w - 36, .h = r.bottom() - rod_h - y - 50 };
-    const m = medida(ctx);
-    const k = @min(area.w / m[0], @max(area.h / m[1], 0.6), 1);
+    const m1 = medida(ctx, 1);
+    const k1 = @min(area.w / m1[0], @max(area.h / m1[1], 0.6), 1);
+    const k = @min(k1, area.w / medida(ctx, k1)[0]);
+    const m = medida(ctx, k);
     const sobra = @max(m[1] * k - area.h, 0);
     if (sobra > 0 and ctx.hovering(area)) rolagem -= ctx.io.*.MouseWheel * 60;
     rolagem = std.math.clamp(rolagem, 0, sobra);

@@ -36,7 +36,7 @@ fn duasNaFila(_: *App) bool {
 }
 fn tresSalvos(app: *App) bool {
     return !ui.busy() and ui.naFila() == 0 and E.savedFile(home ++ "/Baixados/qa-relatorio-1.pdf", .fake)(app) and
-        E.savedFile(home ++ "/Baixados/qa-relatorio-1 (1).pdf", .fake)(app) and E.savedFile(home ++ "/Baixados/qa-relatorio-1 (2).pdf", .fake)(app);
+        E.savedFile(home ++ "/Baixados/qa-relatorio-2.pdf", .fake)(app) and E.savedFile(home ++ "/Baixados/qa-relatorio-3.pdf", .fake)(app);
 }
 fn semNavegador(_: *App) bool {
     return @import("ui/attachments.zig").last_opened_len == 0;
@@ -65,26 +65,11 @@ fn paradoSemResto(_: *App) bool {
 
 // --- Arrastar ----------------------------------------------------------------------------------
 
-var meio: [2]f32 = .{ 0, 0 };
-fn aperta(app: *App) void {
+fn zera(_: *App) void {
     arrastar.qa_len = 0;
-    var b: [64]u8 = undefined;
-    const r = qa.find(E.attTarget("aurora.png")(app, &b)) orelse return;
-    meio = .{ r.x + r.w / 2, r.y + @min(r.h / 2, 40) };
-    c.ImGuiIO_AddMousePosEvent(app.io, meio[0], meio[1]);
 }
 fn botao(app: *App) void {
     c.ImGuiIO_AddMouseButtonEvent(app.io, 0, true);
-}
-fn apertaPdf(app: *App) void {
-    arrastar.qa_len = 0;
-    var b: [64]u8 = undefined;
-    const r = qa.find(alvo(app, &b)) orelse return;
-    meio = .{ r.x + 40, r.y + r.h / 2 };
-    c.ImGuiIO_AddMousePosEvent(app.io, meio[0], meio[1]);
-}
-fn puxa(app: *App) void {
-    c.ImGuiIO_AddMousePosEvent(app.io, meio[0] + 60, meio[1] + 10);
 }
 fn solta(app: *App) void {
     c.ImGuiIO_AddMouseButtonEvent(app.io, 0, false);
@@ -200,13 +185,15 @@ pub const ops = [_]Op{
     expect("o arquivo aparece", E.attShown(pdf)),
     run(lento),
     .{ .click = .{ .dyn = alvo } },
-    .{ .click = .{ .dyn = alvo } },
-    .{ .click = .{ .dyn = alvo } },
+    .{ .click = .{ .dyn = E.attTarget("qa-relatorio-2.pdf") } },
+    .{ .click = .{ .dyn = E.attTarget("qa-relatorio-3.pdf") } },
     expect("três cliques: um baixa e dois esperam", duasNaFila),
     .{ .shot = "arquivos-fila" },
     .{ .expect = .{ .name = "os três ficam em Downloads, cada um com o seu nome", .check = tresSalvos, .timeout_ms = 6000 } },
     expect("e o navegador não abriu", semNavegador),
     run(rapido),
+    .{ .click = .{ .dyn = alvo } },
+    expect("o mesmo de novo ganha um número, sem apagar o primeiro", E.savedFile(home ++ "/Baixados/qa-relatorio-1 (1).pdf", .fake)),
     run(porServidor),
     .{ .click = .{ .dyn = alvo } },
     expect("por servidor: a pasta tem o nome dele", noServidor),
@@ -223,20 +210,22 @@ pub const ops = [_]Op{
 
     .{ .section = "arrastar para fora" },
     run(rapido),
-    run(apertaPdf),
+    run(zera),
+    .{ .hover = .{ .dyn = alvo } },
     .{ .wait = 60 },
     run(botao),
     .{ .wait = 60 },
-    run(puxa),
+    .{ .hover = .{ .mark = "header-title" } },
     expect("o arquivo é baixado e sai pronto, com o nome dele", saiu(pdf, "QA-FAKE-MEDIA:https://cdn.discordapp.com/")),
     run(solta),
     expect("e o soltar não vale como clique", naoAbriu),
     run(muitoLento),
-    run(apertaPdf),
+    run(zera),
+    .{ .hover = .{ .dyn = alvo } },
     .{ .wait = 60 },
     run(botao),
     .{ .wait = 60 },
-    run(puxa),
+    .{ .hover = .{ .mark = "header-title" } },
     .{ .wait = 250 },
     .{ .shot = "arquivos-preparando" },
     run(solta),
@@ -248,22 +237,23 @@ pub const ops = [_]Op{
     run(E.jumpTo("aurora.png")),
     expect("a foto aparece", E.attShown("aurora.png")),
     .{ .wait = 400 },
-    run(aperta),
+    run(zera),
+    .{ .hover = .{ .dyn = E.attTarget("aurora.png") } },
     .{ .wait = 60 },
     run(botao),
     .{ .wait = 60 },
-    run(puxa),
+    .{ .hover = .{ .mark = "header-title" } },
     expect("uma imagem sai inteira, em PNG", saiu("aurora.png", "\x89PNG")),
     run(solta),
     expect("sem abrir o visualizador", naoAbriu),
     run(desliga),
-    run(aperta),
+    run(zera),
+    .{ .hover = .{ .dyn = E.attTarget("aurora.png") } },
     .{ .wait = 60 },
     run(botao),
     .{ .wait = 60 },
-    run(puxa),
+    .{ .hover = .{ .mark = "header-title" } },
     .{ .wait = 300 },
-    run(mouseLonge),
     run(solta),
     .{ .wait = 100 },
     expect("desligado, nada sai", nadaSaiu),
@@ -302,9 +292,6 @@ pub const ops = [_]Op{
 };
 fn temAnexo(app: *App) bool {
     return anexo(app) != null;
-}
-fn mouseLonge(app: *App) void {
-    c.ImGuiIO_AddMousePosEvent(app.io, 700, 5);
 }
 fn vaiMidia(app: *App) void {
     @import("ui/attachments.zig").last_opened_len = 0;
