@@ -309,6 +309,7 @@ Administrator grants every permission and bypasses channel overwrites.
 Administrator: has every permission, and nothing after changes that
 Advanced
 Advanced Permissions
+After
 after
 after a date
 After a while without using your computer, your status shows as Idle (except in Do Not Disturb and Invisible) and notifications go to your phone, like the Discord desktop app; it comes back as soon as you use it. While the window is hidden in the tray, they always go to your phone.
@@ -366,6 +367,7 @@ An event somewhere else needs an end time.
 An export is already running.
 an extra '}'
 an image
+An image, GIF or video over Discord's limit opens a window that shrinks the file right here.
 An old name (Enter)
 An option's description is up to 100 characters.
 and {d} more
@@ -481,6 +483,7 @@ Average / p95
 A–Z
 B&W
 Back
+Back to automatic
 Back to chat
 Back to chat (Esc)
 Back to grid
@@ -510,6 +513,7 @@ Bans
 Ban…
 Be right back
 Beanie
+Before
 before
 before a date
 Before you join
@@ -598,6 +602,7 @@ Came online
 CAMERA
 Camera isn't supported on this system.
 Can talk to your local network (this computer, your router and the devices at home) through the approved hosts. Without this, a host that points to one of those addresses is refused.
+can't be compressed
 Can't reach Discord — try a proxy?
 Can: {s}
 Cancel
@@ -785,6 +790,7 @@ Color swatches
 Colorful backdrop
 COLORS
 Colors
+Comes out as MP4 (H.264 and AAC), which plays right in Discord. Location and camera details don't go into the new file.
 Comic
 Command
 command
@@ -806,6 +812,15 @@ Compact with seconds
 Competing
 Competing in 
 Complete the check below to continue.
+Compress
+Compress and attach
+Compress large attachments
+Compress to send
+Compress without asking
+compressed: from {s} to {s}
+Compressing video needs the FFmpeg program, which wasn't found.
+Compressing video needs the FFmpeg program, which wasn't found. Install your system's ffmpeg package (pacman -S ffmpeg, apt install ffmpeg or dnf install ffmpeg).
+Compressing… {d}%
 Confirm
 Confirm it's you
 Confirm the new password
@@ -897,6 +912,8 @@ couldn't change the role
 couldn't change the thread's notifications
 Couldn't check the last request.
 couldn't clear the message requests
+Couldn't compress
+couldn't compress: click the file to see why
 Couldn't connect to Discord.
 couldn't copy the file into larperCord's folder
 couldn't copy the image
@@ -1000,6 +1017,7 @@ couldn't open the image
 couldn't open the profile from that link
 couldn't open the voice connection
 couldn't open the zip
+Couldn't open this file: it may be broken, or of a type we don't know.
 Couldn't open this GIF.
 couldn't paste the image
 couldn't pin
@@ -1079,6 +1097,7 @@ couldn't vote
 Couldn't watch the stream.
 couldn't wave
 Couldn't write FFmpeg to disk.
+Couldn't write the new file: check for space in the temporary folder.
 Couldn't write the update files.
 Couldn't write to ~/.config/autostart.
 Counters in the server bar
@@ -1335,6 +1354,7 @@ Discord only accepts reactions from people who can speak in the call
 Discord only searched {s} (one server at a time); the rest is from this computer.
 Discord refused
 Discord refused it after the check
+Discord refused it: file too large for this chat
 Discord refused the connection (code {d}).
 Discord refused the connection {d} times in a row (4004), but the token still works: the account stays saved. Try signing in again in a while.
 Discord refused the last message for sending too fast in this channel.
@@ -1404,6 +1424,7 @@ Dock on the right
 Dock to bottom
 Dock to right
 Does not repeat
+Doesn't fit
 Don't clear
 Don't filter
 Don't ping anyone
@@ -1415,6 +1436,7 @@ DONE
 Done
 done
 done {s}
+Done.
 Done. Going back to larperCord…
 done: Discord accepted it after the check
 Done: discord:// links open in larperCord.
@@ -1473,6 +1495,7 @@ E.g. your name, a project, "good morning"
 Each .kdl file in the folder becomes a look: it picks parts and colors or draws its own, per expression. Saving the file updates it right away.
 Each allowed word is at most 60 characters.
 Each channel needs a description of 1 to 50 characters.
+Each file can be up to {s} in this chat
 Each GIF
 Each keyword is at most 60 characters.
 Each language is a .kdl file with the English text and the translation next to it, and the percentage is how much of the app's text it translates. A file in the translations folder applies right away (saving updates the app): with a new code it's a new language; with the code of one in the list, it fixes just what's in it.
@@ -1574,6 +1597,7 @@ End Stage
 Ended
 Ends
 Ends (optional)
+Ends at
 ENTER SERVER NAME
 Entries on the right-click menu of messages and people
 equipped
@@ -1666,16 +1690,18 @@ Features
 Feedback
 FFmpeg installed. Videos now play in the app.
 FFmpeg not found: videos open in the browser.
+FFmpeg took too long and was stopped.
 FFmpeg {d} found: videos play in the app.
 FFmpeg {d} loaded from the folder
 FFmpeg {d}, from the chosen folder: videos play in the app.
 FFmpeg {d}, from {s} (on PATH): videos play in the app.
 File
 file
-file larger than 10 MB (Discord's limit without Nitro)
+file compressed: it's waiting for you in the other chat
+file compressed: it's waiting for you in {s}
 file larger than 64 KB
 File too big to save from here (over 500 MB)
-file too large for Discord (10 MB limit without Nitro)
+file too large: Discord accepts up to {s} here
 File upload in modals: use the official app.
 File without a manifest: it works with the old API (messages, commands, sending and notices). To use panels, menus and the rest, see docs/plugins.md.
 File: {s}
@@ -1759,6 +1785,7 @@ Forget the folder
 Forget trusted domains
 Forgets the screen the system remembered.
 FORMAT
+Format
 Formatting bar
 Forum
 Forward
@@ -1771,6 +1798,7 @@ FRAME RATE
 frame {d} · {d} elements · {d} layout pieces · built in {d} µs
 Frames by type
 Frames in the last second
+Frames per second
 France
 Freckles
 Free heap, not returned yet
@@ -1939,6 +1967,7 @@ I've read and agree to the rules
 Icon
 Idle
 Idle CPU
+If it still doesn't fit, the resolution goes down on its own. Location and camera details don't go into the new file.
 If the language also has your own command on above, yours wins.
 If your computer can't keep up, 60 fps drops to 30 and then the resolution steps down; with headroom, it goes back up.
 Ignore
@@ -2094,6 +2123,7 @@ Invites
 Invites are disabled in this server.
 is calling you…
 ISSUE
+It didn't fit even at the smallest size. Pick a larger maximum size.
 it didn't work
 it doesn't fit in the box
 It doesn't see your token or email, and can't open files, programs or connections on its own.
@@ -2104,6 +2134,7 @@ it goes out as soon as it connects ✓
 It goes to Discord's Trust & Safety team. The author isn't told who reported it.
 It has grown for {d} of 30 days.
 It sits behind the panels, which turn translucent only as far as text stays easy to read. The theme's animated background steps aside while there's an image.
+It stays animated: first the image gets smaller and, if needed, it drops frames.
 It was being sent when the app closed (or the confirmation never came): it may already be in the channel. Check before sending it again.
 It was due {s}, while larperCord was closed or offline.
 It's archived: saving also unarchives it.
@@ -2139,6 +2170,7 @@ Joining and leaving many servers in a row is what most often gets third-party cl
 Joining or leaving many servers in a short time is the most common reason accounts on third-party clients like this one get locked by Discord. Only join servers you really want, one at a time.
 Joining the call: {s}
 Joining…
+JPEG has no transparency: the see-through background turns white.
 Jump
 Jump to message
 Jump to present
@@ -2148,6 +2180,8 @@ Just you here
 just you here
 KDL syntax error
 KDL themes that rearrange the whole interface, reloaded on save.
+Keep
+Keep going in background
 Keep messages on disk
 Keep these codes somewhere safe: each one works once instead of the app's code, if you lose your phone.
 Keeps secrets
@@ -2341,6 +2375,7 @@ Make a selection
 Make the interface bigger or smaller
 Makes everything bigger, not just the text. Applies when you let go of the mouse.
 Making the GIF… {d}%
+Making the preview…
 Manage
 Manage Channels
 Manage Events
@@ -2375,6 +2410,8 @@ math symbols
 Matrix
 MAX USES
 Max uses
+Maximum resolution
+Maximum size
 Me
 me
 Measuring…
@@ -2694,6 +2731,7 @@ No permission to write to the app's folder. Update with the install script.
 no pings
 No plugins found. Put .lua files in the folder above and click Reload.
 No posts yet.
+No preview
 No preview yet
 no preview: click the channel to open it
 no previews
@@ -2824,6 +2862,7 @@ Notify everyone (@everyone) that it started
 notify everyone in this channel
 notify everyone online
 NOW
+Now
 now
 Now and then it rolls a d20 when you send a message. Drag an emoji from the picker or a reaction onto it and it eats it; a link dropped on it goes into a portal and an image becomes a framed picture. Every so often it hides behind a panel: click the tips of its ears to find it. And it reacts to Ctrl+K, Ctrl+S, Ctrl+P, Ctrl+X, Ctrl+V and Esc, without changing what the keys do.
 Now: discord.gg/{s} · {d} uses
@@ -2915,6 +2954,7 @@ Open channel in a new tab
 Open channels as a table of contents above the conversation.
 Open channels as tabs above the conversation.
 Open Chat
+Open compression
 Open conversation
 Open conversation in floating window
 Open Discord in the browser
@@ -2951,9 +2991,11 @@ Opening
 Opening and closing menus, profiles, dialogs and the pickers.
 opening Credential Manager…
 opening the conversation… send it again once it opens
+Opening the file…
 Opening the gateway connection
 opening the keyring…
 Opening the microphone…
+Opening…
 opens a Discord link or a channel ID
 Opens addresses in the browser when you click something of its own
 Opens larperCord when the computer starts, optionally minimized to the tray.
@@ -2970,6 +3012,7 @@ Or type: 18:30, 9pm, 2h, tomorrow 9:00, 12/25 2pm
 Orange
 Orbit system
 Origin
+Original
 Original message could not be loaded
 Original message was deleted
 Other color (RRGGBB code)
@@ -2996,6 +3039,7 @@ Outside malloc (video driver and libraries)
 Ovals
 over 10 MB
 Over 18 lines (or code over 25) shows cut, with "Show more". One you jumped to shows in full.
+Over the limit, it compresses to fit right away, with progress above the box. You still send the message.
 Over your account's limit (2000 characters, or 4000 with Nitro): the box offers to send it as several messages, cut between paragraphs, sentences or words without breaking a code block, in order, waiting out slowmode.
 over your account's limit ({d}/{d})
 Over your account's limit: instead of refusing, offers to send it as several messages, cut between paragraphs and sentences.
@@ -3123,6 +3167,7 @@ Plugins
 Plugins (Lua)
 Plugins can also propose a server, with larper.lsp. Guide: docs/lsp.md
 plurals: a language code the app knows
+PNG doesn't lose quality, so only the resolution makes the file smaller.
 PNG, APNG or GIF up to 512 KB, at 320×320. How many fit depends on the server's boost level.
 PNG, JPG, GIF or WEBP up to 256 KB (128×128 looks best). The name comes from the file and can have 2 to 32 letters, numbers and _.
 Pointy
@@ -3202,10 +3247,13 @@ Push to talk: choose a shortcut
 Puts text in the message box when you ask; never sends it
 QA mark
 QUALITY
+Quality
 quarantines
 QUESTION
 Question {d}
 Questions
+Queued
+Queued…
 QUICK STYLE
 Quit
 Quote
@@ -3391,12 +3439,14 @@ Reset panel sizes
 Reset theme
 Reset to default
 RESOLUTION
+Resolution
 Response
 Response headers
 Restart
 Restart larperCord
 Restart now
 restarting
+Result
 Result: {d} × {d}
 RESULTS
 Results so far
@@ -3890,6 +3940,7 @@ Starting the capture…
 Starting {s}…
 Startled
 Starts (local date and time)
+Starts at
 starts when you log in
 State
 Status
@@ -3903,10 +3954,12 @@ STEP BY STEP
 Sticker
 sticker
 Stickers
+still compressing: wait for it, or remove the file
 Still connecting: your message stays in the box and you can send it once connected.
 still opening the keyring…
 Still phosphor contour lines behind the panels.
 Still stars behind the panels (generated once, costs nothing).
+Still too big: trying smaller… {d}%
 Stop
 Stop all
 Stop Preview
@@ -4080,6 +4133,7 @@ the backup codes request expired: ask again with your password
 The beeps from before
 The big header with the magazine name and servers.
 The block message is over 150 characters.
+The button downloads {d} MB from {s}, a third-party project unrelated to larperCord. The app checks the file's SHA-256 and keeps only what it needs, about {d} MB on disk.
 the call didn't answer on UDP (firewall/NAT?)
 the call dropped
 the call dropped (code {d}).
@@ -4128,12 +4182,13 @@ The display names, usernames, nicknames and pictures each person has used, with 
 the DM
 The double margin line, like a school notebook.
 The downloaded file doesn't match what was expected, so nothing was installed.
-the edited image is over 10 MB; crop a smaller part
+the edited image is over {s}; crop a smaller part
 the edited message is over the limit ({d}/{d})
 The end has to be after the start.
 The explicit media filter will scan everyone
 The familiar layout, in your wallpaper's colors, with a server banner.
 The ffmpeg in {s} is a static build: a single program without the libraries (libavcodec and the others) the app loads.
+The FFmpeg that was found couldn't write this video as H.264.
 The ffmpeg.exe in {s} is a static build: a single program without the libraries (DLLs) the app loads. winget, choco and gyan.dev's "essentials" and "full" builds install it this way. Use Download FFmpeg below, or choose the folder of a "shared" build, which comes with avcodec and the other DLLs.
 The file didn't open: playing the classic one
 the file for "{s}" is gone from the soundboard folder
@@ -4155,6 +4210,7 @@ The full list is in Settings → What's new.
 the gateway sent a frame too large to decompress
 The graphics card (NVENC, VA-API or Media Foundation), and the CPU if it doesn't open.
 The group already has {d} people, the limit.
+the highest that fits
 The hills drift very slowly, at 10 frames per second. Turns itself off with "Reduce motion" and when the window is in the background.
 the house favorite
 the icon is over 256 KB
@@ -4334,12 +4390,14 @@ this emoji requires Nitro: it's animated or from another server
 this emoji's server only lets some roles use it
 this FFmpeg has no H.264 or VP8 encoder
 This FFmpeg has no H.264 or VP8 encoder (install libx264 or libvpx).
+this file can't be compressed
 This GIF only exists as a video (MP4), and opening video needs FFmpeg, which wasn't found. You can pick it in Settings → Chat → Videos.
 This gift has already been redeemed.
 This gift has expired.
 This gift needs a payment method saved on your account.
 this image can't be read here
 this image has no web address
+This image is too big to open here.
 This interaction failed
 This invite no longer exists or has expired.
 this is **really** good 😍
@@ -4446,6 +4504,7 @@ Too big to take out of the zip alone (over 200 MB): download the whole zip
 too large to play here
 Too large.
 too long even to split
+Too long for this size: about {s} fits. Trim it or raise the maximum size.
 too long to split (more than {d} messages)
 Too long.
 Too long: the proxy URL goes over 255 characters.
@@ -4491,6 +4550,7 @@ Translation editor
 translation reloaded: {s}
 Translations
 Transmitting
+Transparency is kept.
 Tree
 Trending
 Tricks
@@ -4944,6 +5004,7 @@ You aren't allowed to watch this stream.
 You called?
 You can add friends with their Discord username.
 You can change this channel's permissions, but not the rest.
+You can close this window: progress stays above the message box, and the file joins this chat when it's done.
 You can reply by DM
 You can schedule up to a year ahead.
 You can wear several. Glasses and neckwear: one at a time.
@@ -5045,6 +5106,7 @@ Zoom out
 {d} edits kept, on this computer only
 {d} emoji
 {d} Events
+{d} files are left out
 {d} files · {s} unpacked · the zip is {s}
 {d} found
 {d} fps
@@ -5112,6 +5174,9 @@ Zoom out
 {d}d left
 {d}h left
 {d}{s} new messages · jump to the first
+{d}×{d}, {d:.0} fps, {s}
+{d}×{d}, {d} frames
+{d}×{d}, {s}, quality {d}
 {s}
 {s}  ·  right-click: who reacted
 {s}  ·  Super Reaction  ·  right-click: who reacted

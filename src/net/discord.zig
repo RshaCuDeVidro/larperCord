@@ -4167,7 +4167,7 @@ pub const Gateway = struct {
         // Modo lento (ou o limite do canal): nada de esperar e tentar sozinho.
         // A mensagem fica como "não enviada" e a caixa mostra quanto falta.
         if (resp.status == 429) return g.emit(.{ .send_cooldown = .{ .channel = m.channel, .ms = resp.retry_ms } });
-        if (grandeDemais(&resp)) return g.notice("arquivo grande demais para o Discord (limite de 10 MB sem Nitro)", "file too large for Discord (10 MB limit without Nitro)", .{});
+        if (grandeDemais(&resp)) return g.notice("o Discord recusou: arquivo grande demais para esta conversa", "Discord refused it: file too large for this chat", .{});
         if (resp.status >= 300) return g.noticeHttp(i18n.tr("não foi possível enviar", "couldn't send"), &resp);
         // A imagem colada (ou editada) era um arquivo temporário nosso: já foi.
         for (m.files) |f| if (types.isPastedFile(f)) temporarios.apagar(f);
@@ -4236,7 +4236,7 @@ pub const Gateway = struct {
         var resp = g.request("POST", slot_path, b.items) orelse return .falhou;
         defer resp.body.deinit(alloc);
         if (grandeDemais(&resp)) {
-            g.notice("arquivo grande demais para o Discord (limite de 10 MB sem Nitro)", "file too large for Discord (10 MB limit without Nitro)", .{});
+            g.notice("o Discord recusou: arquivo grande demais para esta conversa", "Discord refused it: file too large for this chat", .{});
             return .falhou;
         }
         if (resp.status >= 300) {

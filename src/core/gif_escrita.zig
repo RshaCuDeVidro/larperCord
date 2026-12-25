@@ -24,6 +24,9 @@ pub const Opcoes = struct {
     /// Diferença por canal que ainda conta como "não mudou": o WebP e o vídeo variam um
     /// pouco de um quadro para o outro mesmo parados. 0 = só o igual.
     tolerancia: u8 = 0,
+    /// O alfa dos quadros vale (menos da metade = transparente). Cada quadro vai inteiro e
+    /// sai da tela antes do próximo (descarte 2): fica maior, mas o fundo continua vazado.
+    transparente: bool = false,
 };
 
 /// Os pixels da legenda: sem pontilhado, na escala de cinza fixa.
@@ -130,8 +133,8 @@ pub const Escritor = struct {
         return e.out.items.len;
     }
 
-    /// Mais um quadro: `px` RGBA w×h (o alfa é ignorado: quem chama já juntou com o fundo),
-    /// durando `ms`.
+    /// Mais um quadro: `px` RGBA w×h (o alfa é ignorado, menos com `transparente`: quem chama
+    /// já juntou com o fundo), durando `ms`.
     pub fn quadro(e: *Escritor, px: []const u8, ms: u32, prot: Protecao) !void {
         const w: usize = e.w;
         const h: usize = e.h;
@@ -147,7 +150,7 @@ pub const Escritor = struct {
             const p = y * w + x;
             const s = px[p * 4 ..][0..3];
             const a = e.antes[p * 3 ..][0..3];
-            const m = e.quadros == 0 or difere(s, a, tol);
+            const m = if (e.opts.transparente) px[p * 4 + 3] >= 128 else e.quadros == 0 or difere(s, a, tol);
             e.mudou[p] = @intFromBool(m);
             if (m) {
                 x0 = @min(x0, x);
@@ -156,7 +159,13 @@ pub const Escritor = struct {
                 y1 = @max(y1, y + 1);
             }
         };
-        if (x1 == 0) {
+        if (x1 == 0 and e.opts.transparente) {
+            // Um quadro todo vazado: um pixel transparente segura o tempo dele.
+            x0 = 0;
+            y0 = 0;
+            x1 = 1;
+            y1 = 1;
+        } else if (x1 == 0) {
             // Nada mudou: o quadro de antes fica mais tempo na tela.
             const at = e.out.items[e.ultimo_tempo..][0..2];
             const soma = @as(u32, std.mem.readInt(u16, at, .little)) + cs;
@@ -278,7 +287,7 @@ pub const Escritor = struct {
         const gpa = e.gpa;
         const o = &e.out;
         // Controle: descarte 1 (o quadro fica), o tempo, a transparência.
-        try o.appendSlice(gpa, &.{ 0x21, 0xF9, 0x04, @as(u8, 1 << 2) | @intFromBool(transp) });
+        try o.appendSlice(gpa, &.{ 0x21, 0xF9, 0x04, @as(u8, if (e.opts.transparente) 2 << 2 else 1 << 2) | @intFromBool(transp) });
         e.ultimo_tempo = o.items.len;
         try le16(gpa, o, cs);
         try o.appendSlice(gpa, &.{ if (transp) t_idx else 0, 0 });
@@ -981,4 +990,55 @@ test "gif escrita: legenda colorida protegida mantém as cores reais sem virar c
     const pb = q[(5 * 120 + 3) * 4 ..][0..3];
     try std.testing.expectEqualSlices(u8, &.{ 255, 230, 0 }, py);
     try std.testing.expectEqualSlices(u8, &.{ 88, 101, 242 }, pb);
+}
+
+test "gif escrita: com transparente, o fundo vazado continua vazado em todos os quadros" {
+    const gpa = std.testing.allocator;
+    const w = 12;
+    const h = 8;
+    // Um quadrado de 4×4 andando num fundo vazado, e um quadro sem nada.
+    const quadro = struct {
+        fn f(px: *[w * h * 4]u8, em: ?usize) void {
+            @memset(px, 0);
+            const x0 = em orelse return;
+            for (2..6) |y| for (x0..x0 + 4) |x| {
+                px[(y * w + x) * 4 ..][0..4].* = .{ 200, 30, 60, 255 };
+            };
+        }
+    }.f;
+    var e = try Escritor.init(gpa, w, h, .{ .transparente = true });
+    defer e.deinit();
+    const lugares = [_]?usize{ 0, 7, null, 3 };
+    var px: [w * h * 4]u8 = undefined;
+    for (lugares) |l| {
+        quadro(&px, l);
+        try e.quadro(&px, 50, .nenhuma);
+    }
+    const gif = try e.fim();
+    defer gpa.free(gif);
+    var l = try stb.ler(gpa, gif);
+    defer l.deinit(gpa);
+    try std.testing.expectEqual(lugares.len, l.quadros.items.len);
+    for (lugares, l.quadros.items) |lugar, q| {
+        quadro(&px, lugar);
+        var i: usize = 0;
+        while (i < px.len) : (i += 4) {
+            try std.testing.expectEqual(px[i + 3], q[i + 3]);
+            if (px[i + 3] == 255) try std.testing.expectEqualSlices(u8, px[i..][0..3], q[i..][0..3]);
+        }
+    }
+}
+
+test "gif escrita: ao abrir, o que o primeiro quadro não cobre é transparente, não a cor de fundo" {
+    // 2×1 com fundo vermelho (índice 1) e um quadro 1×1 preto.
+    const dados = "GIF89a\x02\x00\x01\x00\x80\x01\x00\x00\x00\x00\xFF\x00\x00\x2C\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02\x44\x01\x00\x3B";
+    const it = stb.larper_gif_open(dados.ptr, dados.len) orelse return error.NaoAbriu;
+    defer stb.larper_gif_close(it);
+    var w: c_int = 0;
+    var h: c_int = 0;
+    var ms: c_int = 0;
+    const p = stb.larper_gif_next(it, &w, &h, &ms) orelse return error.SemQuadro;
+    try std.testing.expectEqual(@as(c_int, 2), w);
+    try std.testing.expectEqual(@as(u8, 255), p[3]);
+    try std.testing.expectEqual(@as(u8, 0), p[7]);
 }

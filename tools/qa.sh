@@ -78,6 +78,16 @@ QA_SUITE=ctl LARPER_CTL=1 run "controle externo" $bin --qa --theme classico
 # editor num tema claro, em japonês e com a interface em 125%.
 QA_SUITE=imagem run "imagem privada" $bin --qa --theme classico
 QA_SUITE=imagem-tema QA_PREFIX=papel-claro-ja- run "imagem (japonês, 125%)" $bin --qa --theme papel --mode claro --lang ja
+# Comprimir anexos: arquivos grandes de verdade feitos na hora, a janela, por trás, trocando de
+# conversa, cancelar, vários, e o que sai conferido por fora com o ffprobe. Precisa do ffmpeg.
+if command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null && ffmpeg -hide_banner -encoders 2>/dev/null | grep -q libx264; then
+tools/qa_comprimir_arquivos.sh >/dev/null || total_fail=1
+QA_SUITE=comprimir run "comprimir anexos" $bin --qa --theme classico
+tools/qa_comprimir_confere.sh || total_fail=1
+QA_SUITE=comprimir-tema QA_PREFIX=papel-claro-en- run "comprimir (claro, inglês, estreita)" $bin --qa --theme papel --mode claro --lang en
+QA_SUITE=comprimir-sem-ffmpeg LARPER_NO_FFMPEG=1 run "comprimir sem FFmpeg" $bin --qa --theme classico
+rm -rf qa-out/comprimir qa-out/comprimido
+fi
 # Vídeo em tela cheia: o botão, a janela em tela cheia do sistema e de volta como estava
 # (F11 antes, maximizada, por fora, bandeja), os controles que somem, o teclado e a
 # decodificação no tamanho da tela; depois num tema claro, em japonês e em 125%. Sem

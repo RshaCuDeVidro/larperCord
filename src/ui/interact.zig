@@ -1068,9 +1068,6 @@ const FormState = struct {
 };
 var form: ?FormState = null;
 
-/// O mesmo limite dos anexos da caixa (App.attachFile): o do Discord sem Nitro.
-const max_upload: u64 = 10 * 1024 * 1024;
-
 fn clearFiles(fs: *FormState) void {
     for (&fs.files) |*f| if (f.*) |p| {
         std.heap.c_allocator.free(p);
@@ -1089,8 +1086,9 @@ pub fn takePicked(st: *State, now_ms: i64, path: [:0]const u8) bool {
     var info: c.SDL_PathInfo = undefined;
     if (!c.SDL_GetPathInfo(path.ptr, &info) or info.type != c.SDL_PATHTYPE_FILE) {
         st.showToast(now_ms, true, "não consegui abrir esse arquivo", "couldn't open that file", .{});
-    } else if (info.size > max_upload) {
-        st.showToast(now_ms, true, "arquivo maior que 10 MB (limite do Discord sem Nitro)", "file larger than 10 MB (Discord's limit without Nitro)", .{});
+    } else if (info.size > st.limite_anexo) {
+        var b: [32]u8 = undefined;
+        st.showToast(now_ms, true, "arquivo grande demais: aqui o Discord aceita até {s}", "file too large: Discord accepts up to {s} here", .{@import("attachments.zig").formatSize(&b, st.limite_anexo)});
     } else if (std.heap.c_allocator.dupeSentinel(u8, path, 0)) |p| {
         if (fs.files[i]) |old| std.heap.c_allocator.free(old);
         fs.files[i] = p;

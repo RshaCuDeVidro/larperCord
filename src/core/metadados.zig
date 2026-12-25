@@ -49,12 +49,13 @@ pub fn limpar(gpa: std.mem.Allocator, dados: []const u8) Erro!?[]u8 {
     };
 }
 
-/// A orientação do Exif de um JPEG ou PNG (1..8; 1 = como está, também sem Exif). O
+/// A orientação do Exif de um JPEG, PNG ou WebP (1..8; 1 = como está, também sem Exif). O
 /// editor da bandeja endireita a foto por ela antes de mostrar.
 pub fn orientacao(d: []const u8) u8 {
     return switch (formato(d)) {
         .jpeg => jpegOrientacao(d),
         .png => pngOrientacao(d),
+        .webp => webpOrientacao(d),
         else => 1,
     };
 }
@@ -328,6 +329,17 @@ fn webpBloco(gpa: std.mem.Allocator, out: *std.ArrayList(u8), tipo: *const [4]u8
     try out.appendSlice(gpa, &n);
     try out.appendSlice(gpa, corpo);
     if (corpo.len % 2 == 1) try out.append(gpa, 0);
+}
+
+fn webpOrientacao(d: []const u8) u8 {
+    var i: usize = 12;
+    while (i + 8 <= d.len) {
+        const n: usize = le32(d[i + 4 ..]);
+        if (n > d.len - i - 8) return 1;
+        if (eql(d[i..][0..4], "EXIF")) return tiffOrientacao(semPrefixo(d[i + 8 ..][0..n])) orelse 1;
+        i += 8 + n + n % 2;
+    }
+    return 1;
 }
 
 fn webp(gpa: std.mem.Allocator, d: []const u8) Erro!?[]u8 {
@@ -809,6 +821,7 @@ test "WebP: saem EXIF e XMP, o VP8X e o RIFF são acertados; girada fica com o E
     for ([_]u16{ 1, 8 }) |o| {
         const sujo = try webpComTudo(gpa, o);
         defer gpa.free(sujo);
+        try t.expectEqual(o, orientacao(sujo));
         const limpo = (try limpar(gpa, sujo)) orelse return error.NadaMudou;
         defer gpa.free(limpo);
         try temNada(limpo, &.{ "GPS", "CameraXYZ", "xmpmeta", "XMP " });

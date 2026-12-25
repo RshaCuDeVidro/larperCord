@@ -220,6 +220,8 @@ const toggle_names = [_]struct { field: []const u8, pt: []const u8, en: []const 
     .{ .field = "color_swatches", .pt = "Amostras de cor", .en = "Color swatches" },
     .{ .field = "message_link_previews", .pt = "Prévia de links de mensagem", .en = "Message link previews" },
     .{ .field = "gif_caption", .pt = "Legenda nos GIFs", .en = "Caption GIFs" },
+    .{ .field = "comprimir_anexos", .pt = "Comprimir anexos grandes", .en = "Compress large attachments" },
+    .{ .field = "comprimir_sozinho", .pt = "Comprimir sem perguntar", .en = "Compress without asking" },
     .{ .field = "composer_hide_icons", .pt = "Esconder os ícones da caixa", .en = "Hide the message box icons" },
     .{ .field = "composer_icons_hover", .pt = "Mostrar os ícones com o mouse em cima da caixa", .en = "Show the icons while hovering the box" },
     .{ .field = "image_search", .pt = "Procurar imagens na web", .en = "Search images on the web" },

@@ -43,7 +43,6 @@ const an = @import("../core/anotacao.zig");
 const dw = @import("../core/desenho.zig");
 const metadados = @import("../core/metadados.zig");
 const png_escrita = @import("../core/png_escrita.zig");
-const envio = @import("../core/envio.zig");
 const pastas = @import("../core/pastas.zig");
 const temporarios = @import("../platform/temporarios.zig");
 
@@ -627,7 +626,11 @@ fn concluir(ctx: *d.Ctx, e: *Editor, index: u8) void {
     const png = png_escrita.codificar(alloc, out, corte.w, corte.h, @as(usize, corte.w) * 4) catch return semMemoria(ctx);
     defer alloc.free(png);
     // Uma foto grande em PNG pode passar do limite: a pessoa corta menos e tenta de novo.
-    if (png.len > envio.max_upload) return ctx.st.showToast(ctx.now_ms, true, "a imagem editada passou de 10 MB; corte um pedaço menor", "the edited image is over 10 MB; crop a smaller part", .{});
+    // Com a compressão ligada ele entra assim mesmo, e a janela dela abre.
+    if (png.len > ctx.st.limite_anexo and !@import("comprimir.zig").ligado(ctx.st)) {
+        var lb: [32]u8 = undefined;
+        return ctx.st.showToast(ctx.now_ms, true, "a imagem editada passou de {s}; corte um pedaço menor", "the edited image is over {s}; crop a smaller part", .{@import("attachments.zig").formatSize(&lb, ctx.st.limite_anexo)});
+    }
     var nb: [256]u8 = undefined;
     const nome = nomePng(&nb, std.fs.path.basename(e.caminho));
     var pb: [1100]u8 = undefined;

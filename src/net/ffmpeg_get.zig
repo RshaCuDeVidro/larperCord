@@ -14,9 +14,10 @@ const sha256 = "5cef7bc48e513f3cee7c881e8b2999d835541edb1846c3e89443a67f8f8556ab
 const zip_bytes: usize = 80_356_594;
 pub const source = "github.com/BtbN/FFmpeg-Builds";
 pub const download_mb = 80;
-pub const disk_mb = 128;
-/// O que o app carrega e o que elas carregam (avfilter e avdevice ficam de fora: 37 MB).
-const wanted = [_][]const u8{ "avcodec-62.dll", "avformat-62.dll", "avutil-60.dll", "swresample-6.dll", "swscale-9.dll" };
+pub const disk_mb = 165;
+/// O que o app carrega e o que elas carregam, e o programa com as duas que só ele usa: é ele
+/// que comprime os vídeos (platform/ffmpeg_exe.zig).
+const wanted = [_][]const u8{ "avcodec-62.dll", "avformat-62.dll", "avutil-60.dll", "swresample-6.dll", "swscale-9.dll", "avfilter-11.dll", "avdevice-62.dll", "ffmpeg.exe" };
 
 pub const Phase = enum(u8) { idle, downloading, installing, done, failed };
 pub const Failure = enum(u8) { none, network, hash, disk };
@@ -107,8 +108,24 @@ fn install() !void {
     for (wanted) |name| {
         const part = std.fmt.bufPrintSentinel(&pb, "{s}/{s}.part", .{ dir, name }, 0) catch return error.Disk;
         const final = std.fmt.bufPrintSentinel(&fb, "{s}/{s}", .{ dir, name }, 0) catch return error.Disk;
+        // Quem baixou antes de o programa vir junto baixa de novo: as DLLs iguais, talvez
+        // carregadas agora (o Windows não deixa trocar), ficam como estão.
+        if (iguais(part, final)) {
+            _ = c.SDL_RemovePath(part.ptr);
+            continue;
+        }
         if (!c.SDL_RenamePath(part.ptr, final.ptr)) return error.Disk;
     }
+}
+
+fn iguais(a: [:0]const u8, b: [:0]const u8) bool {
+    var na: usize = 0;
+    var nb: usize = 0;
+    const da = c.SDL_LoadFile(a.ptr, &na) orelse return false;
+    defer c.SDL_free(da);
+    const db = c.SDL_LoadFile(b.ptr, &nb) orelse return false;
+    defer c.SDL_free(db);
+    return na == nb and std.mem.eql(u8, @as([*]const u8, @ptrCast(da))[0..na], @as([*]const u8, @ptrCast(db))[0..nb]);
 }
 
 fn le16(b: []const u8, at: usize) u16 {

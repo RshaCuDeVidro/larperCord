@@ -169,7 +169,7 @@ fn closeLook(p: state.Popup) fantasma.Look {
 /// Os popups que soltam as próprias texturas ao fechar: saem de uma vez (a cópia
 /// apontaria para elas).
 fn ownsTextures(p: state.Popup) bool {
-    return p == .editar_imagem or p == .recorte_foto or p == .legenda_gif;
+    return p == .editar_imagem or p == .recorte_foto or p == .legenda_gif or p == .comprimir;
 }
 
 var shown_look: fantasma.Look = .{ .dur = 0, .scale = 1, .dy = 0, .corner = false };
@@ -248,6 +248,7 @@ fn popupKey(p: state.Popup) u64 {
         .editar_imagem => |t| 28 +% @as(u64, t.index) *% 31,
         .recorte_foto => 33,
         .legenda_gif => 229,
+        .comprimir => 233,
         .perfil_servidor => |t| 47 +% t.guild *% 31,
         .folder_settings => |t| 29 +% t.folder *% 31,
         .plugin_confirm => 30 +% @as(u64, @import("plugin_confirm.zig").key()) *% 31,
@@ -403,6 +404,7 @@ pub fn draw(ctx: *d.Ctx) void {
         .editar_imagem => |t| @import("editor_imagem.zig").draw(ctx, t.index),
         .recorte_foto => @import("recorte_foto.zig").draw(ctx),
         .legenda_gif => @import("legenda_gif.zig").draw(ctx),
+        .comprimir => @import("comprimir.zig").draw(ctx),
         .perfil_servidor => |t| @import("perfil_servidor.zig").draw(ctx, t.guild),
         .folder_settings => |t| pastas_ui.drawSettings(ctx, t.folder),
         .plugin_confirm => @import("plugin_confirm.zig").draw(ctx),

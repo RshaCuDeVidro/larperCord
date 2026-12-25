@@ -1,6 +1,6 @@
 //! A cópia sem a localização e sem os dados da câmera de cada arquivo que vai para o
 //! Discord (Configurações → Privacidade), feita na thread da rede logo antes do pedido:
-//! a interface não espera, e um arquivo de 10 MB é lido uma vez só. A conta fica em
+//! a interface não espera, e o arquivo é lido uma vez só. A conta fica em
 //! core/metadados.zig; a cópia, na pasta temporária só nossa (platform/temporarios.zig),
 //! enquanto o pedido anda, e sai quando ele acaba, tenha dado certo ou não (o "tentar de
 //! novo" limpa outra vez a partir do original, que nunca muda). Os dois gateways (o de
@@ -12,9 +12,9 @@ const temporarios = @import("../platform/temporarios.zig");
 
 const alloc = std.heap.c_allocator;
 
-/// Maior que isto vai como está: o app não deixa anexar mais de 10 MB, e um vídeo enorme
-/// inteiro na memória não compensa.
-const max_bytes: usize = 64 * 1024 * 1024;
+/// O maior anexo que o Discord aceita (Nitro, core/compressao.zig) cabe aqui. Maior que
+/// isto não sai como está com a localização dentro: o envio para, dizendo o porquê.
+const max_bytes: u64 = 512 * 1024 * 1024;
 
 pub const Preparo = union(enum) {
     /// Vai o arquivo da pessoa: nada a tirar, um formato que não mexemos, ou quebrado.
@@ -33,10 +33,12 @@ pub fn preparar(path: [:0]const u8) Preparo {
     const n = c.SDL_ReadIO(io, &cab, cab.len);
     _ = c.SDL_CloseIO(io);
     if (metadados.formato(cab[0..n]) == .outro) return .original;
+    // Grande demais, ou sem memória para um vídeo grande: melhor não mandar do que mandar
+    // com o lugar em que foi gravado.
+    if (@import("../platform/sys.zig").fileSize(path.ptr) orelse 0 > max_bytes) return .falhou;
     var size: usize = 0;
-    const data = c.SDL_LoadFile(path.ptr, &size) orelse return .original;
+    const data = c.SDL_LoadFile(path.ptr, &size) orelse return .falhou;
     defer c.SDL_free(data);
-    if (size > max_bytes) return .original;
     const bytes = @as([*]const u8, @ptrCast(data))[0..size];
     const limpo = (metadados.limpar(alloc, bytes) catch |e| return switch (e) {
         error.Malformado => .original,

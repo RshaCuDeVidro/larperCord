@@ -1024,13 +1024,12 @@ fn cartaoPedaco(ctx: *d.Ctx, dl: *c.ImDrawList, sr: d.Rect, by: f32, k: f32, r: 
 
 /// Altura que a bandeja ocupa acima da caixa de texto.
 pub fn trayHeight(ctx: *const d.Ctx) f32 {
-    return if (ctx.st.uploads.items.len > 0) 132 else 0;
+    return if (ctx.st.uploads.items.len + @import("comprimir.zig").cartoes(ctx.st.activeChannel()) > 0) 132 else 0;
 }
 
 /// Cartões dos arquivos escolhidos, com prévia e botão de tirar.
 pub fn tray(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect) void {
     const ups = ctx.st.uploads.items;
-    if (ups.len == 0) return;
     d.rectFlags(dl, r, ctx.col(.rail).mix(ctx.col(.elevated), 0.5), @max(ctx.th.radius + 4, 4), c.ImDrawFlags_RoundTop);
     var x = r.x + 12;
     const scale = ctx.io.*.DisplayFramebufferScale.x;
@@ -1057,7 +1056,7 @@ pub fn tray(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect) void {
             } else pictureIcon(dl, pr.x + pr.w / 2, pr.y + pr.h / 2, ctx.col(.faint));
         } else docIcon(dl, pr.x + pr.w / 2, pr.y + pr.h / 2, ctx.col(.accent));
         // Spoiler e texto alternativo (ui/upload_opts.zig).
-        @import("upload_opts.zig").cardButtons(ctx, dl, i, u, pr);
+        if (!@import("comprimir.zig").sobreCartao(ctx, dl, u.path, pr)) @import("upload_opts.zig").cardButtons(ctx, dl, i, u, pr);
         _ = d.textClipped(dl, ctx.ui.get(.medium), 12, cr.x + 8, cr.y + 80, ctx.col(.text), u.name(), cr.w - 16);
         var sb: [32]u8 = undefined;
         d.text(dl, ctx.ui.get(.regular), 11, cr.x + 8, cr.y + 94, ctx.col(.faint), formatSize(&sb, u.size));
@@ -1073,6 +1072,8 @@ pub fn tray(ctx: *d.Ctx, dl: *c.ImDrawList, r: d.Rect) void {
         qa.mark(cr, "upload:{d}", .{i});
         x += cr.w + 10;
     }
+    // Os que ainda estão sendo comprimidos vêm depois.
+    @import("comprimir.zig").desenharCartoes(ctx, dl, r, x);
     if (remove) |i| ctx.act(.{ .remove_upload = i });
 }
 

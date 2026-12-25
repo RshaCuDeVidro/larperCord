@@ -347,6 +347,11 @@ pub const Settings = struct {
     /// O botão "Aa" em cada GIF do seletor: legendar o GIF (a barra de meme ou o balão de fala)
     /// e mandar o GIF novo como anexo (ui/legenda_gif.zig). Desligado, o botão some.
     gif_caption: bool = true,
+    /// Um anexo acima do limite do Discord abre a janela de comprimir, e os da bandeja ganham
+    /// o botão (ui/comprimir.zig). Desligado, o arquivo grande só é recusado.
+    comprimir_anexos: bool = true,
+    /// Acima do limite, comprime com o padrão sem abrir a janela.
+    comprimir_sozinho: bool = false,
     /// Esconde o e-mail e o @usuário na conta.
     streamer_mode: bool = false,
     /// Aviso antes de entrar num servidor por convite (ui/entrada.zig).

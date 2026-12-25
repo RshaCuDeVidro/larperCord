@@ -250,7 +250,7 @@ pub fn setDir(dir: []const u8) void {
     esqueceCodecs();
 }
 
-fn chosenDir(out: *[256]u8) []const u8 {
+pub fn chosenDir(out: *[256]u8) []const u8 {
     lockFlag(&dir_lock);
     defer dir_lock.store(false, .release);
     @memcpy(out[0..dir_len], dir_buf[0..dir_len]);
@@ -421,11 +421,11 @@ fn done(s: Set, src: Source, dir: []const u8) bool {
 
 /// O PATH do processo. No Windows pela API, que não diferencia maiúsculas: lá o
 /// nome costuma ser "Path".
-const PathEnv = struct {
+pub const PathEnv = struct {
     text: []const u8,
     owned: ?[]u8 = null,
 
-    fn get() PathEnv {
+    pub fn get() PathEnv {
         const alloc = std.heap.c_allocator;
         if (busca.native == .windows) {
             const GetEnvironmentVariableW = @extern(*const fn ([*:0]const u16, ?[*]u16, u32) callconv(.winapi) u32, .{ .name = "GetEnvironmentVariableW", .library_name = "kernel32" });
@@ -444,7 +444,7 @@ const PathEnv = struct {
         return .{ .text = s, .owned = s };
     }
 
-    fn deinit(p: PathEnv) void {
+    pub fn deinit(p: PathEnv) void {
         if (p.owned) |s| std.heap.c_allocator.free(s);
     }
 };

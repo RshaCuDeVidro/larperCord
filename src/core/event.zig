@@ -900,6 +900,8 @@ pub const Action = union(enum) {
     /// O editor da bandeja (ui/editor_imagem.zig) terminou: o arquivo `index` passa a ser
     /// o PNG editado em `path` (c_allocator, na pasta temporária nossa).
     replace_upload: struct { index: usize, path: [:0]u8, size: u64, width: u16, height: u16 },
+    /// O botão "Comprimir" de um arquivo da bandeja (ui/comprimir.zig).
+    comprimir_upload: usize,
     /// Ctrl+V com uma imagem na área de transferência.
     paste_image,
     /// O áudio gravado na caixa (ui/gravar_audio.zig), já salvo no arquivo
