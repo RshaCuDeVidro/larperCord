@@ -24,6 +24,8 @@ pub const Opcoes = struct {
     /// Diferença por canal que ainda conta como "não mudou": o WebP e o vídeo variam um
     /// pouco de um quadro para o outro mesmo parados. 0 = só o igual.
     tolerancia: u8 = 0,
+    /// O máximo de cores de cada quadro (32 a 256): menos cores, arquivo menor.
+    cores: u16 = 256,
 };
 
 /// Os pixels da legenda: sem pontilhado, na escala de cinza fixa.
@@ -179,7 +181,7 @@ pub const Escritor = struct {
                 if (s[0] != s[1] or s[1] != s[2]) prot_cinza = false;
             }
         };
-        const cap: usize = 256 - @as(usize, @intFromBool(transp));
+        const cap: usize = std.math.clamp(@as(usize, e.opts.cores), 32, 256) - @as(usize, @intFromBool(transp));
         var paleta: [256][3]u8 = undefined;
         var n_cores: usize = 0;
         var exato = false;
@@ -210,8 +212,8 @@ pub const Escritor = struct {
                     }
                     n_cores = cinzas;
                 } else {
-                    // Legenda colorida: reserva até 32 cores reais dela antes do restante do quadro.
-                    const prot_cap = @min(@as(usize, 32), cap / 2);
+                    // Legenda colorida: reserva até 48 cores reais dela antes do restante do quadro.
+                    const prot_cap = @min(@as(usize, 48), cap / 2);
                     var prot_ex: CoresExatas = .{};
                     const coube = blk: {
                         for (y0..y1) |y| for (x0..x1) |x| {
@@ -264,9 +266,9 @@ pub const Escritor = struct {
                     o.* = e.maisPerto(s.*, paleta[0..n_cores]);
                 }
             } else {
-                var cor = s.*;
-                if (e.opts.pontilhar) cor = pontilhado(cor, x, y);
-                o.* = e.maisPerto(cor, paleta[0..n_cores]);
+                // Com uma cor da paleta quase igual não há o que pontilhar (o chapado fica liso).
+                o.* = e.maisPerto(s.*, paleta[0..n_cores]);
+                if (e.opts.pontilhar and difere(s, &paleta[o.*], 3)) o.* = e.maisPerto(pontilhado(s.*, x, y), paleta[0..n_cores]);
             }
             @memcpy(e.antes[p * 3 ..][0..3], s);
         };
@@ -326,7 +328,29 @@ pub const Escritor = struct {
             so[1] += s[1];
             so[2] += s[2];
         };
-        return mediana(e.usadas.items, e.contagem, e.somas, out);
+        // Uma cor chapada (um pedaço grande do quadro) tem a entrada dela: dividindo a caixa
+        // com as vizinhas ela saía deslocada e pontilhada.
+        var total: usize = 0;
+        for (e.usadas.items) |b| total += e.contagem[b];
+        const minimo = @max(total / 64, 1);
+        var n: usize = 0;
+        var i: usize = 0;
+        while (i < e.usadas.items.len and n < out.len / 4) {
+            const b = e.usadas.items[i];
+            const q = e.contagem[b];
+            if (q < minimo) {
+                i += 1;
+                continue;
+            }
+            for (0..3) |k| out[n][k] = @intCast((e.somas[@as(usize, b) * 3 + k] + q / 2) / q);
+            n += 1;
+            // Fora da lista, a limpeza do próximo quadro não passa por ela: zera aqui.
+            e.contagem[b] = 0;
+            e.somas[@as(usize, b) * 3 ..][0..3].* = .{ 0, 0, 0 };
+            _ = e.usadas.swapRemove(i);
+        }
+        if (e.usadas.items.len == 0) return n;
+        return n + mediana(e.usadas.items, e.contagem, e.somas, out[n..]);
     }
 
     fn maisPerto(e: *Escritor, cor: [3]u8, paleta: []const [3]u8) u8 {
@@ -955,6 +979,32 @@ test "gif escrita: 256 cores sem transparência (ex. primeiro quadro ou reverso)
     defer l.deinit(gpa);
     try std.testing.expectEqual(@as(usize, 3), l.quadros.items.len);
     try std.testing.expectEqualSlices(u32, &.{ 40, 40, 40 }, l.tempos.items);
+}
+
+test "gif escrita: num quadro com muitas cores, o chapado sai liso e na cor dele" {
+    const gpa = std.testing.allocator;
+    const Q = struct {
+        fn a(x: usize, y: usize) [3]u8 {
+            // Em cima, centenas de cores; embaixo, duas chapadas.
+            if (y < 20) return .{ @intCast((x * 13 + y * 5) & 255), @intCast((x * 7) & 255), @intCast((y * 9) & 255) };
+            return if (x < 60) .{ 0, 60, 200 } else .{ 84, 61, 37 };
+        }
+    };
+    const fa = try T.quadroCor(gpa, 120, 60, Q.a);
+    defer gpa.free(fa);
+    var e = try Escritor.init(gpa, 120, 60, .{});
+    defer e.deinit();
+    try e.quadro(fa, 50, .nenhuma);
+    const gif = try e.fim();
+    defer gpa.free(gif);
+    var l = try stb.ler(gpa, gif);
+    defer l.deinit(gpa);
+    const q = l.quadros.items[0];
+    for (20..60) |y| for (0..120) |x| {
+        const v = q[(y * 120 + x) * 4 ..][0..3];
+        const w = Q.a(x, y);
+        for (0..3) |k| try std.testing.expect(@abs(@as(i16, v[k]) - w[k]) <= 2);
+    };
 }
 
 test "gif escrita: legenda colorida protegida mantém as cores reais sem virar cinza" {

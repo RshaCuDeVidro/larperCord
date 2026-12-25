@@ -8,11 +8,17 @@ const std = @import("std");
 const media_url = @import("../net/media_url.zig");
 const gif_clipe = @import("gif_clipe.zig");
 
-pub const Modo = enum { meme, recorte, balao, impact };
+/// `nenhum`: sem legenda principal, só os textos soltos (core/legenda_projeto.zig) por cima
+/// da imagem, ou nenhum texto (só cortar, girar, mudar a velocidade…).
+pub const Modo = enum { meme, recorte, balao, impact, nenhum };
 pub const Alinhamento = enum { esquerda, centro, direita };
 pub const Reproducao = enum { normal, reverso, vai_volta };
 pub const TipoBalao = enum { quadrinho, pensamento, grito, moderno };
 pub const FiltroCor = enum { nenhum, deepfry, pb, inverter, sepia, triggered };
+
+pub const max_familia = 64;
+/// O `Estilo.fonte` que usa a família escolhida do sistema.
+pub const fonte_sistema: u8 = 5;
 
 /// As opções de estilo, tipografia e efeitos do GIF.
 pub const Estilo = struct {
@@ -21,8 +27,11 @@ pub const Estilo = struct {
     cor_borda: u32 = 0x000000,
     /// Opacidade do fundo da barra/balão (0 a 100%).
     opacidade_fundo: u8 = 100,
-    /// Estilo da fonte: 0=Meme/Impact, 1=Sans, 2=Serif, 3=Mono, 4=Comic.
+    /// Estilo da fonte: 0=Meme/Impact, 1=Sans, 2=Serif, 3=Mono, 4=Comic, 5=uma família do
+    /// sistema (`familia`).
     fonte: u8 = 0,
+    /// O nome da família do sistema (com zeros no fim), quando `fonte` é 5.
+    familia: [max_familia]u8 = @splat(0),
     negrito: bool = true,
     /// Multiplicador do tamanho da fonte (0.5 a 2.0; 1.0 = automático).
     escala_fonte: f32 = 1.0,
@@ -34,7 +43,8 @@ pub const Estilo = struct {
     maiusculas: bool = false,
     /// No modo meme ou recorte, coloca embaixo do GIF em vez de em cima.
     barra_embaixo: bool = false,
-    /// Espessura do contorno das letras em pixels (0 = sem contorno, até 8).
+    /// Espessura do contorno das letras (0 = sem contorno, até 8), em pixels de um GIF de
+    /// 480: num menor ou maior ele acompanha o tamanho (`contornoPx`).
     contorno: u8 = 0,
     /// Sombra suave atrás do balão ou do texto.
     sombra: bool = true,
@@ -54,8 +64,20 @@ pub const Estilo = struct {
             .meme => .{ .cor_texto = 0x111116, .cor_fundo = 0xFFFFFF, .cor_borda = 0x000000 },
             .recorte => .{ .cor_texto = 0x111116, .cor_fundo = 0xFFFFFF, .cor_borda = 0x18181F, .entrelinha = entrelinha_balao },
             .balao => .{ .cor_texto = 0x111116, .cor_fundo = 0xFFFFFF, .cor_borda = 0x18181F, .sombra = true, .tipo_balao = .quadrinho, .entrelinha = entrelinha_balao },
-            .impact => .{ .cor_texto = 0xFFFFFF, .cor_fundo = 0x000000, .cor_borda = 0x000000, .maiusculas = true, .contorno = 3, .sombra_texto = true },
+            .impact, .nenhum => .{ .cor_texto = 0xFFFFFF, .cor_fundo = 0x000000, .cor_borda = 0x000000, .maiusculas = true, .contorno = 3, .sombra_texto = true },
         };
+    }
+
+    pub fn nomeFamilia(e: *const Estilo) []const u8 {
+        return std.mem.sliceTo(&e.familia, 0);
+    }
+
+    /// Escolhe a família `nome` do sistema. Um nome que não cabe fica como estava.
+    pub fn porFamilia(e: *Estilo, nome: []const u8) void {
+        if (nome.len == 0 or nome.len > max_familia) return;
+        e.familia = @splat(0);
+        @memcpy(e.familia[0..nome.len], nome);
+        e.fonte = fonte_sistema;
     }
 
     pub fn rgb(hex: u32) [3]u8 {
@@ -78,7 +100,7 @@ pub const Controles = struct {
 
 pub fn controles(modo: Modo, peso_unico: bool) Controles {
     return .{
-        .fundo = modo != .impact,
+        .fundo = modo != .impact and modo != .nenhum,
         .opacidade = modo == .recorte or modo == .balao,
         .negrito = !peso_unico,
     };
@@ -198,6 +220,78 @@ fn letra(texto: []const u8, i: usize) struct { cp: u21, n: usize } {
     return .{ .cp = cp, .n = n };
 }
 
+/// Aparece como emoji sem precisar do FE0F, fora do plano dos emoji (U+1F000 em diante).
+const emoji_soltos = [_][2]u21{
+    .{ 0x231A, 0x231B }, .{ 0x23E9, 0x23EC }, .{ 0x23F0, 0x23F0 }, .{ 0x23F3, 0x23F3 }, .{ 0x25FD, 0x25FE },
+    .{ 0x2614, 0x2615 }, .{ 0x2648, 0x2653 }, .{ 0x267F, 0x267F }, .{ 0x2693, 0x2693 }, .{ 0x26A1, 0x26A1 },
+    .{ 0x26AA, 0x26AB }, .{ 0x26BD, 0x26BE }, .{ 0x26C4, 0x26C5 }, .{ 0x26CE, 0x26CE }, .{ 0x26D4, 0x26D4 },
+    .{ 0x26EA, 0x26EA }, .{ 0x26F2, 0x26F3 }, .{ 0x26F5, 0x26F5 }, .{ 0x26FA, 0x26FA }, .{ 0x26FD, 0x26FD },
+    .{ 0x2705, 0x2705 }, .{ 0x270A, 0x270B }, .{ 0x2728, 0x2728 }, .{ 0x274C, 0x274C }, .{ 0x274E, 0x274E },
+    .{ 0x2753, 0x2755 }, .{ 0x2757, 0x2757 }, .{ 0x2795, 0x2797 }, .{ 0x27B0, 0x27B0 }, .{ 0x27BF, 0x27BF },
+    .{ 0x2B1B, 0x2B1C }, .{ 0x2B50, 0x2B50 }, .{ 0x2B55, 0x2B55 },
+};
+
+fn regional(cp: u21) bool {
+    return cp >= 0x1F1E6 and cp <= 0x1F1FF;
+}
+
+fn tomDePele(cp: u21) bool {
+    return cp >= 0x1F3FB and cp <= 0x1F3FF;
+}
+
+fn emojiBase(cp: u21, com_fe0f: bool) bool {
+    if (cp >= 0x1F000 and cp <= 0x1FAFF) return true;
+    // ©, ™, ❤, ☀…: letra comum sem o FE0F, emoji com ele.
+    if (com_fe0f and (cp == 0xA9 or cp == 0xAE or (cp >= 0x203C and cp <= 0x2BFF) or cp == 0x3030 or cp == 0x303D or cp == 0x3297 or cp == 0x3299)) return true;
+    for (emoji_soltos) |f| if (cp >= f[0] and cp <= f[1]) return true;
+    return false;
+}
+
+/// Quantos bytes tem o emoji que começa em `i`, com tudo o que faz parte dele: o FE0F, o tom
+/// de pele, o que vem ligado por U+200D (a família, a profissão), a bandeira (duas letras
+/// regionais, ou a preta com as etiquetas) e a tecla (2️⃣). null = não é emoji.
+pub fn emojiEm(texto: []const u8, i: usize) ?usize {
+    if (i >= texto.len) return null;
+    const l = letra(texto, i);
+    var j = i + l.n;
+    const prox = struct {
+        fn f(t: []const u8, k: usize) u21 {
+            return if (k < t.len) letra(t, k).cp else 0;
+        }
+    }.f;
+    if ((l.cp >= '0' and l.cp <= '9') or l.cp == '#' or l.cp == '*') {
+        if (prox(texto, j) == 0xFE0F) j += 3;
+        return if (prox(texto, j) == 0x20E3) j + 3 - i else null;
+    }
+    if (regional(l.cp)) return if (regional(prox(texto, j))) j + 4 - i else l.n;
+    if (!emojiBase(l.cp, prox(texto, j) == 0xFE0F)) return null;
+    while (j < texto.len) {
+        const k = letra(texto, j);
+        if (k.cp == 0xFE0F or k.cp == 0x20E3 or tomDePele(k.cp) or (k.cp >= 0xE0020 and k.cp <= 0xE007F)) {
+            j += k.n;
+        } else if (k.cp == 0x200D and j + k.n < texto.len) {
+            const z = letra(texto, j + k.n);
+            if (!emojiBase(z.cp, true)) break;
+            j += k.n + z.n;
+        } else break;
+    }
+    return j - i;
+}
+
+/// O tamanho de um GIF com o lado maior de 480 é 1: os limites das letras, o contorno e as
+/// sombras acompanham as imagens maiores (a prévia e o arquivo saem com as mesmas proporções).
+pub fn fatorLado(w: u32, h: u32) f32 {
+    return @as(f32, @floatFromInt(@max(w, h))) / 480.0;
+}
+
+/// O contorno de `c` (0 a 8, em pixels de um GIF de 480) numa imagem w×h, em pixels dela.
+pub fn contornoPx(c: u8, w: u32, h: u32) u8 {
+    if (c == 0) return 0;
+    const v = @round(@as(f32, @floatFromInt(@min(c, 8))) * fatorLado(w, h));
+    return @intFromFloat(std.math.clamp(v, 1, max_contorno));
+}
+pub const max_contorno = 40;
+
 fn espaco(b: u8) bool {
     return b == ' ' or b == '\t' or b == '\r';
 }
@@ -207,11 +301,13 @@ fn espaco(b: u8) bool {
 fn fimUnidade(texto: []const u8, i: usize, fim: usize) usize {
     const l = letra(texto, i);
     if (cjk(l.cp)) return i + l.n;
+    // Um emoji é uma unidade: a linha pode quebrar antes e depois dele, nunca no meio.
+    if (emojiEm(texto, i)) |n| return @min(i + n, fim);
     var j = i;
     while (j < fim) {
         if (espaco(texto[j]) or texto[j] == '\n') break;
         const k = letra(texto, j);
-        if (j > i and cjk(k.cp)) break;
+        if (j > i and (cjk(k.cp) or emojiEm(texto, j) != null)) break;
         j += k.n;
     }
     return @min(j, fim);
@@ -243,7 +339,7 @@ pub fn quebrar(texto: []const u8, max_w: f32, px: f32, m: Medidor) Quebra {
                 ls = null;
             }
             // A unidade começa uma linha; se nem sozinha ela cabe, vai cortada entre letras.
-            if (m.medir(texto[i..ufim], px) <= max_w) {
+            if (m.medir(texto[i..ufim], px) <= max_w or emojiEm(texto, i) != null) {
                 ls = i;
                 le = ufim;
             } else {
@@ -366,7 +462,7 @@ pub fn barraComEstilo(w: u32, h: u32, texto: []const u8, est: Estilo, m: Medidor
     const ent = std.math.clamp(est.entrelinha, 0.9, 1.6);
     const resp = std.math.clamp(est.respiro, 0.5, 1.8);
     const margem = @max(6, wf * 0.055);
-    const px_max = std.math.clamp(wf / 7.5 * k, 12, 130);
+    const px_max = std.math.clamp(wf / 7.5 * k, 12, 130 * @max(1, fatorLado(w, h)));
     const px_min = @min(px_max, @max(10, wf / 26 * @min(k, 1.0)));
     const max_h = @max(hf * 0.5 * @max(k, 1.0), px_min * ent * 2);
     const a = ajustar(texto, wf - 2 * margem, max_h, px_min, px_max, ent, m);
@@ -447,7 +543,7 @@ pub fn balaoEx(w: u32, h: u32, texto: []const u8, ponta: Ponto, centro_norm: ?[2
     const margem = @max(5, wf * 0.04);
     const larg_max = wf - 2 * margem;
     const pad_x = @max(8, larg_max * 0.065 * resp);
-    const px_max = std.math.clamp(wf / 10 * k, 11, 90);
+    const px_max = std.math.clamp(wf / 10 * k, 11, 90 * @max(1, fatorLado(w, h)));
     const px_min = @min(px_max, @max(10, wf / 30 * @min(k, 1.0)));
     const a = ajustar(texto, larg_max - 2 * pad_x, @max(hf * 0.38 * @max(k, 1.0), px_min * ent), px_min, px_max, ent, m);
     const pad_y = @max(6, a.px * 0.48 * resp);
@@ -942,14 +1038,14 @@ pub fn recorteEst(w: u32, h: u32, texto: []const u8, ponta: Ponto, est: Estilo, 
     const ent = std.math.clamp(est.entrelinha, 0.9, 1.6);
     const resp = std.math.clamp(est.respiro, 0.5, 1.8);
     const margem_x = @max(8, wf * 0.07);
-    const px_max = std.math.clamp(wf / 10 * k, 12, 86);
+    const px_max = std.math.clamp(wf / 10 * k, 12, 86 * @max(1, fatorLado(w, h)));
     const px_min = @min(px_max, @max(10, wf / 30 * @min(k, 1.0)));
     const a: Ajuste = if (texto.len > 0)
         ajustar(texto, wf - 2 * margem_x, @max(hf * 0.30 * @max(k, 1.0), px_min * ent), px_min, px_max, ent, m)
     else
         .{ .px = px_min, .quebra = .{}, .altura = 0 };
     const pad_y = @max(6, a.px * 0.35 * resp);
-    const arco_base = std.math.clamp(hf * 0.17, 22, 86);
+    const arco_base = std.math.clamp(hf * 0.17, 22, 86 * @max(1, fatorLado(w, h)));
     const arco_h = if (a.quebra.n > 0) @max(arco_base, a.altura + pad_y * 2 + 10) else arco_base;
     const canto_h = @max(0, arco_h - @min(arco_h * 0.65, hf * 0.12));
 
@@ -957,7 +1053,7 @@ pub fn recorteEst(w: u32, h: u32, texto: []const u8, ponta: Ponto, est: Estilo, 
         .x = std.math.clamp(ponta.x, wf * 0.04, wf * 0.96),
         .y = std.math.clamp(ponta.y, @min(arco_h + 18, hf * 0.95), hf * 0.96),
     };
-    const base_w = std.math.clamp(wf * 0.12, 16, 56);
+    const base_w = std.math.clamp(wf * 0.12, 16, 56 * @max(1, fatorLado(w, h)));
     const bx = std.math.clamp(wf * 0.5 + (tip.x - wf * 0.5) * 0.52, wf * 0.16, wf * 0.84);
     const t_norm = (bx - wf * 0.5) / @max(wf * 0.5, 1);
     const arc_at_bx = arco_h - (arco_h - canto_h) * (t_norm * t_norm);
@@ -1052,20 +1148,25 @@ pub fn pintarTextoCor(px: []u8, alfa: []const u8, w: u32, h: u32, cor: [3]u8, co
 
 /// Letras coloridas com contorno circular opcional e sombra projetada opcional.
 pub fn pintarTextoCorEx(px: []u8, alfa: []const u8, w: u32, h: u32, cor: [3]u8, cor_borda: [3]u8, contorno: u8, sombra: bool) void {
-    if (sombra and w > 2 and h > 2) {
-        const ox: usize = 2;
-        const oy: usize = 3;
+    pintarTextoLado(px, alfa, w, h, cor, cor_borda, contorno, if (sombra) .{ 2, 3 } else .{ 0, 0 });
+}
+
+/// Como `pintarTextoCorEx`, com a distância da sombra em pixels ({0, 0} = sem sombra).
+pub fn pintarTextoLado(px: []u8, alfa: []const u8, w: u32, h: u32, cor: [3]u8, cor_borda: [3]u8, contorno: u8, sombra: [2]u32) void {
+    if (sombra[1] > 0 and w > sombra[0] and h > sombra[1]) {
+        const ox: usize = sombra[0];
+        const oy: usize = sombra[1];
         for (0..h - oy) |y| {
             for (0..w - ox) |x| {
                 const a = alfa[y * w + x];
                 if (a == 0) continue;
                 const sa: u8 = @intCast((@as(u32, a) * 145) / 255);
-                comporPixel(px[((y + oy) * w + (x + ox)) * 4 ..][0..4], .{ 0, 0, 0 }, sa);
+                sobrepor(px[((y + oy) * w + (x + ox)) * 4 ..][0..4], .{ 0, 0, 0 }, sa);
             }
         }
     }
     if (contorno > 0 and w > 0 and h > 0) {
-        const rad: i32 = @min(@as(i32, contorno), 8);
+        const rad: i32 = @min(@as(i32, contorno), max_contorno);
         const r2 = rad * rad;
         const wi: i32 = @intCast(w);
         const hi: i32 = @intCast(h);
@@ -1101,7 +1202,7 @@ pub fn pintarTextoCorEx(px: []u8, alfa: []const u8, w: u32, h: u32, cor: [3]u8, 
         }
         if (gy0 < gy1) {
             // Metade da largura horizontal do disco para cada |dy|.
-            var half_dx: [9]i32 = @splat(0);
+            var half_dx: [max_contorno + 1]i32 = @splat(0);
             for (0..@as(usize, @intCast(rad + 1))) |ady| {
                 const dy_i: i32 = @intCast(ady);
                 var dx: i32 = rad;
@@ -1156,18 +1257,19 @@ pub fn pintarTextoCorEx(px: []u8, alfa: []const u8, w: u32, h: u32, cor: [3]u8, 
                         if (best == 255) break;
                     }
                     if (best == 0) continue;
-                    comporPixel(px[idx * 4 ..][0..4], cor_borda, best);
+                    sobrepor(px[idx * 4 ..][0..4], cor_borda, best);
                 }
             }
         }
     }
     for (alfa, 0..) |a, i| {
         if (a == 0) continue;
-        comporPixel(px[i * 4 ..][0..4], cor, a);
+        sobrepor(px[i * 4 ..][0..4], cor, a);
     }
 }
 
-fn comporPixel(o: *[4]u8, cor: [3]u8, a: u8) void {
+/// Uma cor com a cobertura `a` por cima de um pixel RGBA (alfa direto).
+pub fn sobrepor(o: *[4]u8, cor: [3]u8, a: u8) void {
     if (o[3] == 255) {
         const k: u32 = 255 - a;
         const au: u32 = a;
@@ -1777,6 +1879,14 @@ pub fn videoPermitido(url: []const u8) bool {
 
 /// O nome do arquivo que vai para o Discord: o nome do GIF em letras simples, com hífens.
 pub fn nomeArquivo(buf: *[48]u8, titulo: []const u8) []const u8 {
+    return nomeArquivoExt(buf, titulo, ".gif");
+}
+
+/// O mesmo com a extensão `ext` (".gif" ou ".png"). Só letras e números ASCII e hífens: um
+/// título com barra, ponto ou outra coisa nunca vira outro caminho.
+pub fn nomeArquivoExt(buf: *[48]u8, titulo_ext: []const u8, ext: *const [4]u8) []const u8 {
+    // A extensão que o título já trazia não vai para o nome.
+    const titulo = if (std.mem.lastIndexOfScalar(u8, titulo_ext, '.')) |p| (if (p > 0 and titulo_ext.len - p <= 5 and std.mem.indexOfScalar(u8, titulo_ext[p..], ' ') == null) titulo_ext[0..p] else titulo_ext) else titulo_ext;
     var n: usize = 0;
     var hifen = false;
     for (titulo) |ch| {
@@ -1795,7 +1905,7 @@ pub fn nomeArquivo(buf: *[48]u8, titulo: []const u8) []const u8 {
         @memcpy(buf[0..3], "gif");
         n = 3;
     }
-    @memcpy(buf[n..][0..4], ".gif");
+    @memcpy(buf[n..][0..4], ext);
     return buf[0 .. n + 4];
 }
 
@@ -1860,6 +1970,43 @@ test "legenda gif: quebra entre palavras, em cada \\n e entre letras CJK" {
     // Vazio e só espaços: nenhuma linha.
     try std.testing.expectEqual(0, quebrar("", 40, 10, m).n);
     try std.testing.expectEqual(0, quebrar("   ", 40, 10, m).n);
+}
+
+test "legenda gif: o emoji inteiro é uma unidade só, e a letra comum não é emoji" {
+    const casos = [_]struct { t: []const u8, n: ?usize }{
+        .{ .t = "😀a", .n = 4 },
+        .{ .t = "👍🏽!", .n = 8 },
+        .{ .t = "👨‍👩‍👧 oi", .n = 18 },
+        .{ .t = "🇧🇷🇯🇵", .n = 8 },
+        .{ .t = "2️⃣", .n = 7 },
+        .{ .t = "❤️ ", .n = 6 },
+        .{ .t = "⚡", .n = 3 },
+        .{ .t = "❤", .n = null },
+        .{ .t = "2a", .n = null },
+        .{ .t = "é", .n = null },
+        .{ .t = "\u{200D}", .n = null },
+        .{ .t = "😀\u{200D}", .n = 4 },
+        .{ .t = "\xF0\x9F", .n = null },
+        .{ .t = "", .n = null },
+    };
+    for (casos) |k| try std.testing.expectEqual(k.n, emojiEm(k.t, 0));
+    // Uma fila sem espaço quebra entre os emoji, nunca no meio de um.
+    const t = "👨‍👩‍👧👍🏽😀🇧🇷";
+    const q = quebrar(t, 1, 10, Fixa.medidor());
+    try std.testing.expect(q.n >= 4);
+    var tb: [64]u8 = undefined;
+    try std.testing.expectEqualStrings("AÇÃO 👍🏽", paraMaiusculas(&tb, "ação 👍🏽"));
+}
+
+test "legenda gif: o contorno acompanha o tamanho da imagem e o nome não leva a extensão velha" {
+    try std.testing.expectEqual(@as(u8, 3), contornoPx(3, 480, 200));
+    try std.testing.expectEqual(@as(u8, 7), contornoPx(3, 700, 1080));
+    try std.testing.expectEqual(@as(u8, 1), contornoPx(3, 100, 90));
+    try std.testing.expectEqual(@as(u8, 0), contornoPx(0, 1080, 1080));
+    try std.testing.expectEqual(@as(u8, max_contorno), contornoPx(8, 8000, 8000));
+    var b: [48]u8 = undefined;
+    try std.testing.expectEqualStrings("minha-foto.png", nomeArquivoExt(&b, "Minha foto.JPEG", ".png"));
+    try std.testing.expectEqualStrings("etc-passwd.gif", nomeArquivo(&b, "../../etc/passwd"));
 }
 
 test "legenda gif: o tamanho é o maior que cabe, sem cortar palavra" {

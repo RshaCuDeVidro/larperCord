@@ -357,6 +357,9 @@ pub const Settings = struct {
     /// O botão "Aa" em cada GIF do seletor: legendar o GIF (a barra de meme ou o balão de fala)
     /// e mandar o GIF novo como anexo (ui/legenda_gif.zig). Desligado, o botão some.
     gif_caption: bool = true,
+    /// A aparência e a saída da última legenda numa linha (core/legenda_projeto.zig
+    /// `escreverAjustes`); vazio = o padrão. Os textos nunca vão para cá.
+    gif_caption_look: Text = .{},
     /// Esconde o e-mail e o @usuário na conta.
     streamer_mode: bool = false,
     /// Aviso antes de entrar num servidor por convite (ui/entrada.zig).

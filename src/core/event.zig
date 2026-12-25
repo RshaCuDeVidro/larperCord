@@ -792,6 +792,8 @@ pub const Action = union(enum) {
     pick_ffmpeg_dir,
     /// Abre o seletor de imagem para o papel de parede (ui/wallpaper.zig).
     pick_wallpaper,
+    /// Abre o seletor de arquivo para legendar (ui/legenda_gif.zig).
+    pick_caption_file,
     /// Abre o seletor para o executável de um jogo (ui/settings_jogos.zig).
     pick_game_exe,
     /// Abre o seletor para a foto da conta (ui/conta_menu.zig).

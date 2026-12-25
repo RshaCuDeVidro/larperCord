@@ -411,7 +411,7 @@ fn attMark(app: *App, buf: []u8, filename: []const u8) []const u8 {
     return std.fmt.bufPrint(buf, "att:{d}:{d}", .{ f.m.msg.id, f.i }) catch "";
 }
 
-fn jumpTo(comptime filename: []const u8) *const fn (*App) void {
+pub fn jumpTo(comptime filename: []const u8) *const fn (*App) void {
     return struct {
         fn f(app: *App) void {
             if (msgWith(app, filename)) |x| app.handle(.{ .jump_to = x.m.msg.id });
@@ -419,7 +419,7 @@ fn jumpTo(comptime filename: []const u8) *const fn (*App) void {
     }.f;
 }
 
-fn attShown(comptime filename: []const u8) *const fn (*App) bool {
+pub fn attShown(comptime filename: []const u8) *const fn (*App) bool {
     return struct {
         fn f(app: *App) bool {
             var b: [64]u8 = undefined;
@@ -429,7 +429,7 @@ fn attShown(comptime filename: []const u8) *const fn (*App) bool {
     }.f;
 }
 
-fn attTarget(comptime filename: []const u8) *const fn (*App, []u8) []const u8 {
+pub fn attTarget(comptime filename: []const u8) *const fn (*App, []u8) []const u8 {
     return struct {
         fn f(app: *App, buf: []u8) []const u8 {
             return attMark(app, buf, filename);

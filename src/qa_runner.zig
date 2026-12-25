@@ -2994,6 +2994,8 @@ const ops_bandeja = [_]Op{expect("pronto", ready)} ++ qa_bandeja.ops;
 const ops_flutuante = [_]Op{expect("pronto", ready)} ++ @import("qa_flutuante.zig").ops;
 /// O controle de fora, `larpercord ctl` (QA_SUITE=ctl, com LARPER_CTL=1).
 const ops_ctl = [_]Op{expect("pronto", ready)} ++ @import("qa_ctl.zig").ops;
+/// O estúdio da legenda (ui/legenda_gif.zig): da bandeja ao arquivo.
+const ops_legenda = [_]Op{expect("pronto", ready)} ++ @import("qa_legenda.zig").ops;
 const ops_imagem = [_]Op{expect("pronto", ready)} ++ @import("qa_imagem.zig").ops;
 const ops_mesa = [_]Op{expect("pronto", ready)} ++ @import("qa_mesa.zig").ops;
 const ops_imagem_tema = [_]Op{expect("pronto", ready)} ++ @import("qa_imagem.zig").ops_tema;
@@ -3494,6 +3496,7 @@ const suites = [_]struct { []const u8, []const Op }{
     .{ "flutuante", &ops_flutuante },
     .{ "ctl", &ops_ctl },
     .{ "imagem", &ops_imagem },
+    .{ "legenda", &ops_legenda },
     .{ "imagem-tema", &ops_imagem_tema },
     .{ "idioma", &ops_idioma },
     .{ "inspetor", &ops_inspetor },

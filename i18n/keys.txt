@@ -67,6 +67,7 @@
 +
 + Add a note
 + Add answer
++ Text
 +{d}
 +{d} in Settings → Voice
 +{d} in this block
@@ -335,7 +336,7 @@ Alert words
 alerts
 Alerts & Filters
 Aligned stems
-ALIGNMENT
+Alignment
 All
 All actions
 All caught up!
@@ -352,6 +353,7 @@ All sound except larperCord, not just the window's: {s}
 All sound, the call included
 All sound, the call included, not just the window's: {s}
 All sounds
+All the time
 All users
 All your friends are already here.
 Allocated / free not returned
@@ -396,6 +398,7 @@ Announcement
 Annually on {s}
 Another larperCord open on this account is the one sending these messages: this one only shows the list.
 Another server
+Another text, to drag on the image
 Answer emoji
 Answer the items marked *.
 Answer the questions marked *.
@@ -517,6 +520,7 @@ Background
 Background below
 Backup code
 Backup codes
+Backwards, only the first {d} s fit in memory.
 Bad connection: voice may drop or lag
 Badges, notes and collapsing, only on your screen
 Ban
@@ -577,10 +581,11 @@ Bots can't be added as friends.
 Bots only
 Bots, apps and connected accounts in the server. Removing a bot also kicks it, along with its webhooks.
 Bottom
-Bottom bar
 Bottom text
 Bow
 Bow tie
+Box behind
+Boxed text
 Braille
 Brazil
 Brings this sound to the same loudness as the other evened-out ones
@@ -588,7 +593,6 @@ Browse Channels
 Browse Channels…
 Bubble
 Bubble shadow
-BUBBLE SHAPE
 Bubbles
 Buck teeth
 Build your mix
@@ -637,10 +641,13 @@ Cancelled
 Cap
 Captain Hook
 Captcha requests
-Caption bar
+Caption
 Caption GIF
 Caption GIFs
+Caption GIFs and images: the Aa button on each GIF in the picker and on attachments, and Caption in an image's menu. Bars, bubbles, loose texts, cropping and timing.
+Caption image
 Caption the GIF
+Caption…
 Capturing the first frame…
 Caramel
 Card sheen
@@ -707,6 +714,7 @@ Channels (up to 5)
 Channels to get started
 Character counter
 Chat
+Chat message
 Chats open instantly and search ({s}) works offline. Only your user can read it.
 check <#{d}> and talk to <@1001>; the other channel: https://ptb.discord.com/channels/{d}/{d}
 Check again
@@ -735,6 +743,7 @@ Choose the folder with the libraries of a "shared" FFmpeg build (on Windows, the
 Choose…
 Chosen folder: {s}
 Classic
+Classic meme
 Clear
 Clear after
 Clear All
@@ -761,7 +770,7 @@ Click again to remove
 Click again: the old codes stop working
 Click an annotation to pick it; drag to move it, Delete removes it, double-click a text to edit it.
 Click or drag onto a track
-Click the GIF to aim the cutout's tail (text is optional).
+Click the image to aim the cutout's tail (text is optional).
 Click the sounds
 Click to add a note
 Click to change
@@ -811,10 +820,9 @@ Collapse threads
 collapsed message
 Colophon
 Color
-COLOR FILTER
+Color filter
 Color swatches
 Colorful backdrop
-COLORS
 Colors
 Comic
 Command
@@ -932,6 +940,7 @@ couldn't change the thread's notifications
 Couldn't check the last request.
 couldn't clear the message requests
 Couldn't connect to Discord.
+couldn't copy
 couldn't copy the file into larperCord's folder
 couldn't copy the image
 couldn't copy the text
@@ -1017,7 +1026,7 @@ couldn't load who voted
 Couldn't load.
 Couldn't make larperCord open discord:// links.
 Couldn't make sure only this larperCord sends these messages (the settings folder doesn't accept the lock): so nothing goes out twice, this one sends none.
-Couldn't make the GIF.
+Couldn't make the file.
 couldn't mark as read
 couldn't mark as unread
 Couldn't measure the length here: Discord checks it on upload.
@@ -1036,6 +1045,7 @@ couldn't open the image
 couldn't open the profile from that link
 couldn't open the voice connection
 couldn't open the zip
+Couldn't open this file. GIF, PNG, JPEG, WebP, BMP and, with FFmpeg, short video work, up to 64 MB.
 Couldn't open this GIF.
 couldn't paste the image
 couldn't paste the text as a file
@@ -1163,6 +1173,7 @@ Creating…
 CREW
 Crop
 Crop avatar
+Crop on the preview
 Crop, hide parts, draw and write on the image
 Crown
 CRT effect
@@ -1179,7 +1190,6 @@ Current password
 current password
 Current version
 Cursor
-Curved arc
 Custom
 Custom block message (optional)
 Custom colors take priority over the accent color.
@@ -1301,6 +1311,7 @@ device logged out of the account
 Devices
 Devil horns
 did not answer on startup
+Didn't fit the limit
 Didn't play: {s}. Click to try again.
 Different from the current password
 Dim
@@ -1486,7 +1497,6 @@ Download now
 Downloading
 Downloading Discord's game list…
 Downloading FFmpeg: {d}%
-Downloading the GIF…
 Downloading {s}… {d}%
 Downloading…
 Downloads again the images of the loaded messages in the open conversation, at a size good for reading, even with the option off. Pauses during a call.
@@ -1500,8 +1510,10 @@ Drag over what you want to hide: it turns into a heavy blur, for good.
 Drag over what you want to hide: it turns into big blocks, for good.
 Drag over what you want to highlight.
 Drag sounds onto its name, or drop files here.
-Drag the bubble to move it, or click the GIF to aim the tail.
+Drag the bubble to move it, or click the image to aim the tail.
+Drag the corners or the middle. The texts come back when you finish cropping.
 Drag the edge between panels to resize the channel list, the member list and split view. Double-click an edge to go back to the theme's default.
+Drag the text on the image; the corner resizes it.
 Drag to crop; the corners and edges adjust it.
 Drag to draw freehand.
 Drag to draw; hold Shift for a circle.
@@ -1585,7 +1597,6 @@ edited on {1d:0>2}/{0d:0>2}/{2d} at {3s}
 Editing message  ·  Esc to cancel  ·  Enter to save
 Edit…
 Effect
-Effects
 Elements
 Ellipse
 EMAIL
@@ -1629,6 +1640,7 @@ encrypted
 Encryption (OpenSSL)
 End Event
 End Focus Mode
+End here
 End Poll Now
 End Stage
 Ended
@@ -1644,7 +1656,7 @@ Errors only
 espeak-ng voice ({d} voices), through the app's audio output.
 Ethiopic
 Even out volume
-Even smaller and with fewer frames, the GIF didn't fit in {d} MB.
+Even smaller and with fewer frames, it didn't fit in {d} MB. Trim the time or crop the image.
 event
 Event name
 Event, op or text
@@ -1662,6 +1674,7 @@ Everyone can send one message every {s} in this channel.
 everyone hears it; you turned sounds off in Settings → Voice
 everyone in the call hears it
 Everyone in {s} sees this nickname. Leave it empty to use the regular name.
+Everything back to default, except what you wrote
 Everything else (images, avatars) only comes from Discord's servers.
 everything marked as read
 Everything playing on your default sound output, including the call.
@@ -1766,10 +1779,7 @@ Flagged by Discord as sensitive. Click to show.
 Flash taskbar
 Flash the window
 Flat
-FLIP
-Flip H
 Flip horizontally
-Flip V
 Flip vertically
 Floating
 Floppy
@@ -1801,7 +1811,6 @@ Follow system
 Follow the system
 Follow theme
 Followed Channels
-FONT
 Font
 Font scaling
 font-script: a code like "ja", "zh" or "ko"
@@ -1837,6 +1846,7 @@ Frames by type
 Frames in the last second
 France
 Freckles
+Free
 Free heap, not returned yet
 free nitro, *scam*, steam gift
 Fri
@@ -1891,6 +1901,7 @@ Germany
 Get to know larperCord
 Getting the saved messages from your Discord account…
 Getting your channels ready
+GIF with {d} frames
 GIFs
 Gift
 Give it a name and an icon. You can always change them later.
@@ -1911,6 +1922,8 @@ Go to tab N
 goes as an image
 Going live…
 Good connection to the voice server
+Good day
+Good night
 GPU
 GPU and memory
 Gradient
@@ -1961,6 +1974,7 @@ Hide
 Hide after inactivity
 Hide bots
 Hide for 1 Hour
+Hide from here
 Hide help
 Hide Member List
 Hide Muted Channels
@@ -1983,6 +1997,7 @@ Hold
 Hold {s} to talk
 Holiday hats
 Holographic
+Horizontal
 hours
 hours of the day (0 to 23)
 Hours only
@@ -2013,6 +2028,7 @@ Ignore
 Ignored people
 Ignoring isn't blocking: it's saved to your account, like in the official app, and messages are collapsed.
 ignoring {s} on your account: their messages are collapsed
+Image
 image
 image copied
 image too large to edit here (up to {d} megapixels)
@@ -2029,7 +2045,6 @@ Images live in video memory, outside the count above; with the software renderer
 Images the chat already downloaded are read by this computer's Tesseract, while the app is idle and outside calls, one at a time and slowly, and the text goes into local search: "error 500" finds the screenshot. Nothing is downloaded again for this, and the text stays in this account's cache, cleared along with it. Spoilers and sensitive content are left out.
 Images, profile pictures and attachments only download when you click. Good on bad networks.
 Impact
-Impact text
 Import pack…
 Important updates people can follow in their own servers (Community servers only)
 in
@@ -2293,7 +2308,6 @@ Latency
 Laughing
 Lava
 Layer
-LAYOUT
 Layout
 Leaf Crown
 Learns the background noise and sets the threshold by itself.
@@ -2312,6 +2326,7 @@ Leave “{s}”
 Leaving larperCord
 Left
 left
+Left 90°
 left tab set “{s}”
 Left while the app was disconnected: the leave time is when it noticed.
 Less memory costs a little network and CPU: what left is fetched again when it comes back on screen, and big GIFs skip frames.
@@ -2395,6 +2410,7 @@ Logging out disconnects and deletes this account's token from this computer (oth
 Login (optional)
 Long text becomes a file
 longer than 60 s
+Longest side
 Look
 Look inside .zip files
 Looked for {s}.
@@ -2419,7 +2435,7 @@ Mac-style desktop: wallpaper, floating window with traffic lights, translucent s
 Make a selection
 Make the interface bigger or smaller
 Makes everything bigger, not just the text. Applies when you let go of the mouse.
-Making the GIF… {d}%
+Making the file… {d}%
 Manage
 Manage Channels
 Manage Events
@@ -2473,7 +2489,6 @@ Members without "Mention @everyone, @here, and All Roles" will still be able to 
 Members without roles
 MEMBERS — {d}
 Membership Permissions
-Meme
 Memes
 Memory limits
 MENTION
@@ -2573,7 +2588,6 @@ More than one person goes by "{s}": pick one in the list
 More tweaks
 Most members
 Most played
-MOTION
 Motion
 mouse button {d}
 mouse wheel: zoom
@@ -2596,6 +2610,7 @@ Move Up
 Move up
 Move up (checked first)
 Move {s}
+Movie subtitle
 Movies
 Moving background
 Moving wallpaper
@@ -2942,6 +2957,7 @@ Off: stays on the list without showing up
 Offline
 Old API
 Old display names, usernames, nicknames and pictures in each profile, with dates, and who used to go by a name. Kept on this computer.
+Old movie
 old picture
 Oldest
 Oldest first
@@ -3022,6 +3038,7 @@ Open Discord in the browser
 Open Discord's page
 Open discord.com/app in your browser and log in.
 Open discord:// links with larperCord
+Open file…
 Open folder
 Open grin
 Open in Browser
@@ -3079,6 +3096,7 @@ Other color (RRGGBB code)
 Other files
 Others see "typing…" while you write.
 Others see the game or app you're using.
+Other…
 out of memory
 out of memory downloading the sound
 Out of memory for the list.
@@ -3103,6 +3121,7 @@ Over 18 lines (or code over 25) shows cut, with "Show more". One you jumped to s
 Over your account's limit (2000 characters, or 4000 with Nitro): the box offers to send it as several messages, cut between paragraphs, sentences or words without breaking a code block, in order, waiting out slowmode.
 over your account's limit ({d}/{d})
 Over your account's limit: instead of refusing, offers to send it as several messages, cut between paragraphs and sentences.
+Over {d} MB, it shrinks on its own until it fits.
 Over {d} MB: making it smaller… {d}%
 Overdue reminder
 overdue · was due {s}
@@ -3125,6 +3144,7 @@ Pan: {d}% {s}
 Panel
 Panel: {s}
 Parent
+Part of the GIF
 Part of the name, e.g. counter
 part {d} of {d} wasn't sent; the rest is back in the box
 Party hat
@@ -3219,7 +3239,7 @@ Play or pause the audio under the mouse
 Play or pause the fullscreen video
 Play video
 Play voice message
-PLAYBACK
+Playback
 Playing
 Playing 
 playing here needs FFmpeg
@@ -3240,6 +3260,7 @@ Plugins can also propose a server, with larper.lsp. Guide: docs/lsp.md
 plurals: a language code the app knows
 PNG, APNG or GIF up to 512 KB, at 320×320. How many fit depends on the server's boost level.
 PNG, JPG, GIF or WEBP up to 256 KB (128×128 looks best). The name comes from the file and can have 2 to 32 letters, numbers and _.
+PNG, with every color
 Pointy
 Politics
 Poll
@@ -3250,7 +3271,6 @@ Popups and menus
 Port
 Portal
 Portugal
-POSITION
 Position
 Possible spam
 Post
@@ -3320,13 +3340,13 @@ put a sound on a track first
 Puts text in the message box when you ask; never sends it
 QA mark
 QUALITY
+Quality
 quarantines
 QUESTION
 Question {d}
 Questions
 Queue
 queued
-QUICK STYLE
 Quit
 Quote
 Radar backdrop
@@ -3474,6 +3494,7 @@ Remove the selected clip (Del)
 Remove This Emoji
 Remove this filter
 Remove this person's reaction
+Remove this text (Delete)
 Remove Timeout
 Remove timeout (ends {s})
 Remove Timeout…
@@ -3553,6 +3574,7 @@ Revoking…
 Rich Presence: couldn't open discord-ipc (is the official Discord using all of them?)
 Right
 right
+Right 90°
 right button
 Right eye
 Right now they open in {s}. The button switches them to larperCord.
@@ -3583,6 +3605,7 @@ ROLES
 Roles
 roles updated
 Roll call
+Rotate and flip
 Rotate left
 Rotate right
 Round
@@ -3882,6 +3905,7 @@ Show as a list
 Show avatars
 Show Boost Progress Bar
 Show cursor
+Show from here
 Show hidden channels
 Show images from links
 Show less
@@ -3939,6 +3963,7 @@ Sits on the "is typing…" line, takes deleted messages to the trash, erases edi
 Sits on top of the message box and reacts to what you do.
 Sits on top of the message box and reacts to what you do. You can grab and throw it, pet it, poke it, and right-click it for more.
 Size
+Size (automatic)
 Size (points)
 Skip back or forward 5 s in the audio under the mouse
 Skip back or forward 5 s in the fullscreen video
@@ -4018,9 +4043,8 @@ Sparkly
 Speak
 Speakers
 speaking
-Speech, cloud…
+Speech bubble
 speech-dispatcher voice, through its own output.
-SPEED
 Speed
 Speed (keeps the pitch)
 Speed and pitch: {d}%
@@ -4043,6 +4067,7 @@ Stars and moons drift very slowly, at 10 frames per second. Turns itself off wit
 Start
 Start call
 Start Event
+Start here
 Start minimized to the tray
 Start Stage
 Start Stage…
@@ -4098,7 +4123,6 @@ Streamer Mode
 Streaming
 Streaming 
 Strikethrough
-Stroke
 Structured data (IDs, times, attachments, replies), for programs.
 Studio
 studio: combine sounds and voices on tracks; only you hear it
@@ -4185,6 +4209,7 @@ text too long (nickname 32, pronouns 40, about me 190)
 Text weight
 Text with a shadow
 Text with Discord's formatting, good for notes.
+Text {d}
 Text-to-speech
 Texture
 Thai
@@ -4229,7 +4254,6 @@ That's already the shortcut for "{s}".
 That's your own username.
 That's {d} sets already: delete one to save another.
 The "Index" title at the top of the right margin.
-The Aa button on each GIF in the picker: a meme caption bar or a speech bubble on top, and the new GIF goes as an attachment.
 The account's email isn't verified yet.
 The account's settings haven't arrived yet.
 The account's unique name (the @). Your friends keep you.
@@ -4315,6 +4339,7 @@ the file is over 2 MB
 The file is over 512 KB.
 the file is over {d} KB
 The file is too large.
+the file left the tray
 the file {s} disappeared before uploading
 The fine oscilloscope grid behind the text.
 The first one found
@@ -4366,6 +4391,7 @@ The next message deletes after…
 The ones you send with /tts are read here too. While deafened, nothing is read.
 The open tab goes into the set. While it's in use, whatever you open or close is saved in it.
 The orbit diagram in the background.
+The original is smaller than that: it comes out at its own size, not stretched.
 the pack is from a newer version of the app
 the pack is over {d} MB
 the performance report (RAM by part, frame time, CPU per thread, FFmpeg, caches), as JSON
@@ -4420,6 +4446,7 @@ The sign-in was declined on the phone.
 The signed version isn't the update's (or isn't newer than this one): nothing was installed.
 the site didn't send the sound
 the site didn't send the sound; try again in a bit
+The size shows up when you stop editing
 the sound arrived after you left the call: it didn't play
 the sound file is damaged or empty
 The sound is longer than 5.2 seconds.
@@ -4463,6 +4490,7 @@ The video encoder didn't open.
 the voice mode isn't push to talk (Settings → Voice)
 The voice server didn't accept video in this call.
 the voice session is no longer valid; join the call again.
+The whole GIF
 The window asks for attention until you come back.
 the zig folks too: https://discord.gg/zigbr
 The {d} open tabs go into the set. While it's in use, whatever you open or close is saved in it.
@@ -4604,9 +4632,11 @@ tmux + IRC: monospace, channel tree, CRT effect and ASCII logo.
 To
 To caption it, the app downloads the GIF from the GIF site (KLIPY or Tenor), which sees your IP.
 To confirm, type {s}
-To fit in {d} MB, the GIF went out at {d}×{d}, keeping 1 of every {d} frames
+To fit in {d} MB, it came out at {d}×{d}, keeping 1 of every {d} frames.
+To fit in {d} MB, it came out smaller: {d}×{d}.
+To fit in {d} MB, the file went out at {d}×{d}, keeping 1 of every {d} frames
+To fit in {d} MB, the file went out smaller: {d}×{d}
 To fit in {d} MB, the GIF went out smaller ({d}×{d}), and only the first {d} s fit in memory to play it backwards
-To fit in {d} MB, the GIF went out smaller: {d}×{d}
 To get more, the Shop is in the official app. Decorations and effects need Nitro, except the free ones.
 To include older messages, scroll up in the conversation before exporting. Nothing is requested from Discord to export.
 To report a problem: turn it on, make the problem happen and send the file. Stays on until you turn it off or close the app.
@@ -4657,7 +4687,6 @@ Top bar
 Top hat
 Top telemetry
 Top text
-Top/Bottom
 Topic
 Topographic map
 Total
@@ -4729,7 +4758,6 @@ Type to see suggestions
 Typing and bangs may get through, other voices stay and yours may get a bit muffled.
 Typing bubble
 Typing in the channel list
-TYPOGRAPHY
 Ultraviolet
 Unarchive Thread
 unavailable
@@ -4802,9 +4830,13 @@ Up to 100.
 Up to 1000, each up to 60 characters. Use * to match parts of other words (*scam*).
 Up to 1000.
 Up to 120 characters
+Up to 128 colors per frame, in a smaller file.
 Up to 140 characters
 Up to 150 characters
+Up to 256 colors per frame.
 Up to 300 characters
+Up to 6 loose texts
+Up to 64 colors per frame: the smallest file, with color banding.
 up to {d} in memory
 UPCOMING
 Update automatically
@@ -4826,6 +4858,7 @@ uploaded by {s}
 uploaded ✓
 UPLOADING…
 Uploading…
+Uppercase
 URL
 Use
 Use a proxy
@@ -4841,6 +4874,7 @@ Use External Apps
 Use External Emoji
 Use External Sounds
 Use External Stickers
+Use in message
 Use it all
 use PNG, APNG or GIF
 use PNG, JPG, GIF or WEBP
@@ -4885,6 +4919,7 @@ Version {d} → {d}  ·  −{d} +{d}
 Version {s}
 Version {s} is available. Open the app to update.
 Version {s} · voice with E2EE (DAVE), per-person mixer and Opus 48 kHz.
+Vertical
 Vertices / indices
 Very discreet raked lines and an enso behind the conversation, still.
 Video
@@ -5046,6 +5081,8 @@ When someone joins the call, each person's volume shows up here.
 When someone mentions you, it shows up here.
 When the app last saw each friend (and each DM partner) online, on their profile and in the DM header while they're offline. Only what the app saw while open: invisible people look offline. One small file per account; ex-friends and anything older than 90 days are removed. Off: nothing is recorded or read.
 When they last wrote in the server, with a click that jumps to it; asks Discord's search when the profile opens.
+When this text shows
+When this text shows: drag the ends
 When you leave it alone, it does things on its own now and then: drinks coffee, reads, fishes an emoji out of the chat, chases a fly, stacks blocks. Only while the window is focused and only for a few seconds; after a few idle minutes it falls asleep and stops using anything.
 When you stream your screen, a picture of it goes to Discord every 5 minutes, and whoever hovers your LIVE badge sees it. Off, no picture is sent, here and in the official app.
 WHERE
@@ -5058,6 +5095,7 @@ WHICH "{s}"?
 While the window is focused, like Discord. When off, a GIF plays while you hover it.
 Whistle
 White
+White bar
 WHO (ALL TOGETHER IN THE SAME CALL)
 WHO (EMPTY: ANYONE)
 Who can send you a friend request
@@ -5066,11 +5104,13 @@ Who joined and left each voice channel, when and for how long ("Call history" in
 WHO USED TO BE CALLED…
 Whoever is with you shows up here, their voice ready to become a sound.
 Whole
+Whole image
 whole number
 Why remember?
 Why someone can (or can't) see a channel: Discord's math step by step, from the member's menu.
 Why {s} can (or can't) see #{s} in {s}, step by step, the way Discord works it out.
 Widget
+Width before wrapping
 Will be saved as: #{s}
 Window
 Window and textures (SDL)
@@ -5131,6 +5171,7 @@ wrong arguments (see larpercord ctl help)
 wrong or missing key
 wrote too much
 Yellow
+Yellow meme
 Yes
 yes
 Yesterday
@@ -5314,6 +5355,7 @@ Zoom out (Ctrl+wheel)
 {d} years
 {d} years ago
 {d}% · {s} of {s}
+{d}.{d} s
 {d}/{d} characters: use "Send as {d} messages", above the box
 {d}d left
 {d}h left
@@ -5442,6 +5484,7 @@ Zoom out (Ctrl+wheel)
 {s} started a stage
 {s} started streaming in {s}
 {s} theme options
+{s} to {s} (of {s})
 {s} unbanned {s}
 {s} unpinned a message by {s}
 {s} until {s}
@@ -5490,6 +5533,7 @@ Zoom out (Ctrl+wheel)
 {s}; trying again ({d}/3)
 · you
 — (demo)
+“Here” is where the preview is: pause (Space) and drag the timeline.
 “{s}”
 “{s}” added to your dictionary
 “{s}” is the only tab set

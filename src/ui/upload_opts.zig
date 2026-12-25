@@ -37,6 +37,18 @@ pub fn cardButtons(ctx: *d.Ctx, dl: *c.ImDrawList, i: usize, u: *Upload, pr: d.R
         d.tip(ctx, er, i18n.tr("Cortar, esconder partes, desenhar e escrever na imagem", "Crop, hide parts, draw and write on the image"), eh.hovered);
         if (eh.clicked) @import("editor_imagem.zig").abrir(ctx, i);
     }
+    // Legendar o GIF ou a imagem (ui/legenda_gif.zig), no canto de cima à direita. O WebP
+    // chega na bandeja sem as medidas; quem o lê é a janela.
+    const legenda = @import("legenda_gif.zig");
+    if (ctx.st.settings.gif_caption and (u.width > 0 or std.ascii.endsWithIgnoreCase(u.name(), ".webp")) and !u.spoiler and legenda.serve(u.name(), "")) {
+        const lr: d.Rect = .{ .x = pr.right() - 27, .y = pr.y + 3, .w = 24, .h = 18 };
+        const lh = d.hit(ctx, 0x7600 + i, lr);
+        qa.mark(lr, "upload-caption:{d}", .{i});
+        d.rect(dl, lr, ctx.col(.overlay).alpha(if (lh.hovered) 1 else 0.85), radius);
+        d.text(dl, fam.get(.bold), 10.5, lr.x + (lr.w - d.width(fam.get(.bold), 10.5, "Aa")) / 2, d.centerY(lr, 10.5), ctx.col(.text), "Aa");
+        d.tip(ctx, lr, i18n.tr("Legendar", "Caption"), lh.hovered);
+        if (lh.clicked) legenda.abrirBandeja(ctx, i);
+    }
     // ALT: aceso quando já tem texto.
     const ar: d.Rect = .{ .x = pr.x + 3, .y = pr.bottom() - 21, .w = 30, .h = 18 };
     const ah = d.hit(ctx, 0x7400 + i, ar);

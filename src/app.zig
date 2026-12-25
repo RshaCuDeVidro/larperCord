@@ -1148,6 +1148,21 @@ pub const App = struct {
         pickedCb(data, list, filter);
     }
 
+    /// Um GIF, uma imagem ou um vídeo curto para legendar (ui/legenda_gif.zig). Cancelar avisa,
+    /// como no papel de parede.
+    fn pickCaptionFile(app: *App) void {
+        if (app.opts.qa) return;
+        c.SDL_ShowOpenFileDialog(pickedCaptionCb, app, app.win.window, &caption_filters, caption_filters.len, null, false);
+    }
+
+    /// Fora da pilha, como `exe_filters`.
+    const caption_filters = [_]c.SDL_DialogFileFilter{.{ .name = "GIF, PNG, JPEG, WebP, BMP, MP4, WebM", .pattern = "gif;png;jpg;jpeg;webp;bmp;mp4;webm;mov" }};
+
+    fn pickedCaptionCb(data: ?*anyopaque, list: [*c]const [*c]const u8, filter: c_int) callconv(.c) void {
+        if (list == null or list[0] == null) @import("ui/legenda_gif.zig").cancelPick();
+        pickedCb(data, list, filter);
+    }
+
     /// Só uma imagem, para o ícone ou o banner (ui/edit_place.zig).
     fn pickImage(app: *App) void {
         if (app.opts.qa) return;
@@ -2058,6 +2073,8 @@ pub const App = struct {
         const legenda = @import("ui/legenda_gif.zig");
         const st = &app.st;
         const r = legenda.pump(st) orelse return legenda.mudou();
+        // A aparência da legenda enviada fica para a próxima.
+        app.saveSettings();
         const up: @import("ui/state.zig").Upload = .{ .path = r.path, .size = r.size, .width = r.w, .height = r.h };
         // Trocou de conta, ou o canal sumiu, enquanto fazia: não vai.
         if (r.conta != app.store.me or r.canal == 0 or app.store.channel(r.canal) == null) {
@@ -2087,9 +2104,9 @@ pub const App = struct {
         } else if (r.plano.reduziu()) {
             const mb = legenda.limite / (1024 * 1024);
             if (r.plano.passo > 1)
-                st.showToast(now(), false, "Para caber em {d} MB, o GIF saiu em {d}×{d}, com 1 de cada {d} quadros", "To fit in {d} MB, the GIF went out at {d}×{d}, keeping 1 of every {d} frames", .{ mb, r.w, r.h, r.plano.passo })
+                st.showToast(now(), false, "Para caber em {d} MB, o arquivo saiu em {d}×{d}, com 1 de cada {d} quadros", "To fit in {d} MB, the file went out at {d}×{d}, keeping 1 of every {d} frames", .{ mb, r.w, r.h, r.plano.passo })
             else
-                st.showToast(now(), false, "Para caber em {d} MB, o GIF saiu menor: {d}×{d}", "To fit in {d} MB, the GIF went out smaller: {d}×{d}", .{ mb, r.w, r.h });
+                st.showToast(now(), false, "Para caber em {d} MB, o arquivo saiu menor: {d}×{d}", "To fit in {d} MB, the file went out smaller: {d}×{d}", .{ mb, r.w, r.h });
             // Dá tempo de ler.
             st.toast.until_ms = now() + 6000;
         }
@@ -3072,6 +3089,7 @@ pub const App = struct {
             .pick_board_sound => app.pickBoardSound(),
             .pick_ffmpeg_dir => app.pickFolder(),
             .pick_wallpaper => app.pickWallpaper(),
+            .pick_caption_file => app.pickCaptionFile(),
             .pick_game_exe => app.pickGameExe(),
             .pick_avatar => app.pickAvatar(),
             .restart => if (app.opts.qa) st.showToast(now(), false, "reiniciando", "restarting", .{}) else {
@@ -3417,7 +3435,8 @@ pub const App = struct {
                 u.size = r.size;
                 u.width = r.width;
                 u.height = r.height;
-                u.editavel = true;
+                // O editor de imagem não abre GIF (a legenda faz um).
+                u.editavel = !std.ascii.endsWithIgnoreCase(r.path, ".gif");
             },
             .paste_image => app.pasteImage(),
             .paste_text_file => |t| app.pasteTextFile(t),
@@ -4855,6 +4874,7 @@ pub const App = struct {
                 settings_video.pollCancel();
                 settings_jogos.pollCancel();
                 @import("ui/wallpaper.zig").pollCancel();
+                @import("ui/legenda_gif.zig").pollCancel();
                 conta_menu.pollCancel();
                 app.picked.drain(&picked);
                 for (picked.items) |p| {
@@ -4873,6 +4893,7 @@ pub const App = struct {
                         app.saveSettings();
                         continue;
                     }
+                    if (@import("ui/legenda_gif.zig").takePicked(&app.st, p)) continue;
                     // (Grava pelo `jogos.save`, no fim do quadro.)
                     if (settings_jogos.takePicked(&app.st, now(), p)) continue;
                     switch (conta_menu.takePicked(&app.st, now(), p)) {

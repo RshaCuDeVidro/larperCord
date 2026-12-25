@@ -1024,8 +1024,8 @@ pub const Fonts = struct {
     /// dos símbolos. Os dados ficam mapeados até o app fechar (qualquer thread lê). Só a
     /// thread da interface chama.
     /// Como `legendaFontes`, mas escolhendo o estilo da fonte (0=meme/condensada, 1=sans,
-    /// 2=serif, 3=mono, 4=comic) e se vai em negrito.
-    pub fn legendaFontesEstilo(f: *Fonts, estilo: u8, ui_family: []const u8, negrito: bool, out: []FonteLegenda) usize {
+    /// 2=serif, 3=mono, 4=comic, 5=a `familia` do sistema) e se vai em negrito.
+    pub fn legendaFontesEstilo(f: *Fonts, estilo: u8, familia: []const u8, ui_family: []const u8, negrito: bool, out: []FonteLegenda) usize {
         var n: usize = 0;
         const L = struct {
             fn por(o: []FonteLegenda, k: *usize, data: []const u8, index: c_int, auto: bool) void {
@@ -1075,6 +1075,8 @@ pub const Fonts = struct {
             4 => {
                 L.tentar(f, out, &n, &.{ "Comic Neue", "Comic Sans MS", "Quicksand", "Nunito", "Ubuntu", "Cantarell" }, peso, negrito);
             },
+            // A família pode não estar mais instalada: ficam as reservas de sempre.
+            5 => L.tentar(f, out, &n, &.{familia}, peso, negrito),
             else => {},
         }
         for ([_][]const u8{ ui_family, "sans-serif" }) |name| {
@@ -1089,7 +1091,7 @@ pub const Fonts = struct {
     }
 
     pub fn legendaFontes(f: *Fonts, ui_family: []const u8, out: []FonteLegenda) usize {
-        return f.legendaFontesEstilo(0, ui_family, true, out);
+        return f.legendaFontesEstilo(0, "", ui_family, true, out);
     }
 };
 
