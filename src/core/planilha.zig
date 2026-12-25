@@ -506,7 +506,7 @@ pub fn tsv(a: std.mem.Allocator, t: Tabela) error{OutOfMemory}![]u8 {
 }
 
 /// O Excel leria como fórmula? (Os espaços e controles do começo não disfarçam.)
-fn formula(cel: []const u8) bool {
+pub fn formula(cel: []const u8) bool {
     var i: usize = 0;
     while (i < cel.len and cel[i] <= ' ') i += 1;
     // O "=" largo dos teclados japoneses também conta.

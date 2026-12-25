@@ -1,15 +1,18 @@
 //! Páginas de um PDF como imagem, sem o larperCord interpretar um byte dele: o app se executa
 //! de novo (--pdf-caixa), o filho entra na jaula de platform/pdf_caixa.c e só então vira o
-//! pdftoppm ou o pdfinfo do sistema (poppler). O PDF vai pela entrada (nada é gravado em
-//! disco) e o que volta são pixels crus ou o número de páginas, lidos com teto e prazo.
+//! pdftoppm, o pdfinfo ou o pdftotext do sistema (poppler). O PDF vai pela entrada (nada é
+//! gravado em disco) e o que volta são pixels crus, o número de páginas ou as palavras de uma
+//! página (conferidas em core/pdf_texto.zig), lidos com teto e prazo.
 //! No Windows o caminho é o mesmo, com outra jaula (platform/pdf_caixa_win.c: AppContainer sem
-//! capacidades e Job) e o leitor de PDF do próprio sistema (Windows.Data.Pdf). Sem a jaula, não
+//! capacidades e Job) e o leitor de PDF do próprio sistema (Windows.Data.Pdf); ele não dá o
+//! texto, que sai do leitor de texto em imagens do Windows, dentro da mesma jaula. Sem a jaula, não
 //! abre: o cartão continua abrindo no navegador, que tem a dele.
 const std = @import("std");
 const builtin = @import("builtin");
 const c = @import("c");
 const sys = @import("sys.zig");
 const ppm = @import("../core/ppm.zig");
+pub const pdf_texto = @import("../core/pdf_texto.zig");
 
 pub const disponivel = sys.windows or (builtin.os.tag == .linux and !sys.web and !builtin.abi.isAndroid());
 
@@ -35,16 +38,17 @@ extern fn larper_pdf_win_filho(pedido: [*:0]const u8, lado: c_int) c_int;
 extern fn larper_pdf_win_rodar(pedido: [*:0]const u8, pdf: [*]const u8, n: usize, recebe: *const fn (*anyopaque, [*]const u8, usize) callconv(.c) c_int, parar: *const fn (*anyopaque) callconv(.c) c_int, ud: *anyopaque, prazo_ms: c_uint) c_int;
 extern fn larper_pdf_caixa(programa: [*:0]const u8, argv: [*:null]const ?[*:0]const u8) void;
 
-/// O lado do filho (src/main.zig): "info", ou o número da página. Não volta.
+/// O lado do filho (src/main.zig): "info", o número da página, ou "texto:" e o número. Não volta.
 pub fn filho(pedido: [:0]const u8) noreturn {
     if (comptime !disponivel) std.process.exit(125);
     // (A conferência de que está na jaula é a primeira coisa de lá.)
     if (comptime sys.windows) std.process.exit(@truncate(@as(c_uint, @bitCast(larper_pdf_win_filho(pedido.ptr, lado)))));
     var nb: [16]u8 = undefined;
     const info = std.mem.eql(u8, pedido, "info");
-    const prog: []const u8 = if (info) "pdfinfo" else "pdftoppm";
+    const so_texto = std.mem.startsWith(u8, pedido, "texto:");
+    const prog: []const u8 = if (info) "pdfinfo" else if (so_texto) "pdftotext" else "pdftoppm";
     // O número é lido e escrito de novo: nada do que chega vira opção do programa.
-    const pag = if (info) 1 else std.fmt.parseInt(u32, pedido, 10) catch std.process.exit(125);
+    const pag = if (info) 1 else std.fmt.parseInt(u32, if (so_texto) pedido["texto:".len..] else pedido, 10) catch std.process.exit(125);
     const n = std.fmt.bufPrintSentinel(&nb, "{d}", .{pag}, 0) catch unreachable;
     for (pastas) |p| {
         var b: [64]u8 = undefined;
@@ -53,6 +57,8 @@ pub fn filho(pedido: [:0]const u8) noreturn {
         const escala = std.fmt.comptimePrint("{d}", .{lado});
         if (info) {
             larper_pdf_caixa(cam.ptr, &[_:null]?[*:0]const u8{ cam.ptr, "-" });
+        } else if (so_texto) {
+            larper_pdf_caixa(cam.ptr, &[_:null]?[*:0]const u8{ cam.ptr, "-bbox-layout", "-enc", "UTF-8", "-f", n.ptr, "-l", n.ptr, "-", "-" });
         } else larper_pdf_caixa(cam.ptr, &[_:null]?[*:0]const u8{ cam.ptr, "-f", n.ptr, "-l", n.ptr, "-scale-to", escala, "-" });
     }
     std.process.exit(124);
@@ -95,6 +101,17 @@ pub fn pagina(pdf: []const u8, n: u32, stop: *std.atomic.Value(bool)) Erro!Pagin
         rgba[i * 4 + 3] = 255;
     }
     return .{ .w = im.w, .h = im.h, .rgba = rgba };
+}
+
+/// As palavras da página `n`, no c_allocator. `iw` × `ih`: a imagem dela (`pagina`). Sem palavra
+/// nenhuma: a página é só imagem.
+pub fn texto(pdf: []const u8, n: u32, iw: u32, ih: u32, stop: *std.atomic.Value(bool)) Erro!pdf_texto.Texto {
+    const gpa = std.heap.c_allocator;
+    var out: std.ArrayList(u8) = .empty;
+    defer out.deinit(gpa);
+    var nb: [24]u8 = undefined;
+    try rodar(std.fmt.bufPrintSentinel(&nb, "texto:{d}", .{n}, 0) catch unreachable, pdf, &out, pdf_texto.max_bytes, stop);
+    return pdf_texto.ler(gpa, out.items, iw, ih);
 }
 
 fn rodar(pedido: [*:0]const u8, pdf: []const u8, out: *std.ArrayList(u8), max: usize, stop: *std.atomic.Value(bool)) Erro!void {

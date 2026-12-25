@@ -48,6 +48,45 @@ fn clip(comptime quer: []const u8) *const fn (*App) bool {
         }
     }.f;
 }
+/// O que foi copiado contém `parte`.
+fn clipTem(comptime parte: []const u8) *const fn (*App) bool {
+    return struct {
+        fn f(_: *App) bool {
+            const z = c.SDL_GetClipboardText() orelse return false;
+            defer c.SDL_free(z);
+            return std.mem.indexOf(u8, std.mem.span(z), parte) != null;
+        }
+    }.f;
+}
+fn ponto(comptime k: []const u8, fx: f32, fy: f32) R.Target {
+    return .{ .at = .{ .key = k, .fx = fx, .fy = fy } };
+}
+fn arrasta(de: R.Target, ate: R.Target) Op {
+    return .{ .drag = .{ .from = de, .to = ate } };
+}
+fn ctrl(k: c_int) Op {
+    return .{ .key = .{ .key = k, .ctrl = true } };
+}
+fn escolhido(app: *App) bool {
+    return ver.qaSelecao() and app.st.selection.empty();
+}
+fn nadaEscolhido(_: *App) bool {
+    return !ver.qaSelecao();
+}
+/// No Windows o texto sai de leitura de imagem: as letras podem variar, e só as palavras valem.
+const texto_exato = !sys.windows;
+fn textoPronto(_: *App) bool {
+    if (!pdf.disponivel) return true;
+    const t = ver.qaTexto() orelse return false;
+    return !texto_exato or std.mem.startsWith(u8, t, "web crawling & js <analysis>\n") and std.mem.indexOf(u8, t, "\n    gau --subs alvo.com\n") != null;
+}
+fn leuEscaneado(_: *App) bool {
+    if (!pdf.disponivel) return true;
+    const tess = @import("platform/tesseract.zig");
+    if (texto_exato and tess.probed() and !tess.current().usable()) return true;
+    const t = ver.qaTexto() orelse return false;
+    return std.mem.indexOf(u8, t, "endpoints") != null;
+}
 fn achou(comptime n: usize) *const fn (*App) bool {
     return struct {
         fn f(_: *App) bool {
@@ -184,6 +223,25 @@ pub const ops = [_]Op{
     .{ .shot = "ver-busca" },
     click("file-copy"),
     expect("\"Copiar tudo\" copia o arquivo inteiro", clip(codigo)),
+    arrasta(ponto("file-line:207", 0.3, 0.5), ponto("file-line:206", 0.3, 0.5)),
+    expect("arrastar escolhe o texto do arquivo, e não o da conversa atrás", escolhido),
+    .{ .shot = "ver-selecao" },
+    key(c.ImGuiKey_F5), // (tira o foco da busca)
+    ctrl(c.ImGuiKey_A),
+    ctrl(c.ImGuiKey_C),
+    expect("Ctrl+A e Ctrl+C levam tudo", clip(codigo[0 .. codigo.len - 1])),
+    click("file-search"),
+    ctrl(c.ImGuiKey_A),
+    .{ .text = "const std" },
+    expect("a busca volta ao começo", tem("file-line:1")),
+    arrasta(ponto("file-line:1", 0.005, 0.5), ponto("file-line:2", 0.005, 0.5)),
+    ctrl(c.ImGuiKey_C),
+    expect("arrastar nos números copia as linhas inteiras", clip("const std = @import(\"std\");\n/* um\n")),
+    .{ .dclick = ponto("file-line:4", 0.045, 0.5) },
+    ctrl(c.ImGuiKey_C),
+    expect("dois cliques copiam uma palavra", clip("pub")),
+    .{ .click = ponto("file-line:12", 0.9, 0.5) },
+    expect("um clique desfaz a escolha", nadaEscolhido),
     click("file-image"),
     expect("\"Imagem\" abre o arquivo como imagem", imagemAberta),
     .{ .shot = "ver-imagem" },
@@ -201,6 +259,14 @@ pub const ops = [_]Op{
     expect("o Markdown aparece em blocos", tem("file-block:6")),
     .{ .wait = 150 },
     .{ .shot = "ver-markdown" },
+    arrasta(ponto("file-block:1", 0.0, 0.5), ponto("file-block:1", 0.99, 0.5)),
+    expect("dá para escolher o texto formatado", escolhido),
+    ctrl(c.ImGuiKey_C),
+    expect("e ele vem sem as marcas", clip("Um negrito, código e um link.")),
+    ctrl(c.ImGuiKey_A),
+    .{ .shot = "ver-markdown-tudo" },
+    ctrl(c.ImGuiKey_C),
+    expect("Ctrl+A pega todos os blocos", clipTem("Título\nUm negrito")),
     key(c.ImGuiKey_Escape),
     expect("Esc fecha", fechado),
 
@@ -210,6 +276,13 @@ pub const ops = [_]Op{
     .{ .shot = "ver-csv" },
     click("file-copy"),
     expect("e copia no formato do Excel", clip("Produto\tPreço\tObs\nMaçã\t1,50\tverde; pequena\nPão\t12,00\t\n")),
+    click("file-cell:2:0"),
+    ctrl(c.ImGuiKey_C),
+    expect("uma célula clicada se copia sozinha", clip("Pão")),
+    arrasta(ponto("file-cell:1:0", 0.5, 0.5), ponto("file-cell:2:1", 0.5, 0.5)),
+    .{ .shot = "ver-celulas" },
+    click("file-copy"),
+    expect("e um quadro de células também", clip("Maçã\t1,50\nPão\t12,00\n")),
     key(c.ImGuiKey_Escape),
     abre("dados.xlsx", @embedFile("qa_arquivos/planilha.xlsx")),
     expect("o .xlsx abre com as abas", tem("file-tab:2")),
@@ -237,6 +310,36 @@ pub const ops = [_]Op{
     expect("End vai para a última", pagina(3)),
     key(c.ImGuiKey_Escape),
     expect("Esc fecha", fechado),
+    abre("texto.pdf", @embedFile("qa_arquivos/texto.pdf")),
+    expect("o texto da página chega com os recuos do código", textoPronto),
+} ++ (if (texto_exato) [_]Op{
+    arrasta(ponto("file-word:1", 0.01, 0.5), ponto("file-word:4", 0.99, 0.5)),
+    expect("arrastar na página escolhe o texto dela, e não o da conversa", escolhido),
+    .{ .shot = "ver-pdf-selecao" },
+    ctrl(c.ImGuiKey_C),
+    expect("Ctrl+C copia o que foi escolhido", clip("crawling & js <analysis>")),
+    .{ .dclick = ponto("file-word:5", 0.5, 0.5) },
+    click("file-copy"),
+    expect("dois cliques escolhem a palavra", clip("descobrir")),
+    arrasta(ponto("file-word:8", 0.99, 0.5), ponto("file-word:5", 0.01, 0.5)),
+    ctrl(c.ImGuiKey_C),
+    expect("de trás para a frente também", clip("descobrir todos os endpoints,")),
+    ctrl(c.ImGuiKey_A),
+    .{ .shot = "ver-pdf-tudo" },
+    ctrl(c.ImGuiKey_C),
+    expect("Ctrl+A pega a página", clipTem("def f():\n    return \"x\" + 1\ncoluna esquerda 0\ncoluna esquerda 1")),
+} else [_]Op{}) ++ [_]Op{
+    key(c.ImGuiKey_Escape),
+    abre("escaneado.pdf", @embedFile("qa_arquivos/escaneado.pdf")),
+    expect("uma página digitalizada abre", pagina(1)),
+} ++ (if (texto_exato) [_]Op{
+    expect("e oferece ler o texto da imagem", tem("file-ocr")),
+    click("file-ocr"),
+} else [_]Op{}) ++ [_]Op{
+    expect("o texto lido da imagem dá para copiar", leuEscaneado),
+    ctrl(c.ImGuiKey_A),
+    .{ .shot = "ver-pdf-escaneado" },
+    key(c.ImGuiKey_Escape),
     abre("javascript.pdf", @embedFile("qa_arquivos/js.pdf")),
     expect("um PDF com JavaScript e \"abrir programa\" só mostra a página", pagina(1)),
     key(c.ImGuiKey_Escape),

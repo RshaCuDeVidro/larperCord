@@ -248,9 +248,11 @@ test {
     _ = @import("core/formatar.zig");
     _ = @import("core/zip.zig");
     _ = @import("core/ppm.zig");
+    _ = @import("core/pdf_texto.zig");
     _ = @import("core/planilha.zig");
     _ = @import("core/md_arquivo.zig");
     _ = @import("ui/ver_arquivo_tipos.zig");
+    _ = @import("ui/ver_selecao.zig");
     _ = @import("core/busca_imagem.zig");
     _ = @import("ui/guild_color.zig");
     _ = @import("ui/device_pick.zig");

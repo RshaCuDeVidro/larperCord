@@ -9,7 +9,10 @@
  *   - não herda nada além dos dois canos;
  *   - tem teto de memória e de tempo, e morre com o larperCord.
  * O filho confere que está mesmo isolado antes de ler um byte, e o pai antes de deixar ele
- * andar. Falhou qualquer passo: não abre. O que volta é um PPM, conferido em core/ppm.zig. */
+ * andar. Falhou qualquer passo: não abre. O que volta é um PPM, conferido em core/ppm.zig, ou
+ * as palavras da página, conferidas em core/pdf_texto.zig (o leitor de PDF do Windows não dá o
+ * texto: quem lê a página já desenhada é o leitor de texto em imagens dele, Windows.Media.Ocr,
+ * também aqui dentro). */
 #ifdef _WIN32
 #define COBJMACROS
 #ifndef _WIN32_WINNT
@@ -57,6 +60,10 @@ static const GUID iid_ras = {0x905a0fe1, 0xbc53, 0x11df, {0x8c, 0x49, 0x00, 0x1e
 static const GUID iid_info = {0x00000036, 0, 0, {0xc0, 0, 0, 0, 0, 0, 0, 0x46}};
 static const GUID iid_istream = {0x0000000c, 0, 0, {0xc0, 0, 0, 0, 0, 0, 0, 0x46}};
 static const GUID bmp = {0x0af1d87e, 0xfcfe, 0x4188, {0xbd, 0xeb, 0xa7, 0x90, 0x64, 0x71, 0xcb, 0xe3}};
+
+static const GUID iid_decodifica = {0x438ccb26, 0xbcef, 0x4e95, {0xba, 0xd6, 0x23, 0xa8, 0x22, 0xe5, 0x8d, 0x01}};
+static const GUID iid_quadro = {0xfe287c9a, 0x420c, 0x4963, {0x87, 0xad, 0x69, 0x14, 0x36, 0xe0, 0x83, 0x83}};
+static const GUID iid_leitor = {0x5bffa85a, 0x3384, 0x3540, {0x99, 0x40, 0x69, 0x91, 0x20, 0xd4, 0x28, 0xa8}};
 
 /* A função `i` da tabela de um objeto COM (de 0 a 5 são as do IInspectable). */
 #define FN(o, i, tipo) ((tipo)(*(void ***)(o))[i])
@@ -116,6 +123,72 @@ static int ppm(const uint8_t *b, size_t n) {
     return 1;
 }
 
+typedef const wchar_t *(WINAPI *f_cru)(void *, UINT32 *);
+
+/* As palavras da página desenhada em `ras`, no formato do pdftotext -bbox-layout (as caixas em
+ * pixels da imagem). O Windows sem nenhum idioma de leitura instalado: página sem palavras. */
+static int palavras(HMODULE cb, void *ras, UINT32 w, UINT32 h) {
+    f_str texto = PEGA(f_str, cb, "WindowsCreateString");
+    f_fabrica fabrica = PEGA(f_fabrica, cb, "RoGetActivationFactory");
+    f_cru cru = PEGA(f_cru, cb, "WindowsGetStringRawBuffer");
+    static const wchar_t c_dec[] = L"Windows.Graphics.Imaging.BitmapDecoder";
+    static const wchar_t c_ocr[] = L"Windows.Media.Ocr.OcrEngine";
+    void *s_dec, *s_ocr, *est, *est2, *op, *dec, *quadro, *bitmap, *leitor = NULL, *res, *linhas;
+    char l[512];
+#define SIM(x) do { if (FAILED(x)) return 0; } while (0)
+    if (!cru) return 0;
+    SIM(texto(c_dec, (UINT32)wcslen(c_dec), &s_dec));
+    SIM(texto(c_ocr, (UINT32)wcslen(c_ocr), &s_ocr));
+    SIM(fabrica(s_dec, &iid_decodifica, &est));
+    SIM(FN(est, 14, m_pp)(est, ras, &op)); /* CreateAsync */
+    if (!espera(op)) return 0;
+    SIM(FN(op, 8, m_p)(op, &dec));
+    SIM(IUnknown_QueryInterface((IUnknown *)dec, &iid_quadro, &quadro));
+    SIM(FN(quadro, 6, m_p)(quadro, &op)); /* GetSoftwareBitmapAsync */
+    if (!espera(op)) return 0;
+    SIM(FN(op, 8, m_p)(op, &bitmap));
+    sai(l, snprintf(l, sizeof l, "<page width=\"%u\" height=\"%u\">\n<block>\n", w, h));
+    SIM(fabrica(s_ocr, &iid_leitor, &est2));
+    SIM(FN(est2, 10, m_p)(est2, &leitor)); /* TryCreateFromUserProfileLanguages */
+    if (!leitor) return 1;
+    SIM(FN(leitor, 6, m_pp)(leitor, bitmap, &op)); /* RecognizeAsync */
+    if (!espera(op)) return 0;
+    SIM(FN(op, 8, m_p)(op, &res));
+    SIM(FN(res, 6, m_p)(res, &linhas));
+    UINT32 nl = 0;
+    SIM(FN(linhas, 7, m_p)(linhas, &nl));
+    for (UINT32 i = 0; i < nl; i++) {
+        void *linha, *ps;
+        UINT32 np = 0;
+        SIM(FN(linhas, 6, m_up)(linhas, i, &linha));
+        SIM(FN(linha, 6, m_p)(linha, &ps));
+        SIM(FN(ps, 7, m_p)(ps, &np));
+        sai("<line>\n", 7);
+        for (UINT32 k = 0; k < np; k++) {
+            void *p, *t = NULL;
+            struct { float x, y, w, h; } r = {0, 0, 0, 0};
+            UINT32 n = 0;
+            SIM(FN(ps, 6, m_up)(ps, k, &p));
+            SIM(FN(p, 6, m_p)(p, &r));
+            SIM(FN(p, 7, m_p)(p, &t));
+            const wchar_t *c = cru(t, &n);
+            sai(l, snprintf(l, sizeof l, "<word xMin=\"%d\" yMin=\"%d\" xMax=\"%d\" yMax=\"%d\">", (int)r.x, (int)r.y, (int)(r.x + r.w), (int)(r.y + r.h)));
+            for (UINT32 q = 0; q < n && q < 1000; q++) {
+                /* Um par substituto vai junto. */
+                int par = c[q] >= 0xD800 && c[q] < 0xDC00 && q + 1 < n ? 2 : 1;
+                if (c[q] == '<') sai("&lt;", 4);
+                else if (c[q] == '>') sai("&gt;", 4);
+                else if (c[q] == '&') sai("&amp;", 5);
+                else sai(l, WideCharToMultiByte(CP_UTF8, 0, c + q, par, l, sizeof l, NULL, NULL));
+                q += par - 1;
+            }
+            sai("</word>\n", 8);
+        }
+        sai("</line>\n", 8);
+    }
+    return 1;
+}
+
 #ifdef LARPER_QA
 /* O "PDF que venceu": tenta sair da jaula. `arquivo`: um que a pessoa lê e grava. */
 static void ataque(const wchar_t *arquivo) {
@@ -156,7 +229,7 @@ static void ataque(const wchar_t *arquivo) {
 }
 #endif
 
-/* O lado do filho: "info" ou o número da página. Devolve o código de saída. */
+/* O lado do filho: "info", o número da página ou "texto:" e o número. Devolve o código de saída. */
 int larper_pdf_win_filho(const char *pedido, int lado) {
     if (!isolado(GetCurrentProcess())) return SEM_JAULA;
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
@@ -169,7 +242,8 @@ int larper_pdf_win_filho(const char *pedido, int lado) {
     }
 #endif
     int info = !strcmp(pedido, "info");
-    unsigned long pag = info ? 1 : strtoul(pedido, NULL, 10);
+    int so_texto = !strncmp(pedido, "texto:", 6);
+    unsigned long pag = info ? 1 : strtoul(so_texto ? pedido + 6 : pedido, NULL, 10);
     if (pag == 0) return NAO_ABRIU;
     /* O PDF inteiro, da entrada. */
     HANDLE in = GetStdHandle(STD_INPUT_HANDLE);
@@ -243,6 +317,7 @@ int larper_pdf_win_filho(const char *pedido, int lado) {
     OK(IUnknown_QueryInterface((IUnknown *)b, &iid_ras, &ras_out));
     OK(FN(pagina, 7, m_ppp)(pagina, ras_out, opc, &op));
     if (!espera(op)) return NAO_ABRIU;
+    if (so_texto) return palavras(cb, ras_out, dw ? dw : 1, dh ? dh : 1) ? 0 : NAO_ABRIU;
     OK(sobre((IUnknown *)ras_out, &iid_istream, (void **)&f));
     STATSTG st;
     OK(IStream_Stat(f, &st, STATFLAG_NONAME));

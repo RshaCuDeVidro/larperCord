@@ -718,7 +718,7 @@ pub fn historyIn(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect, ch_id: Id, region: 
     // Com as configurações (ou um popup) por cima, a roda rola elas, não a conversa. Na
     // janela flutuante só conta o que está aberto nela.
     const hovered = ctx.hovering(r) and !popup.openHere(ctx) and
-        (pip or (!st.settings.open and !autocomplete.over(ctx) and !@import("resize.zig").over(ctx)));
+        (pip or (!st.settings.open and !arquivoAberto() and !autocomplete.over(ctx) and !@import("resize.zig").over(ctx)));
     if (sc.pos < 0 or sc.stick_bottom) {
         sc.target = max_scroll;
         if (sc.pos < 0) sc.pos = max_scroll;
@@ -866,7 +866,10 @@ pub fn historyIn(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect, ch_id: Id, region: 
     if (probe_idx) |pi| {
         const m = &msgs[pi];
         const off = probe.out orelse (if (ctx.mouse.x < r.x + g.content_x) @as(u32, 0) else emb.textLen(m));
-        if (!ctx.hot) {
+        // Com uma janela por cima (um arquivo aberto, a mesa de som…), o clique e o arraste são
+        // dela: a conversa de trás não começa seleção nem abre menu.
+        const na_frente = c.ImGui_IsWindowHovered(c.ImGuiHoveredFlags_RootAndChildWindows | c.ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+        if (!ctx.hot and na_frente) {
             // Link no caminho: já pediu a mãozinha, e ela vale mais que o cursor de texto.
             if (probe.out != null and c.ImGui_GetMouseCursor() != c.ImGuiMouseCursor_Hand) c.ImGui_SetMouseCursor(c.ImGuiMouseCursor_TextInput);
             // Alt+clique, como no Discord: a conversa volta a ser não lida a partir desta
@@ -896,7 +899,7 @@ pub fn historyIn(ctx: *d.Ctx, n: *const kdl.Node, r: d.Rect, ch_id: Id, region: 
         }
     }
     if (st.selection.dragging and !c.ImGui_IsMouseDown(0)) st.selection.dragging = false;
-    if (!st.selection.empty() and st.selection.channel == ch_id and ctx.io.*.KeyCtrl and c.ImGui_IsKeyPressed(c.ImGuiKey_C) and !ctx.io.*.WantTextInput) {
+    if (!st.selection.empty() and st.selection.channel == ch_id and ctx.io.*.KeyCtrl and c.ImGui_IsKeyPressed(c.ImGuiKey_C) and !ctx.io.*.WantTextInput and !arquivoAberto()) {
         if (popup.selectionText(ctx)) |txt| ctx.act(.{ .copy = txt });
     }
     channelFade(dl, fade_start, view, r, ctx.now_ms);
@@ -1145,6 +1148,11 @@ fn drawCollapsed(ctx: *d.Ctx, dl: *c.ImDrawList, g: Geo, m: *StoredMessage, flag
     if (hb.hovered) d.line(dl, x + lw, cy + fs * 0.55, x + lw + sw, cy + fs * 0.55, lc, 1);
     if (hb.clicked) ctx.st.filtros.reveal(ctx.st.gpa, m.msg.id);
     qa.mark(.{ .x = r.x, .y = y, .w = r.w, .h = row_h }, "hidden:{d}", .{m.msg.id});
+}
+
+/// Um arquivo da conversa (ou um código como imagem) aberto por cima da janela principal.
+fn arquivoAberto() bool {
+    return @import("ver_arquivo.zig").isOpen() or @import("codigo_imagem.zig").isOpen();
 }
 
 fn selectWord(st: anytype, m: *const StoredMessage, off: u32) void {

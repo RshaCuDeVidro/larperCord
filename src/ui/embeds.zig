@@ -121,6 +121,22 @@ pub fn wordAt(m: *const StoredMessage, off: u32) [2]u32 {
     return .{ v.base + @as(u32, @intCast(a)), v.base + @as(u32, @intCast(b)) };
 }
 
+/// O pedaço `t[a..b]` como aparece na tela: sem as marcas do markdown, com o nome das menções.
+pub fn appendSpans(ctx: *d.Ctx, out: *std.ArrayList(u8), t: []const u8, list: []const md.Span, a: usize, b: usize, guild: types.Id) void {
+    const g = ctx.st.gpa;
+    var buf: [96]u8 = undefined;
+    for (list) |*sp| {
+        const p0: u32 = @intCast(@intFromPtr(sp.text.ptr) - @intFromPtr(t.ptr));
+        const p1 = p0 + @as(u32, @intCast(sp.text.len));
+        if (p1 <= a or p0 >= b) continue;
+        if (sp.mention != .none or sp.emoji != 0 or sp.flags.bullet or sp.flags.number) {
+            out.appendSlice(g, rich.label(ctx.store, guild, sp, &buf)) catch {};
+            if (sp.flags.bullet or sp.flags.number) out.append(g, ' ') catch {};
+        } else out.appendSlice(g, t[@max(p0, a)..@min(p1, b)]) catch {};
+        if (sp.flags.block) out.append(g, '\n') catch {};
+    }
+}
+
 /// Junta em `out` o que está entre `from` e `to`. Dos cartões vem o texto como
 /// aparece na tela (sem as marcas do markdown nem o endereço dos links).
 pub fn appendText(ctx: *d.Ctx, out: *std.ArrayList(u8), m: *const StoredMessage, from: u32, to: u32) void {
@@ -146,17 +162,7 @@ pub fn appendText(ctx: *d.Ctx, out: *std.ArrayList(u8), m: *const StoredMessage,
                 self.out.appendSlice(g, t[r[0]..r[1]]) catch {};
                 return;
             };
-            var buf: [96]u8 = undefined;
-            for (list) |*sp| {
-                const p0: u32 = @intCast(@intFromPtr(sp.text.ptr) - @intFromPtr(t.ptr));
-                const p1 = p0 + @as(u32, @intCast(sp.text.len));
-                if (p1 <= r[0] or p0 >= r[1]) continue;
-                if (sp.mention != .none or sp.emoji != 0 or sp.flags.bullet or sp.flags.number) {
-                    self.out.appendSlice(g, rich.label(self.ctx.store, self.guild, sp, &buf)) catch {};
-                    if (sp.flags.bullet or sp.flags.number) self.out.append(g, ' ') catch {};
-                } else self.out.appendSlice(g, t[@max(p0, r[0])..@min(p1, r[1])]) catch {};
-                if (sp.flags.block) self.out.append(g, '\n') catch {};
-            }
+            appendSpans(self.ctx, self.out, t, list, r[0], r[1], self.guild);
         }
     } = .{ .ctx = ctx, .out = out, .from = from, .to = to, .any = b > a, .guild = ctx.store.guildOfChannel(m.msg.channel) };
     eachText(m, &v);

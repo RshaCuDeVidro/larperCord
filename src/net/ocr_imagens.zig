@@ -116,7 +116,8 @@ pub fn setUiLang(l: []const u8) void {
     ui_len = n;
 }
 
-fn langs(out: *[64]u8) []const u8 {
+/// Os idiomas de agora. (Também de outra thread que lê, como a de net/arquivo_ver.zig.)
+pub fn langs(out: *[64]u8) []const u8 {
     var ui: [16]u8 = undefined;
     c.SDL_LockSpinlock(&lock);
     const n = langs_len;

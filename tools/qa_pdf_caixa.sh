@@ -23,6 +23,11 @@ if command -v pdftoppm >/dev/null; then
     for f in bom js mil gigante; do ok "$f.pdf abre" "$(pp $f | head -c 3)" "P6"; done
     pdftoppm -f 1 -l 1 -scale-to 1800 - <"$t/bom.pdf" >"$t/fora.ppm"
     ok "e sai igual ao de fora" "$(pp bom | cmp - "$t/fora.ppm" && echo igual)" igual
+    # O texto da página (escolher e copiar) sai pela mesma jaula.
+    tx() { timeout 30 "$t/roda" /usr/bin/pdftotext -bbox-layout -enc UTF-8 -f 1 -l 1 - - <"$1" 2>/dev/null; }
+    for f in bom js mil gigante; do ok "$f.pdf: o texto sai" "$(tx "$t/$f.pdf" | grep -c '<word.*Pagina')" 1; done
+    pdftotext -bbox-layout -enc UTF-8 -f 1 -l 1 - - <src/qa_arquivos/texto.pdf >"$t/fora.txt"
+    ok "e é igual ao de fora" "$(tx src/qa_arquivos/texto.pdf | cmp - "$t/fora.txt" && echo igual)" igual
     ini=$SECONDS
     ok "laco.pdf para sozinho, sem imagem" "$(pp laco | wc -c)" 0
     [ $((SECONDS - ini)) -le 20 ] || { echo "FALHOU laco.pdf levou $((SECONDS - ini)) s"; mal=1; }

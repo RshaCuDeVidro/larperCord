@@ -1,0 +1,49 @@
+%PDF-1.4
+1 0 obj
+<</Type/Catalog/Pages 2 0 R>>
+endobj
+2 0 obj
+<</Type/Pages/Kids[3 0 R]/Count 1>>
+endobj
+3 0 obj
+<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents 4 0 R/Resources<</Font<</F1 5 0 R/F2 6 0 R>>>>>>
+endobj
+4 0 obj
+<</Length 848>>stream
+BT /F1 24 Tf 60 770 Td (web crawling & js <analysis>) Tj ET
+BT /F1 11 Tf 60 740 Td (descobrir todos os endpoints, arquivos js) Tj ET
+BT /F1 11 Tf 60 726 Td (essencial pra achar endpoints) Tj ET
+BT /F2 10 Tf 70 690 Td (# gau \(varias fontes\)) Tj ET
+BT /F2 10 Tf 70 677 Td (gau alvo.com --o gau_urls.txt) Tj ET
+BT /F2 10 Tf 70 664 Td (    gau --subs alvo.com) Tj ET
+BT /F2 10 Tf 70 638 Td (def f\(\):) Tj ET
+BT /F2 10 Tf 70 625 Td (    return "x" + 1) Tj ET
+BT /F1 10 Tf 60 560 Td (coluna esquerda 0) Tj ET
+BT /F1 10 Tf 320 560 Td (coluna direita 0) Tj ET
+BT /F1 10 Tf 60 548 Td (coluna esquerda 1) Tj ET
+BT /F1 10 Tf 320 548 Td (coluna direita 1) Tj ET
+BT /F1 10 Tf 60 536 Td (coluna esquerda 2) Tj ET
+BT /F1 10 Tf 320 536 Td (coluna direita 2) Tj ET
+BT /F1 10 Tf 60 524 Td (coluna esquerda 3) Tj ET
+BT /F1 10 Tf 320 524 Td (coluna direita 3) Tj ET
+endstream
+endobj
+5 0 obj
+<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>
+endobj
+6 0 obj
+<</Type/Font/Subtype/Type1/BaseFont/Courier>>
+endobj
+xref
+0 7
+0000000000 65535 f 
+0000000009 00000 n 
+0000000054 00000 n 
+0000000105 00000 n 
+0000000226 00000 n 
+0000001122 00000 n 
+0000001185 00000 n 
+trailer<</Size 7/Root 1 0 R>>
+startxref
+1246
+%%EOF

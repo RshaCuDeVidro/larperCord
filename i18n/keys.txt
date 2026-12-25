@@ -917,13 +917,14 @@ Copy image
 Copy JSON
 Copy JSON API Link
 Copy key
-Copy lines
 Copy Link
 Copy link
 Copy Message ID
 Copy Message Link
+Copy page
 Copy report
 Copy Selection
+Copy selection
 Copy Server ID
 Copy table
 Copy Text
@@ -2903,6 +2904,7 @@ No system font works for the caption.
 No System Messages
 no tab sets saved
 no text found in the image
+no text found on this page
 No text in this part.
 No timings (the request didn't finish or failed before connecting).
 No transparency: solid cards (lighter). The best look on Windows, which has no blur.
@@ -3437,6 +3439,7 @@ Read Aloud
 Read and answer each item. Nothing is filled in for you.
 Read Message History
 Read my own messages
+Read text
 Read the rules
 Read the terms
 Read the text in part of the open image (drag over it)
@@ -4653,6 +4656,7 @@ This needs two-factor authentication: confirm with your code, or turn on 2FA in 
 This needs WebKitGTK: install webkitgtk-6.0 (Arch), libwebkitgtk-6.0-4 (Debian and Ubuntu) or webkitgtk6.0 (Fedora).
 This only opens in the official app
 this only works with a real account
+this page is an image: to copy its text, install Tesseract
 This role is at or above your highest role: you can only look.
 This search got too long.
 This server didn't show onboarding questions to this account.

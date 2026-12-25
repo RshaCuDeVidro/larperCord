@@ -9,6 +9,10 @@ const images = @import("../ui/images.zig");
 const planilha = @import("../core/planilha.zig");
 const md_arquivo = @import("../core/md_arquivo.zig");
 const pdf = @import("../platform/pdf.zig");
+const pdf_texto = @import("../core/pdf_texto.zig");
+const ocr = @import("../core/ocr.zig");
+const ocr_imagens = @import("ocr_imagens.zig");
+const tess = @import("../platform/tesseract.zig");
 
 const alloc = std.heap.c_allocator;
 
@@ -48,12 +52,22 @@ pub const Trabalho = struct {
     pedido: std.atomic.Value(u32) = .init(0),
     trava: *c.SDL_Mutex,
     feito: ?Feito = null,
+    /// O texto da página do PDF, que chega depois da imagem.
+    texto: ?TextoFeito = null,
+    /// A página (a partir de 1) que a pessoa pediu para ler da imagem (não tinha texto).
+    ler_imagem: std.atomic.Value(u32) = .init(0),
 
     pub const Feito = struct {
         n: u32,
         falha: Falha = .nenhuma,
         pagina: ?pdf.Pagina = null,
         tabela: planilha.Tabela = .{},
+    };
+
+    pub const TextoFeito = struct {
+        n: u32,
+        como: enum { do_pdf, da_imagem, sem_tesseract },
+        t: pdf_texto.Texto = .{},
     };
 
     pub fn url(j: *const Trabalho) []const u8 {
@@ -74,6 +88,28 @@ pub const Trabalho = struct {
         return f;
     }
 
+    /// Quer o texto da página `n` lido da imagem dela (Tesseract).
+    pub fn lerImagem(j: *Trabalho, n: u32) void {
+        j.ler_imagem.store(n, .release);
+        c.SDL_SignalSemaphore(j.acorda);
+    }
+
+    /// O texto que chegou desde a última vez; passa a ser de quem pega (c_allocator).
+    pub fn pegarTexto(j: *Trabalho) ?TextoFeito {
+        c.SDL_LockMutex(j.trava);
+        defer c.SDL_UnlockMutex(j.trava);
+        defer j.texto = null;
+        return j.texto;
+    }
+
+    fn entregaTexto(j: *Trabalho, f: TextoFeito) void {
+        c.SDL_LockMutex(j.trava);
+        if (j.texto) |*v| v.t.deinit(alloc);
+        j.texto = f;
+        c.SDL_UnlockMutex(j.trava);
+        j.wake();
+    }
+
     pub fn destroy(j: *Trabalho) void {
         j.stop.store(true, .release);
         c.SDL_SignalSemaphore(j.acorda);
@@ -83,6 +119,7 @@ pub const Trabalho = struct {
 
     fn libera(j: *Trabalho) void {
         if (j.feito) |f| if (f.pagina) |p| alloc.free(p.rgba);
+        if (j.texto) |*v| v.t.deinit(alloc);
         c.SDL_DestroySemaphore(j.acorda);
         c.SDL_DestroyMutex(j.trava);
         j.arena.deinit();
@@ -131,6 +168,8 @@ fn run(ud: ?*anyopaque) callconv(.c) c_int {
     while (true) {
         c.SDL_WaitSemaphore(j.acorda);
         if (j.stop.load(.acquire)) return 0;
+        const li = j.ler_imagem.swap(0, .acq_rel);
+        if (li != 0 and li == j.pedido.load(.acquire)) j.entregaTexto(lerDaImagem(j, li));
         const n = j.pedido.load(.acquire);
         // Passou várias páginas de uma vez: só a última importa.
         if (n == 0 or n == feito) continue;
@@ -155,10 +194,40 @@ fn run(ud: ?*anyopaque) callconv(.c) c_int {
         if (j.tipo == .xlsx and f.falha == .nenhuma) prontas[n - 1] = f.tabela;
         c.SDL_LockMutex(j.trava);
         if (j.feito) |v| if (v.pagina) |p| alloc.free(p.rgba);
+        // (A imagem, depois daqui, já pode ser da tela.)
+        const lados: ?[2]u32 = if (f.pagina) |p| .{ p.w, p.h } else null;
         j.feito = f;
         c.SDL_UnlockMutex(j.trava);
         j.wake();
+        // As palavras vêm depois da imagem, e só se a pessoa continua nesta página. Sem elas a
+        // página aparece do mesmo jeito.
+        if (lados) |l| if (j.pedido.load(.acquire) == n)
+            j.entregaTexto(.{ .n = n, .como = .do_pdf, .t = pdf.texto(j.dados, n, l[0], l[1], &j.stop) catch .{} });
     }
+}
+
+/// O texto de uma página que é só imagem (digitalizada): o Tesseract lê os pixels que saíram
+/// da jaula.
+fn lerDaImagem(j: *Trabalho, n: u32) Trabalho.TextoFeito {
+    var r: Trabalho.TextoFeito = .{ .n = n, .como = .da_imagem };
+    if (tess.load() == null or !tess.current().usable()) {
+        r.como = .sem_tesseract;
+        return r;
+    }
+    const p = pdf.pagina(j.dados, n, &j.stop) catch return r;
+    defer alloc.free(p.rgba);
+    var g = ocr.toGrey(alloc, p.rgba, p.w, p.h) catch return r;
+    defer g.deinit(alloc);
+    var lb: [64]u8 = undefined;
+    var leitor = tess.Reader.open(ocr_imagens.langs(&lb)) orelse {
+        r.como = .sem_tesseract;
+        return r;
+    };
+    defer leitor.close();
+    var ps = leitor.readWords(alloc, &g, 150) orelse return r;
+    defer ps.deinit(alloc);
+    r.t = pdf_texto.deImagem(alloc, ps.lista, g.w, g.h) catch .{};
+    return r;
 }
 
 fn falhaPdf(e: pdf.Erro) Falha {

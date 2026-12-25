@@ -1,7 +1,7 @@
 /* A jaula em que um PDF de alguém é aberto (Linux). O larperCord nunca interpreta PDF no
  * próprio processo: ele se executa de novo com --pdf-caixa (src/main.zig), e aqui, antes de
- * olhar um byte do arquivo, o filho perde tudo o que não é preciso e vira o pdftoppm ou o
- * pdfinfo do sistema (poppler). Um PDF que explore uma falha deles cai num processo que:
+ * olhar um byte do arquivo, o filho perde tudo o que não é preciso e vira o pdftoppm,
+ * o pdfinfo ou o pdftotext do sistema (poppler). Um PDF que explore uma falha deles cai num processo que:
  *   - não lê a pasta da pessoa, nem /proc, nem /tmp: só as bibliotecas e as fontes do sistema;
  *   - não grava, não cria nem apaga arquivo nenhum;
  *   - não abre socket nenhum (nem rede, nem D-Bus, nem o da área de trabalho);
