@@ -653,7 +653,6 @@ Captcha requests
 Caption
 Caption GIF
 Caption GIFs
-Caption GIFs and images: the Aa button on each GIF in the picker and on attachments, and Caption in an image's menu. Bars, bubbles, loose texts, cropping and timing.
 Caption image
 Caption the GIF
 Caption…
@@ -4326,6 +4325,7 @@ That's already the shortcut for "{s}".
 That's your own username.
 That's {d} sets already: delete one to save another.
 The "Index" title at the top of the right margin.
+The Aa button on GIFs and attachments, or Caption in an image's menu: bars, bubbles, loose texts, cropping and timing.
 The account's email isn't verified yet.
 The account's settings haven't arrived yet.
 The account's unique name (the @). Your friends keep you.
