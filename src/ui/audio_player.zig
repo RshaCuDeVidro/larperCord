@@ -93,7 +93,7 @@ const Run = struct {
     /// Pedido de busca (ms; -1 = nenhum).
     seek_ms: Atomic(i64) = .init(-1),
     speed: Atomic(u16) = .init(100),
-    /// O volume do cartão, já como ganho (0–1); a mensagem de voz fica em 1.
+    /// O volume do cartão ou da mensagem de voz, já como ganho (0–1).
     volume: Atomic(f32) = .init(1),
     /// A interface quer as faixas do visualizador (está na tela, animando).
     viz: Atomic(bool) = .init(false),
@@ -540,7 +540,7 @@ pub fn tocar(ctx: *d.Ctx, alvo: Alvo, from_ms: u32, frac: f32) bool {
         .start_frac = frac,
         .pos_ms = .init(from_ms),
         .speed = .init(if (alvo.tipo == .arquivo) velocidades[vel_idx] else 100),
-        .volume = .init(if (alvo.tipo == .arquivo) S.videoGain(ctx.st.settings.audio_volume) else 1),
+        .volume = .init(S.videoGain(ctx.st.settings.audio_volume)),
     };
     _ = live.fetchAdd(1, .acq_rel);
     const t = c.SDL_CreateThread(worker, "audio", r) orelse {
@@ -736,9 +736,9 @@ pub fn trocarVelocidade() void {
     if (run) |r| if (kind == .arquivo) r.speed.store(velocidades[vel_idx], .release);
 }
 
-/// O volume dos arquivos de áudio mudou: vale na hora para o que está tocando.
+/// O volume dos áudios (cartões e mensagens de voz) mudou: vale na hora para o que está tocando.
 pub fn mudarVolume(volume: u8) void {
-    if (run) |r| if (kind == .arquivo) r.volume.store(S.videoGain(volume), .monotonic);
+    if (run) |r| r.volume.store(S.videoGain(volume), .monotonic);
 }
 
 /// As barras do visualizador (0–1), já suavizadas neste quadro.

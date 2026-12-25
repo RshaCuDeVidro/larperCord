@@ -87,6 +87,12 @@ fn tPlay(app: *App, buf: []u8) []const u8 {
 fn tWave(app: *App, buf: []u8) []const u8 {
     return markOf(buf, "voice-wave:", idOf(app, voice_file));
 }
+fn tVoiceMute(app: *App, buf: []u8) []const u8 {
+    return markOf(buf, "audio-mute:", idOf(app, voice_file));
+}
+fn tVoiceVol(app: *App, buf: []u8) []const u8 {
+    return markOf(buf, "audio-vol:", idOf(app, voice_file));
+}
 fn voiceShown(app: *App) bool {
     const m = msgWith(app, voice_file) orelse return false;
     return m.msg.attachments[0].voice and shown("voice-play:", m.msg.id) and shown("voice-wave:", m.msg.id);
@@ -744,6 +750,13 @@ pub const ops = [_]Op{
     .{ .run = snapNow },
     expect("tocar baixa, decodifica o Ogg Opus e a posição anda", voicePlaying),
     expect("a mensagem de voz também ganha o visualizador (em volta do botão)", voiceViz),
+    dyn(tVoiceMute),
+    expect("o alto-falante silencia a mensagem de voz", volMudo),
+    dyn(tVoiceMute),
+    expect("e devolve o volume de antes", volCheio),
+    .{ .click = .{ .dyn_at = .{ .f = tVoiceVol, .fx = 0.5, .fy = 0.5 } } },
+    expect("a barra de volume da mensagem de voz: metade, valendo na hora", volMetade),
+    .{ .run = volDeVolta },
     .{ .shot = "midia-voz-tocando" },
     dyn(tPlay),
     expect("pausar para a thread e guarda onde parou", voicePaused),

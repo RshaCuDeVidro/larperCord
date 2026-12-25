@@ -14,6 +14,7 @@ const i18n = @import("i18n.zig");
 const types = @import("../core/types.zig");
 const onda = @import("../core/audio_onda.zig");
 const player = @import("audio_player.zig");
+const audio_volume = @import("audio_volume.zig");
 
 /// Fecha tudo ao sair do app (antes do libcurl e do SDL).
 pub fn shutdown() void {
@@ -70,11 +71,15 @@ pub fn draw(ctx: *d.Ctx, dl: *c.ImDrawList, a: *const types.Attachment, r: d.Rec
     const f = ctx.ui.get(.medium);
     const shown_ms = if (v.playing or (v.mine and at > 0)) at else total;
     const tlabel = if (v.falha != .nenhuma) i18n.tr("indisponível", "unavailable") else onda.tempo(&tb, shown_ms);
+    // O volume (mudo e barra) fica na ponta direita; o tempo vem antes dele.
+    const barra_len: f32 = if (r.w >= 360) 64 else 40;
+    const vol_left = r.right() - 12 - barra_len - 28;
+    const time_right = vol_left - 8;
     const tw = d.width(f, 12.5, tlabel);
-    d.text(dl, f, 12.5, r.right() - 14 - tw, d.centerY(r, 12.5), ctx.col(.muted).alpha(alpha), tlabel);
+    d.text(dl, f, 12.5, time_right - tw, d.centerY(r, 12.5), ctx.col(.muted).alpha(alpha), tlabel);
 
     // A forma de onda é a barra: clicar ou arrastar leva até ali.
-    const wr: d.Rect = .{ .x = br.right() + 12, .y = r.y + 10, .w = @max(r.right() - 14 - tw - 12 - (br.right() + 12), 20), .h = r.h - 20 };
+    const wr: d.Rect = .{ .x = br.right() + 12, .y = r.y + 10, .w = @max(time_right - 8 - (br.right() + 12), 20), .h = r.h - 20 };
     const wh = d.hit(ctx, @truncate(key ^ 0x3A7E), wr);
     qa.mark(wr, "voice-wave:{d}", .{msg_id});
     const frac = onda.fracao(at, total);
@@ -95,6 +100,7 @@ pub fn draw(ctx: *d.Ctx, dl: *c.ImDrawList, a: *const types.Attachment, r: d.Rec
         const target = onda.msNoPonto(ctx.mouse.x, wr.x, wr.w, total);
         player.buscar(ctx, alvo, target, total, 0, wh.clicked or !wh.held);
     } else if (v.mine) player.soltar(key);
+    _ = audio_volume.barra(ctx, dl, r.right() - 12, r.y + r.h / 2, barra_len, @truncate(key), msg_id, alpha);
     player.teclas(ctx, alvo, v, ctx.hovering(r));
     if (bh.right or wh.right) if (msg_id != 0) @import("attachments.zig").mediaMenu(ctx, msg_id, a);
 }
