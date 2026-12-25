@@ -958,7 +958,7 @@ pub fn saveToDownloads(ctx: *d.Ctx, p: *const salvar.Pick) void {
     const dir = pastaDe(ctx, &db, p.name) orelse return semPasta(ctx);
     const res = &media_refresh.global;
     const agora_s = @divTrunc(ctx.now_ms, 1000);
-    if (res.note(p.url, agora_s)) ctx.act(.refresh_media);
+    // Quem clicou já pediu o link novo (attachments.baixarAqui); daqui nada vai ao Discord.
     const espera = res.esperando(p.url, agora_s);
     if (save_job != null or espera) {
         if (fila.items.len >= max_fila) return ctx.st.showToast(ctx.now_ms, true, "muitos arquivos na fila: espere alguns terminarem", "too many files queued: wait for some to finish", .{});
