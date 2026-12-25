@@ -510,6 +510,7 @@ pub fn shutdown() void {
         j.destroy();
         save_job = null;
     }
+    esvaziarFila();
 }
 
 /// Exportação ou gravação andando (o QA espera acabar).
@@ -897,23 +898,113 @@ fn startZip(ctx: *d.Ctx, p: *const salvar.Pick, path: []const u8, peca: zip_rede
     save_card.path_len = copyInto(&save_card.path, path).len;
 }
 
-pub fn saveToDownloads(ctx: *d.Ctx, p: *const salvar.Pick) void {
-    if (!available()) return;
+/// Um arquivo esperando a vez: um por vez é baixado, na ordem dos cliques.
+const Fila = struct { req: SaveReq, dir: [600]u8 = undefined, dir_len: usize = 0 };
+const max_fila = 30;
+var fila: std.ArrayList(*Fila) = .empty;
+
+pub fn naFila() usize {
+    return fila.items.len;
+}
+
+/// Downloads, ou a pasta do servidor ou do tipo dentro de Downloads/larperCord
+/// (Configurações → Chat → Arquivos).
+fn pastaDe(ctx: *d.Ctx, buf: []u8, nome: []const u8) ?[]const u8 {
     var db: [600]u8 = undefined;
-    const dir = pastas.downloads(&db) orelse {
-        save_card = .{ .is_error = true, .until_ms = ctx.now_ms + 8000, .shown = true };
-        save_card.set("não achei a pasta Downloads", "couldn't find the Downloads folder", .{});
-        return;
-    };
+    const dir = pastas.downloads(&db) orelse return null;
     var sb: [256]u8 = undefined;
-    const name = salvar.sanitizeName(&sb, p.name, i18n.tr("arquivo", "file"));
-    var pb: [1100]u8 = undefined;
-    const path = salvar.uniquePath(&pb, dir, name, {}, struct {
+    const sub: []const u8 = switch (ctx.st.settings.download_folders) {
+        1 => blk: {
+            const ch = ctx.store.channel(ctx.st.activeChannel() orelse 0);
+            const g = if (ch) |x| ctx.store.guild(x.info.guild) else null;
+            // O nome vem de outra pessoa: limpo como o de um arquivo.
+            break :blk if (g) |x| salvar.sanitizeName(&sb, x.name, i18n.tr("Servidor", "Server")) else i18n.tr("Mensagens diretas", "Direct Messages");
+        },
+        2 => switch (salvar.classe(nome)) {
+            .imagem => i18n.tr("Imagens", "Images"),
+            .video => i18n.tr("Vídeos", "Videos"),
+            .audio => i18n.tr("Áudios", "Audio"),
+            .documento => i18n.tr("Documentos", "Documents"),
+            .outro => i18n.tr("Outros", "Other"),
+        },
+        else => return copyInto(buf, dir),
+    };
+    const z = std.fmt.bufPrintSentinel(buf, "{s}/larperCord/{s}", .{ dir, sub }, 0) catch return null;
+    if (!c.SDL_CreateDirectory(z.ptr)) return null;
+    return z;
+}
+
+fn semPasta(ctx: *d.Ctx) void {
+    save_card = .{ .is_error = true, .until_ms = ctx.now_ms + 8000, .shown = true };
+    save_card.set("não achei a pasta Downloads", "couldn't find the Downloads folder", .{});
+}
+
+fn caminhoLivre(buf: []u8, dir: []const u8, nome: []const u8) ?[:0]const u8 {
+    var sb: [256]u8 = undefined;
+    return salvar.uniquePath(buf, dir, salvar.sanitizeName(&sb, nome, i18n.tr("arquivo", "file")), {}, struct {
         fn f(_: void, z: [:0]const u8) bool {
             return sys.exists(z.ptr);
         }
-    }.f) orelse return;
-    startSave(ctx, p, path, true);
+    }.f);
+}
+
+pub fn saveToDownloads(ctx: *d.Ctx, p: *const salvar.Pick) void {
+    if (!available()) return;
+    var db: [600]u8 = undefined;
+    const dir = pastaDe(ctx, &db, p.name) orelse return semPasta(ctx);
+    if (save_job != null) {
+        if (fila.items.len >= max_fila) return ctx.st.showToast(ctx.now_ms, true, "muitos arquivos na fila: espere alguns terminarem", "too many files queued: wait for some to finish", .{});
+        const f = alloc.create(Fila) catch return;
+        f.* = .{ .req = .{ .pick = p.* } };
+        f.req.set(p.*);
+        f.dir_len = copyInto(&f.dir, dir).len;
+        fila.append(alloc, f) catch return alloc.destroy(f);
+        return;
+    }
+    var pb: [1100]u8 = undefined;
+    startSave(ctx, p, caminhoLivre(&pb, dir, p.name) orelse return, true);
+}
+
+/// O próximo da fila (o nome livre só se sabe agora: dois iguais podem estar nela).
+fn proximo(ctx: *d.Ctx) void {
+    while (save_job == null and fila.items.len > 0) {
+        const f = fila.orderedRemove(0);
+        defer alloc.destroy(f);
+        var pb: [1100]u8 = undefined;
+        startSave(ctx, &f.req.pick, caminhoLivre(&pb, f.dir[0..f.dir_len], f.req.pick.name) orelse continue, true);
+    }
+}
+
+fn esvaziarFila() void {
+    for (fila.items) |f| alloc.destroy(f);
+    fila.clearAndFree(alloc);
+}
+
+/// Algo feito aqui (uma imagem de código) direto para Downloads.
+pub fn salvarBytes(ctx: *d.Ctx, nome: []const u8, bytes: []const u8) void {
+    var db: [600]u8 = undefined;
+    const dir = pastaDe(ctx, &db, nome) orelse return semPasta(ctx);
+    var pb: [1100]u8 = undefined;
+    const path = caminhoLivre(&pb, dir, nome) orelse return;
+    const ok = c.SDL_SaveFile(path.ptr, bytes.ptr, bytes.len);
+    // Com um download andando, o cartão é dele.
+    if (save_job != null) {
+        if (ok) return ctx.st.showToast(ctx.now_ms, false, "Salvo em Downloads: {s}", "Saved to Downloads: {s}", .{baseName(path)});
+        return ctx.st.showToast(ctx.now_ms, true, "não deu para salvar", "couldn't save", .{});
+    }
+    save_card = .{ .is_error = !ok, .until_ms = ctx.now_ms + 10_000, .shown = true };
+    if (ok) {
+        save_card.path_len = copyInto(&save_card.path, path).len;
+        save_card.set("Salvo em Downloads: {s}", "Saved to Downloads: {s}", .{baseName(path)});
+    } else save_card.set("não deu para salvar", "couldn't save", .{});
+}
+
+/// Os bytes de um original que já está no computador (de quem chama, c_allocator), ou vazio.
+pub fn jaTem(url: []const u8) []u8 {
+    var local: std.ArrayList(u8) = .empty;
+    if (video.originalBytes(url, &local) or localBytes(url, &local)) return local.toOwnedSlice(alloc) catch &.{};
+    local.deinit(alloc);
+    return &.{};
 }
 
 fn startSave(ctx: *d.Ctx, p: *const salvar.Pick, path: []const u8, downloads: bool) void {
@@ -923,10 +1014,7 @@ fn startSave(ctx: *d.Ctx, p: *const salvar.Pick, path: []const u8, downloads: bo
     }
     // Já está no computador (a imagem que a conversa baixou do CDN, o vídeo aberto):
     // é só gravar.
-    var local: std.ArrayList(u8) = .empty;
-    const have = video.originalBytes(p.url, &local) or localBytes(p.url, &local);
-    const bytes: []u8 = if (have) (local.toOwnedSlice(alloc) catch &.{}) else &.{};
-    if (!have) local.deinit(alloc);
+    const bytes = jaTem(p.url);
     save_job = job_mod.startSave(p.*, path, bytes, &wakeUi) orelse {
         if (bytes.len > 0) alloc.free(bytes);
         save_card = .{ .is_error = true, .until_ms = ctx.now_ms + 8000, .shown = true };
@@ -1008,6 +1096,8 @@ fn pollJobs(ctx: *d.Ctx) void {
                 k.set("Não deu para salvar {s}", "Couldn't save {s}", .{name}),
         }
         if (phase != .done) k.path_len = 0;
+        // Cancelar vale para o que falta também.
+        if (phase == .cancelled) esvaziarFila() else proximo(ctx);
     };
 }
 
@@ -1042,6 +1132,7 @@ fn card(ctx: *d.Ctx, k: *Card, running: bool, y: f32, which: u8) f32 {
     // O texto do andamento muda a cada arquivo e a cada mensagem.
     var tb: [320]u8 = undefined;
     const text: []const u8 = if (running) progressText(&tb, which) else k.text[0..k.len];
+    if (running) anim.every(200);
     const fam = ctx.ui;
     const font = fam.get(.semibold);
     const fs: f32 = 13.5;
@@ -1075,6 +1166,16 @@ fn card(ctx: *d.Ctx, k: *Card, running: bool, y: f32, which: u8) f32 {
     qa.markTop(r, "{s}", .{if (which == 0) "export-card" else "save-card"});
     d.shadow(dl, r, 20, 12, ctx.col(.shadow));
     d.rect(dl, r, if (k.is_error) ctx.col(.danger) else ctx.col(.overlay), 20);
+    if (running and which == 1) if (save_job) |j| {
+        // O quanto já veio, enchendo o cartão por baixo do texto.
+        const total = j.total.load(.monotonic);
+        if (total > 0) {
+            const q = @min(@as(f32, @floatFromInt(j.feito.load(.monotonic))) / @as(f32, @floatFromInt(total)), 1);
+            c.ImDrawList_PushClipRect(dl, d.v(r.x, r.y), d.v(r.x + r.w * q, r.bottom()), true);
+            d.rect(dl, r, ctx.col(.accent).alpha(0.22), 20);
+            c.ImDrawList_PopClipRect(dl);
+        }
+    };
     if (!k.is_error) d.border(dl, r, ctx.col(.accent).alpha(0.6), 20, 1);
     const tc = if (k.is_error) d.Rgba.white else ctx.col(.text);
     _ = d.textClipped(dl, font, fs, r.x + 18, d.centerY(r, fs), tc, text, tw);
@@ -1114,7 +1215,17 @@ pub fn qaCardText(which: u8) []const u8 {
 fn progressText(buf: []u8, which: u8) []const u8 {
     if (which == 1) {
         const j = save_job orelse return "";
-        return i18n.fmt(buf, "Salvando {s}…", "Saving {s}…", .{baseName(j.pathSlice())});
+        const nome = baseName(j.pathSlice());
+        const feito = j.feito.load(.monotonic);
+        if (feito == 0) return i18n.fmt(buf, "Salvando {s}…", "Saving {s}…", .{nome});
+        const formatSize = @import("attachments.zig").formatSize;
+        var a: [32]u8 = undefined;
+        var b: [32]u8 = undefined;
+        const total = j.total.load(.monotonic);
+        const mais = fila.items.len;
+        if (total >= feito and mais > 0) return i18n.fmt(buf, "{d}% · {s} de {s} · mais {d} na fila · {s}", "{d}% · {s} of {s} · {d} more queued · {s}", .{ feito * 100 / total, formatSize(&a, feito), formatSize(&b, total), mais, nome });
+        if (total >= feito) return i18n.fmt(buf, "{d}% · {s} de {s} · {s}", "{d}% · {s} of {s} · {s}", .{ feito * 100 / total, formatSize(&a, feito), formatSize(&b, total), nome });
+        return i18n.fmt(buf, "{s} · {s}", "{s} · {s}", .{ formatSize(&a, feito), nome });
     }
     const j = export_job orelse return "";
     return switch (j.phase.load(.acquire)) {

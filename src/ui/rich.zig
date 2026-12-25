@@ -1181,6 +1181,22 @@ fn copyButton(ctx: *d.Ctx, dl: *c.ImDrawList, sp: *const md.Span, x: f32, y: f32
     d.rect(dl, br, (if (over) th.c(.accent) else th.c(.elevated)).alpha(if (over) 1 else 0.92), 5);
     if (!over) d.border(dl, br, th.c(.border), 5, 1);
     d.text(dl, font, fs, br.x + 8, d.centerY(br, fs), if (over) th.c(.accent_text) else th.c(.muted), caption);
+    // "Imagem", ao lado (ui/codigo_imagem.zig).
+    const rot = i18n.tr("Imagem", "Image");
+    const iw = d.width(font, fs, rot) + 16;
+    if (ctx.st.settings.code_image and !ctx.pip and wrap > bw + iw + 24) {
+        const ir: d.Rect = .{ .x = br.x - iw - 4, .y = by, .w = iw, .h = bh };
+        qa.mark(ir, "code-image:{d}:{d}", .{ o.msg_id, off });
+        const io = ir.contains(mouse.x, mouse.y);
+        d.rect(dl, ir, (if (io) th.c(.accent) else th.c(.elevated)).alpha(if (io) 1 else 0.92), 5);
+        if (!io) d.border(dl, ir, th.c(.border), 5, 1);
+        d.text(dl, font, fs, ir.x + 8, d.centerY(ir, fs), if (io) th.c(.accent_text) else th.c(.muted), rot);
+        if (io) {
+            ctx.hot = true;
+            c.ImGui_SetMouseCursor(c.ImGuiMouseCursor_Hand);
+            if (c.ImGui_IsMouseClicked(0)) @import("codigo_imagem.zig").open(ctx, sp.text, sp.lang);
+        }
+    }
     if (!over) return;
     // A lista de mensagens não começa uma seleção neste clique.
     ctx.hot = true;

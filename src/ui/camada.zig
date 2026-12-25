@@ -164,6 +164,11 @@ var n_live: usize = 0;
 /// do ImGui não vê o que vai para a textura).
 var changed = false;
 
+/// Algo fora das camadas também vai para uma textura neste quadro.
+pub fn marcarMudou() void {
+    changed = true;
+}
+
 pub fn takeChanged() bool {
     defer changed = false;
     return changed;
@@ -223,15 +228,19 @@ fn render(parent: [*c]const c.ImDrawList, cmd: [*c]const c.ImDrawCmd) callconv(.
     // As coordenadas já estão em pixels da textura.
     _ = c.SDL_SetRenderScale(r, 1, 1);
     _ = c.SDL_SetRenderViewport(r, null);
-    const list = &l.list;
+    geometria(r, &l.list, l.colors.items, l.tex_w, l.tex_h);
+}
+
+/// Os triângulos de `list` (já em pixels) no alvo de agora.
+fn geometria(r: *c.SDL_Renderer, list: *c.ImDrawList, cores: []c.SDL_FColor, tw: f32, th: f32) void {
     const nv: usize = @intCast(list.VtxBuffer.Size);
     const stride: c_int = @sizeOf(c.ImDrawVert);
     for (cmdSlice(list)) |*q| {
         if (q.UserCallback != null or q.ElemCount == 0 or q.VtxOffset >= nv) continue;
         const x0 = @max(@floor(q.ClipRect.x), 0);
         const y0 = @max(@floor(q.ClipRect.y), 0);
-        const x1 = @min(@ceil(q.ClipRect.z), l.tex_w);
-        const y1 = @min(@ceil(q.ClipRect.w), l.tex_h);
+        const x1 = @min(@ceil(q.ClipRect.z), tw);
+        const y1 = @min(@ceil(q.ClipRect.w), th);
         if (x1 <= x0 or y1 <= y0) continue;
         const clip: c.SDL_Rect = .{ .x = @intFromFloat(x0), .y = @intFromFloat(y0), .w = @intFromFloat(x1 - x0), .h = @intFromFloat(y1 - y0) };
         _ = c.SDL_SetRenderClipRect(r, &clip);
@@ -242,7 +251,7 @@ fn render(parent: [*c]const c.ImDrawList, cmd: [*c]const c.ImDrawCmd) callconv(.
             atlas,
             @ptrCast(&first.pos),
             stride,
-            l.colors.items.ptr + q.VtxOffset,
+            cores.ptr + q.VtxOffset,
             @sizeOf(c.SDL_FColor),
             @ptrCast(&first.uv),
             stride,
@@ -253,6 +262,33 @@ fn render(parent: [*c]const c.ImDrawList, cmd: [*c]const c.ImDrawCmd) callconv(.
         );
     }
     _ = c.SDL_SetRenderClipRect(r, null);
+}
+
+/// Desenha `list` inteira (em pixels, a partir de 0,0) em `tex`, limpa antes, e chama `ler` com
+/// ela ainda no alvo. Só dentro de um callback do desenho do ImGui.
+pub fn pintar(r: *c.SDL_Renderer, tex: *c.SDL_Texture, list: *c.ImDrawList, cores: *std.ArrayList(c.SDL_FColor), tw: f32, th: f32, ler: *const fn (*c.SDL_Renderer) void) bool {
+    const nv: usize = @intCast(list.VtxBuffer.Size);
+    if (nv == 0) return false;
+    cores.resize(ca, nv) catch return false;
+    for (list.VtxBuffer.Data[0..nv], cores.items) |*q, *fc| fc.* = .{
+        .r = @as(f32, @floatFromInt(q.col & 0xFF)) / 255.0,
+        .g = @as(f32, @floatFromInt((q.col >> 8) & 0xFF)) / 255.0,
+        .b = @as(f32, @floatFromInt((q.col >> 16) & 0xFF)) / 255.0,
+        .a = @as(f32, @floatFromInt(q.col >> 24)) / 255.0,
+    };
+    const prev = c.SDL_GetRenderTarget(r);
+    if (!c.SDL_SetRenderTarget(r, tex)) return false;
+    defer _ = c.SDL_SetRenderTarget(r, prev);
+    var dc: [4]f32 = .{ 0, 0, 0, 0 };
+    _ = c.SDL_GetRenderDrawColorFloat(r, &dc[0], &dc[1], &dc[2], &dc[3]);
+    _ = c.SDL_SetRenderDrawColorFloat(r, 0, 0, 0, 0);
+    _ = c.SDL_RenderClear(r);
+    _ = c.SDL_SetRenderDrawColorFloat(r, dc[0], dc[1], dc[2], dc[3]);
+    _ = c.SDL_SetRenderScale(r, 1, 1);
+    _ = c.SDL_SetRenderViewport(r, null);
+    geometria(r, list, cores.items, tw, th);
+    ler(r);
+    return true;
 }
 
 /// Sem textura: as peças vão para `dl` com o alpha em cada uma (o jeito de antes).

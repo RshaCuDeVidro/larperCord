@@ -908,6 +908,8 @@ pub const Action = union(enum) {
     paste_image,
     /// Um texto colado que não cabe numa mensagem: vira um .txt na bandeja (c_allocator).
     paste_text_file: []u8,
+    /// Um arquivo da nossa pasta temporária que vai para a bandeja (o caminho é do gpa).
+    anexar_temporario: [:0]u8,
     /// O áudio gravado na caixa (ui/gravar_audio.zig), já salvo no arquivo
     /// temporário: vai como mensagem de voz onde dá, senão como um anexo comum.
     send_recording: Recording,

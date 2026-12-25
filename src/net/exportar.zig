@@ -63,6 +63,8 @@ const FileSink = struct {
     written: u64 = 0,
     over: bool = false,
     failed: bool = false,
+    /// O andamento, para quem mostra.
+    job: ?*SaveJob = null,
 
     fn sink(fs: *FileSink) images.Sink {
         return .{ .ctx = fs, .write = write };
@@ -79,6 +81,10 @@ const FileSink = struct {
             return false;
         }
         fs.written += chunk.len;
+        if (fs.job) |j| {
+            j.feito.store(fs.written, .monotonic);
+            if (total > 0) j.total.store(@intCast(total), .monotonic);
+        }
         return true;
     }
 };
@@ -86,11 +92,11 @@ const FileSink = struct {
 pub const Fetched = struct { ok: bool = false, bytes: u64 = 0, over: bool = false };
 
 /// Baixa `url` para `path` (num .part, que só vira o arquivo inteiro no fim).
-fn downloadTo(curl: *?*c.CURL, url: []const u8, path: [:0]const u8, max: u64, stop: *std.atomic.Value(bool)) Fetched {
+fn downloadTo(curl: *?*c.CURL, url: []const u8, path: [:0]const u8, max: u64, stop: *std.atomic.Value(bool), job: ?*SaveJob) Fetched {
     var pb: [1100]u8 = undefined;
     const part = std.fmt.bufPrintSentinel(&pb, "{s}.part", .{path}, 0) catch return .{};
     const io = c.SDL_IOFromFile(part.ptr, "wb") orelse return .{};
-    var fs: FileSink = .{ .io = io, .max = max };
+    var fs: FileSink = .{ .io = io, .max = max, .job = job };
     const ok = download(curl, url, fs.sink(), stop);
     const closed = c.SDL_CloseIO(io);
     if (!ok or !closed or fs.failed or fs.written == 0) {
@@ -390,6 +396,9 @@ pub const SaveJob = struct {
     local: []u8 = &.{},
     stop: std.atomic.Value(bool) = .init(false),
     phase: std.atomic.Value(Phase) = .init(.media),
+    /// Quanto já veio, e o tamanho que o servidor disse (0 = não disse).
+    feito: std.atomic.Value(u64) = .init(0),
+    total: std.atomic.Value(u64) = .init(0),
     /// Saiu a prévia do proxy (o GIF do Tenor/Giphy está desligado nas Configurações).
     used_fallback: bool = false,
     too_big: bool = false,
@@ -489,7 +498,7 @@ fn saveWork(j: *SaveJob) bool {
     j.used_fallback = use.fallback;
     var vb: [1024]u8 = undefined;
     const url = if (j.pick.page and !use.fallback) (tenorVideo(&curl, use.url, &vb, &j.stop) orelse return false) else use.url;
-    const got = downloadTo(&curl, url, path, max_save_bytes, &j.stop);
+    const got = downloadTo(&curl, url, path, max_save_bytes, &j.stop, j);
     j.too_big = got.over;
     if (got.ok) markFromInternet(path, url);
     return got.ok;

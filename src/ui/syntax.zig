@@ -3,7 +3,7 @@
 //! alocar; o que atravessa linhas (comentário /* */, string """ do Python)
 //! passa de uma linha para a outra no `State`.
 const std = @import("std");
-const Lang = @import("../core/markdown.zig").Lang;
+pub const Lang = @import("../core/markdown.zig").Lang;
 
 pub const Kind = enum { plain, keyword, type, string, number, comment, add, del };
 

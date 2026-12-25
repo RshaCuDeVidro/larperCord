@@ -129,6 +129,21 @@ fn forceExt(buf: []u8, name_in: []const u8, ext: []const u8, fallback: []const u
 }
 
 /// Nomes que o Windows reserva (com ou sem extensão: "con.txt" também não vale).
+pub const Classe = enum { imagem, video, audio, documento, outro };
+
+/// A pasta de cada tipo, pela extensão.
+pub fn classe(name: []const u8) Classe {
+    const grupos = [_]struct { k: Classe, exts: []const []const u8 }{
+        .{ .k = .imagem, .exts = &.{ ".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".bmp", ".svg", ".heic", ".tif", ".tiff", ".ico", ".apng", ".jxl" } },
+        .{ .k = .video, .exts = &.{ ".mp4", ".webm", ".mov", ".mkv", ".avi", ".m4v", ".wmv", ".flv" } },
+        .{ .k = .audio, .exts = &.{ ".mp3", ".ogg", ".wav", ".flac", ".m4a", ".opus", ".aac", ".wma" } },
+        .{ .k = .documento, .exts = &.{ ".pdf", ".txt", ".md", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".csv", ".odt", ".ods", ".odp", ".rtf", ".epub", ".log", ".json" } },
+    };
+    const e = extOf(name);
+    for (grupos) |g| for (g.exts) |x| if (std.ascii.eqlIgnoreCase(e, x)) return g.k;
+    return .outro;
+}
+
 const reserved = [_][]const u8{ "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9" };
 
 /// Maior nome que sai daqui (bem abaixo dos 255 bytes do ext4 e do NTFS, que
@@ -400,4 +415,23 @@ test "marca da internet (Zone.Identifier)" {
     // Não coube: sem marca pela metade.
     var small: [20]u8 = undefined;
     try testing.expect(zoneIdentifier(&small, "https://cdn.discordapp.com/a.png") == null);
+}
+
+test "salvar: a pasta de cada tipo" {
+    try testing.expectEqual(Classe.imagem, classe("Foto.PNG"));
+    try testing.expectEqual(Classe.video, classe("a.b.mp4"));
+    try testing.expectEqual(Classe.audio, classe("som.ogg"));
+    try testing.expectEqual(Classe.documento, classe("lista.csv"));
+    try testing.expectEqual(Classe.outro, classe("setup.exe"));
+    try testing.expectEqual(Classe.outro, classe("sem extensao"));
+}
+
+test "salvar: o nome de um servidor não sai da pasta" {
+    var b: [256]u8 = undefined;
+    for ([_][]const u8{ "../../etc", "..", ".", "a/b\\c", "CON", "x\x00y", "  ", "nome. " }) |n| {
+        const s = sanitizeName(&b, n, "Servidor");
+        try testing.expect(s.len > 0 and std.mem.indexOfAny(u8, s, "/\\\x00:") == null);
+        try testing.expect(!std.mem.eql(u8, s, "..") and !std.mem.eql(u8, s, ".") and s[s.len - 1] != '.' and s[s.len - 1] != ' ');
+        try testing.expect(!std.ascii.eqlIgnoreCase(s, "CON"));
+    }
 }

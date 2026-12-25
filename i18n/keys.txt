@@ -167,6 +167,7 @@ A bar at the top of the channel list showing how close the server is to the next
 A bot or integration role: it can't be assigned by hand or deleted.
 A box with the server, who's online and a join button, to put on a website.
 A button on .zip files in the chat lists what's inside, downloading only the end of the file, and downloads a single file from it without the whole zip.
+A button on code blocks turns them into an image with your theme's colors, to copy, attach or save.
 A call from these people doesn't ring, doesn't pop up over everything and doesn't become a notification; the call stays in the conversation, to join if you want.
 a card number
 A channel for Discord's updates to moderators
@@ -188,6 +189,8 @@ a few seconds
 A field is empty or a value is out of range.
 a file
 a file is missing from the pack, or it's damaged
+A folder per server
+A folder per type
 a format the soundboard can't play
 A friend comes online
 A life of its own
@@ -461,6 +464,7 @@ At most 10 regular expressions.
 At most 1000 keywords.
 At most 20 exempt roles.
 At most 50 exempt channels.
+Attach
 Attach File
 Attach file
 Attach Files
@@ -795,6 +799,8 @@ Click to show the spoiler
 Click to watch
 Click where the text goes and type; Enter finishes, Shift+Enter starts a new line. Drag a text to move it.
 Click: the first color. Right-click: the second.
+Clicking a file downloads it here, with progress and a queue, to Downloads or a folder per server or per type.
+Clicking a file downloads it here, with progress at the top of the screen and a queue when there are several. When off, it opens in the browser.
 Climbs onto the member list, sits on the last message, hangs from the header, peeks out from behind the channel list. When you switch channels, it jumps along.
 Close
 Close (comes back if Discord asks for something else)
@@ -813,10 +819,12 @@ Closes and reopens larperCord. If you're in a call, you'll leave it.
 Closing the window keeps the app in the system tray.
 Code
 code
+Code as an image
 Code block
 Code diagnostics
 Code font
 Code sent by SMS to {s}.
+code.png
 code: letters, digits and -, up to 15 ("ja", "pt-PT")
 codes saved to {s}
 Codes stop going by SMS to {s}. The authenticator app stays.
@@ -906,6 +914,7 @@ Copy Channel ID
 Copy Embed Code
 Copy ID
 Copy Image
+Copy image
 Copy JSON
 Copy JSON API Link
 Copy key
@@ -1044,6 +1053,7 @@ Couldn't load.
 Couldn't make larperCord open discord:// links.
 Couldn't make sure only this larperCord sends these messages (the settings folder doesn't accept the lock): so nothing goes out twice, this one sends none.
 Couldn't make the file.
+couldn't make the image
 couldn't mark as read
 couldn't mark as unread
 Couldn't measure the length here: Discord checks it on upload.
@@ -1074,6 +1084,7 @@ couldn't play the voice message
 couldn't play this sound's preview
 couldn't play this video
 couldn't prepare the export
+couldn't prepare the file to drag
 couldn't prepare the sticker as an image
 couldn't publish the message
 couldn't publish the post
@@ -1485,6 +1496,7 @@ Dock on the left
 Dock on the right
 Dock to bottom
 Dock to right
+Documents
 Does not repeat
 Doesn't fit
 Don't clear
@@ -1515,16 +1527,19 @@ Download
 Download (opens in the browser)
 Download and install
 Download FFmpeg
+Download inside the app
 Download now
 Downloading
 Downloading Discord's game list…
 Downloading FFmpeg: {d}%
 Downloading {s}… {d}%
 Downloading…
+Downloads
 Downloads again the images of the loaded messages in the open conversation, at a size good for reading, even with the option off. Pauses during a call.
 Downloads from their site, which sees your IP (the official app does too). Off: still preview via Discord.
 Drag a sound here, or right-click one.
 Drag from the start to the tip; hold Shift for 45° angles.
+Drag out
 Drag over the image to read just that part · Esc leaves
 Drag over the image to read the text in just that part, with this computer's Tesseract (T)
 Drag over what you want to hide: it turns into a black bar.
@@ -2022,6 +2037,7 @@ History
 Hit area
 Hm, didn't work. Double check that the username is correct.
 Hold
+Hold an image or a file in the chat and drop it on another program or a folder. On Linux, Wayland only.
 Hold {s} to talk
 Holiday hats
 Holographic
@@ -2388,6 +2404,7 @@ limit of {d} reminders
 limit of {d} saved messages
 limit of {d} scheduled messages
 Line height
+Line numbers
 Line: 16.7 ms (60 per second). Light bar: the frame came out the same and wasn't drawn.
 Link
 link
@@ -2767,6 +2784,7 @@ No archived private threads.
 No archived threads.
 No authorized apps.
 No avatar
+No background
 No body (the request is just the URL).
 No camera found.
 no captured frame to answer with
@@ -3134,6 +3152,7 @@ Original
 Original message could not be loaded
 Original message was deleted
 Original sound
+Other
 Other color (RRGGBB code)
 Other files
 Others see "typing…" while you write.
@@ -3324,6 +3343,8 @@ posts in {s}
 Pout
 Pranks
 Preparing the upload…
+Preparing…
+Preparing… {d}%
 Press a key or a mouse button… (Esc cancels)
 Press Enter to search Discord.
 Press Enter to search the whole history on Discord.
@@ -4346,6 +4367,7 @@ The chosen renderer didn't open on this computer, so the automatic one is in use
 The clip shows up when you're online.
 The code can also arrive by SMS at {s}, besides the authenticator app.
 The code expired before anyone scanned it.
+the code is long: only the beginning fits
 The code went to your account's email.
 The code went to your current email (check spam too).
 The connection dropped before Discord answered.
@@ -4409,6 +4431,7 @@ The hills drift very slowly, at 10 frames per second. Turns itself off with "Red
 the house favorite
 the icon is over 256 KB
 The icon stays in the system tray while the app runs: clicking it shows or hides the window, its menu has Open and Quit, and closing the window keeps the app connected there. When off, there's no icon and closing quits the app.
+The Image button on code blocks makes a PNG with your theme's colors, to copy, attach or save.
 the image is over 10 MB
 The inactive timeout must be 1, 5, 15 or 30 minutes, or 1 hour.
 the Inspector: find and click elements, the tree, the network, the log… (inspect help)
@@ -4726,6 +4749,7 @@ Too many attempts right now. Wait a little and try again.
 too many commands running at once
 too many connections at once
 Too many default channels.
+too many files queued: wait for some to finish
 too many nested blocks
 Too many options.
 too many points (at most 4096 in the file and 256 per shape)
@@ -5148,6 +5172,7 @@ Where Discord sends notices and policy updates to moderators.
 Where do I find my token?
 Where the memory goes
 Where the rules live: shown to newcomers and on top of the list for whoever hasn't read them.
+WHERE TO SAVE
 Where will it be?
 WHICH "{s}"?
 While the window is focused, like Discord. When off, a GIF plays while you hover it.
@@ -5199,6 +5224,7 @@ With the text box unfocused (Esc leaves it), the keys below navigate.
 With the text box unfocused, j and k move through messages.
 With the window in view and another conversation open, DMs and mentions show in a card in the top corner; clicking it opens the message.
 With the window unfocused, it waits; if you're gone a long time, it sets up camp. When you come back, it runs to the mouse (and, after hours away, says it missed you).
+with your theme's colors
 With {s} from the translations folder on top
 Without a notification server on D-Bus, they go out through notify-send, without buttons.
 Without any field, the text never changes.
@@ -5415,6 +5441,8 @@ Zoom out (Ctrl+wheel)
 {d} years
 {d} years ago
 {d}% · {s} of {s}
+{d}% · {s} of {s} · {d} more queued · {s}
+{d}% · {s} of {s} · {s}
 {d}.{d} s
 {d}/{d} characters: use "Send as {d} messages", above the box
 {d}d left

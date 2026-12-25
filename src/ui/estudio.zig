@@ -780,3 +780,9 @@ pub fn qaEsquecer() void {
     sel = null;
     lido = false;
 }
+pub fn qaLido() void {
+    lido = true;
+    cursor = 0;
+    ms_px = 20;
+    de_ms = 0;
+}

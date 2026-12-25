@@ -1413,6 +1413,13 @@ fn tCodeCopy(app: *App, b: []u8) []const u8 {
     const m = codeMsg(app) orelse return "";
     return markFmt(b, "code-copy:{d}:{d}", .{ m.msg.id, "```zig\n".len });
 }
+fn tCodeImage(app: *App, b: []u8) []const u8 {
+    const m = codeMsg(app) orelse return "";
+    return markFmt(b, "code-image:{d}:{d}", .{ m.msg.id, "```zig\n".len });
+}
+fn codeImageOpen(_: *App) bool {
+    return @import("ui/codigo_imagem.zig").isOpen() and qa.find("code-image-copy") != null;
+}
 fn codeCopied(app: *App) bool {
     if (!toastCopied(app)) return false;
     // O driver de vídeo do QA pode não ter área de transferência: aí basta o aviso.
@@ -1537,6 +1544,11 @@ const ops_editor = [_]Op{
     .{ .run = clearToast },
     .{ .click = .{ .dyn = tCodeCopy } },
     expect("\"Copiar\" copia o código do bloco", codeCopied),
+    .{ .hover = .{ .dyn = tCodeCopy } },
+    .{ .wait = 200 },
+    .{ .click = .{ .dyn = tCodeImage } },
+    expect("\"Imagem\" abre o código como imagem", codeImageOpen),
+    .{ .key = .{ .key = c.ImGuiKey_Escape } },
 
     s("paleta de comandos"),
     ctrlShift(c.ImGuiKey_P),
@@ -3407,6 +3419,7 @@ const ops_midia = [_]Op{expect("carrega e mostra a conversa", ready)} ++ @import
 const ops_convites = [_]Op{expect("carrega e mostra a conversa", ready)} ++ @import("qa_convites.zig").ops;
 const ops_envio = [_]Op{expect("carrega e mostra a conversa", ready)} ++ @import("qa_envio.zig").ops;
 const ops_gravar = [_]Op{expect("carrega e mostra a conversa", ready)} ++ @import("qa_gravar.zig").ops;
+const ops_arquivos = [_]Op{expect("carrega e mostra a conversa", ready)} ++ @import("qa_arquivos.zig").ops;
 const ops_ver = [_]Op{expect("carrega e mostra a conversa", ready)} ++ @import("qa_ver.zig").ops;
 const ops_caixa = [_]Op{expect("carrega e mostra a conversa", ready)} ++ @import("qa_caixa.zig").ops;
 const ops_limites = [_]Op{expect("carrega e mostra a conversa", ready)} ++ @import("qa_limites.zig").ops;
@@ -3536,6 +3549,7 @@ const suites = [_]struct { []const u8, []const Op }{
     .{ "limites", &ops_limites },
     .{ "caixa", &ops_caixa },
     .{ "ver", &ops_ver },
+    .{ "arquivos", &ops_arquivos },
     .{ "conta", &ops_conta },
     .{ "social", &ops_social },
     .{ "presenca", &ops_presenca },

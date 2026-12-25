@@ -18,6 +18,7 @@ const media_refresh = @import("../core/media_refresh.zig");
 const gif_fav = @import("gif_fav.zig");
 const salvar = @import("../core/salvar.zig");
 const exportar_ui = @import("exportar.zig");
+const arrastar_fora = @import("arrastar_fora.zig");
 const busca_imagem = @import("../core/busca_imagem.zig");
 const subida = @import("../core/subida.zig");
 const inbox = @import("inbox.zig");
@@ -239,6 +240,10 @@ fn image(ctx: *d.Ctx, dl: *c.ImDrawList, a: *const Attachment, r: d.Rect, scale:
     }
     if (held_back) d.tip(ctx, r, i18n.tr("Modo economia: clique para baixar", "Data saver: click to download"), hb.hovered);
     if (a.video and !held_back) d.tip(ctx, r, if (video.canPlay(a.link, a.size, a.local)) i18n.tr("Tocar o vídeo", "Play video") else i18n.tr("Abrir o vídeo no navegador", "Open video in browser"), hb.hovered);
+    if (!held_back and a.url.len > 0) {
+        var pb: salvar.PickBuf = .{};
+        arrastar_fora.item(ctx, hb, pickOf(&pb, a), a.size);
+    }
     if (hb.right and msg_id != 0 and !ctx.pip) mediaMenu(ctx, msg_id, a);
 }
 
@@ -325,8 +330,10 @@ fn fileCard(ctx: *d.Ctx, dl: *c.ImDrawList, a: *const Attachment, r: d.Rect, alp
     const line = if (aviso) |why| std.fmt.bufPrint(&lb, "{s} · {s}", .{ size_txt, why }) catch size_txt else size_txt;
     _ = d.textClipped(dl, fam.get(.regular), 12, r.x + 50, r.y + 31, ctx.col(.faint).alpha(alpha), line, text_room);
     if (aviso != null) qa.mark(r, "audio-fallback:{d}", .{msg_id});
-    if (hb.hovered and !(if (peek_hb) |ph| ph.hovered else false)) d.tip(ctx, r, i18n.tr("Abrir no navegador", "Open in Browser"), true);
+    if (hb.hovered and !(if (peek_hb) |ph| ph.hovered else false)) d.tip(ctx, r, if (ctx.st.settings.download_inside) i18n.tr("Baixar", "Download") else i18n.tr("Abrir no navegador", "Open in Browser"), true);
     const res = &media_refresh.global;
+    var pb: salvar.PickBuf = .{};
+    if (a.url.len > 0) arrastar_fora.item(ctx, hb, pickOf(&pb, a), a.size);
     if (hb.clicked) {
         const link = res.resolve(a.url);
         if (std.mem.startsWith(u8, link, "https://")) {
@@ -334,11 +341,17 @@ fn fileCard(ctx: *d.Ctx, dl: *c.ImDrawList, a: *const Attachment, r: d.Rect, alp
             const ro = res.requestOpen(link, @divTrunc(ctx.now_ms, 1000));
             if (ro.pending) {
                 if (ro.notify) ctx.act(.refresh_media);
-            } else openUrl(link);
+            } else baixarOuAbrir(ctx, a, link);
         } else ctx.st.showToast(ctx.now_ms, false, "arquivo de demonstração", "demo file", .{});
     }
-    if (res.open_ready and res.takeOpen(a.url)) openUrl(res.resolve(a.url));
+    if (res.open_ready and res.takeOpen(a.url)) baixarOuAbrir(ctx, a, res.resolve(a.url));
     if (hb.right and msg_id != 0) mediaMenu(ctx, msg_id, a);
+}
+
+/// O clique num arquivo: baixa aqui (com o andamento em cima da tela) ou abre no navegador.
+fn baixarOuAbrir(ctx: *d.Ctx, a: *const Attachment, link: []const u8) void {
+    if (!ctx.st.settings.download_inside or !exportar_ui.available()) return openUrl(link);
+    exportar_ui.saveToDownloads(ctx, &.{ .url = link, .name = a.filename });
 }
 
 /// Botão de play no meio de uma prévia de vídeo.

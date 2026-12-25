@@ -564,6 +564,8 @@ pub const ops = [_]Op{
     click("soundboard-studio"),
     wait(200),
     expect("abre no lugar da mesa", estudioAberto),
+    // Uma rodada de antes pode ter deixado um projeto nesta pasta.
+    run(estudioVazio),
     shot("estudio-vazio"),
     click("studio-sound:1"),
     click("studio-track:1"),
@@ -702,6 +704,10 @@ fn abrirNoCanto(app: *App) void {
 const estudio = @import("ui/estudio.zig");
 fn estudioAberto(_: *App) bool {
     return estudio.aberto and tem("studio-play") and tem("studio-track:0");
+}
+fn estudioVazio(_: *App) void {
+    estudio.qaEsquecer();
+    estudio.qaLido();
 }
 fn estudioFechado(_: *App) bool {
     return !estudio.aberto and tem("soundboard-studio");

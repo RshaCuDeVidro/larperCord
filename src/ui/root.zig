@@ -277,6 +277,7 @@ pub fn frame(ctx: *d.Ctx, placed: *std.ArrayList(layout.Placed), previews: []con
     // Um texto, planilha ou PDF da conversa (ui/ver_arquivo.zig): só existe aberto.
     sc = insp.scope("file", ctx.win, null, 0, false);
     @import("ver_arquivo.zig").draw(ctx);
+    @import("codigo_imagem.zig").draw(ctx);
     insp.endScope(sc, 0);
     // "Vendo como o cargo…" (ui/ver_como.zig).
     sc = insp.scope("view-as", ctx.win, null, 0, false);
@@ -311,6 +312,7 @@ pub fn frame(ctx: *d.Ctx, placed: *std.ArrayList(layout.Placed), previews: []con
     sc = insp.scope("export", ctx.win, null, 0, false);
     @import("exportar.zig").frame(ctx);
     @import("exportar.zig").cards(ctx);
+    @import("arrastar_fora.zig").frame(ctx);
     insp.endScope(sc, 0);
     sc = insp.scope("banner", ctx.win, null, 0, false);
     connectionBanner(ctx);

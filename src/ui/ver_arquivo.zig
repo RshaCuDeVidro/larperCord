@@ -17,6 +17,7 @@ const planilha = @import("../core/planilha.zig");
 const arquivo_ver = @import("../net/arquivo_ver.zig");
 const exportar_ui = @import("exportar.zig");
 const att = @import("attachments.zig");
+const codigo_imagem = @import("codigo_imagem.zig");
 const tipos = @import("ver_arquivo_tipos.zig");
 
 pub const tipoDe = tipos.tipoDe;
@@ -173,8 +174,8 @@ pub fn draw(ctx: *d.Ctx) void {
     d.line(dl, xr.x + 21, xr.y + 9, xr.x + 9, xr.y + 21, xc, 1.8);
     const mx = ctx.mouse.x;
     const my = ctx.mouse.y;
-    const outside = c.ImGui_IsMouseClicked(0) and !r.contains(mx, my) and !exportar_ui.overCard(mx, my) and ctx.st.popup == .none;
-    if (ctx.st.popup == .none and (xh.clicked or outside or c.ImGui_IsKeyPressed(c.ImGuiKey_Escape))) return close();
+    const outside = c.ImGui_IsMouseClicked(0) and !r.contains(mx, my) and !exportar_ui.overCard(mx, my) and ctx.st.popup == .none and !codigo_imagem.isOpen();
+    if (ctx.st.popup == .none and !codigo_imagem.isOpen() and (xh.clicked or outside or c.ImGui_IsKeyPressed(c.ImGuiKey_Escape))) return close();
 
     const fase = j.fase.load(.acquire);
     if (fase == .pronto) {

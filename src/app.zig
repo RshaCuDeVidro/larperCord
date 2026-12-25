@@ -120,6 +120,7 @@ const i18n_pasta = @import("ui/i18n_pasta.zig");
 const icone_sistema = @import("platform/icone_sistema.zig");
 const tray = @import("platform/tray.zig");
 const wl_ativacao = @import("platform/wl_ativacao.zig");
+const arrastar = @import("platform/arrastar.zig");
 const instance = @import("platform/instance.zig");
 const janela = @import("core/janela.zig");
 const bandeja = @import("core/bandeja.zig");
@@ -910,6 +911,8 @@ pub const App = struct {
         @import("net/sons_busca_net.zig").shutdown();
         temporarios.limparTudo();
         // Exportação ou "Salvar" andando: cancela e espera (só fica o .part, que elas apagam).
+        @import("ui/arrastar_fora.zig").shutdown();
+        @import("ui/codigo_imagem.zig").shutdown();
         @import("ui/exportar.zig").shutdown();
         // A lista de um .zip aberta: a thread dela para antes do curl sair.
         @import("ui/zip_ver.zig").close();
@@ -1012,7 +1015,7 @@ pub const App = struct {
 
     // --- Anexos ----------------------------------------------------------------
 
-    fn clearUploads(app: *App) void {
+    pub fn clearUploads(app: *App) void {
         for (app.st.uploads.items) |u| dropUpload(u);
         app.st.uploads.clearRetainingCapacity();
     }
@@ -3422,6 +3425,12 @@ pub const App = struct {
             .comprimir_upload => |i| app_comprimir.daBandeja(app, i),
             .paste_image => app.pasteImage(),
             .paste_text_file => |t| app.pasteTextFile(t),
+            .anexar_temporario => |p| {
+                defer app.gpa.free(p);
+                const antes = st.uploads.items.len;
+                app.attachFile(p);
+                if (st.uploads.items.len == antes) temporarios.apagar(p);
+            },
             .send_recording => |rec| app.sendRecording(rec),
             .toggle_inbox => {
                 st.palette.open = false;
@@ -4759,7 +4768,7 @@ pub const App = struct {
                             const path = std.mem.span(p);
                             if (path.len > 0) @import("ui/mesa_som.zig").importar(&app.st, now(), path);
                         }
-                    } else if (e.type == c.SDL_EVENT_DROP_FILE and app.store.ready and app.st.activeChannel() != null) {
+                    } else if (e.type == c.SDL_EVENT_DROP_FILE and !arrastar.arrastando() and app.store.ready and app.st.activeChannel() != null) {
                         // Solta em cima do mascote, uma imagem vira um quadro na mão dele (e vai
                         // para a bandeja do mesmo jeito). O ponto vem em pixels da janela.
                         const before = app.st.uploads.items.len;
@@ -4779,6 +4788,7 @@ pub const App = struct {
                 got = c.SDL_PollEvent(&e);
             }
             if (input) pending = 3;
+            arrastar.cuidar();
             // A presença com "ausente", afk e since, se mudou (só compara).
             app_ausente.update(app);
             // Saindo da tela cheia do vídeo: a janela que era maximizada volta maximizada.

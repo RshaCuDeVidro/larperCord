@@ -28,35 +28,35 @@ const Id = types.Id;
 
 const media: Id = gw.media_channel;
 const dir = "qa-out/exportar";
-const home = "qa-out/salvar-home";
+pub const home = "qa-out/salvar-home";
 
 fn s(name: []const u8) Op {
     return .{ .section = name };
 }
-fn click(k: []const u8) Op {
+pub fn click(k: []const u8) Op {
     return .{ .click = .{ .mark = k } };
 }
 fn rclick(k: []const u8) Op {
     return .{ .rclick = .{ .mark = k } };
 }
-fn rdyn(f: *const fn (*App, []u8) []const u8) Op {
+pub fn rdyn(f: *const fn (*App, []u8) []const u8) Op {
     return .{ .rclick = .{ .dyn = f } };
 }
-fn expect(name: []const u8, f: *const fn (*App) bool) Op {
+pub fn expect(name: []const u8, f: *const fn (*App) bool) Op {
     return .{ .expect = .{ .name = name, .check = f, .timeout_ms = 5000 } };
 }
 fn slow(name: []const u8, f: *const fn (*App) bool) Op {
     return .{ .expect = .{ .name = name, .check = f, .timeout_ms = 30000 } };
 }
 
-fn load(alloc: std.mem.Allocator, path: [:0]const u8) ?[]u8 {
+pub fn load(alloc: std.mem.Allocator, path: [:0]const u8) ?[]u8 {
     var size: usize = 0;
     const data = c.SDL_LoadFile(path.ptr, &size) orelse return null;
     defer c.SDL_free(data);
     return alloc.dupe(u8, @as([*]const u8, @ptrCast(data))[0..size]) catch null;
 }
 
-fn exists(path: [*:0]const u8) bool {
+pub fn exists(path: [*:0]const u8) bool {
     var info: c.SDL_PathInfo = undefined;
     return c.SDL_GetPathInfo(path, &info);
 }
@@ -75,7 +75,7 @@ fn dbg(comptime fmt: []const u8, args: anytype) void {
 
 // --- O download de mentira (só o "Salvar" baixa) -------------------------------------
 
-const Fake = struct {
+pub const Fake = struct {
     var mutex: ?*c.SDL_Mutex = null;
     var calls: std.atomic.Value(u32) = .init(0);
     /// Endereço fora da CDN ou com caminho de API (tem que ficar 0).
@@ -84,7 +84,7 @@ const Fake = struct {
     var last: [512]u8 = undefined;
     var last_len: usize = 0;
 
-    fn reset(sleep: u32) void {
+    pub fn reset(sleep: u32) void {
         if (mutex == null) mutex = c.SDL_CreateMutex();
         calls.store(0, .release);
         bad.store(0, .release);
@@ -122,7 +122,7 @@ var dialogs0: u32 = 0;
 /// O "já está no computador" de verdade (ui/exportar.zig), que o cancelar deixa lento.
 var local_real: @TypeOf(job.local_hook) = null;
 
-fn removeTree(path: [:0]const u8) void {
+pub fn removeTree(path: [:0]const u8) void {
     const Cb = struct {
         fn f(_: ?*anyopaque, d: [*c]const u8, name: [*c]const u8) callconv(.c) c.SDL_EnumerationResult {
             var b: [700]u8 = undefined;
@@ -136,7 +136,7 @@ fn removeTree(path: [:0]const u8) void {
     _ = c.SDL_RemovePath(path.ptr);
 }
 
-fn setup(app: *App) void {
+pub fn setup(app: *App) void {
     _ = app;
     removeTree(dir);
     removeTree(home);
@@ -155,7 +155,7 @@ fn setup(app: *App) void {
     _ = c.SDL_SaveFile(home ++ "/.config/user-dirs.dirs", dirs, dirs.len);
 }
 
-fn finish(_: *App) void {
+pub fn finish(_: *App) void {
     job.fetch_hook = null;
     job.local_hook = local_real;
     ui.qa_answer = null;
@@ -441,7 +441,7 @@ fn saveMenu(_: *App) bool {
     return qa.find("menu:Salvar…") != null and qa.find("menu:Salvar em Downloads") != null;
 }
 
-fn savedFile(comptime path: [:0]const u8, comptime kind: enum { png, mp4, fake }) *const fn (*App) bool {
+pub fn savedFile(comptime path: [:0]const u8, comptime kind: enum { png, mp4, fake }) *const fn (*App) bool {
     return struct {
         fn f(_: *App) bool {
             if (ui.busy()) return false;

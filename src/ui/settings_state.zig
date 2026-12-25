@@ -290,6 +290,14 @@ pub const Settings = struct {
     zip_peek: bool = true,
     /// "Ver" nos arquivos de texto, planilhas e PDFs da conversa (ui/ver_arquivo.zig).
     file_view: bool = true,
+    /// O clique num arquivo baixa aqui, com o andamento (ui/exportar.zig), em vez do navegador.
+    download_inside: bool = true,
+    /// Onde: 0 = Downloads, 1 = uma pasta por servidor, 2 = uma por tipo (em Downloads/larperCord).
+    download_folders: u8 = 0,
+    /// Arrastar imagens e arquivos da conversa para outro programa (ui/arrastar_fora.zig).
+    drag_out: bool = true,
+    /// "Imagem" nos blocos de código (ui/codigo_imagem.zig).
+    code_image: bool = true,
     /// "Apagar depois de…" no menu da nossa mensagem e na caixa (core/autodestruir.zig).
     /// Desligado, nada novo é marcado; as já marcadas continuam até a hora.
     self_destruct: bool = true,
