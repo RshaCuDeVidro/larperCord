@@ -19,6 +19,8 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const rtp = @import("../core/video_rtp.zig");
+const video_cor = @import("../core/video_cor.zig");
+const ffcor = @import("ffmpeg_cor.zig");
 
 pub const Frame = opaque {};
 pub const Packet = opaque {};
@@ -52,6 +54,7 @@ pub const Api = struct {
     avcodec_flush_buffers: *const fn (*CodecCtx) callconv(.c) void,
     av_opt_set: *const fn (*anyopaque, [*:0]const u8, [*:0]const u8, c_int) callconv(.c) c_int,
     av_opt_set_int: *const fn (*anyopaque, [*:0]const u8, i64, c_int) callconv(.c) c_int,
+    av_opt_get_int: *const fn (*anyopaque, [*:0]const u8, c_int, *i64) callconv(.c) c_int,
     av_get_pix_fmt: *const fn ([*:0]const u8) callconv(.c) c_int,
     av_hwdevice_find_type_by_name: *const fn ([*:0]const u8) callconv(.c) c_int,
     av_hwdevice_ctx_create: *const fn (*?*BufferRef, c_int, ?[*:0]const u8, ?*anyopaque, c_int) callconv(.c) c_int,
@@ -61,6 +64,8 @@ pub const Api = struct {
     sws_getContext: *const fn (c_int, c_int, c_int, c_int, c_int, c_int, c_int, ?*anyopaque, ?*anyopaque, ?*const f64) callconv(.c) ?*Sws,
     sws_scale: *const fn (*Sws, [*]const ?[*]const u8, [*]const c_int, c_int, c_int, [*]const ?[*]u8, [*]const c_int) callconv(.c) c_int,
     sws_freeContext: *const fn (?*Sws) callconv(.c) void,
+    sws_getCoefficients: *const fn (c_int) callconv(.c) [*c]const c_int,
+    sws_setColorspaceDetails: *const fn (*Sws, [*c]const c_int, c_int, [*c]const c_int, c_int, c_int, c_int, c_int) callconv(.c) c_int,
 
     /// Preenche pelo `lookup(ctx, nome) ?*anyopaque` de quem carregou as bibliotecas.
     /// null: faltou alguma função (FFmpeg velho ou cortado).
@@ -194,6 +199,8 @@ pub const Decoder = struct {
     rgba_fmt: c_int,
     sws: ?*Sws = null,
     sws_key: [5]c_int = @splat(0),
+    sws_cor: video_cor.Cor = .{},
+    fmts: ffcor.Formatos,
     /// O quadro com a folga no fim (e o AV1 já arrumado).
     buf: std.ArrayList(u8) = .empty,
     av1: std.ArrayList(u8) = .empty,
@@ -213,7 +220,7 @@ pub const Decoder = struct {
         _ = api.av_opt_set_int(ctx.?, "threads", opts.threads, 0);
         // dav1d: um quadro de atraso no máximo (o padrão espera vários). Opção dele (1 = dos filhos).
         if (codec == .av1) _ = api.av_opt_set_int(ctx.?, "max_frame_delay", 1, 1);
-        var d: Decoder = .{ .api = api, .gpa = gpa, .codec = codec, .ctx = ctx.?, .frame = undefined, .tmp = undefined, .sw = undefined, .pkt = undefined, .rgba_fmt = rgba };
+        var d: Decoder = .{ .api = api, .gpa = gpa, .codec = codec, .ctx = ctx.?, .frame = undefined, .tmp = undefined, .sw = undefined, .pkt = undefined, .rgba_fmt = rgba, .fmts = .acha(api) };
         if (opts.hw and codec != .av1) d.abreHw();
         if (api.avcodec_open2(ctx.?, cd, null) < 0) {
             if (d.hw != null) api.av_buffer_unref(&d.hw);
@@ -348,6 +355,15 @@ pub const Decoder = struct {
         };
     }
 
+    /// Os planos da última imagem com a cor dela, para subir à placa sem converter. null:
+    /// outro formato (10 bits, 4:4:4, com alfa…): vai por `toRgba`. Valem até o próximo
+    /// `decode`.
+    pub fn planos(d: *Decoder) ?video_cor.Planos {
+        if (!d.tem) return null;
+        const f = d.atual();
+        return ffcor.planos(d.api, d.fmts, d.ctx, frameFormat(f), frameWidth(f), frameHeight(f), frameData(f), frameLinesize(f));
+    }
+
     /// A imagem passou pelo hardware?
     pub fn noHardware(d: *const Decoder) bool {
         return d.hw != null and !d.no_hw;
@@ -361,10 +377,13 @@ pub const Decoder = struct {
         const f = d.atual();
         const key = [5]c_int{ frameWidth(f), frameHeight(f), frameFormat(f), @intCast(w), @intCast(h) };
         if (key[0] <= 0 or key[1] <= 0 or key[0] > 8192 or key[1] > 8192) return false;
-        if (d.sws == null or !std.mem.eql(c_int, &key, &d.sws_key)) {
+        const x = ffcor.corSws(api, d.fmts, d.ctx, key[2]);
+        if (d.sws == null or !std.mem.eql(c_int, &key, &d.sws_key) or !x.eql(d.sws_cor)) {
             if (d.sws) |s| api.sws_freeContext(s);
             d.sws = api.sws_getContext(key[0], key[1], key[2], key[3], key[4], d.rgba_fmt, sws_bilinear, null, null, null);
             d.sws_key = key;
+            d.sws_cor = x;
+            if (d.sws) |s| ffcor.ajustaSws(api, s, x);
         }
         const s = d.sws orelse return false;
         const planes: [4]?[*]u8 = .{ dst.ptr, null, null, null };
@@ -557,6 +576,27 @@ fn ida(codec: rtp.Codec, dados: []const u8, quadros: u32, w: u32, h: u32, embara
     const px = try gpa.alloc(u8, rgbaSize(out[0], out[1]));
     defer gpa.free(px);
     try t.expect(dec.toRgba(px, out[0], out[1]));
+    // Os planos de verdade, com a cor que eles dizem ter, dão a imagem do RGBA (na média:
+    // nas bordas a cor de cada um é interpolada de outro jeito).
+    // A amostra AV1 é RGB 4:4:4: essa não sobe em planos, fica no RGBA.
+    if (codec == .av1) return t.expect(dec.planos() == null);
+    const p = dec.planos() orelse return error.SemPlanos;
+    try t.expect(p.w == w and p.h == h);
+    const par = video_cor.par(w, h);
+    const yuv = try gpa.alloc(u8, video_cor.bytes(p.formato, par[0], par[1]));
+    defer gpa.free(yuv);
+    try t.expect(video_cor.copia(yuv, p));
+    const cheio = try gpa.alloc(u8, rgbaSize(w, h));
+    defer gpa.free(cheio);
+    try t.expect(dec.toRgba(cheio, w, h));
+    var soma: u64 = 0;
+    const n = @as(usize, par[0]) * par[1];
+    for (0..par[1]) |y| for (0..par[0]) |x| {
+        const c = n + (y / 2) * (par[0] / 2) + x / 2;
+        const a = video_cor.rgb(p.cor, yuv[y * par[0] + x], yuv[c], yuv[c + n / 4]);
+        for (a, cheio[(y * w + x) * 4 ..][0..3]) |i, j| soma += @abs(@as(i32, i) - j);
+    };
+    try t.expect(soma / (n * 3) <= 3);
 }
 
 test "vídeo decodificado: H.264 da amostra pelo RTP (STAP-A, FU-A) e pelo FFmpeg" {

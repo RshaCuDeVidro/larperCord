@@ -91,6 +91,8 @@ pub const Api = struct {
     avio_alloc_context: *const fn ([*]u8, c_int, c_int, ?*anyopaque, ?ReadFn, ?*const anyopaque, ?SeekFn) callconv(.c) ?*IoCtx,
     avio_context_free: *const fn (*?*IoCtx) callconv(.c) void,
 
+    sws_getCoefficients: *const fn (c_int) callconv(.c) [*c]const c_int,
+    sws_setColorspaceDetails: *const fn (*Sws, [*c]const c_int, c_int, [*c]const c_int, c_int, c_int, c_int, c_int) callconv(.c) c_int,
     swscale_version: *const fn () callconv(.c) c_uint,
     sws_getContext: *const fn (c_int, c_int, c_int, c_int, c_int, c_int, c_int, ?*anyopaque, ?*anyopaque, ?*const f64) callconv(.c) ?*Sws,
     sws_scale: *const fn (*Sws, [*]const ?[*]const u8, [*]const c_int, c_int, c_int, [*]const ?[*]u8, [*]const c_int) callconv(.c) c_int,
@@ -111,6 +113,9 @@ var loaded_libs: [4]*c.SDL_SharedObject = undefined;
 /// O swresample de uma pasta fora do sistema (Linux), carregado antes das outras.
 var loaded_extra: ?*c.SDL_SharedObject = null;
 var rgba_fmt: c_int = -1;
+const ffcor = @import("ffmpeg_cor.zig");
+const video_cor = @import("../core/video_cor.zig");
+var cor_fmts: ffcor.Formatos = .{ .i420 = -1, .i420j = -1, .nv12 = -1 };
 
 const uso = @import("ffmpeg_uso.zig");
 var carga: uso.Carga = .{};
@@ -412,6 +417,7 @@ fn done(s: Set, src: Source, dir: []const u8) bool {
     source = src;
     source_dir.set(dir);
     rgba_fmt = api.av_get_pix_fmt("rgba");
+    cor_fmts = .acha(&api);
     if (rgba_fmt < 0) return false;
     if (c.SDL_getenv("LARPER_DEBUG_MEDIA") == null and !@import("debug_log.zig").isOn()) {
         api.av_log_set_level(log_quiet);
@@ -861,6 +867,7 @@ pub const Media = struct {
     pkt: ?*Packet = null,
     sws: ?*Sws = null,
     sws_key: [5]c_int = @splat(0),
+    sws_cor: video_cor.Cor = .{},
     rate: u32 = 0,
     channels: u32 = 0,
     /// Áudio convertido para f32 intercalado (reaproveitado).
@@ -1058,6 +1065,13 @@ pub const Media = struct {
         return toMs(pts, tb) - m.start_ms;
     }
 
+    /// Os planos do quadro atual com a cor dele, para subir à placa sem converter. null:
+    /// outro formato, que vai por `toRgba`. Valem até o próximo `receiveVideo`.
+    pub fn planos(m: *Media) ?video_cor.Planos {
+        const f = m.frame.?;
+        return ffcor.planos(m.api, cor_fmts, m.vctx orelse return null, frameFormat(f), frameWidth(f), frameHeight(f), frameData(f), frameLinesize(f));
+    }
+
     /// O quadro atual reduzido para dw×dh em RGBA. `dst` precisa de
     /// `rgbaSize(dw, dh)` bytes: as conversões em SIMD do swscale escrevem
     /// alguns pixels além do fim da linha quando a largura não é múltipla de 8.
@@ -1066,11 +1080,14 @@ pub const Media = struct {
         const f = m.frame.?;
         if (dst.len < rgbaSize(dw, dh)) return false;
         const key = [5]c_int{ frameWidth(f), frameHeight(f), frameFormat(f), @intCast(dw), @intCast(dh) };
+        const x = ffcor.corSws(a, cor_fmts, m.vctx.?, key[2]);
         if (key[0] <= 0 or key[1] <= 0 or key[0] > 8192 or key[1] > 8192) return false;
-        if (m.sws == null or !std.mem.eql(c_int, &key, &m.sws_key)) {
+        if (m.sws == null or !std.mem.eql(c_int, &key, &m.sws_key) or !x.eql(m.sws_cor)) {
             if (m.sws) |s| a.sws_freeContext(s);
             m.sws = a.sws_getContext(key[0], key[1], key[2], key[3], key[4], rgba_fmt, sws_bilinear, null, null, null);
             m.sws_key = key;
+            m.sws_cor = x;
+            if (m.sws) |s| ffcor.ajustaSws(a, s, x);
         }
         const s = m.sws orelse return false;
         const planes: [4]?[*]u8 = .{ dst.ptr, null, null, null };

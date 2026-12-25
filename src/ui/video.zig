@@ -23,6 +23,8 @@ const qa = @import("qa.zig");
 const i18n = @import("i18n.zig");
 const ffmpeg = @import("../platform/ffmpeg.zig");
 const images = @import("images.zig");
+const video_cor = @import("../core/video_cor.zig");
+const tv = @import("textura_video.zig");
 const platform = @import("../platform/window.zig");
 const media_url = @import("../net/media_url.zig");
 const S = @import("settings_state.zig");
@@ -35,7 +37,7 @@ pub const max_bytes: usize = 64 * 1024 * 1024;
 const max_w: u32 = 854;
 const max_h: u32 = 480;
 /// Em tela cheia: até o tamanho da tela, no máximo 1080p (o anel fica com até 3
-/// quadros de 8 MB, mais a textura; na saída volta ao tamanho da conversa).
+/// quadros de 8 MB, ou de 3 MB em YUV, mais a textura; na saída volta ao tamanho da conversa).
 pub const full_max_w: u32 = 1920;
 pub const full_max_h: u32 = 1080;
 /// ~30 quadros por segundo no máximo (os outros nem são convertidos).
@@ -62,7 +64,7 @@ const Fail = enum(u8) { none, download, too_big, format };
 
 /// Um quadro do anel, com o tamanho dele: entrando e saindo da tela cheia, o
 /// anel tem quadros dos dois tamanhos por alguns instantes.
-const Slot = struct { px: []u8 = &.{}, pts_ms: i64 = 0, w: u32 = 0, h: u32 = 0 };
+const Slot = struct { px: []u8 = &.{}, pts_ms: i64 = 0, w: u32 = 0, h: u32 = 0, formato: video_cor.Formato = .rgba, cor: video_cor.Cor = .{} };
 
 /// Estado dividido entre a interface e as duas threads (o que não diz
 /// "só a thread X" fica sob o mutex). Quem soltar a última referência libera.
@@ -139,9 +141,7 @@ const Player = struct {
     key: u64,
     link: [1024]u8 = undefined,
     link_len: usize = 0,
-    tex: ?*c.SDL_Texture = null,
-    tex_w: u32 = 0,
-    tex_h: u32 = 0,
+    tex: tv.Tex = .{},
     have_frame: bool = false,
     /// O tempo do quadro que está na tela (`dropTexture` e `refresh` voltam a ele).
     frame_pts: i64 = 0,
@@ -290,6 +290,8 @@ fn start(ctx: *d.Ctx, key: u64, link: []const u8, page: []const u8, r: d.Rect) b
     // Um som por vez: o áudio (ou a mensagem de voz) tocando pausa.
     @import("audio_player.zig").pausar();
     const scale = ctx.io.*.DisplayFramebufferScale.x;
+    // Antes da thread: o primeiro quadro já vem no formato que a placa aceita.
+    tv.confere(ctx.images.renderer);
     const mutex = c.SDL_CreateMutex() orelse return false;
     const cond = c.SDL_CreateCondition() orelse {
         c.SDL_DestroyMutex(mutex);
@@ -411,7 +413,7 @@ fn spawn(sh: *Shared, f: c.SDL_ThreadFunction, name: [*:0]const u8) bool {
 pub fn stop() void {
     var p = cur orelse return;
     cur = null;
-    if (p.tex) |t| c.SDL_DestroyTexture(t);
+    p.tex.solta();
     const sh = p.sh;
     sh.lock();
     if (sh.audio) |s| _ = c.SDL_PauseAudioStreamDevice(s);
@@ -419,7 +421,6 @@ pub fn stop() void {
     sh.stop.store(true, .release);
     c.SDL_BroadcastCondition(sh.cond);
     release(sh);
-    p.tex = null;
 }
 
 /// Fim do app: para e espera as threads (no máximo 3 s).
@@ -472,6 +473,8 @@ pub const Info = struct {
     box_h: u32 = 0,
     tex_w: u32 = 0,
     tex_h: u32 = 0,
+    /// Como a imagem subiu: RGBA, ou os planos YUV do decodificador.
+    formato: video_cor.Formato = .rgba,
     /// Bytes dos quadros do anel (a memória que a tela cheia aumenta).
     ring_bytes: usize = 0,
     pos_ms: f64 = 0,
@@ -513,8 +516,9 @@ pub fn info() Info {
         .src_h = sh.src_h,
         .box_w = sh.box_w,
         .box_h = sh.box_h,
-        .tex_w = p.tex_w,
-        .tex_h = p.tex_h,
+        .tex_w = p.tex.w,
+        .tex_h = p.tex.h,
+        .formato = p.tex.formato,
         .ring_bytes = ring_bytes,
         .starts = starts,
         .full = full != null,
@@ -557,10 +561,7 @@ pub fn pause() void {
 /// novo: antes ele era fechado aqui, e o play na volta não achava mais o player.
 pub fn dropTexture() void {
     const p = if (cur) |*pp| pp else return;
-    if (p.tex) |t| c.SDL_DestroyTexture(t);
-    p.tex = null;
-    p.tex_w = 0;
-    p.tex_h = 0;
+    p.tex.solta();
     if (p.have_frame) seek(p, p.frame_pts);
 }
 
@@ -602,6 +603,7 @@ fn saveVolume(ctx: *d.Ctx) void {
 /// Avança o relógio e sobe o quadro da vez.
 fn update(p: *Player, renderer: ?*c.SDL_Renderer, now_ms: i64) void {
     const sh = p.sh;
+    tv.confere(renderer);
     const dt: f64 = @floatFromInt(std.math.clamp(now_ms - p.clock_ms, 0, 250));
     p.clock_ms = now_ms;
     sh.lock();
@@ -639,14 +641,7 @@ fn update(p: *Player, renderer: ?*c.SDL_Renderer, now_ms: i64) void {
         const s = &sh.ring[(sh.head + due - 1) % ring_n];
         // A textura acompanha o tamanho do quadro (a tela cheia entrando ou saindo):
         // a velha fica na tela até aqui, sem piscar.
-        if (p.tex == null or p.tex_w != s.w or p.tex_h != s.h) {
-            if (p.tex) |t| c.SDL_DestroyTexture(t);
-            p.tex = c.SDL_CreateTexture(renderer, c.SDL_PIXELFORMAT_RGBA32, c.SDL_TEXTUREACCESS_STREAMING, @intCast(s.w), @intCast(s.h));
-            if (p.tex) |t| _ = c.SDL_SetTextureScaleMode(t, c.SDL_SCALEMODE_LINEAR);
-            p.tex_w = if (p.tex != null) s.w else 0;
-            p.tex_h = if (p.tex != null) s.h else 0;
-        }
-        if (p.tex) |t| _ = c.SDL_UpdateTexture(t, null, s.px.ptr, @intCast(s.w * 4));
+        tv.sobe(&p.tex, renderer, .{ .px = s.px, .w = s.w, .h = s.h, .formato = s.formato, .cor = s.cor });
         p.w = s.w;
         p.h = s.h;
         p.frame_pts = s.pts_ms;
@@ -659,7 +654,7 @@ fn update(p: *Player, renderer: ?*c.SDL_Renderer, now_ms: i64) void {
     p.next_due_ms = if (sh.len > 0) @as(f64, @floatFromInt(sh.ring[sh.head].pts_ms)) - p.pos_ms else null;
     // Um pulo para depois do último quadro (a ponta da barra, → na tela cheia): o fim
     // chega sem quadro novo, e fica na tela o que já estava na textura.
-    if (sh.eof and sh.len == 0 and sh.seek_ms < 0 and !p.have_frame and p.tex != null and sh.decoded > 0) p.have_frame = true;
+    if (sh.eof and sh.len == 0 and sh.seek_ms < 0 and !p.have_frame and p.tex.tex != null and sh.decoded > 0) p.have_frame = true;
     if (sh.eof and sh.len == 0 and p.have_frame and !p.ended) {
         // Acabou: fica no último quadro, com o play para recomeçar.
         if (p.duration_ms <= 0) p.duration_ms = @intFromFloat(p.pos_ms);
@@ -1042,12 +1037,12 @@ fn schedule(ctx: *d.Ctx, p: *const Player) void {
 /// tamanho dela). Devolve onde a imagem ficou (sem quadro, um retângulo vazio no meio).
 fn picture(ctx: *d.Ctx, dl: *c.ImDrawList, p: *const Player, r: d.Rect, alpha: f32, radius: f32, preview: ?images.Tex, s: f32) d.Rect {
     var out: d.Rect = .{ .x = r.x + r.w / 2, .y = r.y + r.h / 2, .w = 0, .h = 0 };
-    if (p.have_frame and p.tex != null and p.w > 0) {
+    if (p.have_frame and p.tex.tex != null and p.w > 0) {
         const vw: f32 = @floatFromInt(p.w);
         const vh: f32 = @floatFromInt(p.h);
         const k = @min(r.w / vw, r.h / vh);
         out = .{ .x = r.x + (r.w - vw * k) / 2, .y = r.y + (r.h - vh * k) / 2, .w = vw * k, .h = vh * k };
-        const ref: c.ImTextureRef = .{ ._TexData = null, ._TexID = @intFromPtr(p.tex.?) };
+        const ref: c.ImTextureRef = .{ ._TexData = null, ._TexID = @intFromPtr(p.tex.tex.?) };
         c.ImDrawList_AddImageRounded(dl, ref, d.v(out.x, out.y), d.v(out.right(), out.bottom()), d.v(0, 0), d.v(1, 1), d.Rgba.white.col(alpha), radius, 0);
     } else if (preview) |t| {
         c.ImDrawList_AddImageRounded(dl, t.ref, d.v(r.x, r.y), d.v(r.right(), r.bottom()), d.v(0, 0), d.v(1, 1), d.Rgba.white.col(0.5 * alpha), radius, 0);
@@ -1558,14 +1553,20 @@ const Decoder = struct {
         // Tamanho de saída: cabe no teto de agora (a conversa ou a tela cheia). Mudou:
         // só a vaga que vai ser escrita troca de tamanho (a interface não lê essa vaga;
         // as outras trocam quando chegar a vez delas).
-        const out = fitSize(src[0], src[1], sh.box_w, sh.box_h);
+        var out = fitSize(src[0], src[1], sh.box_w, sh.box_h);
+        // Os planos YUV como vieram, no tamanho do vídeo, se a placa aceita e não gasta mais
+        // memória que o RGBA reduzido: ela converte e reduz.
+        var planos = if (video_cor.na_placa.load(.monotonic) and video_cor.direto(src[0], src[1], out[0], out[1])) m.planos() else null;
+        if (planos != null) out = video_cor.par(src[0], src[1]);
+        const formato: video_cor.Formato = if (planos) |p| p.formato else .rgba;
         const slot = &sh.ring[idx];
-        if (slot.w != out[0] or slot.h != out[1]) {
-            if (alloc.alloc(u8, ffmpeg.rgbaSize(out[0], out[1]))) |px| {
+        if (slot.w != out[0] or slot.h != out[1] or slot.formato != formato) {
+            if (alloc.alloc(u8, video_cor.bytes(formato, out[0], out[1]))) |px| {
                 if (slot.px.len > 0) alloc.free(slot.px);
                 slot.px = px;
                 slot.w = out[0];
                 slot.h = out[1];
+                slot.formato = formato;
             } else |_| {
                 // Sem memória nem para o primeiro quadro: não toca. (Para o tamanho novo,
                 // segue no de antes.)
@@ -1575,11 +1576,21 @@ const Decoder = struct {
                     sh.stop.store(true, .release);
                     return;
                 }
+                // A vaga de antes é de outro tamanho ou formato: só o RGBA cabe em qualquer
+                // tamanho; numa de YUV este quadro fica de fora.
+                if (slot.formato != .rgba) {
+                    sh.unlock();
+                    return;
+                }
+                planos = null;
             }
         }
+        slot.cor = if (planos) |p| p.cor else .{};
         const target = slot.*;
         sh.unlock();
-        if (!m.toRgba(target.px, target.w, target.h)) return;
+        if (planos) |p| {
+            if (!video_cor.copia(target.px, p)) return;
+        } else if (!m.toRgba(target.px, target.w, target.h)) return;
         sh.lock();
         // A interface pode ter pulado (seek) enquanto convertia: descarta.
         if (gen == sh.gen and sh.len < ring_n and (sh.head + sh.len) % ring_n == idx) {
