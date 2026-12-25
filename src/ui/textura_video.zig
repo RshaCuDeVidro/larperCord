@@ -26,10 +26,11 @@ var recusou = false;
 
 /// Os renderizadores que podem receber YUV (cada um ainda passa pela `prova`). O Vulkan fica de fora: no
 /// SDL 3.4 cada textura YUV tem um pipeline só dela, e depois de destruir uma, a próxima
-/// pode ser desenhada com o da que se foi (a cor de outra matriz, ou tudo verde). O por
-/// software também: lá quem converteria é o processador, na thread da interface.
+/// pode ser desenhada com o da que se foi (a cor de outra matriz, ou tudo verde). O
+/// OpenGL ES 2 troca o vermelho e o azul do YUV num alvo ARGB (a janela flutuante). E o por
+/// software: lá quem converteria é o processador, na thread da interface.
 fn conhecido(nome: []const u8) bool {
-    for ([_][]const u8{ "opengl", "opengles2", "gpu", "direct3d11", "direct3d" }) |n| if (std.mem.eql(u8, n, nome)) return true;
+    for ([_][]const u8{ "opengl", "gpu", "direct3d11", "direct3d" }) |n| if (std.mem.eql(u8, n, nome)) return true;
     return false;
 }
 
@@ -64,8 +65,8 @@ var provado = false;
 /// de verde ou preto. Uma vez por renderizador, no primeiro vídeo.
 fn prova(r: *c.SDL_Renderer) bool {
     const lado = 32;
-    // RGBA: no OpenGL ES 2 um alvo ARGB volta com o vermelho e o azul trocados.
-    const alvo = c.SDL_CreateTexture(r, c.SDL_PIXELFORMAT_RGBA32, c.SDL_TEXTUREACCESS_TARGET, lado, lado) orelse return false;
+    // ARGB, como os alvos do app (a janela flutuante, ui/camada.zig).
+    const alvo = c.SDL_CreateTexture(r, c.SDL_PIXELFORMAT_ARGB8888, c.SDL_TEXTUREACCESS_TARGET, lado, lado) orelse return false;
     defer c.SDL_DestroyTexture(alvo);
     const antes = c.SDL_GetRenderTarget(r);
     if (!c.SDL_SetRenderTarget(r, alvo)) return false;
