@@ -361,7 +361,9 @@ pub const ops = [_]Op{
     expect("e oferece ler o texto da imagem", tem("file-ocr")),
     click("file-ocr"),
 } else [_]Op{}) ++ [_]Op{
-    expect("o texto lido da imagem dá para copiar", leuEscaneado),
+    // O Tesseract no build de debug lê esta página em vários segundos, e na CI lenta passa
+    // dos 20 s de sempre (com QA_SLOW dá ainda mais folga).
+    .{ .expect = .{ .name = "o texto lido da imagem dá para copiar", .check = leuEscaneado, .timeout_ms = 120_000 } },
     ctrl(c.ImGuiKey_A),
     .{ .shot = "ver-pdf-escaneado" },
     key(c.ImGuiKey_Escape),

@@ -317,7 +317,15 @@ int larper_pdf_win_filho(const char *pedido, int lado) {
     OK(IUnknown_QueryInterface((IUnknown *)b, &iid_ras, &ras_out));
     OK(FN(pagina, 7, m_ppp)(pagina, ras_out, opc, &op));
     if (!espera(op)) return NAO_ABRIU;
-    if (so_texto) return palavras(cb, ras_out, dw ? dw : 1, dh ? dh : 1) ? 0 : NAO_ABRIU;
+    if (so_texto) {
+        /* O desenho termina com o cano no fim; o leitor de imagem lê desde o começo. */
+        IStream *ft = NULL;
+        OK(sobre((IUnknown *)ras_out, &iid_istream, (void **)&ft));
+        HRESULT sh = IStream_Seek(ft, zero, STREAM_SEEK_SET, NULL);
+        IStream_Release(ft);
+        if (FAILED(sh)) return NAO_ABRIU;
+        return palavras(cb, ras_out, dw ? dw : 1, dh ? dh : 1) ? 0 : NAO_ABRIU;
+    }
     OK(sobre((IUnknown *)ras_out, &iid_istream, (void **)&f));
     STATSTG st;
     OK(IStream_Stat(f, &st, STATFLAG_NONAME));
@@ -438,7 +446,7 @@ int larper_pdf_win_rodar(const char *pedido, const uint8_t *pdf, size_t n, int (
         return SEM_JAULA;
     }
 
-    wchar_t exe[1024], ped[1100], cmd[2300], env[1200];
+    wchar_t exe[1024], ped[1100], cmd[2300], env[4096];
     DWORD el = GetModuleFileNameW(NULL, exe, 1024);
     if (el == 0 || el >= 1024 || !MultiByteToWideChar(CP_UTF8, 0, pedido, -1, ped, 1100) || wcschr(ped, L'"')) goto fim;
     /* O filho roda de dentro da pasta do AppContainer: a pasta de onde o larperCord foi aberto
@@ -452,13 +460,31 @@ int larper_pdf_win_rodar(const char *pedido, const uint8_t *pdf, size_t n, int (
     copiou = 1;
     (void)libera_exe(copia, sid);
     swprintf(cmd, 2300, L"\"%ls\" --pdf-caixa \"%ls\"", copia, ped);
-    /* Ambiente mínimo: nada da sessão da pessoa. */
+    /* Ambiente mínimo: nada da sessão da pessoa. O LOCALAPPDATA é preciso para o Windows
+     * deixar o AppContainer começar (sem ele o CreateProcessW falha com erro 203); o
+     * Windows troca o valor, e o TEMP e o TMP, pelas pastas do próprio AppContainer. */
     wchar_t sys[300];
     UINT sl = GetSystemWindowsDirectoryW(sys, 260);
     if (sl == 0 || sl >= 260) goto fim;
-    int p = swprintf(env, 1200, L"PATH=%ls\\System32", sys) + 1;
-    p += swprintf(env + p, 1200 - p, L"SystemRoot=%ls", sys) + 1;
-    p += swprintf(env + p, 1200 - p, L"windir=%ls", sys) + 1;
+    wchar_t local[1024];
+    DWORD ll = GetEnvironmentVariableW(L"LOCALAPPDATA", local, 1024);
+    if (ll == 0 || ll >= 1024) {
+        size_t pl = wcslen(pasta_dir);
+        if (pl == 0 || pl >= 1024) goto fim;
+        memcpy(local, pasta_dir, (pl + 1) * sizeof(wchar_t));
+    }
+    int p = swprintf(env, 4096, L"PATH=%ls\\System32", sys);
+    if (p < 0) goto fim;
+    p += 1;
+    int q = swprintf(env + p, 4096 - p, L"SystemRoot=%ls", sys);
+    if (q < 0) goto fim;
+    p += q + 1;
+    q = swprintf(env + p, 4096 - p, L"windir=%ls", sys);
+    if (q < 0) goto fim;
+    p += q + 1;
+    q = swprintf(env + p, 4096 - p, L"LOCALAPPDATA=%ls", local);
+    if (q < 0) goto fim;
+    p += q + 1;
     env[p] = 0;
 
     SECURITY_ATTRIBUTES sa = {sizeof sa, NULL, TRUE};
