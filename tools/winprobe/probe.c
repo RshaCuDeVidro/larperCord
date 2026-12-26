@@ -47,45 +47,6 @@ static int libera_exe(wchar_t *exe, PSID sid) {
     return ok;
 }
 
-static int copia_copiavel(const wchar_t *src, const wchar_t *dst) {
-    if (!CopyFileW(src, dst, FALSE)) return 0;
-    /* copy also keeps attributes; ignore */
-    return 1;
-}
-
-static int copia_nova(const wchar_t *src, const wchar_t *dst) {
-    HANDLE in = CreateFileW(src, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
-    if (in == INVALID_HANDLE_VALUE) return 0;
-    HANDLE out = CreateFileW(dst, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (out == INVALID_HANDLE_VALUE) { CloseHandle(in); return 0; }
-    unsigned char buf[65536];
-    DWORD li = 0, esc = 0;
-    int ok = 1;
-    for (;;) {
-        if (!ReadFile(in, buf, sizeof buf, &li, NULL)) { ok = 0; break; }
-        if (li == 0) break;
-        if (!WriteFile(out, buf, li, &esc, NULL) || esc != li) { ok = 0; break; }
-    }
-    CloseHandle(out);
-    CloseHandle(in);
-    return ok;
-}
-
-static void sddl(const wchar_t *path) {
-    PSECURITY_DESCRIPTOR sd = NULL;
-    PACL dacl = NULL;
-    if (GetNamedSecurityInfoW(path, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, NULL, NULL, &dacl, NULL, &sd) != ERROR_SUCCESS) {
-        printf("    sddl %ls: rc=%lu\n", path, GetLastError());
-        return;
-    }
-    LPWSTR s = NULL;
-    if (ConvertSecurityDescriptorToStringSecurityDescriptorW(sd, SDDL_REVISION_1, DACL_SECURITY_INFORMATION, &s, NULL)) {
-        printf("    dacl %ls = %ls\n", path, s);
-        LocalFree(s);
-    }
-    if (sd) LocalFree(sd);
-}
-
 static void mostra_token(void) {
     HANDLE t;
     DWORD v = 0, n = 0;
@@ -100,6 +61,7 @@ static void mostra_token(void) {
 }
 
 int wmain(int argc, wchar_t **argv) {
+    if (argc > 1 && wcscmp(argv[1], L"--child0") == 0) return 0;
     if (argc > 1 && wcscmp(argv[1], L"--child") == 0) {
         HANDLE t;
         DWORD ac = 0, n = 0, el = 0;
@@ -126,99 +88,62 @@ int wmain(int argc, wchar_t **argv) {
     static const wchar_t nome[] = L"larperCord.pdf";
     PSID sid = NULL;
     HRESULT hr = perfil(nome, L"larperCord PDF", L"larperCord PDF", NULL, 0, &sid);
-    printf("CreateAppContainerProfile hr=0x%08lx\n", (unsigned long)hr);
     if (FAILED(hr)) {
         hr = deriva(nome, &sid);
-        printf("Derive hr=0x%08lx\n", (unsigned long)hr);
-        if (FAILED(hr)) return 1;
+        if (FAILED(hr)) { printf("sid hr=0x%08lx\n", (unsigned long)hr); return 1; }
     }
     LPWSTR sid_txt = NULL;
     sidtxt(sid, &sid_txt);
     PWSTR pasta_dir = NULL;
     hr = pasta(sid_txt, &pasta_dir);
-    printf("sid=%ls pasta=0x%08lx %ls\n", sid_txt, (unsigned long)hr, pasta_dir ? pasta_dir : L"(null)");
+    printf("pasta=%ls\n", pasta_dir ? pasta_dir : L"(null)");
     LocalFree(sid_txt);
     if (!pasta_dir) return 1;
 
     wchar_t exe[1024], sys[300], local[1024], cmd[2300], env[4096];
-    DWORD el = GetModuleFileNameW(NULL, exe, 1024);
-    printf("exe[%lu]=%ls\n", el, exe);
-    UINT sl = GetSystemWindowsDirectoryW(sys, 260);
-    DWORD ll = GetEnvironmentVariableW(L"LOCALAPPDATA", local, 1024);
-    printf("sys=%ls local[%lu]=%ls\n", sys, ll, local);
-    sddl(pasta_dir);
-    sddl(exe);
+    GetModuleFileNameW(NULL, exe, 1024);
+    GetSystemWindowsDirectoryW(sys, 260);
+    GetEnvironmentVariableW(L"LOCALAPPDATA", local, 1024);
+    printf("sys=%ls local=%ls\n", sys, local);
 
-    struct opc { const char *nome; int sorted; int local_ac; int cwd_ac; int attr_all; int create_new; int tmp_env; int orig_exe; int grant_dir; };
+    struct opc {
+        const char *nome;
+        int handlelist;
+        int mit_bit;   /* 0 none, 1 all, 2 ext, 3 font, 4 no_remote, 5 no_low_label */
+        int childpol;
+        int sorted;
+        int local_ac;
+        int cwd_ac;
+        int child_zero;
+    };
     struct opc ops[] = {
-        {"A exato", 0, 0, 0, 1, 0, 0, 0, 0},
-        {"B env ordenado", 1, 0, 0, 1, 0, 0, 0, 0},
-        {"C env ordenado + LOCALAPPDATA=pasta", 1, 1, 0, 1, 0, 0, 0, 0},
-        {"D env ordenado + cwd=pasta", 1, 0, 1, 1, 0, 0, 0, 0},
-        {"E attrs minimos", 0, 0, 0, 0, 0, 0, 0, 0},
-        {"F copia CREATE_NEW", 0, 0, 0, 1, 1, 0, 0, 0},
-        {"G env ordenado + TEMP/TMP/USERPROFILE", 1, 1, 1, 1, 1, 1, 0, 0},
-        {"H exe original + grant pastas", 1, 1, 1, 0, 0, 1, 1, 1},
+        {"E0 sec so", 0, 0, 0, 0, 0, 0, 0},
+        {"E0b sec so child0", 0, 0, 0, 0, 0, 0, 1},
+        {"E1 sec+handles", 1, 0, 0, 0, 0, 0, 0},
+        {"E2 sec+mit(all)", 0, 1, 0, 0, 0, 0, 0},
+        {"E3 sec+childpol", 0, 0, 1, 0, 0, 0, 0},
+        {"E4 sec+mit ext", 0, 2, 0, 0, 0, 0, 0},
+        {"E5 sec+mit font", 0, 3, 0, 0, 0, 0, 0},
+        {"E6 sec+mit no_remote", 0, 4, 0, 0, 0, 0, 0},
+        {"E7 sec+mit no_low_label", 0, 5, 0, 0, 0, 0, 0},
+        {"E8 sec+handles+childpol", 1, 0, 1, 0, 0, 0, 0},
+        {"E9 sec+handles+mit+childpol", 1, 1, 1, 0, 0, 0, 0},
+        {"E10 sec so sorted+local_ac+cwd_ac", 0, 0, 0, 1, 1, 1, 0},
+        {"E11 sec+handles+childpol sorted", 1, 0, 1, 1, 0, 0, 0},
     };
     for (size_t k = 0; k < sizeof ops / sizeof ops[0]; k++) {
         struct opc *o = &ops[k];
         printf("\n=== %s ===\n", o->nome);
         wchar_t copia[1200];
-        const wchar_t *usado;
-        if (o->orig_exe) {
-            wcscpy(copia, exe);
-            usado = exe;
-        } else {
-            swprintf(copia, 1200, L"%ls\\probe-pdf-%lu-%lu.exe", pasta_dir, (unsigned long)GetCurrentProcessId(), (unsigned long)GetCurrentThreadId());
-            int ok = o->create_new ? copia_nova(exe, copia) : copia_copiavel(exe, copia);
-            printf("copy=%d err=%lu path=%ls\n", ok, GetLastError(), copia);
-            if (!ok) continue;
-            if (o->grant_dir) {
-                printf("libera=%d\n", libera_exe(copia, sid));
-            } else {
-                int l = libera_exe(copia, sid);
-                printf("libera=%d\n", l);
-            }
-            sddl(copia);
-            usado = copia;
-        }
-        if (o->grant_dir) {
-            /* grant file + parents dirs + pasta_dir for original exe */
-            DWORD rights = FILE_GENERIC_READ | FILE_GENERIC_EXECUTE | FILE_TRAVERSE;
-            wchar_t paths[4][1024];
-            wcscpy(paths[0], exe);
-            wcscpy(paths[1], exe);
-            wchar_t *sl2 = wcsrchr(paths[1], L'\\'); if (sl2) *sl2 = 0;
-            wcscpy(paths[2], paths[1]);
-            sl2 = wcsrchr(paths[2], L'\\'); if (sl2) *sl2 = 0;
-            wcscpy(paths[3], pasta_dir);
-            for (int pi = 0; pi < 4; pi++) {
-                PACL velha = NULL, nova = NULL; PSECURITY_DESCRIPTOR sd = NULL;
-                DWORD rc = GetNamedSecurityInfoW(paths[pi], SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, NULL, NULL, &velha, NULL, &sd);
-                if (rc != ERROR_SUCCESS) { printf("  grant %d Get rc=%lu\n", pi, rc); continue; }
-                EXPLICIT_ACCESSW ea = {0};
-                ea.grfAccessPermissions = rights;
-                ea.grfAccessMode = GRANT_ACCESS;
-                ea.grfInheritance = NO_INHERITANCE;
-                ea.Trustee.TrusteeForm = TRUSTEE_IS_SID;
-                ea.Trustee.TrusteeType = TRUSTEE_IS_UNKNOWN;
-                ea.Trustee.ptstrName = (LPWSTR)sid;
-                rc = SetEntriesInAclW(1, &ea, velha, &nova);
-                if (rc == ERROR_SUCCESS) rc = SetNamedSecurityInfoW(paths[pi], SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, NULL, NULL, nova, NULL);
-                if (rc != ERROR_SUCCESS) printf("  grant %d(%ls) rc=%lu\n", pi, paths[pi], rc);
-                if (nova) LocalFree(nova);
-                if (sd) LocalFree(sd);
-            }
-        }
-        swprintf(cmd, 2300, L"\"%ls\" --child", usado);
+        swprintf(copia, 1200, L"%ls\\probe-pdf-%lu-%lu.exe", pasta_dir, (unsigned long)GetCurrentProcessId(), (unsigned long)GetCurrentThreadId());
+        if (!CopyFileW(exe, copia, FALSE)) { printf("copy fail %lu\n", GetLastError()); continue; }
+        printf("libera=%d\n", libera_exe(copia, sid));
+        swprintf(cmd, 2300, L"\"%ls\" %ls", copia, o->child_zero ? L"--child0" : L"--child");
         int p = 0;
         if (o->sorted) {
             p += swprintf(env + p, 4096 - p, L"LOCALAPPDATA=%ls", o->local_ac ? pasta_dir : local) + 1;
             p += swprintf(env + p, 4096 - p, L"PATH=%ls\\System32", sys) + 1;
             p += swprintf(env + p, 4096 - p, L"SystemRoot=%ls", sys) + 1;
-            if (o->tmp_env) p += swprintf(env + p, 4096 - p, L"TEMP=%ls\\Temp", pasta_dir) + 1;
-            if (o->tmp_env) p += swprintf(env + p, 4096 - p, L"TMP=%ls\\Temp", pasta_dir) + 1;
-            if (o->tmp_env) p += swprintf(env + p, 4096 - p, L"USERPROFILE=%ls", pasta_dir) + 1;
             p += swprintf(env + p, 4096 - p, L"windir=%ls", sys) + 1;
         } else {
             p += swprintf(env + p, 4096 - p, L"PATH=%ls\\System32", sys) + 1;
@@ -242,21 +167,25 @@ int wmain(int argc, wchar_t **argv) {
         SetInformationJobObject(job, JobObjectExtendedLimitInformation, &li, sizeof li);
         SetInformationJobObject(job, JobObjectBasicUIRestrictions, &ui, sizeof ui);
         SIZE_T tam = 0;
-        int nattrs = o->attr_all ? 4 : 1;
+        int nattrs = 1 + (o->handlelist ? 1 : 0) + (o->mit_bit ? 1 : 0) + (o->childpol ? 1 : 0);
         InitializeProcThreadAttributeList(NULL, nattrs, 0, &tam);
         LPPROC_THREAD_ATTRIBUTE_LIST at = malloc(tam);
         InitializeProcThreadAttributeList(at, nattrs, 0, &tam);
         SECURITY_CAPABILITIES caps = {.AppContainerSid = sid};
         HANDLE herda[2] = {in_r, out_w};
-        DWORD64 mit = PROCESS_CREATION_MITIGATION_POLICY_EXTENSION_POINT_DISABLE_ALWAYS_ON | PROCESS_CREATION_MITIGATION_POLICY_FONT_DISABLE_ALWAYS_ON |
-            PROCESS_CREATION_MITIGATION_POLICY_IMAGE_LOAD_NO_REMOTE_ALWAYS_ON | PROCESS_CREATION_MITIGATION_POLICY_IMAGE_LOAD_NO_LOW_LABEL_ALWAYS_ON;
+        DWORD64 mit = 0;
+        switch (o->mit_bit) {
+            case 1: mit = PROCESS_CREATION_MITIGATION_POLICY_EXTENSION_POINT_DISABLE_ALWAYS_ON | PROCESS_CREATION_MITIGATION_POLICY_FONT_DISABLE_ALWAYS_ON | PROCESS_CREATION_MITIGATION_POLICY_IMAGE_LOAD_NO_REMOTE_ALWAYS_ON | PROCESS_CREATION_MITIGATION_POLICY_IMAGE_LOAD_NO_LOW_LABEL_ALWAYS_ON; break;
+            case 2: mit = PROCESS_CREATION_MITIGATION_POLICY_EXTENSION_POINT_DISABLE_ALWAYS_ON; break;
+            case 3: mit = PROCESS_CREATION_MITIGATION_POLICY_FONT_DISABLE_ALWAYS_ON; break;
+            case 4: mit = PROCESS_CREATION_MITIGATION_POLICY_IMAGE_LOAD_NO_REMOTE_ALWAYS_ON; break;
+            case 5: mit = PROCESS_CREATION_MITIGATION_POLICY_IMAGE_LOAD_NO_LOW_LABEL_ALWAYS_ON; break;
+        }
         DWORD sem_filhos = 1;
         UpdateProcThreadAttribute(at, 0, PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, &caps, sizeof caps, NULL, NULL);
-        if (o->attr_all) {
-            UpdateProcThreadAttribute(at, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, herda, sizeof herda, NULL, NULL);
-            UpdateProcThreadAttribute(at, 0, PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY, &mit, sizeof mit, NULL, NULL);
-            UpdateProcThreadAttribute(at, 0, PROC_THREAD_ATTRIBUTE_CHILD_PROCESS_POLICY, &sem_filhos, sizeof sem_filhos, NULL, NULL);
-        }
+        if (o->handlelist) UpdateProcThreadAttribute(at, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, herda, sizeof herda, NULL, NULL);
+        if (o->mit_bit) UpdateProcThreadAttribute(at, 0, PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY, &mit, sizeof mit, NULL, NULL);
+        if (o->childpol) UpdateProcThreadAttribute(at, 0, PROC_THREAD_ATTRIBUTE_CHILD_PROCESS_POLICY, &sem_filhos, sizeof sem_filhos, NULL, NULL);
         STARTUPINFOEXW si = {0};
         si.StartupInfo.cb = sizeof si;
         si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
@@ -265,14 +194,16 @@ int wmain(int argc, wchar_t **argv) {
         si.lpAttributeList = at;
         DWORD fl = CREATE_SUSPENDED | CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT;
         PROCESS_INFORMATION pi = {0};
-        BOOL abriu = CreateProcessW(usado, cmd, NULL, NULL, TRUE, fl, env, o->cwd_ac ? pasta_dir : sys, &si.StartupInfo, &pi);
+        BOOL abriu = CreateProcessW(copia, cmd, NULL, NULL, TRUE, fl, env, o->cwd_ac ? pasta_dir : sys, &si.StartupInfo, &pi);
         printf("CreateProcess=%d err=%lu\n", abriu, GetLastError());
         if (abriu) {
-            printf("assign=%d err=%lu isolado=%d\n", AssignProcessToJobObject(job, pi.hProcess), GetLastError(), isolado(pi.hProcess));
+            BOOL ass = AssignProcessToJobObject(job, pi.hProcess);
+            DWORD ae = GetLastError();
+            int iso = isolado(pi.hProcess);
+            printf("assign=%d err=%lu isolado=%d\n", ass, ae, iso);
             CloseHandle(in_r); in_r = NULL;
             CloseHandle(out_w); out_w = NULL;
             ResumeThread(pi.hThread);
-            /* read all output */
             char out[4096]; DWORD total = 0;
             for (;;) {
                 DWORD tem = 0, li2 = 0;
@@ -301,7 +232,7 @@ int wmain(int argc, wchar_t **argv) {
         if (out_w) CloseHandle(out_w);
         DeleteProcThreadAttributeList(at);
         free(at);
-        if (!o->orig_exe) DeleteFileW(copia);
+        DeleteFileW(copia);
     }
     cofree(pasta_dir);
     FreeSid(sid);
