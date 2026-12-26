@@ -1,0 +1,16 @@
+name: winprobe
+on:
+  push:
+    branches: [wip/winprobe]
+jobs:
+  probe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and run
+        shell: cmd
+        run: |
+          for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do set VS=%%i
+          call "%VS%\VC\Auxiliary\Build\vcvars64.bat"
+          cl /nologo /W3 /Fe:probe.exe tools\winprobe\probe.c userenv.lib advapi32.lib ole32.lib
+          probe.exe
