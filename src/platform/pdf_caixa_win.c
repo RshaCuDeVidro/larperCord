@@ -99,13 +99,18 @@ static void sai(const void *p, size_t n) {
 }
 
 #ifdef LARPER_QA
-/* Só no QA: o passo que falhou dentro do filho e o HRESULT (o pai só vê o código de saída). */
+/* Só no QA: o passo que falhou dentro do filho e o HRESULT (o pai só vê o código de saída).
+ * O stderr do filho não chega ao QA (o pai não o passa), então o registro vai para um arquivo
+ * na pasta de trabalho do filho, que é a pasta do próprio AppContainer. */
 static void flog(const char *etapa, long hr) {
     char l[256];
     int n = snprintf(l, sizeof l, "pdf-caixa-filho: %s hr=0x%08lx\n", etapa, hr);
-    HANDLE h = GetStdHandle(STD_ERROR_HANDLE);
-    DWORD foi;
-    if (h && h != INVALID_HANDLE_VALUE) WriteFile(h, l, (DWORD)n, &foi, NULL);
+    HANDLE f = CreateFileW(L"larpercord-pdf.log", FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (f != INVALID_HANDLE_VALUE) {
+        DWORD w = 0;
+        WriteFile(f, l, (DWORD)n, &w, NULL);
+        CloseHandle(f);
+    }
 }
 #else
 static void flog(const char *etapa, long hr) { (void)etapa; (void)hr; }

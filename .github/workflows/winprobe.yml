@@ -43,6 +43,12 @@ jobs:
           $p = Start-Process -FilePath bin\larpercord.exe -ArgumentList '--qa','--theme','classico' -NoNewWindow -Wait -PassThru -RedirectStandardOutput qa-out\ver-out.txt -RedirectStandardError qa-out\ver-err.txt
           Get-Content qa-out\ver-out.txt,qa-out\ver-err.txt -ErrorAction SilentlyContinue | Select-String -Pattern 'passaram|falharam|^\s+- \[|panic|ESCAPOU|barrado|pdf-caixa' | ForEach-Object { $_.Line }
           exit $p.ExitCode
+      - name: child log
+        shell: pwsh
+        if: always()
+        run: |
+          $lg = Join-Path $env:LOCALAPPDATA 'Packages\larpercord.pdf\AC\larpercord-pdf.log'
+          if (Test-Path $lg) { Get-Content $lg } else { "sem log do filho" }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
