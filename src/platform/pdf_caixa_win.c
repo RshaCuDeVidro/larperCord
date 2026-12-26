@@ -76,12 +76,14 @@ typedef HRESULT(WINAPI *m_b)(void *, unsigned char);
 typedef HRESULT(WINAPI *m_g)(void *, GUID);
 
 /* Espera uma operação assíncrona. (O prazo é do pai, que derruba o Job.) */
+static void flog(const char *etapa, long hr);
 static int espera(void *op) {
     void *info = NULL;
     int st = 0;
-    if (FAILED(IUnknown_QueryInterface((IUnknown *)op, &iid_info, &info))) return 0;
+    if (FAILED(IUnknown_QueryInterface((IUnknown *)op, &iid_info, &info))) { flog("espera QI", 0); return 0; }
     while (SUCCEEDED(FN(info, 7, m_p)(info, &st)) && st == 0) Sleep(2);
     IUnknown_Release((IUnknown *)info);
+    if (st != 1) flog("espera status", st);
     return st == 1;
 }
 
@@ -95,6 +97,19 @@ static void sai(const void *p, size_t n) {
         n -= foi;
     }
 }
+
+#ifdef LARPER_QA
+/* Só no QA: o passo que falhou dentro do filho e o HRESULT (o pai só vê o código de saída). */
+static void flog(const char *etapa, long hr) {
+    char l[256];
+    int n = snprintf(l, sizeof l, "pdf-caixa-filho: %s hr=0x%08lx\n", etapa, hr);
+    HANDLE h = GetStdHandle(STD_ERROR_HANDLE);
+    DWORD foi;
+    if (h && h != INVALID_HANDLE_VALUE) WriteFile(h, l, (DWORD)n, &foi, NULL);
+}
+#else
+static void flog(const char *etapa, long hr) { (void)etapa; (void)hr; }
+#endif
 
 static uint32_t u32(const uint8_t *p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
 
@@ -135,8 +150,8 @@ static int palavras(HMODULE cb, void *ras, UINT32 w, UINT32 h) {
     static const wchar_t c_ocr[] = L"Windows.Media.Ocr.OcrEngine";
     void *s_dec, *s_ocr, *est, *est2, *op, *dec, *quadro, *bitmap, *leitor = NULL, *res, *linhas;
     char l[512];
-#define SIM(x) do { if (FAILED(x)) return 0; } while (0)
-    if (!cru) return 0;
+#define SIM(x) do { HRESULT hr_ = (x); if (FAILED(hr_)) { flog(#x, (long)hr_); return 0; } } while (0)
+    if (!cru) { flog("cru null", 0); return 0; }
     SIM(texto(c_dec, (UINT32)wcslen(c_dec), &s_dec));
     SIM(texto(c_ocr, (UINT32)wcslen(c_ocr), &s_ocr));
     SIM(fabrica(s_dec, &iid_decodifica, &est));
@@ -269,7 +284,9 @@ int larper_pdf_win_filho(const char *pedido, int lado) {
     f_ativa ativa = PEGA(f_ativa, cb, "RoActivateInstance");
     f_fabrica fabrica = PEGA(f_fabrica, cb, "RoGetActivationFactory");
     f_stream sobre = PEGA(f_stream, sh, "CreateStreamOverRandomAccessStream");
-    if (!inicia || !texto || !ativa || !fabrica || !sobre || FAILED(inicia(1))) return NAO_ABRIU;
+    if (!inicia || !texto || !ativa || !fabrica || !sobre) { flog("procs", 0); return NAO_ABRIU; }
+    HRESULT ri = inicia(1);
+    if (FAILED(ri)) { flog("RoInitialize", (long)ri); return NAO_ABRIU; }
     static const wchar_t c_mem[] = L"Windows.Storage.Streams.InMemoryRandomAccessStream";
     static const wchar_t c_doc[] = L"Windows.Data.Pdf.PdfDocument";
     static const wchar_t c_op[] = L"Windows.Data.Pdf.PdfPageRenderOptions";
@@ -277,7 +294,7 @@ int larper_pdf_win_filho(const char *pedido, int lado) {
     IInspectable *a, *b, *o;
     IStream *e, *f;
     ULONG foi;
-#define OK(x) do { if (FAILED(x)) return NAO_ABRIU; } while (0)
+#define OK(x) do { HRESULT hr_ = (x); if (FAILED(hr_)) { flog(#x, (long)hr_); return NAO_ABRIU; } } while (0)
     OK(texto(c_mem, (UINT32)wcslen(c_mem), &s_mem));
     OK(texto(c_doc, (UINT32)wcslen(c_doc), &s_doc));
     OK(texto(c_op, (UINT32)wcslen(c_op), &s_op));
@@ -285,7 +302,7 @@ int larper_pdf_win_filho(const char *pedido, int lado) {
     OK(IUnknown_QueryInterface((IUnknown *)a, &iid_ras, &ras_in));
     OK(sobre((IUnknown *)ras_in, &iid_istream, (void **)&e));
     OK(IStream_Write(e, pdf, (ULONG)n, &foi));
-    if (foi != n) return NAO_ABRIU;
+    if (foi != n) { flog("IStream_Write parcial", (long)foi); return NAO_ABRIU; }
     OK(IStream_Commit(e, 0));
     LARGE_INTEGER zero = {0};
     OK(IStream_Seek(e, zero, STREAM_SEEK_SET, NULL));
