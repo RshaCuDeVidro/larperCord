@@ -339,6 +339,23 @@ int larper_pdf_win_filho(const char *pedido, int lado) {
 
 typedef HRESULT(WINAPI *f_perfil)(PCWSTR, PCWSTR, PCWSTR, PSID_AND_ATTRIBUTES, DWORD, PSID *);
 typedef HRESULT(WINAPI *f_deriva)(PCWSTR, PSID *);
+typedef HRESULT(WINAPI *f_pasta)(PCWSTR, PWSTR *);
+typedef BOOL(WINAPI *f_sidtxt)(PSID, LPWSTR *);
+typedef void(WINAPI *f_cofree)(void *);
+
+#ifdef LARPER_QA
+/* Só no QA: diz qual passo da jaula falhou (o app só recebe SemJaula/NaoAbriu). */
+static void qalog(const char *etapa, unsigned long erro) {
+    char l[192];
+    int n = snprintf(l, sizeof l, "pdf-caixa: %s falhou (erro %lu)\n", etapa, erro);
+    HANDLE h = GetStdHandle(STD_ERROR_HANDLE);
+    DWORD foi;
+    if (h && h != INVALID_HANDLE_VALUE) WriteFile(h, l, (DWORD)n, &foi, NULL);
+}
+#define QALOG(e) qalog(e, (unsigned long)GetLastError())
+#else
+#define QALOG(e) ((void)0)
+#endif
 
 /* Deixa o AppContainer ler e executar o próprio larpercord.exe, e nada mais: numa pasta da
  * pessoa ele não poderia nem começar. */
@@ -375,23 +392,66 @@ static DWORD WINAPI escreve(void *ud) {
 /* Roda o filho com `pdf` na entrada e entrega a saída a `recebe` (0 = chega). `parar`: a
  * janela fechou. Devolve o código de saída do filho, ou SEM_JAULA / NAO_ABRIU. */
 int larper_pdf_win_rodar(const char *pedido, const uint8_t *pdf, size_t n, int (*recebe)(void *, const uint8_t *, size_t), int (*parar)(void *), void *ud, unsigned prazo_ms) {
-    int r = SEM_JAULA;
+    int r = NAO_ABRIU;
     PSID sid = NULL;
     HANDLE job = NULL, in_r = NULL, in_w = NULL, out_r = NULL, out_w = NULL, th = NULL;
     LPPROC_THREAD_ATTRIBUTE_LIST at = NULL;
     PROCESS_INFORMATION pi = {0};
+    PWSTR pasta_dir = NULL;
+    f_cofree cofree = NULL;
+    int copiou = 0;
+    wchar_t copia[1200];
     HMODULE ue = do_sistema(L"userenv.dll");
-    if (!ue) return SEM_JAULA;
+    if (!ue) {
+        QALOG("LoadLibrary userenv");
+        return SEM_JAULA;
+    }
     f_perfil perfil = PEGA(f_perfil, ue, "CreateAppContainerProfile");
     f_deriva deriva = PEGA(f_deriva, ue, "DeriveAppContainerSidFromAppContainerName");
-    if (!perfil || !deriva) return SEM_JAULA;
+    f_pasta pasta = PEGA(f_pasta, ue, "GetAppContainerFolderPath");
+    HMODULE adv = do_sistema(L"advapi32.dll"), ole = do_sistema(L"ole32.dll");
+    f_sidtxt sidtxt = adv ? PEGA(f_sidtxt, adv, "ConvertSidToStringSidW") : NULL;
+    cofree = ole ? PEGA(f_cofree, ole, "CoTaskMemFree") : NULL;
+    if (!perfil || !deriva || !pasta || !sidtxt || !cofree) {
+        QALOG("GetProcAddress");
+        return SEM_JAULA;
+    }
     static const wchar_t nome[] = L"larperCord.pdf";
-    if (FAILED(perfil(nome, L"larperCord PDF", L"larperCord PDF", NULL, 0, &sid)) && FAILED(deriva(nome, &sid))) return SEM_JAULA;
+    HRESULT hr = perfil(nome, L"larperCord PDF", L"larperCord PDF", NULL, 0, &sid);
+    if (FAILED(hr) && FAILED(hr = deriva(nome, &sid))) {
+        if (adv) SetLastError((DWORD)hr);
+        QALOG("AppContainerSid");
+        return SEM_JAULA;
+    }
+    LPWSTR sid_txt = NULL;
+    if (!sidtxt(sid, &sid_txt)) {
+        QALOG("ConvertSidToStringSidW");
+        FreeSid(sid);
+        return SEM_JAULA;
+    }
+    hr = pasta(sid_txt, &pasta_dir);
+    LocalFree(sid_txt);
+    if (FAILED(hr) || !pasta_dir) {
+        if (adv) SetLastError((DWORD)hr);
+        QALOG("GetAppContainerFolderPath");
+        FreeSid(sid);
+        return SEM_JAULA;
+    }
 
     wchar_t exe[1024], ped[1100], cmd[2300], env[1200];
     DWORD el = GetModuleFileNameW(NULL, exe, 1024);
     if (el == 0 || el >= 1024 || !MultiByteToWideChar(CP_UTF8, 0, pedido, -1, ped, 1100) || wcschr(ped, L'"')) goto fim;
-    swprintf(cmd, 2300, L"\"%ls\" --pdf-caixa \"%ls\"", exe, ped);
+    /* O filho roda de dentro da pasta do AppContainer: a pasta de onde o larperCord foi aberto
+     * (Downloads, a pasta da pessoa, o workspace do CI) não é atravessável por ele. Uma cópia
+     * temporária na própria pasta da jaula herda a ACL do AppContainer. */
+    if (swprintf(copia, 1200, L"%ls\\larpercord-pdf-%lu-%lu.exe", pasta_dir, (unsigned long)GetCurrentProcessId(), (unsigned long)GetCurrentThreadId()) < 0) goto fim;
+    if (!CopyFileW(exe, copia, FALSE)) {
+        QALOG("CopyFileW");
+        goto fim;
+    }
+    copiou = 1;
+    (void)libera_exe(copia, sid);
+    swprintf(cmd, 2300, L"\"%ls\" --pdf-caixa \"%ls\"", copia, ped);
     /* Ambiente mínimo: nada da sessão da pessoa. */
     wchar_t sys[300];
     UINT sl = GetSystemWindowsDirectoryW(sys, 260);
@@ -402,18 +462,30 @@ int larper_pdf_win_rodar(const char *pedido, const uint8_t *pdf, size_t n, int (
     env[p] = 0;
 
     SECURITY_ATTRIBUTES sa = {sizeof sa, NULL, TRUE};
-    if (!CreatePipe(&in_r, &in_w, &sa, 65536) || !CreatePipe(&out_r, &out_w, &sa, 65536)) goto fim;
-    if (!SetHandleInformation(in_w, HANDLE_FLAG_INHERIT, 0) || !SetHandleInformation(out_r, HANDLE_FLAG_INHERIT, 0)) goto fim;
+    if (!CreatePipe(&in_r, &in_w, &sa, 65536) || !CreatePipe(&out_r, &out_w, &sa, 65536)) {
+        QALOG("CreatePipe");
+        goto fim;
+    }
+    if (!SetHandleInformation(in_w, HANDLE_FLAG_INHERIT, 0) || !SetHandleInformation(out_r, HANDLE_FLAG_INHERIT, 0)) {
+        QALOG("SetHandleInformation");
+        goto fim;
+    }
 
     job = CreateJobObjectW(NULL, NULL);
-    if (!job) goto fim;
+    if (!job) {
+        QALOG("CreateJobObject");
+        goto fim;
+    }
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION li = {0};
     li.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_ACTIVE_PROCESS | JOB_OBJECT_LIMIT_PROCESS_MEMORY | JOB_OBJECT_LIMIT_PROCESS_TIME | JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION;
     li.BasicLimitInformation.ActiveProcessLimit = 1;
     li.BasicLimitInformation.PerProcessUserTimeLimit.QuadPart = 10LL * 10000000;
     li.ProcessMemoryLimit = (SIZE_T)1024 << 20;
     JOBOBJECT_BASIC_UI_RESTRICTIONS ui = {JOB_OBJECT_UILIMIT_HANDLES | JOB_OBJECT_UILIMIT_READCLIPBOARD | JOB_OBJECT_UILIMIT_WRITECLIPBOARD | JOB_OBJECT_UILIMIT_SYSTEMPARAMETERS | JOB_OBJECT_UILIMIT_DISPLAYSETTINGS | JOB_OBJECT_UILIMIT_GLOBALATOMS | JOB_OBJECT_UILIMIT_DESKTOP | JOB_OBJECT_UILIMIT_EXITWINDOWS};
-    if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, &li, sizeof li) || !SetInformationJobObject(job, JobObjectBasicUIRestrictions, &ui, sizeof ui)) goto fim;
+    if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, &li, sizeof li) || !SetInformationJobObject(job, JobObjectBasicUIRestrictions, &ui, sizeof ui)) {
+        QALOG("SetInformationJobObject");
+        goto fim;
+    }
 
     SIZE_T tam = 0;
     InitializeProcThreadAttributeList(NULL, 4, 0, &tam);
@@ -421,6 +493,7 @@ int larper_pdf_win_rodar(const char *pedido, const uint8_t *pdf, size_t n, int (
     if (!at || !InitializeProcThreadAttributeList(at, 4, 0, &tam)) {
         free(at);
         at = NULL;
+        QALOG("InitializeProcThreadAttributeList");
         goto fim;
     }
     SECURITY_CAPABILITIES caps = {.AppContainerSid = sid};
@@ -433,7 +506,10 @@ int larper_pdf_win_rodar(const char *pedido, const uint8_t *pdf, size_t n, int (
     if (!UpdateProcThreadAttribute(at, 0, PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, &caps, sizeof caps, NULL, NULL) ||
         !UpdateProcThreadAttribute(at, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, herda, sizeof herda, NULL, NULL) ||
         !UpdateProcThreadAttribute(at, 0, PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY, &mit, sizeof mit, NULL, NULL) ||
-        !UpdateProcThreadAttribute(at, 0, PROC_THREAD_ATTRIBUTE_CHILD_PROCESS_POLICY, &sem_filhos, sizeof sem_filhos, NULL, NULL)) goto fim;
+        !UpdateProcThreadAttribute(at, 0, PROC_THREAD_ATTRIBUTE_CHILD_PROCESS_POLICY, &sem_filhos, sizeof sem_filhos, NULL, NULL)) {
+        QALOG("UpdateProcThreadAttribute");
+        goto fim;
+    }
     STARTUPINFOEXW si = {0};
     si.StartupInfo.cb = sizeof si;
     si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
@@ -441,23 +517,36 @@ int larper_pdf_win_rodar(const char *pedido, const uint8_t *pdf, size_t n, int (
     si.StartupInfo.hStdOutput = out_w;
     si.lpAttributeList = at;
     DWORD fl = CREATE_SUSPENDED | CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT;
-    /* A pasta de quem abriu não serve: o filho não teria acesso a ela. */
-    BOOL abriu = CreateProcessW(exe, cmd, NULL, NULL, TRUE, fl, env, sys, &si.StartupInfo, &pi);
-    if (!abriu && GetLastError() == ERROR_ACCESS_DENIED && libera_exe(exe, sid)) abriu = CreateProcessW(exe, cmd, NULL, NULL, TRUE, fl, env, sys, &si.StartupInfo, &pi);
+    BOOL abriu = CreateProcessW(copia, cmd, NULL, NULL, TRUE, fl, env, sys, &si.StartupInfo, &pi);
     if (!abriu) {
+        QALOG("CreateProcessW");
         pi.hProcess = NULL;
         goto fim;
     }
-    if (!AssignProcessToJobObject(job, pi.hProcess) || !isolado(pi.hProcess)) goto fim;
+    if (!AssignProcessToJobObject(job, pi.hProcess)) {
+        QALOG("AssignProcessToJobObject");
+        r = SEM_JAULA;
+        goto fim;
+    }
+    if (!isolado(pi.hProcess)) {
+        QALOG("isolado");
+        r = SEM_JAULA;
+        goto fim;
+    }
     CloseHandle(in_r);
     CloseHandle(out_w);
     in_r = out_w = NULL;
-    if (ResumeThread(pi.hThread) == (DWORD)-1) goto fim;
+    if (ResumeThread(pi.hThread) == (DWORD)-1) {
+        QALOG("ResumeThread");
+        goto fim;
+    }
 
-    r = NAO_ABRIU;
     struct escrita e = {in_w, pdf, n};
     th = CreateThread(NULL, 0, escreve, &e, 0, NULL);
-    if (!th) goto fim;
+    if (!th) {
+        QALOG("CreateThread");
+        goto fim;
+    }
     in_w = NULL; /* Quem fecha é a thread. */
     ULONGLONG ate = GetTickCount64() + prazo_ms;
     static __thread uint8_t buf[65536];
@@ -478,6 +567,7 @@ fim:
     if (pi.hProcess) {
         /* Suspenso, parado ou acabado: daqui ele não passa, e a thread da entrada se solta. */
         TerminateProcess(pi.hProcess, NAO_ABRIU);
+        WaitForSingleObject(pi.hProcess, 2000);
         CloseHandle(pi.hProcess);
         CloseHandle(pi.hThread);
     }
@@ -494,6 +584,8 @@ fim:
         DeleteProcThreadAttributeList(at);
         free(at);
     }
+    if (pasta_dir && cofree) cofree(pasta_dir);
+    if (copiou) DeleteFileW(copia);
     FreeSid(sid);
     return r;
 }

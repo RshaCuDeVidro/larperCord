@@ -2670,6 +2670,7 @@ const ops = [_]Op{
     s("links e rolagem"),
     click("guild:500000"),
     click("channel:500005"),
+    expect("pronto", ready),
     .{ .run = jumpToZigLink },
     .{ .wait = 400 },
     // O primeiro da conversa: outra mensagem com o mesmo link fica mais abaixo.

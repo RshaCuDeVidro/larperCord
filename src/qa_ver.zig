@@ -39,12 +39,37 @@ fn tem(comptime marca: []const u8) *const fn (*App) bool {
 fn fechado(_: *App) bool {
     return !ver.isOpen() and qa.find("file-view") == null;
 }
+/// No Windows a área de transferência devolve CRLF; os textos conferidos usam só LF.
+fn clipIgual(a: []const u8, b: []const u8) bool {
+    var i: usize = 0;
+    for (a) |ch| {
+        if (ch == '\r') continue;
+        if (i >= b.len or b[i] != ch) return false;
+        i += 1;
+    }
+    return i == b.len;
+}
+fn clipContem(a: []const u8, b: []const u8) bool {
+    if (b.len == 0) return true;
+    for (a, 0..) |ch, ini| {
+        if (ch == '\r' or ch != b[0]) continue;
+        var i = ini;
+        var k: usize = 0;
+        while (k < b.len) : (k += 1) {
+            while (i < a.len and a[i] == '\r') i += 1;
+            if (i >= a.len or a[i] != b[k]) break;
+            i += 1;
+        }
+        if (k == b.len) return true;
+    }
+    return false;
+}
 fn clip(comptime quer: []const u8) *const fn (*App) bool {
     return struct {
         fn f(_: *App) bool {
             const z = c.SDL_GetClipboardText() orelse return false;
             defer c.SDL_free(z);
-            return std.mem.eql(u8, std.mem.span(z), quer);
+            return clipIgual(std.mem.span(z), quer);
         }
     }.f;
 }
@@ -54,7 +79,7 @@ fn clipTem(comptime parte: []const u8) *const fn (*App) bool {
         fn f(_: *App) bool {
             const z = c.SDL_GetClipboardText() orelse return false;
             defer c.SDL_free(z);
-            return std.mem.indexOf(u8, std.mem.span(z), parte) != null;
+            return clipContem(std.mem.span(z), parte);
         }
     }.f;
 }
