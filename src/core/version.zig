@@ -4,7 +4,7 @@
 //! dentro dele, desde a 0.8.1).
 const std = @import("std");
 
-pub const number = "0.8.5";
+pub const number = "0.8.6";
 
 /// Chave pública das versões publicadas. A privada não está no repositório:
 /// uma atualização que não foi assinada com ela não é instalada.

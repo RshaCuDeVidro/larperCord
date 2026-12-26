@@ -1,6 +1,6 @@
 # What changed in each version
 
-## 0.8.5
+## 0.8.6
 
 **Highlights**
 - The larperCord soundboard was rebuilt: colored folders, favorites, recent and most played, a queue, picking several sounds at once, and a panel you can resize. Each sound has an editor with its waveform to trim, fades, speed, pitch, evened volume and effects (echo, cave, bass, radio, robot, reverse). There's also hold to play, a random sound, and lowering your microphone while a sound plays.
@@ -20,6 +20,7 @@
 - Large video uses less CPU: on OpenGL and Direct3D the graphics card now converts the colors of calls, streams and videos in messages (a 1080p stream in a big window went from about 68% to 48% of one core). Vulkan still does it on the CPU. Videos marked as HD color (BT.709) or full range now show the right colors.
 
 **Fixes**
+- On Windows, PDFs open again in the file viewer: the isolated PDF reader now runs from inside its own sandbox folder, so it works when the app is in a regular folder such as Program Files or a user's folder.
 - When the network changes (turning a VPN on or off, switching Wi-Fi), the app notices and reconnects, and goes back to the call you were in.
 - Inline code with line breaks no longer draws over the rest of the message.
 - Plugins can send messages and attach files in the chat of a voice channel: Dice and others failed there with "channel not found" (#64).

@@ -150,11 +150,11 @@ version "0.8.4" {
     }
 }
 
-// A 0.8.5: mesa de som refeita, Vozes, Estúdio, compressão, legenda de GIF refeita, ver
+// A 0.8.6: mesa de som refeita, Vozes, Estúdio, compressão, legenda de GIF refeita, ver
 // arquivos na conversa, baixar pelo app, código como imagem, ver como cargo, ajudas da caixa
 // e volume nos áudios. Arrastar para fora (precisa de outra janela do sistema) e melhorias
 // só de desempenho/memória ficam sem clipe.
-version "0.8.5" {
+version "0.8.6" {
     page "soundboard-editor" section="calls" clip="soundboard-editor" {
         title en="Soundboard rebuilt, with a sound editor" pt="Mesa de som refeita, com editor de áudio" ja="新しくなったサウンドボードと音声エディター"
         caption en="Colored folders, queue, multi-select and a waveform editor with trim, fades, pitch and effects like echo, cave and radio." pt="Pastas coloridas, fila, seleção múltipla e um editor com a onda para cortar, fades, tom e efeitos como eco, caverna e rádio." ja="色付きフォルダ、キュー、複数選択に加え、波形でトリムやフェード、エコー・ラジオなどのエフェクトをかけられます。"

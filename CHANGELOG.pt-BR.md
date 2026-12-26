@@ -1,6 +1,6 @@
 # O que mudou em cada versão
 
-## 0.8.5
+## 0.8.6
 
 **Destaques**
 - A mesa de som do larperCord foi refeita: pastas coloridas, favoritos, recentes e mais tocados, fila, escolher vários sons de uma vez e um painel que muda de tamanho. Cada som tem um editor com a onda para cortar, fades, velocidade, tom, volume nivelado e efeitos (eco, caverna, grave, rádio, robô, ao contrário). Também dá para segurar para tocar, sortear um som e abaixar o seu microfone enquanto um som toca.
@@ -20,6 +20,7 @@
 - Vídeo grande gasta menos processador: no OpenGL e no Direct3D, a placa de vídeo agora converte as cores das calls, das transmissões e dos vídeos das mensagens (uma transmissão em 1080p numa janela grande foi de uns 68% para 48% de um núcleo). No Vulkan, a conversão continua no processador. Vídeos marcados com a cor de HD (BT.709) ou com a faixa cheia agora aparecem com a cor certa.
 
 **Correções**
+- No Windows, os PDFs abrem de novo no visualizador de arquivos: o leitor isolado de PDF agora roda de dentro da própria pasta da jaula, então funciona com o app numa pasta comum, como Arquivos de Programas ou a pasta do usuário.
 - Quando a rede muda (ligar ou desligar a VPN, trocar de Wi-Fi), o app percebe, reconecta e volta para a call em que você estava.
 - Código entre crases com quebra de linha não desenha mais por cima do resto da mensagem.
 - GIFs com cor de fundo não mostram mais essa cor onde o primeiro quadro não desenha nada.

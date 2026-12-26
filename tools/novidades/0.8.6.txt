@@ -1,4 +1,4 @@
-# Os roteiros dos clipes do cartão de novidades da 0.8.5 (tools/gravar_novidades.sh 0.8.5).
+# Os roteiros dos clipes do cartão de novidades da 0.8.6 (tools/gravar_novidades.sh 0.8.6).
 # Uma linha por clipe:
 #   clipe | argumentos do app | roteiro (passos de src/app_cena.zig)
 # na demonstração, fora da tela, no tema clássico escuro, numa janela de 1280x720 pontos;
