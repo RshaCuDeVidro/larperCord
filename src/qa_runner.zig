@@ -4029,12 +4029,14 @@ pub const Runner = struct {
         switch (r.sub) {
             0 => {
                 if (ctrl_held) c.ImGuiIO_AddKeyEvent(evIo(app), c.ImGuiMod_Ctrl, true);
-                // Em máquina lenta, dois quadros já passam do tempo de um duplo clique.
-                // (O ImGui exige o atraso do clique simples maior que esse tempo.)
+                // Em máquina lenta, dois quadros já passam do tempo de um duplo clique:
+                // o prazo acompanha o QA_SLOW. (O ImGui exige o atraso do clique simples
+                // maior que o do duplo.)
                 if (double) {
                     r.dclick_time = .{ evIo(app).*.MouseDoubleClickTime, evIo(app).*.MouseSingleClickDelay };
-                    evIo(app).*.MouseSingleClickDelay = 3.5;
-                    evIo(app).*.MouseDoubleClickTime = 3;
+                    const k: f32 = @as(f32, @floatFromInt(slowed(1000))) / 1000.0;
+                    evIo(app).*.MouseSingleClickDelay = 3.5 * k;
+                    evIo(app).*.MouseDoubleClickTime = 3.0 * k;
                     // Com esse tempo, um duplo clique logo depois de outro contaria como 3º e 4º cliques.
                     evIo(app).*.MouseClickedTime[@intCast(button)] = -1e9;
                 }

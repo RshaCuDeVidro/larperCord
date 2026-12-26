@@ -59,7 +59,7 @@ static const GUID iid_opcoes = {0x3c98056f, 0xb7cf, 0x4c29, {0x9a, 0x04, 0x52, 0
 static const GUID iid_ras = {0x905a0fe1, 0xbc53, 0x11df, {0x8c, 0x49, 0x00, 0x1e, 0x4f, 0xc6, 0x86, 0xda}};
 static const GUID iid_info = {0x00000036, 0, 0, {0xc0, 0, 0, 0, 0, 0, 0, 0x46}};
 static const GUID iid_istream = {0x0000000c, 0, 0, {0xc0, 0, 0, 0, 0, 0, 0, 0x46}};
-static const GUID bmp = {0x0af1d87e, 0xfcfe, 0x4188, {0xbd, 0xeb, 0xa7, 0x90, 0x64, 0x71, 0xcb, 0xe3}};
+static const GUID bmp = {0x69be8bb4, 0xd66d, 0x47c8, {0x86, 0x5a, 0xed, 0x15, 0x89, 0x43, 0x37, 0x82}}; /* CLSID_WICBmpEncoder */
 
 static const GUID iid_decodifica = {0x438ccb26, 0xbcef, 0x4e95, {0xba, 0xd6, 0x23, 0xa8, 0x22, 0xe5, 0x8d, 0x01}};
 static const GUID iid_quadro = {0xfe287c9a, 0x420c, 0x4963, {0x87, 0xad, 0x69, 0x14, 0x36, 0xe0, 0x83, 0x83}};
@@ -460,29 +460,31 @@ int larper_pdf_win_rodar(const char *pedido, const uint8_t *pdf, size_t n, int (
     copiou = 1;
     (void)libera_exe(copia, sid);
     swprintf(cmd, 2300, L"\"%ls\" --pdf-caixa \"%ls\"", copia, ped);
-    /* Ambiente mínimo: nada da sessão da pessoa. O LOCALAPPDATA é preciso para o Windows
-     * deixar o AppContainer começar (sem ele o CreateProcessW falha com erro 203); o
-     * Windows troca o valor, e o TEMP e o TMP, pelas pastas do próprio AppContainer. */
+    /* Ambiente mínimo: nada da sessão da pessoa. CreateProcessW exige o bloco ordenado (sem
+     * diferenciar maiúsculas); LOCALAPPDATA precisa existir (sem ele falha com erro 203), e
+     * LOCALAPPDATA, TEMP, TMP e USERPROFILE apontam para a própria pasta do AppContainer. */
     wchar_t sys[300];
     UINT sl = GetSystemWindowsDirectoryW(sys, 260);
     if (sl == 0 || sl >= 260) goto fim;
-    wchar_t local[1024];
-    DWORD ll = GetEnvironmentVariableW(L"LOCALAPPDATA", local, 1024);
-    if (ll == 0 || ll >= 1024) {
-        size_t pl = wcslen(pasta_dir);
-        if (pl == 0 || pl >= 1024) goto fim;
-        memcpy(local, pasta_dir, (pl + 1) * sizeof(wchar_t));
-    }
-    int p = swprintf(env, 4096, L"PATH=%ls\\System32", sys);
+    int p = swprintf(env, 4096, L"LOCALAPPDATA=%ls", pasta_dir);
     if (p < 0) goto fim;
     p += 1;
-    int q = swprintf(env + p, 4096 - p, L"SystemRoot=%ls", sys);
+    int q = swprintf(env + p, 4096 - p, L"PATH=%ls\\System32", sys);
+    if (q < 0) goto fim;
+    p += q + 1;
+    q = swprintf(env + p, 4096 - p, L"SystemRoot=%ls", sys);
+    if (q < 0) goto fim;
+    p += q + 1;
+    q = swprintf(env + p, 4096 - p, L"TEMP=%ls", pasta_dir);
+    if (q < 0) goto fim;
+    p += q + 1;
+    q = swprintf(env + p, 4096 - p, L"TMP=%ls", pasta_dir);
+    if (q < 0) goto fim;
+    p += q + 1;
+    q = swprintf(env + p, 4096 - p, L"USERPROFILE=%ls", pasta_dir);
     if (q < 0) goto fim;
     p += q + 1;
     q = swprintf(env + p, 4096 - p, L"windir=%ls", sys);
-    if (q < 0) goto fim;
-    p += q + 1;
-    q = swprintf(env + p, 4096 - p, L"LOCALAPPDATA=%ls", local);
     if (q < 0) goto fim;
     p += q + 1;
     env[p] = 0;
@@ -526,8 +528,10 @@ int larper_pdf_win_rodar(const char *pedido, const uint8_t *pdf, size_t n, int (
     HANDLE herda[2] = {in_r, out_w};
     /* (Sem proibir código dinâmico: o desenho por software do Direct3D, que o leitor usa sem
      * placa, é compilado na hora.) */
+    /* (Sem IMAGE_LOAD_NO_LOW_LABEL: o larpercord roda de uma cópia na pasta do AppContainer,
+     * marcada como baixa integridade, e o CreateProcessW a recusaria com erro 5.) */
     DWORD64 mit = PROCESS_CREATION_MITIGATION_POLICY_EXTENSION_POINT_DISABLE_ALWAYS_ON | PROCESS_CREATION_MITIGATION_POLICY_FONT_DISABLE_ALWAYS_ON |
-        PROCESS_CREATION_MITIGATION_POLICY_IMAGE_LOAD_NO_REMOTE_ALWAYS_ON | PROCESS_CREATION_MITIGATION_POLICY_IMAGE_LOAD_NO_LOW_LABEL_ALWAYS_ON;
+        PROCESS_CREATION_MITIGATION_POLICY_IMAGE_LOAD_NO_REMOTE_ALWAYS_ON;
     DWORD sem_filhos = 1; /* PROCESS_CREATION_CHILD_PROCESS_RESTRICTED */
     if (!UpdateProcThreadAttribute(at, 0, PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, &caps, sizeof caps, NULL, NULL) ||
         !UpdateProcThreadAttribute(at, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, herda, sizeof herda, NULL, NULL) ||
@@ -543,7 +547,7 @@ int larper_pdf_win_rodar(const char *pedido, const uint8_t *pdf, size_t n, int (
     si.StartupInfo.hStdOutput = out_w;
     si.lpAttributeList = at;
     DWORD fl = CREATE_SUSPENDED | CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT;
-    BOOL abriu = CreateProcessW(copia, cmd, NULL, NULL, TRUE, fl, env, sys, &si.StartupInfo, &pi);
+    BOOL abriu = CreateProcessW(copia, cmd, NULL, NULL, TRUE, fl, env, pasta_dir, &si.StartupInfo, &pi);
     if (!abriu) {
         QALOG("CreateProcessW");
         pi.hProcess = NULL;

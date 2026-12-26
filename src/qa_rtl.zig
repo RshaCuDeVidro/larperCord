@@ -19,6 +19,7 @@ const types = @import("core/types.zig");
 const StoredMessage = @import("core/store.zig").StoredMessage;
 const Rect = @import("theme/layout.zig").Rect;
 const att = @import("ui/attachments.zig");
+const pet = @import("ui/mascote_pet.zig");
 
 fn expect(name: []const u8, f: *const fn (*App) bool) Op {
     return .{ .expect = .{ .name = name, .check = f } };
@@ -32,9 +33,22 @@ const mixed_rtl = "فيروز - كيفك إنت";
 
 /// O canal em que a bateria estava, para voltar no fim.
 var home: types.Id = 0;
+var pet_was: struct { life: u8 = 2, ui: bool = true, cursor: bool = true } = .{};
 
 fn toMusic(app: *App) void {
     home = app.st.activeChannel() orelse 0;
+    // Sem o mascote passeando em cima da última mensagem (no zen, sem lista de canais nem
+    // de membros, .msg cai bem em cima da frase curta alinhada à direita) ou correndo atrás
+    // do botão "voltar ao fim" / cursor.
+    pet_was = .{
+        .life = app.st.settings.mascot_life,
+        .ui = app.st.settings.mascot_ui,
+        .cursor = app.st.settings.mascot_cursor,
+    };
+    app.st.settings.mascot_life = 0;
+    app.st.settings.mascot_ui = false;
+    app.st.settings.mascot_cursor = false;
+    pet.qaHome();
     app.handle(.{ .open_message = .{ .channel = gw.rtl_channel, .id = 0 } });
     app.st.scrollOf(gw.rtl_channel).stick_bottom = true;
 }
@@ -286,9 +300,12 @@ fn markOf(comptime fmt: []const u8, id: types.Id) ?Rect {
     return qa.find(std.fmt.bufPrint(&b, fmt, .{id}) catch return null);
 }
 
-/// Na tela, alinhada à direita e sem a linha do nome em cima (o texto começa no alto da linha
-/// dela; no cozy, a que abre o grupo tem o nome antes, e no balão, o nome fora dele).
-fn shortShown(_: *App) bool {
+/// Na tela, alinhada à direita, com a rolagem assentada e sem a linha do nome em cima (o texto
+/// começa no alto da linha dela; no cozy, a que abre o grupo tem o nome antes, e no balão, o
+/// nome fora dele).
+fn shortShown(app: *App) bool {
+    const sc = app.st.scrollOf(gw.rtl_channel);
+    if (@abs(sc.pos - sc.target) > 1) return false;
     const row = markOf("msg:{d}", short_id) orelse return false;
     const t = markOf("msgtext:{d}", short_id) orelse return false;
     return t.y - row.y < 12 and linesRight(short_id, 0);
@@ -840,6 +857,9 @@ fn toBottom(app: *App) void {
 }
 
 fn goHome(app: *App) void {
+    app.st.settings.mascot_life = pet_was.life;
+    app.st.settings.mascot_ui = pet_was.ui;
+    app.st.settings.mascot_cursor = pet_was.cursor;
     if (home != 0) app.handle(.{ .open_message = .{ .channel = home, .id = 0 } });
 }
 
